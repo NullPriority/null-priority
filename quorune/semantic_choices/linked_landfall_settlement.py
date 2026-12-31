@@ -5,7 +5,7 @@ from ..replacement.immutable import FrozenMap, thaw_value
 from ..semantic_runtime.linked_landfall_settlement_intent import LinkedLandfallSettlementIntent
 from ..rules.linked_landfall_play import EXPLORE_SETTLE_FIELD, exploration_links
 from ..rules.committed_quantity_followups import CommittedQuantityFollowup
-from .model import AutoContinue, OrderingChoice, SemanticChoiceError, SemanticChoiceCompletion, SemanticChoicePreparation, SemanticChoiceRequest
+from .model import OrderingChoice, SemanticChoiceError, SemanticChoiceCompletion
 from .model import automatic_preparation, requested_preparation
 
 

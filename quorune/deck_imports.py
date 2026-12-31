@@ -82,6 +82,78 @@ def _finish(value: str) -> str | None:
     }.get(value.strip().casefold())
 
 
+def _manabox_printing(row: dict[str, str], number: int) -> CardPrinting | None:
+    foil = row.get("foil", "").casefold()
+    if foil not in {"", "normal", "nonfoil", "foil", "etched"}:
+        raise DeckParseError(f"Unsupported ManaBox finish on line {number}")
+    fields = {
+        "scryfall_id": row.get("scryfallid", "").lower(),
+        "set_code": row.get("setcode", "").lower(),
+        "collector_number": row.get("collectornumber"),
+        "language": row.get("language", "").lower(),
+        "finish": _finish(foil),
+    }
+    supplied = {key: value for key, value in fields.items() if value}
+    printing = CardPrinting.from_dict(supplied)
+    # CardPrinting tolerates missing fields. Never silently lose an invalid supplied ID or printing.
+    if (printing.to_dict() if printing else {}) != supplied:
+        raise DeckParseError(f"Invalid ManaBox printing on line {number}")
+    return printing
+
+
+def parse_manabox_csv_entries(text: str) -> list[DeckEntry] | None:
+    """Read one ManaBox list without assigning commander or other board roles."""
+    raw = text.removeprefix("\ufeff").lstrip()
+    first = re.split(r"[\r\n]", raw, maxsplit=1)[0]
+    if not re.search(r'(?:^|[,;\t]) *"?manabox[ _-]*id"? *(?:[,;\t]|$)', first, re.I):
+        return None
+    if len(text) > 100_000 or "\x00" in raw or "\ufffd" in raw:
+        raise DeckParseError("ManaBox CSV must be UTF-8 text of at most 100,000 characters")
+
+    reader = csv.reader(io.StringIO(raw, newline=""), strict=True)
+    entries = []
+    group = None
+    total = 0
+    try:
+        keys = [_name_key(key) for key in next(reader)]
+        columns = set(keys)
+        if (not {"name", "manaboxid", "quantity"} <= columns or "" in columns
+                or len(columns) != len(keys) or ("bindername" in columns) != ("bindertype" in columns)):
+            raise DeckParseError("Expected one ManaBox CSV header with Name, Quantity and ManaBox ID")
+        role_columns = set(_BOARD_NAMES) | {"board", "section", "role", "partner", "partners",
+                                          "zone", "category", "tokens", "deckname", "listname"}
+        if any(column.removeprefix("is") in role_columns for column in columns):
+            raise DeckParseError("Use the ManaBox text export to import deck sections")
+        for cells in reader:
+            if not cells:
+                continue
+            number = reader.line_num
+            if len(cells) != len(keys):
+                raise DeckParseError(f"Wrong number of ManaBox fields on line {number}")
+            row = dict(zip(keys, cells, strict=True))
+            if "bindername" in row:
+                kind = row["bindertype"].strip().casefold()
+                current = (kind, row["bindername"])
+                if kind not in {"binder", "list", "deck"} or not current[1].strip() or group not in (None, current):
+                    raise DeckParseError("Export one ManaBox binder, list or deck at a time")
+                group = current
+            row = {key: value.strip() for key, value in row.items()}
+            title, count = row["name"], row["quantity"]
+            if not title or len(title) > 200 or not title.isprintable():
+                raise DeckParseError(f"Invalid ManaBox card name on line {number}")
+            if not re.fullmatch(r"[1-9][0-9]{0,4}", count):
+                raise DeckParseError(f"Invalid ManaBox quantity on line {number}")
+            total += int(count)
+            if total > 10_000 or len(entries) >= 2_000:
+                raise DeckParseError("ManaBox import exceeds 2,000 entries or 10,000 cards")
+            entries.append(DeckEntry(title, int(count), printing=_manabox_printing(row, number)))
+    except csv.Error as exc:
+        raise DeckParseError(f"Malformed ManaBox CSV on line {reader.line_num}") from exc
+    if not entries:
+        raise DeckParseError("The ManaBox CSV contains no cards")
+    return entries
+
+
 def parse_archidekt(payload: object, *, source: str) -> DeckDefinition:
     if not isinstance(payload, dict) or payload.get("private") or not isinstance(payload.get("cards"), list):
         raise DeckParseError("Expected an accessible Archidekt deck with card entries")
@@ -341,7 +413,7 @@ def _download(host: str, endpoint: str, timeout: float, budget: HttpsFetchBudget
             endpoint,
             headers={
                 "Accept": "application/json,text/csv,text/plain;q=0.9,*/*;q=0.1",
-                "User-Agent": f"Quorune/{__version__} public deck import",
+                "User-Agent": f"NullPriority/{__version__} public deck import",
             },
             allowed_hosts=frozenset({host, f"www.{host}"}),
             timeout=timeout, budget=budget,

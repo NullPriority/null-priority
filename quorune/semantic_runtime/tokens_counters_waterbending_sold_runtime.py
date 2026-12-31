@@ -12,10 +12,14 @@ Cards covered:
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Mapping, Sequence
+from typing import Any, Mapping
 
+from .card_type_queries import card_type_line_ordered as shared_card_type_line_ordered
 from ..characteristic_evaluation import type_parts
-from .context import SemanticNodeError
+from .context import (
+    shared_bind_versioned_actor_source,
+    shared_resolve_state_cards,
+)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -56,25 +60,25 @@ P2_B5_43_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
+from .state_access import current_turn_sequence as _current_turn_sequence
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
 
 
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
+from .card_lookup import card_by_object_id_or_ref as _card_by_object_id_or_ref
 
 
-from .semantic_runtime_helpers_01 import shared_card_controller_0e92d43a as _card_controller
+from .state_access import card_controller as _card_controller
 
 
-from .semantic_runtime_helpers_01 import shared_card_owner_b8fc6491 as _card_owner
+from .state_access import card_owner as _card_owner
 
 
-from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_battlefield
+from .state_access import on_battlefield as _on_battlefield
 
 
 def _resolve_card_db(host_or_query: Any) -> Any | None:
@@ -90,67 +94,49 @@ def _resolve_card_db(host_or_query: Any) -> Any | None:
 
 
 def _lookup_card_record(host_or_query: Any, card: Any) -> Any | None:
-    rec = getattr(card, "card_record", None) or getattr(card, "record", None)
-    if rec is not None:
-        return rec
+    if card is None:
+        return None
+    attached = getattr(card, "card_record", None) or getattr(card, "record", None)
+    if attached is not None:
+        return attached
     db = _resolve_card_db(host_or_query)
     if db is None:
         return None
-    oracle_id = str(getattr(card, "oracle_id", "") or "")
-    if oracle_id and hasattr(db, "by_oracle_id"):
+    oracle_id = getattr(card, "oracle_id", None)
+    for method_name, arg in (
+        ("by_oracle_id", str(oracle_id) if oracle_id else ""),
+        ("lookup", getattr(card, "printed_name", None) or ""),
+    ):
+        if not arg:
+            continue
+        fn = getattr(db, method_name, None)
+        if not callable(fn):
+            continue
         try:
-            found = db.by_oracle_id(oracle_id)
-            if found is not None:
-                return found
+            rec = fn(arg)
+            if rec is not None:
+                return rec
         except Exception:
-            pass
-    name = str(getattr(card, "printed_name", "") or "")
-    if name and hasattr(db, "lookup"):
-        try:
-            found = db.lookup(name)
-            if found is not None:
-                return found
-        except Exception:
-            pass
+            continue
     return None
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    tl = getattr(card, "type_line", None)
-    if isinstance(tl, str) and tl:
-        return tl
-    annotations = getattr(card, "annotations", None)
-    if isinstance(annotations, Mapping):
-        ann_tl = annotations.get("type_line")
-        if isinstance(ann_tl, str) and ann_tl:
-            return ann_tl
-        copied = annotations.get("copied_characteristics")
-        if isinstance(copied, Mapping):
-            ctl = copied.get("type_line")
-            if isinstance(ctl, str) and ctl:
-                return ctl
-    rec = _lookup_card_record(host_or_query, card)
-    if rec is not None:
-        rec_tl = getattr(rec, "type_line", None)
-        if isinstance(rec_tl, str) and rec_tl:
-            return rec_tl
-    return ""
+    return shared_card_type_line_ordered(host_or_query, card, steps=("card", "ann", "ann_copied", "rec"), record_for_fn=_lookup_card_record, require_strip=False)
 
 
 def _card_types(host_or_query: Any, card: Any) -> set[str]:
     tl = _card_type_line(host_or_query, card)
-    if tl:
-        return set(type_parts(tl)[0])
-    return set()
+    return set(type_parts(tl)[0]) if tl else set()
 
 
 def _is_creature(host_or_query: Any, card: Any) -> bool:
+    if card is None:
+        return False
     if "creature" in _card_types(host_or_query, card):
         return True
-    annotations = getattr(card, "annotations", None)
-    if isinstance(annotations, Mapping) and annotations.get("is_creature") is True:
-        return True
-    return False
+    ann = getattr(card, "annotations", None)
+    return isinstance(ann, Mapping) and ann.get("is_creature") is True
 
 
 def _is_artifact_or_creature(host_or_query: Any, card: Any) -> bool:
@@ -164,8 +150,9 @@ def _is_artifact_or_creature(host_or_query: Any, card: Any) -> bool:
     return False
 
 
-from .semantic_runtime_helpers_03 import shared_log_event_69e6ee2a as _log_event
-from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
+from .event_logging import log_event_raw_active as _log_event
+from ..token_creation_identity import create_clue_token_instance
+from .effect_source_binding import shared_bind_actor_source_fields
 
 
 def _spend_generic_mana_from_pool(player: Any, amount: int) -> bool:
@@ -199,93 +186,45 @@ def _spend_generic_mana_from_pool(player: Any, amount: int) -> bool:
 
 def _move_card_to_exile(sink: Any, card: Any, exiling_controller: str) -> bool:
     """Move ``card`` to its owner's exile zone using ``ZoneTransitionOwner``."""
-    object_id = str(getattr(card, "object_id", "") or "")
-    card_owner = _card_owner(card)
-    if not object_id or not card_owner:
+    if card is None:
         return False
-    try:
-        from ..zone_transitions import ZoneTransitionOwner
-
-        owner = ZoneTransitionOwner(sink)
-        owner.move_card(
-            object_id,
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return False
+    card_owner = _card_owner(card)
+    if not card_owner:
+        return False
+    moved = dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
+            oid,
             "exile",
             controller=card_owner,
-            exiling_controller=exiling_controller,
-        )
-        return True
-    except Exception:
-        pass
-
-    state = _resolve_state(sink)
-    old_zone = str(getattr(card, "zone", "") or "").lower()
-    old_ctrl = _card_controller(card)
-    players = getattr(state, "players", None) or {}
-    for seat in dict.fromkeys((old_ctrl, card_owner)):
-        pstate = players.get(seat)
-        if pstate is None:
-            continue
-        zones = getattr(pstate, "zones", None)
-        if isinstance(zones, dict):
-            src_list = zones.get(old_zone)
-            if isinstance(src_list, list):
-                src_list[:] = [
-                    x for x in src_list if x != object_id and x != getattr(card, "ref", None)
-                ]
-    dst_pstate = players.get(card_owner)
-    if dst_pstate is not None:
-        zones = getattr(dst_pstate, "zones", None)
-        if isinstance(zones, dict):
-            exile_list = zones.setdefault("exile", [])
-            if isinstance(exile_list, list) and object_id not in exile_list:
-                exile_list.append(object_id)
-    card.zone = "exile"
-    card.controller = card_owner
-    card.tapped = False
-    card.marked_damage = 0
-    return True
+            exiling_controller=exiling_controller or None,
+        ),
+    ).moved
+    if moved:
+        card.marked_damage = 0
+    return moved
 
 
 def _create_clue_token(sink: Any, controller: str) -> str:
     """Create a Clue artifact token under ``controller`` (CR 111.10f)."""
-    from ..entity_models import CardInstance
-
-    state = _resolve_state(sink)
-    cards = getattr(state, "cards", None)
-    if not isinstance(cards, dict):
-        return ""
-    seq = len(cards) + 1
-    while f"tok_clue_{seq}" in cards:
-        seq += 1
-    oid = f"tok_clue_{seq}"
-    ref = f"clue_token_{seq}"
-    token = CardInstance(
-        object_id=oid,
-        ref=ref,
+    return create_clue_token_instance(
+        _resolve_state(sink),
+        controller,
+        oid_prefix="tok_clue_",
+        ref_prefix="clue_token_",
         oracle_id="",
-        printed_name="Clue",
-        marked_damage=0,
-        annotations={
-            "is_token": True,
-            "type_line": "Token Artifact — Clue",
+        type_line="Token Artifact — Clue",
+        extra_annotations={
             "colors": [],
             "subtype": "Clue",
             "activated_abilities": ['{2}, Sacrifice this token: Draw a card.'],
         },
-        zone="battlefield",
-        owner=controller,
-        controller=controller,
+        set_is_token_attr=True,
     )
-    if hasattr(token, "is_token"):
-        try:
-            token.is_token = True
-        except Exception:
-            pass
-    cards[oid] = token
-    player = (getattr(state, "players", None) or {}).get(controller)
-    if player is not None:
-        player.zones.setdefault("battlefield", []).append(oid)
-    return ref
 
 
 # ---------------------------------------------------------------------------
@@ -294,8 +233,7 @@ def _create_clue_token(sink: Any, controller: str) -> str:
 
 def legal_waterbend_candidates(host_or_query: Any, seat: str) -> tuple[str, ...]:
     """Return sorted refs of untapped, non-phased-out artifacts/creatures controlled by ``seat``."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if not _on_battlefield(card):
@@ -316,17 +254,21 @@ def legal_waterbend_candidates(host_or_query: Any, seat: str) -> tuple[str, ...]
 def legal_hand_card_refs(host_or_query: Any, seat: str) -> tuple[str, ...]:
     """Return sorted refs of cards currently in ``seat``'s hand."""
     state = _resolve_state(host_or_query)
-    player = (getattr(state, "players", None) or {}).get(seat)
-    if player is None:
+    pstate = (getattr(state, "players", None) or {}).get(seat)
+    if pstate is None:
         return ()
     cards = getattr(state, "cards", None) or {}
     refs: list[str] = []
-    for oid in player.zones.get("hand", ()):
+    seen: set[str] = set()
+    for oid in (getattr(pstate, "zones", None) or {}).get("hand") or ():
         card = cards.get(oid)
-        if card is not None:
-            ref = str(getattr(card, "ref", "") or "")
-            if ref and ref not in refs:
-                refs.append(ref)
+        if card is None:
+            continue
+        ref = str(getattr(card, "ref", "") or "")
+        if not ref or ref in seen:
+            continue
+        seen.add(ref)
+        refs.append(ref)
     return tuple(sorted(refs))
 
 
@@ -334,15 +276,12 @@ def legal_sold_out_targets(host_or_query: Any) -> tuple[str, ...]:
     """Return sorted refs of all creatures on the battlefield."""
     state = _resolve_state(host_or_query)
     cards = getattr(state, "cards", None) or {}
-    refs: list[str] = []
-    for card in cards.values():
-        if not _on_battlefield(card):
-            continue
-        if _is_creature(host_or_query, card):
-            ref = str(getattr(card, "ref", "") or "")
-            if ref and ref not in refs:
-                refs.append(ref)
-    return tuple(sorted(refs))
+    refs = [
+        str(card.ref)
+        for card in cards.values()
+        if getattr(card, "ref", None) and _on_battlefield(card) and _is_creature(host_or_query, card)
+    ]
+    return tuple(sorted(set(refs)))
 
 
 def creature_was_dealt_damage_this_turn(
@@ -435,10 +374,7 @@ def bind_p2_b5_43_effect(
     op = str(raw_effect.get("op") or "")
     if op not in P2_B5_43_OPS:
         return None
-    if raw_effect.get("p2_b5_43_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b5_43_version for {op}")
-
-    bound, controller, source_ref = shared_bind_actor_source_fields(host, item, raw_effect)
+    bound, controller, source_ref = shared_bind_versioned_actor_source(host, item, raw_effect, version_key="p2_b5_43_version", op=op, bind_fn=shared_bind_actor_source_fields)
     bound["turn_sequence"] = _current_turn_sequence(host)
 
     item_ctx = getattr(item, "context", None)

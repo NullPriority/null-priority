@@ -16,6 +16,7 @@ from dataclasses import dataclass
 import random
 from typing import Any
 from .p2_common import card_subtypes as _card_subtypes, card_types as _card_types
+from .p2_sa_col_1_common import has_klingon_or_warrior_subtype
 
 FAMILY_CARDS: tuple[str, ...] = (
     "The Promise of Kahless",
@@ -39,12 +40,9 @@ USS_ENTERPRISE_C_CAPABILITY = (
     "trigger.etb_or_dies.optional_discard_hand_draw_equal"
 )
 
-_KLINGON_OR_WARRIOR = frozenset({"klingon", "warrior"})
-
-
 def is_klingon_or_warrior(card: Mapping[str, Any]) -> bool:
     """Return True if ``card`` has the Klingon or Warrior subtype."""
-    return bool(_card_subtypes(card) & _KLINGON_OR_WARRIOR)
+    return has_klingon_or_warrior_subtype(_card_subtypes(card))
 
 
 def is_klingon_or_warrior_creature(card: Mapping[str, Any]) -> bool:

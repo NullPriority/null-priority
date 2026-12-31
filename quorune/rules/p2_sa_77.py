@@ -29,6 +29,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
+from .dependency_validators import card_mana_value_from_mapping
 from .p2_common import WUBRG_SET as WUBRG_COLORS
 
 # Capability IDs
@@ -176,11 +177,7 @@ def resolve_camp_fortify_activate(
 
 def _card_mana_value(card: Mapping[str, Any] | None) -> int | None:
     """Return the mana value of a card (treating {X} as 0, CR 202.3e)."""
-    if card is None:
-        return None
-    if "mana_value" in card:
-        return max(0, int(card["mana_value"]))
-    return 0
+    return card_mana_value_from_mapping(card, allow_none=True, clamp_nonneg=True)
 
 
 def resolve_cait_cage_brawler_attack_trigger(

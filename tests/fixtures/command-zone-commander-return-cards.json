@@ -174,6 +174,57 @@
       "released_at": "2026-01-01",
       "toughness": "2",
       "type_line": "Legendary Creature — Human"
+    },
+    {
+      "cmc": 6.0,
+      "color_identity": [
+        "B",
+        "U",
+        "W"
+      ],
+      "colors": [
+        "B",
+        "U",
+        "W"
+      ],
+      "defense": null,
+      "keywords": [],
+      "layout": "normal",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "not_legal",
+        "commander": "legal",
+        "competitivebrawl": "not_legal",
+        "duel": "restricted",
+        "future": "not_legal",
+        "gladiator": "not_legal",
+        "historic": "not_legal",
+        "legacy": "legal",
+        "modern": "not_legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "legal",
+        "pioneer": "not_legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "not_legal",
+        "tlr": "not_legal",
+        "vintage": "legal"
+      },
+      "loyalty": null,
+      "mana_cost": "{3}{W}{U}{B}",
+      "name": "Oloro, Ageless Ascetic",
+      "oracle_id": "620ff5f2-7d3f-467f-943d-3b62c2135023",
+      "oracle_text": "At the beginning of your upkeep, you gain 2 life.\nWhenever you gain life, you may pay {1}. If you do, draw a card and each opponent loses 1 life.\nAt the beginning of your upkeep, if Oloro is in the command zone, you gain 2 life.",
+      "power": "4",
+      "produced_mana": [],
+      "released_at": "2025-05-19",
+      "toughness": "5",
+      "type_line": "Legendary Creature — Giant Soldier"
     }
   ],
   "rulings": [
@@ -224,6 +275,54 @@
       "oracle_id": "115bc79e-a109-42d7-ac58-2ee8dc0a959f",
       "published_at": "2021-04-16",
       "source": "wotc"
+    },
+    {
+      "comment": "In a Two-Headed Giant game, life gained by your teammate won't cause the ability to trigger, even though it causes your team's life total to increase.",
+      "oracle_id": "620ff5f2-7d3f-467f-943d-3b62c2135023",
+      "published_at": "2013-10-17",
+      "source": "wotc"
+    },
+    {
+      "comment": "In some unusual cases, you can gain life even though your life total actually decreases. For example, if you are being attacked by two 3/3 creatures and you block one with a 2/2 creature with lifelink, your life total will decrease by 1 even though you've gained 2 life. Oloro's second ability would trigger.",
+      "oracle_id": "620ff5f2-7d3f-467f-943d-3b62c2135023",
+      "published_at": "2013-10-17",
+      "source": "wotc"
+    },
+    {
+      "comment": "If Oloro is your commander, its last ability will trigger at the beginning of the upkeep step on your first turn.",
+      "oracle_id": "620ff5f2-7d3f-467f-943d-3b62c2135023",
+      "published_at": "2013-10-17",
+      "source": "wotc"
+    },
+    {
+      "comment": "If two creatures you control with lifelink deal combat damage at the same time, Oloro's ability will trigger twice. However, if a single creature with lifelink deals combat damage to multiple creatures, players, and/or planeswalkers at the same time (perhaps because it has trample or was blocked by more than one creature), the ability will trigger only once.",
+      "oracle_id": "620ff5f2-7d3f-467f-943d-3b62c2135023",
+      "published_at": "2013-10-17",
+      "source": "wotc"
+    },
+    {
+      "comment": "You decide whether to pay {1} as the second ability resolves. If you do, you'll draw a card and each opponent will lose 1 life.",
+      "oracle_id": "620ff5f2-7d3f-467f-943d-3b62c2135023",
+      "published_at": "2013-10-17",
+      "source": "wotc"
+    },
+    {
+      "comment": "Oloro's first ability works only if Oloro is on the battlefield.",
+      "oracle_id": "620ff5f2-7d3f-467f-943d-3b62c2135023",
+      "published_at": "2013-10-17",
+      "source": "wotc"
+    },
+    {
+      "comment": "Oloro's second ability triggers just once for each life-gaining event, no matter how much life is gained.",
+      "oracle_id": "620ff5f2-7d3f-467f-943d-3b62c2135023",
+      "published_at": "2013-10-17",
+      "source": "wotc"
+    },
+    {
+      "comment": "Oloro, Ageless Ascetic is banned as a commander in Duel Commander format, but it may be part of your deck.",
+      "oracle_id": "620ff5f2-7d3f-467f-943d-3b62c2135023",
+      "published_at": "2015-01-19",
+      "source": "scryfall"
     }
   ],
   "schema_version": 1,

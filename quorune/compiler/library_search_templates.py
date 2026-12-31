@@ -29,7 +29,9 @@ from ..library_search_model import (
     SEARCH_NONCREATURE_SUBTYPES,
     SEARCH_SUBTYPES,
 )
+from .direct_target import _split_direct_or_terms as _or_terms
 from .fixed_numbers import FIXED_COUNT_PATTERN, fixed_number
+from .descriptor_template_common import player_target_schema
 
 
 FIXED_LIBRARY_SEARCH_MECHANIC_ID = "fixed-library-search-to-battlefield"
@@ -119,14 +121,6 @@ def dragon_graveyard_copy_search_template(text, *, source_name):
     return (
         "dragon-graveyard-search-and-self-copy-v1", (dragon_graveyard_copy_search_effect(),), None,
         (DRAGON_GRAVEYARD_COPY_SEARCH_MECHANIC,),
-    )
-
-
-def _or_terms(value: str) -> tuple[str, ...]:
-    return tuple(
-        part.strip()
-        for part in re.split(r",\s*(?:or\s+)?|\s+or\s+", value)
-        if part.strip()
     )
 
 
@@ -323,7 +317,8 @@ def _disjunctive_selector(quality, *, destination, mana_value):
 def _counted_search_selector(match, *, destination):
     quality = match["quality"] or ""
     if quality.casefold().startswith("colorless "):
-        from _quorune_rules_native import native_counted_search_colorless_creature
+        from ..native_rules import native
+        native_counted_search_colorless_creature = native.native_counted_search_colorless_creature
 
         query = (ObjectQuerySpec(types_all=("creature",), colorless=True)
                  if native_counted_search_colorless_creature(quality) else None)
@@ -398,10 +393,17 @@ def fixed_counted_library_search_effect_template(
         "search your library for an artifact or dragon card, put that card onto the battlefield, then shuffle."
     ):
         return artifact_or_dragon_battlefield_search()
-    if normalized.casefold() == ("search your library for up to two creature cards with different names, "
-                                  "reveal them, put them into your hand, then shuffle."):
+    distinct = re.fullmatch(
+        r"Search your library for up to (?P<scope>two creature|three Aura) cards with different names, "
+        r"reveal them, put them into your hand, then shuffle\.", normalized, re.I,
+    )
+    if distinct:
+        count, quality = distinct["scope"].split()
+        query = _search_query(quality, destination="hand")
+        if query is None:
+            return None
         return FixedCountedLibrarySearchTemplate(
-            2, True, FrozenMap({"types": ["creature"]}), "hand", True, different_names=True,
+            fixed_number(count), True, FrozenMap(_selector(query)), "hand", True, different_names=True,
         )
     if normalized.casefold() == ("search your library for up to two basic land cards that share a land type, "
                                   "put them onto the battlefield tapped, then shuffle."):
@@ -645,7 +647,7 @@ def target_player_basic_land_search_template(text: str):
     """Lower the complete activated target-player search result."""
     if not _TARGET_PLAYER_BASIC_LAND_SEARCH.fullmatch(" ".join(text.split())):
         return None
-    target = {"zones": ["player"], "categories": ["player"], "player_relation": "any", "count": 1}
+    target = player_target_schema()
     return (
         "fixed-target-player-basic-land-search-v21",
         (target_player_basic_land_search_effect(),),

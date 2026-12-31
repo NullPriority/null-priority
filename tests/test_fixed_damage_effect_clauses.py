@@ -28,11 +28,10 @@ from quorune.oracle_ir import (
     generated_programs,
     register_generated_programs,
 )
-from quorune.model import StackItem
+from stack_item_support import stage_spell as _stage_spell
 from quorune.record import (
     authoritative_state_hash,
     checkpoint_envelope,
-    replay_record,
 )
 from quorune.rules.capabilities import (
     capability_dependencies_for_node,
@@ -42,6 +41,9 @@ from quorune.rules import damage_capability_shapes
 from quorune.semantics import SemanticProgram, SemanticRegistry
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from engine_advance_support import (
+    reset_session_checkpoint_and_logs,
+)
 
 
 class FixedDamageEffectTemplateTests(unittest.TestCase):
@@ -868,36 +870,13 @@ class FixedDamageEffectRuntimeTests(unittest.TestCase):
 
     @staticmethod
     def stage_spell(session, source, program, *, targets=()):
-        engine = session.engine
-        engine._remove_from_zone(source)
-        engine._reset_zone_change(source, "stack")
-        source.zone = "stack"
-        source.controller = "A"
-        engine.state.stack.append(
-            StackItem(
-                stack_id=f"stack:{source.ref}",
-                ref=f"S-{source.ref}",
-                kind="spell",
-                controller="A",
-                label=source.printed_name,
-                card_object_id=source.object_id,
-                source_object_id=source.object_id,
-                semantic_key=program.key,
-                targets=list(targets),
-                default_destination="graveyard",
-                visibility=list(engine.seats),
-                context={"targets_chosen_at_creation": True},
-            )
+        _stage_spell(
+            session,
+            source,
+            program,
+            targets=targets,
+            checkpoint_fn=checkpoint_envelope,
         )
-        engine.state.active_player = "A"
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
-        engine._grant_priority("A")
-        engine._issue_priority("A")
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
 
     @staticmethod
     def pass_stack(session):
@@ -1249,9 +1228,7 @@ class FixedDamageEffectRuntimeTests(unittest.TestCase):
             for row in packet["decision"]["ctx"]["legal"]["actions"]
             if row["id"] == f"activate:{source.ref}:ab1"
         )
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         self.assertIn(target.ref, action["target_schema"]["legal_refs"])
         self.assertNotIn("B", action["target_schema"]["legal_refs"])
@@ -1330,9 +1307,7 @@ class FixedDamageEffectRuntimeTests(unittest.TestCase):
             for row in packet["decision"]["ctx"]["legal"]["actions"]
             if row["id"] == f"activate:{source.ref}:ab1"
         )
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         self.assertIn(target.ref, action["target_schema"]["legal_refs"])
         before_rejection = authoritative_state_hash(engine.state)
@@ -1422,9 +1397,7 @@ class FixedDamageEffectRuntimeTests(unittest.TestCase):
         self.assertEqual(previous_identity, item.context["card_object_identity"])
         self.assertEqual("semantic.target", engine.state.pending_decision.kind)
         self.assertIsNone(session.packet("pilot:B", full=True)["decision"])
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         selected = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": "choose", "targets": [target.ref]},
@@ -1466,9 +1439,7 @@ class FixedDamageEffectRuntimeTests(unittest.TestCase):
             if row["id"] == f"activate:{source.ref}:ab1"
         )
         source_ref = source.ref
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         self.assertIn(source_ref, action["target_schema"]["legal_refs"])
         result = scenario.accepted_action(self, session.act,

@@ -52,6 +52,10 @@ _OTHER_NONLAND_SELECTION = re.compile(
     r"Create a 1/1 white Soldier creature token for each permanent exiled this way\.",
     re.I,
 )
+_OPTIONAL_ATTACK_DEFENDING_CREATURE_EXILE = re.compile(
+    r"^you may exile target creature defending player controls until (?P<source>.+?) leaves the battlefield\.?$",
+    re.I,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -194,3 +198,41 @@ def conditional_source_exile_template(text: str, *, card_name: str,
     schema.pop('count', None)
     schema['up_to' if minimum == 0 else 'count'] = maximum
     return ConditionalSourceExileTemplate(FrozenMap(schema))
+
+
+def optional_attack_exile_until_leaves_result(binding, body: str, *, card_name: str):
+    """Compile an optional self-attack exile of defending player's creature until source leaves."""
+    if binding is None or type(body) is not str:
+        return None
+    event = getattr(binding, "event", None)
+    if (
+        (getattr(event, "value", None), getattr(binding, "active_zone", None), getattr(binding, "variant", None))
+        != ("creature.attacks", "battlefield", "source_attacks")
+        or getattr(binding, "event_condition", None) != {"field": "card", "op": "eq", "value": "$source.ref"}
+        or getattr(binding, "body", None) != body
+    ):
+        return None
+    match = _OPTIONAL_ATTACK_DEFENDING_CREATURE_EXILE.fullmatch(" ".join(body.strip().split()))
+    if match is None:
+        return None
+    source = match["source"]
+    if source_self_permanent_type(source) is None and not SourceReferenceSpec(card_name).matches(source):
+        return None
+    from .direct_target import DirectPermanentTargetSpec
+    from .optional_effect_templates import FIXED_OPTIONAL_EFFECT_MECHANIC, OPTIONAL_EFFECT_OPERATION
+
+    schema = DirectPermanentTargetSpec(
+        types_any=("creature",), controller_seat="$context.defending_player",
+    ).to_target_schema()
+    _template, pair, out_schema, mechanics = ConditionalSourceExileTemplate(FrozenMap(schema)).compiled()
+    wrapper = {
+        "op": OPTIONAL_EFFECT_OPERATION,
+        "player": "$controller",
+        "effects": list(pair),
+    }
+    return (
+        "optional-attack-exile-until-leaves-v1",
+        (wrapper,),
+        out_schema,
+        (FIXED_OPTIONAL_EFFECT_MECHANIC, *mechanics),
+    ), False

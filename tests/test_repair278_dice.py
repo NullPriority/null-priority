@@ -1,6 +1,5 @@
 import unittest
 from tests.test_closure273_20_storage import stored_finish
-from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from tests import test_stored_dice as fixtures

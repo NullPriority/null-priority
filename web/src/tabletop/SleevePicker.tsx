@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { errorMessage } from "../api";
 import { evolves, localPrint, sleeveName, sleeveStyles, stockSleeve, type Sleeve } from "./sleeveArt";
 import { progress, ranks, tableSleeveKey } from "./deckAppearance";
 import styles from "./sleeves.module.css";
@@ -70,7 +71,7 @@ export function usePlayerSleeve(guest: string, enabled: boolean) {
     } catch (error) {
       if (ticket === generation.current) setChoice({
         key, sleeve: active?.sleeve ?? stockSleeve("Meridian"), custom: active?.custom,
-        message: error instanceof Error ? error.message : "Couldn’t use that image.",
+        message: errorMessage(error, "Couldn’t use that image."),
       });
     }
   }

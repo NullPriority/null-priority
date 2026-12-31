@@ -115,7 +115,7 @@ class ThirdCurrentLifeCompilerTests(unittest.TestCase):
 
     def test_third_runtime_passes_each_current_life_amount_to_one_canonical_loss_batch(self):
         from types import SimpleNamespace as Row
-        from quorune.effect_runtime.fractional_life import apply_fractional_life_loss
+        from quorune.effect_runtime.life_effects import apply_fractional_life_loss
         import quorune.effect_runtime.life_effects as owner
         lives={'A':13,'B':2,'C':3,'D':40};losses={'A':5,'B':1,'C':1,'D':14};seen=[]
         host=Row(active_seats=tuple(lives),state=Row(players={p:Row(life=n) for p,n in lives.items()}),_log=lambda *a,**kw:None)
@@ -260,16 +260,14 @@ class ThirdCurrentLifeNativeTests(InheritedNativeFixture,unittest.TestCase):
 
     def test_genuinely_verified_third_owner_withdrawal_blocks_full_original_preserving_existing_half(self):
         import copy
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from scripts.update_capability_evidence import discover_tests
         raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         doc=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         known=set(discover_tests(ROOT).values());changed=copy.deepcopy(raw)
         next(r for r in changed['capabilities'] if r['id']==THIRD_LIFE_CAPABILITY).update(status='blocked',blockers=['Third owner withdrawn'])
-        registry=CapabilityRegistry(changed);index=build_index(registry_value=changed,declaration_source=doc,discovered_test_ids=known)
-        registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+        registry = build_verified_capability_registry(changed, declaration_source=doc, discovered_test_ids=known)
         self.assertNotEqual('exact',compile_oracle_card(self.db.lookup('Dire Fleet Ravager'),capability_registry=registry,capability_profile='commander_review').status)
         self.assertEqual('exact',compile_oracle_card(self.db.lookup('Fraying Omnipotence'),capability_registry=registry,capability_profile='commander_review').status)
         from quorune.oracle_ir import register_generated_programs

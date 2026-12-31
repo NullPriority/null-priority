@@ -10,13 +10,14 @@ from unittest.mock import patch
 from common import ROOT
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.public_exile_result_model import PUBLIC_EXILE_RESULT_CAPABILITY, PublicExileFollowup
 from scripts.build_test_database import build_fixture_database
 from test_bound_effect_programs import record
 import test_bound_effect_programs as bound_actions
 import test_composition_commander_departure as composition_controls
 from native_database_fixture import native_database_teardown, finish_bound_native_database
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 class PublicExileFollowupCompilerTests(unittest.TestCase):
@@ -57,18 +58,12 @@ class PublicExileFollowupCompilerTests(unittest.TestCase):
                 PublicExileFollowup.from_dict({**descriptor, key: value})
 
     def test_public_exile_followup_withdrawal_retains_plain_graveyard_exile(self):
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from capability_evidence_support import build_verified_capability_registry
 
         raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         capability = next(row for row in raw["capabilities"] if row["id"] == PUBLIC_EXILE_RESULT_CAPABILITY)
         capability.update(status="blocked", blockers=["Committed public exile quantity withdrawn"])
-        registry = CapabilityRegistry(raw)
-        declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
-        evidence = build_index(registry_value=raw, declaration_source=declarations,
-                               discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(evidence, registry=registry))
+        registry = build_verified_capability_registry(raw)
         plain = "Exile target player's graveyard."
         counted = plain + " You gain 1 life for each card exiled this way."
         ir = compile_oracle_card(record(counted), capability_registry=registry)
@@ -95,13 +90,9 @@ class PublicExileFollowupCompilerTests(unittest.TestCase):
                 witness()
 
 
+@bind_witness_methods(bound_actions.BoundEffectProgramRuntimeTests, "session", "add", "checkpoint", "resolve", "replay")
 class PublicExileFollowupNativeTests(unittest.TestCase):
     register_fixture_cards_on_add = True
-    session = bound_actions.BoundEffectProgramRuntimeTests.session
-    add = bound_actions.BoundEffectProgramRuntimeTests.add
-    checkpoint = bound_actions.BoundEffectProgramRuntimeTests.checkpoint
-    resolve = bound_actions.BoundEffectProgramRuntimeTests.resolve
-    replay = bound_actions.BoundEffectProgramRuntimeTests.replay
     priority = composition_controls.CompositionCommanderDepartureTests.priority
     cast = composition_controls.CompositionCommanderDepartureTests.cast
     assert_closed = composition_controls.CompositionCommanderDepartureTests.assert_closed

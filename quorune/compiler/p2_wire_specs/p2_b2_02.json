@@ -143,7 +143,7 @@
             "continuous.resolution.fixed_characteristics_until_end_of_turn"
           ],
           "lowerable": true,
-          "reason": "Stage B runtime wired via NiptonLotteryHandler and execute_nipton_lottery_intent; awaiting trust-prom promotion of spell.random.nipton_lottery_steal_untap_haste_wipe."
+          "reason": "The complete random choice, temporary control, untap, haste and destruction spell requires its registered capabilities."
         }
       ]
     },

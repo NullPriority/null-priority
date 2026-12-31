@@ -8,13 +8,13 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup, bound_native_database_setup
+from native_database_fixture import bound_native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.errors import GameRuleError
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.replacement.immutable import thaw_value
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.evidence import validate_capability_evidence_index
 from quorune.rules.evidence_storage import read_evidence_document
 from quorune.rules.keep_three_sacrifice import KEEP_THREE_SACRIFICE_CAPABILITY, KEEP_THREE_SACRIFICE_FIELD

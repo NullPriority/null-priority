@@ -12,6 +12,7 @@ from ..continuous_conditions import (
 from ..counter_names import normalized_counter_name
 from ..public_history_query_model import PublicHistoryQuerySpec
 from ..replacement.immutable import immutable_fingerprint
+from .condition_schema_common import opponent_step_condition
 
 
 CAPABILITY = "counter.producer.optional_opponent_end_step_zero_life_loss"
@@ -31,10 +32,7 @@ DEPENDENCIES = (
 
 
 def opponent_end_step():
-    return {"all": [
-        {"field": "step", "op": "eq", "value": "end_step"},
-        {"field": "player", "op": "ne", "value": "$source.controller"},
-    ]}
+    return opponent_step_condition("end_step")
 
 
 def matches_occurrence(event, condition):

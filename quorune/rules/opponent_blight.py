@@ -8,6 +8,7 @@ from dataclasses import dataclass
 
 from ..creature_subtypes import canonical_creature_subtype
 from ..replacement.immutable import FrozenMap
+from .rdup_5_common import single_effect_node_capabilities
 
 OPPONENT_BLIGHT_OPERATION = "blight_opponents"
 OPPONENT_BLIGHT_BATCH_KIND = "opponent_blight_batch"
@@ -137,13 +138,12 @@ class OpponentBlightBatchIntent:
 
 
 def fixed_opponent_blight_node_capabilities(*, effects, target_schema, mechanic_ids):
-    if target_schema is not None or len(effects) != 1 or OPPONENT_BLIGHT_MECHANIC not in mechanic_ids:
-        return ()
-    try:
-        validate_opponent_blight_effect(effects[0])
-    except ValueError:
-        return ()
-    return (OPPONENT_BLIGHT_CAPABILITY,)
+    return single_effect_node_capabilities(
+        effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids,
+        mechanic=OPPONENT_BLIGHT_MECHANIC,
+        payload_dependencies_fn=validate_opponent_blight_effect,
+        capabilities=(OPPONENT_BLIGHT_CAPABILITY,), exceptions=(ValueError,),
+    )
 
 
 def opponent_blight_program_dependencies(program):

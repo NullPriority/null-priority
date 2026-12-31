@@ -4,7 +4,8 @@ from dataclasses import replace
 import json
 import unittest
 
-from inherited_composition_fixture import InheritedNativeFixture
+from inherited_composition_fixture import InheritedNativeFixture, SelectedCatalogFixture
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.optional_target_results import optional_target_result_payload_dependencies
@@ -13,6 +14,171 @@ from quorune.rules.optional_target_results import optional_target_result_payload
 CARD = "Cityscape Leveler"
 FIXTURE = "source-cast-attack-optional-removal-cards.json"
 EVENTS = ("spell.cast", "creature.attacks")
+
+
+class SharedCastDeathTokenTests(SelectedCatalogFixture, unittest.TestCase):
+    setUpClass = native_fixture.native_database_setup(filename="cast-death-token.sqlite3", sources=("source-cast-attack-optional-removal-cards.json",))
+    name = "Eldrazi Repurposer"
+
+    def setUp(self):
+        self.use_selected_catalog()
+
+    def test_one_printed_result_has_two_subscriptions_and_one_mana_grant(self):
+        record = self.db.lookup(self.name, fuzzy=False)
+        self.assertEqual("ae3e5c80-6a6a-4781-a7b9-4d63357ffa3b", record.oracle_id)
+        self.assertEqual(("G",), record.color_identity)
+        for options in ({}, {"capability_profile": "commander_review"}):
+            ir = compile_oracle_card(record, capability_registry=self.registry, **options)
+            self.assertEqual("exact", ir.status, ir.material_residuals)
+            devoid, cast, death, mana = ir.faces[0].nodes
+            self.assertEqual(("continuous", "all"), (devoid.event, devoid.active_zone))
+            self.assertEqual(("spell.cast", "stack"), (cast.event, cast.active_zone))
+            self.assertEqual(("creature.dies.self", "battlefield"), (death.event, death.active_zone))
+            self.assertEqual("granted_mana_ability", mana.kind)
+            self.assertEqual(3, len({cast.node_id, death.node_id, mana.node_id}))
+            self.assertEqual(cast.span, death.span)
+            self.assertEqual(cast.span, mana.span)
+            self.assertEqual(record.oracle_text[cast.span.start:cast.span.end], cast.text)
+            self.assertEqual(cast.text, death.text)
+            self.assertEqual(cast.effects, death.effects)
+            for parent in (cast, death):
+                self.assertIsNone(parent.target_schema)
+                self.assertIn("token.creation.typed_ability_definition", parent.capability_dependencies)
+                effect, = parent.effects
+                self.assertEqual(1, effect["quantity"])
+                self.assertEqual(1, len(effect["characteristics"]["ability_fragments"]))
+        for original, changed in (("this spell", "another spell"), ("this creature dies", "this creature phases out"),
+                                  ("Sacrifice this token", "Sacrifice another creature"), ("{C}", "{C}{C}")):
+            altered = replace(record, oracle_text=record.oracle_text.replace(original, changed))
+            self.assertNotEqual("exact", compile_oracle_card(altered, capability_registry=self.registry).status)
+
+    def spawns(self, game):
+        return [card for card in game.state.cards.values() if card.zone == "battlefield" and card.is_token]
+
+    def spend_spawn(self, game, seat):
+        spawn, = self.spawns(game)
+        self.assertEqual(seat, spawn.controller)
+        self.assertEqual("Eldrazi Spawn Token", game.engine.display_name(spawn.object_id))
+        self.assertFalse(game.engine._effective_card_data(spawn)["colors"])
+        self.assertEqual({"eldrazi", "spawn"}, game.engine._effective_type_parts(spawn)[1])
+        self.assertEqual((0, 1), tuple(game.engine._numeric_stat(spawn.object_id, stat)
+                                      for stat in ("power", "toughness")))
+        ability, = game.engine._activated_abilities(spawn)
+        self.assertTrue(ability.mana_ability and ability.sacrifice_source)
+        self.priority(game, seat)
+        actions = game.packet("pilot:" + seat, full=True)["decision"]["ctx"]["legal"]["actions"]
+        action, = (row for row in actions if row["id"].startswith("activate:" + spawn.ref + ":"))
+        command = {"action_id": action["id"], "pay": "auto", "mana_output": {"C": 1}}
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:D", command)
+        before = game.state.players[seat].mana_pool.get("C", 0)
+        stack = [item.ref for item in game.state.stack]
+        scenario.accepted_action(self, game.act, "pilot:" + seat, command)
+        self.assertEqual(before + 1, game.state.players[seat].mana_pool["C"])
+        self.assertEqual("outside", game.state.cards[spawn.object_id].zone)
+        self.assertEqual(stack, [item.ref for item in game.state.stack])
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, command)
+
+    def test_cast_survives_countering_parent_and_countering_is_not_death(self):
+        game = self.session(65123911)
+        source = self.add(game.engine, self.name, zone="hand")
+        answer = self.add(game.engine, "Counterspell", seat="B", zone="hand")
+        hidden = self.add(game.engine, "Unsummon", seat="D", zone="hand", ref="private-spawn-answer")
+        game.state.players["B"].mana_pool.update({"U": 2})
+        scenario.prepare_checkpoint(self, game, source, answer, mana={"C": 2, "G": 1})
+        self.assertFalse(game.engine._effective_card_data(source)["colors"])
+        self.cast_for(game, "A", source)
+        spell, trigger = game.state.stack
+        self.assertEqual(("spell", "triggered_ability"), (spell.kind, trigger.kind))
+        self.assertEqual(1, self.trigger_count(game, source))
+        self.assertFalse(game.engine._effective_card_data(game.state.cards[source.object_id])["colors"])
+        self.cast_for(game, "B", answer, [spell.ref])
+        self.resolve_top(game)
+        self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
+        self.assertFalse(game.engine._effective_card_data(game.state.cards[source.object_id])["colors"])
+        self.assertEqual([trigger.ref], [item.ref for item in game.state.stack])
+        self.assertFalse(self.spawns(game))
+        game = self.replay(game, load=True)
+        self.resolve_top(game)
+        self.assertFalse(game.state.stack)
+        self.spend_spawn(game, "A")
+        for viewer in ("pilot:A", "pilot:B", "pilot:C", "spectator"):
+            self.assertNotIn(hidden.ref, json.dumps(game.packet(viewer, full=True)))
+        self.replay(game, load=True)
+
+    def test_cast_precedes_entry_and_death_uses_last_controller_only(self):
+        game = self.session(65123912)
+        source = self.add(game.engine, self.name, zone="hand")
+        bear = self.add(game.engine, "Grizzly Bears", zone="hand")
+        theft = self.add(game.engine, "Turn Against", zone="hand", seat="B")
+        first = self.add(game.engine, "Lightning Bolt", zone="hand", seat="C", ref="bolt-other")
+        last = self.add(game.engine, "Lightning Bolt", zone="hand", seat="C", ref="bolt-source")
+        game.state.players["B"].mana_pool.update({"C": 4, "R": 1})
+        game.state.players["C"].mana_pool.update({"R": 2})
+        scenario.prepare_checkpoint(self, game, source, bear, theft, first, last, mana={"C": 3, "G": 2})
+        programs = [program for program in game.engine.semantics.programs_for_oracle(source.oracle_id)
+                    if program.event in ("spell.cast", "creature.dies.self")]
+        self.assertEqual(2, len({program.key for program in programs}))
+        self.assertTrue(all(game.engine.semantic_program_is_current_trusted(p) for p in programs))
+        self.cast_for(game, "A", source, reserve={"C": 1, "G": 1})
+        self.assertEqual(1, self.trigger_count(game, source))
+        self.resolve_top(game)
+        self.assertEqual("stack", game.state.cards[source.object_id].zone)
+        self.spend_spawn(game, "A")
+        self.resolve_top(game)
+        self.assertEqual("battlefield", game.state.cards[source.object_id].zone)
+        self.assertFalse(game.engine._effective_card_data(game.state.cards[source.object_id])["colors"])
+        self.assertFalse(game.state.stack)
+        self.cast_for(game, "A", bear)
+        self.assertEqual(0, self.trigger_count(game, source))
+        self.resolve_top(game)
+        self.cast_for(game, "C", first, [bear.ref])
+        self.resolve_top(game)
+        self.assertEqual("graveyard", game.state.cards[bear.object_id].zone)
+        self.assertFalse(game.state.stack)
+        self.assertFalse(self.spawns(game))
+        self.cast_for(game, "B", theft, [source.ref])
+        self.resolve_top(game)
+        self.assertEqual("B", game.state.cards[source.object_id].controller)
+        self.cast_for(game, "C", last, [source.ref])
+        self.resolve_top(game)
+        self.assertIn(source.object_id, game.state.players["A"].zones["graveyard"])
+        self.assertEqual(1, self.trigger_count(game, source))
+        trigger, = game.state.stack
+        self.assertEqual("B", trigger.controller)
+        self.assertFalse(self.spawns(game))
+        game = self.replay(game, load=True)
+        self.resolve_top(game)
+        self.spend_spawn(game, "B")
+        self.assertFalse(game.state.stack)
+        self.replay(game, load=True)
+
+    def test_ability_loss_preserves_devoid_then_color_effect_applies_and_bounce_is_not_death(self):
+        game = self.session(65123913)
+        source = self.add(game.engine, self.name)
+        other = self.add(game.engine, self.name, ref="second-repurposer")
+        before = self.add(game.engine, "Unsummon", zone="hand", ref="early-unsummon")
+        strip = self.add(game.engine, "Dress Down", zone="hand")
+        color = self.add(game.engine, "Thoughtlace", zone="hand")
+        bounce = self.add(game.engine, "Unsummon", zone="hand")
+        scenario.prepare_checkpoint(self, game, source, strip, color, bounce, mana={"C": 1, "U": 4})
+        self.cast_for(game, "A", before, [other.ref])
+        self.resolve_top(game)
+        self.assertEqual("hand", game.state.cards[other.object_id].zone)
+        self.assertFalse(game.state.stack)
+        self.assertFalse(self.spawns(game))
+        self.cast_for(game, "A", strip)
+        self.assertIsNone(self.resolve(game))
+        self.assertFalse(game.engine._effective_card_data(game.state.cards[source.object_id])["colors"])
+        self.cast_for(game, "A", color, [source.ref])
+        self.resolve_top(game)
+        self.assertEqual(["U"], game.engine._effective_card_data(game.state.cards[source.object_id])["colors"])
+        self.cast_for(game, "A", bounce, [source.ref])
+        self.resolve_top(game)
+        self.assertEqual("hand", game.state.cards[source.object_id].zone)
+        self.assertFalse(game.engine._effective_card_data(game.state.cards[source.object_id])["colors"])
+        self.assertFalse(game.state.stack)
+        self.assertFalse(self.spawns(game))
+        self.replay(game, load=True)
 
 
 class SourceCastAttackOptionalRemovalTests(InheritedNativeFixture, unittest.TestCase):

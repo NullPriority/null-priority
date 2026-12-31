@@ -51,7 +51,8 @@ def _price_matches(ability, cost):
 
 
 def compile_activation_result(ability, text, public_timing):
-    from _quorune_rules_native import C10Zack
+    from ..native_rules import native
+    C10Zack = native.C10Zack
     from ..compiler.activated_costs import activated_ability_cost
 
     if (_price_matches(ability, activated_ability_cost(ability, public_timing=public_timing))

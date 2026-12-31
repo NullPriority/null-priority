@@ -73,7 +73,8 @@ def room_source_material(text: str) -> str:
 def door_excess_life_result(binding, body):
     if binding.variant != OWN_DOOR_VARIANT or body != binding.body:
         return None
-    from _quorune_rules_native import DamageEventBindings
+    from ..native_rules import native
+    DamageEventBindings = native.DamageEventBindings
     from ..rules.door_excess_life import MECHANICS, damage_result, target_schema
 
     amount = DamageEventBindings.own_door_excess_life_amount(" ".join(body.split()))

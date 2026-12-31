@@ -88,7 +88,8 @@ def current_linked_emblem_play_source(state, seat, card):
         receipt = LinkedLoyaltyExileReceipt.from_dict(raw)
     except ValueError:
         return None
-    from _quorune_rules_native import linked_emblem_play_authorized
+    from ..native_rules import native
+    linked_emblem_play_authorized = native.linked_emblem_play_authorized
 
     source = receipt.source
     if linked_emblem_play_authorized(

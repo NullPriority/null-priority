@@ -15,7 +15,6 @@ Covers 2 single-card bundles:
 
 from __future__ import annotations
 
-import copy
 import json
 from pathlib import Path
 import unittest
@@ -26,7 +25,6 @@ from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
 from quorune.continuous_effect_state import expire_end_of_turn_continuous_effects
 from quorune.control_effects import synchronize_control_effects
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
 from quorune.fixed_token_production import FOOD_TOKEN_CHARACTERISTICS
 from quorune.model import CardInstance, GameConfig, StackItem
@@ -48,24 +46,18 @@ from quorune.semantic_runtime.combat_triggers_16_runtime import (
     ButterburEndStepFoodIntent,
     CallForAidIntent,
     P2_B3_12_INTENT_TYPES,
-    P2_B3_12_OPS,
     bind_p2_b3_12_effect,
     controller_controls_food,
     execute_p2_b3_12_intent,
 )
 from quorune.token_creation import create_tokens
+from session_fixture_support import make_filler_deck as _make_deck
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
+from stack_item_support import make_engine_stack_item
 
 _ROOT = Path(__file__).resolve().parents[1]
 _SPEC_PATH = _ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b3_12.json"
 _FRAGMENT_PATH = _ROOT / "local" / "cap-fragments" / "p2_sb_72.json"
-
-
-def _make_deck(name: str, commander_name: str, fill_name: str) -> DeckDefinition:
-    return DeckDefinition(
-        name,
-        [DeckEntry(commander_name, 1, "commander"), DeckEntry(fill_name, 40)],
-        [commander_name],
-    )
 
 
 def _make_3p_engine(card_db: CardDatabase) -> CommanderEngine:
@@ -87,9 +79,9 @@ def _put_permanent(
 ) -> CardInstance:
     rec = engine.card_db.lookup(name)
     ref = engine._next_ref("C")
-    oid = engine._stable_runtime_id("card", ref)
-    card = CardInstance(
-        object_id=oid,
+    target = getattr(engine, "state", engine)
+    card = _build_card_instance(
+        object_id=engine._stable_runtime_id("card", ref),
         ref=ref,
         oracle_id=rec.oracle_id,
         printed_name=rec.name,
@@ -100,9 +92,7 @@ def _put_permanent(
         known_to=list(engine.seats),
         revealed_to=[],
     )
-    engine.state.cards[oid] = card
-    engine.state.players[owner].zones["battlefield"].append(oid)
-    return card
+    return place_zone_card(target, card, seat=card.owner, strict=True)
 
 
 def _make_stack_item(
@@ -115,14 +105,11 @@ def _make_stack_item(
     source_object_id: str | None = None,
     card_object_id: str | None = None,
 ) -> StackItem:
-    ref = engine._next_ref("S")
-    item = StackItem(
-        stack_id=engine._stable_runtime_id("stack", ref),
-        ref=ref,
+    item = make_engine_stack_item(
+        engine,
         kind=kind,
         controller=controller,
         label=label,
-        visibility=list(engine.seats),
         targets=list(targets),
         source_object_id=source_object_id,
         card_object_id=card_object_id,

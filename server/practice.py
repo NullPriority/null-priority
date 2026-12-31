@@ -12,9 +12,10 @@ from uuid import uuid4
 from quorune import deck_list_fingerprint
 from quorune.deck import DeckDefinition, DeckEntry
 
+from .campaign_store import RULES as CAMPAIGN_RULES
 from .guided_practice import COURSES, DUEL, LEGACY_DUEL, SEED, TABLE, student_deck
 from .lesson_positions import RECIPES, TOPICS, position
-from .store import ServerStore, StoreConflict, StoreNotFound, token_hash, utc_now
+from .store import ServerStore, StoreConflict, StoreNotFound, require_session, token_hash, utc_now
 
 
 StartingSeat = Literal["A", "B"]
@@ -173,8 +174,8 @@ def lesson_for_room(store: ServerStore, *, room_id: str | None = None, game_id: 
 def practice_setup(store: ServerStore, owner: str, setup_id: str) -> PracticeSetup:
     with store._connection() as connection:
         row = connection.execute("""
-            SELECT * FROM practice_setups WHERE setup_id = ? AND owner_guest_id = ?
-        """, (setup_id, owner)).fetchone()
+            SELECT * FROM practice_setups WHERE setup_id = ? AND owner_guest_id = ? AND opponent_recipe != ?
+        """, (setup_id, owner, CAMPAIGN_RULES)).fetchone()
     if row is None:
         raise StoreNotFound("Practice setup not found")
     return _setup(row)
@@ -187,7 +188,7 @@ def practice_library(store: ServerStore, owner: str) -> dict[str, Any]:
             FROM practice_setups WHERE owner_guest_id = ?
               AND opponent_recipe NOT IN (SELECT value FROM json_each(?))
             ORDER BY created_at DESC, setup_id
-        """, (owner, json.dumps(TUTORIAL_RECIPES))).fetchall()
+        """, (owner, json.dumps((*TUTORIAL_RECIPES, CAMPAIGN_RULES)))).fetchall()
         runs = connection.execute("""
             SELECT game.game_id, game.room_id, game.status, setup.setup_id, setup.name, game.updated_at
             FROM practice_rooms practice JOIN practice_setups setup ON setup.setup_id = practice.setup_id
@@ -195,7 +196,7 @@ def practice_library(store: ServerStore, owner: str) -> dict[str, Any]:
             WHERE practice.owner_guest_id = ?
               AND setup.opponent_recipe NOT IN (SELECT value FROM json_each(?))
             ORDER BY game.updated_at DESC, game.game_id LIMIT 30
-        """, (owner, json.dumps(TUTORIAL_RECIPES))).fetchall()
+        """, (owner, json.dumps((*TUTORIAL_RECIPES, CAMPAIGN_RULES)))).fetchall()
     return {"setups": [dict(row) for row in setups], "runs": [dict(row) for row in runs]}
 
 
@@ -265,6 +266,23 @@ def close_unstarted_practice_room(store: ServerStore, room_id: str) -> None:
         """, (room_id,))
 
 
+def owned_tutorial_status(store: ServerStore, game_id: str, guest_id: str, token: str) -> str | None:
+    """Identify the student's game from durable room and setup ownership, never client flags."""
+    with store._connection() as connection:
+        connection.execute("BEGIN")
+        require_session(connection, guest_id, token)
+        row = connection.execute("""
+            SELECT g.status, s.opponent_recipe
+            FROM games g JOIN practice_rooms p ON p.room_id = g.room_id
+            JOIN practice_setups s ON s.setup_id = p.setup_id AND s.owner_guest_id = p.owner_guest_id
+            JOIN rooms r ON r.room_id = g.room_id AND r.owner_guest_id = p.owner_guest_id
+            JOIN room_members m ON m.room_id = g.room_id AND m.guest_id = p.owner_guest_id AND m.spectator = 0
+            JOIN room_seats a ON a.room_id = g.room_id AND a.seat = 'A' AND a.guest_id = p.owner_guest_id
+            WHERE g.game_id = ? AND p.owner_guest_id = ?
+        """, (game_id, guest_id)).fetchone()
+    return row["status"] if row is not None and row["opponent_recipe"] in TUTORIAL_RECIPES else None
+
+
 def practice_game_view(
     store: ServerStore, game_id: str, owner: str, revision: int,
 ) -> dict[str, Any] | None:
@@ -277,6 +295,8 @@ def practice_game_view(
         """, (revision, game_id, owner)).fetchone()
     if row is None:
         return None
+    if row["opponent_recipe"] == CAMPAIGN_RULES:
+        return {"campaign": True}
     result = dict(row)
     lesson = (COURSES | RECIPES).get(result.pop("opponent_recipe"))
     if lesson:

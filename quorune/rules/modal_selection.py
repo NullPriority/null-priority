@@ -87,6 +87,111 @@ _SELF_COMBAT_PLAYER_CONDITION = FrozenMap({"all": [
 ]})
 
 
+PLAYER_PAIR_CAPABILITY = "trigger.begin_combat.modal_two_distinct_players"
+PLAYER_PAIR_TEMPLATE = "controller-combat-optional-distinct-player-pair-v1"
+PLAYER_PAIR_FIELD = "distinct_player_pair_version"
+PLAYER_PAIR_DEPENDENCIES = (
+    PLAYER_PAIR_CAPABILITY, "choice.modal.fixed_nonrepeating", "target.revalidate_resolution",
+    "token.creation.fixed_definition", "zone.draw.library_to_hand", "life.change.effect",
+    "counter.producer.fixed_permanent_set_effect", "trigger.event.normalized_public_action",
+    "trigger.effect.fixed_event", "trigger.placement.apnap",
+)
+
+
+def player_pair_condition():
+    return {"all": [
+        {"field": "player", "op": "eq", "value": "$source.controller"},
+        {"field": "step", "op": "eq", "value": "beginning_combat"},
+    ]}
+
+
+def distinct_player_pair_schema():
+    """One mandatory player per selected mode, with local target slots (CR 700.2)."""
+    from ..affected_permanents import target_player_creature_snapshot_spec, target_player_creature_snapshot_target_schema
+    from ..fixed_token_production import fixed_creature_token_characteristics, fixed_ordinary_token_name
+
+    def mode(index, mechanics, *effects):
+        return {
+            "groups": [{"id": f"mode_{index}_target_1", **target_player_creature_snapshot_target_schema()}],
+            "mechanics": ["cr-115-targets", *mechanics],
+            "effects": [{PLAYER_PAIR_FIELD: 1, **effect} for effect in effects],
+        }
+
+    recipient = "$target.0"
+    token = fixed_creature_token_characteristics(("Creature",), "Inkling", ["W", "B"], "2", "1")
+    return {
+        "mode_count": 0, "min_modes": 0, "max_modes": 2,
+        "legal_mode_counts": [0, 2], "globally_distinct": True,
+        "modes": {
+            "mode_1": mode(1, ("cr-111-tokens", "flying"), {
+                "op": "create_token", "target": recipient, "name": fixed_ordinary_token_name("Inkling"),
+                "quantity": 1, "characteristics": {**token, "keywords": ["Flying"]},
+            }),
+            "mode_2": mode(2, ("cr-121-drawing-a-card", "cr-119-life"),
+                           {"op": "draw", "player": recipient, "count": 1, "private": True},
+                           {"op": "lose_life", "player": recipient, "amount": 1}),
+            "mode_3": mode(3, ("cr-122-counters",), {
+                "op": "place_counters_on_set", "source": "$source", "counter": "+1/+1", "amount": 1,
+                "set": target_player_creature_snapshot_spec(recipient).to_dict(),
+            }),
+        },
+    }
+
+
+def distinct_player_pair_matches(schema):
+    # A copy continuation can wrap frozen mode definitions in a mutable schema.
+    # Normalize the entire tree before the type-sensitive JSON comparison.
+    from ..replacement.immutable import freeze_value, thaw_value
+    from ..util import stable_json
+
+    return (isinstance(schema, Mapping) and "legal_mode_counts" in schema
+            and isinstance(schema.get("modes"), Mapping) and tuple(schema["modes"]) == _DISTINCT_TURN_MODES
+            and stable_json(thaw_value(freeze_value(schema))) == stable_json(distinct_player_pair_schema()))
+
+
+def bind_player_pair_instruction(host, item, raw_effect):
+    """Preserve illegal slots under CR 608.2b. Never default a missing player to the actor."""
+    from ..errors import GameRuleError
+    from ..replacement.immutable import thaw_value
+    from ..targets import mode_effects
+    from ..util import stable_json
+
+    schema = distinct_player_pair_schema()
+    effect = thaw_value(raw_effect)
+    if (len(item.targets) != 2 or len(item.modes) != 2
+            or item.context.get("currently_resolving") is not True
+            or item.context.get("targets_revalidated") is not True
+            or item.targets[0] is not None and item.targets[0] == item.targets[1]
+            or canonical_modes(schema, item.modes) != tuple(item.modes)
+            or not any(stable_json(effect) == stable_json(step) for step in mode_effects(schema, item.modes))):
+        raise GameRuleError("A distinct-player instruction requires its announced mode and target slot")
+    reference = effect.get("target") or effect.get("player") or effect["set"]["target_controller"]
+    if host._semantic_value(reference, item) not in host.active_seats:
+        return None
+    if effect["op"] != "place_counters_on_set":
+        del effect[PLAYER_PAIR_FIELD]
+    return host._semantic_value(effect, item)
+
+
+def player_pair_counter_actor(effect, context):
+    """The chosen player both controls the affected set and places its counters."""
+    from ..errors import GameRuleError
+    from ..affected_permanents import target_player_creature_snapshot_spec
+    from ..replacement.immutable import thaw_value
+    from ..util import stable_json
+
+    spec = effect.get("set")
+    player = spec.get("target_controller") if isinstance(spec, Mapping) else None
+    if (context.source is None or context.source.card_ref != effect.get("source")
+            or effect.get("op") != "place_counters_on_set"
+            or type(player) is not str or not player or type(effect[PLAYER_PAIR_FIELD]) is not int
+            or effect[PLAYER_PAIR_FIELD] != 1 or effect.get("counter") != "+1/+1"
+            or type(effect.get("amount")) is not int or effect["amount"] != 1
+            or stable_json(thaw_value(spec)) != stable_json(target_player_creature_snapshot_spec(player).to_dict())):
+        raise GameRuleError("Malformed distinct-player creature counter placement")
+    return player
+
+
 def has_optional_trigger_modes(schema):
     return (isinstance(schema, Mapping) and isinstance(schema.get("modes"), Mapping)
             and type(schema.get("min_modes")) is int and schema["min_modes"] == 0)
@@ -98,6 +203,8 @@ def optional_trigger_mode_capability(schema):
     from .ertai_entry_modes import FIELD as ERTAI_FIELD
     from .effect_shape_walkers import contains_nested_key
     from .optional_saga_death_returns import CAPABILITY as SAGA_DEATH, matches_schema as saga_death_schema
+    if distinct_player_pair_matches(schema):
+        return PLAYER_PAIR_CAPABILITY
     if saga_death_schema(schema):
         return SAGA_DEATH
     if contains_nested_key(schema,ERTAI_FIELD):return 'choice.modal.optional_entry_target'
@@ -120,6 +227,9 @@ def optional_trigger_mode_context_dependencies(schema, *, event, active_zone, ev
         'choice.modal.optional_entry_target': 'permanent.enter.self',
         SAGA_DEATH: 'creature.dies.self',
     }
+    if (capability == PLAYER_PAIR_CAPABILITY and (event, active_zone) == ("step.begin", "battlefield")
+            and isinstance(event_condition, Mapping) and FrozenMap(event_condition) == FrozenMap(player_pair_condition())):
+        return PLAYER_PAIR_DEPENDENCIES
     if (event == zone_events.get(capability) and active_zone == 'battlefield' and event_condition is None):
         event_capability='trigger.event.normalized_zone_change'
     elif capability == OPTIONAL_CAST_TRIGGER_MODAL_CAPABILITY and optional_cast_trigger_context_matches(**context):
@@ -288,6 +398,10 @@ def canonical_modes(
         return selected_modes
     minimum_modes = int(schema.get("min_modes", schema.get("mode_count", 1)))
     maximum_modes = int(schema.get("max_modes", schema.get("mode_count", 1)))
+    if require_modes and "legal_mode_counts" in schema and (
+        not distinct_player_pair_matches(schema) or len(selected_modes) not in (0, 2)
+    ):
+        raise ValueError("Choose zero or exactly two different modes")
     if require_modes and not (
         minimum_modes <= len(selected_modes) <= maximum_modes
     ):

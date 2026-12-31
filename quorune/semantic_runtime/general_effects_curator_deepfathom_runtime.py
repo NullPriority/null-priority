@@ -18,8 +18,11 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
-from .context import SemanticNodeError
-from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
+from .effect_source_binding import bind_controller_source_object_fields as _bind_source_object_fields
+from .card_type_queries import card_has_type_via_parts as shared_card_has_type_via_parts
+from .card_type_queries import card_record_for_oid_hasattr as shared_card_record_for_1d70c5ca
+from .card_type_queries import card_type_line_ordered
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -66,68 +69,48 @@ P2_B6_16_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 
 
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
+from .state_access import current_turn_sequence_strict as _current_turn_sequence
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
 
 
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_2de45d10 as _card_by_object_id_or_ref
+from .card_lookup import card_by_key_or_ref as _card_by_object_id_or_ref
 
 
 def _card_record_for(host_or_query: Any, card: Any) -> Any | None:
-    card_db = getattr(host_or_query, "card_db", None)
-    if card_db is None:
-        return None
-    oid = getattr(card, "oracle_id", None)
-    if oid and hasattr(card_db, "by_oracle_id"):
-        try:
-            rec = card_db.by_oracle_id(oid)
-            if rec is not None:
-                return rec
-        except Exception:
-            pass
-    name = getattr(card, "printed_name", None) or getattr(card, "name", None)
-    if not name:
-        return None
-    try:
-        return card_db.lookup(name)
-    except Exception:
-        return None
+    return shared_card_record_for_1d70c5ca(host_or_query, card)
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    if card is None:
-        return ""
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        ann_tl = ann.get("type_line")
-        if isinstance(ann_tl, str) and ann_tl:
-            return ann_tl
-    rec = _card_record_for(host_or_query, card)
-    if rec is not None:
-        rec_tl = getattr(rec, "type_line", None)
-        if isinstance(rec_tl, str) and rec_tl:
-            return rec_tl
-    return ""
+    return card_type_line_ordered(
+        host_or_query, card, steps=("ann", "rec"), record_for_fn=_card_record_for,
+        require_card=True, require_str=True, require_strip=False,
+    )
 
 
 def _card_mana_value(host_or_query: Any, card: Any) -> int:
     if card is None:
         return 0
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping) and "mana_value" in ann:
-        val = ann.get("mana_value")
+    for source in ("ann", "rec"):
+        if source == "ann":
+            obj = getattr(card, "annotations", None)
+            if not isinstance(obj, Mapping):
+                continue
+            is_map = True
+        else:
+            obj = _card_record_for(host_or_query, card)
+            if obj is None:
+                continue
+            is_map = False
+        val = obj.get("mana_value") if is_map else getattr(obj, "mana_value", None)
+        if val is None:
+            continue
         if isinstance(val, (int, float)) and not isinstance(val, bool):
             return int(val)
-    rec = _card_record_for(host_or_query, card)
-    if rec is not None:
-        val = getattr(rec, "mana_value", None)
-        if isinstance(val, (int, float)) and not isinstance(val, bool):
-            return int(val)
+        return 0
     return 0
 
 
@@ -148,25 +131,23 @@ def _card_stat(host_or_query: Any, card: Any, field: str) -> Any:
 def _card_keywords(host_or_query: Any, card: Any) -> tuple[str, ...]:
     if card is None:
         return ()
+    out: list[str] = []
     ann = getattr(card, "annotations", None)
     if isinstance(ann, Mapping):
-        kws = ann.get("keywords")
-        if isinstance(kws, (list, tuple, set, frozenset)):
-            return tuple(str(k) for k in kws)
-    rec = _card_record_for(host_or_query, card)
-    if rec is not None:
-        kws = getattr(rec, "keywords", None)
-        if isinstance(kws, (list, tuple, set, frozenset)):
-            return tuple(str(k) for k in kws)
-    return ()
+        raw = ann.get("keywords")
+        if isinstance(raw, (list, tuple, set, frozenset)):
+            out.extend(str(k) for k in raw if k)
+    if not out:
+        rec = _card_record_for(host_or_query, card)
+        if rec is not None:
+            raw = getattr(rec, "keywords", None)
+            if isinstance(raw, (list, tuple, set, frozenset)):
+                out.extend(str(k) for k in raw if k)
+    return tuple(out)
 
 
 def _is_land(host_or_query: Any, card: Any) -> bool:
-    tl = _card_type_line(host_or_query, card)
-    if not tl:
-        return False
-    types, _subtypes, _supertypes = type_parts(tl)
-    return "land" in types
+    return shared_card_has_type_via_parts(host_or_query, card, "land", card_type_line_fn=_card_type_line, type_parts_fn=type_parts)
 
 
 def _is_battlefield_creature(host_or_query: Any, card: Any) -> bool:
@@ -179,21 +160,25 @@ def _is_battlefield_creature(host_or_query: Any, card: Any) -> bool:
     return "creature" in types
 
 
-from .semantic_runtime_helpers_02 import shared_ensure_stats_list_87463cd5 as _ensure_stats_list
+def _ensure_stats_list(pstate: Any, key: str) -> list[dict[str, Any]]:
+    stats = getattr(pstate, "stats", None)
+    if stats is None:
+        stats = {}
+        setattr(pstate, "stats", stats)
+    existing = stats.get(key)
+    if not isinstance(existing, list):
+        existing = []
+        stats[key] = existing
+    return existing
 
 
 def _ensure_annotations_list(state: Any) -> list[dict[str, Any]]:
-    ann = getattr(state, "annotations", None)
-    if not isinstance(ann, list):
-        ann = []
-        try:
-            setattr(state, "annotations", ann)
-        except Exception:
-            pass
-    return ann
+    from ..effect_runtime.state_and_permissions import ensure_annotations_list
+
+    return ensure_annotations_list(state, suppress_setattr_errors=True)
 
 
-from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
+from .event_logging import log_sink_event as _log_event
 
 
 def _library_ids(state: Any, controller: str) -> list[str]:
@@ -215,37 +200,26 @@ def _move_card_to_zone(
     controller: str | None = None,
     to_bottom: bool = False,
 ) -> None:
-    state = _resolve_state(sink)
+    if card is None:
+        return
     oid = str(getattr(card, "object_id", "") or "")
-    target_controller = controller or str(getattr(card, "controller", "") or getattr(card, "owner", "") or "")
-    move_fn = getattr(sink, "move_card", None)
-    if callable(move_fn) and not to_bottom:
-        try:
-            move_fn(oid, destination, controller=target_controller)
-            return
-        except Exception:
-            pass
-
-    old_zone = getattr(card, "zone", None)
-    owner = str(getattr(card, "owner", "") or target_controller)
-    players = getattr(state, "players", {}) or {}
-    if old_zone and owner in players:
-        old_list = players[owner].zones.get(old_zone)
-        if isinstance(old_list, list) and oid in old_list:
-            old_list.remove(oid)
-    dest_owner = owner if destination in ("library", "hand", "graveyard", "exile") else target_controller
-    if dest_owner in players:
-        dest_list = players[dest_owner].zones.setdefault(destination, [])
-        if isinstance(dest_list, list):
-            if oid in dest_list:
-                dest_list.remove(oid)
-            if to_bottom:
-                dest_list.insert(0, oid)
-            else:
-                dest_list.append(oid)
-    card.zone = destination
-    if destination == "battlefield" and target_controller:
-        card.controller = target_controller
+    if not oid:
+        return
+    target_ctrl = (
+        (controller or None)
+        if destination == "battlefield"
+        else (str(getattr(card, "owner", "") or "") or controller or None)
+    )
+    dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
+            oid,
+            destination,
+            controller=target_ctrl,
+            position="bottom" if to_bottom else None,
+        ),
+    )
 
 
 def _add_plus_one_counter(card: Any, amount: int = 1) -> int:
@@ -314,7 +288,7 @@ def scan_discover_library(
 ) -> tuple[str | None, tuple[str, ...]]:
     """Return ``(hit_ref, skipped_exiled_refs)`` scanning from the top of library.
 
-    In Quorune's library representation, the top of the library is the end of
+    In Null Priority's library representation, the top of the library is the end of
     ``player.zones["library"]`` (index ``-1``).
     """
     state = _resolve_state(host_or_query)

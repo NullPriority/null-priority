@@ -11,7 +11,7 @@ from quorune.carddb import CardRecord
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.compiler.public_zone_program_closure import is_closed_reanimation_effect_program
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.ordered_graveyard_reanimation import (
     ORDERED_GRAVEYARD_REANIMATION_CAPABILITY, ORDERED_GRAVEYARD_REANIMATION_MECHANIC,
     ordered_graveyard_reanimation_effect,
@@ -143,15 +143,9 @@ class OrderedGraveyardReanimationCompilerTests(unittest.TestCase):
         raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         row = next(value for value in raw["capabilities"] if value["id"] == "zone.graveyard.ordered_simultaneous_arrival")
         row.update(status="blocked", blockers=["withdrawn for the ordered graveyard dependency witness"])
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from capability_evidence_support import build_verified_capability_registry
 
-        registry = CapabilityRegistry(raw)
-        declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
-        evidence = build_index(registry_value=raw, declaration_source=declarations,
-                               discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(evidence, registry=registry))
+        registry = build_verified_capability_registry(raw)
         attempted = self.compile(registry=registry)
         self.assertNotEqual("exact", attempted.status)
         self.assertTrue(any("zone.graveyard.ordered_simultaneous_arrival" in blocker

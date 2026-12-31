@@ -51,7 +51,8 @@ def _combat_binding_parts(material):
         loot = combat_opponent_count_draw_discard
         return loot.EVENT, loot.TEMPLATE, material.split(",", 1)[1].strip(), loot.TEMPLATE, loot.MECHANIC, loot.condition()
     if material.casefold().startswith("whenever one or more cats you control"):
-        from _quorune_rules_native import EventPlayerTargets
+        from ..native_rules import native as _native_rules_mod
+        EventPlayerTargets = _native_rules_mod.EventPlayerTargets
 
         if body := EventPlayerTargets.grouped_cat_damage_destroy_text(material):
             return (COMBAT_EVENT, DAMAGED_PLAYER_DESTROY_VARIANT, body, DAMAGED_PLAYER_DESTROY_TEMPLATE,

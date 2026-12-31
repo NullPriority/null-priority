@@ -10,12 +10,10 @@ from typing import Any
 
 import pytest
 
-from quorune.carddb import CardRecord
 from common import minimal_card_record
-from quorune.characteristic_evaluation import type_parts
+from fake_query_host_support import RecordingCardHost
 from quorune.oracle_ir import compile_oracle_card
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
-from quorune.continuous_effect_model import Layer
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_choices.registry import SemanticChoiceRegistry
 from quorune.semantic_choices.regrow_creature_edict_and_paired_pump_eot import (
@@ -53,6 +51,10 @@ from quorune.semantic_runtime.regrow_creature_edict_and_paired_pump_eot import (
 from quorune.source_continuity import SourceContinuitySnapshot
 from quorune.soulbond_model import SoulbondMember, SoulbondPair
 from quorune.continuous_effect_model import ContinuousObjectIdentity
+from stub_state_support import (
+    StubPlayer as _StubPlayer,
+    StubStackItem as _StubStackItem,
+)
 
 
 @dataclass
@@ -77,19 +79,6 @@ class _StubCard:
 
 
 @dataclass
-class _StubPlayer:
-    zones: dict[str, list[str]] = field(
-        default_factory=lambda: {
-            "hand": [],
-            "graveyard": [],
-            "exile": [],
-            "library": [],
-        }
-    )
-    stats: dict[str, Any] = field(default_factory=dict)
-
-
-@dataclass
 class _StubState:
     cards: dict[str, _StubCard] = field(default_factory=dict)
     players: dict[str, _StubPlayer] = field(
@@ -100,41 +89,14 @@ class _StubState:
     turn_sequence: int = 1
 
 
-@dataclass
-class _StubStackItem:
-    stack_id: str
-    ref: str
-    controller: str
-    label: str
-    kind: str = "spell"
-    card_object_id: str = ""
-    source_object_id: str = ""
-    targets: tuple[str, ...] = ()
-    context: dict[str, Any] = field(default_factory=dict)
-    mana_spent_counts: dict[str, int] | None = None
-
-
-class _StubHost:
+class _StubHost(RecordingCardHost):
     def __init__(
         self,
         state: _StubState | None = None,
         active_seats: list[str] | None = None,
     ) -> None:
-        self.state = state or _StubState()
+        super().__init__(state or _StubState())
         self.active_seats = list(active_seats or ["p1", "p2"])
-        self.logs: list[tuple[Any, str, str, dict[str, Any]]] = []
-
-    def _effective_card_data(self, card: Any, *, maximum_layer: Layer | None = None) -> dict[str, Any]:
-        return {
-            "type_line": getattr(card, "type_line", ""),
-            "name": getattr(card, "printed_name", ""),
-        }
-
-    def _type_parts(self, type_line: str) -> tuple[set[str], set[str], set[str]]:
-        return type_parts(str(type_line or ""))
-
-    def _log(self, actor: Any, code: str, summary: str, details: dict[str, Any] | None = None, **_: Any) -> None:
-        self.logs.append((actor, code, summary, dict(details or {})))
 
 
 def _add_card(

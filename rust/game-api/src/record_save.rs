@@ -3,6 +3,7 @@
 //! The serialized game owner prepares the record bytes and is the sole writer
 //! for its directory. Returning successfully marks the save committed.
 
+use crate::checkpoint_io::invalid;
 use crate::record_layout::{
     GAME_ID_LENGTH, IN_PLACE_RECORD_FILES, JOURNAL_PREFIX_SIZES, RECORD_JOURNALS,
     RECORD_SCHEMA_VERSION, RECOVERY_DIRECTORY, REPLACED_RECORD_FILES,
@@ -578,8 +579,4 @@ fn replace(scratch: &Path, directory: &Path, name: &str, bytes: &[u8]) -> io::Re
     regular_file(&current)?;
     write_new(&staged, bytes)?;
     fs::rename(staged, current)
-}
-
-fn invalid(message: &'static str) -> io::Error {
-    io::Error::new(io::ErrorKind::InvalidData, message)
 }

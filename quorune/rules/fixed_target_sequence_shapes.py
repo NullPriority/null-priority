@@ -2,6 +2,7 @@
 
 from typing import Any, Iterable, Mapping, Sequence
 
+from ..native_rules import native
 from ..keyword_abilities import FIXED_CHARACTERISTIC_KEYWORDS
 from ..keyword_counters import keyword_counter_mechanic
 from ..zone_object_keyword_model import ZONE_OBJECT_KEYWORDS
@@ -15,6 +16,93 @@ _FIXED_TARGET_SEQUENCE_KEYWORDS = frozenset(value.title() for value in FIXED_CHA
 _FIXED_TARGET_ZONE_OBJECT_KEYWORDS = frozenset(value.title() for value in ZONE_OBJECT_KEYWORDS)
 
 
+_REQUIRED_SEQUENCE_MECHANICS = frozenset({
+    _FIXED_TARGET_SEQUENCE_MECHANIC,
+    "cr-115-targets",
+    "cr-122-counters",
+    "cr-611-continuous-effects",
+})
+
+
+def _is_valid_fixed_counter_effect(effect: Mapping[str, Any]) -> bool:
+    return (
+        set(effect) == {"op", "card", "counter", "amount", "source"}
+        and effect.get("op") == "place_counters"
+        and effect.get("card") == "$target.0"
+        and type(effect.get("counter")) is str
+        and bool(effect.get("counter"))
+        and type(effect.get("amount")) is int
+        and effect.get("amount", 0) > 0
+        and effect.get("source") == "$source"
+    )
+
+
+def _fixed_target_subtype_sequence_capabilities(
+    effects: Sequence[Mapping[str, Any]],
+    target_schema: Mapping[str, Any] | None,
+    mechanics: set[str],
+) -> tuple[str, ...]:
+    if not _REQUIRED_SEQUENCE_MECHANICS.issubset(mechanics) or len(effects) != 2:
+        return ()
+    subtype_effect, counter = effects
+    if not _is_valid_fixed_counter_effect(counter) or not fixed_counter_target_schema_is_closed(target_schema):
+        return ()
+    from ..zone_object_subtype_grants import (
+        LOCKED_CREATURE_SUBTYPE_CAPABILITY,
+        targeted_creature_subtype_from_effect,
+    )
+
+    try:
+        targeted_creature_subtype_from_effect(subtype_effect)
+    except (TypeError, ValueError):
+        return ()
+    counter_mechanic = keyword_counter_mechanic(counter.get("counter"))
+    if counter_mechanic is not None and counter_mechanic not in mechanics:
+        return ()
+    return (
+        LOCKED_CREATURE_SUBTYPE_CAPABILITY,
+        *(("counter.characteristic.keyword",) if counter_mechanic else ()),
+        "counter.producer.fixed_effect",
+        "resolution.effect_sequence.fixed_target",
+        *direct_target_predicate_capabilities(target_schema),
+        "target.revalidate_resolution",
+    )
+
+
+def _fixed_target_zone_keyword_sequence_capabilities(
+    effects: Sequence[Mapping[str, Any]],
+    target_schema: Mapping[str, Any] | None,
+    mechanics: set[str],
+) -> tuple[str, ...]:
+    if not _REQUIRED_SEQUENCE_MECHANICS.issubset(mechanics) or len(effects) != 2:
+        return ()
+    counter, grant = effects
+    if not _is_valid_fixed_counter_effect(counter) or not fixed_counter_target_schema_is_closed(target_schema):
+        return ()
+    keyword = grant.get("keyword")
+    keyword_mechanic = keyword_counter_mechanic(keyword)
+    if (
+        set(grant) != {"op", "card", "keyword"}
+        or grant.get("op") != "grant_zone_object_keyword"
+        or grant.get("card") != "$target.0"
+        or keyword not in _FIXED_TARGET_ZONE_OBJECT_KEYWORDS
+        or keyword_mechanic is None
+        or keyword_mechanic not in mechanics
+    ):
+        return ()
+    counter_mechanic = keyword_counter_mechanic(counter.get("counter"))
+    if counter_mechanic is not None and counter_mechanic not in mechanics:
+        return ()
+    return (
+        "continuous.resolution.fixed_keyword_zone_object",
+        *(("counter.characteristic.keyword",) if counter_mechanic else ()),
+        "counter.producer.fixed_effect",
+        "resolution.effect_sequence.fixed_target",
+        *direct_target_predicate_capabilities(target_schema),
+        "target.revalidate_resolution",
+    )
+
+
 def fixed_target_effect_sequence_node_capabilities(
     *,
     effects: Sequence[Mapping[str, Any]],
@@ -25,104 +113,16 @@ def fixed_target_effect_sequence_node_capabilities(
 
     mechanics = {str(value).casefold() for value in mechanic_ids}
     if any(effect.get("op") == "add_subtype" for effect in effects):
-        if not {
-            _FIXED_TARGET_SEQUENCE_MECHANIC,
-            "cr-115-targets",
-            "cr-122-counters",
-            "cr-611-continuous-effects",
-        }.issubset(mechanics) or len(effects) != 2:
-            return ()
-        subtype_effect, counter = effects
-        if (
-            set(counter) != {"op", "card", "counter", "amount", "source"}
-            or counter.get("op") != "place_counters"
-            or counter.get("card") != "$target.0"
-            or type(counter.get("counter")) is not str
-            or not counter.get("counter")
-            or type(counter.get("amount")) is not int
-            or counter.get("amount", 0) <= 0
-            or counter.get("source") != "$source"
-            or not fixed_counter_target_schema_is_closed(target_schema)
-        ):
-            return ()
-        from ..zone_object_subtype_grants import (
-            LOCKED_CREATURE_SUBTYPE_CAPABILITY,
-            targeted_creature_subtype_from_effect,
-        )
-
-        try:
-            targeted_creature_subtype_from_effect(subtype_effect)
-        except (TypeError, ValueError):
-            return ()
-        counter_mechanic = keyword_counter_mechanic(counter.get("counter"))
-        if counter_mechanic is not None and counter_mechanic not in mechanics:
-            return ()
-        return (
-            LOCKED_CREATURE_SUBTYPE_CAPABILITY,
-            *(("counter.characteristic.keyword",) if counter_mechanic else ()),
-            "counter.producer.fixed_effect",
-            "resolution.effect_sequence.fixed_target",
-            *direct_target_predicate_capabilities(target_schema),
-            "target.revalidate_resolution",
-        )
-    if any(
-        effect.get("op") == "grant_zone_object_keyword"
-        for effect in effects
-    ):
-        if not {
-            _FIXED_TARGET_SEQUENCE_MECHANIC,
-            "cr-115-targets",
-            "cr-122-counters",
-            "cr-611-continuous-effects",
-        }.issubset(mechanics) or len(effects) != 2:
-            return ()
-        counter, grant = effects
-        if (
-            set(counter) != {"op", "card", "counter", "amount", "source"}
-            or counter.get("op") != "place_counters"
-            or counter.get("card") != "$target.0"
-            or type(counter.get("counter")) is not str
-            or not counter.get("counter")
-            or type(counter.get("amount")) is not int
-            or counter.get("amount", 0) <= 0
-            or counter.get("source") != "$source"
-            or not fixed_counter_target_schema_is_closed(target_schema)
-        ):
-            return ()
-        keyword = grant.get("keyword")
-        keyword_mechanic = keyword_counter_mechanic(keyword)
-        if (
-            set(grant) != {"op", "card", "keyword"}
-            or grant.get("op") != "grant_zone_object_keyword"
-            or grant.get("card") != "$target.0"
-            or keyword not in _FIXED_TARGET_ZONE_OBJECT_KEYWORDS
-            or keyword_mechanic is None
-            or keyword_mechanic not in mechanics
-        ):
-            return ()
-        counter_mechanic = keyword_counter_mechanic(counter.get("counter"))
-        if counter_mechanic is not None and counter_mechanic not in mechanics:
-            return ()
-        return (
-            "continuous.resolution.fixed_keyword_zone_object",
-            *(("counter.characteristic.keyword",) if counter_mechanic else ()),
-            "counter.producer.fixed_effect",
-            "resolution.effect_sequence.fixed_target",
-            *direct_target_predicate_capabilities(target_schema),
-            "target.revalidate_resolution",
-        )
-    if not {
-        _FIXED_TARGET_SEQUENCE_MECHANIC,
-        "cr-115-targets",
-        "cr-122-counters",
-        "cr-611-continuous-effects",
-    }.issubset(mechanics) or not 2 <= len(effects) <= 6:
+        return _fixed_target_subtype_sequence_capabilities(effects, target_schema, mechanics)
+    if any(effect.get("op") == "grant_zone_object_keyword" for effect in effects):
+        return _fixed_target_zone_keyword_sequence_capabilities(effects, target_schema, mechanics)
+    if not _REQUIRED_SEQUENCE_MECHANICS.issubset(mechanics) or not 2 <= len(effects) <= 6:
         return ()
     if not fixed_counter_target_schema_is_closed(target_schema):
         return ()
     assert target_schema is not None
     if len(effects) > 4:
-        from _quorune_rules_native import fixed_counter_keyword_sequence_width
+        fixed_counter_keyword_sequence_width = native.fixed_counter_keyword_sequence_width
 
         if (fixed_counter_keyword_sequence_width(target_schema, effects[0]) != len(effects) - 1
                 or any(effect.get("op") != "grant_keyword_until_end_of_turn" for effect in effects[1:])):
@@ -134,15 +134,7 @@ def fixed_target_effect_sequence_node_capabilities(
     for effect in effects:
         operation = effect.get("op")
         if operation == "place_counters":
-            if (
-                set(effect) != {"op", "card", "counter", "amount", "source"}
-                or effect.get("card") != "$target.0"
-                or type(effect.get("counter")) is not str
-                or not effect.get("counter")
-                or type(effect.get("amount")) is not int
-                or effect.get("amount", 0) <= 0
-                or effect.get("source") != "$source"
-            ):
+            if not _is_valid_fixed_counter_effect(effect):
                 return ()
             counter_mechanic = keyword_counter_mechanic(effect.get("counter"))
             if counter_mechanic is not None:

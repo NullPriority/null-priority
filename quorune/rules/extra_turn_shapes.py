@@ -11,6 +11,7 @@ from ..compiler.extra_turn_templates import (
     fixed_next_turn_control_instruction, fixed_next_turn_control_target,
 )
 from ..public_history_query_model import SPELL_COLOR_HISTORY_FIELD
+from .rdup_5_common import is_closed_node_capabilities_program
 from ..compensated_turn_control import COMPENSATED_CONTROL_CAPABILITY, COMPENSATION_FIELD
 from ..replacement.immutable import FrozenMap
 from ..replacement.immutable import thaw_value
@@ -274,6 +275,49 @@ def fixed_extra_turn_node_capabilities(*, effects, target_schema, mechanic_ids):
 
 
 def is_closed_fixed_extra_turn_program(program):
-    required = fixed_extra_turn_node_capabilities(effects=program.effects,
-        target_schema=program.target_schema, mechanic_ids=program.coverage)
-    return bool(required) and set(required).issubset(program.capability_dependencies)
+    return is_closed_node_capabilities_program(fixed_extra_turn_node_capabilities, program)
+
+
+def turn_reversal_dependencies(effects, target_schema, mechanics, cost_schema):
+    from ..compiler.extra_turn_templates import (
+        TURN_REVERSAL_CAPABILITY, TURN_REVERSAL_MECHANIC, TURN_REVERSAL_OPERATION,
+        turn_reversal_instruction,
+    )
+
+    if (TURN_REVERSAL_MECHANIC not in mechanics
+            and not any(isinstance(e, Mapping) and e.get("op") == TURN_REVERSAL_OPERATION for e in effects)):
+        return None
+    from ..compiler.activated_costs import reversal_price_is_closed
+
+    if (len(effects) != 1 or not isinstance(effects[0], Mapping)
+            or type(effects[0].get("version")) is not int
+            or dict(effects[0]) != turn_reversal_instruction() or target_schema is not None
+            or TURN_REVERSAL_MECHANIC not in mechanics or not reversal_price_is_closed(cost_schema)):
+        return ()
+    return (TURN_REVERSAL_CAPABILITY, "activation.source_zone_change.fixed")
+
+
+def turn_reversal_runtime_dependencies(program):
+    from ..compiler.extra_turn_templates import TURN_REVERSAL_CAPABILITY
+
+    required = turn_reversal_dependencies(
+        program.effects, program.target_schema, program.coverage, program.cost_schema,
+    )
+    if required is None and TURN_REVERSAL_CAPABILITY not in program.capability_dependencies:
+        return ()
+    if (not required or (program.event, program.active_zone) != ("activate", "battlefield")
+            or program.event_condition or program.trigger_limit is not None
+            or tuple(h.get("handler_id") for h in program.handlers) != ("activation.catalog.pinned.v1",)
+            or not set(required) <= set(program.capability_dependencies)):
+        raise ValueError("Turn direction needs one tap and exile activation")
+    from ..compiler.activated_costs import activated_ability_cost, reversal_price_is_closed
+    from ..semantic_runtime.activated_abilities import activated_abilities_from_descriptors
+
+    ability, = activated_abilities_from_descriptors(program.handlers)
+    if (program.ability_id != f"ability:{ability.ability_id}" or ability.builtin_semantic_key != program.key
+            or ability.zones != ("battlefield",) or ability.sorcery_speed or ability.mana_ability
+            or ability.target_schema is not None or ability.activation_conditions
+            or not reversal_price_is_closed(activated_ability_cost(ability))
+            or ability.effect_text != "Reverse the game's turn order."):
+        raise ValueError("Turn direction disagrees with the activated catalog")
+    return required

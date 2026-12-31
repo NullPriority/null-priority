@@ -19,19 +19,21 @@ from __future__ import annotations
 import copy
 import re
 from dataclasses import dataclass
-from typing import Any, Mapping, Sequence
+from typing import Any, Mapping
 
-from ..characteristic_evaluation import type_parts
+from ..characteristic_evaluation import effective_type_line, type_parts
 from ..entity_models import DelayedTrigger, StackItem
 from ..replacement.immutable import FrozenMap, freeze_value, thaw_value
 from .context import card_has_semantic_capability, ReadOnlyHandlerContext, SemanticNodeError
+from .event_logging import emit_log_event
 from .intents import IntentPlan
 from .mana_casting_07_runtime import (
     _capture_stack_copy_snapshot,
     legal_retarget_candidates_for_snapshot,
     parse_ordinary_mana_cost_requirements,
 )
-from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
+from .stack_item_queries import require_current_resolving_item as _require_current_resolving_item
+from .op_guarded_effect_binder import make_op_dispatch_binder
 
 # ---------------------------------------------------------------------------
 # Identifiers & dependency constants
@@ -98,24 +100,12 @@ def _program_has_op(program: Any, op: str) -> bool:
 
 
 def _card_type_line(host: Any, card: Any) -> str:
-    if card is None:
-        return ""
-    if callable(getattr(host, "card_record", None)):
-        record = host.card_record(card)
-        tl = str(getattr(record, "type_line", None) or "")
+    if card is not None and callable(getattr(host, "card_record", None)):
+        rec = host.card_record(card)
+        tl = str(getattr(rec, "type_line", None) or "")
         if tl:
             return tl
-    if callable(getattr(host, "_effective_card_data", None)):
-        data = host._effective_card_data(card) or {}
-        tl = str(data.get("type_line") or "")
-        if tl:
-            return tl
-    card_db = getattr(host, "card_db", None)
-    if card_db is not None and getattr(card, "printed_name", None):
-        rec = card_db.get(card.printed_name) if hasattr(card_db, "get") else None
-        if rec is not None and getattr(rec, "type_line", None):
-            return str(rec.type_line)
-    return ""
+    return effective_type_line(host, card)
 
 
 def _card_mana_cost(host: Any, card: Any) -> str | None:
@@ -317,19 +307,19 @@ def execute_repeated_reverberation_schedule_intent(
         active=True,
     )
     state.delayed_triggers.append(trigger)
-    if callable(getattr(sink, "_log", None)):
-        sink._log(
-            intent.actor,
-            "delayed_trigger.created",
-            f"{intent.actor} scheduled {REPEATED_REVERBERATION_NAME} ({ref}) until end of turn.",
-            {
-                "trigger_ref": ref,
-                "event_kind": REPEATED_REVERBERATION_DELAYED_EVENT,
-                "copy_count": intent.copy_count,
-                "expires_turn_sequence": turn_seq,
-            },
-            importance=2,
-        )
+    emit_log_event(
+        sink,
+        "delayed_trigger.created",
+        f"{intent.actor} scheduled {REPEATED_REVERBERATION_NAME} ({ref}) until end of turn.",
+        {
+            "trigger_ref": ref,
+            "event_kind": REPEATED_REVERBERATION_DELAYED_EVENT,
+            "copy_count": intent.copy_count,
+            "expires_turn_sequence": turn_seq,
+        },
+        actor=intent.actor,
+        importance=2,
+    )
     return ref
 
 
@@ -601,21 +591,6 @@ def bind_repeated_reverberation_copy_effect(
 # ---------------------------------------------------------------------------
 
 
-def bind_p2_b3_10_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op in (HATCHERY_SLIVER_REPLICATE_OP, HATCHERY_SLIVER_GRANT_OP):
-        return bind_hatchery_sliver_effect(host, item, raw_effect)
-    if op == REPEATED_REVERBERATION_SCHEDULE_OP:
-        return bind_repeated_reverberation_schedule_effect(host, item, raw_effect)
-    if op == REPEATED_REVERBERATION_COPY_OP:
-        return bind_repeated_reverberation_copy_effect(host, item, raw_effect)
-    return None
-
-
 P2_B3_10_INTENT_TYPES: tuple[type, ...] = (
     RepeatedReverberationScheduleIntent,
     RepeatedReverberationCopyIntent,
@@ -763,3 +738,13 @@ __all__ = [
     "repeated_reverberation_cast_trigger_items",
     "repeated_reverberation_loyalty_trigger_items",
 ]
+
+
+bind_p2_b3_10_effect = make_op_dispatch_binder(
+    {
+        HATCHERY_SLIVER_REPLICATE_OP: bind_hatchery_sliver_effect,
+        HATCHERY_SLIVER_GRANT_OP: bind_hatchery_sliver_effect,
+        REPEATED_REVERBERATION_SCHEDULE_OP: bind_repeated_reverberation_schedule_effect,
+        REPEATED_REVERBERATION_COPY_OP: bind_repeated_reverberation_copy_effect,
+    }
+)

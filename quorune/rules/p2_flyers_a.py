@@ -78,11 +78,9 @@ class ArchangelChoiceState:
         return None
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "schema_version": self.schema_version,
-            "source_ref": self.source_ref,
-            "choices": [[s, c] for s, c in self.choices],
-        }
+        from ..value_codec import record_to_dict as _value_record_to_dict
+
+        return _value_record_to_dict(self, __class__, convert={"choices": "pair_lists"})
 
     @classmethod
     def from_dict(cls, value: Any) -> ArchangelChoiceState:

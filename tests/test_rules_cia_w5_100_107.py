@@ -7,15 +7,12 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
-from unittest.mock import patch
 
 from common import DB_PATH, ROOT
 from damage_replacement_support import DamageReplacementPipelineBase
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.commander import (
-    LimitedSheets,
     OpponentShuffle,
-    initial_commander_state,
     initial_review_state,
     shuffle_opening,
 )
@@ -27,18 +24,18 @@ from quorune.damage_modifier_state import (
     PreventionMode,
 )
 from quorune.deck import DeckDefinition, DeckEntry, DeckLoader, MatchPool
-from quorune.game_frame import GameFrame, Position
 from quorune.model import GameConfig
-from quorune.record import authoritative_state_hash, checkpoint_envelope, replay_record
+from quorune.record import authoritative_state_hash, checkpoint_envelope
 from quorune.replacement_effects import ReplacementChoiceRequired
 from quorune.rules.activated_companion import ROLE_FIELD
 from quorune.rules.ordered_type_sacrifice import ordered_sacrifice_stages
-from quorune.session import CommanderSession, SemanticRegistry
+from quorune.session import CommanderSession
 from quorune.variant_setup import Card, FirstChoice, Kind, Profile, Seat, VariantSetup
 from scripts.build_test_database import build_fixture_database
 from tests.test_activated_companion import TEXT as ZIRDA_TEXT
 from tests.test_subgame_transfer import _end, _parent, _start
 from common import assert_saved_fixture_replay
+from engine_advance_support import reset_session_checkpoint_and_logs, set_phase_step
 
 
 class _OverlayCardDb:
@@ -204,9 +201,7 @@ class RulesCiaW5ChoiceOrderingTests(DamageReplacementPipelineBase):
             created_turn_sequence=engine.state.turn_sequence,
         )
         engine.state.damage_prevention_shields.append(shield)
-        engine.state.active_player = "A"
-        engine.state.phase = "combat"
-        engine.state.step = "combat_damage"
+        set_phase_step(engine, 'A', 'combat', 'combat_damage')
         self.assertTrue(engine._apply_combat_assignments([
             {"source": src_a.ref, "target": "B", "amount": 2},
             {"source": src_b.ref, "target": "B", "amount": 3},
@@ -218,9 +213,7 @@ class RulesCiaW5ChoiceOrderingTests(DamageReplacementPipelineBase):
         self.assertEqual(2, len(event_ids))
         batch_events = engine.state.pending_decision.continuation["replacement_batch"]["events"]
         chosen_event = next(e["event_id"] for e in batch_events if e["payload"]["amount"] == 3)
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         res = session.act("pilot:B", {
             "action_id": "choose",
             "choices": {

@@ -51,6 +51,7 @@ table. For offline setup, troubleshooting, and recovery, see
 | Scryfall imports and SQLite snapshots | [Local card data](data/README.md) |
 | Pinned rules and coverage evidence | [Rules metadata](rules/README.md) · [Mechanic contracts](mechanics/contracts/README.md) |
 | Development and tests | [Contributing](CONTRIBUTING.md) |
+| AI use in development | [AI declaration](AI-DECLARATION.md) |
 | Detailed subsystem guides | [Documentation map](docs/index.md) |
 | Agent navigation and security | [Agent instructions](AGENTS.md) · [Security policy](SECURITY.md) |
 

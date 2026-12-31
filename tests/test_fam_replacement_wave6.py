@@ -1,10 +1,5 @@
 from __future__ import annotations
-from quorune.rules.capabilities import read_capability_registry_document
 
-import json
-import os
-from pathlib import Path
-import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -31,7 +26,6 @@ from quorune.model import CardInstance
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import (
     CapabilityRegistry,
-    DEFAULT_CAPABILITY_REGISTRY,
     load_default_capability_registry,
 )
 from quorune.rules.combat_damage_counters_mill import (
@@ -50,7 +44,6 @@ from quorune.rules.entry_basic_land_sacrifice import (
     ENTRY_LAND_SACRIFICE_CAPABILITY,
     ENTRY_LAND_SACRIFICE_FIELD,
     ENTRY_LAND_SACRIFICE_HANDLER,
-    EntryBasicLandSacrificeHandler,
     require_prepared_sacrifice,
 )
 from quorune.rules.noncast_creature_entry_exile import (
@@ -69,54 +62,44 @@ from quorune.semantic_runtime.entry_cost_preparation import expand_entry_land_sa
 from quorune.semantics import SemanticRegistry
 from quorune.zone_trigger_events import ZoneTransitionKind
 from native_database_fixture import native_database_teardown
+from capability_registry_support import (
+    build_cap_entry,
+    build_registry_from_entries,
+    registry_excluding_caps,
+)
 
 
 PINNED_DB = resolve_pinned_card_db()
 
 
 def _registry_without(*cap_ids: str) -> CapabilityRegistry:
-    raw = read_capability_registry_document(Path(DEFAULT_CAPABILITY_REGISTRY))
-    excluded = set(cap_ids)
-    raw["capabilities"] = [row for row in raw["capabilities"] if row["id"] not in excluded]
-    reg = CapabilityRegistry(raw)
-    reg.mark_evidence_verified("0" * 64)
-    return reg
+    return registry_excluding_caps(*cap_ids)
 
 
 def _extended_registry_with(specs: list[tuple[str, list[str], list[str]]]) -> CapabilityRegistry:
-    raw = read_capability_registry_document(Path(DEFAULT_CAPABILITY_REGISTRY))
-    for cap_id, official_rules, dependencies in specs:
-        if not any(row["id"] == cap_id for row in raw["capabilities"]):
-            raw["capabilities"].append({
-                "id": cap_id,
-                "version": 1,
-                "status": "trusted",
-                "supported_profiles": ["traditional", "commander_duel", "commander_review"],
-                "required_evidence": ["positive", "negative", "privacy", "replay"],
-                "dependencies": dependencies,
-                "official_rules": official_rules,
-                "blockers": [],
-                "applicability": {
-                    "summary": "Proposed capability for isolated Wave 6 verification.",
-                    "inputs": ["typed replacement inputs"],
-                    "outputs": ["typed replacement output"],
-                    "exclusions": ["unrepresented variants"],
-                },
-                "implementation_components": ["quorune.rules"],
-                "dependency_fail_closed_status": "passed",
-                "dependency_fail_closed_rationale": "Fails closed when unregistered or downgraded.",
-                "implementation_mutation_status": "killed",
-                "implementation_mutation_rationale": "Mutation of guard fields fails closed.",
-                "positive_tests": ["test_repl6_replacement_shield_lowering_fail_closed_and_exact"],
-                "negative_tests": ["test_repl6_replacement_shield_lowering_fail_closed_and_exact"],
-                "interaction_tests": ["test_repl6_replacement_shield_lowering_fail_closed_and_exact"],
-                "multiplayer_tests": ["test_repl6_replacement_shield_lowering_fail_closed_and_exact"],
-                "privacy_tests": ["test_repl6_replacement_shield_lowering_fail_closed_and_exact"],
-                "replay_tests": ["test_repl6_replacement_shield_lowering_fail_closed_and_exact"],
-            })
-    reg = CapabilityRegistry(raw)
-    reg.mark_evidence_verified("0" * 64)
-    return reg
+    entries = [
+        build_cap_entry(
+            cap_id=cap_id,
+            official_rules=official_rules,
+            dependencies=dependencies,
+            required_evidence=["positive", "negative", "privacy", "replay"],
+            summary="Proposed capability for isolated Wave 6 verification.",
+            inputs=["typed replacement inputs"],
+            outputs=["typed replacement output"],
+            exclusions=["unrepresented variants"],
+            implementation_components=["quorune.rules"],
+            dependency_fail_closed_rationale="Fails closed when unregistered or downgraded.",
+            implementation_mutation_rationale="Mutation of guard fields fails closed.",
+            positive_tests=["test_repl6_replacement_shield_lowering_fail_closed_and_exact"],
+            negative_tests=["test_repl6_replacement_shield_lowering_fail_closed_and_exact"],
+            interaction_tests=["test_repl6_replacement_shield_lowering_fail_closed_and_exact"],
+            multiplayer_tests=["test_repl6_replacement_shield_lowering_fail_closed_and_exact"],
+            privacy_tests=["test_repl6_replacement_shield_lowering_fail_closed_and_exact"],
+            replay_tests=["test_repl6_replacement_shield_lowering_fail_closed_and_exact"],
+        )
+        for cap_id, official_rules, dependencies in specs
+    ]
+    return build_registry_from_entries(entries, replace_existing=False, evidence_fingerprint="0" * 64)
 
 
 def _add_card_in_zone(session, db, name: str, owner: str, zone: str, ref: str) -> CardInstance:
@@ -253,16 +236,13 @@ class ReplacementFamilyWave6Tests(unittest.TestCase):
                         if eff.source_id == outpost.ref
                         and any(
                             getattr(op, "field", None) == ENTRY_LAND_SACRIFICE_FIELD
-                            and op.value != "decline"
+                            and not isinstance(op.value, str)
                             for op in eff.operations
                         )
                     )
-                    prepared = sr_zone_replacements._prepare_zone_change_snapshot(
-                        snap,
-                        selections=(sac_effect.effect_id,),
-                        host=session.engine,
-                    )
+                    prepared = sr_zone_replacements._prepare_zone_change_snapshot(snap, host=session.engine)
                     plan = prepared[outpost.object_id]
+                    self.assertEqual(sac_effect.effect_id, plan.journal[0].effect_id)
                     self.assertIsNotNone(plan.entry_basic_land_sacrifice)
                     self.assertEqual(plan.entry_basic_land_sacrifice.object_id, plains.object_id)
                     self.assertIs(plan.entry_basic_land_sacrifice.transition_kind, ZoneTransitionKind.SACRIFICE)
@@ -308,6 +288,7 @@ class ReplacementFamilyWave6Tests(unittest.TestCase):
                     prepare_fixture_main_phase(session_live, "A")
                     _register_program(session_live, self.db, "Kjeldoran Outpost", bound_programs)
                     plains_live = add_fixture_permanent(session_live.engine, self.db, seat="A", name="Plains", ref="pl_2")
+                    plains_live.tapped = True  # No untapped restriction for the Plains.
                     outpost_live = _add_card_in_zone(session_live, self.db, "Kjeldoran Outpost", owner="A", zone="hand", ref="KO2")
                     snap_live = sr_zone_replacements.capture_zone_change_replacement_snapshot(
                         session_live.engine,
@@ -318,24 +299,24 @@ class ReplacementFamilyWave6Tests(unittest.TestCase):
                         if eff.source_id == outpost_live.ref
                         and any(
                             getattr(op, "field", None) == ENTRY_LAND_SACRIFICE_FIELD
-                            and op.value != "decline"
+                            and not isinstance(op.value, str)
                             for op in eff.operations
                         )
                     )
+                    self.assertFalse(sac_live.optional)
                     moved = session_live.engine.move_card(
                         outpost_live.object_id,
                         "battlefield",
                         reason="play-outpost",
-                        replacement_selections=(sac_live.effect_id,),
                     )
                     self.assertEqual(moved.zone, "battlefield")
                     self.assertEqual(session_live.engine.state.cards[plains_live.object_id].zone, "graveyard")
 
-                    # 3. Decline option sends Outpost to graveyard and leaves Plains untouched.
+                    # 3. Only an impossible payment redirects Outpost. An opponent's Plains is unavailable.
                     session_dec = _make_session(self, seed=103)
                     prepare_fixture_main_phase(session_dec, "A")
                     _register_program(session_dec, self.db, "Kjeldoran Outpost", bound_programs)
-                    plains_dec = add_fixture_permanent(session_dec.engine, self.db, seat="A", name="Plains", ref="pl_3")
+                    plains_dec = add_fixture_permanent(session_dec.engine, self.db, seat="B", name="Plains", ref="pl_3")
                     outpost_dec = _add_card_in_zone(session_dec, self.db, "Kjeldoran Outpost", owner="A", zone="hand", ref="KO3")
                     snap_dec = sr_zone_replacements.capture_zone_change_replacement_snapshot(
                         session_dec.engine,
@@ -345,16 +326,15 @@ class ReplacementFamilyWave6Tests(unittest.TestCase):
                         eff for eff in snap_dec.effects
                         if eff.source_id == outpost_dec.ref
                         and any(
-                            getattr(op, "field", None) == ENTRY_LAND_SACRIFICE_FIELD
-                            and op.value == "decline"
+                            getattr(op, "field", None) == "destination" and op.value == "graveyard"
                             for op in eff.operations
                         )
                     )
+                    self.assertFalse(decl_dec.optional)
                     moved_dec = session_dec.engine.move_card(
                         outpost_dec.object_id,
                         "battlefield",
-                        reason="play-outpost-decline",
-                        replacement_selections=(decl_dec.effect_id,),
+                        reason="play-outpost-without-plains",
                     )
                     self.assertEqual(moved_dec.zone, "graveyard")
                     self.assertEqual(session_dec.engine.state.cards[plains_dec.object_id].zone, "battlefield")

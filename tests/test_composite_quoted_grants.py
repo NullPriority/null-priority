@@ -219,17 +219,15 @@ class CompositeQuotedGrantCompilerTests(unittest.TestCase):
             with self.subTest(text=text):self.assertNotEqual('exact',compile_oracle_card(query_record(text),capability_registry=registry,capability_profile='commander_review').status)
 
     def test_verified_composite_and_inner_owner_withdrawal_fail_closed_with_unrelated_control(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from scripts.update_capability_evidence import discover_tests
         raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json');known=set(discover_tests(ROOT).values())
         from quorune.basic_type_addition_model import CREATURE_LAND_ADDITION_CAPABILITY
         for owner in (CAPABILITY,'continuous.characteristics.fixed_public_setting','mana.activated.fixed_output',CREATURE_LAND_ADDITION_CAPABILITY,'variant.monarch.designate'):
             value=deepcopy(raw);next(r for r in value['capabilities'] if r['id']==owner).update(status='blocked',blockers=['composite authority withdrawn'])
-            registry=CapabilityRegistry(value);index=build_index(registry_value=value,declaration_source=declarations,discovered_test_ids=known)
-            registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+            registry = build_verified_capability_registry(value, declaration_source=declarations, discovered_test_ids=known)
             text='Nontoken creatures you control are Forest lands in addition to their other types.' if owner==CREATURE_LAND_ADDITION_CAPABILITY else TOXIC
             ir=compile_oracle_card(query_record(text),capability_registry=registry,capability_profile='commander_review')
             self.assertEqual(owner=='variant.monarch.designate',ir.status=='exact',owner)

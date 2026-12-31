@@ -1,12 +1,13 @@
 import type {Landing} from "./landingWeight";
 import styles from "./touchdown.module.css";
+import { prefersReducedMotion } from "../../reducedMotion";
 
 const shakes=new WeakMap<HTMLElement,Animation>();
 const noise=(n:number)=>{const x=Math.sin(n*137.201)*34578.7;return x-Math.floor(x)};
 export function touchdown(root:HTMLElement,layer:HTMLElement,slot:DOMRect,ref:string,power:Landing,matrix?:string,
   finished?: (cancel: () => void) => void){
   const doc=layer.ownerDocument,owner=doc.defaultView!;
-  if(doc.hidden||owner.matchMedia("(prefers-reduced-motion: reduce)").matches)return;
+  if(doc.hidden||prefersReducedMotion(owner))return;
   const field=root.getBoundingClientRect(),x=slot.left-field.left,y=slot.top-field.top;
   const stage=doc.createElement("div");
   const width=slot.width,height=slot.height,land=power.kind==="land";
@@ -61,7 +62,9 @@ export function touchdown(root:HTMLElement,layer:HTMLElement,slot:DOMRect,ref:st
       {transform:skid(1,.28),opacity:0}
     ],(land?245:312)+noise(i+4)*95);
   }
-  const count=power.commander?12:overlay?(land?9:11):0;
+  // The mesh already emits commander sparks. A second particle burst
+  // would allocate twelve composited layers on the contact frame.
+  const count=overlay?(power.commander?12:land?9:11):0;
   for(let i=0;i<count;i++){
     const sx=i&1?1:-1,sy=i&2?1:-1;
     const dx=sx*(.46+noise(i+5)*.54),dy=sy*(.06+.41*noise(i+3));

@@ -6,8 +6,12 @@ from ..target_library_inspection_model import (
 )
 from ..replacement.immutable import FrozenMap
 from ..semantic_runtime.intents import RevealLibraryCardsIntent, ZoneMoveIntent
-from .model import (ScalarChoice, ObjectChoice, AutoContinue, SemanticChoiceRequest,
-    SemanticChoicePreparation, SemanticChoiceCompletion, SemanticChoiceError)
+from .model import (
+    ScalarChoice,
+    ObjectChoice,
+    SemanticChoiceCompletion,
+    SemanticChoiceError,
+)
 from .model import automatic_preparation, intent_completion, requested_preparation
 
 

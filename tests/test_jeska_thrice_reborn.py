@@ -25,6 +25,7 @@ from quorune.rules.loyalty_damage import (
 )
 from quorune.zone_transitions import ZoneTransitionOwner
 from quorune.target_combat_damage_multiplier_model import ResolvedTargetCombatDamageMultiplier
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 JESKA = "Jeska, Thrice Reborn"
@@ -72,9 +73,7 @@ class JeskaThriceRebornTests(InheritedNativeFixture, TestCase):
         result = scenario.accepted_action(self, game.act, f"pilot:{seat}", {"action_id": action, **payload})
 
     def reject(self, game, seat, action, **payload):
-        before = authoritative_state_hash(game.state)
-        result = scenario.rejected_action(self, game.act, f"pilot:{seat}", {"action_id": action, **payload})
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, f"pilot:{seat}", {"action_id": action, **payload})
 
     def activate(self, game, seat, card, number, **payload):
         self.priority(game, seat)
@@ -278,9 +277,7 @@ class LegendarySorceryAnnouncedDamageTests(InheritedNativeFixture, TestCase):
         result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
 
     def reject(self, game, seat, command):
-        before = authoritative_state_hash(game.state)
-        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, command)
 
     def inferno(self, game):
         source = self.add(game.engine, "Jaya's Immolating Inferno", zone="hand")

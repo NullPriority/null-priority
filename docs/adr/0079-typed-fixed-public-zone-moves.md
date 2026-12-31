@@ -14,7 +14,7 @@ date: "2026-08-21"
 
 ## Context
 
-Quorune had distinct typed owners for direct battlefield exile, direct
+Null Priority had distinct typed owners for direct battlefield exile, direct
 battlefield return, and one-card own-graveyard return, but no shared boundary
 for mandatory public graveyard exile or fixed public affected sets. Mass exile
 and owner-hand return therefore remained residual even when their object query,

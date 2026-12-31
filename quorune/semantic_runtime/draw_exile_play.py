@@ -1,9 +1,9 @@
-"""Lower the fixed mandatory controller draw replacement to its typed result."""
+"""Lower mandatory draw-to-exile policies to typed replacement results."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Mapping, TYPE_CHECKING
+from typing import Any, ClassVar, Mapping, TYPE_CHECKING
 
 from ..linked_ability_exile_model import LINKED_ABILITY_EXILE_CAPABILITY
 from ..linked_exile_return_model import validate_linked_ability_binding
@@ -14,6 +14,7 @@ from ..replacement.operations import (
     ExileTopForTurnPlayInsteadOfDraw,
     LinkedExileDrawInsteadOfDraw,
 )
+from ..rules.linked_exile_play import OPPOSING_DRAW_CAPABILITY, OPPOSING_DRAW_PAIR, is_opposing_draw_pair
 from .context import SemanticNodeError
 
 if TYPE_CHECKING:
@@ -26,13 +27,16 @@ DEPENDENCIES = (CAPABILITY, "zone.draw.result_generated_ordering", "zone.impulse
 
 LINKED_DRAW_EXILE_PLAY_HANDLER_ID = "replacement.draw.result.linked_exile_turn_play.v1"
 LINKED_DRAW_EXILE_PLAY_CAPABILITY = "zone.draw.replacement.linked_exile_turn_play"
-LINKED_DRAW_EXILE_PLAY_DEPENDENCIES = (
-    LINKED_DRAW_EXILE_PLAY_CAPABILITY,
+_LINKED_DRAW_DEPENDENCIES = (
     "zone.draw.result_generated_ordering",
     LINKED_ABILITY_EXILE_CAPABILITY,
     "zone.exile.linked_landfall_play",
     "zone.change.destination_replacement",
 )
+LINKED_DRAW_EXILE_PLAY_DEPENDENCIES = (LINKED_DRAW_EXILE_PLAY_CAPABILITY, *_LINKED_DRAW_DEPENDENCIES)
+
+OPPOSING_DRAW_HANDLER_ID = "replacement.draw.result.opponent_top_face_down_linked_play.v1"
+OPPOSING_DRAW_DEPENDENCIES = (OPPOSING_DRAW_CAPABILITY, *_LINKED_DRAW_DEPENDENCIES)
 
 
 def draw_exile_play_descriptor():
@@ -45,6 +49,8 @@ def draw_exile_play_descriptor():
 
 def linked_draw_exile_play_descriptor(ability_pair: str):
     validate_linked_ability_binding(ability_pair)
+    if is_opposing_draw_pair(ability_pair):
+        raise ValueError("A private opposing draw cannot supply public same-turn play")
     return {
         "handler_id": LINKED_DRAW_EXILE_PLAY_HANDLER_ID,
         "schema_version": 1,
@@ -53,6 +59,20 @@ def linked_draw_exile_play_descriptor(ability_pair: str):
         "modification": {
             "operation": LINKED_EXILE_TURN_PLAY_DRAW_RESULT,
             "ability_pair": ability_pair,
+        },
+    }
+
+
+def opposing_draw_descriptor():
+    return {
+        "handler_id": OPPOSING_DRAW_HANDLER_ID,
+        "requires_complete_card_program": True,
+        "schema_version": 1,
+        "event": "draw",
+        "condition": {"affected_player_relation": "any_player"},
+        "modification": {
+            "operation": "exile_opponent_top_face_down_linked_play",
+            "ability_pair": OPPOSING_DRAW_PAIR,
         },
     }
 
@@ -91,6 +111,7 @@ class DrawExilePlayReplacementHandler:
 
 @dataclass(frozen=True, slots=True)
 class LinkedDrawExilePlayReplacementHandler:
+    label: ClassVar[str] = "exile drawn card face up linked to source"
     handler_id: str = LINKED_DRAW_EXILE_PLAY_HANDLER_ID
     schema_version: int = 1
     family: str = "replacement.draw.linked_exile_turn_play_result"
@@ -132,7 +153,7 @@ class LinkedDrawExilePlayReplacementHandler:
                     ability_pair=ability_pair,
                 ),
             ),
-            label=f"{context.source_ref}: exile drawn card face up linked to source",
+            label=f"{context.source_ref}: {self.label}",
         )
 
     def lower(
@@ -141,3 +162,21 @@ class LinkedDrawExilePlayReplacementHandler:
         context: DrawReplacementSourceContext,
     ) -> tuple[ReplacementEffect, ...]:
         return (self.replacement_effect(descriptor, context),)
+
+
+@dataclass(frozen=True, slots=True)
+class OpposingDrawReplacementHandler(LinkedDrawExilePlayReplacementHandler):
+    """The draw collector enumerates active opponents for this mandatory result."""
+
+    label: ClassVar[str] = "exile the top card face down"
+    handler_id: str = OPPOSING_DRAW_HANDLER_ID
+    family: str = "replacement.draw.opponent_top_face_down_linked_play"
+    rule_references: tuple[str, ...] = ("121.2", "406.3", "607.2a", "614.11", "616.1")
+    capability_dependencies: tuple[str, ...] = OPPOSING_DRAW_DEPENDENCIES
+
+    def validate(self, descriptor: Mapping[str, Any]) -> str:
+        if (not isinstance(descriptor, Mapping) or type(descriptor.get("schema_version")) is not int
+                or descriptor.get("requires_complete_card_program") is not True
+                or dict(descriptor) != opposing_draw_descriptor()):
+            raise SemanticNodeError("Private draw exile requires the exact opponent-library replacement")
+        return OPPOSING_DRAW_PAIR

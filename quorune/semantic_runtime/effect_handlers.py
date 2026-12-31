@@ -3,9 +3,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
+from .. import concealed_linked_cast_model as concealed
 from ..rules.controller_private_top_exile_model import (
     CONTROLLER_PRIVATE_TOP_EXILE_CAPABILITY, CONTROLLER_PRIVATE_TOP_EXILE_OPERATION,
-    CONTROLLER_PRIVATE_TOP_EXILE_RULES, ControllerPrivateTopExile,
+    CONTROLLER_PRIVATE_TOP_EXILE_RULES, EACH_PRIVATE_TOP_DEPENDENCIES, EACH_PRIVATE_TOP_OPERATION, private_top_spec,
 )
 from ..effect_contracts import EffectFamilyContract, effect_operation_contracts
 from ..opponent_library_exile_model import (
@@ -24,6 +25,7 @@ from ..rules.linked_loyalty_exile_model import (
 )
 from .context import ReadOnlyHandlerContext, SemanticNodeError
 from .intents import DomainEffectIntent, IntentPlan
+from .triggered_capabilities import RESULT_REQUIREMENTS
 from ..blocking_requirement_model import BLOCKING_REQUIREMENT_CAPABILITY,BLOCKING_REQUIREMENT_OPERATION
 from ..rules.detain import (
     DETAIN_CAPABILITY, DETAIN_OPERATION, DETAIN_RULES, DIRECT_PROHIBITION_CAPABILITY,
@@ -47,7 +49,8 @@ from ..next_creature_cast_entry_model import (
     CAPABILITY as CAST_ENTRY_COUNTER_CAPABILITY, OPERATION as CAST_ENTRY_COUNTER, RULES as CAST_ENTRY_COUNTER_RULES,
 )
 from ..phasing_model import (
-    PHASE_OUT_CAPABILITY, PHASE_OUT_OPERATION, PHASE_OUT_RULES, PHASING_CAPABILITY, validate_phase_out_effect,
+    PHASE_OUT_CAPABILITY, PHASE_OUT_OPERATION, PHASE_OUT_RULES, PHASING_CAPABILITY,
+    SOURCE_ENTRY_PHASE_OUT_VERSION, validate_phase_out_effect,
 )
 
 
@@ -72,6 +75,11 @@ def _validate_linked_exile_return_instruction(effect: Mapping[str, Any], *, acto
     if FIELD in effect:
         resolved_instruction(effect)
         return
+    from ..rules.linked_assimilation_chapters import FIELD as ASSIMILATION_FIELD, validate_bound_instruction
+
+    if ASSIMILATION_FIELD in effect:
+        validate_bound_instruction(effect)
+        return
     from ..rules.linked_death_upkeep import FIELD as DEATH_UPKEEP_FIELD, resolved_instruction as death_upkeep_instruction
 
     if DEATH_UPKEEP_FIELD in effect:
@@ -89,8 +97,11 @@ def _validate_linked_exile_return_instruction(effect: Mapping[str, Any], *, acto
 
 def _validate_library_exile_domain_effect(operation, effect, context):
     material = {key: value for key, value in effect.items() if key != "reason"}
-    if operation == CONTROLLER_PRIVATE_TOP_EXILE_OPERATION:
-        validate = ControllerPrivateTopExile.from_instruction
+    if operation == concealed.EXILE:
+        validate = concealed.validate_exile
+        message = "A private linked exile needs its resolving combat trigger"
+    elif operation in (CONTROLLER_PRIVATE_TOP_EXILE_OPERATION, EACH_PRIVATE_TOP_OPERATION):
+        validate = private_top_spec
         message = "Private controller-library exile requires a resolving spell"
     else:
         validate = (validate_each_opponent_top_exile if operation == EACH_OPPONENT_TOP_EXILE_OPERATION
@@ -131,6 +142,10 @@ class DomainEffectHandler:
 
     @property
     def rule_references(self) -> tuple[str, ...]:
+        if self.operation == concealed.EXILE:
+            return ("400.7", "406.3", "603.2", "608.2c", "609.3")
+        if self.operation == EACH_PRIVATE_TOP_OPERATION:
+            return (*CONTROLLER_PRIVATE_TOP_EXILE_RULES, "118.9", "608.2h")
         if self.operation == CONTROLLER_PRIVATE_TOP_EXILE_OPERATION:
             return CONTROLLER_PRIVATE_TOP_EXILE_RULES
         if self.operation == EACH_OPPONENT_TOP_EXILE_OPERATION:
@@ -233,7 +248,8 @@ class DomainEffectHandler:
             )
         if operation == ADDITIONAL_USE_OPERATION:
             _validate_additional_loyalty_grant(effect, context)
-        if operation in {CONTROLLER_PRIVATE_TOP_EXILE_OPERATION, EACH_OPPONENT_TOP_EXILE_OPERATION,
+        if operation in {concealed.EXILE, CONTROLLER_PRIVATE_TOP_EXILE_OPERATION, EACH_PRIVATE_TOP_OPERATION,
+                         EACH_OPPONENT_TOP_EXILE_OPERATION,
                          OPPONENT_LIBRARY_EXILE_PLAY_OPERATION}:
             _validate_library_exile_domain_effect(operation, effect, context)
         if operation == SADDLE_OPERATION:
@@ -252,7 +268,8 @@ class DomainEffectHandler:
         if operation == PHASE_OUT_OPERATION:
             try:
                 subject = validate_phase_out_effect(effect, runtime=True)
-                if subject in {"source", SOURCE_CONTROL_PHASE_OUT_SUBJECT} and context.source is None:
+                if (context.source is None and (subject in {"source", SOURCE_CONTROL_PHASE_OUT_SUBJECT}
+                        or effect["schema_version"] == SOURCE_ENTRY_PHASE_OUT_VERSION)):
                     raise ValueError("Source phase out requires its typed source frame")
             except ValueError as exc:
                 raise SemanticNodeError(str(exc)) from exc
@@ -321,16 +338,30 @@ def effect_descriptor_capability_dependencies(effect, registered):
 
     if versioned_rad_player_counter_effect(effect):
         return (*registered["capability_dependencies"], RAD_CAPABILITY)
+    if registered["operation"] == "remove_counters":
+        from ..rules.suspended_time_triggers import direct_removal_dependencies
+
+        if suspended := direct_removal_dependencies(effect):
+            return suspended
     if registered["operation"] == "exile_public_graveyard_card_result":
         from ..rules.graveyard_card_results import graveyard_card_counter_life_payload_dependencies
 
         return graveyard_card_counter_life_payload_dependencies(effect)
-    if registered["operation"] == CONTROLLER_PRIVATE_TOP_EXILE_OPERATION:
-        ControllerPrivateTopExile.from_instruction(effect)
+    if registered["operation"] == concealed.EXILE:
+        concealed.validate_exile(effect)
+        return concealed.REQUIRED
+    if registered["operation"] in (CONTROLLER_PRIVATE_TOP_EXILE_OPERATION, EACH_PRIVATE_TOP_OPERATION):
+        if registered["operation"] != effect.get("op"):
+            raise ValueError("Private library effect changed its registered operation")
+        return private_top_spec(effect).dependencies
     if registered["operation"] == EACH_OPPONENT_TOP_EXILE_OPERATION:
         from ..opponent_library_exile_model import DAMAGED_PLAYER_PRIVATE_TOP_CAPABILITY, DAMAGED_PLAYER_PRIVATE_TOP_VERSION
 
+        from ..opponent_library_exile_model import SELF_DAMAGE_PRIVATE_TOP_VERSION, SELF_DAMAGE_PRIVATE_TOP_DEPENDENCIES
+
         validate_each_opponent_top_exile(effect)
+        if effect["schema_version"] == SELF_DAMAGE_PRIVATE_TOP_VERSION:
+            return SELF_DAMAGE_PRIVATE_TOP_DEPENDENCIES
         if effect["schema_version"] == DAMAGED_PLAYER_PRIVATE_TOP_VERSION:
             return (*registered["capability_dependencies"], DAMAGED_PLAYER_PRIVATE_TOP_CAPABILITY)
     if registered["operation"] == OPPONENT_LIBRARY_EXILE_PLAY_OPERATION:
@@ -413,6 +444,15 @@ def effect_descriptor_capability_dependencies(effect, registered):
         if is_persistent_self_copy_trigger(effect):
             validate_self_copy_upkeep_instruction(effect)
             return PERSISTENT_SELF_COPY_TRIGGER_LEAF
+        from ..rules.temp_self_copy_exception import (
+            LEAF_DEPENDENCIES as TEMP_SELF_COPY_EXCEPTION_LEAF,
+            is_temp_self_copy_exception_effect,
+            validate_temp_self_copy_exception_instruction,
+        )
+
+        if is_temp_self_copy_exception_effect(effect):
+            validate_temp_self_copy_exception_instruction(effect)
+            return TEMP_SELF_COPY_EXCEPTION_LEAF
         if is_retained_color_upkeep_copy(effect):
             return (RETAINED_COLOR_COPY_CAPABILITY, "target.revalidate_resolution")
         from ..rules.linked_exile_copy import (
@@ -471,6 +511,12 @@ def effect_descriptor_capability_dependencies(effect, registered):
 
 def _domain_capabilities(operation):
     # Handler registration alone cannot authorize these descriptors.
+    if operation in RESULT_REQUIREMENTS:
+        return RESULT_REQUIREMENTS[operation]
+    if operation == "return_uncast_random_hand_exile":
+        from ..rules.random_hand_exile_cast import DEPENDENCIES
+
+        return DEPENDENCIES
     if operation in {"heal", "time_travel"}:
         return (f"keyword_action.{operation}",)
     if operation == "end_combat":
@@ -489,6 +535,10 @@ def _domain_capabilities(operation):
         return (CAPABILITY, "zone.change.destination_replacement")
     if operation == ADDITIONAL_USE_OPERATION:
         return (ADDITIONAL_USE_CAPABILITY,)
+    if operation == concealed.EXILE:
+        return concealed.REQUIRED
+    if operation == EACH_PRIVATE_TOP_OPERATION:
+        return EACH_PRIVATE_TOP_DEPENDENCIES
     if operation == CONTROLLER_PRIVATE_TOP_EXILE_OPERATION:
         return (CONTROLLER_PRIVATE_TOP_EXILE_CAPABILITY,)
     if operation == EACH_OPPONENT_TOP_EXILE_OPERATION:
@@ -508,14 +558,6 @@ def _domain_capabilities(operation):
         return (CAPABILITY,)
     if operation == "grant_owned_graveyard_turn_play":
         from ..rules.owned_graveyard_turn_play import CAPABILITY
-
-        return (CAPABILITY,)
-    if operation == "grant_owned_graveyard_turn_play":
-        from ..rules.owned_graveyard_turn_play import CAPABILITY
-
-        return (CAPABILITY,)
-    if operation in {"exile_opponents_graveyards_for_turn_cast", "return_opponents_graveyard_exile_pool"}:
-        from ..rules.opponents_graveyards_exile_cast import CAPABILITY
 
         return (CAPABILITY,)
     if operation == "grant_target_graveyard_escape":
@@ -559,12 +601,104 @@ def _domain_capabilities(operation):
     if operation == CAST_ENTRY_COUNTER: return (CAST_ENTRY_COUNTER_CAPABILITY,)
     if operation == CAST_CASCADE_OPERATION:
         return (CAST_CASCADE_CAPABILITY, "trigger.keyword.cascade")
+    if operation == "move_planeswalker_entry_loyalty_counter":
+        from ..rules.planeswalker_entry_loyalty_counter import DEPENDENCIES
+
+        return DEPENDENCIES
+    if operation == "reveal_top_split_hand_graveyard":
+        from ..rules.reveal_top_split_hand_graveyard import DEPENDENCIES
+
+        return DEPENDENCIES
+    if operation == "etb_look_top_keep_one_mill_rest":
+        from ..rules.etb_look_top_keep_one_mill_rest import DEPENDENCIES
+
+        return DEPENDENCIES
+    if operation == "etb_mill_return_type_or_counter":
+        from ..rules.etb_mill_return_type_or_counter import DEPENDENCIES
+
+        return DEPENDENCIES
+    if operation in {"schedule_next_loyalty_ability_copy", "resolve_next_loyalty_ability_copy"}:
+        from ..rules.next_loyalty_ability_copy import DEPENDENCIES
+
+        return DEPENDENCIES
+    if operation == "adjust_each_counter_kind_on_target":
+        from ..rules.etb_each_kind_counter_adjust import DEPENDENCIES
+
+        return DEPENDENCIES
+    if operation == "etb_sacrifice_unless_random_discard":
+        from ..rules.etb_sacrifice_unless_random_discard import DEPENDENCIES
+
+        return DEPENDENCIES
+    if operation == "graveyard_upkeep_die_roll_return":
+        from ..rules.graveyard_upkeep_die_roll import BATTLEFIELD_DEPENDENCIES
+
+        return BATTLEFIELD_DEPENDENCIES
+    if operation == "exile_dead_creature_and_investigate":
+        from ..rules.alone_combat_death_exile import DEPENDENCIES
+
+        return DEPENDENCIES
+    if operation in {"schedule_self_death_next_upkeep_return", "resolve_self_death_next_upkeep_return"}:
+        from ..rules.soulbond_death_return import DEPENDENCIES
+
+        return DEPENDENCIES
     if operation in {LINKED_EXILE_RETURN_OPERATION,LINKED_RETURN_OPERATION}:return (LINKED_EXILE_RETURN_CAPABILITY,)
     return ()
+
+
+def turn_reversal_domain_handler():
+    """Bind the typed instruction before crossing the existing immutable domain port."""
+    from .turn_direction import ReverseTurnOrderHandler
+
+    class RoutedTurnReversal(ReverseTurnOrderHandler):
+        __slots__ = ()
+
+        def lower(self, effect, context):
+            typed = super().lower(effect, context)
+            intent, = typed.intents
+            request = DomainEffectIntent(
+                actor=intent.actor, operation=self.operation, reason=context.default_reason,
+                effect=FrozenMap({
+                    "op": self.operation, "version": self.schema_version,
+                    "stack_ref": intent.stack_ref, "source_id": intent.source_id,
+                    "source_logical_id": intent.source_logical_id,
+                }),
+            )
+            return IntentPlan(operation=self.operation, handler_id=self.handler_id, intents=(request,))
+
+    return RoutedTurnReversal()
 
 
 DOMAIN_EFFECT_HANDLERS = tuple(
     DomainEffectHandler(operation=operation, contract=contract, capability_dependencies=_domain_capabilities(operation))
     for operation, contract in effect_operation_contracts()
-    if operation not in {"bounce", "destroy", "mill", "create_compiled_emblem"}
+    # These bespoke handlers send only their bound commits through the domain sink.
+    if operation not in {"bounce", "destroy", "mill", "create_compiled_emblem", "exchange_text_boxes_duration",
+                         "reverse_turn_order",
+                         "etb_look_top_keep_one_mill_rest",
+                         "etb_mill_return_type_or_counter",
+                         "etb_or_attack_distinct_powers_double_strike",
+                         "etb_or_attack_draw_exile_foretell",
+                         "etb_opponent_sacrifice_unless_pay",
+                         "etb_hand_exile_until_ltb",
+                         "adjust_each_counter_kind_on_target",
+                         "adjust_time_counter_choice",
+                         "combat_damage_remove_time_counters",
+                         "choose_per_power_destroy_rest",
+                         "reanimate_each_player_decayed_zombie",
+                         "etb_sacrifice_unless_random_discard",
+                         "each_player_draw_up_to_or_gain_life",
+                         "tap_any_number_creatures_gain_life",
+                         "etb_any_player_sac_land_top_library",
+                         "upkeep_destroy_least_power_self_sac",
+                         "upkeep_counter_set_pt_keyword",
+                         "upkeep_each_mill_exile_copy",
+                         "opponent_choose_lone_blocker",
+                         "search_opp_lib_onto_bf",
+                         "search_lib_any_number_exile",
+                         "etb_each_may_discard_search_basic",
+                         "resolve_next_loyalty_ability_copy",
+                         "return_linked_exile_to_owner_hand",
+                         "verse_counter_sacrifice_resolve",
+                         "dies_create_tokens_optional_aura_attach",
+                         "etb_if_madness_paid_return_gy"}
 )

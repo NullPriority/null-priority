@@ -19,6 +19,7 @@ from scripts.build_test_database import build_fixture_database
 from test_granted_skulk import record
 import test_paid_entry_copy as paid_actions
 from native_database_fixture import native_database_teardown, finish_bound_native_database
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 CAPABILITY = 'casting.additional.squad_fixed_mana'
@@ -138,9 +139,7 @@ class SquadRuntimeTests(unittest.TestCase):
         command = {'action_id': action['id'], 'cost_option': option['id'], 'pay': 'auto'}
         if count:
             command['squad_count'] = count
-        before = authoritative_state_hash(session.state)
-        self.assertFalse(session.act('pilot:C', command).ok)
-        self.assertEqual(before, authoritative_state_hash(session.state))
+        assert_rejected_action_preserves_state_hash(self, session, 'pilot:C', command)
         result = scenario.accepted_action(self, session.act, 'pilot:A', command)
         return command
 

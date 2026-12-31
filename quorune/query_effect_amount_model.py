@@ -115,7 +115,8 @@ def _quantity_is_public_amount_closed(
     if isinstance(quantity, LiveBattlefieldQuantitySpec):
         return True
     if quantity.scope in {CharacteristicQuantityScope.CONTROLLER_OPPONENT_COUNT,
-                          CharacteristicQuantityScope.CONTROLLED_CREATURE_AURAS}:
+                          CharacteristicQuantityScope.CONTROLLED_CREATURE_AURAS,
+                          CharacteristicQuantityScope.OPPONENT_POISON_COUNTERS}:
         return True  # The versioned producer codec excludes object/hidden fields.
     if quantity.schema_version == 3:
         return all(_quantity_is_public_amount_closed(term) for term in quantity.terms)
@@ -427,18 +428,21 @@ __all__ = [
 ]
 
 
-def controlled_creature_power_search_amount():
-    """One closed maximum-power profile for tapped basic-land arrival."""
+def controlled_creature_power_search_amount(reduction="maximum"):
+    """Closed controlled-creature power profiles for tapped basic-land arrival."""
     from .public_characteristic_aggregate_model import (
         CONTROLLED_CREATURES_POWER_QUERY, PublicCharacteristicAggregateSpec,
     )
     from .scalar_effect_amount_model import ScalarAmountOrigin, ScalarEffectAmountSpec
 
+    if reduction not in ("maximum", "distinct_count"):
+        raise ValueError("Unsupported power reduction for a basic-land search")
     return ScalarEffectAmountSpec(
         ScalarAmountOrigin.PUBLIC_AGGREGATE,
         schema_version=3,
         aggregate=PublicCharacteristicAggregateSpec(
-            'power', 'maximum', 'source_controller', CONTROLLED_CREATURES_POWER_QUERY,
+            'power', reduction, 'source_controller', CONTROLLED_CREATURES_POWER_QUERY,
+            schema_version=2 if reduction == "distinct_count" else 1,
         ),
     )
 
@@ -470,7 +474,10 @@ def source_death_power_search_amount():
 def validate_query_bound_search_amount(amount, *, tapped_battlefield):
     if not tapped_battlefield and amount == source_death_power_search_amount():
         return
-    if tapped_battlefield and amount in (controlled_creature_power_search_amount(), controller_speed_search_amount()):
+    if tapped_battlefield and amount in (
+        controlled_creature_power_search_amount(), controlled_creature_power_search_amount("distinct_count"),
+        controller_speed_search_amount(),
+    ):
         return
     if (not isinstance(amount, PublicQueryAmountSpec) or amount.schema_version != 1
             or amount.coefficient != 1 or amount.binding_id is not None):

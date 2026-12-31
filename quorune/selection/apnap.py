@@ -453,6 +453,12 @@ class ApnapChoiceOwnerMixin:
         from ..semantic_runtime.triggered_token_movement import capture_triggered_token_move_cause, denies_triggered_token_move
         from ..zone_trigger_events import ZoneTransitionKind
 
+        from ..rules.opponent_exile_greatest_mv import (
+            FIELD as OPP_EXILE_MV_FIELD,
+            select_greatest_mv_candidates,
+        )
+        if OPP_EXILE_MV_FIELD in effect:
+            return list(select_greatest_mv_candidates(self, seat)[0])
         if uses_opponent_blight(effect):
             return list(opponent_blight_candidates(self, seat))
         sacrifice = (effect.get("then") == "sacrifice"
@@ -660,6 +666,16 @@ class ApnapChoiceOwnerMixin:
         from ..rules.created_token_fights import uses_created_token_fights
         from ..rules.apnap_library_reveals import uses_library_reveal_round
 
+        if "entry_clash" in effect:
+            from .clash import begin_entry_clash
+
+            begin_entry_clash(self, effect, continuation)
+            return
+        if "defender_clash" in effect:
+            from .clash import begin_defender_clash
+
+            begin_defender_clash(self, effect, continuation)
+            return
         if uses_library_reveal_round(effect):
             from .apnap_library_reveals import begin_library_reveal_round
 
@@ -722,6 +738,10 @@ class ApnapChoiceOwnerMixin:
 
     def _apnap_round_players(self, effect, continuation) -> list[str]:
         players_spec = effect.get("players", "all")
+        from .apnap_contract import opponent_exile_greatest_mv_players
+        opp_exile_players = opponent_exile_greatest_mv_players(self, effect, continuation)
+        if opp_exile_players is not None:
+            return list(opp_exile_players)
         greatest_players = greatest_power_sacrifice_players(self, effect, continuation)
         if uses_caster_discard_payment(effect):
             caster = caster_discard_player_for_choice(self, effect, continuation)
@@ -905,6 +925,10 @@ class ApnapChoiceOwnerMixin:
         if operation_id == "library.departure_order":
             self._complete_library_arrivals(decision)
             return True
+        from .clash import CLASH_OPERATIONS, complete_clash_placement
+        if operation_id in CLASH_OPERATIONS:
+            complete_clash_placement(self, decision, operation_id)
+            return True
         if operation_id == library_reveal_operation:
             complete_library_reveal_choice(self, decision)
             return True
@@ -933,31 +957,7 @@ class ApnapChoiceOwnerMixin:
         if self._complete_delegated_apnap_choice(decision, operation_id):
             return
         legacy_state = dict(raw_continuation.get("choice_state") or {})
-        legacy = SelectionContinuation(
-            contract=SelectionContract.NONTARGET_CHOICE,
-            operation_id=APNAP_OPERATION_ID,
-            actor=seat,
-            state_revision=decision.created_revision,
-            stack_ref=str(
-                dict(legacy_state.get("resume") or {}).get("stack_ref") or ""
-            )
-            or None,
-            visibility=(
-                "actor_private"
-                if _private_apnap_choice(dict(legacy_state.get("effect") or {}))
-                else "public"
-            ),
-            payload=FrozenMap(
-                {
-                    "choice_state": legacy_state,
-                    "legal_refs": self._choice_options(
-                        seat, dict(legacy_state.get("effect") or {}), resume=legacy_state.get("resume"),
-                    )
-                    if legacy_state
-                    else (),
-                }
-            ),
-        )
+        legacy = _legacy_apnap_continuation(self, seat, decision, legacy_state)
         try:
             selection = decode_selection_continuation(
                 raw_continuation,
@@ -993,6 +993,7 @@ class ApnapChoiceOwnerMixin:
             TARGET_SACRIFICE_TOUGHNESS_FIELD, COUNTED_SACRIFICE_TOKEN_FIELD, ANY_NUMBER_SACRIFICE_FIELD,
             SHARED_TYPE_SACRIFICE,
             ORDER_GRAVEYARD_ARRIVALS,
+            "opponent_exile_greatest_mv",
         ))
         if (is_typed_hand_exile(effect) or hand_top or DECLINED_LIFE_LOSS in effect or seal_sacrifice
                 or _retention_cohort_field(effect) is not None
@@ -1149,6 +1150,8 @@ class ApnapChoiceOwnerMixin:
         return counter_keep, cohort, kept_refs, selected_refs
 
     def _apply_apnap_choices(self, state: dict[str, Any]) -> None:
+        from ..rules.combat_damage_linked_exile_play import prepend_linked_play_after_exile
+        state = prepend_linked_play_after_exile(state)
         if "scheduled_draw_result" in state["resume"]:
             from ..drawing.scheduled_draw_coordination import complete_scheduled_apnap_result
 
@@ -1156,16 +1159,7 @@ class ApnapChoiceOwnerMixin:
             return
         effect = state["effect"]
         if COUNTER_TRUCE in effect:
-            from ..rules.apnap_counter_attack_truce import counter_attack_truce_commit_effect
-
-            resume = state["resume"]
-            self._continue_resolution(
-                stack_ref=resume["stack_ref"],
-                effects=[counter_attack_truce_commit_effect(self, state), *resume["effects"]],
-                destination=resume.get("destination"),
-                note=str(resume.get("note") or ""),
-                instruction_pointer=resume["semantic_frame"]["instruction_pointer"],
-            )
+            _resume_counter_truce(self, state)
             return
         if blight_item := validate_opponent_blight_choice(self, effect, state["resume"]):
             apply_opponent_blight_choices(self, state, blight_item)
@@ -1494,3 +1488,44 @@ class ApnapChoiceOwnerMixin:
                     instruction_pointer=int(semantic_frame.get("instruction_pointer", 0)),
                 )
         return resolved
+
+
+def _legacy_apnap_continuation(owner, seat, decision, legacy_state):
+    return SelectionContinuation(
+        contract=SelectionContract.NONTARGET_CHOICE,
+        operation_id=APNAP_OPERATION_ID,
+        actor=seat,
+        state_revision=decision.created_revision,
+        stack_ref=str(
+            dict(legacy_state.get("resume") or {}).get("stack_ref") or ""
+        )
+        or None,
+        visibility=(
+            "actor_private"
+            if _private_apnap_choice(dict(legacy_state.get("effect") or {}))
+            else "public"
+        ),
+        payload=FrozenMap(
+            {
+                "choice_state": legacy_state,
+                "legal_refs": owner._choice_options(
+                    seat, dict(legacy_state.get("effect") or {}), resume=legacy_state.get("resume"),
+                )
+                if legacy_state
+                else (),
+            }
+        ),
+    )
+
+
+def _resume_counter_truce(owner, state):
+    from ..rules.apnap_counter_attack_truce import counter_attack_truce_commit_effect
+
+    resume = state["resume"]
+    owner._continue_resolution(
+        stack_ref=resume["stack_ref"],
+        effects=[counter_attack_truce_commit_effect(owner, state), *resume["effects"]],
+        destination=resume.get("destination"),
+        note=str(resume.get("note") or ""),
+        instruction_pointer=resume["semantic_frame"]["instruction_pointer"],
+    )

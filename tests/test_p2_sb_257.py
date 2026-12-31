@@ -7,14 +7,13 @@ Covers:
 
 from __future__ import annotations
 
-from fixture_event_log import append_numbered_main_phase_event
 import json
 import unittest
 from pathlib import Path
-from types import SimpleNamespace
 
 from quorune.carddb import CardDatabase
-from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, GameState, StackItem
+from tests.engine_card_fixture_support import build_card_instance
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
@@ -34,6 +33,8 @@ from quorune.semantic_runtime.damage_removal_druidic_faerie_runtime import (
 )
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from tests.common import resolve_pinned_card_db
+from runtime_assertion_support import make_basic_state as _make_basic_state
+from fake_runtime_support import NumberedMainPhaseEventSink
 
 DRUIDIC_RITUAL_ORACLE_ID = "79edf527-2de1-433a-9cac-c91f461b1ebf"
 FAERIE_FENCING_ORACLE_ID = "450a9b73-9024-4103-b9f9-216a2f395cff"
@@ -43,40 +44,22 @@ INSTANT_ORACLE_ID = "00000000-0000-0000-0000-000000000203"
 FAERIE_ORACLE_ID = "00000000-0000-0000-0000-000000000204"
 
 
-class _FakeSink:
-    def __init__(self, state: GameState, card_db: CardDatabase | None = None) -> None:
-        self.state = state
-        self.card_db = card_db
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        append_numbered_main_phase_event(
-            self, actor, code, summary, details, lambda: Event,
-        )
+_FakeSink = NumberedMainPhaseEventSink
 
 
 def _make_state(cards: list[CardInstance], *, turn_sequence: int = 3) -> GameState:
-    players = {
-        "p1": PlayerState(seat="p1", name="p1", in_game=True),
-        "p2": PlayerState(seat="p2", name="p2", in_game=True),
-    }
-    card_map: dict[str, CardInstance] = {}
-    for c in cards:
-        card_map[c.object_id] = c
-        players[c.owner if c.zone in ("library", "graveyard", "hand") else c.controller].zones.setdefault(
-            c.zone, []
-        ).append(c.object_id)
-    return GameState(
-        game_id="test_p2_sb_257",
-        config=GameConfig(seed=257),
-        players=players,
-        turn_order=["p1", "p2"],
-        cards=card_map,
-        deck_names={"p1": "d1", "p2": "d2"},
-        commander_oracle_ids={"p1": [], "p2": []},
-        current_turn=None,
-        last_normal_turn_player=None,
+    state = _make_basic_state(
+        "test_p2_sb_257",
+        active_player=None,
+        seed=257,
         turn_sequence=turn_sequence,
+        deck_names={"p1": "d1", "p2": "d2"},
     )
+    for c in cards:
+        state.cards[c.object_id] = c
+        seat = c.owner if c.zone in ("library", "graveyard", "hand") else c.controller
+        state.players[seat].zones.setdefault(c.zone, []).append(c.object_id)
+    return state
 
 
 def _make_card(
@@ -91,19 +74,9 @@ def _make_card(
     type_line: str = "Creature — Bear",
     annotations: dict | None = None,
 ) -> CardInstance:
-    ann = {"type_line": type_line}
-    if annotations:
-        ann.update(annotations)
-    return CardInstance(
-        object_id=oid,
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=name,
-        marked_damage=0,
-        annotations=ann,
-        zone=zone,
-        owner=owner or controller,
-        controller=controller,
+    return build_card_instance(
+        oid, ref, oracle_id, name, owner or controller,
+        controller=controller, zone=zone, annotations={"type_line": type_line, **(annotations or {})},
     )
 
 

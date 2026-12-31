@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 
-from _quorune_rules_native import ZoneTransitionModel
+from .native_rules import native
+ZoneTransitionModel = native.ZoneTransitionModel
 from typing import TYPE_CHECKING, Any, Mapping, Protocol, Sequence
 from .characteristic_read_frames import characteristic_read_frame
 from .conditional_exile_model import ConditionalExileBinding
@@ -68,6 +69,14 @@ def filter_prohibited_zone_transitions(host, changes, kinds, cause):
     from .semantic_runtime.triggered_token_movement import filter_triggered_token_moves
 
     return filter_triggered_token_moves(host, changes, kinds, cause)
+
+
+def validate_single_move_options(*, defer_control_sync: bool, entry_instruction: str | None) -> None:
+    """Validate move policies before looking up the requested object."""
+    if type(defer_control_sync) is not bool:
+        raise GameRuleError("Zone-move control synchronization policy must be boolean")
+    if entry_instruction is not None and entry_instruction not in ("transformed", "converted"):
+        raise GameRuleError("Entry face instruction must be transformed or converted")
 
 
 def validate_simultaneous_controllers(changes, controllers, aura_targets, active_seats):
@@ -181,6 +190,8 @@ class ZoneDepartureSnapshot:
     putting_player: str | None = None
     exiling_controller: str | None = None
     paid_beheld_exile: PaidBeheldExile | None = None
+    paid_delve_exile: Any = None
+    paid_convoke_payers: Any = None
 
     @classmethod
     def from_event_sources(
@@ -257,6 +268,34 @@ def batch_putting_players(host, changes, putting_players):
     return ZoneTransitionModel.batch_entry_players(host, changes, putting_players)
 
 
+def _with_alone_combat_departure_snapshot(
+    host: Any,
+    card: CardInstance,
+    departure: ZoneDepartureSnapshot,
+) -> ZoneDepartureSnapshot:
+    if card.zone != "battlefield":
+        return departure
+    from .rules.alone_combat_death_exile import (
+        CAPABILITY as ALONE_COMBAT_DEATH_CAPABILITY,
+        SNAPSHOT_FIELD as ALONE_COMBAT_DEATH_SNAPSHOT,
+        capture_alone_combat_departure,
+    )
+    from .rules.event_subscriptions import event_has_capability_subscriber
+
+    if not event_has_capability_subscriber(
+        host, "creature.dies", ALONE_COMBAT_DEATH_CAPABILITY
+    ):
+        return departure
+    snapshot = capture_alone_combat_departure(host, card).to_dict()
+    return replace(
+        departure,
+        characteristics={
+            **dict(departure.characteristics),
+            ALONE_COMBAT_DEATH_SNAPSHOT: snapshot,
+        },
+    )
+
+
 def capture_simultaneous_departure(
     host: ZoneTransitionHost,
     card: CardInstance,
@@ -264,20 +303,21 @@ def capture_simultaneous_departure(
     source_snapshot: DepartureTriggerSnapshot,
     putting_player: str | None = None,
 ) -> tuple[CardInstance, ZoneDepartureSnapshot]:
-    return ZoneTransitionModel.capture(host, card, source_snapshot, putting_player)
+    captured_card, departure = ZoneTransitionModel.capture(host, card, source_snapshot, putting_player)
+    return captured_card, _with_alone_combat_departure_snapshot(host, card, departure)
 
 
 def capture_simultaneous_departures(host, changes, *, source_snapshot, putting_players, exiling_controllers=None):
     """Retain one read frame until all pre-move facts have been detached."""
     with characteristic_read_frame(host):
         snapshots = ZoneTransitionModel.capture_batch(host, changes, source_snapshot, dict(putting_players or {}))
-    if not exiling_controllers:
-        return snapshots
-    return tuple(
-        (card, replace(departure, exiling_controller=exiling_controllers[card.object_id])
-         if card.object_id in exiling_controllers else departure)
-        for card, departure in snapshots
-    )
+    result = []
+    for card, departure in snapshots:
+        updated = _with_alone_combat_departure_snapshot(host, card, departure)
+        if exiling_controllers and card.object_id in exiling_controllers:
+            updated = replace(updated, exiling_controller=exiling_controllers[card.object_id])
+        result.append((card, updated))
+    return tuple(result)
 
 
 def prepare_entry_replacement_for_move(host, card, destination, *, controller, entry_characteristics,
@@ -318,3 +358,16 @@ def prepare_move_entry_characteristics(host, card, enter_face, library_face_down
 
 def prepare_move_entry_life_payment(host, replacement):
     return ZoneTransitionModel.entry_life(host, replacement)
+
+
+def synchronize_simultaneous_world_entrants(snapshots):
+    """CR 704.5k: simultaneously entering World permanents share one timestamp."""
+    world_entrants = [
+        card for card, departure in snapshots
+        if departure.origin != "battlefield" and card.zone == "battlefield"
+        and card.world_supertype_timestamp is not None
+    ]
+    if len(world_entrants) > 1:
+        shared_world_stamp = max(card.world_supertype_timestamp for card in world_entrants)
+        for card in world_entrants:
+            card.world_supertype_timestamp = shared_world_stamp

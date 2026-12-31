@@ -16,15 +16,20 @@ Cards covered:
 
 from __future__ import annotations
 
+from .op_guarded_effect_binder import make_op_guarded_host_effect_binder
+
 import random
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from ..characteristic_evaluation import type_parts
+from ..characteristic_evaluation import effective_type_line, type_parts
 from ..entity_models import StackItem
 from ..rules.die_roll_occurrence import plan_fixed_die_roll
 from ..rules.random_selection import log_numeric_result, roll_fixed_die
-from .context import SemanticNodeError
+from .context import SemanticNodeError, shared_require_version_flag
+from .effect_source_binding import bind_item_controller_first_actor_source as shared_bind_item_controller_first_actor_source
+from ..rules.p2_host_helpers import lookup_card_by_ref
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -67,7 +72,11 @@ P2_B4_11_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_game_seed_2e1c8756 as _game_seed
+from .card_value_helpers import game_seed_host_or_state as _shared_game_seed_host_or_state
+
+
+def _game_seed(host: Any) -> Any:
+    return _shared_game_seed_host_or_state(host)
 
 
 def _turn_sequence(host: Any) -> int:
@@ -85,88 +94,47 @@ def _record_annotation(sink: Any, entry: dict[str, Any]) -> None:
         annotations.append(entry)
 
 
-from .semantic_runtime_helpers_01 import shared_emit_log_fbd20abb as _emit_log
+from .event_logging import log_sink_event as _emit_log
 
 
-from .semantic_runtime_helpers_01 import shared_card_by_ref_ffdf602a as _card_by_ref
+def _card_by_ref(host: Any, ref: str | None) -> Any | None:
+    return lookup_card_by_ref(host, ref, unwrap_state=True, require_mapping=True)
 
 
 def _card_type_line(host: Any, card: Any) -> str:
-    eff = getattr(host, "_effective_card_data", None)
-    if callable(eff):
-        try:
-            data = eff(card)
-            if isinstance(data, Mapping):
-                tl = data.get("type_line")
-                if isinstance(tl, str) and tl.strip():
-                    return tl
-        except Exception:
-            pass
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        tl = ann.get("type_line")
-        if isinstance(tl, str) and tl.strip():
-            return tl
-    printed_tl = getattr(card, "type_line", None)
-    if isinstance(printed_tl, str) and printed_tl.strip():
-        return printed_tl
-    db = getattr(host, "db", None)
-    if db is not None and getattr(card, "oracle_id", None):
-        try:
-            rec = db.by_oracle_id(card.oracle_id)
-            if rec is not None and getattr(rec, "type_line", None):
-                return str(rec.type_line)
-        except Exception:
-            pass
-    if db is not None and getattr(card, "printed_name", None):
-        try:
-            rec = db.lookup(card.printed_name)
-            if rec is not None and getattr(rec, "type_line", None):
-                return str(rec.type_line)
-        except Exception:
-            pass
-    return ""
+    return effective_type_line(host, card)
 
 
 def _card_mana_value(host: Any, card: Any) -> int:
-    eff = getattr(host, "_effective_card_data", None)
-    if callable(eff):
+    if card is None:
+        return 0
+    def _extract(obj: Any) -> int | None:
+        get = obj.get if isinstance(obj, Mapping) else (lambda k: getattr(obj, k, None))
+        for k in ("mana_value", "cmc"):
+            val = get(k)
+            if not isinstance(val, bool) and isinstance(val, (int, float)):
+                return int(val)
+        return None
+    if callable(fn := getattr(host, "_effective_card_data", None)):
         try:
-            data = eff(card)
-            if isinstance(data, Mapping):
-                for key in ("mana_value", "cmc"):
-                    raw = data.get(key)
-                    if isinstance(raw, (int, float)) and not isinstance(raw, bool):
-                        return int(raw)
+            data = fn(card)
+            if isinstance(data, Mapping) and (res := _extract(data)) is not None:
+                return res
         except Exception:
             pass
     ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        for key in ("mana_value", "cmc"):
-            raw = ann.get(key)
-            if isinstance(raw, (int, float)) and not isinstance(raw, bool):
-                return int(raw)
+    if isinstance(ann, Mapping) and (res := _extract(ann)) is not None:
+        return res
     db = getattr(host, "db", None)
-    if db is not None and getattr(card, "oracle_id", None):
-        try:
-            rec = db.by_oracle_id(card.oracle_id)
-            if rec is not None:
-                for attr in ("mana_value", "cmc"):
-                    raw = getattr(rec, attr, None)
-                    if isinstance(raw, (int, float)) and not isinstance(raw, bool):
-                        return int(raw)
-        except Exception:
-            pass
-    if db is not None and getattr(card, "printed_name", None):
-        try:
-            rec = db.lookup(card.printed_name)
-            if rec is not None:
-                for attr in ("mana_value", "cmc"):
-                    raw = getattr(rec, attr, None)
-                    if isinstance(raw, (int, float)) and not isinstance(raw, bool):
-                        return int(raw)
-        except Exception:
-            pass
+    if db is not None:
+        oid = getattr(card, "oracle_id", None)
+        for mname, arg in (("by_oracle_id", oid), ("lookup_oracle_id", oid), ("lookup", getattr(card, "printed_name", None))):
+            if arg and callable(lfn := getattr(db, mname, None)):
+                try:
+                    if (row := lfn(str(arg))) is not None and (res := _extract(row)) is not None:
+                        return res
+                except Exception:
+                    pass
     return 0
 
 
@@ -174,10 +142,7 @@ def is_creature_card(host: Any, card: Any) -> bool:
     if card is None:
         return False
     tl = _card_type_line(host, card)
-    if not tl:
-        return False
-    types, _subtypes, _supertypes = type_parts(tl)
-    return "creature" in types
+    return bool(tl) and "creature" in type_parts(tl)[0]
 
 
 def is_instant_or_sorcery_card(host: Any, card: Any) -> bool:
@@ -240,24 +205,27 @@ def _next_stack_id(state: Any) -> int:
 
 
 def _move_card_to_library_bottom(sink: Any, owner: str, object_id: str) -> None:
-    move_fn = getattr(sink, "move_card", None)
-    if callable(move_fn):
-        move_fn(object_id, "library", controller=owner, position="bottom")
+    if not object_id:
         return
-    state = sink.state
-    card = state.cards.get(object_id)
+    state = getattr(sink, "state", sink)
+    card = (getattr(state, "cards", None) or {}).get(object_id)
     if card is None:
         return
-    player = state.players[owner]
-    for zone_name, zone_list in player.zones.items():
-        if isinstance(zone_list, list) and object_id in zone_list:
-            zone_list.remove(object_id)
-    lib = player.zones["library"]
-    if isinstance(lib, list):
-        lib.insert(0, object_id)
-    else:
-        player.zones["library"] = (object_id, *tuple(lib))
-    card.zone = "library"
+    players = getattr(state, "players", None) or {}
+    player = players.get(owner)
+    prev_lib = player.zones.get("library") if player is not None and isinstance(getattr(player, "zones", None), dict) else None
+    outcome = dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
+            object_id,
+            "library",
+            controller=owner or None,
+            position="bottom",
+        ),
+    )
+    if outcome.backend == "minimal_state" and isinstance(prev_lib, tuple) and player is not None:
+        player.zones["library"] = (object_id, *(item for item in prev_lib if item != object_id))
 
 
 # ---------------------------------------------------------------------------
@@ -565,22 +533,11 @@ def execute_p2_b4_11_intent(sink: Any, intent: Any) -> tuple[str, dict[str, Any]
 # Stack effect binder
 # ---------------------------------------------------------------------------
 
-def bind_p2_b4_11_effect(
-    host: Any, item: Any, raw_effect: Mapping[str, Any]
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in P2_B4_11_OPS:
-        return None
-    if raw_effect.get("p2_b4_11_version") != 1:
-        raise SemanticNodeError(f"Invalid p2_b4_11_version for op {op!r}")
-
+def _bind_p2_b4_11_effect_impl(_host: Any, item: Any, raw_effect: Mapping[str, Any], op: Any) -> dict[str, Any]:
+    shared_require_version_flag(raw_effect, "p2_b4_11_version", op, prefix="Invalid", op_label="op ", repr_op=True)
     bound = dict(raw_effect)
-    actor = getattr(item, "controller", None) or bound.get("_actor")
-    if isinstance(actor, str) and actor:
-        bound["_actor"] = actor
-
-    source_ref = getattr(item, "source_ref", None) or getattr(item, "ref", None)
-    if isinstance(source_ref, str) and source_ref and not bound.get("_source_ref"):
-        bound["_source_ref"] = source_ref
-
+    shared_bind_item_controller_first_actor_source(item, bound)
     return bound
+
+
+bind_p2_b4_11_effect = make_op_guarded_host_effect_binder(P2_B4_11_OPS, _bind_p2_b4_11_effect_impl)

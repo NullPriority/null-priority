@@ -15,7 +15,10 @@ def add_entry_counters(event,payload,children,operation,*,effect_id):
     from .application import _create_affected_object_counter_event
     if event.kind!='zone.change' or event.affected_object is None or payload.get('destination')!='battlefield':
         raise ReplacementEffectError('Additional entry counters require battlefield entry')
-    payload['additional_entry_counter_instruction']=True
+    if operation.counter_name == "charge":
+        payload["additional_charge_entry_counter_instruction"] = True
+    else:
+        payload['additional_entry_counter_instruction']=True
     matching=[i for i,child in enumerate(children) if child.kind=='counter.place'
         and child.affected_object is not None and event.affected_object is not None
         and child.affected_object.object_id==event.affected_object.object_id
@@ -85,8 +88,9 @@ def apply_entry_counter_operation(event,payload,children,operation,*,effect_id):
 
         if (payload.get(BATTLEFIELD_ENTRY_COUNTER_SCOPE) is True
                 and payload.get("destination") == "battlefield"
-                and payload.get("additional_entry_counter_instruction") is True
-                and operation.counter_name == "+1/+1"):
+                and ((operation.counter_name == "+1/+1" and payload.get("additional_entry_counter_instruction") is True)
+                     or (operation.counter_name == "charge"
+                         and payload.get("additional_charge_entry_counter_instruction") is True))):
             add_entry_counters(event,payload,children,operation,effect_id=effect_id)
         else:
             _create_affected_object_counter_event(event,payload,children,operation,effect_id=effect_id)

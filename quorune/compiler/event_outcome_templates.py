@@ -15,7 +15,9 @@ def fixed_target_player_loss_template(text):
 
 
 def _combat_dealer_toughness_life_template(binding, body):
-    from _quorune_rules_native import native_combat_dealer_matches_condition, native_combat_dealer_text
+    from ..native_rules import native as _native_rules_mod
+    native_combat_dealer_matches_condition = _native_rules_mod.native_combat_dealer_matches_condition
+    native_combat_dealer_text = _native_rules_mod.native_combat_dealer_text
     from ..replacement.immutable import freeze_value, thaw_value
     from ..rules.event_damage_sources import COMBAT_DEALER_TOUGHNESS_RESULT, combat_dealer_toughness_effect
 
@@ -62,7 +64,8 @@ def _equipped_damage_window(binding, body):
 
 
 def _source_damage_unless_paid(binding, body, card_name):
-    from _quorune_rules_native import FixedPaymentShapes
+    from ..native_rules import native as _native_rules_mod
+    FixedPaymentShapes = _native_rules_mod.FixedPaymentShapes
     from .damage_templates import fixed_damage_effect_template
     from .fixed_effect_payment_templates import fixed_effect_payment_template
 
@@ -77,6 +80,37 @@ def _source_damage_unless_paid(binding, body, card_name):
         return damage.compiled() if damage else (None, (), None, ())
 
     return fixed_effect_payment_template(payment, compile_effect=compile_damage, source_is_permanent=True)
+
+
+def paid_attack_counter_template(binding, body):
+    """Compile the two printed if-paid results only on their original declaration."""
+    if binding.event.value != "creature.attacks" or body != binding.body:
+        return None
+    from ..rules.paid_attack_counter_results import ATTACKER_CHOICE, SOURCE_TAP, matches_binding, payment_parts
+    from ..rules.fixed_effect_payment_shapes import fixed_effect_payment_node_capabilities, fixed_payment_result_capabilities
+    from .fixed_effect_payment_templates import fixed_effect_payment_spec
+
+    material = " ".join(body.casefold().split())
+    if material == ("you may pay {e}{e}. if you do, put a +1/+1 counter on it and tap up to one target creature "
+                    "defending player controls."):
+        owner, cost = SOURCE_TAP, "pay {E}{E}"
+    elif material == ("you may pay {e}. if you do, put your choice of a +1/+1, first strike, or trample counter "
+                      "on that creature."):
+        owner, cost = ATTACKER_CHOICE, "pay {E}"
+    else:
+        return None
+    price = fixed_effect_payment_spec(cost)
+    if not matches_binding(binding, owner) or price is None:
+        return None
+    wrapper, schema, mechanics = payment_parts(owner, price)
+    if not fixed_payment_result_capabilities(
+        effects=wrapper["effects"], target_schema=schema, mechanic_ids=mechanics,
+    ):
+        return None
+    owned = fixed_effect_payment_node_capabilities(effects=(wrapper,), target_schema=schema, mechanic_ids=mechanics)
+    if owner not in owned:
+        return None
+    return ("paid-declared-attacker-counter-v1", (wrapper,), schema, mechanics), True
 
 
 def fixed_event_outcome_template(binding, body, *, card_name, effect_template):

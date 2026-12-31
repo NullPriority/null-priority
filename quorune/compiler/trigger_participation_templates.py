@@ -14,6 +14,7 @@ from ..trigger_participation_query_model import (
 from ..rules.source_references import SourceReferenceSpec
 from ..creature_subtypes import canonical_creature_subtype
 from .oracle_source_text import without_ability_word_label
+from .descriptor_template_common import descriptor_envelope
 
 
 _PANHARMONICON_PATTERN = re.compile(
@@ -68,12 +69,11 @@ def static_trigger_multiplier_handler(
         }.get(spec.capability_id, "ability.static.trigger-participation.v2")
     return (
         template_id,
-        {
-            "handler_id": handler_id,
-            "schema_version": 1,
-            "event": "continuous",
-            "fragment": ability_fragment_to_dict(spec),
-        },
+        descriptor_envelope(
+            handler_id,
+            "continuous",
+            fragment=ability_fragment_to_dict(spec),
+        ),
         spec.capability_id,
     )
 
@@ -109,6 +109,7 @@ def _typed_participation(text,source_name):
         "If a triggered ability of a colorless spell you control or another colorless permanent you control triggers, that ability triggers an additional time":'colorless_spell_or_another_permanent',
         "Creatures entering don't cause abilities to trigger":'prevent_creature_enters',
         "Artifacts and creatures entering don't cause abilities to trigger":'prevent_artifact_creature_enters',
+        "Artifacts and creatures entering the battlefield don't cause abilities to trigger":'prevent_artifact_creature_enters',
         "Creatures entering or dying don't cause abilities to trigger":'prevent_creature_enters_dies',
         "Permanents entering don't cause abilities of permanents your opponents control to trigger":'prevent_opponent_permanent_enters',
     }

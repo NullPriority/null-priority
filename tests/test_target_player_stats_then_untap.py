@@ -11,13 +11,11 @@ from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 import test_next_player_untap_restrictions as native_turns
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
+from fixture_db_support import attach_fixture_db_deck
 
 
 GUARDIAN = "Great Oak Guardian"
@@ -218,9 +216,6 @@ class ControllerCreatureStatUntapNativeTests(InheritedNativeFixture, unittest.Te
         from tempfile import TemporaryDirectory
 
         from common import ROOT
-        from quorune.carddb import CardDatabase
-        from quorune.deck import DeckDefinition, DeckEntry
-        from quorune.rules.capabilities import load_default_capability_registry
         from scripts.build_test_database import build_fixture_database
 
         cls.temporary = TemporaryDirectory()
@@ -245,12 +240,7 @@ class ControllerCreatureStatUntapNativeTests(InheritedNativeFixture, unittest.Te
         database = directory / "controlled-stat-untap.sqlite3"
         build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json",
                                 ROOT / "tests/fixtures/rally-creature-stat-untap.json", fixture], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Original locked stat set", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+        attach_fixture_db_deck(cls, database, 'Original locked stat set')
 
     def test_controller_stat_spells_include_untapped_creatures_and_exclude_later_entrants(self):
         # CR 611.2c. Resolution fixes one set for both instructions.

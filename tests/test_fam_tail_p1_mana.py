@@ -81,9 +81,6 @@ class FamTailP1ManaTests(InheritedNativeFixture, unittest.TestCase):
             clear_step_mana(game.state.players["A"], phase="main", step="main", convert_color="X")
 
     def test_fam_tail_p1_mana_red_and_black_conversion_live_and_conflict_fails_closed(self):
-        from dataclasses import replace
-        from quorune.carddb import CardRecord
-        from quorune.oracle_ir import compile_oracle_card, register_generated_programs
         from quorune.rules.step_mana_retention import current_mana_retention
 
         for seed, color, card_name, line in (

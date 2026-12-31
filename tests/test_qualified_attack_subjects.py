@@ -78,17 +78,53 @@ class QualifiedAttackCompilerTests(unittest.TestCase):
             with self.assertRaises(ValueError):qualified_attack_runtime_dependencies(SimpleNamespace(event=event,event_condition=changed))
 
     def test_verified_attack_owner_withdrawal_blocks_qualified_sources_and_preserves_plain_flying(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from capability_evidence_support import build_verified_capability_registry
         value=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(r for r in value['capabilities'] if r['id']==CAPABILITY).update(status='blocked',blockers=['qualified attack owner withdrawn'])
-        registry=CapabilityRegistry(value);index=build_index(registry_value=value,
-            declaration_source=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json'),discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+        registry = build_verified_capability_registry(value)
         self.assertNotEqual('exact',compile_oracle_card(query_record('Whenever a Dragon you control attacks, draw a card.'),capability_registry=registry).status)
         self.assertEqual('exact',compile_oracle_card(query_record('Flying'),capability_registry=registry).status)
+
+    def test_declaration_uses_one_effective_read_for_stats_and_keywords(self):
+        from quorune.object_query import ObjectQueryResult
+        from quorune.rules.qualified_attacks import attack_characteristic_context
+
+        card = SimpleNamespace(annotations={}, counters={})
+        row = ObjectQueryResult(
+            "actor", "actor-ref", "Attacker", "A", "A", "battlefield",
+            types=("creature",), colors=("U",), keywords=("flying",), effective_power=4, effective_toughness=4,
+        )
+        effective = {"power": "1", "toughness": "1", "keywords": []}
+        reads = []
+
+        def current(subject):
+            self.assertIs(card, subject)
+            reads.append(subject)
+            return effective
+
+        host = SimpleNamespace(state=SimpleNamespace(qualified_attack_facts_version=1),
+                               _public_object_query_result=lambda subject: row, _effective_card_data=current)
+
+        def capture(version, expected_keywords, stat, expected_reads):
+            host.state.qualified_attack_facts_version = version
+            reads.clear()
+            facts = attack_characteristic_context(host, card)
+            self.assertEqual(expected_reads, len(reads))
+            self.assertEqual(expected_keywords, facts[PREFIX + "keywords"])
+            self.assertEqual((1, stat, stat), tuple(facts[PREFIX + k] for k in ("version", "power", "toughness")))
+            self.assertEqual(["U"], facts[PREFIX + "colors"])
+            return facts
+
+        capture(1, ["flying"], 4, 0)
+        capture(2, ["flying"], 1, 1)
+        removed = capture(3, [], 1, 1)
+        effective["keywords"].extend(["Haste", "Flying", "Shroud"])
+        effective["power"] = effective["toughness"] = "3"
+        granted = capture(3, ["haste", "flying", "shroud"], 3, 1)
+        effective["keywords"].clear()
+        self.assertEqual([], removed[PREFIX + "keywords"])
+        self.assertEqual(["haste", "flying", "shroud"], granted[PREFIX + "keywords"])
+        self.assertEqual(1, removed[PREFIX + "power"])
 
     def test_omitted_sealed_subtype_mutant_is_killed_at_the_event_boundary(self):
         from quorune.model import CardInstance
@@ -121,16 +157,11 @@ class QualifiedAttackCompilerTests(unittest.TestCase):
         self.assertEqual('exact',ir.status,ir.material_residuals);self.assertEqual('$event.counter_object',ir.faces[0].nodes[0].effects[0]['card'])
 
     def test_attack_result_owner_withdrawal_keeps_unrelated_qualified_token_result(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.qualified_attack_model import ATTACK_CHARACTERISTIC_RESULT_CAPABILITY
         value=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(r for r in value['capabilities'] if r['id']==ATTACK_CHARACTERISTIC_RESULT_CAPABILITY).update(status='blocked',blockers=['attack occurrence result withdrawn'])
-        registry=CapabilityRegistry(value);index=build_index(registry_value=value,
-            declaration_source=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json'),discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+        registry = build_verified_capability_registry(value)
         text='Whenever a Samurai or Warrior you control attacks alone, it gets +1/+0 until end of turn for each Samurai or Warrior you control.'
         record=replace(query_record(text),type_line='Creature — Human Samurai')
         self.assertNotEqual('exact',compile_oracle_card(record,capability_registry=registry).status)
@@ -271,15 +302,17 @@ class QualifiedAttackNativeTests(unittest.TestCase):
         from quorune.model import GameState
         from quorune.rules.qualified_attacks import attack_characteristic_context
         session=self.session(508629015);raw=session.state.to_dict()
-        self.assertEqual(2,raw['qualified_attack_facts_version'])
+        self.assertEqual(3,raw['qualified_attack_facts_version'])
         self.assertEqual(raw,GameState.from_dict(raw).to_dict())
+        version_two = {**raw, "qualified_attack_facts_version": 2}
+        self.assertEqual(version_two, GameState.from_dict(version_two).to_dict())
         version_one = {**raw, "qualified_attack_facts_version": 1}
         self.assertEqual(version_one, GameState.from_dict(version_one).to_dict())
         old=deepcopy(raw);old.pop('qualified_attack_facts_version')
         restored=GameState.from_dict(old);self.assertIsNone(restored.qualified_attack_facts_version)
         self.assertEqual(old,restored.to_dict())
         self.assertEqual({},attack_characteristic_context(SimpleNamespace(state=restored),None))
-        for version in (True, False, 0, 3, 2.0, '1', '2'):
+        for version in (True, False, 0, 4, 2.0, 3.0, '1', '2', '3'):
             with self.assertRaises(ValueError):GameState.from_dict({**raw,'qualified_attack_facts_version':version})
 
     def activate(self,session,seat,card,targets):

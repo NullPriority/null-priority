@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, type EditableDeckEntry, type SavedDeck } from "./api";
+import { api, errorMessage, type EditableDeckEntry, type SavedDeck } from "./api";
 import { printingLabel } from "./CardSurface";
 import { deckBoardLabels } from "./DeckEditor";
 import { DeckRevisionLegality } from "./DeckRevisionLegality";
@@ -70,7 +70,7 @@ export function DeckRevisionSummary({ current, showPrimer }: { current: SavedDec
     void api.previousDeckRevision(current.id, controller.signal).then((pair) => {
       if (!controller.signal.aborted) setResult(pair);
     }).catch((error) => {
-      if (!controller.signal.aborted) setProblem(error instanceof Error ? error.message : "Could not load revision history.");
+      if (!controller.signal.aborted) setProblem(errorMessage(error, "Could not load revision history."));
     });
     return () => controller.abort();
   }, [current.id, hasPrevious]);

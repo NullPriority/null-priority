@@ -39,13 +39,29 @@ def prepare_target_clause_context(material_rows,*,spell,oracle_id,face_id,oracle
         trusted_mechanics=trusted_mechanics,capability_registry=capability_registry,capability_profile=capability_profile,
         effect_template=effect_template,activated_or_event_node=activated_or_event_node,trigger_node=trigger_node)
     if allow_linked_card_type:
+        from .haunt_nodes import add_haunt_context_nodes
         from .linked_card_type_nodes import add_linked_card_type_context_nodes
 
+        blocks = add_haunt_context_nodes(
+            blocks, material_rows, type_line=type_line, face_id=face_id, oracle_text=oracle_text,
+            card_name=card_name, effect_template=effect_template,
+            capability_registry=capability_registry, capability_profile=capability_profile,
+        )
         blocks = add_linked_card_type_context_nodes(
             blocks, material_rows, card_name=card_name, face_id=face_id,
             capability_registry=capability_registry, capability_profile=capability_profile,
         )
     return material_rows,distinct_spans,blocks
+
+
+def _announced_graveyard_return(body):
+    if not body.casefold().startswith("return up to x target "):
+        return False
+    from .announced_target_sets import announced_target_set_effect_template
+
+    compiled = announced_target_set_effect_template(body)
+    return (compiled is not None and len(compiled[1]) == 1
+            and compiled[1][0].get("op") == "return_graveyard_targets_to_owner_hand")
 
 
 def grouped_terminal_spell_rows(rows, *, source_name, oracle_text):
@@ -59,9 +75,13 @@ def grouped_terminal_spell_rows(rows, *, source_name, oracle_text):
     (_, body, first), (_, terminal, last) = rows[-2:]
     material = f"{body} {terminal}"
     airbend_draw = len(rows) == 2 and airbend_nonland_draw_template(material) is not None
-    if not airbend_draw and (grouped_destroy_draw_turn_clauses(body) is None
-                             or terminal_self_exile_body(material, source_name=source_name) is None):
-        return rows
+    if not airbend_draw:
+        destroy_draw = grouped_destroy_draw_turn_clauses(body) is not None
+        if not destroy_draw and not (len(rows) == 2 and _announced_graveyard_return(body)):
+            return rows
+        prefix = terminal_self_exile_body(material, source_name=source_name)
+        if prefix is None or (not destroy_draw and prefix != body):
+            return rows
     span = SourceSpan(first.start, last.end, first.line)
     original = oracle_text[span.start:span.end]
     return [*rows[:-2], (original, material, span)]

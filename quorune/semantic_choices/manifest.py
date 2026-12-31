@@ -10,17 +10,87 @@ from ..manifest import (
     MANIFEST_COUNTERS_FIELD, MANIFEST_COUNTERS_OPERATION,
 )
 from ..replacement.immutable import FrozenMap
-from ..rules.manifest_shapes import validate_manifest_instruction
+from ..rules.manifest_shapes import SHUFFLED_PILE, validate_manifest_instruction
 from ..semantic_runtime.domain_intent import DomainEffectIntent
 from ..semantic_runtime.intents import PlaceCountersIntent, RevealLibraryCardsIntent
 from ..semantic_runtime.zone_move_intent import MoveObjectsSimultaneouslyIntent, ZoneMoveIntent
-from .model import (AutoContinue, ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError,
-    SemanticChoicePreparation, SemanticChoiceRequest)
+from .model import (
+    ObjectChoice,
+    SemanticChoiceCompletion,
+    SemanticChoiceError,
+)
 from .model import automatic_preparation, intent_completion, requested_preparation
 
 
+def _order_scope(host, item, pointer, remaining, destination, note, batch, effects):
+    from ..replacement.immutable import immutable_fingerprint
+
+    return immutable_fingerprint({
+        "turn": host.state.turn_sequence, "program": item.semantic_key, "pointer": pointer,
+        "remaining": remaining, "destination": destination, "note": note,
+        "batch": batch.to_dict(), "effects": [effect.to_dict() for effect in effects],
+    })
+
+
+def commit_shuffled_pile(host, effect, *, pointer, remaining, destination, note, restored=None, selection=None):
+    """Suspend only the unresolved suffix. Never repeat exile or advance past a waiting member."""
+    from ..errors import GameRuleError
+    from ..manifest import ManifestExileBatch, ManifestOrderRequired, PILE_ORDER
+    from ..replacement.immutable import immutable_fingerprint
+    from ..replacement_decisions import issue_replacement_order_choice
+
+    payload = dict(effect)
+    stack = payload.pop("_pile_stack", None)
+    source = payload.pop("_pile_source", None)
+    pending = payload.pop(PILE_ORDER, None)
+    batch = ManifestExileBatch(stack, payload.get("player"), source)
+    validate_manifest_instruction(payload, batch.actor, resolved=True)
+    item = batch.resolving_item(host)
+    if restored is not None:
+        if (not isinstance(pending, dict) or restored.stack_ref != stack
+                or pending.get("scope") != _order_scope(
+                    host, item, pointer, remaining, destination, note, restored.batch, restored.effects)):
+            raise GameRuleError("Shuffled manifest replacement changed its event or parent")
+    elif pending is not None:
+        raise GameRuleError("Only the original replacement order can resume a shuffled pile")
+    try:
+        batch.resolve(host, pending=pending, selection=selection)
+    except ManifestOrderRequired as paused:
+        required = paused.required
+        checkpoint = {
+            **paused.checkpoint, "origin": [stack, batch.actor, source],
+            "scope": _order_scope(host, item, pointer, remaining, destination, note, required.batch, required.effects),
+        }
+        item.context[PILE_ORDER] = immutable_fingerprint(checkpoint)
+        issue_replacement_order_choice(
+            host, item=item, effect={**effect, PILE_ORDER: checkpoint}, remaining=remaining,
+            destination=destination, note=note, instruction_pointer=pointer, required=required,
+        )
+        return False
+    return True
+
+
+def resume_shuffled_pile(host, item, restored, effect, selection):
+    from ..errors import GameRuleError
+    from ..manifest import PILE_ORDER
+
+    if PILE_ORDER not in effect and PILE_ORDER not in item.context:
+        return False
+    if (effect.get("op") != "manifest_card" or effect.get("mode") != SHUFFLED_PILE
+            or effect.get("_pile_stack") != item.ref or effect.get("player") != item.controller):
+        raise GameRuleError("Shuffled manifest replacement lost its resolving instruction")
+    remaining = restored.thaw_remaining()
+    if commit_shuffled_pile(host, effect, pointer=restored.instruction_pointer, remaining=remaining,
+                            destination=restored.destination, note=restored.note, restored=restored, selection=selection):
+        host._continue_resolution(
+            stack_ref=item.ref, effects=remaining, destination=restored.destination, note=restored.note,
+            instruction_pointer=restored.instruction_pointer + 1,
+        )
+    return True
+
+
 def commit_manifest_dread(host, effect):
-    """CR 701.62b. Both automatic and answered paths finish after the last move."""
+    """Emit the Dread event after its last movement."""
     if effect.get("op") == "manifest_card" and effect.get("mode") == "dread":
         host._dispatch_semantic_event("player.manifests_dread", {"player": effect["player"]})
 
@@ -189,11 +259,14 @@ class ManifestChoiceHandler:
     continuation_fields: tuple[str, ...] = (
         'player', 'mode', '_choice_actor', '_looked_refs', '_looked_incarnations',
         MANIFEST_ATTACHMENT_VERSION, '_equipment_incarnation', MANIFEST_COUNTERS_FIELD, '_manifest_top_entries',
-        MANIFEST_AURA_VERSION,
+        MANIFEST_AURA_VERSION, '_pile_stack', '_pile_source',
     )
-    private_data: tuple[str, ...] = ('actor top library and selected hand identities',)
+    private_data: tuple[str, ...] = ('actor top library and selected hand identities', 'shuffled pile origins')
     projected_fields: tuple[str, ...] = ('prompt', 'objects', 'legal_actions.choice_schema.legal_refs')
-    mutation_path: tuple[str, ...] = ('RevealLibraryCardsIntent', 'ZoneMoveIntent manifested entry then remainder graveyard')
+    mutation_path: tuple[str, ...] = (
+        'RevealLibraryCardsIntent', 'ZoneMoveIntent manifested entry then remainder graveyard',
+        'ManifestExileBatch simultaneous exile and ordered entries',
+    )
     replay_fixture: str = 'manifest-controller-private-choice'
     test_modules: tuple[str, ...] = ('tests.test_manifest',)
 
@@ -206,6 +279,14 @@ class ManifestChoiceHandler:
             attaches = validate_manifest_instruction(effect, context.actor, resolved=True)
         except ValueError as exc:
             raise SemanticChoiceError(str(exc)) from exc
+        if effect["mode"] == SHUFFLED_PILE:
+            if context.stack_controller != context.actor or not context.source_logical_object_id:
+                raise SemanticChoiceError("Shuffled manifest requires the resolving source and controller")
+            return automatic_preparation(
+                continuation_effect=FrozenMap({**effect, "_pile_stack": context.stack_ref,
+                                               "_pile_source": context.source_logical_object_id}),
+                reason="Exile, shuffle and manifest the committed pile.",
+            )
         if effect["mode"] == "hand":
             return _prepare_hand_manifest(effect, context)
         refs, rows = _manifest_prefix(context.query, context.actor, 2 if effect['mode'] == 'dread' else 1)

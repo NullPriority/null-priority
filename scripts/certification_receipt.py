@@ -18,6 +18,14 @@ from urllib.parse import quote, urlparse
 from urllib.request import build_opener, HTTPRedirectHandler, Request
 import zipfile
 
+if __package__:
+    from scripts.tooling_io import run_git, write_json
+else:
+    _tooling_dir = str(Path(__file__).resolve().parent)
+    if _tooling_dir not in sys.path:
+        sys.path.insert(0, _tooling_dir)
+    from tooling_io import run_git, write_json  # type: ignore[no-redef]
+
 try:
     from scripts.generated_artifacts import all_outputs, load_manifest
     from scripts.generated_finalization_receipt import (
@@ -559,10 +567,8 @@ def verify_pr_archive(
     """Compare a downloaded receipt with the exact PR head's Linux checkout."""
     receipt = receipt_from_archive(raw)
     try:
-        head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root).decode().strip()
-        changes = subprocess.check_output(
-            ["git", "status", "--porcelain", "--untracked-files=no"], cwd=root,
-        )
+        head = run_git(root, "rev-parse", "HEAD", check=True, text=True, strip=True)
+        changes = run_git(root, "status", "--porcelain", "--untracked-files=no", check=True)
         if head != exact_head_sha or changes:
             raise CertificationReceiptError("A clean checkout of the exact PR head is required")
 
@@ -570,10 +576,12 @@ def verify_pr_archive(
         entries = []
         for path in sorted(all_outputs(specs)):
             # The certification checkout uses Linux line endings and Git attributes.
-            data = subprocess.check_output(
-                ["git", "-c", "core.autocrlf=false", "-c", "core.eol=lf",
-                 "cat-file", "--filters", f"{head}:{path}"],
-                cwd=root,
+            data = run_git(
+                root,
+                "-c", "core.autocrlf=false",
+                "-c", "core.eol=lf",
+                "cat-file", "--filters", f"{head}:{path}",
+                check=True,
             )
             entries.append((path, hashlib.sha256(data).hexdigest()))
     except (OSError, subprocess.CalledProcessError) as exc:
@@ -871,12 +879,7 @@ def _read_needs(raw: str) -> Mapping[str, Any]:
 
 def _write_receipt(receipt: CertificationReceipt, output: str | Path) -> None:
     path = Path(output)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(
-        json.dumps(receipt.to_dict(), indent=2, sort_keys=True) + "\n",
-        encoding="utf-8",
-        newline="\n",
-    )
+    write_json(path, receipt.to_dict(), indent=2, sort_keys=True, ensure_ascii=True, trailing_newline=True, mkdir=True)
 
 
 def _write_github_output(
@@ -889,7 +892,7 @@ def _write_github_output(
         stream.write(f"{key}={str(reusable).lower()}\n")
 
 
-def main(argv: list[str] | None = None) -> int:
+def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser()
     subparsers = parser.add_subparsers(dest="operation", required=True)
     create = subparsers.add_parser("create")
@@ -932,132 +935,144 @@ def main(argv: list[str] | None = None) -> int:
     broad_reuse.add_argument("--repository", required=True)
     broad_reuse.add_argument("--merge-sha", required=True)
     broad_reuse.add_argument("--github-output", required=True)
-    args = parser.parse_args(argv)
+    return parser
+
+
+def _parse_required_jobs(raw: str) -> frozenset[str]:
+    required_value = json.loads(raw)
+    if (
+        not isinstance(required_value, list)
+        or not required_value
+        or any(not isinstance(item, str) for item in required_value)
+        or len(required_value) != len(set(required_value))
+    ):
+        raise CertificationReceiptError(
+            "required-jobs-json must contain a list of strings"
+        )
+    return frozenset(required_value)
+
+
+def _dispatch_operation(args: argparse.Namespace, token: str | None) -> int:
+    if args.operation == "verify-pr-archive":
+        try:
+            raw = args.artifact.read_bytes()
+        except OSError as exc:
+            raise CertificationReceiptError("Certification archive is unreadable") from exc
+        receipt = verify_pr_archive(
+            raw,
+            repository=args.repository,
+            pull_request=args.pull_request,
+            exact_head_sha=args.exact_head_sha,
+            workflow_run_id=args.workflow_run_id,
+        )
+        print(json.dumps(receipt.to_dict(), sort_keys=True))
+        return 0
+    if args.operation == "create":
+        receipt = build_receipt(
+            repository=args.repository,
+            pull_request=args.pull_request,
+            exact_head_sha=args.exact_head_sha,
+            workflow_run_id=args.workflow_run_id,
+            needs=_read_needs(args.needs_json),
+            required_jobs=_parse_required_jobs(args.required_jobs_json),
+            certification_profile=args.certification_profile,
+        )
+        _write_receipt(receipt, args.output)
+        print(json.dumps(receipt.to_dict(), sort_keys=True))
+        return 0
+    if args.operation == "can-reuse-pr":
+        reusable = False
+        reason = "source-changing or non-edit event"
+        if args.event_action == "edited":
+            try:
+                wait_for_previous_pr_certification(
+                    repository=args.repository,
+                    pull_request=args.pull_request,
+                    exact_head_sha=args.exact_head_sha,
+                    current_workflow_run_id=args.workflow_run_id,
+                    token=token,
+                    wait_seconds=args.wait_seconds,
+                )
+                reusable = True
+                reason = "validated prior exact-head certification"
+            except CertificationReceiptError as exc:
+                reason = str(exc)
+        _write_github_output(
+            args.github_output,
+            reusable=reusable,
+        )
+        print(
+            json.dumps(
+                {
+                    "reuse_certification": reusable,
+                    "reason": reason,
+                },
+                sort_keys=True,
+            )
+        )
+        return 0
+    if args.operation == "reuse-pr":
+        prior = find_previous_pr_certification(
+            repository=args.repository,
+            pull_request=args.pull_request,
+            exact_head_sha=args.exact_head_sha,
+            current_workflow_run_id=args.workflow_run_id,
+            token=token,
+        )
+        receipt = build_reused_receipt(
+            prior,
+            workflow_run_id=args.workflow_run_id,
+        )
+        _write_receipt(receipt, args.output)
+        print(json.dumps(receipt.to_dict(), sort_keys=True))
+        return 0
+    if args.operation == "can-reuse-main-broad":
+        reusable = False
+        reason = "no valid complete PR certification"
+        try:
+            receipt = verify_main_certification(
+                repository=args.repository,
+                merge_sha=args.merge_sha,
+                token=token,
+            )
+            reusable = receipt.certification_profile == "complete"
+            reason = (
+                "verified complete source-tree certification"
+                if reusable
+                else f"receipt profile is {receipt.certification_profile}"
+            )
+        except CertificationReceiptError as exc:
+            reason = str(exc)
+        _write_github_output(
+            args.github_output,
+            reusable=reusable,
+            key="reuse_main_broad",
+        )
+        print(
+            json.dumps(
+                {"reuse_main_broad": reusable, "reason": reason},
+                sort_keys=True,
+            )
+        )
+        return 0
+    receipt = verify_main_certification(
+        repository=args.repository,
+        merge_sha=args.merge_sha,
+        token=token,
+    )
+    print(json.dumps(receipt.to_dict(), sort_keys=True))
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = _build_parser().parse_args(argv)
     try:
         token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
         if args.operation not in {"create", "verify-pr-archive"} and not token:
             raise CertificationReceiptError(
                 "GH_TOKEN or GITHUB_TOKEN is required"
             )
-        if args.operation == "verify-pr-archive":
-            try:
-                raw = args.artifact.read_bytes()
-            except OSError as exc:
-                raise CertificationReceiptError("Certification archive is unreadable") from exc
-            receipt = verify_pr_archive(
-                raw,
-                repository=args.repository,
-                pull_request=args.pull_request,
-                exact_head_sha=args.exact_head_sha,
-                workflow_run_id=args.workflow_run_id,
-            )
-            print(json.dumps(receipt.to_dict(), sort_keys=True))
-            return 0
-        if args.operation == "create":
-            required_value = json.loads(args.required_jobs_json)
-            if (
-                not isinstance(required_value, list)
-                or not required_value
-                or any(not isinstance(item, str) for item in required_value)
-                or len(required_value) != len(set(required_value))
-            ):
-                raise CertificationReceiptError(
-                    "required-jobs-json must contain a list of strings"
-                )
-            receipt = build_receipt(
-                repository=args.repository,
-                pull_request=args.pull_request,
-                exact_head_sha=args.exact_head_sha,
-                workflow_run_id=args.workflow_run_id,
-                needs=_read_needs(args.needs_json),
-                required_jobs=frozenset(required_value),
-                certification_profile=args.certification_profile,
-            )
-            _write_receipt(receipt, args.output)
-            print(json.dumps(receipt.to_dict(), sort_keys=True))
-            return 0
-        if args.operation == "can-reuse-pr":
-            reusable = False
-            reason = "source-changing or non-edit event"
-            if args.event_action == "edited":
-                try:
-                    wait_for_previous_pr_certification(
-                        repository=args.repository,
-                        pull_request=args.pull_request,
-                        exact_head_sha=args.exact_head_sha,
-                        current_workflow_run_id=args.workflow_run_id,
-                        token=token,
-                        wait_seconds=args.wait_seconds,
-                    )
-                    reusable = True
-                    reason = "validated prior exact-head certification"
-                except CertificationReceiptError as exc:
-                    reason = str(exc)
-            _write_github_output(
-                args.github_output,
-                reusable=reusable,
-            )
-            print(
-                json.dumps(
-                    {
-                        "reuse_certification": reusable,
-                        "reason": reason,
-                    },
-                    sort_keys=True,
-                )
-            )
-            return 0
-        if args.operation == "reuse-pr":
-            prior = find_previous_pr_certification(
-                repository=args.repository,
-                pull_request=args.pull_request,
-                exact_head_sha=args.exact_head_sha,
-                current_workflow_run_id=args.workflow_run_id,
-                token=token,
-            )
-            receipt = build_reused_receipt(
-                prior,
-                workflow_run_id=args.workflow_run_id,
-            )
-            _write_receipt(receipt, args.output)
-            print(json.dumps(receipt.to_dict(), sort_keys=True))
-            return 0
-        if args.operation == "can-reuse-main-broad":
-            reusable = False
-            reason = "no valid complete PR certification"
-            try:
-                receipt = verify_main_certification(
-                    repository=args.repository,
-                    merge_sha=args.merge_sha,
-                    token=token,
-                )
-                reusable = receipt.certification_profile == "complete"
-                reason = (
-                    "verified complete source-tree certification"
-                    if reusable
-                    else f"receipt profile is {receipt.certification_profile}"
-                )
-            except CertificationReceiptError as exc:
-                reason = str(exc)
-            _write_github_output(
-                args.github_output,
-                reusable=reusable,
-                key="reuse_main_broad",
-            )
-            print(
-                json.dumps(
-                    {"reuse_main_broad": reusable, "reason": reason},
-                    sort_keys=True,
-                )
-            )
-            return 0
-        receipt = verify_main_certification(
-            repository=args.repository,
-            merge_sha=args.merge_sha,
-            token=token,
-        )
-        print(json.dumps(receipt.to_dict(), sort_keys=True))
-        return 0
+        return _dispatch_operation(args, token)
     except (CertificationReceiptError, json.JSONDecodeError) as exc:
         print(str(exc), file=sys.stderr)
         return 1

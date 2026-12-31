@@ -32,28 +32,24 @@ def recover_spec_from_line(line):
 
 def recover_keyword_node(*, node_id, line, material_line, span, capability_registry,
                          capability_profile, residuals, mechanics=()):
-    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
     from ..recover_model import RECOVER_MECHANIC
     from ..rules.fractional_life_payment import FractionalLifeRecoverSpec, FRACTIONAL_RECOVER_MECHANIC
     from ..rules.recover import recover_payment_effect, recover_node_dependencies
     from .fixed_public_event_trigger_bindings import creature_graveyard_owner_spec
-    from .dependency_gate import explicit_capabilities_gate
-    from .ir_model import OracleNode, append_residual
+    from .gated_node import build_gated_triggered_node
     spec = recover_spec_from_line(material_line)
     if spec is None or recover_spec_from_line(line) != spec:
         return None
     binding = creature_graveyard_owner_spec(
         'When a creature is put into your graveyard from the battlefield, draw a card.', active_zone='graveyard')
     effect = recover_payment_effect(spec)
-    gate = explicit_capabilities_gate(recover_node_dependencies(effect), capability_registry=capability_registry,
-                                      capability_profile=capability_profile)
-    blocked = gate.blocked_residuals(residuals, text=line, span=span,
-        reason='Recover requires its typed graveyard event, payment and original-source result owners',)
-    closure = gate.closure
     fractional = isinstance(spec, FractionalLifeRecoverSpec)
-    return OracleNode(node_id=node_id, kind='triggered_ability', text=line, span=span,
-        active_zone=binding.active_zone, event=binding.event, event_condition=binding.condition,
-        lowerable=True, exact=not blocked, template_id='recover-half-current-life-v2' if fractional else 'recover-fixed-mana-v1', effects=(effect,),
-        target_schema=None, runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+    return build_gated_triggered_node(
+        node_id=node_id, line=line, span=span, dependencies=recover_node_dependencies(effect),
+        capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+        event=binding.event,
+        reason='Recover requires its typed graveyard event, payment and original-source result owners',
+        template_id='recover-half-current-life-v2' if fractional else 'recover-fixed-mana-v1',
+        effects=(effect,), active_zone=binding.active_zone, event_condition=binding.condition,
         mechanics=(FRACTIONAL_RECOVER_MECHANIC if fractional else RECOVER_MECHANIC, binding.mechanic, 'cr-603-handling-triggered-abilities'),
-        residual_ids=blocked, **gate.node_capabilities(),)
+    )

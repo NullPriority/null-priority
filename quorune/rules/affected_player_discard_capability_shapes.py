@@ -5,6 +5,7 @@ from ..apnap_object_payment import DECLINED_LIFE_LOSS, apnap_object_payment_depe
 """Capability shapes for fixed affected-player hand choices."""
 
 from typing import Any, Iterable, Mapping, Sequence
+from .rdup_5_common import is_closed_node_capabilities_program
 
 from ..library_order_model import (
     AFFECTED_HAND_TOP_CAPABILITY, AFFECTED_HAND_TOP_MECHANIC, HAND_TOP_APNAP_RESULT,
@@ -438,16 +439,11 @@ def is_closed_fixed_bound_discard_program(program):
 
 
 def is_closed_fixed_affected_player_discard_program(program):
-    required=fixed_affected_player_discard_node_capabilities(effects=program.effects,
-        target_schema=program.target_schema,mechanic_ids=program.coverage)
-    return bool(required) and set(required).issubset(program.capability_dependencies)
+    return is_closed_node_capabilities_program(fixed_affected_player_discard_node_capabilities, program)
 
 
 def is_closed_fixed_affected_player_hand_exile_program(program):
-    required = fixed_affected_player_hand_exile_node_capabilities(
-        effects=program.effects, target_schema=program.target_schema, mechanic_ids=program.coverage,
-    )
-    return bool(required) and set(required).issubset(program.capability_dependencies)
+    return is_closed_node_capabilities_program(fixed_affected_player_hand_exile_node_capabilities, program)
 
 
 __all__ = ["fixed_affected_player_discard_node_capabilities", "fixed_controller_discard_node_capabilities", "fixed_context_player_discard_node_capabilities", "is_closed_fixed_bound_discard_program"]

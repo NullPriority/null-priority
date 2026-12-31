@@ -42,7 +42,8 @@ def upkeep_treasure_offer_template(text):
 
 
 def tempt_announced_token_template(text):
-    from _quorune_rules_native import tempting_announced_token_definition
+    from ..native_rules import native
+    tempting_announced_token_definition = native.tempting_announced_token_definition
     from .declared_effect_amounts import DECLARED_EFFECT_AMOUNT_MECHANIC
 
     token = tempting_announced_token_definition(" ".join(text.split()))

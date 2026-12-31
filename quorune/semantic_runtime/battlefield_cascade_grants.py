@@ -178,7 +178,7 @@ def current_battlefield_keyword_grants(host, seat, handler, *, include_copies=Fa
 
     keys = host._effective_static_component_key_map()
     for source in host._semantic_event_sources(zones={"battlefield"}):
-        if source.zone != "battlefield" or source.phased_out or source.controller != seat:
+        if source.zone != "battlefield" or source.phased_out or source.face_down or source.controller != seat:
             continue
         current = keys.get(source.object_id, ())
         if not current:

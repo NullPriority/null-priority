@@ -17,6 +17,7 @@ from quorune.rules.attached_attack_haste import (
 )
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantic_runtime.context import SemanticNodeError
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 SOURCE = "Instill Energy"
@@ -69,9 +70,7 @@ class AttachedAttackHasteNativeTests(InheritedNativeFixture, unittest.TestCase):
     )
 
     def reject(self, session, seat, command):
-        before = authoritative_state_hash(session.state)
-        result = scenario.rejected_action(self, session.act, "pilot:" + seat, command)
-        self.assertEqual(before, authoritative_state_hash(session.state))
+        assert_rejected_action_preserves_state_hash(self, session, "pilot:" + seat, command)
 
     def accept(self, session, seat, command):
         result = scenario.accepted_action(self, session.act, "pilot:" + seat, command)

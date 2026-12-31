@@ -9,6 +9,7 @@ from common import (
     reset_rules_fixture_session_with_empty_stack,
     reset_rules_fixture_session_with_empty_triggers,
 )
+from engine_card_fixture_support import place_zone_card
 from common import ROOT, keep_all, load_fixture_decks, make_session
 from quorune.ability_fragments import (
     SpellCastKeywordTriggerKind,
@@ -25,7 +26,6 @@ from quorune.continuous_effects import (
     ContinuousOperation,
     Layer,
 )
-from quorune.haste import has_effective_haste
 from quorune.model import CardInstance
 from quorune.object_predicate import ObjectQuerySpec
 from quorune.oracle_ir import generated_programs
@@ -39,6 +39,7 @@ from quorune.target_protection_engine_adapter import (
 )
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
+from engine_advance_support import resolve_top_stack_item
 
 
 class B9W9PlayerShroudTests(unittest.TestCase):
@@ -86,9 +87,7 @@ class B9W9PlayerShroudTests(unittest.TestCase):
             known_to=list(engine.seats) if public else [seat],
             revealed_to=list(engine.seats) if public else [],
         )
-        engine.state.cards[card.object_id] = card
-        engine.state.players[seat].zones[zone].append(card.object_id)
-        return card
+        return place_zone_card(engine.state, card, seat=seat, strict=True)
 
     def test_b9w9_player_shroud_redundancy_and_source_removal(self):
         session = self._session(70218901)
@@ -188,9 +187,7 @@ class B9W9GrantedProwessTests(unittest.TestCase):
             known_to=list(engine.seats) if zone == "battlefield" else [seat],
             revealed_to=list(engine.seats) if zone == "battlefield" else [],
         )
-        engine.state.cards[card.object_id] = card
-        engine.state.players[seat].zones[zone].append(card.object_id)
-        return card
+        return place_zone_card(engine.state, card, seat=seat, strict=True)
 
     def _grant_prowess(self, engine, target: CardInstance, *, effect_id: str):
         fragment = ability_fragment_to_dict(
@@ -244,10 +241,7 @@ class B9W9GrantedProwessTests(unittest.TestCase):
 
     @staticmethod
     def _resolve_top(engine):
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine._prepare_stack_resolution()
+        resolve_top_stack_item(engine)
 
     def test_b9w9_multiple_granted_prowess_instances_trigger_separately(self):
         session = self._session(702108901)

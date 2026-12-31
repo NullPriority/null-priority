@@ -1,7 +1,8 @@
 """Closed rule for an optional graveyard return with a Plains entry alternative."""
 
 from collections.abc import Mapping
-from _quorune_rules_native import native_land_entry_damage_mana_scope
+from ..native_rules import native
+native_land_entry_damage_mana_scope = native.native_land_entry_damage_mana_scope
 from ..replacement.immutable import FrozenMap, freeze_value, thaw_value
 from .effect_shape_walkers import contains_nested_key
 from .graveyard_card_targets import GraveyardCardTargetKind, OwnGraveyardCardTargetSpec

@@ -3,7 +3,6 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from common import ROOT
 from quorune.card_programs.admission import REQUIRES_COMPLETE_CARD_PROGRAM_FIELD
 from quorune.paid_entry_copy_model import PAID_ENTRY_COPY_HANDLER, PaidEntryCopySpec
 from quorune.rules.casting import paid_entry_copy_costs as costs

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from functools import lru_cache
-import json
 import math
 from pathlib import Path
 from typing import Mapping, Sequence
@@ -16,6 +15,15 @@ from scripts.test_shards import (
     suite_modules,
     test_collection_fingerprint,
 )
+
+if __package__:
+    from .tooling_io import read_json
+else:
+    import sys as _sys
+    _scripts_dir = str(Path(__file__).resolve().parent)
+    if _scripts_dir not in _sys.path:
+        _sys.path.insert(0, _scripts_dir)
+    from tooling_io import read_json
 
 
 class ShardResultError(ValueError):
@@ -54,7 +62,7 @@ RESULT_FIELDS = frozenset(
 def result_documents(directory: Path) -> list[dict]:
     documents: list[dict] = []
     for path in sorted(directory.rglob("*.json")):
-        value = json.loads(path.read_text(encoding="utf-8"))
+        value = read_json(path)
         if not isinstance(value, dict):
             raise ShardResultError(f"{path} must contain an object")
         documents.append(value)
@@ -83,6 +91,127 @@ def _nonnegative_number(value: object, *, field: str) -> float:
     ):
         raise ShardResultError(f"{field} must be a nonnegative number")
     return float(value)
+
+
+def _validate_result_outcomes(
+    document: Mapping,
+    *,
+    expected_suite: str,
+    modules: tuple[str, ...],
+    require_success: bool,
+) -> None:
+    for field in (
+        "failures",
+        "errors",
+        "skipped",
+        "expected_failures",
+        "unexpected_successes",
+    ):
+        _exact_nonnegative_int(document[field], field=field)
+    for count_field, ids_field in (
+        ("failures", "failed_test_ids"),
+        ("errors", "error_test_ids"),
+    ):
+        identifiers = document[ids_field]
+        if (
+            not isinstance(identifiers, list)
+            or any(not isinstance(item, str) or not item for item in identifiers)
+            or identifiers != sorted(set(identifiers))
+            or len(identifiers) != document[count_field]
+        ):
+            raise ShardResultError(
+                f"{ids_field} must exactly identify every reported outcome"
+            )
+    expected_identifiers = set(canonical_test_ids(load_suite(modules)))
+    reported_identifiers = set(document["failed_test_ids"]) | set(
+        document["error_test_ids"]
+    )
+    if not reported_identifiers.issubset(expected_identifiers):
+        raise ShardResultError("Shard result names tests outside its collection")
+    if require_success:
+        if document["successful"] is not True:
+            raise ShardResultError(f"Shard {expected_suite!r} did not pass")
+        if any(
+            document[field]
+            for field in ("failures", "errors", "unexpected_successes")
+        ):
+            raise ShardResultError(
+                f"Shard {expected_suite!r} reports failed outcomes"
+            )
+    elif (
+        document["successful"] is not False
+        or not reported_identifiers
+        or document["unexpected_successes"]
+    ):
+        raise ShardResultError(
+            f"Shard {expected_suite!r} has no provenance-bearing failure"
+        )
+
+
+def _validate_result_backend_contract(
+    document: Mapping,
+    *,
+    expected_backend: str,
+) -> None:
+    if expected_backend == "pytest-xdist":
+        expected_type = "pytest-xdist-shard-result"
+        expected_workers = PYTEST_XDIST_WORKERS
+        expected_distribution = PYTEST_XDIST_DISTRIBUTION
+        expected_parity = "enforced"
+    elif expected_backend == "unittest":
+        expected_type = "unittest-shard-result"
+        expected_workers = 1
+        expected_distribution = "sequential"
+        expected_parity = "authoritative"
+    else:
+        raise ShardResultError(f"Unknown expected backend {expected_backend!r}")
+    if (
+        document["type"] != expected_type
+        or document["backend"] != expected_backend
+        or isinstance(document["workers"], bool)
+        or not isinstance(document["workers"], int)
+        or document["workers"] != expected_workers
+        or document["distribution"] != expected_distribution
+        or document["collection_parity"] != expected_parity
+    ):
+        raise ShardResultError("Shard result backend contract is invalid")
+
+
+def _validate_result_module_timings(
+    document: Mapping,
+    *,
+    expected_backend: str,
+    modules: tuple[str, ...],
+) -> None:
+    timings = document["module_timings"]
+    if not isinstance(timings, list):
+        raise ShardResultError("module_timings must be a list")
+    if expected_backend == "unittest":
+        if timings:
+            raise ShardResultError("Sequential shard result must not claim worker timings")
+        return
+    observed_modules: list[str] = []
+    for timing in timings:
+        if not isinstance(timing, Mapping) or set(timing) != {
+            "module",
+            "worker_elapsed_seconds",
+        }:
+            raise ShardResultError("Shard module timing has invalid fields")
+        module = timing["module"]
+        if not isinstance(module, str):
+            raise ShardResultError("Shard module timing has an invalid module")
+        _nonnegative_number(
+            timing["worker_elapsed_seconds"],
+            field="worker_elapsed_seconds",
+        )
+        observed_modules.append(module)
+    if (
+        len(observed_modules) != len(set(observed_modules))
+        or set(observed_modules) != set(modules)
+    ):
+        raise ShardResultError(
+            "Shard module timings do not cover the exact module set"
+        )
 
 
 def validate_result_document(
@@ -130,52 +259,12 @@ def validate_result_document(
             f"Shard {expected_suite!r} did not execute its exact collection"
         )
     _nonnegative_number(document["duration_seconds"], field="duration_seconds")
-    for field in (
-        "failures",
-        "errors",
-        "skipped",
-        "expected_failures",
-        "unexpected_successes",
-    ):
-        _exact_nonnegative_int(document[field], field=field)
-    for count_field, ids_field in (
-        ("failures", "failed_test_ids"),
-        ("errors", "error_test_ids"),
-    ):
-        identifiers = document[ids_field]
-        if (
-            not isinstance(identifiers, list)
-            or any(not isinstance(item, str) or not item for item in identifiers)
-            or identifiers != sorted(set(identifiers))
-            or len(identifiers) != document[count_field]
-        ):
-            raise ShardResultError(
-                f"{ids_field} must exactly identify every reported outcome"
-            )
-    expected_identifiers = set(canonical_test_ids(load_suite(modules)))
-    reported_identifiers = set(document["failed_test_ids"]) | set(
-        document["error_test_ids"]
+    _validate_result_outcomes(
+        document,
+        expected_suite=expected_suite,
+        modules=modules,
+        require_success=require_success,
     )
-    if not reported_identifiers.issubset(expected_identifiers):
-        raise ShardResultError("Shard result names tests outside its collection")
-    if require_success:
-        if document["successful"] is not True:
-            raise ShardResultError(f"Shard {expected_suite!r} did not pass")
-        if any(
-            document[field]
-            for field in ("failures", "errors", "unexpected_successes")
-        ):
-            raise ShardResultError(
-                f"Shard {expected_suite!r} reports failed outcomes"
-            )
-    elif (
-        document["successful"] is not False
-        or not reported_identifiers
-        or document["unexpected_successes"]
-    ):
-        raise ShardResultError(
-            f"Shard {expected_suite!r} has no provenance-bearing failure"
-        )
     if (
         document["collection_fingerprint_algorithm"]
         != TEST_COLLECTION_FINGERPRINT_ALGORITHM
@@ -183,57 +272,10 @@ def validate_result_document(
         raise ShardResultError("Shard result collection algorithm is not pinned")
     if document["collection_fingerprint"] != expected_fingerprint:
         raise ShardResultError("Shard result collection fingerprint is stale or invalid")
-
-    if expected_backend == "pytest-xdist":
-        expected_type = "pytest-xdist-shard-result"
-        expected_workers = PYTEST_XDIST_WORKERS
-        expected_distribution = PYTEST_XDIST_DISTRIBUTION
-        expected_parity = "enforced"
-    elif expected_backend == "unittest":
-        expected_type = "unittest-shard-result"
-        expected_workers = 1
-        expected_distribution = "sequential"
-        expected_parity = "authoritative"
-    else:
-        raise ShardResultError(f"Unknown expected backend {expected_backend!r}")
-    if (
-        document["type"] != expected_type
-        or document["backend"] != expected_backend
-        or isinstance(document["workers"], bool)
-        or not isinstance(document["workers"], int)
-        or document["workers"] != expected_workers
-        or document["distribution"] != expected_distribution
-        or document["collection_parity"] != expected_parity
-    ):
-        raise ShardResultError("Shard result backend contract is invalid")
-
-    timings = document["module_timings"]
-    if not isinstance(timings, list):
-        raise ShardResultError("module_timings must be a list")
-    if expected_backend == "unittest":
-        if timings:
-            raise ShardResultError("Sequential shard result must not claim worker timings")
-    else:
-        observed_modules: list[str] = []
-        for timing in timings:
-            if not isinstance(timing, Mapping) or set(timing) != {
-                "module",
-                "worker_elapsed_seconds",
-            }:
-                raise ShardResultError("Shard module timing has invalid fields")
-            module = timing["module"]
-            if not isinstance(module, str):
-                raise ShardResultError("Shard module timing has an invalid module")
-            _nonnegative_number(
-                timing["worker_elapsed_seconds"],
-                field="worker_elapsed_seconds",
-            )
-            observed_modules.append(module)
-        if (
-            len(observed_modules) != len(set(observed_modules))
-            or set(observed_modules) != set(modules)
-        ):
-            raise ShardResultError(
-                "Shard module timings do not cover the exact module set"
-            )
+    _validate_result_backend_contract(document, expected_backend=expected_backend)
+    _validate_result_module_timings(
+        document,
+        expected_backend=expected_backend,
+        modules=modules,
+    )
     return dict(document)

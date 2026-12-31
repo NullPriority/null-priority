@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { api, gameOpenBlockLabel, request, type GameOpenBlock } from "./api";
+import { api, errorMessage, gameOpenBlockLabel, request, type GameOpenBlock } from "./api";
+import { mediumDateTimeFormat as calendar } from "./formatLabel";
 import "./ai-match-history.css";
 
 const formatLabels = {
@@ -26,13 +27,13 @@ type HistoryView = { query: string; data: MatchHistory; verified: boolean };
 
 const states = { active: "Playing", paused: "Paused", complete: "Completed", aborted: "Abandoned" };
 const percent = new Intl.NumberFormat(undefined, { style: "percent", maximumFractionDigits: 1 });
-const calendar = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 
 function count(value: number, one: string, many = one + "s") {
   return String(value) + " " + (value === 1 ? one : many);
 }
 
 function result(game: AiGame, verified: boolean) {
+  if (game.outcome === "codex_win" && game.winning_model === "personal:mcp") return "Personal pilot won";
   if (game.outcome === "codex_win") return "Codex won · " + game.winning_model;
   if (game.outcome === "player_win") return "Player won";
   if (game.outcome === "draw") return "Draw";
@@ -45,7 +46,7 @@ function AiResults({ overview, models }: { overview: HistoryOverview; models: Mo
     <dl className="ai-result-numbers">
       <div><dt>Recorded matches</dt><dd>{overview.matches}</dd></div>
       <div><dt>Verified results</dt><dd>{checked}</dd></div>
-      <div><dt>Codex wins</dt><dd>{overview.codex_wins}{checked > 0 && <small> · {percent.format(overview.codex_wins / checked)}</small>}</dd></div>
+      <div><dt>{models.some(m => m.model === "personal:mcp") ? "AI wins" : "Codex wins"}</dt><dd>{overview.codex_wins}{checked > 0 && <small> · {percent.format(overview.codex_wins / checked)}</small>}</dd></div>
     </dl>
     <p className="ai-history-coverage">
       {[overview.draws && count(overview.draws, "draw"), overview.unfinished && count(overview.unfinished, "unfinished game"),
@@ -59,7 +60,7 @@ function AiResults({ overview, models }: { overview: HistoryOverview; models: Mo
           <thead><tr><th scope="col">Model</th><th scope="col">Format</th><th scope="col">Seats played</th>
             <th scope="col">Wins</th><th scope="col">Draws</th><th scope="col">Win rate per seat</th></tr></thead>
           <tbody>{models.map((model) => <tr key={model.model + model.format_profile}>
-            <th scope="row">{model.model}</th><td>{formatLabels[model.format_profile] ?? model.format_profile}</td>
+            <th scope="row">{model.model === "personal:mcp" ? "Personal pilot" : model.model}</th><td>{formatLabels[model.format_profile] ?? model.format_profile}</td>
             <td>{model.seats}</td><td>{model.wins}</td><td>{model.draws}</td>
             <td>{percent.format(model.wins / model.seats)}</td>
           </tr>)}</tbody>
@@ -95,7 +96,7 @@ export function AiMatchHistory({ onGame, compact = false }: { compact?: boolean;
         const verified = await request<MatchHistory>(endpoint, { signal });
         if (!signal.aborted) setView({ query, data: verified, verified: true });
       } catch (error) {
-        if (!signal.aborted) setProblem(error instanceof Error ? error.message : "Couldn’t load AI games.");
+        if (!signal.aborted) setProblem(errorMessage(error, "Couldn’t load AI games."));
       }
     }
     void load();
@@ -109,7 +110,7 @@ export function AiMatchHistory({ onGame, compact = false }: { compact?: boolean;
       const opened = game.can_rejoin ? (await api.game(game.game_id)).game : await api.watchPublicGame(game.game_id);
       onGame(opened.game_id, opened.room_id);
     } catch (error) {
-      setProblem(error instanceof Error ? error.message : "Couldn’t open the game.");
+      setProblem(errorMessage(error, "Couldn’t open the game."));
     } finally {
       setOpening("");
     }
@@ -132,12 +133,12 @@ export function AiMatchHistory({ onGame, compact = false }: { compact?: boolean;
       {compact ? <details className="np-models"><summary>Results by model</summary>
         <AiResults overview={history.overview} models={history.models} />
       </details> : <><AiResults overview={history.overview} models={history.models} /><h3>Match history</h3></>}
-      {history.matches.length === 0 ? <p>No recorded Codex matches to show.</p> :
+      {history.matches.length === 0 ? <p>No recorded AI matches to show.</p> :
         <ul className="community-table-list">
           {history.matches.map((game) => <li key={game.game_id}>
             <div>
               <strong>{result(game, Boolean(current?.verified))}</strong>
-              <small>{formatLabels[game.format_profile] ?? game.format_profile} · {count(game.codex_seats, "Codex seat")} · <time
+              <small>{formatLabels[game.format_profile] ?? game.format_profile} · {count(game.codex_seats, "AI seat")} · <time
                 dateTime={game.created_at}>{calendar.format(new Date(game.created_at))}</time></small>
               {game.winning_deck && <small>
                 {game.winning_deck.public_id

@@ -7,7 +7,8 @@ from ..replacement.immutable import FrozenMap
 from ..rules.owned_commander_amount import OWNED_COMMANDER_AMOUNT_FIELD, is_owned_commander_amount_effect
 from .commander_choice import CommanderOffer
 from .model import (
-    AutoContinue, SemanticChoiceCompletion, SemanticChoiceError,
+    SemanticChoiceCompletion,
+    SemanticChoiceError,
     SemanticChoicePreparation,
 )
 from .model import automatic_preparation

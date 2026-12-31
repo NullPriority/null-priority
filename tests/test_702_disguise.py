@@ -16,6 +16,7 @@ from quorune.record import authoritative_state_hash, checkpoint_envelope
 from quorune.rules.casting.proposal import build_cast_offer
 from quorune.rules.morph_actions import build_turn_face_up_offer, commit_turn_face_up
 from quorune.semantic_runtime import static_cast_rules as static
+from engine_advance_support import reset_session_checkpoint_and_logs
 
 
 _METHODS = (("disguise", "Defenestrated Phantom"), ("morph", "Lumithread Field"))
@@ -41,9 +42,7 @@ class ConcealedCastTests(unittest.TestCase):
                 grant_linked_normal_play(engine, card=card, actor="B")
                 engine.state.players["B"].mana_pool.update({"C": 3})
                 self.prepare_priority(session)
-                session.initial_checkpoint = checkpoint_envelope(engine.state)
-                session.commands.clear()
-                session.decisions.clear()
+                reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
                 actions = {row["id"]: row for row in engine._priority_action_hints("B")["actions"]}
                 self.assertNotIn(f"cast-{method}:{denied.ref}", actions)
                 self.assertEqual("zone_permission", build_cast_offer(
@@ -114,9 +113,7 @@ class ConcealedCastTests(unittest.TestCase):
         card = self.add_card(session, name="Defenestrated Phantom", ref="HIDDEN")
         engine.state.players["B"].mana_pool.update({"C": 7, "W": 1})
         self.prepare_priority(session)
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         self.cast_face_down(session, card, method="disguise")
         incarnation = card.logical_object_id
         marker = card.annotations[MORPH_METHOD_ANNOTATION]

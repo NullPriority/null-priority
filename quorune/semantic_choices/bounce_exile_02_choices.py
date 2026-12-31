@@ -27,11 +27,16 @@ from ..semantic_runtime.bounce_exile_war_how_runtime import (
 )
 from .model import (
     AutoContinue,
+    ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    intent_completion,
+    requested_preparation,
+    shared_actor_source_turn_seq,
 )
 from ..semantic_runtime.bounce_exile_genesis_70_runtime import (
     GENESIS_CAPABILITY,
@@ -59,10 +64,7 @@ from ..semantic_runtime.bounce_exile_genesis_70_runtime import (
     legal_graveyard_creatures_for_player,
     legal_targets_for_light_years,
 )
-from .model import (
-    ObjectChoice,
-)
-from .model import automatic_preparation, intent_completion, requested_preparation
+from .response_extraction import shared_extract_bool_strict
 
 
 # === p2_b3_04_choices ===
@@ -604,19 +606,12 @@ P2_B3_04_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 
 # === p2_b5_04_choices ===
-from .semantic_choice_helpers_01 import shared_extract_optional_ref_with_card_alias as _extract_optional_ref
+from .response_extraction import shared_extract_optional_ref_with_card_alias as _extract_optional_ref
 from .model import legal_refs_choice_context
 
 
 def _extract_bool(response: Any, field_name: str) -> bool:
-    if isinstance(response, bool):
-        return response
-    if isinstance(response, Mapping) and field_name in response:
-        val = response[field_name]
-        if isinstance(val, bool):
-            return val
-        raise SemanticChoiceError(f"{field_name} must be a bool")
-    raise SemanticChoiceError(f"Unsupported boolean response: {type(response).__name__}")
+    return shared_extract_bool_strict(response, (field_name,), field_name=field_name)
 
 
 # ---------------------------------------------------------------------------
@@ -679,9 +674,7 @@ class GenesisChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_04_version for {GENESIS_NAME}"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
 
         # CR 603.4 intervening-if check.
         if not genesis_in_owner_graveyard(context, source_ref, actor):
@@ -856,9 +849,7 @@ class GenesisReturnChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_04_version for {GENESIS_NAME} (return)"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         legal = legal_graveyard_creatures_for_player(context, actor)
 
         if "card_ref" in effect:
@@ -1023,9 +1014,7 @@ class LightYearsChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_04_version for {LIGHT_YEARS_NAME}"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         legal = legal_targets_for_light_years(context)
 
         if "target_ref" in effect:
@@ -1189,9 +1178,7 @@ class LightYearsSearchChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_04_version for {LIGHT_YEARS_NAME} (search)"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         legal = legal_basic_lands_in_library(context, actor)
 
         if effect.get("decline") is True:

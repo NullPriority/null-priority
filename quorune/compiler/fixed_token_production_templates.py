@@ -75,6 +75,10 @@ _FIXED_TOKEN_DECLARATION = re.compile(
     r'^(?P<body>Create .+? creature tokens?(?: with [A-Za-z0-9 ,\'-]+)?) (?:with|and) "(?P<ability>'
     r"This token can't (?:block|be blocked)\.)\"\.?$",
 )
+_DYING_POWER_TOKENS = re.compile(
+    r'When this creature dies, create X 1/1 white (?P<subtype>[A-Z][a-z]+) creature tokens '
+    r'with "This token can\'t block," where X is this creature\'s power\.'
+)
 
 
 def _positive_fixed_number(value: str) -> int | None:
@@ -247,6 +251,22 @@ def _fixed_declaration_token_template(
             "fixed-token-declaration-fragment",
             *parsed.template.mechanics,
         ),
+    )
+
+
+def dying_power_token_template(material: str) -> FixedTokenCreationTemplate | None:
+    """Only the complete power definition licenses the comma inside the quotation."""
+    match = _DYING_POWER_TOKENS.fullmatch(material)
+    if match is None:
+        return None
+    from ..creature_subtypes import canonical_creature_subtype
+    from .token_templates import fixed_token_creation_effect_template
+
+    subtype = match["subtype"]
+    if canonical_creature_subtype(subtype) is None:
+        return None
+    return fixed_token_creation_effect_template(
+        f'Create a 1/1 white {subtype} creature token with "This token can\'t block."'
     )
 
 
@@ -456,6 +476,60 @@ def _fixed_postposed_color_token_template(
     )
 
 
+def scope_monarch_token_source(record, faces):
+    """The controller-upkeep reference requires its complete designation and cost siblings."""
+    from dataclasses import replace
+    from .ir_model import append_residual
+    from ..fixed_token_production import is_oracle_reference_token
+
+    def scope(face):
+        marked = tuple(n for n in face.nodes if any(is_oracle_reference_token(e) for e in n.effects))
+        if not marked:
+            return face
+        subject = record.name.partition(",")[0]
+        if (record.layout == "normal" and not record.faces and len(faces) == 1
+                and len(face.nodes) == 3 and marked == (face.nodes[-1],)
+                and face.oracle_text.splitlines() == [
+                    f"When {subject} enters, you become the monarch.",
+                    f"{{2}}, {{T}}, Sacrifice {subject}: You gain 6 life.",
+                    'At the beginning of each upkeep, if you\'re the monarch, create a Gingerbrute token. (It\'s a {1} 1/1 Food Golem artifact creature with haste, "{1}: This token can\'t be blocked this turn except by creatures with haste," and "{2}, {T}, Sacrifice this token: You gain 3 life.")',
+                ]):
+            return face
+        residuals = list(face.residuals)
+        nodes = []
+        for node in face.nodes:
+            if node in marked:
+                rid = append_residual(
+                    residuals, kind=node.kind, text=node.text, span=node.span,
+                    reason="Named token trigger requires exact self-designation, activation and upkeep text",
+                    blockers=("monarch upkeep token source",),
+                )
+                node = replace(node, exact=False, lowerable=False, effects=(),
+                               residual_ids=(*node.residual_ids, rid))
+            nodes.append(node)
+        return replace(face, nodes=tuple(nodes), residuals=tuple(residuals))
+
+    return tuple(scope(face) for face in faces)
+
+
+def oracle_reference_token_template(text: str) -> FixedTokenCreationTemplate | None:
+    from ..fixed_token_production import oracle_reference_token_effect
+
+    # The reminder is nonfunctional. Accept the unstripped source or its exact material clause.
+    sentence = " ".join(text.split())
+    normalized = sentence[:1].lower() + sentence[1:]
+    if normalized not in ('create a Gingerbrute token.', 'create a Gingerbrute token. (It\'s a {1} 1/1 Food Golem artifact creature with haste, "{1}: This token can\'t be blocked this turn except by creatures with haste," and "{2}, {T}, Sacrifice this token: You gain 3 life.")'):
+        return None
+    effect = oracle_reference_token_effect()
+    if normalized.partition(" token.")[0] != f"create a {effect['name']}":
+        return None
+    return FixedTokenCreationTemplate(
+        template_id="create-closed-oracle-reference-token-v1",
+        effect=effect,
+        mechanics=(FIXED_TOKEN_PRODUCTION_MECHANIC_ID, "cr-111-tokens"),
+    )
+
+
 def extended_fixed_token_creation_effect_template(
     normalized: str,
     *,
@@ -468,6 +542,7 @@ def extended_fixed_token_creation_effect_template(
         return equipment
 
     for compiler in (
+        oracle_reference_token_template,
         _fixed_investigate_template,
         _fixed_copy_token_template,
         _fixed_postposed_color_token_template,

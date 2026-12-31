@@ -1,8 +1,114 @@
 import { createHash } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
-import type { GameLifecycle, PlayerTableSettings, Room } from "../src/api";
-import { evidence, startPlaytestPod } from "./support/playtest";
-import { openGameMenu } from "./support/startup";
+import type { GameLifecycle, PlayerTableSettings, Room } from "../src/api.ts";
+import { evidence, startPlaytestPod } from "./support/playtest.ts";
+import { openGameMenu } from "./support/startup.ts";
+import { account, api, principal } from "./support/accountJourney.ts";
+import { abortCardImages } from "./support/deckEditorMocks.ts";
+
+test("@browser-rules system colors preview, persist and reach the printings dialog", async ({ page }, info) => {
+  await abortCardImages(page);
+  await page.route("https://**", route => route.abort());
+  await page.route("**/api/v1/me/deck-editor/printings?*", route => {
+    const sets = [{ code: "tst", name: "Test set" }];
+    const printings = [{ set_name: "Test set", printing: {
+      scryfall_id: "00000000-0000-0000-0000-000000000001", set_code: "tst", collector_number: "1", language: "en",
+    }, finishes: ["nonfoil"] }];
+    return route.fulfill({ json: route.request().url().includes("sets_only=true") ? { sets } : {
+      name: "Mountain", cid: "a3fb7228", mana_cost: "", mana_value: 0, type_line: "Basic Land — Mountain",
+      has_more: false, printings,
+    } });
+  });
+  await page.goto("/tabletop");
+  await page.getByTestId("display-name").fill("Palette reviewer");
+  await page.getByTestId("create-guest").click();
+  await principal(page);
+  await account(page);
+  const dialog = page.getByTestId("account-dialog");
+  const expand = dialog.getByText("System colors", { exact: true });
+  await expand.click();
+  const main = dialog.getByLabel("Main", { exact: true });
+  await expect(main).toBeEnabled();
+  await expect(dialog).toHaveCSS("background-color", "rgb(20, 38, 43)");
+  await main.fill("#ffffff");
+  await dialog.getByLabel("Accent", { exact: true }).fill("#000000");
+  const preview = dialog.getByRole("img", { name: "Live color preview" });
+  await expect(preview).not.toHaveCSS("background-color", "rgb(255, 255, 255)");
+  await expect(preview.locator("strong")).not.toHaveCSS("color", "rgb(0, 0, 0)");
+  await main.fill("#211937");
+  await dialog.getByLabel("Accent", { exact: true }).fill("#eed0ff");
+  await dialog.getByLabel("Active button", { exact: true }).fill("#d7adff");
+  await dialog.getByLabel("Inactive button", { exact: true }).fill("#42345f");
+  await dialog.getByLabel("Hover", { exact: true }).fill("#ebdcff");
+  await dialog.getByLabel("Keyboard focus", { exact: true }).fill("#d4f4ff");
+  await expect(preview).toHaveCSS("background-color", "rgb(33, 25, 55)");
+  await expect(dialog).toHaveCSS("background-color", "rgb(20, 38, 43)");
+  await dialog.getByRole("button", { name: "Save colors" }).click();
+  await expect(dialog.getByText("Using account colors.")).toBeVisible();
+  expect((await api(page, "/me/table-preferences")).body.preferences.systemColors.main).toBe("#211937");
+  await page.reload();
+  await principal(page);
+  await page.getByLabel("Account and tools", { exact: true }).click();
+  await expect(page.locator(".np-account .np-popover")).toHaveCSS("background-color", "rgb(33, 25, 55)");
+  await page.getByTestId("account-settings").hover();
+  await expect(page.getByTestId("account-settings")).toHaveCSS("color", "rgb(0, 0, 0)");
+  await account(page);
+  await expand.click();
+  await expect(main).toHaveValue("#211937");
+  await expect(dialog).toHaveCSS("background-color", "rgb(33, 25, 55)");
+  for (const width of [390, 1366]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expand.evaluate(el => el.scrollIntoView({ block: "start" }));
+    expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await page.screenshot({ path: info.outputPath("colors-" + width + ".png") });
+  }
+  await dialog.getByRole("button", { name: "Use defaults" }).click();
+  await expect(main).toHaveValue("#14262b");
+  await dialog.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(main).toHaveValue("#211937");
+  await page.keyboard.press("Escape");
+  await page.goto("/");
+  await principal(page);
+  await page.getByRole("link", { name: "Decks", exact: true }).click();
+  const workspace = page.getByRole("region", { name: "Deck workspace" });
+  await workspace.getByRole("button", { name: "Text and import", exact: true }).click();
+  await workspace.getByRole("button", { name: "Deck text or JSON", exact: true }).click();
+  await workspace.getByLabel("Deck text or Null Priority JSON").fill("Mainboard:\n1 Mountain\n1 Island");
+  await workspace.getByRole("button", { name: "Review import", exact: true }).click();
+  await workspace.getByRole("button", { name: "Replace draft contents", exact: true }).click();
+
+  const editor = workspace.getByRole("region", { name: "Visual deck editor" });
+  const browse = editor.getByRole("button", { name: "Browse printings" });
+  const mountain = editor.getByRole("button", { name: /copies Mountain Mainboard/ });
+  await mountain.focus();
+  await mountain.press("Enter");
+  await browse.focus();
+  await browse.press("Enter");
+  const gallery = page.getByRole("dialog", { name: "Printings for Mountain" });
+  await expect(gallery).toHaveCSS("background-color", "rgb(33, 25, 55)");
+  await gallery.getByLabel("Filter printings by set").click();
+  const selected = gallery.getByRole("button", { name: "All sets" });
+  const other = gallery.getByRole("button", { name: "TST Test set" });
+  await expect(selected).toHaveCSS("background-color", "rgb(215, 173, 255)");
+  await expect(other).toHaveCSS("background-color", "rgb(66, 52, 95)");
+  await other.hover();
+  await expect(other).toHaveCSS("background-color", "rgb(235, 220, 255)");
+  await expect(other).toHaveCSS("color", "rgb(0, 0, 0)");
+  await other.press("Shift+Tab");
+  await expect(selected).toHaveCSS("outline-color", "rgb(212, 244, 255)");
+  for (const width of [1366, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect(other).toBeInViewport({ ratio: .95 });
+    await page.screenshot({ path: info.outputPath("printings-" + width + ".png") });
+  }
+  await page.goto("/tabletop");
+  await principal(page);
+  await account(page);
+  await dialog.getByTestId("sign-out").click();
+  await dialog.getByTestId("confirm-guest-logout").click();
+  await expect(page.getByTestId("display-name")).toBeVisible();
+  await expect(page.locator("html")).toHaveCSS("--surface", "#14262b");
+});
 
 test("@browser-rules authenticated table preferences restore in a fresh browser context", async ({ browser, baseURL }, info) => {
   test.setTimeout(180_000);

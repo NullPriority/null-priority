@@ -6,7 +6,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 
-from .continuous_effect_model import ContinuousEffectDuration, ContinuousEffectError, ContinuousObjectIdentity
+from .continuous_effect_values import ContinuousEffectDuration, ContinuousEffectError, ContinuousObjectIdentity
 
 
 DAMAGE_DEATH_EXILE_FIELD = 'death_exile_scope'

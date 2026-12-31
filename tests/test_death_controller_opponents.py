@@ -16,8 +16,6 @@ from native_database_fixture import native_database_setup
 from quorune.card_programs import bind_card_program_runtime
 from quorune.card_programs.adapters import compile_best_available_card_program
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
@@ -27,6 +25,7 @@ from quorune.rules.death_controller_opponents import (
 from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
 from test_qualified_zone_event_queries import query_record
+from fixture_db_support import attach_fixture_db_deck
 
 
 BOARD = 'Bounty Board'
@@ -312,12 +311,7 @@ class AttackingDepartureBranchTests(InheritedNativeFixture, unittest.TestCase):
         path.write_text(json.dumps({**source, 'cards': [*source['cards'][:2], *added], 'rulings': []}), encoding='utf-8')
         database = directory / 'original-departure.sqlite3'
         build_fixture_database([path], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = 'Generic Bound Commander'
-        cls.deck = DeckDefinition('Branch on the committed departure',
-                                  [DeckEntry(commander, 1, 'commander'), DeckEntry('Generic Bound Plains', 30)],
-                                  [commander])
+        attach_fixture_db_deck(cls, database, 'Branch on the committed departure')
 
     def test_closed_attacking_departure_registration_and_neighbor_denial(self):
         from quorune.rules.capabilities import CapabilityRegistry

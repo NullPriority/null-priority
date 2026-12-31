@@ -13,14 +13,13 @@ from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.adapters import compile_best_available_card_program
 from quorune.card_programs.binding import bind_card_program_runtime, bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.void_counter_play import CAPABILITY, CHOICE_FIELD, PERMISSIONS_FIELD
 from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
+from fixture_db_support import attach_fixture_db_deck
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 PROFILE = "commander_review"
@@ -62,9 +61,7 @@ class VoidCounterPlayTests(InheritedNativeFixture, unittest.TestCase):
         return {entry["id"]: entry for entry in actions}
 
     def reject(self, game, seat, command):
-        before = authoritative_state_hash(game.state)
-        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, command)
 
     def activate_void(self, game, source):
         action_id = f"activate:{source.ref}:ab3"
@@ -325,12 +322,13 @@ class UrzaNativeTests(InheritedNativeFixture, unittest.TestCase):
                 paths.append(output)
             database = directory / "urza.sqlite3"
             build_fixture_database(paths, database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Urza native", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+        attach_fixture_db_deck(
+            cls,
+            database,
+            'Urza native',
+            commander='Isamaru, Hound of Konda',
+            land='Plains',
+        )
 
     def test_paid_permission_requires_its_original_price_and_ordered_effects(self):
         from common import register_current_fixture_programs

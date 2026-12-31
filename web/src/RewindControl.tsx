@@ -1,6 +1,7 @@
 import { type Dispatch, type RefObject, type SetStateAction, useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { api, type GameLifecycle, type RewindOptions, type RewindProposalState, type RewindTarget } from "./api";
+import { api, errorMessage, type GameLifecycle, type RewindOptions, type RewindProposalState, type RewindTarget } from "./api";
+import { readableLabel } from "./formatLabel.ts";
 import { tableSeat } from "./SeatLabel";
 import { asRecord } from "./CardSurface";
 import { isEliminatedSeat } from "./combatPresentation";
@@ -14,7 +15,7 @@ const phases: Record<string, string> = {
 
 function readable(value?: string) {
   if (!value) return "";
-  return phases[value] ?? value.replace(/[_\.]+/g, " ").replace(/^./, (letter) => letter.toUpperCase());
+  return phases[value] ?? readableLabel(value, { separators: /[_\.]+/g });
 }
 function boundary(target: RewindTarget) {
   const location = target.turn ? (target.active_seat ? "Seat " + target.active_seat + " · " : "") + "Turn " + target.turn : "Game setup";
@@ -54,9 +55,12 @@ export function useRestoredBattlefields(gameId: string, view: ProjectedView | nu
 
 export function useRewindRecovery(gameId: string, lifecycle: GameLifecycle | null, principal: string | undefined,
     setLifecycle: Dispatch<SetStateAction<GameLifecycle | null>>) {
-  const rewindSeat = principal?.startsWith("pilot:") ? tableSeat(lifecycle?.seat ?? principal.slice(6)) : undefined;
+  const voting = ["pending", "freezing", "applying"].includes(lifecycle?.rewind?.status ?? "");
   const rewindPaused = lifecycle?.status === "paused" && (lifecycle.pause_reason?.label === "A rewind vote is open"
-    || ["pending", "freezing", "applying"].includes(lifecycle.rewind?.status ?? ""));
+    || voting);
+  const missingBallot = rewindPaused && !lifecycle?.rewind;
+  const rewindSeat = principal?.startsWith("pilot:") && (lifecycle?.can_rewind !== false || voting || missingBallot)
+    ? tableSeat(lifecycle?.seat ?? principal.slice(6)) : undefined;
   const recoveringRewind = Boolean(rewindSeat && rewindPaused && (!lifecycle?.rewind || lifecycle.rewind.status === "freezing"));
   useEffect(() => {
     if (!recoveringRewind) return;
@@ -153,7 +157,7 @@ export function RewindControl({ gameId, seat, revision, proposal, opener, recove
       const { proposal: next } = await api.proposeRewind(gameId, options.revision, target.command);
       setLocalId(next.id);
     } catch (error) {
-      setProblem(error instanceof Error ? error.message : "Couldn’t start the rewind vote.");
+      setProblem(errorMessage(error, "Couldn’t start the rewind vote."));
     } finally {
       setSending(false);
     }
@@ -165,7 +169,7 @@ export function RewindControl({ gameId, seat, revision, proposal, opener, recove
     try {
       await api.voteRewind(gameId, proposal.id, approve);
     } catch (error) {
-      setProblem(error instanceof Error ? error.message : "Couldn’t save your vote.");
+      setProblem(errorMessage(error, "Couldn’t save your vote."));
     } finally {
       setSending(false);
     }
@@ -203,7 +207,7 @@ export function RewindControl({ gameId, seat, revision, proposal, opener, recove
           </ul>
           {pending && <p role="status">{approveCount} of {proposal.voters.length} human players approved.</p>}
           {applying && <p role="status">{proposal.status === "freezing" ? "Pausing the table…" : "Restoring the verified checkpoint…"}</p>}
-          {proposal.status === "complete" && <p role="status">Match rewound. The table is paused at the chosen decision.</p>}
+          {proposal.status === "complete" && <p role="status">Match rewound to the chosen decision.</p>}
           {proposal.status === "declined" && <p role="status">Rewind declined. Resume to continue the current game.</p>}
           {proposal.status === "failed" && <p role="status">The rewind could not be applied. The table keeps its previous checkpoint.</p>}
           {pending && <div className="rewind-actions">

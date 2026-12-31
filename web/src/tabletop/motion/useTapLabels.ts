@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef } from "react";
 import { perspectiveBounds, placementFace, type BoardLayout, type CardPlacement, type Size } from "../scene/boardLayout";
 import { changedBattlefieldTaps, tapDuration } from "./planTapMotion";
 import { consecutiveMotion, type BoardMotion } from "./planCues";
+import { prefersReducedMotion } from "../../reducedMotion";
 
 export type Anchor = { element: HTMLElement; dx: number; dy: number; stat: HTMLElement | null; sx: number; sy: number };
 
@@ -40,7 +41,7 @@ export function useTapLabels(anchors: Map<string, HTMLButtonElement>, motion: Bo
     previous.current = motion && { motion, layout, size, perspective };
     if (!old || !motion || old.motion.view === motion.view || !consecutiveMotion(old.motion, motion) ||
         old.size.width !== size.width || old.size.height !== size.height || old.perspective !== perspective ||
-        document.hidden || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+        document.hidden || prefersReducedMotion(window)) return;
     const changed = changedBattlefieldTaps(old.motion, motion);
     if (!changed.size) return;
     const seats = new Set(old.layout.cards.filter(r => r.card && changed.has(r.card.id)).map(r => r.seat));

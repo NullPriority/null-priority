@@ -9,15 +9,45 @@ import random
 from typing import Any, Mapping
 from dataclasses import dataclass
 
-from ..replacement.immutable import FrozenMap
-from .context import ReadOnlyHandlerContext, SemanticNodeError
+from .context import ReadOnlyHandlerContext, SemanticNodeError, shared_require_version_flag
 from .intents import IntentPlan
-from .semantic_runtime_helpers_02 import shared_is_targetable_by_3d89c6d0 as _is_targetable_by
-from .semantic_runtime_helpers_01 import shared_source_ids_from_item_272b61e2 as _source_ids_from_item
+from .card_value_helpers import is_targetable_by_combat_keywords as _is_targetable_by_combat_keywords_helper
+from .event_logging import emit_log_or_emit_with_flat_annotation as _emit_log_or_emit_with_flat_annotation_helper
+def _is_targetable_by(host: Any, card: Any, actor: str) -> bool:
+    return _is_targetable_by_combat_keywords_helper(host, card, actor)
+def _source_ids_from_item(host: Any, item: Any) -> tuple[str, str]:
+    src_oid = str(getattr(item, "source_object_id", None) or "")
+    src_lid = str(
+        getattr(item, "source_logical_object_id", None)
+        or (item.context or {}).get("source_logical_object_id")
+        or ""
+    )
+    if src_oid and not src_lid:
+        src_card = host.state.cards.get(src_oid)
+        if src_card is not None:
+            src_lid = src_card.logical_object_id
+    return src_oid, src_lid
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import shared_card_type_line_80ceb73c as _card_type_line
-from .semantic_runtime_helpers_01 import shared_emit_event_6db84374 as _emit_event
+from .card_type_queries import card_type_line_eff_ann_card_db as _card_type_line
+def _emit_event(
+    sink: Any,
+    code: str,
+    summary: str,
+    details: dict[str, Any],
+    *,
+    changed_players: list[str] | tuple[str, ...] = (),
+    actor: str | None = None,
+) -> None:
+    _emit_log_or_emit_with_flat_annotation_helper(
+        sink,
+        code,
+        summary,
+        details,
+        changed_players=changed_players,
+        actor=actor,
+    )
+from ..rules.p2_host_helpers import lookup_card_by_ref
 
 
 # === p2_b2_17_runtime ===
@@ -125,15 +155,16 @@ _MUTANT_TOKEN_CHARACTERISTICS: dict[str, Any] = {
 
 
 def _require_resolving_stack_item(sink: Any, stack_ref: str, actor: str, label: str) -> Any:
-    item = sink.state.stack[-1] if sink.state.stack else None
-    if (
-        item is None
-        or item.ref != stack_ref
-        or item.controller != actor
-        or item.context.get("currently_resolving") is not True
-    ):
-        raise SemanticNodeError(f"{label} requires its current resolving stack trigger")
-    return item
+    from ..stack_resolution import shared_find_resolving_item
+
+    return shared_find_resolving_item(
+        sink,
+        stack_ref,
+        actor,
+        error_cls=SemanticNodeError,
+        error_message=f"{label} requires its current resolving stack trigger",
+        top_only=True,
+    )
 
 
 
@@ -396,10 +427,7 @@ class CurseOfFenricCh2Intent:
     reason: str
 
     def __post_init__(self) -> None:
-        if any(
-            type(v) is not str or not v
-            for v in (self.actor, self.stack_ref, self.target_ref, self.expected_logical_object_id, self.reason)
-        ):
+        if any(type(v) is not str or not v for v in (self.actor, self.stack_ref, self.target_ref, self.expected_logical_object_id, self.reason)):
             raise SemanticNodeError("Curse of Fenric ch2 intent requires nonempty identities")
 
 
@@ -1056,17 +1084,7 @@ def _is_active_player(player: Any) -> bool:
 
 
 def _find_card_by_ref(sink: Any, ref: str) -> Any | None:
-    if not ref:
-        return None
-    cards = getattr(sink.state, "cards", None)
-    if not isinstance(cards, Mapping):
-        return None
-    if ref in cards:
-        return cards[ref]
-    for card in cards.values():
-        if getattr(card, "ref", None) == ref or getattr(card, "object_id", None) == ref:
-            return card
-    return None
+    return lookup_card_by_ref(sink, ref, unwrap_state=True, require_mapping=True, direct_lookup=True, match_object_id=True)
 
 
 
@@ -1241,8 +1259,7 @@ def bind_p2_b4_04_effect(
     op = raw_effect.get("op")
     if op not in P2_B4_04_OPS:
         return None
-    if raw_effect.get("p2_b4_04_version") != 1:
-        raise SemanticNodeError(f"Invalid p2_b4_04_version for op {op!r}")
+    shared_require_version_flag(raw_effect, "p2_b4_04_version", op, prefix="Invalid", op_label="op ", repr_op=True)
 
     bound = dict(raw_effect)
     actor = getattr(item, "controller", None) or bound.get("_actor")

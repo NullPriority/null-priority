@@ -42,8 +42,13 @@ from .model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    intent_completion,
+    legal_refs_choice_context,
+    requested_preparation,
+    shared_actor_source_turn_seq,
+    shared_selected_max_one,
 )
-from .model import automatic_preparation, intent_completion, requested_preparation
 from ..semantic_runtime.damage_removal_03_runtime import (
     SCATTERING_STROKE_CAPABILITY,
     SCATTERING_STROKE_HANDLER_ID,
@@ -64,7 +69,7 @@ from ..semantic_runtime.damage_removal_03_runtime import (
     legal_opponents,
     legal_spells_on_stack,
 )
-from .model import legal_refs_choice_context
+from .response_extraction import shared_extract_bool_for_keys, shared_extract_optional_ref_for_keys
 
 
 # === p2_b2_13_choices ===
@@ -540,9 +545,7 @@ class GreatIntelligenceHandCastChoiceHandler:
         candidates = effect.get("_candidates")
         if not isinstance(candidates, Mapping):
             raise SemanticChoiceError("Great Intelligence hand-cast continuation is missing candidates")
-        selected = response.get("cards", ())
-        if not isinstance(selected, (list, tuple)) or len(selected) > 1:
-            raise SemanticChoiceError("Choose at most one spell from your hand")
+        selected = shared_selected_max_one(response, "Choose at most one spell from your hand")
         if not selected:
             return SemanticChoiceCompletion()
         ref = selected[0]
@@ -754,52 +757,19 @@ class HuntedByTheFamilyChoiceHandler:
 
 # === p2_b5_01_choices ===
 def _extract_optional_ref(response: Any, field_name: str) -> str | None:
-    if response is None:
-        return None
-    if isinstance(response, str):
-        return response or None
-    if isinstance(response, (list, tuple)):
-        for item in response:
-            if item is not None and str(item):
-                return str(item)
-        return None
-    if isinstance(response, Mapping):
-        for key in (
-            field_name,
-            "selected_refs",
-            "target_refs",
-            "refs",
-            "target_ref",
-            "target_stack_id",
-            "graveyard_card_ref",
-            "damage_target_ref",
-            "card_ref",
-            "chosen_ref",
-            "object_ref",
-            "selected_ref",
-        ):
-            if key in response:
-                return _extract_optional_ref(response[key], field_name)
-        return None
-    raise SemanticChoiceError(f"Unsupported choice response: {type(response).__name__}")
+    return shared_extract_optional_ref_for_keys(
+        response,
+        field_name,
+        ("selected_refs", "target_refs", "refs", "target_ref", "target_stack_id", "graveyard_card_ref", "damage_target_ref", "card_ref", "chosen_ref", "object_ref", "selected_ref"),
+    )
 
 
 def _extract_bool(response: Any, field_name: str, default: bool = False) -> bool:
-    if response is None:
-        return default
-    if isinstance(response, bool):
-        return response
-    if isinstance(response, str):
-        val = response.strip().lower()
-        if val in ("yes", "true", "1", "accept"):
-            return True
-        if val in ("no", "false", "0", "decline"):
-            return False
-    if isinstance(response, Mapping):
-        for key in (field_name, "value", "choice", "accepted"):
-            if key in response:
-                return _extract_bool(response[key], field_name, default=default)
-    raise SemanticChoiceError(f"Unsupported boolean choice response: {response!r}")
+    return shared_extract_bool_for_keys(
+        response, (field_name, 'value', 'choice', 'accepted'), true_tokens=('yes', 'true', '1', 'accept'),
+        false_tokens=('no', 'false', '0', 'decline'), allow_none=True, default=default,
+        error_template='Unsupported boolean choice response: {response!r}',
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -855,9 +825,7 @@ class ScatteringStrokeChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_01_version for {SCATTERING_STROKE_NAME}"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         opps = legal_opponents(context, actor)
         opponent_seat = str(effect.get("opponent_seat") or (opps[0] if opps else "") or "") or None
         actor_placement = str(effect.get("actor_placement") or "top")
@@ -1183,9 +1151,7 @@ class VengefulRebirthChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_01_version for {VENGEFUL_REBIRTH_NAME}"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         legal_gy = legal_graveyard_cards_for_controller(context, actor)
         damage_target_ref = (
             str(effect["damage_target_ref"])

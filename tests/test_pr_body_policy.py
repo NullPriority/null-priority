@@ -272,6 +272,8 @@ class PullRequestBodyPolicyTests(unittest.TestCase):
             script = checkout / "scripts/validate_pr_body.py"
             script.parent.mkdir()
             script.write_bytes((ROOT / "scripts/validate_pr_body.py").read_bytes())
+            helper = script.with_name("tooling_io.py")
+            helper.write_bytes((ROOT / "scripts/tooling_io.py").read_bytes())
             template = checkout / ".github/pull_request_template.md"
             template.parent.mkdir()
             template.write_text(TEMPLATE, encoding="utf-8")

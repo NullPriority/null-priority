@@ -13,6 +13,37 @@
     },
     {
       "card_names": [
+        "Age of Ultron",
+        "Archnemesis",
+        "Captain Marvel, Apex Avenger",
+        "Doctor Doom, King of Latveria",
+        "Heart-Shaped Herb",
+        "Loki, the Deceiver",
+        "Scarlet Witch, Chaotic Avenger",
+        "Superior Foes of Spider-Man"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "Direct and forwarded choices share this exact ownership check.",
+      "source": "tests/runtime_assertion_support.py",
+      "symbol": "assert_current_choice_owner"
+    },
+    {
+      "card_names": [
+        "Archnemesis",
+        "Captain Marvel, Apex Avenger",
+        "Doctor Doom, King of Latveria"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The trigger-specific ownership check forwards each listed original.",
+      "source": "tests/runtime_assertion_support.py",
+      "symbol": "assert_trigger_choice_owner"
+    },
+    {
+      "card_names": [
         "Falkenrath Aristocrat",
         "Falkenrath Torturer"
       ],
@@ -377,6 +408,18 @@
     },
     {
       "card_names": [
+        "Doubling Season",
+        "Solemnity"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The declared attack loop adds either modifier through database_permanent to check counter prevention and doubling.",
+      "source": "tests/test_attack_counter_triggers.py",
+      "symbol": "AttackCounterTriggerRuntimeTests.test_firstdamage_declared_attack"
+    },
+    {
+      "card_names": [
         "Xantid Swarm"
       ],
       "deck_files": [],
@@ -495,6 +538,17 @@
       "rationale": "Rebind the pinned original with either component disabled and retain Hail of Arrows.",
       "source": "tests/test_attacking_divided_damage_alternative_price.py",
       "symbol": "AttackingDividedDamageAlternativePriceTests.test_omission_of_either_arrow_component_restores_whole_card_residual"
+    },
+    {
+      "card_names": [
+        "Loki, the Deceiver"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The choice ownership check registers the printed source selected by the SOURCE class constant.",
+      "source": "tests/test_attacking_entry_copy.py",
+      "symbol": "TemporaryAttackingCopyTests.test_temporary_copy_current_destination_owner"
     },
     {
       "card_names": [
@@ -998,6 +1052,43 @@
     {
       "card_names": [],
       "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [
+        "2445fb97-a9c9-4078-8a8e-64b8c3951c4a",
+        "819351c6-b0d6-42dc-9bd9-d1a3851aad7c",
+        "bdec1d22-2f89-424b-b48f-46c9158943af",
+        "c48ce36d-46c3-4432-8711-1b10f12efc90",
+        "c95e75fb-2bf2-431c-b7ca-d84236bffe5c"
+      ],
+      "rationale": "The five entering creatures are looked up by the original Oracle IDs in the source table.",
+      "source": "tests/test_clash.py",
+      "symbol": "ClashTests.test_entry_clash_whole_faces_win_only_for_this_source"
+    },
+    {
+      "card_names": [],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [
+        "317ab0b3-1163-4893-a881-4c397feb213d"
+      ],
+      "rationale": "The unchanged Marvo control reads the class Oracle ID from the selected catalog.",
+      "source": "tests/test_clash.py",
+      "symbol": "ClashTests.test_marvo_default_binding_complete_face"
+    },
+    {
+      "card_names": [],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [
+        "317ab0b3-1163-4893-a881-4c397feb213d"
+      ],
+      "rationale": "The unchanged Marvo control reads the class Oracle ID from the selected catalog.",
+      "source": "tests/test_clash.py",
+      "symbol": "ClashTests.test_marvo_malformed_sibling_and_dependency_controls"
+    },
+    {
+      "card_names": [],
+      "deck_files": [],
       "fixture_files": [
         "tests/fixtures/closed-effect-program-cards.json"
       ],
@@ -1480,6 +1571,17 @@
       "rationale": "The source registration helper obtains the pinned names from the test's constant or argument.",
       "source": "tests/test_controller_land_set_phase_out.py",
       "symbol": "ControllerLandSetPhaseOutTests.test_raw_payload_rejects_other_steps_result_fields_and_missing_authority"
+    },
+    {
+      "card_names": [
+        "Superior Foes of Spider-Man"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The choice ownership check registers the printed source selected by the name class attribute.",
+      "source": "tests/test_controller_library_top_delayed_hand.py",
+      "symbol": "CastLatestExileTests.test_latest_cast_current_choice_owner"
     },
     {
       "card_names": [
@@ -2167,6 +2269,17 @@
     },
     {
       "card_names": [
+        "Planeswalker's Mischief"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The registration helper takes the class's fixed source name when checking the activation and its delayed return.",
+      "source": "tests/test_delayed_public_exile_return_sets.py",
+      "symbol": "RandomHandExileCastTests.test_randomexile_production_binding_and_child_withdrawal"
+    },
+    {
+      "card_names": [
         "Bontu's Last Reckoning"
       ],
       "deck_files": [],
@@ -2720,6 +2833,20 @@
     },
     {
       "card_names": [
+        "Captain America, Team Leader",
+        "Doc Samson, Super Psychiatrist",
+        "Doubling Season",
+        "Solemnity"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The entry helper uses the printed leader and these three observers. Hero Mentor and the recruit variants are constructed only in entry_fixtures for both focused databases.",
+      "source": "tests/test_fixed_combat_entry_keyword_lifecycles.py",
+      "symbol": "entry_game"
+    },
+    {
+      "card_names": [
         "Creeping Bloodsucker",
         "Syphon Soul"
       ],
@@ -3194,6 +3321,17 @@
       "rationale": "Register the original formed from its current own graveyard target and exact copied artifact lifecycle.",
       "source": "tests/test_graveyard_target_token_copy.py",
       "symbol": "GraveyardTargetTokenCopyTests.test_complete_original_keeps_the_graveyard_target_and_noncopyable_lifecycle"
+    },
+    {
+      "card_names": [
+        "Hour of Eternity"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "Register Hour of Eternity from the selected catalog to verify the complete announced graveyard copy spell.",
+      "source": "tests/test_graveyard_target_token_copy.py",
+      "symbol": "GraveyardTargetTokenCopyTests.test_hour_source_binding"
     },
     {
       "card_names": [
@@ -4003,6 +4141,17 @@
     },
     {
       "card_names": [
+        "Scarlet Witch, Chaotic Avenger"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The choice ownership check registers the printed source selected by the imported CONCEALED_SOURCE constant.",
+      "source": "tests/test_linked_graveyard_exile_play.py",
+      "symbol": "LinkedGraveyardExilePlayTests.test_concealedpool_current_choice_owner"
+    },
+    {
+      "card_names": [
         "Entropic Specter",
         "Lost Order of Jarkeld",
         "Pallimud"
@@ -4144,6 +4293,26 @@
     },
     {
       "card_names": [
+        "Forest",
+        "Glacial Floodplain",
+        "Highland Forest",
+        "Island",
+        "Mountain",
+        "Plains",
+        "Rimewood Falls",
+        "Snowfield Sinkhole",
+        "Swamp",
+        "Woodland Chasm"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "Look up each snow dual and a matching nonsnow basic for each subtype to distinguish the source of mana spent on a snow cost.",
+      "source": "tests/test_mana_abilities.py",
+      "symbol": "ManaAbilityRuleTests.test_tapped_snow_duals_produce_each_color_with_snow_provenance"
+    },
+    {
+      "card_names": [
         "Vorinclex, Voice of Hunger"
       ],
       "deck_files": [],
@@ -4238,6 +4407,17 @@
     },
     {
       "card_names": [
+        "Heart-Shaped Herb"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The choice ownership check registers the printed source selected by the HERB class constant.",
+      "source": "tests/test_monarch_transition_sacrifice.py",
+      "symbol": "MonarchTransitionSacrificeTests.test_sacrifice_owner_return_current_choice_owner"
+    },
+    {
+      "card_names": [
         "Tectonic Hellion"
       ],
       "deck_files": [],
@@ -4290,6 +4470,17 @@
       "rationale": "The capability-withdrawal witness reads the fixed card from its named fixture.",
       "source": "tests/test_named_equipment_attachment.py",
       "symbol": "NamedEquipmentAttachmentNativeTests.test_omitting_the_companion_capability_does_not_admit_the_program"
+    },
+    {
+      "card_names": [
+        "Colossal Clone Master"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "Register the selected Colossal Clone Master record by its printed name before testing the copy definition and its dependencies.",
+      "source": "tests/test_nested_entry_copy.py",
+      "symbol": "NestedEntryCopyRuntimeTests.test_clone_master_whole_copy_contract_rejects_missing_definition_and_authority"
     },
     {
       "card_names": [
@@ -4864,6 +5055,36 @@
     },
     {
       "card_names": [
+        "Canyon Slough",
+        "Coastal Peak",
+        "Festering Thicket",
+        "Fetid Pools",
+        "Glittering Massif",
+        "Indatha Triome",
+        "Irrigated Farmland",
+        "Jetmir's Garden",
+        "Ketria Triome",
+        "Raffine's Tower",
+        "Rain-Slicked Copse",
+        "Raugrin Triome",
+        "Savai Triome",
+        "Scattered Groves",
+        "Sheltered Thicket",
+        "Spara's Headquarters",
+        "Umbral Expanse",
+        "Xander's Lounge",
+        "Zagoth Triome",
+        "Ziatora's Proving Ground"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The cycling table names twenty typed lands. Exercise land play, intrinsic mana and hand-only cycling for each printed price.",
+      "source": "tests/test_ordinary_cycling.py",
+      "symbol": "OrdinaryCyclingRuntimeTests.test_typed_cycling_lands_entry_mana_and_hand_only_discard_then_draw"
+    },
+    {
+      "card_names": [
         "Burning Earth",
         "Manabarbs"
       ],
@@ -4873,6 +5094,65 @@
       "rationale": "Register both complete original triggers with their exact activating player and nonbasic filter.",
       "source": "tests/test_ordinary_land_mana_tap_damage.py",
       "symbol": "OrdinaryLandManaTapDamageTests.test_complete_originals_own_the_same_ordinary_occurrence_and_exact_filter"
+    },
+    {
+      "card_names": [
+        "Autumn Willow, Harmony",
+        "Price of Glory",
+        "Sanctimony",
+        "Savage Firecat",
+        "Scald"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The independent owner withdrawal matrix checks all five original land triggers by name from the selected catalog.",
+      "source": "tests/test_ordinary_land_mana_tap_damage.py",
+      "symbol": "QualifiedLandManaTapTests.test_land_mana_triggers_require_verified_owners_and_direct_declarations"
+    },
+    {
+      "card_names": [
+        "Brightfield Glider",
+        "Burst of Strength",
+        "Canyon Vaulter",
+        "Cloudshift",
+        "Cultivator's Caravan",
+        "Gearshift Ace",
+        "Grizzly Bears",
+        "Lithoform Engine",
+        "Reckless Velocitaur",
+        "Speedway Fanatic",
+        "Stifle",
+        "Unsummon",
+        "Veteran Motorist"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The crew and saddle scenarios add five contributors, two paid permanents and six support cards, including Grizzly Bears and Burst of Strength for the generic fixtures.",
+      "source": "tests/test_ordinary_saddle.py",
+      "symbol": "ContributorCatalogTests.add"
+    },
+    {
+      "card_names": [
+        "Canyon Vaulter",
+        "Gearshift Ace",
+        "Reckless Velocitaur",
+        "Speedway Fanatic",
+        "Veteran Motorist"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [
+        "367420cb-e77b-4d0c-9a83-0deee28f6d36",
+        "3e6f51ae-7239-4fcc-919f-aa2437e8ef15",
+        "5e7e1b23-ac4b-4f95-9388-feb099d6779f",
+        "829e121f-d2fa-40ef-afc7-9b2072a949d7",
+        "dde61c4c-1815-45b3-9e68-3097c28c363c"
+      ],
+      "rationale": "The contributor table checks each printed name against its Oracle ID in both directions before running the payment scenarios.",
+      "source": "tests/test_ordinary_saddle.py",
+      "symbol": "ContributorCatalogTests.test_contributor_payments_in_selected_catalog"
     },
     {
       "card_names": [
@@ -5080,6 +5360,19 @@
       "symbol": "OwnTurnOpponentColorExtraTurnTests.source_programs"
     },
     {
+      "card_names": [],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [
+        "0bd11d6c-b707-4b37-b49c-a3274b2a5a81",
+        "4df179b4-7c6b-4e63-9d7d-62f4df377989",
+        "5ae50388-7e36-4a83-a618-0148944c5099"
+      ],
+      "rationale": "Every session loads all three records in P2_SB_06_ORACLE_IDS for Shaun, The Motherlode and Admiral Brass before selecting abilities.",
+      "source": "tests/test_p2_sb_06.py",
+      "symbol": "_build_session"
+    },
+    {
       "card_names": [
         "Season of the Burrow"
       ],
@@ -5147,6 +5440,51 @@
       "rationale": "Register the exact pinned originals with their complete printed sibling abilities and selected payment types.",
       "source": "tests/test_phyrexian_selected_zone_change_cost.py",
       "symbol": "PhyrexianSelectedZoneChangeCostTests.test_three_exact_originals_keep_each_price_component_and_all_printed_abilities"
+    },
+    {
+      "card_names": [],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [
+        "169a26d2-7bc9-4403-9c92-98d4bd5ca4f3",
+        "8d38194e-b607-4ff4-9c19-0e8636d463bf",
+        "dd01ef1f-f6be-498f-82e0-dc04833e685f",
+        "e103f422-85c0-43f8-8a2f-8b7863e503fa"
+      ],
+      "rationale": "The four land ability tables identify the original Oracle records for twelve printed and granted programs.",
+      "source": "tests/test_preflight_v080.py",
+      "symbol": "SemanticPreflightV2Tests.test_exact_land_lines_require_current_bound_entry_and_grant_pairs"
+    },
+    {
+      "card_names": [
+        "Glorious Purpose",
+        "Loki, the Deceiver",
+        "M'Baku, Jabari Chieftain",
+        "Okoye, Mighty and Adored",
+        "Scarlet Witch, Chaotic Avenger",
+        "Starfleet Communicator",
+        "The Spear of Bashenga"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The trigger mutation table pairs six printed sources with the Communicator's granted trigger as a positive control.",
+      "source": "tests/test_preflight_v080.py",
+      "symbol": "SemanticPreflightV2Tests.test_seeded_trigger_roles_require_current_printed_source"
+    },
+    {
+      "card_names": [],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [
+        "169a26d2-7bc9-4403-9c92-98d4bd5ca4f3",
+        "8d38194e-b607-4ff4-9c19-0e8636d463bf",
+        "dd01ef1f-f6be-498f-82e0-dc04833e685f",
+        "e103f422-85c0-43f8-8a2f-8b7863e503fa"
+      ],
+      "rationale": "Each of the four land records is recompiled after withholding a required ability or substituting a sibling.",
+      "source": "tests/test_preflight_v080.py",
+      "symbol": "SemanticPreflightV2Tests.test_typed_land_source_coverage_rejects_missing_children_and_unrelated_siblings"
     },
     {
       "card_names": [
@@ -5328,6 +5666,29 @@
     },
     {
       "card_names": [
+        "Guide of Souls",
+        "Invisible Woman"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The profile guard pairs the class-selected attacker with the Guide of Souls attack payment.",
+      "source": "tests/test_reflexive_live_count_stat_results.py",
+      "symbol": "AttackCountEvasionTests.test_attack_evasion_profile_guard_preserves_wall_and_other_payments"
+    },
+    {
+      "card_names": [
+        "Invisible Woman"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The fixture comparison exports the class-selected attacker and its rulings from each selected catalog.",
+      "source": "tests/test_reflexive_live_count_stat_results.py",
+      "symbol": "AttackCountEvasionTests.test_attack_payment_owns_both_results_and_refuses_forged_programs"
+    },
+    {
+      "card_names": [
         "Eastfarthing Farmer",
         "Faebloom Trick",
         "Grizzly Bears"
@@ -5432,6 +5793,28 @@
       "rationale": "Genuinely withhold target-copy authority while retaining a different copy-set control.",
       "source": "tests/test_returned_target_copy.py",
       "symbol": "ReturnedTargetCopyTests.test_verified_target_copy_withdrawal_keeps_the_independent_temporary_copy_set"
+    },
+    {
+      "card_names": [
+        "Gift of Perfection"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The registration helper consumes the name returned by the exact Gift lookup when verifying its original span and binding.",
+      "source": "tests/test_reveal_until_library_selection.py",
+      "symbol": "RevealUntilSelectionOwnerTests.test_libraryborg_source_and_spans"
+    },
+    {
+      "card_names": [
+        "Sibylline Soothsayer"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "Compare Sibylline Soothsayer in the selected catalog and focused support fixture through lookup and registration.",
+      "source": "tests/test_reveal_until_library_selection.py",
+      "symbol": "RevealUntilSuspensionTests._catalog"
     },
     {
       "card_names": [
@@ -6093,6 +6476,17 @@
     },
     {
       "card_names": [
+        "Hawkeye, Avenging Archer"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "Both registrations use the name of the Hawkeye record read before withdrawing and restoring the damage history capability.",
+      "source": "tests/test_source_damage_death_triggers.py",
+      "symbol": "SourceDamageDeathActionTests._withdraw_history"
+    },
+    {
+      "card_names": [
         "Sylvan Hierophant"
       ],
       "deck_files": [],
@@ -6524,14 +6918,18 @@
     },
     {
       "card_names": [
-        "Dauthi Voidwalker"
+        "Elegant Parlor",
+        "Raucous Theater",
+        "Shadowy Backstreet",
+        "Thundering Falls",
+        "Underground Mortuary"
       ],
       "deck_files": [],
       "fixture_files": [],
       "oracle_ids": [],
-      "rationale": "The helper accepts explicit replacement-source witness names; this module calls it only for Dauthi Voidwalker.",
+      "rationale": "The surveil test looks up the five typed dual lands in its case table to exercise private surveil choices and both intrinsic mana abilities.",
       "source": "tests/test_surveil_rules.py",
-      "symbol": "FixedSurveilRuntimeTests.register"
+      "symbol": "FixedSurveilRuntimeTests.test_typed_dual_entry_surveys_one_privately_then_each_intrinsic_mana_option"
     },
     {
       "card_names": [
@@ -6838,6 +7236,29 @@
       "rationale": "The strict admission witness resolves the original by its module constant.",
       "source": "tests/test_targeted_exile_land_entry.py",
       "symbol": "TargetedExileLandEntryNativeTests.test_sower_strict_binding_rejects_a_changed_scope_and_withdrawn_capability"
+    },
+    {
+      "card_names": [
+        "Helmut Zemo, Mastermind"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The fixture comparison exports the class-selected attack source and its rulings from each selected catalog.",
+      "source": "tests/test_targeted_graveyard_cast.py",
+      "symbol": "TargetedGraveyardCastRuntimeTests.test_paid_attack_cast_requires_relative_target_rider_and_success_counter"
+    },
+    {
+      "card_names": [
+        "Helmut Zemo, Mastermind",
+        "Torrential Gearhulk"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The profile guard pairs the class-selected paid attack source with the free entry cast control.",
+      "source": "tests/test_targeted_graveyard_cast.py",
+      "symbol": "TargetedGraveyardCastRuntimeTests.test_paid_attack_profile_guard_preserves_free_entry_cast"
     },
     {
       "card_names": [
@@ -7224,6 +7645,28 @@
     },
     {
       "card_names": [
+        "The Tenth Doctor"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "Read The Tenth Doctor and its rulings in both the selected catalog and the focused comparison database.",
+      "source": "tests/test_time_travel.py",
+      "symbol": "ControllerAttackLibrarySuspendTests._catalog"
+    },
+    {
+      "card_names": [
+        "The Tenth Doctor"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "Use the printed name of The Tenth Doctor to register the attack trigger and the time travel activation.",
+      "source": "tests/test_time_travel.py",
+      "symbol": "ControllerAttackLibrarySuspendTests._programs"
+    },
+    {
+      "card_names": [
         "Armageddon Clock",
         "Endbringer's Revel",
         "Excavation",
@@ -7399,6 +7842,19 @@
     },
     {
       "card_names": [
+        "Flooded Strand",
+        "Prismatic Vista",
+        "Verdant Catacombs"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The private library search table uses one basic-only fetch and two subtype fetches to distinguish the land type from the Basic supertype.",
+      "source": "tests/test_typed_land_entry_participation.py",
+      "symbol": "TypedLandEntryRuntimeTests.test_typed_dual_lands_enter_tapped_then_activate_each_intrinsic_mana_ability"
+    },
+    {
+      "card_names": [
         "Underworld Breach"
       ],
       "deck_files": [],
@@ -7496,6 +7952,17 @@
       "rationale": "The source registration helper obtains the pinned names from the test's constant or argument.",
       "source": "tests/test_upkeep_target_opponent_hand_life_gain.py",
       "symbol": "UpkeepTargetOpponentHandLifeGainTests.program"
+    },
+    {
+      "card_names": [
+        "Necron Monolith"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The compiler test looks up Necron Monolith by exact name, verifies its Oracle ID and passes that unchanged record name to register_card.",
+      "source": "tests/test_vehicle_self_attack_binding.py",
+      "symbol": "VehicleSelfAttackCompilerTests.test_source_attack_mill_creature_tokens_requires_complete_current_binding"
     },
     {
       "card_names": [
@@ -7908,6 +8375,22 @@
       "rationale": "The test selects originals from ONI_CARDS through a parameterized card lookup.",
       "source": "tests/test_fam_te3_oni_absence.py",
       "symbol": "FamTriggerEffectWave3OniAbsenceTests.test_fam_te3_oni_absence_cards_compile_exact_and_bind_strictly"
+    },
+    {
+      "card_names": [
+        "Boomerang",
+        "Dragon Hunter",
+        "Elite Vanguard",
+        "Nameless Inversion",
+        "Shivan Dragon",
+        "Temple of the Dragon Queen"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The helper builds private hands for Dragon reveal, control, type loss and reentry scenarios.",
+      "source": "tests/test_fam_replacement_wave1.py",
+      "symbol": "ReplacementFamilyWave1Tests.test_dragon_reveal_designation_and_live_mana_are_independent_on_reentry.private"
     },
     {
       "card_names": [
@@ -9567,6 +10050,1484 @@
       "source": "tests/test_tezzeret_betrayer_of_flesh_alternative_discard.py",
       "symbol": "_build_session",
       "rationale": "The test passes card identities through its parameterized fixture helpers. These are the card name lookup inputs for the suite."
+    },
+    {
+      "card_names": [
+        "Clockspinning",
+        "Jhoira's Timebug"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The scenario passes these printed names through the shared catalog lookup.",
+      "source": "tests/test_adjust_time_counter_choice_e2e.py",
+      "symbol": "AdjustTimeCounterChoiceE2ETests._require_catalog_ids"
+    },
+    {
+      "card_names": [
+        "Rift Bolt"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The catalog lookup reads this card by name for the registered ability scenario.",
+      "source": "tests/test_adjust_time_counter_choice_e2e.py",
+      "symbol": "AdjustTimeCounterChoiceE2ETests.test_atcc_clockspinning_e2e_buyback_choice_suspend_trigger_privacy_rollback_replay"
+    },
+    {
+      "card_names": [
+        "Rift Bolt"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The catalog lookup reads this card by name for the registered ability scenario.",
+      "source": "tests/test_adjust_time_counter_choice_e2e.py",
+      "symbol": "AdjustTimeCounterChoiceE2ETests.test_atcc_timebug_e2e_activate_add_remove_decline_and_rollback"
+    },
+    {
+      "card_names": [
+        "Rift Bolt"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The catalog lookup reads this card by name for the registered ability scenario.",
+      "source": "tests/test_adjust_time_counters_e2e.py",
+      "symbol": "AdjustTimeCountersE2ETests._place_suspended"
+    },
+    {
+      "card_names": [
+        "Dust of Moments",
+        "Fury Charm",
+        "Timebender",
+        "Timecrafting"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The scenario passes these printed names through the shared catalog lookup.",
+      "source": "tests/test_adjust_time_counters_e2e.py",
+      "symbol": "AdjustTimeCountersE2ETests._require_all_exact"
+    },
+    {
+      "card_names": [
+        "Combat Calligrapher"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The catalog lookup reads this card by name for the registered ability scenario.",
+      "source": "tests/test_attacker_declared_defender_token_e2e.py",
+      "symbol": "AttackerDeclaredDefenderTokenE2ETests._require_card"
+    },
+    {
+      "card_names": [
+        "Grizzly Bears",
+        "Jace Beleren"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The scenario passes these printed names through the shared catalog lookup.",
+      "source": "tests/test_attacker_declared_defender_token_e2e.py",
+      "symbol": "AttackerDeclaredDefenderTokenE2ETests.test_combat_calligrapher_cast_attack_trigger_restriction_privacy_rollback_replay"
+    },
+    {
+      "card_names": [
+        "Raving Dead"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The catalog lookup reads this card by name for the registered ability scenario.",
+      "source": "tests/test_begin_combat_random_opponent_attack_e2e.py",
+      "symbol": "BeginCombatRandomOpponentAttackE2ETests.test_random_opponent_selection_variation_identity_and_departure"
+    },
+    {
+      "card_names": [
+        "Raving Dead"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The catalog lookup reads this card by name for the registered ability scenario.",
+      "source": "tests/test_begin_combat_random_opponent_attack_e2e.py",
+      "symbol": "BeginCombatRandomOpponentAttackE2ETests.test_raving_dead_cast_timing_privacy_and_summoning_sickness"
+    },
+    {
+      "card_names": [
+        "Raving Dead"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The catalog lookup reads this card by name for the registered ability scenario.",
+      "source": "tests/test_begin_combat_random_opponent_attack_e2e.py",
+      "symbol": "BeginCombatRandomOpponentAttackE2ETests.test_raving_dead_compiles_exact_all_profiles_and_fails_closed"
+    },
+    {
+      "card_names": [
+        "Raving Dead"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The catalog lookup reads this card by name for the registered ability scenario.",
+      "source": "tests/test_begin_combat_random_opponent_attack_e2e.py",
+      "symbol": "BeginCombatRandomOpponentAttackE2ETests.test_raving_dead_live_begin_combat_forced_attack_and_half_life"
+    },
+    {
+      "card_names": [
+        "Anticognition"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The catalog lookup reads this card by name for the registered ability scenario.",
+      "source": "tests/test_bounce_and_counter_tempo_e2e.py",
+      "symbol": "BounceAndCounterTempoE2ETests.test_bounce_and_counter_tempo_e2e_anticognition_tax_and_eight_card_threshold"
+    },
+    {
+      "card_names": [
+        "Stay Hidden, Stay Silent"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The catalog lookup reads this card by name for the registered ability scenario.",
+      "source": "tests/test_bounce_and_counter_tempo_e2e.py",
+      "symbol": "BounceAndCounterTempoE2ETests.test_bounce_and_counter_tempo_e2e_stay_hidden_locks_and_shuffles_into_dread"
+    },
+    {
+      "card_names": [
+        "Unnerving Grasp"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The catalog lookup reads this card by name for the registered ability scenario.",
+      "source": "tests/test_bounce_and_counter_tempo_e2e.py",
+      "symbol": "BounceAndCounterTempoE2ETests.test_bounce_and_counter_tempo_e2e_unnerving_grasp_bounces_and_manifests_dread"
+    },
+    {
+      "card_names": [
+        "Unnerving Grasp"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The catalog lookup reads this card by name for the registered ability scenario.",
+      "source": "tests/test_bounce_and_counter_tempo_e2e.py",
+      "symbol": "BounceAndCounterTempoE2ETests.test_bounce_and_counter_tempo_e2e_unnerving_grasp_fizzles_without_manifest"
+    },
+    {
+      "card_names": [
+        "Gleancrawler"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The catalog lookup reads this card by name for the registered ability scenario.",
+      "source": "tests/test_bounce_and_threshold_removal_e2e.py",
+      "symbol": "BounceAndThresholdRemovalE2ETests.test_bounce_and_threshold_removal_e2e_gleancrawler_end_step_returns_only_this_turn_creatures"
+    },
+    {
+      "card_names": [
+        "Graceful Antelope"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The catalog lookup reads this card by name for the registered ability scenario.",
+      "source": "tests/test_bounce_and_threshold_removal_e2e.py",
+      "symbol": "BounceAndThresholdRemovalE2ETests.test_bounce_and_threshold_removal_e2e_graceful_antelope_decline_leaves_land_unchanged"
+    },
+    {
+      "card_names": [
+        "Graceful Antelope"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The catalog lookup reads this card by name for the registered ability scenario.",
+      "source": "tests/test_bounce_and_threshold_removal_e2e.py",
+      "symbol": "BounceAndThresholdRemovalE2ETests.test_bounce_and_threshold_removal_e2e_graceful_antelope_plainswalk_and_land_type_until_ltb"
+    },
+    {
+      "card_names": [
+        "Scapegoat"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The catalog lookup reads this card by name for the registered ability scenario.",
+      "source": "tests/test_bounce_and_threshold_removal_e2e.py",
+      "symbol": "BounceAndThresholdRemovalE2ETests.test_bounce_and_threshold_removal_e2e_scapegoat_exact_or_single_hub_blocker"
+    },
+    {
+      "card_names": [
+        "Celestial Judgment",
+        "Ghouls' Night Out"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The scenario passes these printed names through the shared catalog lookup.",
+      "source": "tests/test_choose_and_reanimate_spells_e2e.py",
+      "symbol": "ChooseAndReanimateSpellsLiveE2ETests.test_cars_compile_exact_all_profiles"
+    },
+    {
+      "card_names": [
+        "Celestial Judgment"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The catalog lookup reads this card by name for the registered ability scenario.",
+      "source": "tests/test_choose_and_reanimate_spells_e2e.py",
+      "symbol": "ChooseAndReanimateSpellsLiveE2ETests.test_cars_e2e_catalog_action_celestial_judgment"
+    },
+    {
+      "card_names": [
+        "Ghouls' Night Out"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The catalog lookup reads this card by name for the registered ability scenario.",
+      "source": "tests/test_choose_and_reanimate_spells_e2e.py",
+      "symbol": "ChooseAndReanimateSpellsLiveE2ETests.test_cars_e2e_catalog_action_ghouls_night_out"
+    },
+    {
+      "card_names": [
+        "Embereth Skyblazer"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The catalog lookup reads this card by name for the registered ability scenario.",
+      "source": "tests/test_combat_and_food_exile_e2e.py",
+      "symbol": "CombatAndFoodExileE2ETests.test_combat_and_food_exile_e2e_embereth_skyblazer_flying_and_pump"
+    },
+    {
+      "card_names": [
+        "Food Coma"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The catalog lookup reads this card by name for the registered ability scenario.",
+      "source": "tests/test_combat_and_food_exile_e2e.py",
+      "symbol": "CombatAndFoodExileE2ETests.test_combat_and_food_exile_e2e_food_coma_exiles_creates_food_and_returns"
+    },
+    {
+      "card_names": [
+        "Nessian Boar"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The catalog lookup reads this card by name for the registered ability scenario.",
+      "source": "tests/test_combat_and_food_exile_e2e.py",
+      "symbol": "CombatAndFoodExileE2ETests.test_combat_and_food_exile_e2e_nessian_boar_forced_block_and_draw"
+    },
+    {
+      "card_names": [
+        "Ellie, Brick Master",
+        "Imoen, Mystic Trickster",
+        "Visions of Dominance"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The scenario passes these printed names through the shared catalog lookup.",
+      "source": "tests/test_commander_background_and_flashback_e2e.py",
+      "symbol": "CommanderBackgroundAndFlashbackE2ETests._compile"
+    },
+    {
+      "card_names": [
+        "Ellie, Brick Master"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The catalog lookup reads this card by name for the registered ability scenario.",
+      "source": "tests/test_commander_background_and_flashback_e2e.py",
+      "symbol": "CommanderBackgroundAndFlashbackE2ETests.test_commander_background_and_flashback_e2e_ellie_attacks_opponent_spawns_token"
+    },
+    {
+      "card_names": [
+        "Imoen, Mystic Trickster"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The catalog lookup reads this card by name for the registered ability scenario.",
+      "source": "tests/test_commander_background_and_flashback_e2e.py",
+      "symbol": "CommanderBackgroundAndFlashbackE2ETests.test_commander_background_and_flashback_e2e_imoen_end_step_initiative_draw"
+    },
+    {
+      "card_names": [
+        "Imoen, Mystic Trickster"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The catalog lookup reads this card by name for the registered ability scenario.",
+      "source": "tests/test_commander_background_and_flashback_e2e.py",
+      "symbol": "CommanderBackgroundAndFlashbackE2ETests.test_commander_background_and_flashback_e2e_imoen_ward_and_timing"
+    },
+    {
+      "card_names": [
+        "Visions of Dominance"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The catalog lookup reads this card by name for the registered ability scenario.",
+      "source": "tests/test_commander_background_and_flashback_e2e.py",
+      "symbol": "CommanderBackgroundAndFlashbackE2ETests.test_commander_background_and_flashback_e2e_visions_of_dominance_and_flashback"
+    },
+    {
+      "card_names": [
+        "Lightning Bolt"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The catalog lookup reads this card by name for the registered ability scenario.",
+      "source": "tests/test_counter_spell_variants.py",
+      "symbol": "CounterSpellVariantsEngineTests._cast_whelk_over_stack_spell"
+    },
+    {
+      "card_names": [
+        "Brush Off",
+        "Counterflux"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The scenario passes these printed names through the shared catalog lookup.",
+      "source": "tests/test_counter_spell_variants_e2e.py",
+      "symbol": "CounterSpellVariantsE2ETests.test_csv_both_compile_exact_and_zero_new_caps"
+    },
+    {
+      "card_names": [
+        "Brush Off"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The catalog lookup reads this card by name for the registered ability scenario.",
+      "source": "tests/test_counter_spell_variants_e2e.py",
+      "symbol": "CounterSpellVariantsE2ETests.test_csv_brush_off_colored_self_target_reduction_and_unreduced_creature"
+    },
+    {
+      "card_names": [
+        "Counterflux"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The catalog lookup reads this card by name for the registered ability scenario.",
+      "source": "tests/test_counter_spell_variants_e2e.py",
+      "symbol": "CounterSpellVariantsE2ETests.test_csv_counterflux_normal_uncounterable_and_overload_sweeps_opponents"
+    },
+    {
+      "card_names": [
+        "Gavi, Nest Warden",
+        "New Perspectives"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The scenario passes these printed names through the shared catalog lookup.",
+      "source": "tests/test_cycling_alt_cost_e2e.py",
+      "symbol": "CyclingAltCostE2ETests._run_zero_cycling_e2e"
+    },
+    {
+      "card_names": [
+        "Gavi, Nest Warden",
+        "New Perspectives"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The scenario passes these printed names through the shared catalog lookup.",
+      "source": "tests/test_cycling_alt_cost_e2e.py",
+      "symbol": "CyclingAltCostUnitTests.test_catalog_cards_match_printed_lines"
+    },
+    {
+      "card_names": [
+        "Liberated Livestock",
+        "Rekindling Phoenix"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The scenario passes these printed names through the shared catalog lookup.",
+      "source": "tests/test_dies_create_token_triggers.py",
+      "symbol": "DiesCreateTokenTriggersTests.test_dies_create_token_triggers_compile_and_capability_reuse"
+    },
+    {
+      "card_names": [
+        "Liberated Livestock",
+        "Murder",
+        "Pacifism",
+        "Rancor"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The scenario passes these printed names through the shared catalog lookup.",
+      "source": "tests/test_dies_create_token_triggers.py",
+      "symbol": "DiesCreateTokenTriggersTests.test_dies_create_token_triggers_livestock_cast_murder_live_choice_replay"
+    },
+    {
+      "card_names": [
+        "Liberated Livestock",
+        "Pacifism",
+        "Rancor"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The scenario passes these printed names through the shared catalog lookup.",
+      "source": "tests/test_dies_create_token_triggers.py",
+      "symbol": "DiesCreateTokenTriggersTests.test_dies_create_token_triggers_livestock_two_step_handler_and_negatives"
+    },
+    {
+      "card_names": [
+        "Murder",
+        "Rekindling Phoenix"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The scenario passes these printed names through the shared catalog lookup.",
+      "source": "tests/test_dies_create_token_triggers.py",
+      "symbol": "DiesCreateTokenTriggersTests.test_dies_create_token_triggers_phoenix_cast_murder_upkeep_haste_replay"
+    },
+    {
+      "card_names": [
+        "Rekindling Phoenix"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The catalog lookup reads this card by name for the registered ability scenario.",
+      "source": "tests/test_dies_create_token_triggers.py",
+      "symbol": "DiesCreateTokenTriggersTests.test_dies_create_token_triggers_phoenix_exile_and_cr603_3d_omit"
+    },
+    {
+      "card_names": [
+        "Vastwood Hydra"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The catalog lookup reads this card by name for the registered ability scenario.",
+      "source": "tests/test_dies_distribute_source_counters_e2e.py",
+      "symbol": "VastwoodHydraCatalogE2ETests._setup_hydra_game"
+    },
+    {
+      "card_names": [
+        "Vastwood Hydra"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The catalog lookup reads this card by name for the registered ability scenario.",
+      "source": "tests/test_dies_distribute_source_counters_e2e.py",
+      "symbol": "VastwoodHydraCatalogE2ETests.test_vastwood_hydra_e2e_compiles_exact_all_profiles"
+    },
+    {
+      "card_names": [
+        "Gollum, Obsessed Stalker",
+        "Witch Hunt"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The scenario passes these printed names through the shared catalog lookup.",
+      "source": "tests/test_end_step_life_and_control_e2e.py",
+      "symbol": "EndStepLifeAndControlE2ETests._compile"
+    },
+    {
+      "card_names": [
+        "Road of Return"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The catalog lookup reads this card by name for the registered ability scenario.",
+      "source": "tests/test_entwine_regrowth_or_commander_e2e.py",
+      "symbol": "EntwineRegrowthOrCommanderTests.test_erc_catalog_record_and_trusted_dependencies"
+    },
+    {
+      "card_names": [
+        "Road of Return"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The catalog lookup reads this card by name for the registered ability scenario.",
+      "source": "tests/test_entwine_regrowth_or_commander_e2e.py",
+      "symbol": "EntwineRegrowthOrCommanderTests.test_erc_e2e_catalog_action_session_privacy_rollback_replay"
+    },
+    {
+      "card_names": [
+        "Mask of the Schemer"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The catalog lookup reads this card by name for the registered ability scenario.",
+      "source": "tests/test_equipped_combat_damage_effects_e2e.py",
+      "symbol": "EquippedCombatDamageE2ECatalogActionTests.test_e2e_catalog_action_mask_of_the_schemer"
+    },
+    {
+      "card_names": [
+        "Thundermaw Hellkite"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The catalog lookup reads this card by name for the registered ability scenario.",
+      "source": "tests/test_etb_damage_and_tap_matching_e2e.py",
+      "symbol": "EtbDamageAndTapMatchingE2ETests._compile"
+    },
+    {
+      "card_names": [
+        "Ravenous Gigantotherium"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The catalog lookup reads this card by name for the registered ability scenario.",
+      "source": "tests/test_etb_divided_damage_per_controller_power_e2e.py",
+      "symbol": "EtbDividedDamageE2ETests._require_hub_wired"
+    },
+    {
+      "card_names": [
+        "Borderland Explorer"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The catalog lookup reads this card by name for the registered ability scenario.",
+      "source": "tests/test_etb_each_may_discard_search_basic_e2e.py",
+      "symbol": "EtbEachMayDiscardSearchBasicE2ETests.test_borderland_explorer_apnap_privacy_reveal_search_shuffle_rollback_replay"
+    },
+    {
+      "card_names": [
+        "Malakir Blood-Priest",
+        "Pursued Whale"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The scenario passes these printed names through the shared catalog lookup.",
+      "source": "tests/test_etb_each_opponent_effect.py",
+      "symbol": "EtbEachOpponentEffectEngineTests.test_etb_each_opponent_effect_catalog_oracle_identity_and_pursued_whale_tax_e2e"
+    },
+    {
+      "card_names": [
+        "Malakir Blood-Priest"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The catalog lookup reads this card by name for the registered ability scenario.",
+      "source": "tests/test_etb_each_opponent_effect.py",
+      "symbol": "EtbEachOpponentEffectEngineTests.test_etb_each_opponent_effect_party_drain_counts_max_matching_and_replays"
+    },
+    {
+      "card_names": [
+        "Pursued Whale"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The catalog lookup reads this card by name for the registered ability scenario.",
+      "source": "tests/test_etb_each_opponent_effect.py",
+      "symbol": "EtbEachOpponentEffectEngineTests.test_etb_each_opponent_effect_pirate_token_creation_cant_block_must_attack_and_replay"
+    },
+    {
+      "card_names": [
+        "Filigree Vector"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The catalog lookup reads this card by name for the registered ability scenario.",
+      "source": "tests/test_etb_grouped_target_counters_e2e.py",
+      "symbol": "EtbGroupedTargetCountersE2ETests._require_hub_wired"
+    },
+    {
+      "card_names": [
+        "Grave Scrabbler"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The catalog lookup reads this card by name for the registered ability scenario.",
+      "source": "tests/test_etb_if_madness_paid_return_gy_e2e.py",
+      "symbol": "EtbIfMadnessPaidReturnGyE2ETests.test_madness_cast_returns_opponent_gy_creature_to_owner_hand_rollback_replay"
+    },
+    {
+      "card_names": [
+        "Grave Scrabbler"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The catalog lookup reads this card by name for the registered ability scenario.",
+      "source": "tests/test_etb_if_madness_paid_return_gy_e2e.py",
+      "symbol": "EtbIfMadnessPaidReturnGyE2ETests.test_normal_cast_does_not_trigger_madness_etb"
+    },
+    {
+      "card_names": [
+        "Ravenous Gigamole"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The catalog lookup reads this card by name for the registered ability scenario.",
+      "source": "tests/test_etb_mill_return_type_or_counter.py",
+      "symbol": "EtbMillReturnTypeOrCounterEngineTests.test_etb_mill_return_type_or_counter_catalog_record_matches_template"
+    },
+    {
+      "card_names": [
+        "Ravenous Gigamole"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The catalog lookup reads this card by name for the registered ability scenario.",
+      "source": "tests/test_etb_mill_return_type_or_counter.py",
+      "symbol": "EtbMillReturnTypeOrCounterEngineTests.test_etb_mill_return_type_or_counter_ravenous_gigamole_decline_live_cast_e2e"
+    },
+    {
+      "card_names": [
+        "Ravenous Gigamole"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The catalog lookup reads this card by name for the registered ability scenario.",
+      "source": "tests/test_etb_mill_return_type_or_counter.py",
+      "symbol": "EtbMillReturnTypeOrCounterEngineTests.test_etb_mill_return_type_or_counter_ravenous_gigamole_live_cast_e2e"
+    },
+    {
+      "card_names": [
+        "Ravenous Gigamole"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The catalog lookup reads this card by name for the registered ability scenario.",
+      "source": "tests/test_etb_mill_return_type_or_counter.py",
+      "symbol": "EtbMillReturnTypeOrCounterEngineTests.test_etb_mill_return_type_or_counter_ravenous_gigamole_zero_match_and_empty_live_cast_e2e"
+    },
+    {
+      "card_names": [
+        "Ethereal Valkyrie",
+        "Sigarda's Vanguard"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The scenario passes these printed names through the shared catalog lookup.",
+      "source": "tests/test_etb_or_attack_triggers_e2e.py",
+      "symbol": "EtbOrAttackTriggersE2ETests.test_etb_or_attack_triggers_e2e_compile_and_capability_reuse"
+    },
+    {
+      "card_names": [
+        "Ethereal Valkyrie",
+        "Saw It Coming"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The scenario passes these printed names through the shared catalog lookup.",
+      "source": "tests/test_etb_or_attack_triggers_e2e.py",
+      "symbol": "EtbOrAttackTriggersE2ETests.test_etb_or_attack_triggers_e2e_ethereal_valkyrie_costs_land_and_existing_foretell"
+    },
+    {
+      "card_names": [
+        "Cancel",
+        "Ethereal Valkyrie"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The scenario passes these printed names through the shared catalog lookup.",
+      "source": "tests/test_etb_or_attack_triggers_e2e.py",
+      "symbol": "EtbOrAttackTriggersE2ETests.test_etb_or_attack_triggers_e2e_ethereal_valkyrie_draw_exile_foretell_privacy_replay"
+    },
+    {
+      "card_names": [
+        "Bear Cub",
+        "Grizzly Bears",
+        "Llanowar Elves",
+        "Sigarda's Vanguard"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The scenario passes these printed names through the shared catalog lookup.",
+      "source": "tests/test_etb_or_attack_triggers_e2e.py",
+      "symbol": "EtbOrAttackTriggersE2ETests.test_etb_or_attack_triggers_e2e_sigardas_vanguard_distinct_powers_replay"
+    },
+    {
+      "card_names": [
+        "Llanowar Elves",
+        "Sigarda's Vanguard"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The scenario passes these printed names through the shared catalog lookup.",
+      "source": "tests/test_etb_or_attack_triggers_e2e.py",
+      "symbol": "EtbOrAttackTriggersE2ETests.test_etb_or_attack_triggers_e2e_sigardas_vanguard_keywords_and_eot_cleanup"
+    },
+    {
+      "card_names": [
+        "Avengers Disassembled"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The catalog lookup reads this card by name for the registered ability scenario.",
+      "source": "tests/test_fixed_modal_closed_programs_e2e.py",
+      "symbol": "FixedModalClosedProgramsE2ETests.test_avengers_disassembled_both_modes_search_accept_and_decline"
+    },
+    {
+      "card_names": [
+        "Avengers Disassembled"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The catalog lookup reads this card by name for the registered ability scenario.",
+      "source": "tests/test_fixed_modal_closed_programs_e2e.py",
+      "symbol": "FixedModalClosedProgramsE2ETests.test_avengers_disassembled_mode_1_damage_and_rollback"
+    },
+    {
+      "card_names": [
+        "Avengers Disassembled",
+        "Impossible Choice"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The scenario passes these printed names through the shared catalog lookup.",
+      "source": "tests/test_fixed_modal_closed_programs_e2e.py",
+      "symbol": "FixedModalClosedProgramsE2ETests.test_fixed_modal_closed_programs_compile_exact_and_fail_closed"
+    },
+    {
+      "card_names": [
+        "Impossible Choice"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The catalog lookup reads this card by name for the registered ability scenario.",
+      "source": "tests/test_fixed_modal_closed_programs_e2e.py",
+      "symbol": "FixedModalClosedProgramsE2ETests.test_impossible_choice_mode_1_destroys_creature_and_grants_tokens_to_controller"
+    },
+    {
+      "card_names": [
+        "Impossible Choice"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The catalog lookup reads this card by name for the registered ability scenario.",
+      "source": "tests/test_fixed_modal_closed_programs_e2e.py",
+      "symbol": "FixedModalClosedProgramsE2ETests.test_impossible_choice_mode_2_draws_two_and_each_player_loses_two_life"
+    },
+    {
+      "card_names": [
+        "Arden Angel",
+        "Balustrade Wurm",
+        "Gastal Thrillroller",
+        "Uchbenbak, the Great Mistake"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The scenario passes these printed names through the shared catalog lookup.",
+      "source": "tests/test_graveyard_self_return_e2e.py",
+      "symbol": "GraveyardSelfReturnE2ETests._assert_compiles_exact"
+    },
+    {
+      "card_names": [
+        "Jo Grant"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The catalog lookup reads this card by name for the registered ability scenario.",
+      "source": "tests/test_hand_historic_cycling_grant_e2e.py",
+      "symbol": "HandHistoricCyclingGrantE2ETests.test_e2e_catalog_action_historic_hand_cycling"
+    },
+    {
+      "card_names": [
+        "Jo Grant"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The catalog lookup reads this card by name for the registered ability scenario.",
+      "source": "tests/test_hand_historic_cycling_grant_e2e.py",
+      "symbol": "HandHistoricCyclingGrantUnitTests.test_historic_catalog_card_matches_printed_line"
+    },
+    {
+      "card_names": [
+        "Absolver Thrull"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The catalog lookup reads this card by name for the registered ability scenario.",
+      "source": "tests/test_haunt_creature_triggers_e2e.py",
+      "symbol": "HauntCreatureTriggersE2ETests.test_haunt_creature_triggers_e2e_absolver_thrull_entry_haunt_and_death_repeat"
+    },
+    {
+      "card_names": [
+        "Absolver Thrull",
+        "Exhumer Thrull",
+        "Orzhov Euthanist"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The scenario passes these printed names through the shared catalog lookup.",
+      "source": "tests/test_haunt_creature_triggers_e2e.py",
+      "symbol": "HauntCreatureTriggersE2ETests.test_haunt_creature_triggers_e2e_compile_exact_and_negative_bounds"
+    },
+    {
+      "card_names": [
+        "Exhumer Thrull"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The catalog lookup reads this card by name for the registered ability scenario.",
+      "source": "tests/test_haunt_creature_triggers_e2e.py",
+      "symbol": "HauntCreatureTriggersE2ETests.test_haunt_creature_triggers_e2e_exhumer_thrull_entry_haunt_and_death_repeat"
+    },
+    {
+      "card_names": [
+        "Orzhov Euthanist"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The catalog lookup reads this card by name for the registered ability scenario.",
+      "source": "tests/test_haunt_creature_triggers_e2e.py",
+      "symbol": "HauntCreatureTriggersE2ETests.test_haunt_creature_triggers_e2e_orzhov_euthanist_entry_haunt_and_death_repeat"
+    },
+    {
+      "card_names": [
+        "Gigantiform"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The catalog lookup reads this card by name for the registered ability scenario.",
+      "source": "tests/test_kicked_self_name_aura_e2e.py",
+      "symbol": "KickedSelfNameAuraE2ETests.test_kicked_self_name_aura_compile_profiles_exact_or_known_hub_blocker"
+    },
+    {
+      "card_names": [
+        "Gigantiform"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The catalog lookup reads this card by name for the registered ability scenario.",
+      "source": "tests/test_kicked_self_name_aura_e2e.py",
+      "symbol": "KickedSelfNameAuraE2ETests.test_kicked_self_name_aura_kicked_cast_decline_optional_search"
+    },
+    {
+      "card_names": [
+        "Gigantiform"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The catalog lookup reads this card by name for the registered ability scenario.",
+      "source": "tests/test_kicked_self_name_aura_e2e.py",
+      "symbol": "KickedSelfNameAuraE2ETests.test_kicked_self_name_aura_kicked_cast_searches_and_attaches_non_targeting_copy"
+    },
+    {
+      "card_names": [
+        "Gigantiform"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The catalog lookup reads this card by name for the registered ability scenario.",
+      "source": "tests/test_kicked_self_name_aura_e2e.py",
+      "symbol": "KickedSelfNameAuraE2ETests.test_kicked_self_name_aura_unkicked_cast_grants_8_8_trample_no_search"
+    },
+    {
+      "card_names": [
+        "Boreal Druid",
+        "Counterspell",
+        "Disenchant",
+        "Generic Bound Plains",
+        "Giant Growth",
+        "Grizzly Bears",
+        "Lightning Bolt",
+        "Twin Bolt"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The scenario passes these printed names through the shared catalog lookup.",
+      "source": "tests/test_leyline_opening_hand_enter.py",
+      "symbol": "LeylineOpeningHandEnterE2ETests._add_catalog_card"
+    },
+    {
+      "card_names": [
+        "Callous Sell-Sword // Burn Together"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The catalog lookup reads this card by name for the registered ability scenario.",
+      "source": "tests/test_public_condition_spells_e2e.py",
+      "symbol": "PublicConditionSpellsE2ETests.test_public_condition_spells_e2e_burn_together_damage_sacrifice_and_sell_sword_counters"
+    },
+    {
+      "card_names": [
+        "Callous Sell-Sword // Burn Together"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The catalog lookup reads this card by name for the registered ability scenario.",
+      "source": "tests/test_public_condition_spells_e2e.py",
+      "symbol": "PublicConditionSpellsE2ETests.test_public_condition_spells_e2e_burn_together_negative_controls_and_sell_sword_zero_counters"
+    },
+    {
+      "card_names": [
+        "Ceta Sanctuary"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The catalog lookup reads this card by name for the registered ability scenario.",
+      "source": "tests/test_public_condition_spells_e2e.py",
+      "symbol": "PublicConditionSpellsE2ETests.test_public_condition_spells_e2e_ceta_sanctuary_negative_no_red_or_green"
+    },
+    {
+      "card_names": [
+        "Ceta Sanctuary"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The catalog lookup reads this card by name for the registered ability scenario.",
+      "source": "tests/test_public_condition_spells_e2e.py",
+      "symbol": "PublicConditionSpellsE2ETests.test_public_condition_spells_e2e_ceta_sanctuary_one_color_vs_two_colors_upkeep"
+    },
+    {
+      "card_names": [
+        "Lashknife"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The catalog lookup reads this card by name for the registered ability scenario.",
+      "source": "tests/test_public_condition_spells_e2e.py",
+      "symbol": "PublicConditionSpellsE2ETests.test_public_condition_spells_e2e_lashknife_alt_cost_tap_and_first_strike"
+    },
+    {
+      "card_names": [
+        "Lashknife"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The catalog lookup reads this card by name for the registered ability scenario.",
+      "source": "tests/test_public_condition_spells_e2e.py",
+      "symbol": "PublicConditionSpellsE2ETests.test_public_condition_spells_e2e_lashknife_negative_no_plains_and_illegal_target_rollback"
+    },
+    {
+      "card_names": [
+        "Orim's Cure"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The catalog lookup reads this card by name for the registered ability scenario.",
+      "source": "tests/test_public_condition_spells_e2e.py",
+      "symbol": "PublicConditionSpellsE2ETests.test_public_condition_spells_e2e_orims_cure_alt_cost_tap_and_prevent_4_damage"
+    },
+    {
+      "card_names": [
+        "Orim's Cure"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The catalog lookup reads this card by name for the registered ability scenario.",
+      "source": "tests/test_public_condition_spells_e2e.py",
+      "symbol": "PublicConditionSpellsE2ETests.test_public_condition_spells_e2e_orims_cure_negative_no_plains_and_tapped_creature_rollback"
+    },
+    {
+      "card_names": [
+        "Take the Fall"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The catalog lookup reads this card by name for the registered ability scenario.",
+      "source": "tests/test_public_condition_spells_e2e.py",
+      "symbol": "PublicConditionSpellsE2ETests.test_public_condition_spells_e2e_take_the_fall_negative_illegal_target_rollback"
+    },
+    {
+      "card_names": [
+        "Take the Fall"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The catalog lookup reads this card by name for the registered ability scenario.",
+      "source": "tests/test_public_condition_spells_e2e.py",
+      "symbol": "PublicConditionSpellsE2ETests.test_public_condition_spells_e2e_take_the_fall_no_outlaw_vs_outlaw_and_draw"
+    },
+    {
+      "card_names": [
+        "Tallyman of Nurgle"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The catalog lookup reads this card by name for the registered ability scenario.",
+      "source": "tests/test_public_condition_spells_e2e.py",
+      "symbol": "PublicConditionSpellsE2ETests.test_public_condition_spells_e2e_tallyman_of_nurgle_negative_no_creature_died"
+    },
+    {
+      "card_names": [
+        "Tallyman of Nurgle"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The catalog lookup reads this card by name for the registered ability scenario.",
+      "source": "tests/test_public_condition_spells_e2e.py",
+      "symbol": "PublicConditionSpellsE2ETests.test_public_condition_spells_e2e_tallyman_of_nurgle_one_vs_seven_died_end_step"
+    },
+    {
+      "card_names": [
+        "Grizzly Bears",
+        "Orcish Healer"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The scenario passes these printed names through the shared catalog lookup.",
+      "source": "tests/test_regeneration_and_control_exchange_e2e.py",
+      "symbol": "OrcishHealerRegenerationE2ETests._board"
+    },
+    {
+      "card_names": [
+        "Orcish Healer"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The catalog lookup reads this card by name for the registered ability scenario.",
+      "source": "tests/test_regeneration_and_control_exchange_e2e.py",
+      "symbol": "OrcishHealerRegenerationE2ETests.test_orcish_healer_compile_and_strict_binding_contract"
+    },
+    {
+      "card_names": [
+        "Ajani, Mentor of Heroes",
+        "Angelic Favor",
+        "Captain America, Liberator",
+        "Inevitable Betrayal"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The scenario passes these printed names through the shared catalog lookup.",
+      "source": "tests/test_search_token_counters_e2e.py",
+      "symbol": "SearchTokenCountersE2ETests._require_exact_card"
+    },
+    {
+      "card_names": [
+        "Gandalf of the Secret Fire",
+        "Lightning Bolt"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The scenario passes these printed names through the shared catalog lookup.",
+      "source": "tests/test_suspend_remaining_owners_e2e.py",
+      "symbol": "SuspendRemainingOwnersE2ETests.test_opponent_turn_spell_matches_predicate_and_rollback"
+    },
+    {
+      "card_names": [
+        "Gandalf of the Secret Fire",
+        "Lightning Bolt",
+        "Rift Bolt"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The scenario passes these printed names through the shared catalog lookup.",
+      "source": "tests/test_suspend_remaining_owners_e2e.py",
+      "symbol": "SuspendRemainingOwnersE2ETests.test_opponent_turn_spell_suspend_replaces_graveyard_and_no_duplicate"
+    },
+    {
+      "card_names": [
+        "Gandalf of the Secret Fire",
+        "Lightning Bolt"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The scenario passes these printed names through the shared catalog lookup.",
+      "source": "tests/test_suspend_remaining_owners_e2e.py",
+      "symbol": "SuspendRemainingOwnersE2ETests.test_otss_e2e_catalog_action_gandalf_of_the_secret_fire"
+    },
+    {
+      "card_names": [
+        "Ancestral Vision",
+        "Benalish Commander",
+        "Grizzly Bears",
+        "Rift Bolt",
+        "The Face of Boe"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The scenario passes these printed names through the shared catalog lookup.",
+      "source": "tests/test_suspend_remaining_owners_e2e.py",
+      "symbol": "SuspendRemainingOwnersE2ETests.test_suspend_cost_hand_cast_fixed_and_variable_with_sorcery_timing"
+    },
+    {
+      "card_names": [
+        "Amy Pond",
+        "Rift Elemental",
+        "Venser's Diffusion"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The scenario passes these printed names through the shared catalog lookup.",
+      "source": "tests/test_suspend_time_counter_actions_e2e.py",
+      "symbol": "SuspendTimeCounterActionsRuntimeAndE2ETests._require_catalog_oracle_ids"
+    },
+    {
+      "card_names": [
+        "Rift Bolt"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The catalog lookup reads this card by name for the registered ability scenario.",
+      "source": "tests/test_suspend_time_counter_actions_e2e.py",
+      "symbol": "SuspendTimeCounterActionsRuntimeAndE2ETests.test_stca_amy_runtime_choice_and_last_counter_trigger"
+    },
+    {
+      "card_names": [
+        "Rift Bolt"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The catalog lookup reads this card by name for the registered ability scenario.",
+      "source": "tests/test_suspend_time_counter_actions_e2e.py",
+      "symbol": "SuspendTimeCounterActionsRuntimeAndE2ETests.test_stca_e2e_catalog_action_amy_pond"
+    },
+    {
+      "card_names": [
+        "Rift Bolt"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The catalog lookup reads this card by name for the registered ability scenario.",
+      "source": "tests/test_suspend_time_counter_actions_e2e.py",
+      "symbol": "SuspendTimeCounterActionsRuntimeAndE2ETests.test_stca_e2e_catalog_action_rift_elemental"
+    },
+    {
+      "card_names": [
+        "Rift Bolt"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The catalog lookup reads this card by name for the registered ability scenario.",
+      "source": "tests/test_suspend_time_counter_actions_e2e.py",
+      "symbol": "SuspendTimeCounterActionsRuntimeAndE2ETests.test_stca_e2e_catalog_action_venser_amy_rift"
+    },
+    {
+      "card_names": [
+        "Rift Bolt"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The catalog lookup reads this card by name for the registered ability scenario.",
+      "source": "tests/test_suspend_time_counter_actions_e2e.py",
+      "symbol": "SuspendTimeCounterActionsRuntimeAndE2ETests.test_stca_rift_cost_runtime_eligibility_and_last_counter_trigger"
+    },
+    {
+      "card_names": [
+        "Rift Bolt"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The catalog lookup reads this card by name for the registered ability scenario.",
+      "source": "tests/test_suspend_time_counter_actions_e2e.py",
+      "symbol": "SuspendTimeCounterActionsRuntimeAndE2ETests.test_stca_venser_runtime_predicates_tokens_and_fizzle"
+    },
+    {
+      "card_names": [
+        "Aven Mimeomancer"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The catalog lookup reads this card by name for the registered ability scenario.",
+      "source": "tests/test_upkeep_counter_and_mill_copy_e2e.py",
+      "symbol": "UpkeepCounterAndMillCopyE2ETests.test_upkeep_counter_and_mill_copy_e2e_aven_mimeomancer_accept_and_rulings"
+    },
+    {
+      "card_names": [
+        "Aven Mimeomancer"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The catalog lookup reads this card by name for the registered ability scenario.",
+      "source": "tests/test_upkeep_counter_and_mill_copy_e2e.py",
+      "symbol": "UpkeepCounterAndMillCopyE2ETests.test_upkeep_counter_and_mill_copy_e2e_aven_mimeomancer_cast_and_decline"
+    },
+    {
+      "card_names": [
+        "Aven Mimeomancer",
+        "Shadow Kin"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The scenario passes these printed names through the shared catalog lookup.",
+      "source": "tests/test_upkeep_counter_and_mill_copy_e2e.py",
+      "symbol": "UpkeepCounterAndMillCopyE2ETests.test_upkeep_counter_and_mill_copy_e2e_compile_status_and_specs"
+    },
+    {
+      "card_names": [
+        "Shadow Kin"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The catalog lookup reads this card by name for the registered ability scenario.",
+      "source": "tests/test_upkeep_counter_and_mill_copy_e2e.py",
+      "symbol": "UpkeepCounterAndMillCopyE2ETests.test_upkeep_counter_and_mill_copy_e2e_shadow_kin_cast_mill_copy_and_repeat"
+    },
+    {
+      "card_names": [
+        "Shadow Kin"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The catalog lookup reads this card by name for the registered ability scenario.",
+      "source": "tests/test_upkeep_counter_and_mill_copy_e2e.py",
+      "symbol": "UpkeepCounterAndMillCopyE2ETests.test_upkeep_counter_and_mill_copy_e2e_shadow_kin_zero_eligible_and_departed"
+    },
+    {
+      "card_names": [
+        "Emblazoned Golem"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The catalog lookup reads this card by name for the registered ability scenario.",
+      "source": "tests/test_variable_kicker_effects_e2e.py",
+      "symbol": "VariableKickerEffectsE2ETests.test_vkfx_e2e_emblazoned_golem_colored_unique_x_kicked_and_unkicked"
+    },
+    {
+      "card_names": [
+        "Kangee, Aerie Keeper"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The catalog lookup reads this card by name for the registered ability scenario.",
+      "source": "tests/test_variable_kicker_effects_e2e.py",
+      "symbol": "VariableKickerEffectsE2ETests.test_vkfx_e2e_kangee_aerie_keeper_kicked_and_unkicked"
+    },
+    {
+      "card_names": [
+        "Verdeloth the Ancient"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The catalog lookup reads this card by name for the registered ability scenario.",
+      "source": "tests/test_variable_kicker_effects_e2e.py",
+      "symbol": "VariableKickerEffectsE2ETests.test_vkfx_e2e_verdeloth_the_ancient_kicked_and_unkicked"
+    },
+    {
+      "card_names": [
+        "Luxurious Locomotive"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The catalog lookup reads this card by name for the registered ability scenario.",
+      "source": "tests/test_vehicle_crew_attack_tokens_e2e.py",
+      "symbol": "VehicleCrewAttackTokensLiveE2ETests.test_vact_compiles_exact_all_profiles"
+    },
+    {
+      "card_names": [
+        "Luxurious Locomotive"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The catalog lookup reads this card by name for the registered ability scenario.",
+      "source": "tests/test_vehicle_crew_attack_tokens_e2e.py",
+      "symbol": "VehicleCrewAttackTokensLiveE2ETests.test_vact_e2e_catalog_action_luxurious_locomotive"
+    },
+    {
+      "card_names": [
+        "Discordant Dirge",
+        "Rumbling Crescendo",
+        "Serra's Hymn",
+        "Serra's Liturgy",
+        "Vile Requiem"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The scenario passes these printed names through the shared catalog lookup.",
+      "source": "tests/test_verse_counter_upkeep_enchantment.py",
+      "symbol": "VerseCounterUpkeepEnchantmentTests.test_verse_counter_upkeep_enchantment_compiler_all_five_modes"
+    },
+    {
+      "card_names": [
+        "Absolver Thrull",
+        "Ajani, Mentor of Heroes",
+        "Amy Pond",
+        "Ancestral Vision",
+        "Angelic Favor",
+        "Anticognition",
+        "Arden Angel",
+        "Aven Mimeomancer",
+        "Avengers Disassembled",
+        "Balustrade Wurm",
+        "Bear Cub",
+        "Benalish Commander",
+        "Borderland Explorer",
+        "Boreal Druid",
+        "Brush Off",
+        "Callous Sell-Sword // Burn Together",
+        "Cancel",
+        "Captain America, Liberator",
+        "Celestial Judgment",
+        "Ceta Sanctuary",
+        "Clockspinning",
+        "Combat Calligrapher",
+        "Counterflux",
+        "Counterspell",
+        "Discordant Dirge",
+        "Disenchant",
+        "Dust of Moments",
+        "Ellie, Brick Master",
+        "Embereth Skyblazer",
+        "Emblazoned Golem",
+        "Ethereal Valkyrie",
+        "Exhumer Thrull",
+        "Filigree Vector",
+        "Food Coma",
+        "Fury Charm",
+        "Gandalf of the Secret Fire",
+        "Gastal Thrillroller",
+        "Gavi, Nest Warden",
+        "Generic Bound Plains",
+        "Ghouls' Night Out",
+        "Giant Growth",
+        "Gigantiform",
+        "Gleancrawler",
+        "Gollum, Obsessed Stalker",
+        "Graceful Antelope",
+        "Grave Scrabbler",
+        "Grizzly Bears",
+        "Imoen, Mystic Trickster",
+        "Impossible Choice",
+        "Inevitable Betrayal",
+        "Jace Beleren",
+        "Jhoira's Timebug",
+        "Jo Grant",
+        "Kangee, Aerie Keeper",
+        "Lashknife",
+        "Liberated Livestock",
+        "Lightning Bolt",
+        "Llanowar Elves",
+        "Luxurious Locomotive",
+        "Malakir Blood-Priest",
+        "Mask of the Schemer",
+        "Murder",
+        "Nessian Boar",
+        "New Perspectives",
+        "Orcish Healer",
+        "Orim's Cure",
+        "Orzhov Euthanist",
+        "Pacifism",
+        "Pursued Whale",
+        "Rancor",
+        "Ravenous Gigamole",
+        "Ravenous Gigantotherium",
+        "Raving Dead",
+        "Rekindling Phoenix",
+        "Rift Bolt",
+        "Rift Elemental",
+        "Road of Return",
+        "Rumbling Crescendo",
+        "Saw It Coming",
+        "Scapegoat",
+        "Serra's Hymn",
+        "Serra's Liturgy",
+        "Shadow Kin",
+        "Sigarda's Vanguard",
+        "Stay Hidden, Stay Silent",
+        "Take the Fall",
+        "Tallyman of Nurgle",
+        "The Face of Boe",
+        "Thundermaw Hellkite",
+        "Timebender",
+        "Timecrafting",
+        "Twin Bolt",
+        "Uchbenbak, the Great Mistake",
+        "Unnerving Grasp",
+        "Vastwood Hydra",
+        "Venser's Diffusion",
+        "Verdeloth the Ancient",
+        "Vile Requiem",
+        "Visions of Dominance",
+        "Witch Hunt"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The shared catalog helper resolves the printed names and supporting fixture cards used by the mechanic suites.",
+      "source": "tests/mechanic_suite_support.py",
+      "symbol": "require_catalog_cards"
     }
   ],
   "fixture_kind": "compact_ci_card_database_inputs",
@@ -9575,6 +11536,7 @@
     "tests/fixtures/ability-label-composition-cards.json",
     "tests/fixtures/ability-source-counter-cards.json",
     "tests/fixtures/accumulate-wisdom-cards.json",
+    "tests/fixtures/activated-and-triggered-ability-cards.json",
     "tests/fixtures/activated-self-transform-cards.json",
     "tests/fixtures/activation-paid-creature-subtype-cards.json",
     "tests/fixtures/activation-paid-legendary-amass-cards.json",
@@ -9742,6 +11704,7 @@
     "tests/fixtures/block-capacity-cards.json",
     "tests/fixtures/blocking-controller-results-cards.json",
     "tests/fixtures/boast-restriction-cards.json",
+    "tests/fixtures/borg-precon-cards.json",
     "tests/fixtures/bound-source-fixed-damage-cards.json",
     "tests/fixtures/bound-static-declaration-cards.json",
     "tests/fixtures/bounded-block-as-though-cards.json",
@@ -9815,6 +11778,7 @@
     "tests/fixtures/cipher-cards.json",
     "tests/fixtures/city-of-traitors-cards.json",
     "tests/fixtures/claim-jumper-cards.json",
+    "tests/fixtures/clash-entry-cards.json",
     "tests/fixtures/classic-flash-cards.json",
     "tests/fixtures/classified-interaction-assurance-cards.json",
     "tests/fixtures/cloak-library-entry-cards.json",
@@ -9839,6 +11803,7 @@
     "tests/fixtures/combat-discard-then-draw-cards.json",
     "tests/fixtures/combat-draw-history-cards.json",
     "tests/fixtures/combat-goad-prohibition-cards.json",
+    "tests/fixtures/combat-keyword-share-cards.json",
     "tests/fixtures/combat-point-counter-cards.json",
     "tests/fixtures/combat-prevention-dual-draw-cards.json",
     "tests/fixtures/combat-prevention-excluded-target-incarnation-cards.json",
@@ -9870,6 +11835,7 @@
     "tests/fixtures/commander-runtime-dependencies.json",
     "tests/fixtures/commander-spell-support-cards.json",
     "tests/fixtures/commander-target-timing-cards.json",
+    "tests/fixtures/commander-trigger-and-payment-cards.json",
     "tests/fixtures/committed-apnap-sacrifice-token-count-cards.json",
     "tests/fixtures/committed-damage-dealer-optional-draw-cards.json",
     "tests/fixtures/committed-destruction-color-allocation-cards.json",
@@ -9963,6 +11929,7 @@
     "tests/fixtures/controller-turn-basic-land-threshold-power-cards.json",
     "tests/fixtures/controller-turn-opponent-spell-surcharge-cards.json",
     "tests/fixtures/controller-turn-player-and-source-hexproof-cards.json",
+    "tests/fixtures/convoke-cast-triggers-cards.json",
     "tests/fixtures/copiable-entry-ability-grant-cards.json",
     "tests/fixtures/copied-aura-token-entry-cards.json",
     "tests/fixtures/copied-self-entry-counter-cards.json",
@@ -10008,6 +11975,7 @@
     "tests/fixtures/creature-subtype-library-top-search-cards.json",
     "tests/fixtures/creature-subtype-set-results-cards.json",
     "tests/fixtures/creature-target-controller-controls-island-cards.json",
+    "tests/fixtures/crew-contributor-cards.json",
     "tests/fixtures/crew-power-bonus-cards.json",
     "tests/fixtures/crime-cards.json",
     "tests/fixtures/cumulative-alternative-mana-upkeep-cards.json",
@@ -10028,6 +11996,7 @@
     "tests/fixtures/damage-death-exile-cards.json",
     "tests/fixtures/damage-linked-graveyard-outcome-cards.json",
     "tests/fixtures/damage-planeswalker-exile-cards.json",
+    "tests/fixtures/damage-recipient-destroy-cards.json",
     "tests/fixtures/damage-result-cards.json",
     "tests/fixtures/damage-source-identity-cards.json",
     "tests/fixtures/damage-then-keyword-removal-cards.json",
@@ -10128,6 +12097,7 @@
     "tests/fixtures/echo-rules-cards.json",
     "tests/fixtures/eladamri-korvecdal-cards.json",
     "tests/fixtures/elspeth-tirel-cards.json",
+    "tests/fixtures/eminence-event-sources-cards.json",
     "tests/fixtures/empty-battlefield-condition-cards.json",
     "tests/fixtures/empty-fixed-target-batch-cards.json",
     "tests/fixtures/empty-library-win-draw-cards.json",
@@ -10172,6 +12142,7 @@
     "tests/fixtures/entry-sacrifice-creature-power-life-draw-cards.json",
     "tests/fixtures/entry-shared-type-return-cards.json",
     "tests/fixtures/entry-toughness-private-land-cards.json",
+    "tests/fixtures/entry-trigger-copy-cards.json",
     "tests/fixtures/entry-value-consumer-cards.json",
     "tests/fixtures/entry-x-graveyard-target-cards.json",
     "tests/fixtures/entry-x-result-cards.json",
@@ -10430,6 +12401,7 @@
     "tests/fixtures/grouped-subtype-arrival-cards.json",
     "tests/fixtures/grouped-trample-damage-cards.json",
     "tests/fixtures/guarded-exert-combat-cards.json",
+    "tests/fixtures/guide-of-souls-cards.json",
     "tests/fixtures/guided-practice-cards.json",
     "tests/fixtures/half-event-player-result-cards.json",
     "tests/fixtures/half-highest-opponent-life-defining-stats-cards.json",
@@ -10505,12 +12477,14 @@
     "tests/fixtures/land-entry-library-exile-cards.json",
     "tests/fixtures/land-entry-putting-player-cards.json",
     "tests/fixtures/land-mana-potential-cards.json",
+    "tests/fixtures/land-mana-tap-triggers-cards.json",
     "tests/fixtures/land-search-view-cards.json",
     "tests/fixtures/landfall-life-loss-counters-cards.json",
     "tests/fixtures/landfall-plains-return-cards.json",
     "tests/fixtures/lands-cast-mana-value-limit-cards.json",
     "tests/fixtures/landwalk-as-though-cards.json",
     "tests/fixtures/last-noted-activation-mana-cards.json",
+    "tests/fixtures/lazotep-plating-cards.json",
     "tests/fixtures/leading-duration-quantity-cards.json",
     "tests/fixtures/legend-rule-exemption-cards.json",
     "tests/fixtures/legendary-snow-copy-entry-cards.json",
@@ -10572,6 +12546,7 @@
     "tests/fixtures/madness-sacrifice-life-cards.json",
     "tests/fixtures/magewright-stone-target-cards.json",
     "tests/fixtures/main-phase-trigger-cards.json",
+    "tests/fixtures/mana-battery-cards.json",
     "tests/fixtures/mana-color-result-cards.json",
     "tests/fixtures/mana-component-composition-cards.json",
     "tests/fixtures/mana-contribution-draw-cards.json",
@@ -11311,6 +13286,7 @@
     "tests/fixtures/toughness-assignment-cards.json",
     "tests/fixtures/transforming-saga-return-cards.json",
     "tests/fixtures/transmute-cards.json",
+    "tests/fixtures/tribal-combat-hit-triggers-cards.json",
     "tests/fixtures/tribute-cards.json",
     "tests/fixtures/trigger-view-equivalence-cards.json",
     "tests/fixtures/triggered-graveyard-battlefield-cards.json",

@@ -2,7 +2,6 @@
 from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Any
 from ..created_token_cleanup import CreatedTokenCleanupPlan
 from ..created_token_cleanup_model import CreatedTokenCleanupSpec
 from ..replacement.immutable import FrozenMap
@@ -31,14 +30,26 @@ class CreateTokenIntent:
 
     @property
     def source_bound_haste_copy(self) -> bool:
-        return self.token_cleanup is not None and self.copy_of is not None
+        return self.token_cleanup is not None and self.copy_of is not None and self.copy_snapshot is None
 
     def __post_init__(self) -> None:
         if self.token_cleanup is not None and (
                 not isinstance(self.token_cleanup, CreatedTokenCleanupPlan)
-                or self.copy_snapshot is not None or self.sacrifice_at_end_step
+                or self.sacrifice_at_end_step
                 or self.sacrifice_on_controller_end_step or self.exile_at_end_of_combat):
-            raise ValueError('Typed token cleanup cannot mix with retained snapshots or legacy lifecycle flags')
+            raise ValueError('Typed token cleanup cannot mix with legacy lifecycle flags')
+        if self.token_cleanup is not None and self.copy_snapshot is not None:
+            from ..characteristic_evaluation import type_parts
+
+            values = self.copy_snapshot.get("characteristics") if isinstance(self.copy_snapshot, Mapping) else None
+            if not isinstance(values, Mapping) or type(values.get("type_line")) is not str:
+                raise ValueError("A temporary attacking copy requires its copiable values")
+            _, subtypes, supertypes = type_parts(values["type_line"])
+            if (self.token_cleanup.spec != CreatedTokenCleanupSpec("sacrifice", "next_end_step")
+                    or self.controller != self.actor or self.quantity != 1 or self.name or self.characteristics
+                    or self.temporary_keywords or self.tapped is not True or "legendary" in supertypes
+                    or "illusion" not in subtypes or tuple(self.attacking_groups) not in ((), ("any",))):
+                raise ValueError("Temporary attacking copies require one tapped nonlegendary Illusion")
         if self.source_bound_haste_copy and (
             self.token_cleanup.spec != CreatedTokenCleanupSpec("sacrifice", "next_end_step")
             or self.controller != self.actor or self.quantity != 1 or self.name or self.characteristics

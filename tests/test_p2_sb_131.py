@@ -22,6 +22,7 @@ from types import SimpleNamespace
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
 from quorune.model import CardInstance, GameConfig, StackItem
+from tests.engine_card_fixture_support import build_card_instance
 from quorune.rules.random_selection import roll_fixed_die
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import (
@@ -74,15 +75,9 @@ def _make_card(
     zone: str = "library",
     oracle_id: str = "00000000-0000-0000-0000-000000000000",
 ) -> CardInstance:
-    return CardInstance(
-        object_id=object_id,
-        ref=f"card:{object_id}",
-        oracle_id=oracle_id,
-        printed_name=name,
-        owner=owner,
-        controller=owner,
-        zone=zone,
-        annotations={"type_line": type_line, "mana_value": mana_value},
+    return build_card_instance(
+        object_id, f"card:{object_id}", oracle_id, name, owner,
+        zone=zone, type_line=type_line, mana_value=mana_value,
     )
 
 

@@ -12,6 +12,7 @@ import type { World } from "../worlds";
 import { hash } from "./motionMath";
 import { agedBronze, fittingGeometry, sanctuaries } from "./sanctuary";
 import { clearOf, obstructions } from "./visitPath";
+import { useReducedMotionQuery } from "../../../reducedMotion";
 
 type Bank = { base: Matrix4; pivot: number; phase: number; scale: number; bounds:number[] };
 type Props = {
@@ -216,7 +217,7 @@ export function SanctuaryBanks(props:Props) {
   const {size,layout,world,enabled,perspective,relic}=props;
   const canvas=useThree(s=>s.gl.domElement);
   const owner=canvas.ownerDocument.defaultView!;
-  const media=useMemo(()=>owner.matchMedia("(prefers-reduced-motion: reduce)"),[owner]);
+  const media=useReducedMotionQuery(owner);
   const rig=useMemo(()=>assemble(world),[world]);
   const rows=useMemo(()=>locations({size,layout,world,perspective,relic,enabled}),[size,layout,world,perspective,relic,enabled]);
   const reserved=useMemo(()=>{

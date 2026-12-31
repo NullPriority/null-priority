@@ -169,18 +169,24 @@ impl CapabilitySourceManifest {
     }
 
     fn matches(&self, py: pyo3::Python<'_>) -> bool {
-        py.detach(|| {
-            // Keep extra I/O workers bounded across simultaneous validations.
-            static SCAN_WORKERS: Mutex<()> = Mutex::new(());
-            let parallel_scan = SCAN_WORKERS.try_lock();
-            let workers = if parallel_scan.is_ok() {
-                thread::available_parallelism().map_or(1, |count| count.get().min(4))
-            } else {
-                1
-            };
-            all_observations_match(&self.observations, workers, SourceObservation::matches)
-        })
+        py.detach(|| check_source_observations(&self.observations, SourceObservation::matches))
     }
+}
+
+#[cfg(feature = "python")]
+pub(crate) fn check_source_observations<T: Sync>(
+    observations: &[T],
+    matches: impl Fn(&T) -> bool + Sync,
+) -> bool {
+    // Bound extra I/O workers across simultaneous capability and deck reviews.
+    static SCAN_WORKERS: Mutex<()> = Mutex::new(());
+    let parallel_scan = SCAN_WORKERS.try_lock();
+    let workers = if parallel_scan.is_ok() {
+        thread::available_parallelism().map_or(1, |count| count.get().min(4))
+    } else {
+        1
+    };
+    all_observations_match(observations, workers, matches)
 }
 
 #[cfg(feature = "python")]

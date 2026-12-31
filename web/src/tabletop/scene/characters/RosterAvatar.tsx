@@ -1,18 +1,37 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type {Visit} from "../atlas/visitPath";
+import { noHit } from "../atlas/motionMath";
 import { useFrame, useThree } from "@react-three/fiber";
 import { AdditiveBlending, Group, Mesh, MeshBasicMaterial, MeshDepthMaterial, RGBADepthPacking, type Material } from "three";
-import { isFigure, roster, type Figure } from "../../motion/figureCatalog";
+import { defaultFigure, isFigure, roster, type Figure } from "../../motion/figureCatalog";
 import { avatarCueProgress, glintLength, planSeatAvatar, type SeatAvatarObservation, type SeatAvatarVisit } from "../../motion/seatAvatarMotion";
 import { avatarFaceSocket, type AvatarPose } from "../SeatAvatar";
 import { pitch, rectCenter, screenToWorld, type SeatPlacement, type Size } from "../boardLayout";
 import { arms, torsoFigure } from "./body";
 import { enamel, figureDetail, Sculpt, sides, type FigureDetail } from "./sculpt";
+import { previewListener } from "../animationPreview";
 import {useIdleVisit} from "../useIdleVisit";
 import { figureDurations, perform, watchTable, type Rig } from "./motion";
-import { advanceCue, beginCue, type FigureCue } from "./poseTransition";
+import { followVisitor } from "./motion/watch";
+import { advanceCue, beginCue, holdPose, type FigureCue } from "./poseTransition";
 import { buildCameo, playCameo } from "./cameos";
 import { heads } from "./heads";
+import { useReducedMotionQuery } from "../../../reducedMotion";
+
+declare const __NP_ANIMATION_REVIEW__: boolean;
+const reviewEnabled = import.meta.env.DEV ||
+  (typeof __NP_ANIMATION_REVIEW__ !== "undefined" && __NP_ANIMATION_REVIEW__);
+type Review = {name:string; figure:Figure; seat:string; durationMs:number; signal:AbortSignal; start?:number};
+const routines=["breathe","settle","listen","stretch"];
+
+function sampleFigure(rig:Rig,name:string,t:number){
+  const routine=routines.indexOf(name);
+  if(name==="cameo")playCameo(rig,t);
+  else if(name==="visitor")followVisitor(rig,Math.cos(t*Math.PI)*1.6,.72,Math.sin(t*Math.PI)**2);
+  else if(name==="watch"||routine>=0)watchTable(rig,t,1,routine>=0,routine);
+  else if(name==="hit_left"||name==="hit_right")perform(rig,"hit",t,name==="hit_left"?-1:1);
+  else perform(rig,name,t);
+}
 
 type Props = {
   gaze?:{readonly current:Visit|undefined}; displayWidth?:number; model:string; anchor:SeatPlacement; size:Size; motion:boolean; illuminated?:boolean;
@@ -105,10 +124,8 @@ function dispose(root:Group){
     material.dispose();
   }
 }
-const noHit=()=>undefined;
-
 export function RosterAvatar({model,anchor,size,motion,illuminated,register,observation,sample,displayWidth,gaze}:Props){
-  const id=isFigure(model)?model:"keeper";
+  const id=isFigure(model)?model:defaultFigure(anchor.seat.id);
   const width=anchor.avatar.width;
   const desired=displayWidth == null ? "studio" : figureDetail(displayWidth);
   const [detail,setDetail]=useState(desired);
@@ -120,14 +137,17 @@ export function RosterAvatar({model,anchor,size,motion,illuminated,register,obse
     return ()=>clearTimeout(timer);
   },[desired,detail]);
   const table=!!observation && observation.scope!=="figure-preview" && !sample;
-  const {rig,root}=useMemo(()=>sculptFigure(id,detail,table),[id,detail,table]);
+  const withCameo=table || sample?.name==="cameo";
+  const {rig,root}=useMemo(()=>sculptFigure(id,detail,withCameo),[id,detail,withCameo]);
   const seat=anchor.seat.id;
   const socket=avatarFaceSocket(anchor,size);
   const canvas=useThree(state=>state.gl.domElement);
   const invalidate=useThree(state=>state.invalidate);
   const owner=canvas.ownerDocument.defaultView!;
-  const reduced=useMemo(()=>owner.matchMedia("(prefers-reduced-motion: reduce)"),[owner]);
+  const reduced=useReducedMotionQuery(owner);
   const clock=useRef<FigureCue|undefined>(undefined);
+  const review=useRef<Review|undefined>(undefined);
+  const release=useRef<{start:number;blend:ReturnType<typeof holdPose>}|undefined>(undefined);
   const scanning=useRef(false);
   const looking=useRef(false);
   const flash=useRef<number|null|undefined>(undefined);
@@ -150,6 +170,9 @@ export function RosterAvatar({model,anchor,size,motion,illuminated,register,obse
   const reset=useCallback(()=>{
     clearLabel();
     clock.current=undefined;
+    review.current=undefined;
+    release.current=undefined;
+    scanning.current=looking.current=false;
     flash.current=undefined;
     if(glow.current)glow.current.opacity=0;
     perform(rig,"idle",0);
@@ -172,12 +195,18 @@ export function RosterAvatar({model,anchor,size,motion,illuminated,register,obse
       reset();
       return;
     }
-    if(cue.emote || (preview && emote && !prior)) {
+    const defeated=next.pose?.defeated.includes(seat) && !prior?.pose?.defeated.includes(seat);
+    const celebrating=next.pose?.winner===seat && prior?.pose?.winner!==seat;
+    if(defeated || celebrating){
+      const name=defeated?"defeat":"celebrate";
+      clock.current=beginCue(rig,clock.current,name,now,looking.current||scanning.current||!!release.current);
+      showLabel(name);
+    }else if(cue.emote || (preview && emote && !prior)) {
       const name=emote?.preset??"hello";
       if(!Object.hasOwn(figureDurations,name))return;
-      clock.current=beginCue(rig,clock.current,name,now,looking.current||scanning.current);
+      clock.current=beginCue(rig,clock.current,name,now,looking.current||scanning.current||!!release.current);
       if(clock.current.name===name)showLabel(name);
-    } else if(cue.nod && !clock.current)clock.current=beginCue(rig,undefined,"nod",now,looking.current||scanning.current);
+    } else if(cue.nod && !clock.current)clock.current=beginCue(rig,undefined,"nod",now,looking.current||scanning.current||!!release.current);
     if(cue.glint)flash.current=null;
     if(clock.current || cue.glint)invalidate();
   },[allowed,observation,owner,preview,rig,reset,reduced,invalidate,showLabel,seat,anchor.seat.active,anchor.seat.priority]);
@@ -187,27 +216,48 @@ export function RosterAvatar({model,anchor,size,motion,illuminated,register,obse
       const detail=(event as CustomEvent).detail;
       if(!allowed||owner.document.hidden||reduced.matches||detail?.seat!==seat)return;
       clearLabel();
-      clock.current=beginCue(rig,clock.current,"hit",owner.performance.now(),looking.current||scanning.current,
+      clock.current=beginCue(rig,clock.current,"hit",owner.performance.now(),looking.current||scanning.current||!!release.current,
         detail.direction<0?-1:1);
       canvas.dataset.figureHurt=String(Number(canvas.dataset.figureHurt??0)+1);
       if(id==="keeper")canvas.dataset.keeperHurt=String(Number(canvas.dataset.keeperHurt??0)+1);
       invalidate();
     };
+    const play=(event:Event)=>{
+      const item=(event as CustomEvent<Review>).detail;
+      if(!allowed||owner.document.hidden||reduced.matches||item.seat!==seat||item.figure!==id)return;
+      const {name}=item;
+      if(name==="hit_left"||name==="hit_right"){
+        hit(new CustomEvent("meridian-card-contact",{detail:{seat,direction:name==="hit_left"?-1:1}}));
+      }else if(name==="nod"||Object.hasOwn(figureDurations,name)){
+        clock.current=beginCue(rig,clock.current,name as FigureCue["name"],owner.performance.now(),
+          looking.current||scanning.current||!!release.current);
+        if(name!=="nod")showLabel(name);
+      }else{
+        reset();
+        if(name==="priority")flash.current=null;
+      }
+      review.current=item;
+      item.signal.addEventListener("abort",()=>{if(review.current===item)stop();},{once:true});
+      invalidate();
+    };
+    const previewStage = !!previewListener(canvas);
+    if(reviewEnabled || previewStage)canvas.addEventListener("meridian-figure-review",play);
     canvas.addEventListener("meridian-card-contact",hit);
     canvas.addEventListener("meridian-effect-contact",hit);
     reduced.addEventListener("change",stop);
     owner.document.addEventListener("visibilitychange",stop);
     return ()=>{
       reset();
+      if(reviewEnabled || previewStage)canvas.removeEventListener("meridian-figure-review",play);
       canvas.removeEventListener("meridian-card-contact",hit);
       canvas.removeEventListener("meridian-effect-contact",hit);
       reduced.removeEventListener("change",stop);
       owner.document.removeEventListener("visibilitychange",stop);
     };
-  },[allowed,reset,clearLabel,rig,canvas,owner,reduced,id,invalidate,seat]);
+  },[allowed,reset,clearLabel,showLabel,rig,canvas,owner,reduced,id,invalidate,seat]);
   useLayoutEffect(()=>{
     if(sample) {
-      perform(rig,sample.name,sample.progress);
+      sampleFigure(rig,sample.name,sample.progress);
       invalidate();
     }
   },[sample,rig,invalidate,observation]);
@@ -215,12 +265,27 @@ export function RosterAvatar({model,anchor,size,motion,illuminated,register,obse
     id==="orrery"||id==="golem"||id==="rook"||id==="keeper"?3200:id==="fox"?2400:2770);
   useFrame(()=>{
     const cue=clock.current;
+    const item=review.current;
+    if(item&&!cue&&item.name!=="priority"){
+      const now=owner.performance.now();
+      item.start??=now;
+      const progress=(now-item.start)/item.durationMs;
+      idle(true);
+      if(progress>=1)reset();
+      else{
+        sampleFigure(rig,item.name,progress);
+        invalidate();
+      }
+      return;
+    }
     const focus=gaze?.current;
     const glance=allowed&&!cue&&!reduced.matches && focus?.seat===seat && focus.amount>.001;
     const survey=idle(Boolean(cue||glance||flash.current!==undefined||sample));
-    if(!cue && (looking.current||scanning.current) && !glance&&!survey&&!sample){
-      perform(rig,"idle",0);
-      if(glow.current){glow.current.opacity=0;glow.current.color.set(roster[id].accent);}
+    // A resolution, priority flash or another player's emote can cancel an
+    // ambient visit mid-stride. Ease out from the actual displayed pose.
+    if(cue||survey||sample||!allowed||reduced.matches||owner.document.hidden)release.current=undefined;
+    else if(scanning.current || looking.current!==glance){
+      release.current={start:owner.performance.now(),blend:holdPose(rig,false)};
     }
     looking.current=Boolean(glance);
     scanning.current=Boolean(survey);
@@ -229,7 +294,7 @@ export function RosterAvatar({model,anchor,size,motion,illuminated,register,obse
       else watchTable(rig,survey.t,survey.direction,survey.brief,survey.routine);
       return;
     }
-    if(!cue && !glance && flash.current===undefined)return;
+    if(!cue && !glance && flash.current===undefined&&!release.current)return;
     const now=owner.performance.now();
     // Validate cue freshness at receipt, but start on the first presentable
     // frame. A cold material compile can outlast an entire nod or glint.
@@ -247,20 +312,17 @@ export function RosterAvatar({model,anchor,size,motion,illuminated,register,obse
     }
     if(glance && focus){
       const dx=focus.x-focus.face.x,dy=focus.y-focus.face.y;
-      const yaw=Math.max(-1,Math.min(1,dx/width)),strength=focus.amount;
-      const lift= Math.min(.38,Math.atan2(dy,Math.hypot(dx,width))*.58);
-      // Discard any partial blink, ear flick or weight shift from the
-      // previous visit and blend from this figure's own resting posture.
-      perform(rig,"idle",0);
-      rig.head.rotation.x+=lift*strength;
-      rig.head.rotation.y+=.44*yaw*strength;
-      rig.head.rotation.z-=.09*yaw*strength;
-      rig.torso.rotation.x+=.045*strength;
-      rig.torso.rotation.y+=.15*yaw*strength;
-      rig.torso.rotation.z-=.046*yaw*strength;
-      for(const ear of rig.ears)ear.rotation.z=.235*Math.sign(ear.position.x)*strength;
+      followVisitor(rig,dx/width,dy/width,focus.amount);
       if(glow.current)glow.current.color.set(focus.accent);
-      amount=.91*strength;
+      amount=.91*focus.amount;
+    }
+    if(release.current){
+      if(!glance){
+        perform(rig,"idle",0);
+        if(glow.current)glow.current.color.set(roster[id].accent);
+      }
+      if(release.current.blend(now-release.current.start))invalidate();
+      else release.current=undefined;
     }
     if(import.meta.env.DEV || import.meta.env.VITE_TABLETOP_METRICS==="1"){
       const state=[clock.current?.name==="nod"?"nod":clock.current?"emote":"",highlight?"priority":""].filter(Boolean).join(" ");
@@ -268,7 +330,10 @@ export function RosterAvatar({model,anchor,size,motion,illuminated,register,obse
       else canvas.removeAttribute(probe);
     }
     if(glow.current)glow.current.opacity=Math.max(.76*highlight,amount);
-    if(flash.current!==undefined && now-flash.current>=glintLength)flash.current=undefined;
+    if(flash.current!==undefined && now-flash.current>=glintLength){
+      flash.current=undefined;
+      if(item?.name==="priority")review.current=undefined;
+    }
     if(clock.current||flash.current!==undefined)invalidate();
   });
 

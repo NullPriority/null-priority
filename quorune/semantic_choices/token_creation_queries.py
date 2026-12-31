@@ -13,6 +13,7 @@ def semantic_choice_token_creation_preview(
     common: dict[str, Any]
     from ..rules.attached_role_batch import ATTACHED_ROLE_BATCH_OPERATION, PREVIEW_FIELD, resolve_attached_role_batch
     from ..rules.targeted_attack_die_copy import is_rolled_attacking_copy
+    from ..rules.attacking_entry_copy import TEMPORARY_COPY_VERSION, copy_enters_attacking, temporary_copy_snapshot
 
     if operation == ATTACHED_ROLE_BATCH_OPERATION:
         base = {key: value for key, value in effect.items() if key != PREVIEW_FIELD}
@@ -32,6 +33,16 @@ def semantic_choice_token_creation_preview(
     elif operation == 'choose_fixed_attacking_token_destinations' and effect.get('token_entry_version') == 4:
         common = {'name': '', 'quantity': 1, 'tapped': True, 'attacking_groups': ('any',),
                   'copy_of': effect['copy_of'], 'copy_snapshot': dict(effect['copy_snapshot'])}
+    elif operation == "choose_fixed_attacking_token_destinations" and effect.get("token_entry_version") == TEMPORARY_COPY_VERSION:
+        from .model import SemanticChoiceError
+
+        model = self._resolve_object(actor, effect["copy_of"], zones={"battlefield"}, controlled_only=True)
+        current = temporary_copy_snapshot(self, model)
+        if current is None or FrozenMap(current) != FrozenMap(effect["copy_snapshot"]):
+            raise SemanticChoiceError("Attacking copy snapshot changed during assignment")
+        attacking = self.state.phase == "combat" and self.state.active_player == actor and copy_enters_attacking(effect)
+        common = {"name": "", "quantity": 1, "tapped": True, "attacking_groups": ("any",) if attacking else (),
+                  "copy_of": model.ref, "copy_snapshot": current}
     elif is_rolled_attacking_copy(effect):
         attacking = self.state.phase == "combat" and self.state.active_player == actor
         common = {"name": "", "quantity": 1, "tapped": True, "attacking_groups": ("any",) if attacking else (),

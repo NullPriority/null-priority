@@ -1,5 +1,6 @@
 //! Retained preparation for the native same-step priority owner.
 
+use crate::checkpoint_io::{invalid, read_member};
 use crate::{
     CommandReceipt, GameRecordDirectory, NativePriorityRules, PreparedCardPrograms,
     PreparedPriorityPass, PriorityCommandContext, PriorityEpochs, PriorityFrame,
@@ -216,12 +217,9 @@ struct Player {
 }
 
 fn read<T: DeserializeOwned>(checkpoint: &VerifiedCheckpoint, name: &str) -> io::Result<T> {
-    let raw = checkpoint
-        .state_member(name)
-        .ok_or_else(|| invalid("Prepared priority checkpoint is missing a rule field"))?;
-    serde_json::from_str(raw.get()).map_err(io::Error::other)
-}
-
-fn invalid(message: &'static str) -> io::Error {
-    io::Error::new(io::ErrorKind::InvalidData, message)
+    read_member(
+        checkpoint,
+        name,
+        "Prepared priority checkpoint is missing a rule field",
+    )
 }

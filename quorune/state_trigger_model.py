@@ -20,6 +20,40 @@ SOURCE_CHARGE_WIN_VERSION = 5
 SOURCE_CHARGE_WIN_CAPABILITY = "trigger.state.source_charge_counter_win"
 NO_LEGENDARY_VAMPIRE_EXILE_VERSION = 6
 PAGE_EXILE_VERSION = 7
+OPPONENT_CREATURE_POWER_VERSION = 8
+ANY_PLAYER_EMPTY_HAND_VERSION = 9
+OPPONENT_LIFE_AT_MOST_VERSION = 10
+CONTROLLER_LIFE_AT_MOST_VERSION = 11
+
+
+def any_player_empty_hand_condition() -> FixedPublicStateConditionSpec:
+    return FixedPublicStateConditionSpec(K.ANY_PLAYER_HAND_COUNT_AT_MOST, amount=0)
+
+
+def opponent_life_at_most_condition(amount: int) -> FixedPublicStateConditionSpec:
+    if type(amount) is not int or amount < 0:
+        raise ValueError("Opponent life state trigger requires a nonnegative integer")
+    return FixedPublicStateConditionSpec(K.OPPONENT_LIFE_AT_MOST, amount=amount)
+
+
+def controller_life_at_most_condition(amount: int) -> FixedPublicStateConditionSpec:
+    if type(amount) is not int or amount < 0:
+        raise ValueError("Controller life state trigger requires a nonnegative integer")
+    return FixedPublicStateConditionSpec(K.CONTROLLER_LIFE_AT_MOST, amount=amount)
+
+
+def latent_enchantment_intervening_condition() -> dict:
+    from .continuous_conditions import FIXED_PUBLIC_STATE_INTERVENING_CONDITION_FIELD
+    return {
+        "field": FIXED_PUBLIC_STATE_INTERVENING_CONDITION_FIELD,
+        "op": "truthy",
+        "value": True,
+        "condition": FixedPublicStateConditionSpec(
+            K.SOURCE_MATCHES_QUERY,
+            schema_version=2,
+            predicate=ObjectQuerySpec(zones=("battlefield",), types_all=("enchantment",)),
+        ).to_dict(),
+    }
 
 
 def page_threshold():
@@ -101,15 +135,24 @@ def _validate_global_empty_condition(condition):
 
 @dataclass(frozen=True,slots=True)
 class PublicStateTriggerSpec:
-    condition: FixedPublicStateConditionSpec
+    condition: FixedPublicStateConditionSpec | None = None
     schema_version: int=1
+    opponent_power_at_least: int | None = None
 
     def __post_init__(self):
         if type(self.schema_version) is not int or self.schema_version not in (
             1, 2, SOURCE_COUNTER_EXILE_VERSION, SOURCE_POWER_SACRIFICE_VERSION,
             SOURCE_CHARGE_WIN_VERSION, NO_LEGENDARY_VAMPIRE_EXILE_VERSION, PAGE_EXILE_VERSION,
+            OPPONENT_CREATURE_POWER_VERSION, ANY_PLAYER_EMPTY_HAND_VERSION,
+            OPPONENT_LIFE_AT_MOST_VERSION, CONTROLLER_LIFE_AT_MOST_VERSION,
         ):
             raise ValueError('State trigger requires a represented condition version')
+        if self.schema_version == OPPONENT_CREATURE_POWER_VERSION:
+            if self.condition is not None or type(self.opponent_power_at_least) is not int or self.opponent_power_at_least < 0:
+                raise ValueError('Opponent creature power state trigger requires a nonnegative integer and no condition')
+            return
+        if self.opponent_power_at_least is not None or self.condition is None:
+            raise ValueError('State trigger condition version cannot carry opponent_power_at_least')
         if self.schema_version == 1:
             _validate_condition(self.condition)
         elif self.schema_version == 2:
@@ -125,21 +168,66 @@ class PublicStateTriggerSpec:
         elif self.schema_version == NO_LEGENDARY_VAMPIRE_EXILE_VERSION:
             if self.condition != no_legendary_vampire_condition():
                 raise ValueError("No-legendary-Vampire exile requires the exact zero-controlled query")
+        elif self.schema_version == ANY_PLAYER_EMPTY_HAND_VERSION:
+            if self.condition != any_player_empty_hand_condition():
+                raise ValueError("Empty-hand state trigger requires any player having zero cards in hand")
+        elif self.schema_version == OPPONENT_LIFE_AT_MOST_VERSION:
+            if (self.condition.kind is not K.OPPONENT_LIFE_AT_MOST
+                    or type(self.condition.amount) is not int or self.condition.amount < 0
+                    or self.condition != opponent_life_at_most_condition(self.condition.amount)):
+                raise ValueError("Opponent life state trigger requires a nonnegative life threshold")
+        elif self.schema_version == CONTROLLER_LIFE_AT_MOST_VERSION:
+            if (self.condition.kind is not K.CONTROLLER_LIFE_AT_MOST
+                    or type(self.condition.amount) is not int or self.condition.amount < 0
+                    or self.condition != controller_life_at_most_condition(self.condition.amount)):
+                raise ValueError("Controller life state trigger requires a nonnegative life threshold")
         elif self.condition != source_incarnation_threshold():
             raise ValueError("Source counter exile requires the live nine-incarnation threshold")
 
-    def to_dict(self):return {'schema_version':self.schema_version,'condition':self.condition.to_dict()}
+    def to_dict(self):
+        if self.schema_version == OPPONENT_CREATURE_POWER_VERSION:
+            return {'schema_version': self.schema_version, 'opponent_power_at_least': self.opponent_power_at_least}
+        assert self.condition is not None
+        return {'schema_version': self.schema_version, 'condition': self.condition.to_dict()}
 
     @classmethod
     def from_dict(cls,value):
-        if not isinstance(value,Mapping) or set(value)!={'schema_version','condition'}:raise ValueError('State trigger fields are closed')
+        if not isinstance(value,Mapping):
+            raise ValueError('State trigger fields are closed')
+        if value.get('schema_version') == OPPONENT_CREATURE_POWER_VERSION:
+            if set(value) != {'schema_version', 'opponent_power_at_least'}:
+                raise ValueError('State trigger fields are closed')
+            return cls(None, OPPONENT_CREATURE_POWER_VERSION, value['opponent_power_at_least'])
+        if set(value)!={'schema_version','condition'}:
+            raise ValueError('State trigger fields are closed')
         return cls(FixedPublicStateConditionSpec.from_dict(value['condition']),value['schema_version'])
 
     def event_condition(self):
-        return {'field':STATE_TRIGGER_FIELD,'op':'truthy','value':True,'state_trigger':self.to_dict()}
+        base = {'field':STATE_TRIGGER_FIELD,'op':'truthy','value':True,'state_trigger':self.to_dict()}
+        if self.schema_version in (
+            OPPONENT_CREATURE_POWER_VERSION,
+            ANY_PLAYER_EMPTY_HAND_VERSION,
+            OPPONENT_LIFE_AT_MOST_VERSION,
+            CONTROLLER_LIFE_AT_MOST_VERSION,
+        ):
+            return {'all': [base, latent_enchantment_intervening_condition()]}
+        return base
 
     @classmethod
     def from_condition(cls,value):
+        if isinstance(value, Mapping) and set(value) == {'all'}:
+            clauses = value['all']
+            if (isinstance(clauses, (list, tuple)) and len(clauses) == 2
+                    and clauses[1] == latent_enchantment_intervening_condition()):
+                spec = cls.from_condition(clauses[0])
+                if spec.schema_version in (
+                    OPPONENT_CREATURE_POWER_VERSION,
+                    ANY_PLAYER_EMPTY_HAND_VERSION,
+                    OPPONENT_LIFE_AT_MOST_VERSION,
+                    CONTROLLER_LIFE_AT_MOST_VERSION,
+                ):
+                    return spec
+            raise ValueError('State trigger requires its exact public subscription')
         if (not isinstance(value,Mapping) or set(value)!={'field','op','value','state_trigger'}
                 or value['field']!=STATE_TRIGGER_FIELD or value['op']!='truthy' or value['value'] is not True):
             raise ValueError('State trigger requires its exact public subscription')
@@ -147,6 +235,10 @@ class PublicStateTriggerSpec:
 
     @property
     def capabilities(self):
+        if self.schema_version == OPPONENT_CREATURE_POWER_VERSION:
+            return tuple(sorted({STATE_TRIGGER_CAPABILITY, 'trigger.placement.apnap',
+                                 'condition.creature.fixed_numeric_exists'}))
+        assert self.condition is not None
         from .characteristic_fragments import characteristic_quantity_capabilities
         from .object_predicate import object_query_capabilities
         numeric=any(c.kind is K.CONTROLLER_CREATURE_NUMERIC_EXISTS for c in self.condition.leaf_conditions())

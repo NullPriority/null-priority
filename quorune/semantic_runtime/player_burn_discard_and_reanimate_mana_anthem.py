@@ -8,19 +8,21 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
 
-from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import (
-    shared_card_controller_0e92d43a as _card_controller,
-    shared_card_owner_b8fc6491 as _card_owner,
-    shared_ensure_stats_list_789c30e6 as _ensure_stats_list,
-    shared_log_event_94dfe0c7 as _log_event,
-    shared_remove_from_all_zones_d4d1c28f as _remove_from_all_zones,
-    shared_resolve_state_87928090 as _resolve_state,
+from .state_access import (
+    card_controller as _card_controller,
+    card_owner as _card_owner,
+    resolve_state as _resolve_state,
 )
-from .semantic_runtime_helpers_02 import (
-    shared_card_by_ref_fb1de3e9 as _card_by_ref,
-)
+from .state_mutators import ensure_stats_list as _ensure_stats_list
+from .event_logging import log_sink_event as _log_event
+from .zone_move_intent import remove_from_all_player_zones as _remove_from_all_zones
+from .card_lookup import card_by_ref as _card_by_ref
+
+
+def _card_ref(card: Any) -> str:
+    return str(getattr(card, "ref", "") or getattr(card, "object_id", "") or "")
+
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -118,14 +120,11 @@ PLAYER_BURN_DISCARD_AND_REANIMATE_MANA_ANTHEM_INTENT_TYPES: tuple[type[Any], ...
 # ---------------------------------------------------------------------------
 
 
-from .semantic_runtime_helpers_01 import shared_state_cards_list_tuple as _iter_state_cards
+from .state_access import state_cards_list as _iter_state_cards
 
 
-from .semantic_runtime_helpers_03 import shared_card_type_parts_lower_frozen as _card_type_parts
-
-
-def _card_ref(card: Any) -> str:
-    return str(getattr(card, "ref", "") or getattr(card, "object_id", "") or "")
+from .card_type_queries import card_type_parts_lower_frozen as _card_type_parts
+from ..object_query import is_battlefield_creature
 
 
 def _active_in_game_seats(host_or_query: Any) -> tuple[str, ...]:
@@ -188,14 +187,17 @@ def _card_in_player_zone(
 
 
 def _ensure_zone_list(pstate: Any, zone_name: str) -> list[str]:
-    zones = getattr(pstate, "zones", None)
-    if isinstance(zones, dict):
-        if zone_name not in zones or not isinstance(zones[zone_name], list):
-            zones[zone_name] = list(zones.get(zone_name) or ())
-        return zones[zone_name]
-    raise SemanticNodeError(
-        f"PlayerState for {getattr(pstate, 'seat', '?')!r} lacks mutable zones dict"
-    )
+    from ..effect_runtime.state_and_permissions import zone_list
+
+    if pstate is None:
+        raise SemanticNodeError("PlayerState for '?' lacks mutable zones dict")
+    return zone_list(
+        pstate,
+        zone_name,
+        ensure=True,
+        coerce="iterables",
+        missing_zones_error=SemanticNodeError,
+    )  # type: ignore[return-value]
 
 
 def _is_planeswalker_on_battlefield(host_or_query: Any, card: Any) -> bool:
@@ -210,21 +212,11 @@ def _is_planeswalker_on_battlefield(host_or_query: Any, card: Any) -> bool:
 
 
 def _is_creature_on_battlefield(host_or_query: Any, card: Any) -> bool:
-    if card is None:
-        return False
-    if bool(getattr(card, "phased_out", False)):
-        return False
-    if str(getattr(card, "zone", "") or "").casefold() != "battlefield":
-        return False
-    types, _, _ = _card_type_parts(host_or_query, card)
-    return "creature" in types
+    return is_battlefield_creature(host_or_query, card, check_phased_out=True, casefold_zone=True, type_parts_fn=_card_type_parts)
 
 
 def _is_creature_card(host_or_query: Any, card: Any) -> bool:
-    if card is None:
-        return False
-    types, _, _ = _card_type_parts(host_or_query, card)
-    return "creature" in types
+    return card is not None and "creature" in _card_type_parts(host_or_query, card)[0]
 
 
 def _has_untargetable_keyword(card: Any, controller: str) -> bool:

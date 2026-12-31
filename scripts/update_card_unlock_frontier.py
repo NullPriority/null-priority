@@ -4,14 +4,20 @@ import argparse
 import gzip
 import json
 from pathlib import Path
-import struct
 import sys
-import zlib
 
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
+
+if __package__:
+    from scripts.tooling_io import read_json
+else:
+    _tooling_dir = str(Path(__file__).resolve().parent)
+    if _tooling_dir not in sys.path:
+        sys.path.insert(0, _tooling_dir)
+    from tooling_io import read_json  # type: ignore[no-redef]
 
 from quorune.carddb import CardDatabase
 from quorune.frontier_storage import pack_frontier_document, unpack_frontier_document
@@ -26,6 +32,7 @@ from quorune.rules.capabilities import (
 )
 from quorune.semantics import SemanticRegistry
 from quorune.util import stable_json
+from scripts.canonical_gzip import canonical_gzip as _canonical_gzip
 from scripts.validate_python_runtime import require_supported_python
 
 
@@ -38,12 +45,8 @@ CARD_PROGRAM_COVERAGE = (
 
 
 def _contracts() -> list[dict]:
-    manifest = json.loads(
-        (ROOT / "rules" / "manifest.json").read_text(encoding="utf-8")
-    )
-    rules = json.loads(
-        (ROOT / "rules" / "rule-index.json").read_text(encoding="utf-8")
-    )
+    manifest = read_json(ROOT / "rules" / "manifest.json")
+    rules = read_json(ROOT / "rules" / "rule-index.json")
     return load_mechanic_contracts(
         ROOT,
         expected_effective_date=manifest["effective_date"],
@@ -66,10 +69,8 @@ def _build(db_path: Path, *, limit: int | None) -> dict:
 
 
 def _snapshot_freshness(report: dict) -> None:
-    oracle = json.loads(ORACLE_COVERAGE.read_text(encoding="utf-8"))
-    programs = json.loads(
-        CARD_PROGRAM_COVERAGE.read_text(encoding="utf-8")
-    )
+    oracle = read_json(ORACLE_COVERAGE)
+    programs = read_json(CARD_PROGRAM_COVERAGE)
     validate_frontier_census(report, oracle, programs)
 
 
@@ -92,24 +93,6 @@ def validate_frontier_census(report: dict, oracle: dict, programs: dict) -> None
         raise ValueError("Card-unlock frontier CardProgram states are stale")
     if report["hard_construction_failures"] != programs["failures"]:
         raise ValueError("Card-unlock frontier hard failures are stale")
-
-
-def _canonical_gzip(payload: bytes) -> bytes:
-    """Return a platform-independent RFC 1952 stream with a zero timestamp."""
-
-    compressor = zlib.compressobj(
-        level=9,
-        method=zlib.DEFLATED,
-        wbits=-zlib.MAX_WBITS,
-    )
-    body = compressor.compress(payload) + compressor.flush()
-    header = b"\x1f\x8b\x08\x00\x00\x00\x00\x00\x02\xff"
-    trailer = struct.pack(
-        "<II",
-        zlib.crc32(payload) & 0xFFFFFFFF,
-        len(payload) & 0xFFFFFFFF,
-    )
-    return header + body + trailer
 
 
 def _canonical_report_bytes(report: dict) -> bytes:

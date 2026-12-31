@@ -1,5 +1,5 @@
 """CR603.4: current unique maximum, rather than occurrence-time winner."""
-import json,unittest
+import unittest
 from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import patch

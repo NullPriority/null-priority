@@ -1,0 +1,39 @@
+{
+  "version": 1,
+  "team": {
+    "authors": 12,
+    "author_effort": "medium",
+    "test_lead_effort": "high",
+    "acceptance_effort": "medium",
+    "rust_effort": "medium",
+    "rust_enabled": true,
+    "ci_effort": "medium",
+    "refill_seconds": 30
+  },
+  "queue": {
+    "packet_size": 5,
+    "rounds": 2,
+    "aging_minutes": 60
+  },
+  "verification": {
+    "batch_cards": 30,
+    "max_wait_minutes": 20,
+    "initial_processes": 8,
+    "max_processes": 12,
+    "group_by": "class",
+    "screen_first": true,
+    "catalogs": [
+      "compact",
+      "pinned"
+    ],
+    "reserve_gib": 2,
+    "margin_gib": 1
+  },
+  "checkpoint": {
+    "accepted_cards": 500,
+    "elapsed_hours": 3
+  },
+  "limits": {
+    "stop_remaining_percent": 0
+  }
+}

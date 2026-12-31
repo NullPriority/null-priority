@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { quickActionChoices } from "../src/choices/quickAction.ts";
 
 import {
   activeFields,
@@ -24,6 +25,70 @@ import { quantityWheel, steppedQuantity } from "../src/quantityInput.ts";
 function form(fields: ChoiceForm["fields"]): ChoiceForm {
   return { v: 1, fields, submit_label: "Submit" };
 }
+
+test("quick play submits only the one required projected target, including the normal price variant", () => {
+  const group = { id: "target_0", min: 1, max: 1, distinct: true, allow_reuse: false,
+    different_from_groups: [], zones: ["stack"], categories: ["spell"], legal_refs: ["S1"] };
+  const schema = { count: 1, types_none: ["creature"], groups: [group], legal_refs: ["S1"] };
+  const field = { name: "targets", control: "targets", required: true, schema };
+  const offer = { id: "cast:A1", action: "cast", card: "A1", auto_pay: true, form: form([field]) };
+  const price = { id: "normal", requirements: { U: 1 }, snow: 0, target_schema: schema };
+  const branch = { value: "normal", fields: [field] };
+  const variants = { field: "cost_option", default: "normal", required: false, options: [branch] };
+  const cast = { ...offer, cost_options: [price], form: { ...form([]), variants } };
+  const original = structuredClone(cast);
+  const expected = { targets: { target_0: ["S1"] } };
+  assert.deepEqual(quickActionChoices(offer, false, false), expected);
+  assert.deepEqual(quickActionChoices(cast, false, false), { ...expected, cost_option: "normal" });
+  assert.deepEqual(cast, original);
+  assert.equal(quickActionChoices(cast, true, false), undefined);
+  for (const change of [
+    { auto_pay: false }, { action: "activate" }, { action: "choose" }, { target_costs: {} },
+    { cost_options: [price, { ...price, id: "alternative" }] },
+    { cost_options: [{ ...price, additional_life: 2 }] }, { cost_options: [{ ...price, snow: 1 }] },
+    { cost_options: [{ ...price, available: false }] },
+    { cost_options: [{ ...price, target_costs: {} }] },
+    { form: { ...form([]), variants: { ...variants, options: [branch, { value: "free", fields: [] }] } } },
+    { form: { ...form([]), variants: { ...variants, when: { field: "choice", value: "cast" } } } },
+    { form: { ...form([]), variants: { ...variants, options: [{ ...branch, value: "kicker" }] } } },
+    { form: { ...form([{ name: "mana_pool_payment", control: "mana_pool_payment", required: false }]), variants } },
+    { form: { ...form([]), variants: { ...variants, options: [{ ...branch,
+      fields: [field, { name: "x", control: "integer", minimum: 0, maximum: 1 }] }] } } },
+  ]) assert.equal(quickActionChoices({ ...cast, ...change }, false, false), undefined);
+  for (const change of [
+    { required: false }, { available: false }, { target_costs: {} }, { schema: { groups: [] } },
+    { schema: { ...schema, min: 0 } }, { schema: { ...schema, legal_refs: ["S2"] } },
+    { schema: { groups: [group, { ...group, id: "second" }] } },
+    { schema: { groups: [group], legal_modes: ["first"], min_modes: 1, max_modes: 1,
+      mode_schemas: { first: { groups: [group] } } } },
+    ...[{ min: 0 }, { max: 2 }, { min: 2, max: 2 }, { legal_refs: [] }, { legal_refs: ["S1", "S2"] },
+      { legal_refs: ["S1", "S1"] }, { legal_refs: [""] }, { legal_refs: [12] }, { id: "__proto__" }]
+      .map(modifier => ({ schema: { groups: [{ ...group, ...modifier }] } })),
+  ]) assert.equal(quickActionChoices({ ...offer, form: form([{ ...field, ...change }]) }, false, false), undefined);
+});
+
+test("an explicit activation can use a fixed tap, sacrifice itself or take one forced target", () => {
+  const tap = { id: "activate:A5:one", action: "activate", source: "A5", ability: "one",
+    mana_ability: true, cost_summary: { tap: 1 } };
+  const draw = { ...tap, id: "activate:A5:two", ability: "two", mana_ability: false,
+    cost_summary: { m: { GENERIC: 1 }, tap: 1, sac_self: 1 } };
+  const sole = { name: "targets", control: "targets", required: true,
+    schema: { groups: [{ id: "target", min: 1, max: 1, legal_refs: ["B"] }] } };
+  const target = { ...tap, mana_ability: false, form: form([sole]) };
+  assert.deepEqual(quickActionChoices(tap, true, true), {});
+  assert.deepEqual(quickActionChoices(draw, false, true), {});
+  assert.deepEqual(quickActionChoices(target, false, true), { targets: { target: ["B"] } });
+  assert.equal(quickActionChoices(draw, true, true), undefined);
+  for (const action of [tap, draw, target]) assert.equal(quickActionChoices(action, false, false), undefined);
+  for (const change of [
+    { cost_summary: { life: 1, tap: 1, sac_self: 1 } }, { cost_summary: { choose_cost: [] } },
+    { cost_summary: { announced_x_symbols: 1 } }, { cost_summary: { m: { X: 1 } } }, { cost_summary: { random_discard: 2 } },
+    { form: form([{ name: "mana_output", control: "select" }]) }, { cost_options: [{ id: "alternate" }] },
+    { form: form([sole, { name: "cost_cards", control: "refs" }]) },
+    { form: form([{ ...sole, schema: { groups: [{ id: "target", min: 1, max: 1, legal_refs: ["A","B"] }] } }]) },
+    { target_schema: sole.schema },
+  ]) assert.equal(quickActionChoices({ ...draw, ...change }, false, true), undefined);
+});
 
 test("@T32 quantity adjustments stay on the legal increment and never wrap", () => {
   const bounds = { min: 1, max: 6, step: 2 };
@@ -272,6 +337,40 @@ test("Announced counter shares use a distinct target form and preserve a selecte
   assert.deepEqual(executableChoices(form([]), edited), {});
 });
 
+test("Optional counter shares preserve zero, partial and full allocations", () => {
+  const make = (spec: Record<string, number | boolean>) => form([{
+    name: "targets", control: "targets", schema: {
+      groups: [{ id: "target", min: 0, max: 8, legal_refs: ["first", "second"] }],
+      target_counter_allocation: spec,
+    },
+  }]);
+  const choices = make({ schema_version: 3, total: 8, up_to: true });
+  const targets = { target: ["first", "second"] };
+  const empty = { targets: { target: [] } };
+  assert.deepEqual(validateChoices(choices, empty), []);
+  assert.deepEqual(executableChoices(choices, empty).target_counter_allocation, {});
+  for (const second of [1, 3, 6]) {
+    const values = { targets, target_counter_allocation: { first: 2, second } };
+    assert.deepEqual(validateChoices(choices, values), []);
+    assert.deepEqual(executableChoices(choices, values), values);
+  }
+  for (const second of [0, -1, 1.5, 7, true]) {
+    const values = { targets, target_counter_allocation: { first: 2, second } };
+    assert.match(validateChoices(choices, values).join(), /at most 8/);
+  }
+  for (const spec of [
+    { schema_version: 3, total: 8, up_to: false },
+    { schema_version: 3, total: 0, up_to: true },
+    { schema_version: 3, total: 1.5, up_to: true },
+  ]) {
+    assert.match(validateChoices(make(spec), { targets }).join(), /counter limit/);
+  }
+  for (const version of [1, 2]) {
+    const exact = make({ schema_version: version, total: 3 });
+    assert.ok(validateChoices(exact, { targets, target_counter_allocation: { first: 1, second: 1 } }).length);
+  }
+});
+
 test("Variable divided damage uses the announced X and the printed target ceiling", () => {
   const xField = { name: "x", control: "integer", minimum: 0, maximum: 6 };
   const group = { id: "target", min: 0, max: 2, legal_refs: ["B", "D"] };
@@ -453,6 +552,39 @@ test("Opening hand actions allow one eligible card or finishing without exposing
     assert.ok(validateChoices(opening, { refs }).length > 0);
   }
   assert.deepEqual(executableChoices(opening, { refs: ["A02"], opening_hand: { index: 3 } }), { refs: ["A02"] });
+});
+
+test("Reference forms enforce the issued combined mana value over every selected card", () => {
+  const costs = { first: 3, second: 2, third: 2, fourth: 1, extra: 0 };
+  const choice = form([{ name: "cards", control: "refs", distinct: true, required: false,
+    minimum: 0, maximum: 5, options: Object.keys(costs).map((value) => ({ value })),
+    mana_value_budget: { maximum: 6, values: costs } }]);
+  assert.deepEqual(validateChoices(choice, {}), []);
+  assert.deepEqual(executableChoices(choice, {}), {});
+  for (const cards of ["first", { first: true }, [true], [1], ["first", null]]) {
+    assert.match(validateChoices(choice, { cards }).join(" "), /list of card references/);
+  }
+  const single = form([{ name: "cards", control: "refs", minimum: 0, maximum: 1,
+    required: false, options: [{ value: "first" }], mana_value_budget: { maximum: 6, values: costs } }]);
+  assert.deepEqual(validateChoices(single, { cards: ["first"] }), []);
+  assert.deepEqual(executableChoices(single, { cards: ["first"], card: "second" }), { cards: ["first"] });
+  assert.ok(validateChoices(single, { cards: "first" }).length);
+  const scalar = form([{ name: "card", control: "ref", required: false, options: [{ value: "first" }] }]);
+  assert.deepEqual(validateChoices(scalar, { card: "first" }), []);
+  assert.deepEqual(executableChoices(scalar, { card: "first" }), { card: "first" });
+  for (const cards of [[], ["first", "second", "fourth", "extra"], ["second", "third"]]) {
+    assert.deepEqual(validateChoices(choice, { cards }), []);
+    assert.deepEqual(executableChoices(choice, { cards }), { cards });
+  }
+  assert.match(validateChoices(choice, { cards: ["first", "second", "third"] }).join(" "), /mana value 7/);
+  for (const cards of [["extra", "extra"], ["foreign"]]) {
+    assert.ok(validateChoices(choice, { cards }).length);
+  }
+  for (const cost of [true, -1, "2", null]) {
+    const bad = form([{ name: "cards", control: "refs", minimum: 0, maximum: 1,
+      options: [{ value: "bad" }], mana_value_budget: { maximum: 6, values: { bad: cost } } }]);
+    assert.ok(validateChoices(bad, { cards: ["bad"] }).length);
+  }
 });
 
 test("Overlapping untap limits preserve all maximal choices and optional exclusions", () => {
@@ -746,6 +878,34 @@ test("modal target forms validate modes and group cardinality", () => {
     targets: { permanent: ["B01"] },
     modes: ["destroy"],
   });
+});
+
+test("optional mode pairs allow a decline or two different players", () => {
+  const schema = {
+    legal_modes: ["first", "second", "third"], min_modes: 0, max_modes: 2, mode_count: 0,
+    legal_mode_counts: [0, 2], globally_distinct: true,
+    mode_schemas: Object.fromEntries(["first", "second", "third"].map(id =>
+      [id, { groups: [{ id, min: 1, max: 1, legal_refs: ["A", "B"] }] }])),
+  };
+  const field = { name: "targets", control: "targets", required: true, schema };
+  const target = form([field]);
+  const decline = initialModalChoices(target);
+  assert.equal(forcedModalChoices(target), undefined);
+  assert.deepEqual(validateChoices(target, decline), []);
+  assert.deepEqual(executableChoices(target, decline), { targets: {}, modes: [] });
+  const first = { modes: ["first"], targets: { first: ["A"] } };
+  assert.match(validateChoices(target, first).join(), /0 or 2/);
+  const pair = { modes: ["first", "second"], targets: { first: ["A"], second: ["B"] } };
+  assert.deepEqual(validateChoices(target, pair), []);
+  assert.deepEqual(executableChoices(target, pair), pair);
+  assert.match(validateChoices(target, { ...pair, targets: { first: ["B"], second: ["B"] } }).join(), /different targets/);
+  assert.match(validateChoices(target, { modes: [], targets: first.targets }).join(), /selected modes/);
+  assert.ok(validateChoices(target, { ...pair, modes: ["first", "first"] }).length);
+  const limited = form([{ ...field, schema: { ...schema,
+    legal_mode_pairs: [["first", "third"], ["second", "third"]],
+  } }]);
+  assert.match(validateChoices(limited, pair).join(), /pair of modes/);
+  assert.deepEqual(validateChoices(limited, { modes: ["third", "first"], targets: { third: ["B"], first: ["A"] } }), []);
 });
 
 test("modal clicks use printed order and retain unaffected target groups", () => {

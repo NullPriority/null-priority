@@ -27,6 +27,19 @@ def zone_life_event_ref(event_id):
     return ref
 
 
+def zone_result_event_ref(event_id):
+    """Recover the selected cost card without conflating followup event families."""
+    from .graveyard_exile import direct_token_event_ref
+
+    return zone_life_event_ref(event_id) or direct_token_event_ref(event_id)
+
+
+def zone_result_cost_selections(journal, ref):
+    from .graveyard_exile import direct_token_cost_selections
+
+    return (*zone_life_cost_selections(journal, ref), *direct_token_cost_selections(journal, ref))
+
+
 def _life_event_id(plan):
     source = plan.event.payload["object_ref"]
     identity = sha256(plan.logical_object_id.encode()).hexdigest()[:24]

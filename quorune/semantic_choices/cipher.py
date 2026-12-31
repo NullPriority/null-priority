@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from ..cipher_model import CIPHER_CAPABILITY, CIPHER_ENCODE_OPERATION, EncodeCipherIntent, cipher_candidates
 from ..continuous_effect_model import ContinuousObjectIdentity
 from ..replacement.immutable import FrozenMap, thaw_value
-from .model import AutoContinue, ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError, SemanticChoicePreparation, SemanticChoiceRequest
+from .model import ObjectChoice, SemanticChoiceError
 from .model import automatic_preparation, intent_completion, requested_preparation
 
 

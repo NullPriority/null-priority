@@ -1,6 +1,7 @@
 from __future__ import annotations
 import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
+from fixture_db_support import attach_fixture_db_deck
 
 """CR 509.1b/611.2c: resolved fixed blocker predicates use current blockers."""
 
@@ -14,12 +15,10 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from scripts.build_test_database import build_fixture_database
 import test_provoke_rules as controls
 from quorune.rules.evidence_storage import read_evidence_document
@@ -644,12 +643,7 @@ class SkrelvChosenColorTests(InheritedNativeFixture, unittest.TestCase):
             fixtures.append(piece)
         path = folder / "skrelv-chosen-color.sqlite3"
         build_fixture_database(fixtures, path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Skrelv", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+        attach_fixture_db_deck(cls, path, 'Skrelv')
 
     def test_skrelv_compiles_exact_color_branches_and_keeps_printed_abilities(self):
         from copy import deepcopy

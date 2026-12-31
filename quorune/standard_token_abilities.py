@@ -81,7 +81,8 @@ def _any_color_mana(*, tap_source: bool = True) -> ActivatedAbility:
 
 
 def _tap_sac_three_of_one_color() -> ActivatedAbility:
-    from _quorune_rules_native import native_named_three_mana_token_bundles
+    from .native_rules import native
+    native_named_three_mana_token_bundles = native.native_named_three_mana_token_bundles
 
     cost, _, output = NAMED_THREE_MANA_TOKEN_ABILITY.partition(": ")
     ability = _any_color_mana()

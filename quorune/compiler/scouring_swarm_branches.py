@@ -1,5 +1,6 @@
 """Bind the printed land-count alternative to the shared resolution owner."""
-from _quorune_rules_native import native_scouring_swarm_body
+from ..native_rules import native
+native_scouring_swarm_body = native.native_scouring_swarm_body
 from ..replacement.immutable import FrozenMap
 from .resolution_condition_templates import resolution_condition_template
 

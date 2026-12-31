@@ -35,10 +35,19 @@ class ManaPlanFunding:
     spend_context: str | None
     life_budget: int | None = None
     life_payment_loss: Callable[[int], int] | None = None
+    source_budget: tuple[frozenset[str], int] | None = None
 
     def __post_init__(self):
         if self.life_budget is not None and (type(self.life_budget) is not int or self.life_budget < 0):
             raise ValueError("A mana source life budget must be a nonnegative integer")
+
+        if self.source_budget is not None and (
+            not isinstance(self.source_budget, tuple) or len(self.source_budget) != 2
+            or not isinstance(self.source_budget[0], frozenset)
+            or any(type(oid) is not str or not oid for oid in self.source_budget[0])
+            or type(self.source_budget[1]) is not int or not 0 <= self.source_budget[1] <= len(self.source_budget[0])
+        ):
+            raise ValueError("The available source count must be within the set of eligible objects")
 
     def life_debit(self, mode: ManaMode) -> int:
         """Account for paid life costs independently of damage-based ranking."""
@@ -236,6 +245,43 @@ def _legacy_ordered_fixed_mana(native, groups, available, fixed, generic, reserv
         return None
 
 
+def _reachable_funding_modes(groups, starting_pool):
+    """Relax restrictions and quotas only to disprove unreachable price chains.
+
+    Each source contributes at most its greatest output of each color. Start
+    with unpriced effects. A filter may enable a different filter, so repeat
+    until no new priced mode can be funded, even on the optimistic pool.
+    """
+    if not any(mode.price for _, modes in groups for mode in modes):
+        return groups
+    available = normalize_mana_bundle(starting_pool)
+    capacities = [normalize_mana_bundle(None) for _ in groups]
+    admitted = set()
+    while True:
+        size = len(admitted)
+        for i, (_, modes) in enumerate(groups):
+            for j, mode in enumerate(modes):
+                if (i, j) in admitted:
+                    continue
+                if mode.price is not None:
+                    # An alternative mode of this very source cannot pay its
+                    # activation price. Keep the initial pool and other sources.
+                    external = {color: n - capacities[i][color] for color, n in available.items()}
+                    if not _can_fund(mode.price, external):
+                        continue
+                admitted.add((i, j))
+                output, _ = mode.funding_output(base_fundable=True)
+                for color, n in output.items():
+                    if n > capacities[i][color]:
+                        available[color] += n - capacities[i][color]
+                        capacities[i][color] = n
+        if len(admitted) == size:
+            break
+    candidates = ((source, tuple(m for j, m in enumerate(modes) if (i, j) in admitted))
+                  for i, (source, modes) in enumerate(groups))
+    return tuple((source, modes) for source, modes in candidates if modes)
+
+
 def ordered_mana_selection(
     sources: tuple[ManaSource, ...],
     funding: ManaPlanFunding,
@@ -254,12 +300,17 @@ def ordered_mana_selection(
     order_matters = order_matters or any(provider in sacrificed_sources for source in sources for mode in source.modes
                                         for provider in mode.land_mana_replacement_providers)
     life_budget = funding.life_budget
-    if not contexts and not order_matters and life_budget is None:
+    source_budget = funding.source_budget
+    if not contexts and not order_matters and life_budget is None and source_budget is None:
         return None
     allows = funding.restriction_allows
     groups = tuple((source, tuple(mode for mode in source.modes
         if _ordered_mode_allowed(mode, contexts, allows, allow_conditional))) for source in sources)
     groups = tuple((source, modes) for source, modes in groups if modes)
+    linear = not any(mode.double_unspent or mode.land_mana_replacement_providers or mode.tap_mana_multipliers
+                     for _, modes in groups for mode in modes)
+    if source_budget is not None and linear:
+        groups = _reachable_funding_modes(groups, funding.pool.mana_pool)
     seeds = {
         context: _optimistic_pool(
             spendable_mana_pool(funding.pool, restriction_allows=allows, spend_context=context),
@@ -269,14 +320,16 @@ def ordered_mana_selection(
         )
         for context in contexts
     }
-    if life_budget is None and not order_matters and not any(mode.price and _can_fund(mode.price, seeds[mode.price.spend_context])
+    if life_budget is None and source_budget is None and not order_matters and not any(mode.price and _can_fund(mode.price, seeds[mode.price.spend_context])
                for _source, modes in groups for mode in modes):
         return None
     life_debits = (
         tuple(tuple(funding.life_debit(mode) for mode in modes) for _, modes in groups)
         if life_budget is not None else None
     )
-    if unrestricted_demand is not None:
+    # The native scalar budget is reserved for life. Never bypass a
+    # simultaneous source cardinality constraint through a fixed quote.
+    if unrestricted_demand is not None and source_budget is None:
         prepared = _prepare_ordered_fixed_mana(
             groups, funding.pool, unrestricted_demand, life_budget=life_budget, life_debits=life_debits,
         )
@@ -291,20 +344,30 @@ def ordered_mana_selection(
                 for index, mode, payment in choices
             ]
             return steps, dict(zip(MANA_COLORS, final, strict=True)), normalize_mana_bundle(None)
-    # A five-color Treasure contributes one mana, not one of every color.
-    # Count only the best net mode per source, including activation prices.
-    # Skip dynamic production whose output depends on earlier steps.
-    if minimum_total and not any(mode.double_unspent or mode.land_mana_replacement_providers
-                                 for _, modes in groups for mode in modes):
-        ceiling = sum(funding.pool.mana_pool.values())
-        for _, modes in groups:
-            ceiling += max(0, max(
-                sum(mode.funding_output(base_fundable=True)[0].values())
-                - (sum(mode.price.option.requirements.values()) if mode.price else 0)
-                for mode in modes
-            ))
-        if ceiling < minimum_total:
-            return None
+    # A source chooses only one mode. Bound the greatest net output of
+    # the remaining noncandidates plus the best remaining candidate slots.
+    limited, maximum = source_budget if source_budget is not None else (frozenset(), 0)
+    charged = frozenset(i for i, (source, _) in enumerate(groups) if source.object_id in limited)
+    net = ()
+    if minimum_total and (linear or source_budget is None and not any(
+            mode.double_unspent or mode.land_mana_replacement_providers for _, modes in groups for mode in modes)):
+        net = tuple(max(0, max(
+            sum(mode.funding_output(base_fundable=True)[0].values())
+            - (sum(mode.price.option.requirements.values()) if mode.price else 0)
+            for mode in modes
+        )) for _, modes in groups)
+
+    def insufficient(pool, remaining, slots):
+        if not net:
+            return False
+        ceiling = sum(pool.mana_pool.values()) + sum(net[i] for i in remaining - charged)
+        if slots:
+            ceiling += sum(sorted((net[i] for i in remaining & charged), reverse=True)[:slots])
+        return ceiling < minimum_total
+
+    indexes = frozenset(range(len(groups)))
+    if insufficient(funding.pool, indexes, maximum):
+        return None
     capacities = tuple(_output_capacity(modes) for _source, modes in groups)
     failed = set()
     visits = 0
@@ -314,7 +377,7 @@ def ordered_mana_selection(
     def visit(pool, remaining, steps, departed, remaining_life):
         nonlocal visits
         visits += 1
-        if visits > visit_limit:
+        if source_budget is None and visits > visit_limit:
             return None
         spendable = spendable_mana_pool(pool, restriction_allows=allows, spend_context=funding.spend_context)
         snow = snow_mana_pool(pool, restriction_allows=allows, spend_context=funding.spend_context)
@@ -324,7 +387,13 @@ def ordered_mana_selection(
                mana_provenance_lots(pool), departed, remaining_life)
         if key in failed:
             return None
-        optimistic = _optimistic_pool(pool.mana_pool, (capacities[index] for index in remaining))
+        # The remaining IDs determine spent slots, so the existing key
+        # distinguishes every balance without exposing a private choice.
+        slots = maximum - len(charged - remaining)
+        if source_budget is not None and insufficient(pool, remaining, slots):
+            return None
+        eligible = remaining if slots else remaining - charged
+        optimistic = _optimistic_pool(pool.mana_pool, (capacities[index] for index in eligible))
         for index in remaining:
             doubles = [mode for mode in groups[index][1] if mode.double_unspent]
             if doubles:
@@ -333,7 +402,7 @@ def ordered_mana_selection(
                 factor = 1 + max(prod(value for _, value in mode.tap_mana_multipliers) for mode in doubles)
                 optimistic = {color: amount * factor for color, amount in optimistic.items()}
         if can_pay(optimistic, optimistic):
-            for index in sorted(remaining):
+            for index in sorted(eligible, key=lambda i: (i in charged, i)):
                 source, modes = groups[index]
                 for mode_index, mode in enumerate(modes):
                     next_life = remaining_life
@@ -344,13 +413,21 @@ def ordered_mana_selection(
                     for payment in available_mode_payments(mode, pool, allows):
                         next_pool, resolved_mode = _pool_after_step(pool, source, mode, payment, allows, departed)
                         next_departed = departed | {source.object_id} if mode.consumes_source else departed
-                        selected = visit(
-                            next_pool, remaining - {index}, (*steps, (source, resolved_mode, payment)), next_departed, next_life,
-                        )
-                        if selected is not None:
-                            return selected
+                        yield next_pool, remaining - {index}, (*steps, (source, resolved_mode, payment)), next_departed, next_life
         if len(failed) < max_visited:
             failed.add(key)
         return None
 
-    return visit(funding.pool, frozenset(range(len(groups))), (), frozenset(), life_budget)
+    # A long chain of physical token payments must not consume the Python
+    # call stack. Resume the same deterministic DFS order after a failed step.
+    frames = [visit(funding.pool, indexes, (), frozenset(), life_budget)]
+    while frames:
+        try:
+            child = next(frames[-1])
+        except StopIteration as done:
+            if done.value is not None:
+                return done.value
+            frames.pop()
+        else:
+            frames.append(visit(*child))
+    return None

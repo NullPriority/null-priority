@@ -34,7 +34,9 @@ import re
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from .context import SemanticNodeError
+from .context import SemanticNodeError, shared_player_stats, shared_resolve_state_player
+from .card_type_queries import card_type_line_ordered as shared_card_type_line_ordered
+from ..mana import shared_deduct_generic_mana_pool
 
 
 def _type_parts(type_line: str) -> tuple[str, ...]:
@@ -116,12 +118,17 @@ def _resolve_state(host_or_state: Any) -> Any:
 
 
 def _current_turn_sequence(host_or_state: Any) -> int:
-    state = _resolve_state(host_or_state)
-    for attr in ("turn_number", "turn_sequence", "turn"):
-        val = getattr(state, attr, None)
-        if isinstance(val, int) and not isinstance(val, bool):
-            return val
-    return 0
+    from ..effect_runtime.state_and_permissions import current_turn_sequence
+
+    return int(
+        current_turn_sequence(
+            host_or_state,
+            resolve_state_fn=_resolve_state,
+            attrs=("turn_number", "turn_sequence", "turn"),
+            default=0,
+        )
+        or 0
+    )
 
 
 def _card_by_ref_or_id(state: Any, ref_or_id: str) -> Any | None:
@@ -145,7 +152,7 @@ def _on_battlefield(card: Any) -> bool:
     return str(getattr(card, "zone", "") or "").casefold() == "battlefield"
 
 
-from .semantic_runtime_helpers_01 import shared_card_controller_0e92d43a as _card_controller
+from .state_access import card_controller as _card_controller
 
 
 def _card_name(card: Any) -> str:
@@ -153,43 +160,38 @@ def _card_name(card: Any) -> str:
 
 
 def _card_type_line(state: Any, card: Any) -> str:
-    anns = getattr(card, "annotations", None)
-    if isinstance(anns, Mapping) and anns.get("type_line"):
-        return str(anns["type_line"])
-    direct = getattr(card, "type_line", None)
-    if direct:
-        return str(direct)
-    db = getattr(state, "db", None)
-    oid = getattr(card, "oracle_id", None)
-    if db is not None and oid:
-        try:
-            row = db.by_oracle_id(oid) if hasattr(db, "by_oracle_id") else None
-            if row is not None and getattr(row, "type_line", None):
-                return str(row.type_line)
-        except Exception:
-            pass
-    return ""
+    return shared_card_type_line_ordered(state, card, steps=("ann", "card", "db"), db_attrs=("db",), db_lookups=("by_oracle_id",), db_oid_mode="hasattr", require_str=False, require_strip=False)
 
 
 def _card_keywords(card: Any) -> set[str]:
-    result: set[str] = set()
+    if card is None:
+        return set()
+    out: set[str] = set()
     raw = getattr(card, "keywords", None)
     if isinstance(raw, (list, tuple, set, frozenset)):
-        for kw in raw:
-            result.add(str(kw).strip().casefold())
-    anns = getattr(card, "annotations", None)
-    if isinstance(anns, Mapping):
-        ann_kw = anns.get("keywords")
-        if isinstance(ann_kw, (list, tuple, set, frozenset)):
-            for kw in ann_kw:
-                result.add(str(kw).strip().casefold())
-        for flag in ("hexproof", "shroud", "indestructible"):
-            if anns.get(flag) is True:
-                result.add(flag)
-    return result
+        for k in raw:
+            if k is not None:
+                s = str(k).strip().casefold()
+                if s:
+                    out.add(s)
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        raw_ann = ann.get("keywords")
+        if isinstance(raw_ann, (list, tuple, set, frozenset)):
+            for k in raw_ann:
+                if k is not None:
+                    s = str(k).strip().casefold()
+                    if s:
+                        out.add(s)
+        for f in ("hexproof", "shroud", "indestructible"):
+            if ann.get(f) is True:
+                out.add(f)
+    return out
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_1e099dcd as _ensure_stats_list
+from .state_mutators import ensure_stats_list as _ensure_stats_list
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
+from .event_logging import log_event_with_defaults
 
 
 def _log_event(
@@ -199,28 +201,17 @@ def _log_event(
     summary: str,
     details: Mapping[str, Any],
 ) -> None:
-    if hasattr(sink, "_log"):
-        sink._log(actor, code, summary, dict(details))
-        return
-    state = _resolve_state(sink)
-    events = getattr(state, "events", None)
-    if isinstance(events, list):
-        from ..entity_models import Event
-
-        events.append(
-            Event(
-                event_id=len(events) + 1,
-                revision=int(getattr(state, "revision", len(events) + 1) or (len(events) + 1)),
-                turn_sequence=_current_turn_sequence(state),
-                active_player=str(getattr(state, "active_player", "") or actor),
-                phase=str(getattr(state, "phase", "") or "main1"),
-                step=str(getattr(state, "step", "") or "main1"),
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
+    log_event_with_defaults(
+        sink,
+        actor,
+        code,
+        summary,
+        details,
+        revision_mode="next_id",
+        turn_sequence_fn=_current_turn_sequence,
+        default_phase="main1",
+        default_step="main1",
+    )
 
 
 def _get_mana_pool(pstate: Any) -> dict[str, int] | None:
@@ -244,29 +235,16 @@ def _deduct_generic_mana(pool: dict[str, Any], amount: int) -> dict[str, int]:
 
     Raises ``SemanticNodeError`` if the pool has insufficient mana.
     """
-    if amount <= 0:
-        return {}
-    if _total_available_mana(pool) < amount:
-        raise SemanticNodeError(
+    return shared_deduct_generic_mana_pool(
+        pool,
+        amount,
+        payment_order=_MANA_PAYMENT_ORDER,
+        error_cls=SemanticNodeError,
+        insufficient_message=(
             f"Insufficient mana to pay {{{amount}}} for {LEONIN_ARBITER_NAME} "
             f"(available={_total_available_mana(pool)})"
-        )
-    remaining = amount
-    spent: dict[str, int] = {}
-    keys_ordered = list(_MANA_PAYMENT_ORDER) + [
-        k for k in sorted(pool.keys()) if k not in _MANA_PAYMENT_ORDER
-    ]
-    for key in keys_ordered:
-        if remaining <= 0:
-            break
-        cur = pool.get(key, 0)
-        if not isinstance(cur, int) or isinstance(cur, bool) or cur <= 0:
-            continue
-        take = min(cur, remaining)
-        pool[key] = cur - take
-        spent[key] = take
-        remaining -= take
-    return spent
+        ),
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -303,13 +281,9 @@ def has_paid_to_ignore_arbiter(
     """Return True if ``player`` has paid {2} to ignore ``arbiter`` (exact
     CR 400.7 ``object_id``) during the given turn.
     """
-    state = _resolve_state(host_or_state)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(player)
-    if pstate is None:
-        return False
-    stats = getattr(pstate, "stats", None)
-    if not isinstance(stats, Mapping):
+    state, pstate = shared_resolve_state_player(host_or_state, player, _resolve_state)
+    stats = shared_player_stats(pstate)
+    if stats is None:
         return False
     riders = stats.get(LEONIN_ARBITER_IGNORE_STATS_KEY)
     if not isinstance(riders, list):
@@ -399,9 +373,7 @@ def _execute_leonin_arbiter_ignore(
     sink: Any,
     intent: LeoninArbiterIgnoreIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(intent.payer)
+    state, pstate = shared_resolve_state_player(sink, intent.payer, _resolve_state)
     if pstate is None:
         raise SemanticNodeError(f"Unknown payer for {LEONIN_ARBITER_NAME}: {intent.payer}")
 
@@ -511,35 +483,17 @@ def legal_magus_upkeep_targets(
 
 
 def _move_to_graveyard(sink: Any, state: Any, card: Any) -> None:
+    del state
+    if card is None:
+        return
     oid = str(getattr(card, "object_id", "") or "")
-    move_fn = getattr(sink, "move_card", None)
-    if callable(move_fn):
-        try:
-            move_fn(oid, "graveyard")
-            return
-        except TypeError:
-            pass
-    owner = str(getattr(card, "owner", "") or _card_controller(card))
-    old_controller = _card_controller(card)
-    old_zone = str(getattr(card, "zone", "") or "battlefield")
-    players = getattr(state, "players", None) or {}
-    old_p = players.get(old_controller)
-    if old_p is not None:
-        old_zones = getattr(old_p, "zones", None)
-        if isinstance(old_zones, dict):
-            zlist = old_zones.get(old_zone)
-            if isinstance(zlist, list) and oid in zlist:
-                zlist.remove(oid)
-    new_p = players.get(owner)
-    if new_p is not None:
-        new_zones = getattr(new_p, "zones", None)
-        if isinstance(new_zones, dict):
-            gy = new_zones.setdefault("graveyard", [])
-            if oid not in gy:
-                gy.append(oid)
-    card.zone = "graveyard"
-    card.controller = owner
-    card.tapped = False
+    if not oid:
+        return
+    dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(oid, "graveyard", controller=None),
+    )
 
 
 def _execute_magus_of_the_abyss_upkeep(

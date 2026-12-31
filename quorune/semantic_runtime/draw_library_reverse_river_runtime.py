@@ -28,6 +28,7 @@ from ..object_predicate import ObjectQuerySpec
 from ..replacement.immutable import FrozenMap
 from .context import ReadOnlyHandlerContext, SemanticNodeError
 from .intents import IntentPlan
+from .op_guarded_effect_binder import make_op_dispatch_binder
 
 P2_B2_16_VERSION = 1
 
@@ -1090,16 +1091,7 @@ class DiaryUpkeepCastIntent:
     reason: str
 
     def __post_init__(self) -> None:
-        if any(
-            type(v) is not str or not v
-            for v in (
-                self.actor,
-                self.stack_ref,
-                self.card_ref,
-                self.expected_logical_object_id,
-                self.reason,
-            )
-        ):
+        if any(type(v) is not str or not v for v in (self.actor, self.stack_ref, self.card_ref, self.expected_logical_object_id, self.reason)):
             raise SemanticNodeError("River Song's Diary cast intent requires nonempty identities")
 
 
@@ -1143,24 +1135,6 @@ def execute_diary_upkeep_cast_intent(sink: Any, intent: DiaryUpkeepCastIntent) -
 # ---------------------------------------------------------------------------
 # Dispatcher registration exports
 # ---------------------------------------------------------------------------
-
-
-def bind_p2_b2_16_effect(host: Any, item: Any, raw_effect: Mapping[str, Any]) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op == RIVER_SONG_SPOILERS_OP:
-        return bind_river_song_spoilers_effect(host, item, raw_effect)
-    if op == DIARY_IMPRINT_OP:
-        return bind_diary_imprint_effect(host, item, raw_effect)
-    if op == DIARY_UPKEEP_OP:
-        return bind_diary_upkeep_effect(host, item, raw_effect)
-    if op in {
-        REVERSE_POLARITY_OP,
-        REVERSE_POLARITY_MODE_COUNTER_OP,
-        REVERSE_POLARITY_MODE_SWITCH_OP,
-        REVERSE_POLARITY_MODE_UNBLOCKABLE_OP,
-    }:
-        return dict(raw_effect)
-    return None
 
 
 @dataclass(frozen=True, slots=True)
@@ -1317,3 +1291,20 @@ __all__ = [
     "river_songs_diary_imprint_trigger_items",
     "try_exile_spell_for_river_songs_diary",
 ]
+
+
+def _copy_raw_effect(_host: Any, _item: Any, raw_effect: Mapping[str, Any]) -> dict[str, Any]:
+    return dict(raw_effect)
+
+
+bind_p2_b2_16_effect = make_op_dispatch_binder(
+    {
+        RIVER_SONG_SPOILERS_OP: bind_river_song_spoilers_effect,
+        DIARY_IMPRINT_OP: bind_diary_imprint_effect,
+        DIARY_UPKEEP_OP: bind_diary_upkeep_effect,
+        REVERSE_POLARITY_OP: _copy_raw_effect,
+        REVERSE_POLARITY_MODE_COUNTER_OP: _copy_raw_effect,
+        REVERSE_POLARITY_MODE_SWITCH_OP: _copy_raw_effect,
+        REVERSE_POLARITY_MODE_UNBLOCKABLE_OP: _copy_raw_effect,
+    }
+)

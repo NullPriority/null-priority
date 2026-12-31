@@ -6,6 +6,7 @@ import type { JsonValue } from "../../generated/protocol";
 import { placeInspectionPreview } from "./previewPlacement";
 import { durationLabel, externalRuleChanges, paragraphs, publicSource, ruleGroups, ruleLines, sourceHighlight, type InspectionView, type Row } from "./ruleChanges";
 import { followSlab, slabOutline } from "../../tabletop/scene/slabProjection";
+import { useAnchoredPlacement } from "../../useAnchoredPlacement";
 import "./rule-changes.css";
 import { InlineActivation, placeActivations, type ActivationControls } from "./InlineActivation";
 
@@ -72,37 +73,22 @@ function SourcePreview({ id, target, source, view, reason }: {
       card.removeAttribute("data-effect-projected");
     };
   }, [zone, ref, source.sourceSeat]);
-  useLayoutEffect(() => {
-    const node = panel.current;
-    const win = doc.defaultView;
-    if (!node || !win) return;
-    const place = () => {
-      const anchor = target.node.getBoundingClientRect();
-      const room = { left: 8, top: 8, right: win.innerWidth - 8, bottom: win.innerHeight - 8 };
-      const block = target.node.closest(".inspector-text, [data-related-kind]")?.getBoundingClientRect();
-      const group = target.node.closest("p, li")?.getBoundingClientRect();
-      const placeNear = (bounds: DOMRect) => placeInspectionPreview(room, bounds, [], 320, node.scrollHeight + 4, target.point);
-      const beside = block && placeNear(block);
-      const box = beside && beside.width >= 250 && beside.maxHeight >= Math.min(node.scrollHeight, 300)
-        ? beside : placeNear(group ?? anchor) ?? placeNear(anchor);
-      if (box) Object.assign(node.style, { width: box.width + "px", maxHeight: box.maxHeight + "px",
-        left: box.left + "px", top: box.top + "px" });
-      else Object.assign(node.style, { width: "calc(100vw - 16px)", left: "8px", maxHeight: "45vh",
-        top: anchor.top > win.innerHeight / 2 ? "8px" : "52vh" });
-      const hit = node.querySelector<HTMLElement>("[data-source-highlight]");
-      if (hit) node.scrollTop = hit.offsetTop - (node.clientHeight - hit.offsetHeight) / 2;
-    };
-    const observer = new win.ResizeObserver(place);
-    observer.observe(node);
-    place();
-    win.addEventListener("resize", place);
-    doc.addEventListener("scroll", place, true);
-    return () => {
-      observer.disconnect();
-      win.removeEventListener("resize", place);
-      doc.removeEventListener("scroll", place, true);
-    };
-  }, [doc, target, highlight]);
+  useAnchoredPlacement(panel, doc, (node, win) => {
+    const anchor = target.node.getBoundingClientRect();
+    const room = { left: 8, top: 8, right: win.innerWidth - 8, bottom: win.innerHeight - 8 };
+    const block = target.node.closest(".inspector-text, [data-related-kind]")?.getBoundingClientRect();
+    const group = target.node.closest("p, li")?.getBoundingClientRect();
+    const placeNear = (bounds: DOMRect) => placeInspectionPreview(room, bounds, [], 320, node.scrollHeight + 4, target.point);
+    const beside = block && placeNear(block);
+    const box = beside && beside.width >= 250 && beside.maxHeight >= Math.min(node.scrollHeight, 300)
+      ? beside : placeNear(group ?? anchor) ?? placeNear(anchor);
+    if (box) Object.assign(node.style, { width: box.width + "px", maxHeight: box.maxHeight + "px",
+      left: box.left + "px", top: box.top + "px" });
+    else Object.assign(node.style, { width: "calc(100vw - 16px)", left: "8px", maxHeight: "45vh",
+      top: anchor.top > win.innerHeight / 2 ? "8px" : "52vh" });
+    const hit = node.querySelector<HTMLElement>("[data-source-highlight]");
+    if (hit) node.scrollTop = hit.offsetTop - (node.clientHeight - hit.offsetHeight) / 2;
+  }, [target, highlight]);
   return createPortal(<aside ref={panel} id={id} role="tooltip" className="rule-source-preview"
     data-testid="rule-source-preview">
     {(seat || location) && <div className="rule-source-meta">

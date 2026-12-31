@@ -26,6 +26,7 @@ from quorune.selection.copy_targets import (
 )
 from quorune.selection.targeting import TargetSelectionOwnerMixin
 from quorune.targets import target_plan
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 class Host(TargetSelectionOwnerMixin):
@@ -148,13 +149,8 @@ class AnnouncementTests(unittest.TestCase):
         self.assertEqual({"C", "A"}, set(prepared.snapshots))
 
 
+@bind_witness_methods(bound.BoundEffectProgramRuntimeTests, "session", "add", "ready", "checkpoint", "resolve", "replay")
 class PlayerWordingTests(unittest.TestCase):
-    session = bound.BoundEffectProgramRuntimeTests.session
-    add = bound.BoundEffectProgramRuntimeTests.add
-    ready = bound.BoundEffectProgramRuntimeTests.ready
-    checkpoint = bound.BoundEffectProgramRuntimeTests.checkpoint
-    resolve = bound.BoundEffectProgramRuntimeTests.resolve
-    replay = bound.BoundEffectProgramRuntimeTests.replay
     register_fixture_cards_on_add = True
 
     def test_you_draw_under_shroud_but_target_player_cannot_be_you(self):

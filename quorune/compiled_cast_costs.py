@@ -35,6 +35,12 @@ def _selected_face_id(spell_program: Any) -> str:
     return ability_id.removeprefix("spell:") or "front"
 
 
+def reduction_matches_cast_face(program: Any, spell_program: Any = None) -> bool:
+    """Cost modifiers need an explicit binding to the selected spell face."""
+    provenance = getattr(program, "provenance", None)
+    return bool(provenance) and provenance.get("face_id") == _selected_face_id(spell_program)
+
+
 def compiled_convoke_specs(
     host: CompiledCastCostHost,
     oracle_id: str,
@@ -162,7 +168,6 @@ def compiled_self_spell_cost_reduction_specs(
 ) -> tuple[SelfSpellCostReductionSpec, ...]:
     """Return selected-face public self-reduction descriptors."""
 
-    expected_face = _selected_face_id(spell_program)
     registry = default_cast_cost_component_registry()
     result: list[SelfSpellCostReductionSpec] = []
     for program in host.semantics.runtime_handler_programs_for_oracle(
@@ -172,7 +177,7 @@ def compiled_self_spell_cost_reduction_specs(
     ):
         if not host.semantic_program_is_current_trusted(program):
             continue
-        if str(program.provenance.get("face_id") or "") != expected_face:
+        if not reduction_matches_cast_face(program, spell_program):
             continue
         for descriptor in program.handlers:
             if (
@@ -230,6 +235,7 @@ def _compiled_specs(
 
 __all__ = [
     "CompiledCastCostHost",
+    "reduction_matches_cast_face",
     "compiled_affinity_specs",
     "compiled_assist_specs",
     "compiled_convoke_specs",

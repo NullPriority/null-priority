@@ -170,7 +170,8 @@ class CounterPermissionEventTests(unittest.TestCase):
 
     def test_corrupt_event_permission_markers_and_facts_fail_before_mutation(self):
         from quorune.counter_permission_events import (
-            apply_counter_permissions, COUNTER_PERMISSIONS_FIELD, COUNTER_PROHIBITED_FIELD,
+            apply_counter_permissions,
+            COUNTER_PERMISSIONS_FIELD,
         )
         event=self.event()
         for field,value in (('target_types','creature'),('target_controller',False),('amount',True)):

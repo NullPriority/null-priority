@@ -8,8 +8,9 @@ from typing import Callable
 
 from fastapi import HTTPException, Request
 
-from .permissions import require_live_permission
+from .permissions import bootstrap_admin, effective_permissions
 from .request_auth import _bearer, _runtime
+from .store import ServerStore, StoreForbidden, require_session
 
 
 _PAIRING_CODE = r"[A-Za-z0-9_-]{32,128}"
@@ -34,6 +35,24 @@ class CodexArtworkPairing:
         return cls(sha256(code.encode("ascii")).digest())
 
 
+def artwork_generation_allowed(
+    store: ServerStore, owner: str, pairing: CodexArtworkPairing | None, *, token: str | None = None,
+) -> bool:
+    """A personal MCP connection never grants server-paid generation."""
+    with store._connection() as connection:
+        connection.execute("BEGIN")
+        if token is not None:
+            try:
+                require_session(connection, owner, token)
+            except StoreForbidden as exc:
+                raise HTTPException(401, "The artwork session ended.") from exc
+        if pairing is None and bootstrap_admin(connection, store, owner):
+            return False
+        return (pairing is None or bool(pairing.key)) and (
+            "deck.codex_artwork" in effective_permissions(connection, store, owner)
+        )
+
+
 def _codex_authorizer(
     request: Request, owner: str, pairing: CodexArtworkPairing | None,
 ) -> Callable[[], None]:
@@ -41,10 +60,10 @@ def _codex_authorizer(
     token = _bearer(request) or ""
 
     def authorize() -> None:
-        if pairing is not None:
-            if not pairing.key:
-                raise HTTPException(503, "Codex artwork is unavailable.")
-            require_live_permission(store, owner, token, "deck.codex_artwork")
+        if pairing is not None and not pairing.key:
+            raise HTTPException(503, "Codex artwork is unavailable.")
+        if not artwork_generation_allowed(store, owner, pairing, token=token):
+            raise HTTPException(403, "Server artwork generation is unavailable for your account.")
 
     authorize()
     return authorize

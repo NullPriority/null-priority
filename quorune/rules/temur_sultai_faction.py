@@ -1,6 +1,7 @@
 """Native Temur/Sultai entry designations and current source branches."""
 
-from _quorune_rules_native import TemurSultaiFaction
+from ..native_rules import native
+TemurSultaiFaction = native.TemurSultaiFaction
 from ..entry_designations import ENTRY_DESIGNATION_CAPABILITY
 
 

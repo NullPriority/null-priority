@@ -30,6 +30,7 @@ _STEP_BOUNDARIES = {
     "untap": TurnBoundary.UNTAP,
     "upkeep": TurnBoundary.UPKEEP,
     "draw": TurnBoundary.DRAW,
+    "main": TurnBoundary.MAIN,
 }
 
 
@@ -245,6 +246,13 @@ class _SkipPlan:
         payload = {"skipped": False, "boundary": boundary.value}
         if entry is None:
             identity = f"turn-boundary:{state.turn_sequence}:{state.phase_index}"
+            if any(grant.spec.scope is TurnSkipScope.ALL_OF_THIS_TURN for grant in grants.values()):
+                # Insertions can propose the same index and offers twice in a row.
+                # Distinguish those lineages without changing historical identities.
+                last_skip = next((event.event_id for event in reversed(state.events)
+                                  if event.turn_sequence == state.turn_sequence
+                                  and event.code == "turn.skip.applied"), 0)
+                identity += f":after:{last_skip}"
         else:
             identity = f"turn-start:{entry.turn_id}"
             payload["turn_id"] = entry.turn_id

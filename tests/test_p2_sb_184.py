@@ -7,9 +7,8 @@ import unittest
 from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, StackItem
+from quorune.model import CardInstance, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import (
@@ -39,6 +38,8 @@ from quorune.semantic_runtime.bounce_exile_genesis_70_runtime import (
     legal_graveyard_creatures_for_player,
     legal_targets_for_light_years,
 )
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card, seat_for_zone
+from session_fixture_support import create_deck_spec_engine
 
 
 def _repo_root() -> Path:
@@ -47,28 +48,14 @@ def _repo_root() -> Path:
 
 def _make_engine(seed: int = 184) -> CommanderEngine:
     db = CardDatabase(resolve_pinned_card_db())
-    deck_a = DeckDefinition(
-        name="Alpha",
-        entries=(
-            DeckEntry(name="Arahbo, Roar of the World", quantity=1, board="commander"),
-            DeckEntry(name="Forest", quantity=50, board="mainboard"),
-            DeckEntry(name="Plains", quantity=49, board="mainboard"),
-        ),
-        commanders=("Arahbo, Roar of the World",),
-    )
-    deck_b = DeckDefinition(
-        name="Beta",
-        entries=(
-            DeckEntry(name="Talrand, Sky Summoner", quantity=1, board="commander"),
-            DeckEntry(name="Island", quantity=99, board="mainboard"),
-        ),
-        commanders=("Talrand, Sky Summoner",),
-    )
-    return CommanderEngine.create(
+    return create_deck_spec_engine(
         db,
-        {"p1": deck_a, "p2": deck_b},
+        [
+            ("p1", "Alpha", "Arahbo, Roar of the World", (("Forest", 50), ("Plains", 49))),
+            ("p2", "Beta", "Talrand, Sky Summoner", (("Island", 99),)),
+        ],
+        seed=seed,
         first_player="p1",
-        config=GameConfig(seed=seed),
     )
 
 
@@ -85,27 +72,20 @@ def _add_card(
     type_line: str | None = None,
     annotations: dict | None = None,
 ) -> CardInstance:
-    ctrl = controller or owner
     ann = dict(annotations or {})
     if type_line is not None:
         ann.setdefault("type_line", type_line)
-    card = CardInstance(
+    card = _build_card_instance(
         object_id=object_id,
         ref=ref,
         oracle_id=oracle_id,
         printed_name=printed_name,
-        marked_damage=0,
-        annotations=ann,
         zone=zone,
         owner=owner,
-        controller=ctrl,
+        controller=controller,
+        annotations=ann,
     )
-    engine.state.cards[object_id] = card
-    if zone != "stack":
-        zone_list = engine.state.players[owner if zone in ("hand", "library", "graveyard", "exile") else ctrl].zones[zone]
-        if object_id not in zone_list:
-            zone_list.append(object_id)
-    return card
+    return place_zone_card(engine.state, card, seat=seat_for_zone(card.owner, card.controller, card.zone, "private_owner"), strict=True, skip_stack=True, dedup=True)
 
 
 def _event_codes(engine: CommanderEngine) -> list[str]:
@@ -229,7 +209,7 @@ class TestP2SB184(unittest.TestCase):
             engine,
             object_id="obj_land_gy",
             ref="ref_land_gy",
-            oracle_id="00000000-0000-0000-0000-000000000001",
+            oracle_id="b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
             printed_name="Forest",
             zone="graveyard",
             owner="p1",
@@ -239,7 +219,7 @@ class TestP2SB184(unittest.TestCase):
             engine,
             object_id="obj_opp_cr_gy",
             ref="ref_opp_cr_gy",
-            oracle_id="00000000-0000-0000-0000-000000000002",
+            oracle_id="14c8f55d-d177-4c25-a931-ebeb9e6062a0",
             printed_name="Grizzly Bears",
             zone="graveyard",
             owner="p2",
@@ -340,7 +320,7 @@ class TestP2SB184(unittest.TestCase):
             engine,
             object_id="obj_opp_bear",
             ref="ref_opp_bear",
-            oracle_id="00000000-0000-0000-0000-000000000003",
+            oracle_id="14c8f55d-d177-4c25-a931-ebeb9e6062a0",
             printed_name="Grizzly Bears",
             zone="battlefield",
             owner="p2",
@@ -351,8 +331,8 @@ class TestP2SB184(unittest.TestCase):
             engine,
             object_id="obj_spacecraft",
             ref="ref_spacecraft",
-            oracle_id="00000000-0000-0000-0000-000000000004",
-            printed_name="Starship",
+            oracle_id="c947171b-ed9e-4b83-af45-bd595a8d84ee",
+            printed_name="Warmaker Gunship",
             zone="battlefield",
             owner="p1",
             controller="p1",
@@ -362,7 +342,7 @@ class TestP2SB184(unittest.TestCase):
             engine,
             object_id="obj_artifact",
             ref="ref_artifact",
-            oracle_id="00000000-0000-0000-0000-000000000005",
+            oracle_id="6ad8011d-3471-4369-9d68-b264cc027487",
             printed_name="Sol Ring",
             zone="battlefield",
             owner="p2",
@@ -373,7 +353,7 @@ class TestP2SB184(unittest.TestCase):
             engine,
             object_id="obj_p2_plains",
             ref="ref_p2_plains",
-            oracle_id="00000000-0000-0000-0000-000000000006",
+            oracle_id="bc71ebf6-2056-41f7-be35-b2e5c34afa99",
             printed_name="Plains",
             zone="library",
             owner="p2",
@@ -383,7 +363,7 @@ class TestP2SB184(unittest.TestCase):
             engine,
             object_id="obj_p2_dual",
             ref="ref_p2_dual",
-            oracle_id="00000000-0000-0000-0000-000000000007",
+            oracle_id="02418479-9455-417f-a6a1-004356faff37",
             printed_name="Tundra",
             zone="library",
             owner="p2",
@@ -444,8 +424,8 @@ class TestP2SB184(unittest.TestCase):
             engine,
             object_id="obj_sc_2",
             ref="ref_sc_2",
-            oracle_id="00000000-0000-0000-0000-000000000008",
-            printed_name="Dawnsire",
+            oracle_id="c947171b-ed9e-4b83-af45-bd595a8d84ee",
+            printed_name="Warmaker Gunship",
             zone="battlefield",
             owner="p2",
             controller="p2",

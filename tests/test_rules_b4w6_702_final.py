@@ -20,7 +20,6 @@ from quorune.morph import (
     DISGUISE_CAST_METHOD,
     face_down_characteristics,
     face_down_method_handler_descriptor,
-    MEGAMORPH_CAST_METHOD,
     MORPH_CAST_METHOD,
     MORPH_FACE_DOWN_ANNOTATION,
     MORPH_METHOD_ANNOTATION,

@@ -18,45 +18,36 @@ Covers 2 cards:
 
 from __future__ import annotations
 
-from tests import p2_session_fixture as p2_session
 
-import copy
-from dataclasses import replace
 import json
 from pathlib import Path
 import unittest
 
 from tests.common import resolve_pinned_card_db
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
 
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
 from quorune.compiler.program_generation import register_generated_programs
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, StackItem
+from quorune.model import CardInstance, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.projection import ProjectionCursor, StateProjector
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import (
     CapabilityRegistry,
     load_default_capability_registry,
-    read_capability_registry_document,
 )
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_runtime.draw_library_elven_erestor_runtime import (
     ELVEN_FARSIGHT_CAPABILITY,
-    ELVEN_FARSIGHT_DEPS,
     ELVEN_FARSIGHT_NAME,
     ELVEN_FARSIGHT_ORACLE_ID,
     ELVEN_FARSIGHT_RESOLVE_OP,
     ELVEN_FARSIGHT_REVEAL_EVENT,
     ELVEN_FARSIGHT_REVEAL_OP,
     ERESTOR_CAPABILITY,
-    ERESTOR_DEPS,
-    ERESTOR_DRAW_OP,
-    ERESTOR_EVENT,
     ERESTOR_NAME,
-    ERESTOR_OP,
     ERESTOR_ORACLE_ID,
     ERESTOR_TREASURE_EVENT,
     P2_B3_13_OPS,
@@ -67,6 +58,8 @@ from quorune.semantic_runtime.draw_library_elven_erestor_runtime import (
 from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
 from quorune.trigger_processing import begin_pending_trigger_batch
+from tests.capability_registry_support import integrated_registry as _integrated_registry
+from tests.session_fixture_support import build_predicate_promoted_session
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -78,12 +71,6 @@ _TARGET_ORACLE_IDS = (
 )
 
 
-def _integrated_registry() -> CapabilityRegistry:
-    """Use the integrated registry with its real dependencies and evidence."""
-    from quorune.rules.capabilities import load_default_capability_registry
-    return load_default_capability_registry()
-
-
 def _is_sb73_program(prog) -> bool:
     return any(
         hasattr(e, "get") and e.get("op") in P2_B3_13_OPS for e in (prog.effects or ())
@@ -91,60 +78,19 @@ def _is_sb73_program(prog) -> bool:
 
 
 def _build_session(db: CardDatabase, seed: int = 7301) -> tuple[CommanderSession, CapabilityRegistry]:
-    deck = DeckDefinition(
-        "P2 SB73 Test",
-        [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Forest", 40)],
-        ["Isamaru, Hound of Konda"],
-    )
-    decks = {"A": deck, "B": deck, "C": deck, "D": deck}
     default_reg = load_default_capability_registry()
     trusted_reg = _integrated_registry()
-    sem = SemanticRegistry()
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
-    register_generated_programs(
+    session = build_predicate_promoted_session(
         db,
-        sem,
         records,
-        trust_level="provisional",
+        deck_name="P2 SB73 Test",
+        fillers=(("Forest", 40),),
+        seed=seed,
         capability_registry=default_reg,
-        capability_profile="commander_review",
+        promote_predicate=_is_sb73_program,
+        opening_mode="first_action",
     )
-
-    target_keys: set[str] = set()
-    for oid in _TARGET_ORACLE_IDS:
-        for prog in list(sem.programs_for_oracle(oid)):
-            if _is_sb73_program(prog):
-                closure = dict(prog.capability_closure or {})
-                closure["trusted"] = True
-                closure["blockers"] = []
-                sem.put(
-                    replace(
-                        prog,
-                        trust_level="trusted",
-                        requires_arbiter=False,
-                        capability_closure=closure,
-                    )
-                )
-                target_keys.add(prog.key)
-
-    config = GameConfig(seed=seed)
-    engine = CommanderEngine.create(db, decks, first_player="A", config=config, semantics=sem)
-
-    p2_session.trust_program_keys(engine, target_keys)
-    session = CommanderSession._from_opening(db, decks, engine)
-    for _ in range(16):
-        dec = session.state.pending_decision
-        if dec is None or dec.kind == "priority":
-            break
-        principals = session.pending_principals()
-        if not principals:
-            break
-        principal = principals[0]
-        seat = principal.split(":", 1)[1] if ":" in principal else principal
-        actions = dec.payload_by_actor.get(seat, {}).get("legal_actions", [])
-        if not actions:
-            break
-        session.act(principal, {"action_id": actions[0]["action_id"]})
     return session, trusted_reg
 
 
@@ -158,28 +104,19 @@ def _attach_card(
     ref: str | None = None,
     top_of_library: bool = False,
 ) -> CardInstance:
-    state = engine.state
-    oid = object_id or f"obj_{len(state.cards) + 1}_{record.name.replace(' ', '_').lower()}"
-    card_ref = ref or oid
-    card = CardInstance(
+    oid = object_id or f"obj_{len(engine.state.cards) + 1}_{record.name.replace(' ', '_').lower()}"
+    card = _build_card_instance(
         object_id=oid,
-        ref=card_ref,
+        ref=ref or oid,
         oracle_id=record.oracle_id,
         printed_name=record.name,
+        zone=zone,
         owner=seat,
         controller=seat,
-        zone=zone,
-        known_to=[],
-        revealed_to=[],
+        known_to=(),
+        revealed_to=(),
     )
-    state.cards[oid] = card
-    if zone == "stack":
-        pass
-    elif top_of_library and zone == "library":
-        state.players[seat].zones["library"].append(oid)
-    else:
-        state.players[seat].zones[zone].append(oid)
-    return card
+    return place_zone_card(engine.state, card, seat=card.owner, strict=True, skip_stack=True)
 
 
 def _answer_scry(session: CommanderSession, seat: str, top_refs: list[str], bottom_refs: list[str]) -> None:

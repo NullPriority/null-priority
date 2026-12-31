@@ -7,10 +7,8 @@ Run target:
 
 from __future__ import annotations
 
-from tests import p2_session_fixture as p2_session
 
 import copy
-from dataclasses import replace
 import hashlib
 import json
 from pathlib import Path
@@ -19,10 +17,8 @@ from types import SimpleNamespace
 import unittest
 
 from quorune.carddb import CardDatabase, CardRecord
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, IdentitySnapshot, StackItem
-from quorune.oracle_ir import register_generated_programs
+from quorune.model import CardInstance, IdentitySnapshot, StackItem
 from quorune.permissions import CapabilityManager
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import (
@@ -37,7 +33,6 @@ from quorune.semantic_choices.tokens_counters_14_choices import (
     SierraFoodSacrificeTargetChoiceHandler,
 )
 from quorune.semantic_runtime import default_semantic_handler_registry
-from quorune.semantic_runtime.context import ReadOnlyHandlerContext
 from quorune.semantic_runtime.tokens_counters_12_runtime import (
     P2_B2_53_CAPABILITIES,
     SENTRY_BOT_COMBAT_CAPABILITY,
@@ -61,7 +56,6 @@ from quorune.semantic_runtime.tokens_counters_12_runtime import (
     SIERRA_NAME,
     SIERRA_ORACLE_ID,
     SIERRA_ORACLE_TEXT_HASH,
-    SentryBotCombatEnergyIntent,
     SentryBotEtbEnergyIntent,
     SierraCombatDamageIntent,
     SierraFoodSacrificePumpIntent,
@@ -74,9 +68,11 @@ from quorune.semantic_runtime.tokens_counters_12_runtime import (
     sierra_combat_damage_batch_matches,
     sierra_food_sacrifice_matches,
 )
-from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
 from tests.common import resolve_pinned_card_db
+from session_fixture_support import build_predicate_promoted_session
+from capability_registry_support import extend_registry_with_templates
+from tests.fake_query_host_support import RowsQueryStub
 
 ROOT = Path(__file__).resolve().parents[1]
 SPEC_PATH = ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b2_53.json"
@@ -99,66 +95,38 @@ _SB60_CAP_DEPS: dict[str, list[str]] = {
 
 
 def _cloned_registry_with_sb60_trusted() -> CapabilityRegistry:
-    default_reg = load_default_capability_registry()
     raw = read_capability_registry_document(REGISTRY_PATH)
-    tmpl = next(c for c in raw["capabilities"] if c.get("status") == "trusted")
+    tmpl_id = next(c["id"] for c in raw["capabilities"] if c.get("status") == "trusted")
     existing = {c["id"] for c in raw["capabilities"]}
-    for cap_id, deps in _SB60_CAP_DEPS.items():
-        if cap_id in existing:
-            continue
-        row = copy.deepcopy(tmpl)
-        row.update(id=cap_id, dependencies=deps, status="trusted", blockers=[])
-        raw["capabilities"].append(row)
-    reg = CapabilityRegistry(raw)
-    if default_reg.evidence_fingerprint is not None:
-        reg.mark_evidence_verified(default_reg.evidence_fingerprint)
-    return reg
+    specs = [
+        (cid, tmpl_id, {"dependencies": deps, "status": "trusted", "blockers": []})
+        for cid, deps in _SB60_CAP_DEPS.items()
+        if cid not in existing
+    ]
+    return extend_registry_with_templates(
+        REGISTRY_PATH,
+        specs,
+        evidence_fingerprint=load_default_capability_registry().evidence_fingerprint,
+        deep_copy=True,
+    )
 
 
 def _build_session(
     db: CardDatabase,
     seed: int = 6001,
 ) -> tuple[CommanderSession, CapabilityRegistry]:
-    deck = DeckDefinition(
-        "P2 SB60 Test",
-        [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 40)],
-        ["Isamaru, Hound of Konda"],
-    )
-    decks = {"A": deck, "B": deck, "C": deck, "D": deck}
     trusted_reg = _cloned_registry_with_sb60_trusted()
-    sem = SemanticRegistry()
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
-    register_generated_programs(
+    cap_set = set(P2_B2_53_CAPABILITIES)
+    session = build_predicate_promoted_session(
         db,
-        sem,
         records,
-        trust_level="provisional",
+        deck_name="P2 SB60 Test",
+        seed=seed,
         capability_registry=trusted_reg,
-        capability_profile="commander_review",
+        promote_predicate=lambda prog: bool(set(prog.capability_dependencies or ()) & cap_set),
+        opening_mode="none",
     )
-
-    target_keys: set[str] = set()
-    for rec in records:
-        for prog in list(sem.programs_for_oracle(rec.oracle_id)):
-            caps = set(prog.capability_dependencies or ())
-            if caps & set(P2_B2_53_CAPABILITIES):
-                closure = dict(prog.capability_closure or {})
-                closure["trusted"] = True
-                closure["blockers"] = []
-                sem.put(
-                    replace(
-                        prog,
-                        trust_level="trusted",
-                        requires_arbiter=False,
-                        capability_closure=closure,
-                    )
-                )
-                target_keys.add(prog.key)
-
-    config = GameConfig(seed=seed)
-    engine = CommanderEngine.create(db, decks, first_player="A", config=config, semantics=sem)
-    p2_session.trust_program_keys(engine, target_keys)
-    session = CommanderSession._from_opening(db, decks, engine)
     return session, trusted_reg
 
 
@@ -218,22 +186,12 @@ def _push_trigger_stack_item(
     return item
 
 
-class _MockQuery:
+class _MockQuery(RowsQueryStub):
     def __init__(self, active_seats: tuple[str, ...], rows: list[SimpleNamespace]):
-        self.active_seats = active_seats
-        self._rows = rows
-
-    def battlefield_objects(self, controller: str | None = None):
-        return tuple(
-            r for r in self._rows
-            if r.zone == "battlefield" and (controller is None or r.controller == controller)
-        )
+        super().__init__(rows, active_seats=active_seats)
 
     def object(self, ref: str, zones: tuple[str, ...] = ("battlefield",)):
-        for r in self._rows:
-            if r.ref == ref and r.zone in zones:
-                return r
-        return None
+        return super().object(ref, zones=zones)
 
 
 def _row_from_card(card, types: tuple[str, ...]) -> SimpleNamespace:

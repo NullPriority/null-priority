@@ -15,12 +15,17 @@ from ..semantic_runtime.mana_casting_08_runtime import (
     SUMMONS_NAME,
     SummonsOfSarumanCastChoiceIntent,
 )
+from .handler_mixins import TeamworkKeywordCastTimeHandlerMixin
 from .model import (
     ObjectChoice,
+    ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    intent_completion,
+    shared_actor_source_fallback,
 )
 from ..semantic_runtime.mana_casting_rise_saint_runtime import (
     RISE_AND_SHINE_DEPS,
@@ -50,27 +55,13 @@ from ..semantic_runtime.mana_casting_04_runtime import (
     legal_fantastic_four_modes,
     legal_reanimate_targets,
 )
-from .model import (
-    ScalarChoice,
-)
-from .model import automatic_preparation, intent_completion
-from .semantic_choice_helpers_01 import shared_extract_teamwork_fields_30ac214a as _extract_teamwork_fields
+from .payments import shared_extract_teamwork_fields_30ac214a as _extract_teamwork_fields
+from .response_extraction import shared_extract_optional_single_ref_from_field
 
 
 # === p2_b3_17_choices ===
 def _extract_optional_ref(response: Mapping[str, Any], field_name: str = "selected_ref") -> str | None:
-    raw = response.get(field_name)
-    if raw is None:
-        return None
-    if isinstance(raw, (list, tuple)):
-        if not raw:
-            return None
-        if len(raw) != 1 or not isinstance(raw[0], str) or not raw[0]:
-            raise SemanticChoiceError(f"Expected 0 or 1 card ref for {field_name!r}, got {raw!r}")
-        return raw[0]
-    if isinstance(raw, str):
-        return raw or None
-    raise SemanticChoiceError(f"Expected string, list, or None for {field_name!r}, got {raw!r}")
+    return shared_extract_optional_single_ref_from_field(response, field_name)
 
 
 @dataclass(frozen=True, slots=True)
@@ -321,8 +312,7 @@ class TheFantasticFourChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_34_version for {THE_FANTASTIC_FOUR_NAME}"
             )
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         trigger_kind = str(effect.get("trigger_kind") or "etb")
         trigger_spell_ref = str(effect.get("trigger_spell_ref") or "")
         turn_seq = int(effect.get("turn_sequence", _current_turn_sequence(context)))
@@ -385,8 +375,7 @@ class TheFantasticFourChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_34_version for {THE_FANTASTIC_FOUR_NAME}"
             )
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         trigger_kind = str(effect.get("trigger_kind") or "etb")
         trigger_spell_ref = str(effect.get("trigger_spell_ref") or "")
         turn_seq = int(effect.get("turn_sequence", _current_turn_sequence(context)))
@@ -430,7 +419,7 @@ class TheFantasticFourChoiceHandler:
 # ---------------------------------------------------------------------------
 
 @dataclass(frozen=True, slots=True)
-class TooEvilToStayDeadKeywordChoiceHandler:
+class TooEvilToStayDeadKeywordChoiceHandler(TeamworkKeywordCastTimeHandlerMixin):
     operation: str = TOO_EVIL_TO_STAY_DEAD_KEYWORD_OP
     handler_id: str = TOO_EVIL_TO_STAY_DEAD_KEYWORD_HANDLER_ID
     schema_version: int = 1
@@ -440,19 +429,6 @@ class TooEvilToStayDeadKeywordChoiceHandler:
     continuation_fields: tuple[str, ...] = ()
     replay_fixture: str = "too_evil_to_stay_dead_keyword"
 
-    def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        return automatic_preparation(
-            continuation_effect=None,
-            reason="teamwork_keyword_cast_time_cost",
-        )
-
-    def complete(
-        self,
-        effect: Mapping[str, Any],
-        response: Any,
-        context: Any,
-    ) -> SemanticChoiceCompletion:
-        return SemanticChoiceCompletion()
 
 
 # ---------------------------------------------------------------------------
@@ -485,8 +461,7 @@ class TooEvilToStayDeadChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_34_version for {TOO_EVIL_TO_STAY_DEAD_NAME}"
             )
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         turn_seq = int(effect.get("turn_sequence", _current_turn_sequence(context)))
         threshold, used_teamwork, teamwork_refs, already_paid = _extract_teamwork_fields(
             effect, TOO_EVIL_TO_STAY_DEAD_THRESHOLD
@@ -564,8 +539,7 @@ class TooEvilToStayDeadChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_34_version for {TOO_EVIL_TO_STAY_DEAD_NAME}"
             )
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         turn_seq = int(effect.get("turn_sequence", _current_turn_sequence(context)))
         threshold, used_teamwork, teamwork_refs, already_paid = _extract_teamwork_fields(
             effect, TOO_EVIL_TO_STAY_DEAD_THRESHOLD

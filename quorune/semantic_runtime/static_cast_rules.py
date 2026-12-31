@@ -28,6 +28,7 @@ from .battlefield_blitz import BattlefieldBlitzHandler, BattlefieldBlitzKind, Ba
 from .battlefield_cascade_grants import BattlefieldCascadeGrantHandler, BattlefieldCascadeGrantSpec
 from .battlefield_evoke_grants import BattlefieldEvokeGrantHandler, ElementalEvokeGrant
 from .battlefield_ripple_grants import BattlefieldRippleGrantHandler, BattlefieldRippleGrantSpec
+from ..rules.demonstrate import BattlefieldDemonstrateGrantHandler, BattlefieldDemonstrateGrantSpec
 from .component_registry import RuntimeComponentRegistry, exact_fields
 from .context import SemanticNodeError
 from .current_ability_components import battlefield_program_sources, program_is_current_on_source
@@ -361,7 +362,7 @@ class SplitSecondHandler:
 
 
 class StaticCastRuleRegistry(
-    RuntimeComponentRegistry[StaticCastRuleSourceContext, StaticCastRule | BattlefieldBlitzSpec | BattlefieldCascadeGrantSpec | BattlefieldRippleGrantSpec | ElementalEvokeGrant]
+    RuntimeComponentRegistry[StaticCastRuleSourceContext, StaticCastRule | BattlefieldBlitzSpec | BattlefieldCascadeGrantSpec | BattlefieldRippleGrantSpec | BattlefieldDemonstrateGrantSpec | ElementalEvokeGrant]
 ):
     pass
 
@@ -381,6 +382,7 @@ def default_static_cast_rule_registry() -> StaticCastRuleRegistry:
             BattlefieldBlitzHandler(BattlefieldBlitzKind.COMMANDER_HISTORY_REDUCTION),
             BattlefieldCascadeGrantHandler(),
             BattlefieldRippleGrantHandler(),
+            BattlefieldDemonstrateGrantHandler(),
             BattlefieldEvokeGrantHandler(),
             LinkedExileNameCastHandler(),
             StaticCastRuleHandler(
@@ -608,9 +610,9 @@ def _condition_applies(host: StaticCastRuleHost, rule: StaticCastRule, *, player
     if rule.condition is StaticCastCondition.ALWAYS:
         return True
     if rule.condition is StaticCastCondition.FIRST_CREATURE_THIS_TURN:
-        from _quorune_rules_native import native_first_creature_cast_available
+        from ..native_rules import native
 
-        return native_first_creature_cast_available(host._current_turn_history("spell_cast"), rule.source_controller)
+        return native.native_first_creature_cast_available(host._current_turn_history("spell_cast"), rule.source_controller)
     if rule.condition is StaticCastCondition.COMBAT:
         return host.state.phase == "combat"
     if rule.condition is StaticCastCondition.SOURCE_CONTROLLER_TURN:

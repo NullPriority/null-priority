@@ -3,7 +3,6 @@ from __future__ import annotations
 import scenario_protocol_fixture as scenario
 from pathlib import Path
 import json
-import tempfile
 import unittest
 from unittest import mock
 
@@ -13,7 +12,7 @@ from quorune.drawing import DrawPermission
 from quorune.engine import CommanderEngine
 from quorune.model import StackItem
 from quorune.projection import StateProjector
-from quorune.record import authoritative_state_hash, checkpoint_envelope, replay_record
+from quorune.record import authoritative_state_hash, checkpoint_envelope
 from quorune.semantic_choices import (
     SemanticChoiceContext,
     SemanticChoiceContinuation,
@@ -26,6 +25,7 @@ from quorune.semantics import SemanticProgram
 from quorune.semantic_runtime import current_draw_permission
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from engine_advance_support import keep_all_and_reset_priority
 
 
 def query(*, permission_a: DrawPermission, permission_b: DrawPermission):
@@ -210,11 +210,7 @@ class OptionalDrawChoiceIntegrationTests(unittest.TestCase):
             seed=121301,
             auto_pass_empty=False,
         )
-        keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
+        engine = keep_all_and_reset_priority(session, keep_all_fn=keep_all)
         program = SemanticProgram(
             key="test:optional-draw-replay",
             label="Optional draw replay witness",
@@ -278,11 +274,7 @@ class OptionalDrawChoiceIntegrationTests(unittest.TestCase):
             seed=121303,
             auto_pass_empty=False,
         )
-        keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
+        engine = keep_all_and_reset_priority(session, keep_all_fn=keep_all)
         source = next(
             card
             for card in engine.state.cards.values()

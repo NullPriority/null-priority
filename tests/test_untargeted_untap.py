@@ -108,11 +108,8 @@ class UntargetedUntapCompilerTests(unittest.TestCase):
         discard=next(e for e in node.effects if e['op']=='choose_cards_apnap');self.assertEqual((),fixed_affected_player_discard_node_capabilities(effects=(discard,),target_schema=None,mechanic_ids=('fixed-affected-player-discard','cr-402-hand')))
 
     def test_controller_discard_owner_withdrawal_closes_whole_ordered_program(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index,discover_tests
-        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json');next(r for r in raw['capabilities'] if r['id']=='choice.affected_player.fixed_controller_discard').update(status='blocked',blockers=['controller discard withdrawn']);registry=CapabilityRegistry(raw);index=build_index(registry_value=raw,declaration_source=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json'),discovered_test_ids=set(discover_tests(ROOT).values()));registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+        from capability_evidence_support import build_verified_capability_registry
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json');next(r for r in raw['capabilities'] if r['id']=='choice.affected_player.fixed_controller_discard').update(status='blocked',blockers=['controller discard withdrawn']);registry = build_verified_capability_registry(raw)
         for text,exact in (('Draw two cards, then discard two cards. Untap up to three lands.',False),('Whenever this creature attacks, you may draw a card. If you do, discard a card.',False),('Untap up to three lands.',True),('Draw a card.',True)):
             self.assertEqual(exact,compile_oracle_card(replace(query_record(text),type_line='Instant'),capability_registry=registry).status=='exact')
 
@@ -146,14 +143,12 @@ class UntargetedUntapCompilerTests(unittest.TestCase):
             p=compile_best_available_card_program(database,record,semantic_registry=semantics,capability_registry=registry,capability_profile='commander_review');self.assertEqual('capability_closed',p.trust_closure['trust_basis']);self.assertTrue(bind_card_program_runtime(p,capability_registry=registry,profile='commander_review')['strict_capability_ready'])
 
     def test_verified_owner_withdrawal_keeps_ordinary_target_untap(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from scripts.update_capability_evidence import discover_tests
         original=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json');declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json');known=set(discover_tests(ROOT).values())
         for withdrawn in (UNTARGETED_UNTAP_CAPABILITY,'permanent.untap.effect'):
-            raw=deepcopy(original);next(r for r in raw['capabilities'] if r['id']==withdrawn).update(status='blocked',blockers=['untap owner withdrawn']);registry=CapabilityRegistry(raw)
-            index=build_index(registry_value=raw,declaration_source=declarations,discovered_test_ids=known);registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+            raw=deepcopy(original);next(r for r in raw['capabilities'] if r['id']==withdrawn).update(status='blocked',blockers=['untap owner withdrawn']);registry = build_verified_capability_registry(raw, declaration_source=declarations, discovered_test_ids=known)
             for text,exact in (('Untap up to three lands.',False),('Untap target creature.',withdrawn==UNTARGETED_UNTAP_CAPABILITY),('Draw a card.',True)):
                 ir=compile_oracle_card(replace(query_record(text),type_line='Instant'),capability_registry=registry);self.assertEqual(exact,ir.status=='exact')
 

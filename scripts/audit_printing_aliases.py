@@ -8,6 +8,15 @@ from __future__ import annotations
 import argparse
 import json
 from pathlib import Path
+import sys
+
+if __package__:
+    from .tooling_io import read_json
+else:
+    _SCRIPTS_DIR = str(Path(__file__).resolve().parent)
+    if _SCRIPTS_DIR not in sys.path:
+        sys.path.insert(0, _SCRIPTS_DIR)
+    from tooling_io import read_json
 
 from quorune.carddb import file_sha256
 from quorune.card_printing import reviewed_printing_aliases, validate_printing_aliases
@@ -71,7 +80,7 @@ def main():
     parser.add_argument("--candidate", action="store_true")
     args = parser.parse_args()
     root = args.sources
-    manifest = json.loads((root / "current.json").read_bytes())
+    manifest = read_json(root / "current.json")
     oracle = _archive(root, manifest, "oracle_cards")
     all_cards = _archive(root, manifest, "all_cards")
     rows = collect_aliases(iter_jsonl(oracle), iter_jsonl(all_cards))

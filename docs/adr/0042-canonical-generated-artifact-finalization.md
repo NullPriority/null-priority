@@ -12,12 +12,23 @@ date: "2026-08-08"
 
 # ADR 0042: canonical generated-artifact finalization
 
+## Current workflow status
+
+The single-owner manifest and dependency-order principles remain current.
+The historical pre-commit full-write requirement, receipt-gated pre-push hook,
+and check-only PR workflow described below have been superseded by the current
+[generated reports workflow](../development/ci-pipeline.md#generated-reports)
+and [incremental owner reuse](../development/ci-pipeline.md#incremental-local-report-reuse).
+Ordinary pushes use fast ref and tracked-file safety checks; required CI
+generates artifact-delivered reports. Local cache warming is optional and does
+not grant acceptance. The original decision narrative is retained below.
+
 ## Context
 
-Quorune tracks generated rules, compiler, architecture, readiness, and coverage
-artifacts because they are reviewable public evidence and inputs to other
-reports. Their writers previously appeared as duplicated command lists in CI,
-local guidance, and agent instructions. Some outputs consumed other generated
+Null Priority tracks generated rules, compiler, architecture, readiness, and
+coverage artifacts because they are reviewable public evidence and inputs to
+other reports. Their writers previously appeared as duplicated command lists
+in CI, local guidance, and agent instructions. Some outputs consumed other generated
 outputs, but that dependency order was not machine-readable. A contributor
 could therefore refresh one report, invalidate a downstream report, and learn
 about the omission only after exact-head CI had already run broad jobs.

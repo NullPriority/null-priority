@@ -252,7 +252,7 @@ class EntrantPowerBranchTests(InheritedNativeFixture, unittest.TestCase):
             self.assertTrue(compile_oracle_card(
                 synthetic, capability_registry=self.registry, capability_profile=PROFILE,
             ).material_residuals)
-        with patch("quorune.compiler.trigger_result_templates._entrant_power_branch_result", return_value=None):
+        with patch("quorune.compiler.trigger_control_and_counter_results._entrant_power_branch_result", return_value=None):
             compiled = compile_oracle_card(card, capability_registry=self.registry, capability_profile=PROFILE)
             self.assertTrue(compiled.material_residuals)
             self.assertTrue(any("mana.production.public_quantity" in node.capability_dependencies
@@ -358,7 +358,7 @@ class EntrantPowerBranchTests(InheritedNativeFixture, unittest.TestCase):
             self.assertNotEqual("exact", compile_oracle_card(
                 altered_card, capability_registry=self.registry, capability_profile=PROFILE,
             ).status)
-        with patch("quorune.compiler.trigger_result_templates._entrant_power_branch_result", return_value=None):
+        with patch("quorune.compiler.trigger_control_and_counter_results._entrant_power_branch_result", return_value=None):
             self.assertNotEqual("exact", compile_oracle_card(
                 card, capability_registry=self.registry, capability_profile=PROFILE,
             ).status)
@@ -400,7 +400,7 @@ class EntrantStatGapLifeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(bind_semantic_program_runtime(
             wrong_result, profile="commander_review", capability_registry=self.registry,
         )["strict"])
-        with patch("quorune.compiler.trigger_result_templates._entrant_power_branch_result", return_value=None):
+        with patch("quorune.compiler.trigger_control_and_counter_results._entrant_power_branch_result", return_value=None):
             self.assertNotEqual("exact", compile_oracle_card(card, **options).status)
 
     def enter(self, game, creature):

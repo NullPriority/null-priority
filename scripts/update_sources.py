@@ -6,14 +6,23 @@ import gzip
 import json
 from pathlib import Path
 import shutil
+import sys
 import tempfile
 from urllib.parse import urlparse
+
+if __package__:
+    from scripts.tooling_io import read_json, sha256_file, write_json
+else:
+    _tooling_dir = str(Path(__file__).resolve().parent)
+    if _tooling_dir not in sys.path:
+        sys.path.insert(0, _tooling_dir)
+    from tooling_io import read_json, sha256_file, write_json  # type: ignore[no-redef]
 
 from quorune.bulk import (
     DATABASE_SOURCES, _download_bulk_item, build_discovered_database,
     compare_database_sources, database_metadata, fetch_bulk_manifest, source_timestamp,
 )
-from quorune.carddb import SCHEMA_VERSION, file_sha256
+from quorune.carddb import SCHEMA_VERSION
 from quorune.rules.capabilities import read_capability_registry_document
 from quorune.rules_corpus import (
     _download, compare_rule_indexes, locate_official_rules_txt,
@@ -58,11 +67,11 @@ def verified(directory, entry):
     path = (directory / name).resolve()
     if not path.is_relative_to(directory.resolve()):
         raise ValueError("cache entry points outside staging directory")
-    return path.is_file() and path.stat().st_size > 0 and file_sha256(path) == entry.get("sha256")
+    return path.is_file() and path.stat().st_size > 0 and sha256_file(path) == entry.get("sha256")
 
 
 def describe(file, **fields):
-    return dict(fields, file=file.name, sha256=file_sha256(file))
+    return dict(fields, file=file.name, sha256=sha256_file(file))
 
 
 def rules_entry(temp, url, index):
@@ -180,7 +189,7 @@ def profile_impact(previous, staged_sha256, capabilities, decisions, impact):
 
 def staged_impact(directory):
     def read(path):
-        return json.loads(path.read_text(encoding="utf-8"))
+        return read_json(path)
 
     entry = read(directory / "current.json")["rules"]
     if not verified(directory, entry):
@@ -213,9 +222,9 @@ def run(directory, *, update=False, printings=False):
     items, payload = fetch_bulk_manifest()
     plan = source_plan(items, locate_official_rules_txt(), printings)
     receipt = directory / "current.json"
-    saved = json.loads(receipt.read_text(encoding="utf-8")) if receipt.exists() else {}
-    index = json.loads((ROOT / "rules/rule-index.json").read_text(encoding="utf-8"))
-    manifest = json.loads((ROOT / "rules/manifest.json").read_text(encoding="utf-8"))
+    saved = read_json(receipt) if receipt.exists() else {}
+    index = read_json(ROOT / "rules/rule-index.json")
+    manifest = read_json(ROOT / "rules/manifest.json")
     pending = []
     for key, version in plan.items():
         entry = saved.get(key, {})
@@ -271,7 +280,7 @@ def run(directory, *, update=False, printings=False):
             metadata = database_metadata(db)
             for key, prefix in DATABASE_SOURCES.items():
                 file = bulk / Path(urlparse(items[key].download_uri).path).name
-                if file_sha256(file) != metadata[prefix + "_source_sha256"]:
+                if sha256_file(file) != metadata[prefix + "_source_sha256"]:
                     raise ValueError(f"archive digest mismatch for {key}")
                 entries[key] = describe(file, **plan[key])
         if "all_cards" in pending:
@@ -287,12 +296,10 @@ def run(directory, *, update=False, printings=False):
             file = folder / entry["file"]
             destination = directory / entry["sha256"] / file.name
             destination.parent.mkdir(exist_ok=True)
-            if not destination.exists() or file_sha256(destination) != entry["sha256"]:
+            if not destination.exists() or sha256_file(destination) != entry["sha256"]:
                 file.replace(destination)
             entry["file"] = destination.relative_to(directory).as_posix()
-        staged = temp / "current.json"
-        staged.write_text(json.dumps({**saved, **entries}, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-        staged.replace(receipt)
+        write_json(receipt, {**saved, **entries}, indent=2, sort_keys=True, ensure_ascii=True, trailing_newline=True, atomic=True, mkdir=False)
     if printings:
         report["printing_aliases"] = printing_alias_status({**saved, **entries})
     report.update(updated=pending, pending=[])

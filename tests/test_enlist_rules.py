@@ -21,6 +21,8 @@ from test_qualified_zone_event_queries import query_record
 import test_bound_effect_programs as witnesses
 import test_counter_placement_events as counter_witnesses
 from native_database_fixture import native_database_teardown, finish_bound_native_database
+from engine_advance_support import reset_to_combat_step
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 class EnlistCompilerTests(unittest.TestCase):
@@ -102,6 +104,7 @@ class ExertAttackCompilerTests(unittest.TestCase):
                 source_prevention_dependencies({**effect, **change})
 
 
+@bind_witness_methods(witnesses.BoundEffectProgramRuntimeTests, "session", "add", "checkpoint", "replay", "resolve")
 class ExertAttackRuntimeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -109,15 +112,9 @@ class ExertAttackRuntimeTests(unittest.TestCase):
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/exert-cards.json'],path)
         finish_bound_native_database(cls, path, deck_name='Exert')
     tearDownClass = native_database_teardown()
-    session=witnesses.BoundEffectProgramRuntimeTests.session
-    add=witnesses.BoundEffectProgramRuntimeTests.add
-    checkpoint=witnesses.BoundEffectProgramRuntimeTests.checkpoint
-    replay=witnesses.BoundEffectProgramRuntimeTests.replay
-    resolve=witnesses.BoundEffectProgramRuntimeTests.resolve
 
     def attacks(self,s):
-        e=s.engine;e.permissions.invalidate_current();e.state.pending_decision=None;e.state.priority_player=None;e.state.priority_passes=[]
-        e.state.started=True;e.state.active_player='A';e.state.phase='combat';e.state.step='declare_attackers'
+        e = reset_to_combat_step(s.engine, 'declare_attackers')
         e.state.phase_index=TURN_STEPS.index(('combat','declare_attackers'));e._issue_attackers()
         self.assertEqual('combat.attackers',e.state.pending_decision.kind)
 
@@ -403,6 +400,7 @@ class ExertAttackRuntimeTests(unittest.TestCase):
         self.assertEqual(['C'],first.annotations['exert_next_untap_players']);self.assertNotIn('exert_next_untap_players',second.annotations)
 
 
+@bind_witness_methods(witnesses.BoundEffectProgramRuntimeTests, "session", "add", "checkpoint", "replay")
 class EnlistRuntimeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -410,15 +408,10 @@ class EnlistRuntimeTests(unittest.TestCase):
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/enlist-cards.json'],path)
         cls.db=CardDatabase(path);cls.registry=load_default_capability_registry();cls.deck=DeckDefinition('Enlist',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
     tearDownClass = native_database_teardown()
-    session=witnesses.BoundEffectProgramRuntimeTests.session
-    add=witnesses.BoundEffectProgramRuntimeTests.add
-    checkpoint=witnesses.BoundEffectProgramRuntimeTests.checkpoint
-    replay=witnesses.BoundEffectProgramRuntimeTests.replay
     resolve=counter_witnesses.CounterPlacementEventRuntimeTests.resolve
 
     def attacks(self,s):
-        e=s.engine;e.permissions.invalidate_current();e.state.pending_decision=None;e.state.priority_player=None;e.state.priority_passes=[]
-        e.state.started=True;e.state.active_player='A';e.state.phase='combat';e.state.step='declare_attackers';e.state.phase_index=TURN_STEPS.index(('combat','declare_attackers'));e._issue_attackers()
+        e = reset_to_combat_step(s.engine, 'declare_attackers', phase_index=TURN_STEPS.index(('combat','declare_attackers')), issue_attackers=True)
         self.assertEqual('combat.attackers',e.state.pending_decision.kind)
 
     def test_actual_faithbonder_enlists_eligible_body_then_growth_and_replay(self):

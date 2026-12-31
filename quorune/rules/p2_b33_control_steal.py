@@ -16,6 +16,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
+from .dependency_validators import is_creature_mapping
 from .p2_common import state_replay_hash
 
 
@@ -42,13 +43,7 @@ CLUE_TOKEN_DEFINITION: dict[str, Any] = {
 
 
 def _is_creature(obj: Mapping[str, Any]) -> bool:
-    if obj.get("is_creature") is True:
-        return True
-    types = obj.get("types")
-    if isinstance(types, (list, tuple, set)) and types:
-        return any(str(t).strip().casefold() == "creature" for t in types)
-    type_line = str(obj.get("type_line", "")).casefold()
-    return "creature" in type_line
+    return is_creature_mapping(obj, types_authoritative=True)
 
 
 def _is_artifact(obj: Mapping[str, Any]) -> bool:

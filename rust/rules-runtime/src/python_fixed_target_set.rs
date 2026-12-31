@@ -1,13 +1,11 @@
 //! Validation and intent lowering shared by homogeneous target-set handlers.
 
-use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::{PyBool, PyDict, PyList, PySet, PyString};
+use pyo3::types::{PyBool, PyList, PySet, PyString};
 
 use crate::python_announced_graveyard_animation::AnnouncedGraveyardAnimation as Animated;
 use crate::python_scalar_bridge::{
-    Value, attr, call, dict_copy, exact_int, fields, get, map, sequence, string, truth, tuple,
-    values,
+    Value, attr, call, dict_copy, exact_int, fields, get, sequence, string, truth, tuple, values,
 };
 
 const INTENTS: &str = "quorune.semantic_runtime.intents";

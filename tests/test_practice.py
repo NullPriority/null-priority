@@ -271,6 +271,53 @@ class PracticeStoreTests(unittest.TestCase):
         return save_practice_setup(self.store, self.owner, name="My opening", deck_id=self.deck_id,
                                    deck=self.deck, catalog_hash="a" * 64, first_player="B")
 
+    def test_owner_exit_is_scoped_to_the_persisted_tutorial_and_seat(self):
+        from server.guided_practice import LEGACY_DUEL
+        from server.practice import owned_tutorial_status
+
+        for index, recipe in enumerate((DUEL, LEGACY_DUEL, TABLE, next(iter(RECIPES)))):
+            with self.subTest(recipe=recipe):
+                setup = lesson_setup(self.store, self.owner, recipe, "a" * 64)
+                opponents = (position(RECIPES[recipe])[2][1],) if recipe in RECIPES else opponent_decks(recipe)
+                room = create_practice_room(self.store, self.owner, setup, opponents[0],
+                                            tuple({} for _ in range(1 + len(opponents))), extra=opponents[1:])
+                game = f"{900 + index:032x}"
+                self.store.commit_started_game(room.room_id, game, "fixture", 7, save_record=lambda: None,
+                                               expected_roster=self.store.start_spec(room.room_id, self.owner).roster)
+                self.assertEqual("active", owned_tutorial_status(self.store, game, self.owner, self.owner_token))
+                self.assertIsNone(owned_tutorial_status(self.store, game, self.stranger, self.stranger_token))
+                with self.store._connection(write=True) as db:
+                    db.execute("UPDATE room_members SET spectator=1 WHERE room_id=? AND guest_id=?",
+                               (room.room_id, self.owner))
+                self.assertIsNone(owned_tutorial_status(self.store, game, self.owner, self.owner_token))
+
+    def test_normal_departures_and_completed_lesson_never_call_abort(self):
+        from server.app import ServerRuntime
+        from unittest.mock import AsyncMock
+
+        runtime = SimpleNamespace(store=self.store, abandon_game=AsyncMock())
+        for index, kind in enumerate(("practice", "match", "complete")):
+            with self.subTest(kind=kind):
+                setup = (lesson_setup(self.store, self.owner, DUEL, "a" * 64)
+                         if kind == "complete" else self.new_setup())
+                opponent = opponent_decks(DUEL)[0] if kind == "complete" else practice_opponent_deck(setup.opponent_recipe)
+                room = create_practice_room(self.store, self.owner, setup, opponent, ({}, {}))
+                game = f"{950 + index:032x}"
+                self.store.commit_started_game(room.room_id, game, "fixture", 7, save_record=lambda: None,
+                                               expected_roster=self.store.start_spec(room.room_id, self.owner).roster)
+                if kind == "match":
+                    with self.store._connection(write=True) as db:
+                        db.execute("DELETE FROM practice_rooms WHERE room_id=?", (room.room_id,))
+                if kind == "complete":
+                    self.store.update_game_state(game, 7, "complete")
+                before = self.store.game_row(game)
+                asyncio.run(ServerRuntime.leave_game_room(runtime, game, self.owner, self.owner_token))
+                self.assertEqual(before, self.store.game_row(game))
+                runtime.abandon_game.assert_not_awaited()
+                with self.store._connection() as db:
+                    self.assertIsNotNone(db.execute("SELECT 1 FROM game_room_departures WHERE game_id=? AND guest_id=?",
+                                                    (game, self.owner)).fetchone())
+
     def test_advanced_recipes_retain_seed_order_and_credentialless_opponents(self):
         from collections import Counter
         from random import Random
@@ -555,6 +602,142 @@ class PracticeAppRestartTests(unittest.TestCase):
             with CardDatabase(card_path) as database:
                 result = replay_record(settings.game_root / game_id, database, verify=True)
             self.assertTrue(result["ok"], result)
+
+
+class TutorialExitTests(unittest.TestCase):
+    def setUp(self):
+        root = Path(self.enterContext(TemporaryDirectory()))
+        fixtures = ROOT / "tests" / "fixtures"
+        build_fixture_database([
+            fixtures / "bound-effect-program-cards.json",
+            fixtures / "browser-lifecycle-cards.json",
+            fixtures / "activated-self-transform-cards.json",
+        ], root / "cards.sqlite3")
+        self.games = root / "games"
+        settings = ServerSettings(
+            card_db=root / "cards.sqlite3", database=root / "server.sqlite3", game_root=self.games,
+            bulk_dir=root / "bulk", card_snapshot_dir=root / "snapshots", image_cache=root / "images",
+            static_dir=root / "web", auto_update_cards=False,
+        )
+        # Use the real lesson endpoint, actor and writer with small decks and no background moves.
+        self.enterContext(patch("server.practice.student_deck", return_value=fixture_deck()))
+        self.enterContext(patch("server.practice_routes.opponent_decks",
+                                return_value=(practice_opponent_deck("passing-v1"),)))
+        self.enterContext(patch("server.practice_routes.LessonPool.take", return_value=None))
+        self.enterContext(patch("server.app.attach_practice_runner", return_value=None))
+        self.client = self.enterContext(TestClient(create_app(settings)))
+        self.runtime = self.client.app.state.runtime
+        self.store = self.runtime.store
+        guest, self.token = self.store.create_guest("Student")
+        self.owner = guest["guest_id"]
+        self.headers = {"Authorization": "Bearer " + self.token}
+
+    def lesson(self):
+        response = self.client.post("/api/v1/me/practice/learn/duel", headers=self.headers)
+        self.assertEqual(201, response.status_code, response.text)
+        return response.json()["game_id"]
+
+    def exit(self, game, **headers):
+        return self.client.delete(f"/api/v1/games/{game}/room-membership", headers={**self.headers, **headers})
+
+    def departures(self, game):
+        with self.store._connection() as db:
+            return [row[0] for row in db.execute(
+                "SELECT guest_id FROM game_room_departures WHERE game_id = ?", (game,),
+            )]
+
+    def test_active_and_paused_exit_retains_record_and_unrelated_lesson(self):
+        import json
+        from server.request_auth import COOKIE_NAME
+
+        first = self.lesson()
+        second = self.lesson()
+        self.client.cookies.set(COOKIE_NAME, self.token)
+        for _ in range(2):
+            with self.client.websocket_connect(f"/api/v1/games/{first}/stream",
+                                               headers={"origin": "http://testserver"}) as socket:
+                self.assertEqual("pilot:A", socket.receive_json()["packet"]["principal"])
+            self.assertEqual("active", self.store.game_row(first)["status"])
+            self.assertEqual([], self.departures(first))
+        paused = self.client.post(f"/api/v1/games/{second}/stop", headers=self.headers, json={"reason": "Lesson break"})
+        self.assertEqual(200, paused.status_code, paused.text)
+        for game, status in ((first, "active"), (second, "paused")):
+            with self.subTest(status=status):
+                row = self.store.game_row(game)
+                self.assertEqual(status, row["status"])
+                path = self.games / game / "manifest.json"
+                before = json.loads(path.read_bytes())
+                response = self.exit(game)
+                self.assertEqual(200, response.status_code, response.text)
+                self.assertEqual({"left": True}, response.json())
+                closed = json.loads(path.read_bytes())
+                self.assertEqual(("aborted", None, False), (closed["status"], closed["winner"], closed["draw"]))
+                self.assertEqual("aborted", closed["abort_reason"]["kind"])
+                self.assertEqual(before["final_state_hash"], closed["final_state_hash"])
+                self.assertEqual("aborted", self.store.game_row(game)["status"])
+                self.assertEqual(row["state_revision"], self.store.game_row(game)["state_revision"])
+                self.assertEqual((row["room_id"], "A"), self.store.game_access(game, self.owner))
+                with patch.object(self.runtime, "abandon_game") as repeated:
+                    self.assertEqual(200, self.exit(game).status_code)
+                    repeated.assert_not_called()
+                self.assertEqual(closed, json.loads(path.read_bytes()))
+                self.assertEqual([self.owner], self.departures(game))
+                if game == first:
+                    self.assertEqual("paused", self.store.game_row(second)["status"])
+                    self.assertEqual([], self.departures(second))
+
+    def test_foreign_spectator_bad_tab_and_revoked_session_cannot_end_lesson(self):
+        from server.request_auth import COOKIE_NAME
+
+        game = self.lesson()
+        stranger, other = self.store.create_guest("Student")
+        self.client.cookies.set(COOKIE_NAME, self.token)
+        url = f"/api/v1/games/{game}/room-membership"
+        self.assertEqual(403, self.client.delete(url).status_code)
+        self.assertEqual(401, self.exit(game, Authorization="Bearer invalid").status_code)
+        self.assertEqual(400, self.exit(game, **{"X-Commander-Tab": "invalid"}).status_code)
+        self.assertEqual(403, self.exit(game, Authorization="Bearer " + other).status_code)
+        with self.store._connection(write=True) as db:
+            db.execute("INSERT INTO room_members(room_id, guest_id, spectator, joined_at) "
+                       "SELECT room_id, ?, 1, ? FROM games WHERE game_id = ?", (stranger["guest_id"], utc_now(), game))
+        with patch.object(self.runtime, "abandon_game") as abort:
+            self.assertEqual(200, self.exit(game, Authorization="Bearer " + other).status_code)
+            abort.assert_not_called()
+        real = self.runtime.abandon_game
+
+        async def revoke_before_admission(game_id, reason, *, admit):
+            self.store.revoke_session(self.token)
+            await real(game_id, reason, admit=admit)
+
+        with patch.object(self.runtime, "abandon_game", new=revoke_before_admission):
+            self.assertEqual(403, self.exit(game).status_code)
+        self.assertEqual("active", self.store.game_row(game)["status"])
+        self.assertEqual([], self.departures(game))
+
+    def test_concurrent_exit_and_failed_close_are_retryable(self):
+        from quorune.runtime import GameLifecycleConflict
+
+        game = self.lesson()
+        with patch.object(self.runtime, "abandon_game", side_effect=GameLifecycleConflict("Still active")):
+            self.assertEqual(409, self.exit(game).status_code)
+        self.assertEqual([], self.departures(game))
+        self.assertEqual("active", self.store.game_row(game)["status"])
+
+        async def concurrent_exits():
+            # Both requests must read active before either queues its abort.
+            barrier = asyncio.Barrier(2)
+            real = self.runtime.abandon_game
+
+            async def race(game_id, reason, *, admit):
+                await asyncio.wait_for(barrier.wait(), timeout=5)
+                await real(game_id, reason, admit=admit)
+
+            with patch.object(self.runtime, "abandon_game", new=race):
+                await asyncio.gather(*(self.runtime.leave_game_room(game, self.owner, self.token) for _ in range(2)))
+
+        self.client.portal.call(concurrent_exits)
+        self.assertEqual("aborted", self.store.game_row(game)["status"])
+        self.assertEqual([self.owner], self.departures(game))
 
 
 class PracticePolicyTests(unittest.TestCase):

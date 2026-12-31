@@ -24,12 +24,18 @@ from quorune.object_query import ObjectQuerySpec
 from quorune.record import (
     checkpoint_envelope,
     deck_list_fingerprints,
-    replay_record,
 )
 from quorune.targets import TargetGroup
 from quorune.util import stable_json
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from stack_item_support import put_spell_card_on_stack
+from engine_advance_support import (
+    clear_engine_priority,
+    enter_main_grant_and_reset_checkpoint,
+)
+from tests.engine_card_fixture_support import bind_witness_methods
+import test_bound_effect_programs as _witness_mod
 
 
 class EntryCopyContractTests(unittest.TestCase):
@@ -170,6 +176,7 @@ class EntryCopyContractTests(unittest.TestCase):
         self.assertNotEqual('exact', compile_oracle_card(record(text, 'Creature — Shapeshifter'), capability_registry=registry).status)
 
 
+@bind_witness_methods(_witness_mod.BoundEffectProgramRuntimeTests, "session", "add", "ready", "checkpoint", "resolve", "replay")
 class EntryCopyRuntimeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -187,13 +194,6 @@ class EntryCopyRuntimeTests(unittest.TestCase):
 
     tearDownClass = native_database_teardown()
 
-    from test_bound_effect_programs import BoundEffectProgramRuntimeTests as _witnesses
-    session = _witnesses.session
-    add = _witnesses.add
-    ready = _witnesses.ready
-    checkpoint = _witnesses.checkpoint
-    resolve = _witnesses.resolve
-    replay = _witnesses.replay
 
     def test_actual_tapped_land_copies_can_decline_and_preserve_the_selected_values(self):
         import json
@@ -530,9 +530,7 @@ class CopyObjectLifecycleTests(unittest.TestCase):
             prepared_rules_by_players=self.prepared_rules_by_players,
         )
         keep_all(session)
-        session.engine.permissions.invalidate_current()
-        session.engine.state.pending_decision = None
-        session.engine.state.priority_player = None
+        clear_engine_priority(session.engine)
         return session
 
     @staticmethod
@@ -547,30 +545,15 @@ class CopyObjectLifecycleTests(unittest.TestCase):
         *,
         ref: str,
     ) -> StackItem:
-        card = self.card(engine, owner, name)
-        engine._remove_from_zone(card)
-        engine._reset_zone_change(card, "stack")
-        card.zone = "stack"
-        card.controller = owner
-        card.known_to = list(engine.seats)
-        card.revealed_to = list(engine.seats)
-        item = StackItem(
-            stack_id=engine._stable_runtime_id("stack", ref),
+        return put_spell_card_on_stack(
+            self,
+            engine,
+            owner,
+            name,
             ref=ref,
-            kind="spell",
-            controller=owner,
-            label=name,
-            card_object_id=card.object_id,
-            default_destination=(
-                "battlefield"
-                if self.db.lookup(name).is_permanent_spell
-                else "graveyard"
-            ),
-            visibility=list(engine.seats),
-            context={"dynamic_effects": []},
+            is_permanent_spell=self.db.lookup(name).is_permanent_spell,
+            card=self.card(engine, owner, name),
         )
-        engine.state.stack.append(item)
-        return item
 
     def copy_spell(self, engine, original: StackItem) -> StackItem:
         return engine._copy_stack_item(
@@ -937,14 +920,7 @@ class CopyObjectLifecycleTests(unittest.TestCase):
         )
         copied = self.copy_spell(engine, original)
         copy_object = engine.state.cards[copied.card_object_id]
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
-        engine._grant_priority("A")
-        engine._issue_priority("A")
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        enter_main_grant_and_reset_checkpoint(session, 'A', checkpoint_fn=checkpoint_envelope)
 
         first = scenario.accepted_action(self, session.act,
             "pilot:A",
@@ -967,6 +943,7 @@ class CopyObjectLifecycleTests(unittest.TestCase):
         replay = assert_saved_fixture_replay(self, session, "copy-record")
 
 
+@bind_witness_methods(EntryCopyRuntimeTests, "session", "add", "ready", "checkpoint", "resolve", "replay")
 class EntryCopySelectorRuntimeTests(unittest.TestCase):
     register_fixture_cards_on_add = True
 
@@ -978,12 +955,6 @@ class EntryCopySelectorRuntimeTests(unittest.TestCase):
     def tearDownClass(cls):
         EntryCopyRuntimeTests.tearDownClass.__func__(cls)
 
-    session = EntryCopyRuntimeTests.session
-    add = EntryCopyRuntimeTests.add
-    ready = EntryCopyRuntimeTests.ready
-    checkpoint = EntryCopyRuntimeTests.checkpoint
-    resolve = EntryCopyRuntimeTests.resolve
-    replay = EntryCopyRuntimeTests.replay
 
     def assert_original_closed(self, name):
         from quorune.card_programs import bind_card_program_runtime

@@ -588,22 +588,7 @@ def valid_revealed_permanent_counter(effect, player="$controller"):
             and dict(effect) == revealed_permanent_counter_effect(player))
 
 
-def fixed_library_selection_node_capabilities(
-    *,
-    effects: Sequence[Mapping[str, object]],
-    target_schema: Mapping[str, object] | None,
-    mechanic_ids: Iterable[str],
-) -> tuple[str, ...]:
-    """Recognize only one closed fixed controller library selection."""
-
-    mechanics = {str(value).casefold() for value in mechanic_ids}
-    if (
-        FIXED_LIBRARY_SELECTION_MECHANIC not in mechanics
-        or len(effects) != 1
-        or target_schema is not None
-    ):
-        return ()
-    effect = effects[0]
+def _early_versioned_or_shape_capabilities(effect) -> tuple[str, ...] | None:
     from .defender_land_reveal import is_reveal, reveal_dependencies
 
     if effect.get("schema_version") == REVEALED_PERMANENT_COUNTER_VERSION:
@@ -659,6 +644,15 @@ def fixed_library_selection_node_capabilities(
             return window_dependencies(effect)
         except (TypeError, ValueError, KeyError):
             return ()
+    return None
+
+
+def _delegated_effect_capabilities(
+    effect,
+    *,
+    effects: Sequence[Mapping[str, object]],
+    target_schema: Mapping[str, object] | None,
+) -> tuple[str, ...] | None:
     from ..hideaway_model import uses_hideaway_selection
     if uses_hideaway_selection(effect):
         from .hideaway_library import hideaway_selection_node_capabilities
@@ -694,6 +688,10 @@ def fixed_library_selection_node_capabilities(
         except (TypeError, ValueError):
             return ()
         return (FIXED_LIBRARY_SELECTION_CAPABILITY, PRIVATE_FIXED_TOP_TAKE_OR_GRAVEYARD_CAPABILITY)
+    return None
+
+
+def _late_versioned_capabilities(effect) -> tuple[str, ...] | None:
     from .repeat_top_hand_life import (
         REPEAT_TOP_HAND_LIFE_CAPABILITY, REPEAT_TOP_HAND_LIFE_FIELD,
         validate_repeat_top_hand_life,
@@ -755,6 +753,34 @@ def fixed_library_selection_node_capabilities(
         return required if effect.get('player')=='$controller' else ()
     if uses_double_faced_library_predicate(effect):
         return (FIXED_LIBRARY_SELECTION_CAPABILITY,) if is_private_land_or_double_faced_selection(effect) else ()
+    return None
+
+
+def fixed_library_selection_node_capabilities(
+    *,
+    effects: Sequence[Mapping[str, object]],
+    target_schema: Mapping[str, object] | None,
+    mechanic_ids: Iterable[str],
+) -> tuple[str, ...]:
+    """Recognize only one closed fixed controller library selection."""
+
+    mechanics = {str(value).casefold() for value in mechanic_ids}
+    if (
+        FIXED_LIBRARY_SELECTION_MECHANIC not in mechanics
+        or len(effects) != 1
+        or target_schema is not None
+    ):
+        return ()
+    effect = effects[0]
+    selected = _early_versioned_or_shape_capabilities(effect)
+    if selected is not None:
+        return selected
+    selected = _delegated_effect_capabilities(effect, effects=effects, target_schema=target_schema)
+    if selected is not None:
+        return selected
+    selected = _late_versioned_capabilities(effect)
+    if selected is not None:
+        return selected
     return _ordinary_fixed_library_selection_capabilities(effect)
 
 

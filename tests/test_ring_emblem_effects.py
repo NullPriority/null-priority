@@ -13,6 +13,7 @@ from quorune.ring_state import (
     commit_ring_bearer_choice, current_ring_rule_views, prepare_ring_temptation,
 )
 from native_database_fixture import native_database_teardown
+from engine_advance_support import keep_all_and_reset_priority
 
 
 class RingEmblemEffectValueTests(unittest.TestCase):
@@ -137,11 +138,7 @@ class RingEmblemEngineAdapterTests(unittest.TestCase):
     def engine(self, seed):
         from common import keep_all,make_session
         session = make_session(self.db,self.first,self.second,players=2,seed=seed)
-        keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
+        engine = keep_all_and_reset_priority(session, keep_all_fn=keep_all)
         self.session = session
         return engine
 

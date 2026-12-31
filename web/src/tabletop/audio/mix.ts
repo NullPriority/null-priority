@@ -1,3 +1,5 @@
+import { readStorageJson, writeStorageJson } from "../../storageUtils.ts";
+
 export const labels = {
   music: "Music",
   ambience: "Ambience",
@@ -13,17 +15,17 @@ export const defaults: Mix = {
   master: 60, music: 52, ambience: 46, voices: 75, spells: 80, combat: 80, cards: 66, muted: false,
 };
 const key = "np:meridian-audio:v1";
+const localReview = () => typeof document !== "undefined" && document.documentElement.hasAttribute("data-local-review");
 
 function read(): Mix {
   const clean = { ...defaults };
-  try {
-    const input = JSON.parse(localStorage.getItem(key) ?? "{}");
-    for (const k of ["master", ...channels] as const) {
-      const n = input?.[k];
-      if (Number.isFinite(n)) clean[k] = Math.max(0, Math.min(100, Math.round(n)));
-    }
-    clean.muted = input?.muted === true;
-  } catch { /* In-memory controls work in storage-restricted tabs. */ }
+  if (localReview()) return clean;
+  const input = readStorageJson<Record<string, unknown>>(key, {});
+  for (const k of ["master", ...channels] as const) {
+    const n = input?.[k];
+    if (typeof n === "number" && Number.isFinite(n)) clean[k] = Math.max(0, Math.min(100, Math.round(n)));
+  }
+  clean.muted = input?.muted === true;
   return clean;
 }
 
@@ -32,7 +34,7 @@ let mix: Mix;
 export const getMix = () => mix ??= read();
 function broadcast() { for (const update of listeners) update(); }
 function sync(event: StorageEvent) {
-  if (event.key === null || event.key === key) {
+  if (!localReview() && (event.key === null || event.key === key)) {
     mix = read();
     broadcast();
   }
@@ -50,7 +52,7 @@ export function subscribeMix(update: () => void) {
 }
 export function setMix(patch: Partial<Mix>) {
   mix = { ...getMix(), ...patch };
-  try { localStorage.setItem(key, JSON.stringify(mix)); } catch { /* session only */ }
+  if (!localReview()) writeStorageJson(key, mix);
   broadcast();
 }
 export function audible(m: Mix) {

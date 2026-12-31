@@ -45,6 +45,7 @@ from .continuous_templates import (
     fixed_power_toughness_anthem_handler,
 )
 from .chosen_basic_land_entry import basic_land_entry_choice_handler, scope_basic_land_entry_pair
+from .descriptor_template_common import descriptor_envelope
 from .ir_model import OracleFaceIR, append_residual
 
 
@@ -65,9 +66,15 @@ def scope_entry_designation_faces(
     for original in faces:
         face = _scope_entry_player_pair(_scope_entry_opponent_pair(_compose_self_chosen_subtype_entry(original)))
         face = _scope_restricted_name_writer(face)
-        face = scope_basic_land_entry_pair(_scope_resolving_land_name(_scope_entry_card_name(face)))
+        from .chosen_basic_land_type_aura_templates import scope_chosen_basic_land_type_aura_pair
+
+        face = scope_chosen_basic_land_type_aura_pair(
+            scope_basic_land_entry_pair(_scope_resolving_land_name(_scope_entry_card_name(face)))
+        )
+        from .entry_pay_life_counters import linked_life_face_nodes
+        face = linked_life_face_nodes(face)
         face = _scope_chosen_entry_token_copy(_scope_entry_number_cast_pair(face))
-        face = _scope_anchor_choices(face)
+        face = _scope_chosen_type_timing(_scope_anchor_choices(face))
         duplicates = _colliding_designations(
             descriptor["designation"]
             for node in face.nodes
@@ -337,6 +344,28 @@ def _scope_resolving_land_name(face: OracleFaceIR) -> OracleFaceIR:
     ))
 
 
+def _scope_chosen_type_timing(face):
+    from ..rules.temporary_cast_timing import chosen_type_timing_instruction
+    from .activated_costs import plain_tap_activation_price_is_closed
+
+    instruction = chosen_type_timing_instruction()
+    consumers = [node for node in face.nodes if instruction in node.effects]
+    if not consumers:
+        return face
+    choices = [node for node in face.nodes for descriptor in node.handlers
+               if descriptor.get("handler_id") == ENTRY_DESIGNATION_HANDLER_ID
+               and descriptor.get("designation") == "creature_type"]
+    return _scope_linked_entry_pair(
+        face, choices, consumers,
+        complete=(len(consumers) == 1 and consumers[0].kind == "activated_ability"
+                  and consumers[0].active_zone == "battlefield" and consumers[0].event == "activate"
+                  and len(consumers[0].effects) == 1 and consumers[0].target_schema is None
+                  and plain_tap_activation_price_is_closed(consumers[0].cost)),
+        reason="Next chosen-type spell timing requires a linked creature-type choice and a battlefield activation",
+        blocker="linked entry creature type ownership",
+    )
+
+
 def _scope_chosen_entry_token_copy(face):
     from ..token_copy_recipes import uses_chosen_entry_token_copy
 
@@ -512,9 +541,11 @@ def source_chosen_creature_type_target_template(text: str):
 
 
 def entry_designation_handler(text: str, *, source_name: str):
+    from .chosen_basic_land_type_aura_templates import basic_land_type_aura_entry_handler
     from .entry_color_composition import composed_entry_color_designation_handler
 
     return (basic_land_entry_choice_handler(text)
+            or basic_land_type_aura_entry_handler(text, source_name=source_name)
             or _entry_faction_handler(text)
             or composed_entry_color_designation_handler(text, source_name=source_name)
             or _counted_entry_opponent_handler(text)
@@ -547,7 +578,8 @@ def _entry_faction_handler(text: str):
     if selected is None and material.startswith(("as this enchantment enters, choose khans ",
                                                   "as this creature enters, choose believe ",
                                                   "as this enchantment enters, choose mirran ")):
-        from _quorune_rules_native import native_paired_faction_entry_kind
+        from ..native_rules import native
+        native_paired_faction_entry_kind = native.native_paired_faction_entry_kind
 
         kind = native_paired_faction_entry_kind(material)
         if kind is not None:
@@ -558,12 +590,11 @@ def _entry_faction_handler(text: str):
 
     return (
         "intrinsic-entry-faction-v1",
-        {
-            "handler_id": ENTRY_DESIGNATION_HANDLER_ID,
-            "schema_version": 1,
-            "event": "zone.change",
-            "designation": kind.value,
-        },
+        descriptor_envelope(
+            ENTRY_DESIGNATION_HANDLER_ID,
+            "zone.change",
+            designation=kind.value,
+        ),
         (ENTRY_DESIGNATION_CAPABILITY, capability),
     )
 
@@ -575,8 +606,11 @@ def _entry_card_name_handler(text: str):
         return None
     return (
         ENTRY_CARD_NAME_TEMPLATE,
-        {"handler_id": ENTRY_CARD_NAME_HANDLER_ID, "schema_version": 1, "event": "zone.change",
-         "nonland": match["scope"] is not None},
+        descriptor_envelope(
+            ENTRY_CARD_NAME_HANDLER_ID,
+            "zone.change",
+            nonland=match["scope"] is not None,
+        ),
         (ENTRY_DESIGNATION_CAPABILITY,),
     )
 
@@ -589,7 +623,7 @@ def _counted_entry_opponent_handler(text: str):
         return None
     return (
         COUNTED_ENTRY_OPPONENT_TEMPLATE,
-        {"handler_id": COUNTED_ENTRY_OPPONENT_HANDLER_ID, "schema_version": 1, "event": "zone.change"},
+        descriptor_envelope(COUNTED_ENTRY_OPPONENT_HANDLER_ID, "zone.change"),
         COUNTED_ENTRY_OPPONENT_DEPENDENCIES,
     )
 
@@ -624,7 +658,7 @@ def _linked_entry_opponent_handler(text: str):
         return None
     return (
         LINKED_ENTRY_OPPONENT_TEMPLATE,
-        {"handler_id": ENTRY_OPPONENT_HANDLER_ID, "schema_version": 1, "event": "zone.change"},
+        descriptor_envelope(ENTRY_OPPONENT_HANDLER_ID, "zone.change"),
         (ENTRY_DESIGNATION_CAPABILITY,),
     )
 
@@ -669,19 +703,19 @@ def _plain_entry_designation_handler(text: str, *, source_name: str):
         if re.fullmatch(rf"As {source} enters, choose a number between 1 and 10\.", text, re.IGNORECASE):
             from ..entry_designations import ENTRY_NUMBER_CAPABILITY, ENTRY_NUMBER_HANDLER_ID, ENTRY_NUMBER_TEMPLATE
 
-            return ENTRY_NUMBER_TEMPLATE, {
-                "handler_id": ENTRY_NUMBER_HANDLER_ID, "schema_version": 1,
-                "event": "zone.change", "designation": "number_one_to_ten",
-            }, (ENTRY_DESIGNATION_CAPABILITY, ENTRY_NUMBER_CAPABILITY)
+            return ENTRY_NUMBER_TEMPLATE, descriptor_envelope(
+                ENTRY_NUMBER_HANDLER_ID,
+                "zone.change",
+                designation="number_one_to_ten",
+            ), (ENTRY_DESIGNATION_CAPABILITY, ENTRY_NUMBER_CAPABILITY)
         return _listed_creature_type_entry_handler(text, source=source)
     return (
         "intrinsic-entry-designation-v1",
-        {
-            "handler_id": ENTRY_DESIGNATION_HANDLER_ID,
-            "schema_version": 1,
-            "event": "zone.change",
-            "designation": match["kind"].casefold().replace(" ", "_"),
-        },
+        descriptor_envelope(
+            ENTRY_DESIGNATION_HANDLER_ID,
+            "zone.change",
+            designation=match["kind"].casefold().replace(" ", "_"),
+        ),
         (ENTRY_DESIGNATION_CAPABILITY,),
     )
 
@@ -761,15 +795,12 @@ def _fixed_chosen_characteristics_handler(text: str):
     )
     result = (
         "fixed-chosen-designation-characteristics-v1",
-        {
-            "handler_id": CHOSEN_CHARACTERISTICS_HANDLER_ID,
-            "schema_version": 1,
-            "event": "characteristics.evaluate",
-            "designation": (
-                "color" if match["kind"].casefold() == "color" else "creature_type"
-            ),
-            "body": dict(descriptor),
-        },
+        descriptor_envelope(
+            CHOSEN_CHARACTERISTICS_HANDLER_ID,
+            "characteristics.evaluate",
+            designation="color" if match["kind"].casefold() == "color" else "creature_type",
+            body=dict(descriptor),
+        ),
         tuple(dict.fromkeys((CHOSEN_CHARACTERISTICS_CAPABILITY, *body_capabilities))),
     )
     from ..semantic_runtime.chosen_characteristics import (

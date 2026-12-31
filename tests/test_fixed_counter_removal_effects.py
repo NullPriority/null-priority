@@ -30,7 +30,6 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.record import (
     authoritative_state_hash,
     checkpoint_envelope,
-    replay_record,
 )
 from quorune.rules.capabilities import (
     capability_dependencies_for_node,
@@ -50,17 +49,14 @@ from quorune.semantic_runtime.counter_removal_handlers import (
 from quorune.semantic_runtime.executor import execute_intent_plan
 from quorune.semantics import SemanticProgram
 from scripts.build_test_database import build_fixture_database
+from fixture_db_support import build_fixture_card_database
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 def focused_card_database(directory: str) -> CardDatabase:
-    database = Path(directory) / "fixed-counter-removal.sqlite3"
-    build_fixture_database(
-        [ROOT / "tests" / "fixtures" / "scryfall-exact-lists.json"],
-        database,
-    )
-    return CardDatabase(database)
+    return build_fixture_card_database(directory, "fixed-counter-removal.sqlite3", ('scryfall-exact-lists.json',))
 
 
 def source_counter_removal_record(text: str) -> CardRecord:
@@ -141,10 +137,7 @@ class FixedCounterRemovalCompilerTests(unittest.TestCase):
 
     def test_all_named_source_shape_and_dependency_withdrawal_fail_closed(self):
         from quorune.rules.counter_removal_capabilities import all_counter_removal_node_capabilities
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from capability_evidence_support import build_verified_capability_registry
         effect = {'op': 'remove_all_counters', 'schema_version': 2, 'counter': '-1/-1',
                   'card': '$source.zone_object', 'source': '$source'}
         expected = ('counter.removal.all_effect', 'counter.removal.all_named_source_effect')
@@ -159,11 +152,7 @@ class FixedCounterRemovalCompilerTests(unittest.TestCase):
         raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         next(row for row in raw['capabilities'] if row['id'] == 'counter.removal.all_named_source_effect').update(
             status='blocked', blockers=['Named-kind selector authority withdrawn'])
-        registry = CapabilityRegistry(raw)
-        index = build_index(registry_value=raw,
-            declaration_source=read_evidence_document(ROOT / 'platform/capability-evidence-declarations.json'),
-            discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+        registry = build_verified_capability_registry(raw)
         ir = compile_oracle_card(source_counter_removal_record(
             'At the beginning of your end step, remove all +1/+1 counters from this creature.'),
             capability_registry=registry, capability_profile='commander_review')
@@ -224,10 +213,7 @@ class FixedCounterRemovalCompilerTests(unittest.TestCase):
             profile='commander_review')['strict_capability_ready'])
 
     def test_source_counter_removal_parser_and_dependency_mutations_fail_closed(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from capability_evidence_support import build_verified_capability_registry
         text = 'Whenever you cast a blue spell, remove a -1/-1 counter from this creature.'
         with patch('quorune.compiler.counter_removal_templates.fixed_source_counter_removal_effect_template', return_value=None):
             self.assertNotEqual('exact', compile_oracle_card(source_counter_removal_record(text),
@@ -235,11 +221,7 @@ class FixedCounterRemovalCompilerTests(unittest.TestCase):
         raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         next(row for row in raw['capabilities'] if row['id'] == 'counter.removal.fixed_source_effect').update(
             status='blocked', blockers=['Source-incarnation authority withdrawn'])
-        registry = CapabilityRegistry(raw)
-        index = build_index(registry_value=raw,
-            declaration_source=read_evidence_document(ROOT / 'platform/capability-evidence-declarations.json'),
-            discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+        registry = build_verified_capability_registry(raw)
         ir = compile_oracle_card(source_counter_removal_record(text),
             capability_registry=registry, capability_profile='commander_review')
         self.assertNotEqual('exact', ir.status)
@@ -1173,18 +1155,15 @@ class FixedCounterRemovalRuntimeTests(unittest.TestCase):
                 self.assertEqual({}, target.counters)
 
 
+import test_bound_effect_programs as _actions
+@bind_witness_methods(_actions.BoundEffectProgramRuntimeTests, "session", "add", "checkpoint", "replay")
 class FixedSourceCounterRemovalActionTests(unittest.TestCase):
     register_fixture_cards_on_add = True
-    import test_bound_effect_programs as _actions
     import test_self_public_zone_casting as _zone_actions
     import test_counter_placement_events as _counter_actions
     import test_live_battlefield_quantities as _combat_actions
-    session = _actions.BoundEffectProgramRuntimeTests.session
-    add = _actions.BoundEffectProgramRuntimeTests.add
-    checkpoint = _actions.BoundEffectProgramRuntimeTests.checkpoint
     resolve = _counter_actions.CounterPlacementEventRuntimeTests.resolve
     order_triggers = _counter_actions.CounterPlacementEventRuntimeTests.order_triggers
-    replay = _actions.BoundEffectProgramRuntimeTests.replay
     prepare = _zone_actions.SelfPublicZoneRuntimeTests.prepare
     cast = _zone_actions.SelfPublicZoneRuntimeTests.cast
     assert_closed = _zone_actions.SelfPublicZoneRuntimeTests.assert_closed

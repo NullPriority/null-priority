@@ -5,7 +5,7 @@ from unittest.mock import patch
 import tempfile
 import unittest
 
-from common import ROOT
+from common import ROOT, assert_fixture_replays
 from quorune.carddb import CardDatabase
 from quorune.model import CardInstance
 from quorune.record import authoritative_state_hash, checkpoint_envelope, replay_record
@@ -105,12 +105,7 @@ class SagaLinkedLibraryNativeTests(unittest.TestCase):
         return row
 
     def replay(self):
-        with tempfile.TemporaryDirectory() as temp:
-            path = Path(temp) / "linked-saga-library-record"
-            self.session.save(path)
-            result = replay_record(path, self.db, verify=True)
-        self.assertTrue(result["ok"], result)
-        self.assertEqual(authoritative_state_hash(self.engine.state), result["final_state_hash"])
+        assert_fixture_replays(self, self.session, self.db, "linked-saga-library-record")
 
     def test_original_linked_saga_copies_search_reveals_and_partitions_all_current_cards(self):
         self.start()

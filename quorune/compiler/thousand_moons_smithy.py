@@ -14,8 +14,8 @@ from ..rules.thousand_moons_smithy import (
     main_phase_event_condition,
 )
 from . import regex_working_set as re
-from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleFaceIR, OracleNode, SourceSpan, append_residual
+from .gated_node import build_gated_triggered_node
+from .ir_model import OracleFaceIR, SourceSpan
 
 
 _ETB_RE = re.compile(
@@ -45,29 +45,18 @@ def compile_thousand_moons_smithy_faces(
             line2 = " ".join(material_line_for(nodes[1].text).split())
             if _ETB_RE.fullmatch(line1) and _MAIN_RE.fullmatch(line2):
                 residuals: list = []
-                gate = explicit_capabilities_gate(
-                    DEPENDENCIES,
-                    capability_registry=capability_registry,
-                    capability_profile=capability_profile,
-                )
-                closure = gate.closure
                 span1 = SourceSpan(nodes[0].span.start, nodes[0].span.end, nodes[0].span.line)
                 text1 = face.oracle_text[span1.start:span1.end]
-                blocked1 = gate.blocked_residuals(
-                    residuals,
-                    text=text1,
-                    span=span1,
-                    reason="Thousand Moons Smithy requires Gnome Soldier */* CDA token creation authority.",
-                )
-                etb_node = OracleNode(
+                etb_node = build_gated_triggered_node(
                     node_id=f"{face.face_id}:n1",
-                    kind="triggered_ability",
-                    text=text1,
+                    line=text1,
                     span=span1,
-                    active_zone="battlefield",
+                    dependencies=DEPENDENCIES,
+                    capability_registry=capability_registry,
+                    capability_profile=capability_profile,
+                    residuals=residuals,
                     event="permanent.enter.self",
-                    lowerable=True,
-                    exact=not blocked1,
+                    reason="Thousand Moons Smithy requires Gnome Soldier */* CDA token creation authority.",
                     template_id="thousand-moons-smithy-etb-gnome-v1",
                     effects=(etb_effect_spec(),),
                     mechanics=(
@@ -76,28 +65,22 @@ def compile_thousand_moons_smithy_faces(
                         "cr-111-tokens",
                         "cr-604-3-cda",
                     ),
-                    residual_ids=blocked1,
-                    **gate.node_capabilities(),
+                    runtime_coverage=(),
                 )
 
                 span2 = SourceSpan(nodes[1].span.start, nodes[1].span.end, nodes[1].span.line)
                 text2 = face.oracle_text[span2.start:span2.end]
-                blocked2 = gate.blocked_residuals(
-                    residuals,
-                    text=text2,
-                    span=span2,
-                    reason="Thousand Moons Smithy requires optional tap-five artifacts/creatures transform authority.",
-                )
-                main_node = OracleNode(
+                main_node = build_gated_triggered_node(
                     node_id=f"{face.face_id}:n2",
-                    kind="triggered_ability",
-                    text=text2,
+                    line=text2,
                     span=span2,
-                    active_zone="battlefield",
+                    dependencies=DEPENDENCIES,
+                    capability_registry=capability_registry,
+                    capability_profile=capability_profile,
+                    residuals=residuals,
                     event="step.begin",
                     event_condition=main_phase_event_condition(),
-                    lowerable=True,
-                    exact=not blocked2,
+                    reason="Thousand Moons Smithy requires optional tap-five artifacts/creatures transform authority.",
                     template_id="thousand-moons-smithy-main-transform-v1",
                     effects=(main_phase_effect_spec(),),
                     mechanics=(
@@ -106,8 +89,7 @@ def compile_thousand_moons_smithy_faces(
                         "cr-701-27-transform",
                         "cr-701-21-tap",
                     ),
-                    residual_ids=blocked2,
-                    **gate.node_capabilities(),
+                    runtime_coverage=(),
                 )
                 updated.append(
                     OracleFaceIR(

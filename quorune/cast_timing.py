@@ -4,7 +4,7 @@ from .value_codec import record_to_dict as _value_record_to_dict
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any, Mapping, Protocol, Sequence
-import _quorune_rules_native as _native_codecs
+from .native_rules import native as _native_codecs
 
 
 

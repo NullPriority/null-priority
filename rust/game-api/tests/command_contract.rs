@@ -1,3 +1,6 @@
+mod common;
+
+use common::sha256;
 use null_priority_game_api::{
     CommandAdmission, CommandEnvelope, CommandGate, CommandReceipt, CommandView, GAME_COMMAND_PATH,
     GameCommandAuthority, GameLifecycle, GameRecordDirectory, HttpFailure, JournalReceiptFailure,
@@ -141,13 +144,6 @@ fn receipt_index_matches_retained_game_records() {
     let Some(path) = std::env::var_os("NULL_PRIORITY_JOURNAL_RECEIPT_FIXTURES") else {
         return;
     };
-    fn sha256(bytes: &[u8]) -> String {
-        ring::digest::digest(&ring::digest::SHA256, bytes)
-            .as_ref()
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect()
-    }
     let fixtures: Vec<ArchivedJournal> =
         serde_json::from_slice(&std::fs::read(PathBuf::from(path)).unwrap()).unwrap();
     for (index, fixture) in fixtures.into_iter().enumerate() {
@@ -318,11 +314,7 @@ fn fixture_state_hash(game_id: &str, revision: u64) -> String {
         "capabilities": {}, "events": [], "game_id": game_id, "revision": revision,
     }))
     .unwrap();
-    ring::digest::digest(&ring::digest::SHA256, &canonical)
-        .as_ref()
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
+    sha256(&canonical)
 }
 
 fn fixture_checkpoint(game_id: &str, revision: u64) -> (Vec<u8>, Vec<u8>) {

@@ -4,21 +4,17 @@ from __future__ import annotations
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
-import os
 from pathlib import Path
-import sqlite3
 import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.p2_sa_20 import (
-    CAPABILITY_DOCTOR_DOOM,
     CAPABILITY_DOOMS_TIME_PLATFORM,
     CAPABILITY_DRAGON_MAN,
     CAPABILITY_ENDLESS_RANKS_OF_HYDRA,
     CAPABILITY_EXTRACT_POWER,
-    DOCTOR_DOOM_DEPS,
     DOOMS_TIME_PLATFORM_DEPS,
     DRAGON_MAN_DEPS,
     ENDLESS_RANKS_OF_HYDRA_DEPS,
@@ -37,55 +33,18 @@ from quorune.rules.p2_sa_20 import (
     validate_dooms_time_platform_target,
 )
 from common import resolve_pinned_card_db
-from capability_registry_fixture import (
-    promote_fragment_capabilities,
-    without_capabilities_preserving_missing_dependencies,
-)
 from native_database_fixture import native_database_teardown
+from capability_registry_support import registry_with_fragment_caps_from_path, registry_without_caps
+from session_fixture_support import all_blockers as _all_blockers, fetch_rulings
+from wire_assertion_support import assert_card_exact_and_fail_closed
 
 PINNED_DB = resolve_pinned_card_db()
 FRAGMENT_PATH = (Path(__file__).resolve().parent / "fixtures" / "cap-fragments" / "P2_wire_sa_20_capabilities.json")
 PROFILE = "commander_review"
 
 
-def _load_raw_registry() -> dict:
-    return read_capability_registry_document(Path("quorune/rules/capability-registry.json"))
-
-
-def _registry_with_fragment_caps(base: CapabilityRegistry) -> CapabilityRegistry:
-    return promote_fragment_capabilities(
-        base, _load_raw_registry(),
-        json.loads(FRAGMENT_PATH.read_text(encoding="utf-8")),
-        registry_type=CapabilityRegistry,
-    )
-
-
-def _registry_without(base: CapabilityRegistry, *cap_ids: str) -> CapabilityRegistry:
-    removed = set(cap_ids)
-    return without_capabilities_preserving_missing_dependencies(
-        base, _load_raw_registry(), removed, registry_type=CapabilityRegistry,
-    )
-
-
-def _all_blockers(ir) -> set[str]:
-    return {
-        blocker
-        for residual in ir.material_residuals
-        for blocker in residual.blockers
-    }
-
-
 def _fetch_rulings(oracle_id: str) -> list[dict[str, object]]:
-    conn = sqlite3.connect(PINNED_DB)
-    conn.row_factory = sqlite3.Row
-    try:
-        rows = conn.execute(
-            "SELECT id, published_at, source, comment FROM rulings WHERE oracle_id = ? ORDER BY id",
-            (oracle_id,),
-        ).fetchall()
-        return [dict(row) for row in rows]
-    finally:
-        conn.close()
+    return fetch_rulings(PINNED_DB, oracle_id)
 
 
 class P2WireSa20Tests(unittest.TestCase):
@@ -94,7 +53,7 @@ class P2WireSa20Tests(unittest.TestCase):
         cls.db = CardDatabase(PINNED_DB)
         base = load_default_capability_registry()
         cls.base_registry = base
-        cls.reg_with_caps = _registry_with_fragment_caps(base)
+        cls.reg_with_caps = registry_with_fragment_caps_from_path(base, read_capability_registry_document(Path("quorune/rules/capability-registry.json")), FRAGMENT_PATH)
 
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
@@ -111,57 +70,24 @@ class P2WireSa20Tests(unittest.TestCase):
     ) -> None:
         rec = self.db.lookup(name, fuzzy=False)
         self.assertIsNotNone(rec, name)
-
-        ir = compile_oracle_card(
-            rec,
-            capability_registry=self.reg_with_caps,
-            capability_profile=PROFILE,
-        )
-        self.assertEqual("exact", ir.status, f"{name} residuals={ir.material_residuals!r}")
-        self.assertEqual((), ir.material_residuals)
-        self.assertTrue(ir.faces[0].exact)
-        self.assertEqual(expected_node_count, len(ir.faces[0].nodes))
-
-        for idx, template_id in kept_exact_indices:
-            self.assertTrue(ir.faces[0].nodes[idx].exact)
-            self.assertEqual(template_id, ir.faces[0].nodes[idx].template_id)
-
-        for idx in wired_indices:
-            node = ir.faces[0].nodes[idx]
-            self.assertTrue(node.exact)
-            self.assertFalse(node.lowerable)
-            self.assertEqual(tuple(sorted(deps)), node.capability_dependencies)
-            self.assertEqual(PROFILE, node.capability_profile)
-            self.assertTrue(node.capability_closure)
-
-        programs = generated_programs(
+        ir_none = assert_card_exact_and_fail_closed(
+            self,
             self.db,
-            rec,
-            capability_registry=self.reg_with_caps,
-            capability_profile=PROFILE,
+            rec=rec,
+            cap_id=cap_id,
+            deps=deps,
+            expected_node_count=expected_node_count,
+            kept_exact_indices=kept_exact_indices,
+            wired_indices=wired_indices,
+            expected_program_count=expected_program_count,
+            reg_with_caps=self.reg_with_caps,
+            base_registry=self.base_registry,
+            compile_fn=compile_oracle_card,
+            generated_programs_fn=generated_programs,
+            registry_without_fn=registry_without_caps,
+            all_blockers_fn=_all_blockers,
+            profile=PROFILE,
         )
-        self.assertEqual(expected_program_count, len(programs))
-        for prog in programs:
-            self.assertEqual(rec.oracle_id, prog.oracle_id)
-            self.assertTrue(prog.key)
-
-        reg_without = _registry_without(self.base_registry, cap_id)
-        ir_stripped = compile_oracle_card(
-            rec,
-            capability_registry=reg_without,
-            capability_profile=PROFILE,
-        )
-        self.assertNotEqual("exact", ir_stripped.status)
-        self.assertTrue(ir_stripped.material_residuals)
-        self.assertIn(f"capability:missing:{cap_id}", _all_blockers(ir_stripped))
-
-        ir_none = compile_oracle_card(
-            rec,
-            capability_registry=None,
-            capability_profile=PROFILE,
-        )
-        self.assertNotEqual("exact", ir_none.status)
-        self.assertTrue(ir_none.material_residuals)
         self.assertIn(f"capability:{cap_id}", _all_blockers(ir_none))
 
     def test_p2_wire_sa_20_dora_milaje_elite_untouched_exact(self) -> None:
@@ -184,19 +110,42 @@ class P2WireSa20Tests(unittest.TestCase):
         self.assertEqual(3, len(programs))
 
     def test_p2_wire_sa_20_doctor_doom_exact_and_fail_closed(self) -> None:
-        self._assert_card_exact_and_fail_closed(
-            name="Doctor Doom, King of Latveria",
-            cap_id=CAPABILITY_DOCTOR_DOOM,
-            deps=DOCTOR_DOOM_DEPS,
-            expected_node_count=2,
-            kept_exact_indices=(),
-            wired_indices=(0, 1),
-            expected_program_count=0,
-        )
+        from quorune.rules.connive_capability_shapes import COMBAT_CONNIVE_CAPABILITY
+        from wire_assertion_support import assert_fail_closed_without_capability
+
+        card = self.db.by_oracle_id("9c9cd0fd-bfe9-409c-a9a9-146f5f4a2ef4")
+        ir = compile_oracle_card(card, capability_registry=self.base_registry, capability_profile=PROFILE)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        group, combat = ir.faces[0].nodes
+        self.assertTrue(group.lowerable and combat.lowerable)
+        self.assertEqual("controller-land-discard-batch-opponent-life-loss-v1", group.template_id)
+        self.assertEqual("controller-combat-grant-menace-then-connive-v1", combat.template_id)
+        self.assertIn(COMBAT_CONNIVE_CAPABILITY, combat.capability_dependencies)
+        self.assertNotIn(COMBAT_CONNIVE_CAPABILITY, group.capability_dependencies)
+        self.assertIn("life.change.effect", group.capability_dependencies)
+        self.assertNotIn("life.change.effect", combat.capability_dependencies)
+        self.assertNotIn("trigger.event.normalized_discard_batch", combat.capability_dependencies)
+        for cap in ("trigger.event.normalized_discard_batch", COMBAT_CONNIVE_CAPABILITY):
+            with self.subTest(removed=cap):
+                assert_fail_closed_without_capability(
+                    self, card, self.base_registry, cap, registry_without_fn=registry_without_caps,
+                    all_blockers_fn=_all_blockers, compile_fn=compile_oracle_card, profile=PROFILE,
+                )
 
     def test_p2_wire_sa_20_doctor_doom_rulings(self) -> None:
-        rec = self.db.lookup("Doctor Doom, King of Latveria", fuzzy=False)
-        self.assertEqual([], _fetch_rulings(rec.oracle_id))
+        from quorune.card_programs.validation import rulings_source_hash
+
+        card = self.db.lookup("Doctor Doom, King of Latveria", fuzzy=False)
+        self.assertEqual([], _fetch_rulings(card.oracle_id))
+        programs = generated_programs(
+            self.db, card, capability_registry=self.base_registry, capability_profile=PROFILE,
+        )
+        self.assertEqual(2, len(programs))
+        self.assertEqual({"card.discarded.batch", "step.begin"}, {p.event for p in programs})
+        for program in programs:
+            self.assertEqual(card.oracle_id, program.oracle_id)
+            self.assertEqual(rulings_source_hash(self.db, card), program.provenance["source_rulings_hash"])
+
         # One or more land cards triggers once per discard event.
         self.assertFalse(is_doctor_doom_land_discard_trigger([{"type_line": "Instant"}]))
         self.assertTrue(
@@ -246,15 +195,23 @@ class P2WireSa20Tests(unittest.TestCase):
             )
 
     def test_p2_wire_sa_20_dooms_time_platform_exact_and_fail_closed(self) -> None:
-        self._assert_card_exact_and_fail_closed(
-            name="Doom's Time Platform",
-            cap_id=CAPABILITY_DOOMS_TIME_PLATFORM,
-            deps=DOOMS_TIME_PLATFORM_DEPS,
-            expected_node_count=1,
-            kept_exact_indices=(),
-            wired_indices=(0,),
-            expected_program_count=0,
+        rec = self.db.lookup("Doom's Time Platform", fuzzy=False)
+        ir = compile_oracle_card(rec, capability_registry=self.base_registry, capability_profile=PROFILE)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        node, = ir.faces[0].nodes
+        self.assertTrue(node.lowerable and node.exact and node.capability_closure)
+        self.assertIn(CAPABILITY_DOOMS_TIME_PLATFORM, node.capability_dependencies)
+        program, = generated_programs(self.db, rec, capability_registry=self.base_registry, capability_profile=PROFILE)
+        self.assertEqual(("creature.attacks", "battlefield"), (program.event, program.active_zone))
+        self.assertIn("one_or_more_event_batch", program.coverage)
+        self.assertEqual(2, program.effects[0]["with_time_counters"])
+        from wire_assertion_support import assert_fail_closed_without_capability
+        absent = assert_fail_closed_without_capability(
+            self, rec, self.base_registry, CAPABILITY_DOOMS_TIME_PLATFORM,
+            registry_without_fn=registry_without_caps, all_blockers_fn=_all_blockers,
+            compile_fn=compile_oracle_card, profile=PROFILE,
         )
+        self.assertTrue(_all_blockers(absent))
 
     def test_p2_wire_sa_20_dooms_time_platform_rulings(self) -> None:
         rec = self.db.lookup("Doom's Time Platform", fuzzy=False)
@@ -396,14 +353,38 @@ class P2WireSa20Tests(unittest.TestCase):
         self.assertEqual("hand", accepted["new_zone"])
 
     def test_p2_wire_sa_20_extract_power_exact_and_fail_closed(self) -> None:
+        record = self.db.lookup("Extract Power", fuzzy=False)
+        ir = compile_oracle_card(record, capability_registry=self.base_registry, capability_profile=PROFILE)
+        node, = ir.faces[0].nodes
+        self.assertTrue(node.lowerable)
+        self.assertTrue(set(EXTRACT_POWER_DEPS) <= set(node.capability_dependencies))
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        self.assertEqual(("stack", "resolve", None), (node.active_zone, node.event, node.target_schema))
+        self.assertEqual(({"op": "exile_each_library_top_private_free_play", "schema_version": 1,
+                           "player": "$controller"},), node.effects)
+
+        # Even the complete printed mechanic allowlist cannot supply private access
+        # or authorize destination replacement without the capability registry.
+        options = dict(trusted_mechanics=node.mechanics, capability_registry=None, capability_profile=PROFILE)
+        denied = compile_oracle_card(record, **options)
+        blocked, = denied.faces[0].nodes
+        self.assertFalse(blocked.exact)
+        self.assertTrue(blocked.lowerable)
+        self.assertEqual(node.effects, blocked.effects)
+        self.assertEqual(node.capability_dependencies, blocked.capability_dependencies)
+        self.assertFalse(blocked.capability_closure)
+        self.assertEqual({f"capability:{owner}" for owner in EXTRACT_POWER_DEPS}, _all_blockers(denied))
+        with self.assertRaisesRegex(ValueError, "cannot be promoted to trusted generated semantics"):
+            generated_programs(self.db, record, trust_level="trusted", **options)
+
         self._assert_card_exact_and_fail_closed(
             name="Extract Power",
             cap_id=CAPABILITY_EXTRACT_POWER,
             deps=EXTRACT_POWER_DEPS,
             expected_node_count=1,
             kept_exact_indices=(),
-            wired_indices=(0,),
-            expected_program_count=0,
+            wired_indices=(),
+            expected_program_count=1,
         )
 
     def test_p2_wire_sa_20_extract_power_rulings(self) -> None:

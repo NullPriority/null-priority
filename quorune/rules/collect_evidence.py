@@ -15,6 +15,10 @@ from ..model import CardInstance, StackItem
 from ..zone_transitions import ZoneTransitionOwner
 
 _FIELD = "collect_evidence_payment"
+OPTIONAL_COLLECT_EVIDENCE_SCHEMA_VERSION = 1
+OPTIONAL_COLLECT_EVIDENCE_COST_KIND = "optional_collect_evidence"
+OPTIONAL_COLLECT_EVIDENCE_CHOICE_FIELD = "collect_evidence_cards"
+OPTIONAL_COLLECT_EVIDENCE_MECHANIC = "cr-701-59-collect-evidence"
 Permission = Callable[[CardInstance], bool]
 
 
@@ -249,3 +253,81 @@ def collect_evidence(host, payer: str, cost: EvidenceCost, selection: EvidenceSe
             receipt = EvidencePaymentReceipt(selection.stack_id, selection.spell_id, cost, selection.stack_ref)
             receipt.bind(spell)
     return receipt
+
+
+@dataclass(frozen=True, slots=True)
+class OptionalEvidenceOffer:
+    """Server-held offer for an optional collect-evidence casting cost (CR 701.59a)."""
+
+    payer: str
+    cost: EvidenceCost
+    selection: EvidenceSelection | None
+
+    @property
+    def can_pay(self) -> bool:
+        return self.selection is not None
+
+    def choice_schema(self, viewer: str) -> dict:
+        """Non-payers receive no offer metadata or legal graveyard refs."""
+        if viewer != self.payer:
+            return {}
+        if self.selection is None:
+            return {
+                "optional": True,
+                "can_collect_evidence": False,
+                "minimum_mana_value": self.cost.minimum,
+                "zone": "graveyard",
+                "destination": "exile",
+                "legal_refs": [],
+            }
+        return {
+            **self.selection.choice_schema(viewer),
+            "optional": True,
+            "can_collect_evidence": True,
+        }
+
+    def submit(
+        self,
+        host,
+        actor: str,
+        *,
+        collect: bool,
+        refs: list[str] | None = None,
+        can_exile: Permission,
+        replacement_selections=(),
+    ) -> EvidencePaymentReceipt | None:
+        """Resolve an optional decline or delegate payment to collect_evidence."""
+        if actor != self.payer or type(collect) is not bool:
+            raise GameRuleError("Invalid optional evidence response")
+        if not collect:
+            if refs is not None and refs != []:
+                raise GameRuleError("Cannot supply evidence cards when declining")
+            return None
+        if self.selection is None or type(refs) is not list:
+            raise GameRuleError("Invalid or insufficient evidence")
+        return self.selection.submit(
+            host,
+            actor,
+            refs,
+            can_exile=can_exile,
+            replacement_selections=replacement_selections,
+        )
+
+
+def offer_optional_evidence(
+    host,
+    payer: str,
+    cost: EvidenceCost,
+    *,
+    can_exile: Permission,
+    spell: StackItem | None = None,
+) -> OptionalEvidenceOffer | None:
+    """Build an optional collect-evidence offer; decline stays legal when unpayable."""
+    if type(cost) is not EvidenceCost or type(payer) is not str or not callable(can_exile):
+        raise GameRuleError("Malformed evidence instruction")
+    if payer not in host.active_seats:
+        return None
+    if spell is not None and _live_spell(host, spell, payer) is None:
+        return None
+    selection = offer_evidence(host, payer, cost, can_exile=can_exile, spell=spell)
+    return OptionalEvidenceOffer(payer, cost, selection)

@@ -1,6 +1,7 @@
 """Exact self-entry ingress for an independently targeted paid reflexive result."""
 
-from _quorune_rules_native import native_entry_opponents_destroy_reflexive_body
+from ..native_rules import native
+native_entry_opponents_destroy_reflexive_body = native.native_entry_opponents_destroy_reflexive_body
 
 from .per_player_target_sets import per_player_target_set_template
 from .reflexive_payment_templates import reflexive_payment_template

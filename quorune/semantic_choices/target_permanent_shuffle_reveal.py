@@ -13,7 +13,7 @@ from ..target_permanent_shuffle_reveal_model import (
     TargetPermanentShuffleRevealSpec,
 )
 from .fixed_library_selection import _current_library_top, _identity
-from .model import AutoContinue, SemanticChoiceError, SemanticChoicePreparation
+from .model import SemanticChoiceError
 from .model import automatic_preparation
 
 

@@ -5,9 +5,27 @@ from ..block_characteristic_model import BLOCK_CHARACTERISTIC_CONDITION,BLOCK_CH
 from .direct_target import direct_permanent_target_spec
 
 
+def new_blocker_pair_spec(text):
+    """CR 509.3b. The attacker owns the trigger and the other creature blocks it."""
+    pair = re.fullmatch(
+        r'Whenever a creature blocks this creature, (?P<body>that creature gets -1/-1 until end of turn\.)',
+        text, re.I,
+    )
+    if pair is None:
+        return None
+    from .fixed_public_event_trigger_bindings import _spec
+    from ..rules.node_capability_shapes import new_blocker_condition
+
+    return _spec(
+        'creature.becomes_blocked_by', 'source_block_pair_counterpart', pair['body'],
+        'fixed-source-block-pair-trigger-v1', 'trigger-event-normalized-public-action',
+        condition=new_blocker_condition(), capabilities=('trigger.event.block_pair_counterpart',),
+    )
+
+
 def qualified_block_pair_spec(text):
     match=re.fullmatch(r'(?:When|Whenever) this creature (?P<event>blocks or becomes blocked by|becomes blocked by|blocks) (?P<other>an? .+?), (?P<body>.+)',text,re.I)
-    if match is None:return None
+    if match is None:return new_blocker_pair_spec(text)
     subject=re.sub(r'^an? ','',match['other'],flags=re.I)
     spec=direct_permanent_target_spec('target '+subject)
     if spec is None:return None
@@ -33,6 +51,11 @@ def qualified_block_pair_spec(text):
         'creature.becomes_blocked_by':_source_condition(qualifier)}
     events=('creature.blocks','creature.becomes_blocked_by') if event=='blocks or becomes blocked by' else ('creature.blocks',) if event=='blocks' else ('creature.becomes_blocked_by',)
     condition=fixed_event_subscription_condition(tuple(FixedEventSubscription(name,conditions[name]) for name in events)) if len(events)>1 else conditions[events[0]]
-    return _spec(events[0],'source_block_pair_counterpart',match['body'],'fixed-source-block-pair-trigger-v1',
+    body = match["body"]
+    # In this head "it" is the attacker and "that creature" is the individual blocker.
+    if (event == "becomes blocked by" and match["other"].casefold() == "a creature"
+            and re.fullmatch(r"it deals [1-9][0-9]* damage to that creature\.", body, re.I)):
+        body = "this creature" + body[2:]
+    return _spec(events[0],'source_block_pair_counterpart',body,'fixed-source-block-pair-trigger-v1',
         'trigger-event-normalized-public-action',condition=condition,
         capabilities=(BLOCK_CHARACTERISTIC_CAPABILITY,'trigger.event.block_pair_counterpart',*(('trigger.subscription.fixed_multi_event',) if len(events)>1 else ())))

@@ -14,13 +14,32 @@ from ..rules.p2_b1_w06 import (
     BRIMAZ_BLOCK_OP,
     BRIMAZ_RUNTIME_DEPS,
 )
-from .context import ReadOnlyHandlerContext, SemanticNodeError
+from .context import ReadOnlyHandlerContext, SemanticNodeError, shared_require_version_flag
 from .intents import IntentPlan
-from ..characteristic_evaluation import type_parts
+from ..characteristic_evaluation import effective_type_line, type_parts
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import shared_card_by_ref_b9c5f501 as _card_by_ref
-from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
-from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
+from ..rules.p2_host_helpers import lookup_card_by_ref
+from .card_value_helpers import graveyard_to_battlefield_zone_move_intent as _graveyard_to_battlefield_zone_move_intent_helper
+
+
+def _card_by_ref(host: Any, ref: str) -> Any | None:
+    return lookup_card_by_ref(host, ref, unwrap_state=True)
+from .event_logging import log_sink_event as _log_event
+def _graveyard_to_battlefield_zone_move_intent(
+    intent: Any,
+    card: Any,
+    *,
+    zone_move_cls: type[Any],
+    entry_counter_cls: type[Any],
+) -> Any:
+    return _graveyard_to_battlefield_zone_move_intent_helper(
+        intent,
+        card,
+        zone_move_cls=zone_move_cls,
+        entry_counter_cls=entry_counter_cls,
+    )
+from .stack_item_queries import require_current_resolving_item as _require_current_resolving_item
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 
 # === p2_b1_w06_runtime ===
@@ -172,19 +191,8 @@ def execute_mirko_reanimate_intent(sink: Any, intent: MirkoEndStepReanimateInten
     card = sink._resolve_object(intent.actor, intent.card_ref, zones={"graveyard"})
     if card is None or card.owner != intent.actor or card.logical_object_id != intent.expected_logical_object_id:
         return None
-    zone_intent = ZoneMoveIntent(
-        actor=intent.actor,
-        object_ref=intent.card_ref,
-        expected_zones=("graveyard",),
-        destination="battlefield",
-        reason=intent.reason,
-        new_controller=intent.actor,
-        tapped_policy="untapped",
-        optional_if_missing=True,
-        expected_zone_change_counter=card.zone_change_counter,
-        effect_entry_counters=(
-            EffectEntryCounter(intent.counter, 1, intent.actor, intent.stack_ref, "122.6a"),
-        ),
+    zone_intent = _graveyard_to_battlefield_zone_move_intent(
+        intent, card, zone_move_cls=ZoneMoveIntent, entry_counter_cls=EffectEntryCounter
     )
     sink.move_object_intent(zone_intent)
     return intent.card_ref
@@ -257,73 +265,33 @@ def _card_logical_id(card: Any) -> str:
 
 
 def _card_type_line(host: Any, card: Any) -> str:
-    eff = getattr(host, "_effective_card_data", None)
-    if callable(eff):
-        try:
-            data = eff(card)
-            if isinstance(data, Mapping):
-                tl = data.get("type_line")
-                if isinstance(tl, str) and tl.strip():
-                    return tl
-        except Exception:
-            pass
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        overrides = ann.get("copy_overrides")
-        if isinstance(overrides, Mapping):
-            tl = overrides.get("type_line")
-            if isinstance(tl, str) and tl.strip():
-                return tl
-        tl = ann.get("type_line")
-        if isinstance(tl, str) and tl.strip():
-            return tl
-    db = getattr(host, "card_db", None) or getattr(host, "db", None)
-    if db is not None and getattr(card, "oracle_id", None):
-        for method_name in ("lookup_by_oracle_id", "by_oracle_id"):
-            fn = getattr(db, method_name, None)
-            if callable(fn):
-                try:
-                    rec = fn(card.oracle_id)
-                    if rec is not None and getattr(rec, "type_line", None):
-                        return str(rec.type_line)
-                except Exception:
-                    pass
-    printed_name = getattr(card, "printed_name", None)
-    if db is not None and printed_name and callable(getattr(db, "lookup", None)):
-        try:
-            rec = db.lookup(str(printed_name))
-            if rec is not None and getattr(rec, "type_line", None):
-                return str(rec.type_line)
-        except Exception:
-            pass
-    return ""
+    return effective_type_line(host, card)
 
 
 def _card_keywords(host: Any, card: Any) -> set[str]:
-    eff = getattr(host, "_effective_card_data", None)
-    if callable(eff):
+    if card is None:
+        return set()
+    out: list[str] = []
+    fn = getattr(host, "_effective_card_data", None)
+    if callable(fn):
         try:
-            data = eff(card)
-            if isinstance(data, Mapping):
-                kws = data.get("keywords")
-                if kws is not None:
-                    return {str(k).casefold() for k in kws}
+            data = fn(card)
+            kws = data.get("keywords") if isinstance(data, Mapping) else None
+            if isinstance(kws, (list, tuple, set, frozenset)):
+                return {str(k).strip().casefold() for k in kws if k}
         except Exception:
             pass
     ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        overrides = ann.get("copy_overrides")
-        if isinstance(overrides, Mapping) and "keywords" in overrides:
-            return {str(k).casefold() for k in (overrides.get("keywords") or ())}
-    return set()
+    if isinstance(ann, Mapping) and isinstance((ov := ann.get("copy_overrides")), Mapping) and "keywords" in ov:
+        return {str(k).strip().casefold() for k in (ov.get("keywords") or ()) if k}
+    return set(out)
 
 
 def _card_is_creature(host: Any, card: Any) -> bool:
-    tl = _card_type_line(host, card)
-    if not tl:
+    if card is None:
         return False
-    types, _, _ = type_parts(tl)
-    return "creature" in {t.casefold() for t in types}
+    tl = _card_type_line(host, card)
+    return bool(tl) and "creature" in type_parts(tl)[0]
 
 
 def _card_is_targetable_by(host: Any, card: Any, actor: str) -> bool:
@@ -531,90 +499,35 @@ def collect_favor_damage_triggers(host, events, trigger_batch):
 
 def _exile_card(sink: Any, card: Any, *, actor: str, reason: str) -> bool:
     """Move ``card`` to exile with ``exiling_controller=actor`` and confirm destination."""
-    moved = False
-    zto_cls = None
-    try:
-        from ..zone_transitions import ZoneTransitionOwner
-
-        zto_cls = ZoneTransitionOwner
-    except Exception:
-        zto_cls = None
-    if zto_cls is not None and hasattr(sink, "state"):
-        try:
-            owner = zto_cls(sink)
-            owner.move_card(
-                card.object_id,
-                "exile",
-                controller=card.owner,
-                exiling_controller=actor,
-                reason=reason,
-            )
-            moved = True
-        except Exception:
-            moved = False
-    if not moved and callable(getattr(sink, "move_card", None)):
-        try:
-            sink.move_card(
-                card.object_id,
-                "exile",
-                controller=card.owner,
-                reason=reason,
-            )
-            moved = True
-        except TypeError:
-            sink.move_card(card.object_id, "exile", controller=card.owner)
-            moved = True
-        except Exception:
-            moved = False
-    if not moved:
-        # Minimal fallback for direct unit harness states without move_card.
-        src_zone = card.zone
-        old_ctrl_player = sink.state.players.get(card.controller)
-        if old_ctrl_player is not None and src_zone in old_ctrl_player.zones:
-            if card.object_id in old_ctrl_player.zones[src_zone]:
-                old_ctrl_player.zones[src_zone].remove(card.object_id)
-        owner_player = sink.state.players.get(card.owner)
-        if owner_player is not None:
-            exile_zone = owner_player.zones.setdefault("exile", [])
-            if card.object_id not in exile_zone:
-                exile_zone.append(card.object_id)
-        card.zone = "exile"
-        card.controller = card.owner
-        card.tapped = False
+    outcome = dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
+            card.object_id,
+            "exile",
+            controller=card.owner or None,
+            exiling_controller=actor or None,
+            reason=reason or "",
+        ),
+    )
+    if outcome.backend == "minimal_state":
         card.attacking = False
         _invalidate_host_cache(sink)
-    return getattr(card, "zone", None) == "exile"
+    return outcome.moved
 
 
 def _return_exiled_to_battlefield(sink: Any, card: Any, *, owner: str, reason: str) -> bool:
-    moved = False
-    if callable(getattr(sink, "move_card", None)):
-        try:
-            sink.move_card(
-                card.object_id,
-                "battlefield",
-                controller=owner,
-                reason=reason,
-            )
-            moved = True
-        except TypeError:
-            sink.move_card(card.object_id, "battlefield", controller=owner)
-            moved = True
-        except Exception:
-            moved = False
-    if not moved:
-        old_owner_player = sink.state.players.get(card.owner)
-        if old_owner_player is not None and "exile" in old_owner_player.zones:
-            if card.object_id in old_owner_player.zones["exile"]:
-                old_owner_player.zones["exile"].remove(card.object_id)
-        dest_player = sink.state.players.get(owner)
-        if dest_player is not None:
-            bf = dest_player.zones.setdefault("battlefield", [])
-            if card.object_id not in bf:
-                bf.append(card.object_id)
-        card.zone = "battlefield"
-        card.controller = owner
-        card.tapped = False
+    outcome = dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
+            card.object_id,
+            "battlefield",
+            controller=owner or None,
+            reason=reason or "",
+        ),
+    )
+    if outcome.backend == "minimal_state":
         card.attacking = False
         card.summoning_sick = True
         if hasattr(sink, "_next_zone_timestamp"):
@@ -1108,8 +1021,7 @@ def bind_p2_b3_46_effect(
     op = raw_effect.get("op")
     if op not in P2_B3_46_OPS:
         return None
-    if raw_effect.get("p2_b3_46_version") != 1:
-        raise SemanticNodeError(f"Invalid p2_b3_46_version for op {op!r}")
+    shared_require_version_flag(raw_effect, "p2_b3_46_version", op, prefix="Invalid", op_label="op ", repr_op=True)
 
     actor = str(getattr(item, "controller", "") or raw_effect.get("_actor") or "")
     ctx = dict(getattr(item, "context", None) or {})

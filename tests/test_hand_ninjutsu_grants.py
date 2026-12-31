@@ -26,6 +26,7 @@ from quorune.rules.library_selection_capability_shapes import (
 )
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import finish_bound_native_database
+from engine_advance_support import clear_engine_priority
 
 
 class HandNinjutsuGrantTests(InheritedNativeFixture, unittest.TestCase):
@@ -62,10 +63,7 @@ class HandNinjutsuGrantTests(InheritedNativeFixture, unittest.TestCase):
         self.prepare(game, mana={"U": 4, "B": 3, "C": 7})
         engine = game.engine
         engine.state.config.semantic_policy = "trusted_only"
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
+        clear_engine_priority(engine, clear_passes=True)
         engine.state.phase_index = 5
         engine.state.phase = "combat"
         engine.state.step = "declare_blockers"

@@ -1,10 +1,10 @@
 """Stage same-incarnation counter, untap, then temporary deathtouch."""
 from dataclasses import dataclass
-from _quorune_rules_native import native_optional_elf_stage
+from ..native_rules import native
 from ..replacement.immutable import FrozenMap
 from ..rules.tyvar_elf_loyalty import CAPABILITY,OPERATION
 from ..semantic_runtime.intents import PlaceCountersIntent,SetPermanentsTappedIntent
-from .model import AutoContinue,SemanticChoicePreparation,SemanticChoiceError
+from .model import SemanticChoiceError
 from .model import automatic_preparation
 
 @dataclass(frozen=True,slots=True)
@@ -25,7 +25,7 @@ class OptionalElfCounterUntapHandler:
         if not base<=set(effect) or not extra<= {'stage','identity'} or effect['schema_version']!=1 or effect['player']!=context.actor or context.actor!=context.stack_controller:
             raise SemanticChoiceError('Elf activation lost its resolution frame')
         cards=effect['cards'];stage=effect.get('stage','counter')
-        schedule=native_optional_elf_stage(stage) if type(stage) is str else None
+        schedule=native.native_optional_elf_stage(stage) if type(stage) is str else None
         if not isinstance(cards,(tuple,list)) or len(cards)>1 or schedule is None:
             raise SemanticChoiceError('Elf activation needs at most one revalidated target')
         row=context.query.object(cards[0],zones=('battlefield',)) if cards else None

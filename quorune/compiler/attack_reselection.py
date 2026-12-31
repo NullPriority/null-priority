@@ -1,8 +1,6 @@
 """Lower the declare-attackers self-entry window separately from resolution."""
-from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..rules.attack_reselection import DEPENDENCIES, EFFECT, TARGET
-from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleNode, append_residual
+from .gated_node import build_gated_triggered_node
 
 
 def reselection_node(*, node_id, line, material_line, span, capability_registry, capability_profile, residuals):
@@ -10,17 +8,15 @@ def reselection_node(*, node_id, line, material_line, span, capability_registry,
             "when this artifact enters during the declare attackers step, you may reselect which "
             "player or permanent target attacking creature is attacking."):
         return None
-    gate = explicit_capabilities_gate(DEPENDENCIES, capability_registry=capability_registry,
-                                      capability_profile=capability_profile)
-    blocked = gate.blocked_residuals(residuals, text=line, span=span,
-        reason="Attack reselection requires the current defending recipient and attacking target",)
-    closure = gate.closure
-    return OracleNode(node_id=node_id, kind="triggered_ability", text=line, span=span,
-        active_zone="battlefield", event="permanent.enter.self", lowerable=True, exact=not blocked,
-        template_id="declare-attackers-entry-reselect-v1", effects=(dict(EFFECT),), target_schema=dict(TARGET),
+    return build_gated_triggered_node(
+        node_id=node_id, line=line, span=span, dependencies=DEPENDENCIES,
+        capability_registry=capability_registry, capability_profile=capability_profile,
+        residuals=residuals, event="permanent.enter.self",
+        reason="Attack reselection requires the current defending recipient and attacking target",
+        template_id="declare-attackers-entry-reselect-v1", effects=(dict(EFFECT),),
+        target_schema=dict(TARGET),
         mechanics=("cr-603-handling-triggered-abilities", "cr-115-targets"),
-        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,), residual_ids=blocked,
-        **gate.node_capabilities(),)
+    )
 
 
 def reselection_batch_node(*, node_id, line, material_line, span, capability_registry, capability_profile, residuals):
@@ -32,14 +28,11 @@ def reselection_batch_node(*, node_id, line, material_line, span, capability_reg
         "you may reselect which player or permanent that creature is attacking."
     ):
         return None
-    gate = explicit_capabilities_gate(BATCH_DEPS, capability_registry=capability_registry,
-                                      capability_profile=capability_profile)
-    blocked = gate.blocked_residuals(residuals, text=line, span=span,
-        reason="Batch attack reselection requires the current defending recipients for attacking creatures",)
-    closure = gate.closure
-    return OracleNode(node_id=node_id, kind="triggered_ability", text=line, span=span,
-        active_zone="battlefield", event="permanent.enter.self", lowerable=True, exact=not blocked,
-        template_id=BATCH_TEMPLATE, effects=(dict(BATCH_EFFECT),), target_schema=None,
+    return build_gated_triggered_node(
+        node_id=node_id, line=line, span=span, dependencies=BATCH_DEPS,
+        capability_registry=capability_registry, capability_profile=capability_profile,
+        residuals=residuals, event="permanent.enter.self",
+        reason="Batch attack reselection requires the current defending recipients for attacking creatures",
+        template_id=BATCH_TEMPLATE, effects=(dict(BATCH_EFFECT),),
         mechanics=("cr-603-handling-triggered-abilities",),
-        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,), residual_ids=blocked,
-        **gate.node_capabilities(),)
+    )

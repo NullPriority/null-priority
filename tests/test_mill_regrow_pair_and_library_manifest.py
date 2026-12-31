@@ -45,23 +45,16 @@ from quorune.semantic_runtime.mill_regrow_pair_and_library_manifest import (
     execute_sudden_reclamation_regrow,
     execute_write_into_being,
 )
+from stack_item_support import make_stack_item
+from stub_state_support import (
+    TupleLogHost,
+    StubCard as _StubCard,
+    StubExtendedState as _StubState,
+)
 
 PINNED_DB = pathlib.Path(
     r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3"
 )
-
-
-@dataclass
-class _StubCard:
-    object_id: str
-    ref: str
-    name: str
-    type_line: str
-    owner: str
-    controller: str
-    zone: str
-    face_down: bool = False
-    tapped: bool = False
 
 
 @dataclass
@@ -71,25 +64,7 @@ class _StubPlayer:
     in_game: bool = True
 
 
-@dataclass
-class _StubState:
-    players: dict[str, _StubPlayer]
-    cards: dict[str, _StubCard]
-    active_player: str = "P1"
-    turn_sequence: int = 1
-    revision: int = 1
-    phase: str = "main1"
-    step: str = "main1"
-
-
-class _StubSink:
-    def __init__(self, state: _StubState) -> None:
-        self.state = state
-        self.logs: list[tuple[str, str, str, dict[str, Any]]] = []
-
-    def _log(self, actor: str, code: str, summary: str, details: dict[str, Any]) -> None:
-        self.logs.append((actor, code, summary, dict(details)))
-
+class _StubSink(TupleLogHost):
     def _effective_card_data(self, card: _StubCard) -> dict[str, Any]:
         return {
             "name": card.name,
@@ -117,10 +92,9 @@ def _make_card(
 
 
 def _make_stack_item(ref: str, name: str, controller: str = "P1") -> StackItem:
-    return StackItem(
+    return make_stack_item(
         stack_id=f"stack:{ref}",
         ref=ref,
-        kind="spell",
         controller=controller,
         label=name,
         mana_spent_counts=None,

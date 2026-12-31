@@ -59,6 +59,7 @@ from quorune.semantic_runtime.tokens_counters_11_runtime import (
     count_unowned_creatures,
     execute_p2_b3_36_intent,
 )
+from tests.fake_query_host_support import RowsQueryStub
 
 
 def _card_db() -> CardDatabase:
@@ -86,19 +87,12 @@ def _make_decks(p1_card: str = "Mountain", p2_card: str = "Forest") -> list[Deck
     ]
 
 
-class _FakeQuery:
+class _FakeQuery(RowsQueryStub):
     def __init__(self, rows: list[Any]):
-        self._rows = list(rows)
+        super().__init__(rows, default_zone="battlefield")
 
     def objects(self, zones=("battlefield",), controller=None):
-        out = []
-        for r in self._rows:
-            if getattr(r, "zone", "battlefield") not in zones:
-                continue
-            if controller is not None and getattr(r, "controller", None) != controller:
-                continue
-            out.append(r)
-        return out
+        return super().objects(zones=zones, controller=controller)
 
 
 class TestP2Sb96SpecAndWiring(unittest.TestCase):

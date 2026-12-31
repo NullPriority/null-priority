@@ -8,7 +8,7 @@ import unittest
 from types import SimpleNamespace
 
 from quorune.carddb import CardDatabase
-from quorune.model import CardInstance, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, GameState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_choices.damage_removal_16_choices import (
@@ -32,50 +32,28 @@ from quorune.semantic_runtime.damage_removal_consuming_burning_runtime import (
 )
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from tests.common import resolve_pinned_card_db
+from stack_item_support import make_effect_stack_item
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
+from fake_runtime_support import FakeEventsLoggedSink
 
 CONSUMING_TIDE_OID = "24cd8f54-c1d4-4040-93bf-a7b9b719ac30"
 BURNING_HANDS_OID = "51a0d1c2-ff29-4ac9-84a2-ad4f566fee8d"
 
 
-class _FakeSink:
-    """Lightweight engine/context stand-in for isolated unit tests."""
-
-    def __init__(self, state: GameState, card_db: CardDatabase) -> None:
-        self.state = state
-        self.card_db = card_db
-        self.events_logged: list[tuple[str, str, str, dict]] = []
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        self.events_logged.append((actor, code, summary, dict(details)))
+_FakeSink = FakeEventsLoggedSink
 
 
 def _make_state(seats: tuple[str, ...] = ("p1", "p2", "p3"), active: str = "p1") -> GameState:
-    players = {}
-    for seat in seats:
-        p = PlayerState(seat=seat, name=seat, in_game=True)
-        p.zones = {
-            "library": [],
-            "hand": [],
-            "battlefield": [],
-            "graveyard": [],
-            "exile": [],
-            "command": [],
-            "stack": [],
-        }
-        players[seat] = p
-    state = GameState(
-        game_id="test-sb-303",
-        config=GameConfig(),
-        players=players,
-        turn_order=list(seats),
-        cards={},
-        deck_names={seat: f"deck-{seat}" for seat in seats},
-        commander_oracle_ids={seat: [] for seat in seats},
-        current_turn=None,
-        last_normal_turn_player=None,
+    from runtime_assertion_support import make_basic_state
+
+    return make_basic_state(
+        "test-sb-303",
+        seats=seats,
+        seed=None,
+        active_player=active,
+        turn_sequence=None,
+        zones=("library", "hand", "battlefield", "graveyard", "exile", "command", "stack"),
     )
-    state.active_player = active
-    return state
 
 
 def _add_card(
@@ -94,23 +72,21 @@ def _add_card(
     is_token: bool = False,
 ) -> CardInstance:
     ctrl = controller if controller is not None else owner
-    card = CardInstance(
+    card = _build_card_instance(
         object_id=object_id,
         ref=ref,
         oracle_id=oracle_id,
         printed_name=printed_name,
-        marked_damage=marked_damage,
-        annotations=dict(annotations) if annotations is not None else {},
         zone=zone,
         owner=owner,
         controller=ctrl,
+        annotations=dict(annotations) if annotations is not None else {},
+        marked_damage=marked_damage,
         is_token=is_token,
     )
     if counters is not None:
         card.counters = dict(counters)
-    state.cards[object_id] = card
-    state.players[ctrl].zones.setdefault(zone, []).append(object_id)
-    return card
+    return place_zone_card(state, card, seat=card.controller)
 
 
 def _make_stack_item(
@@ -121,14 +97,14 @@ def _make_stack_item(
     source_object_id: str,
     op: str,
 ) -> StackItem:
-    return StackItem(
+    return make_effect_stack_item(
         ref=ref,
         stack_id=str(ref),
         label=label,
-        kind="spell",
         controller=controller,
         source_object_id=source_object_id,
-        context={"effects": [{"op": op, "p2_b7_03_version": 1}]},
+        op=op,
+        effect_fields={"p2_b7_03_version": 1},
     )
 
 

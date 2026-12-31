@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from . import regex_working_set as re
 from typing import Any, Mapping
 
+from .effect_template_result import EffectTemplate, SingleEffectTemplate
 from .fixed_numbers import FIXED_COUNT_PATTERN, fixed_number
 
 
@@ -14,29 +15,30 @@ SURVEIL_CAPABILITY_ID = "library.surveil.fixed_controller"
 
 
 @dataclass(frozen=True, slots=True)
-class FixedSurveilEffectTemplate:
+class FixedSurveilEffectTemplate(EffectTemplate[None]):
     count: int
 
-    def compiled(
-        self,
-    ) -> tuple[
-        str,
-        tuple[Mapping[str, Any], ...],
-        None,
-        tuple[str, ...],
-    ]:
+    @property
+    def template_id(self) -> str:
+        return "surveil-fixed-controller-v1"
+
+    @property
+    def effects(self) -> tuple[Mapping[str, Any], ...]:
         return (
-            "surveil-fixed-controller-v1",
-            (
-                {
-                    "op": "surveil",
-                    "player": "$controller",
-                    "count": self.count,
-                },
-            ),
-            None,
-            (SURVEIL_MECHANIC_ID,),
+            {
+                "op": "surveil",
+                "player": "$controller",
+                "count": self.count,
+            },
         )
+
+    @property
+    def target_schema(self) -> None:
+        return None
+
+    @property
+    def mechanics(self) -> tuple[str, ...]:
+        return (SURVEIL_MECHANIC_ID,)
 
 
 def fixed_surveil_effect_template(
@@ -56,23 +58,10 @@ def fixed_surveil_effect_template(
 
 
 @dataclass(frozen=True, slots=True)
-class SurveilVariantEffectTemplate:
+class SurveilVariantEffectTemplate(SingleEffectTemplate):
     """Isolated template for optional or targeted fixed-count Surveil variants."""
 
-    template_id: str
-    effect: Mapping[str, Any]
-    target_schema: Mapping[str, Any] | None = None
     mechanic_ids: tuple[str, ...] = (SURVEIL_MECHANIC_ID,)
-
-    def compiled(
-        self,
-    ) -> tuple[
-        str,
-        tuple[Mapping[str, Any], ...],
-        Mapping[str, Any] | None,
-        tuple[str, ...],
-    ]:
-        return (self.template_id, (self.effect,), self.target_schema, self.mechanic_ids)
 
 
 def optional_surveil_effect_template(

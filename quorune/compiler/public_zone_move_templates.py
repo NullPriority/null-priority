@@ -11,7 +11,8 @@ from ..creature_subtypes import canonical_creature_subtype
 from ..public_zone_moves import (
     FixedMixedZoneExileSpec, MixedZoneExileScope,
     PUBLIC_AURA_ENTRY_VERSION,
-    TARGET_PLAYER_GRAVEYARD_EXILE_VERSION,
+    OPPONENT_GRAVEYARD_ASSIMILATION_VERSION, opponent_graveyard_assimilation_spec,
+    TARGET_PLAYER_GRAVEYARD_EXILE_VERSION, target_player_commander_return_spec,
     public_graveyard_power_return_spec,
     own_graveyard_type_return_choice_effect,
     PublicBattlefieldController,
@@ -125,6 +126,8 @@ class PublicZoneMoveSetTemplate(EffectTemplate[Mapping[str, Any] | None]):
         mechanic = (
             "exile"
             if self.spec.destination is PublicZoneDestination.EXILE
+            else "return-to-command-zone"
+            if self.spec.destination is PublicZoneDestination.COMMAND
             else "return-to-owner-hand"
             if self.spec.destination is PublicZoneDestination.OWNER_HAND
             else "fixed-public-zone-move"
@@ -133,6 +136,7 @@ class PublicZoneMoveSetTemplate(EffectTemplate[Mapping[str, Any] | None]):
             mechanic,
             "fixed-public-zone-move",
             "fixed-public-zone-move-set",
+            *(("fixed-per-player-target-set",) if self.spec.schema_version == OPPONENT_GRAVEYARD_ASSIMILATION_VERSION else ()),
             *(("cr-115-targets",) if self.target_schema is not None else ()),
         )
 
@@ -241,8 +245,23 @@ _SAME_TURN_RETURN_SEATS = {
 }
 
 
+_OPPONENT_ARRIVAL_ASSIMILATION = (
+    "for each opponent, assimilate up to one target creature card from that player's graveyard "
+    "that was put there from the battlefield this turn."
+)
+_ASSIMILATION_REMINDER = (
+    " (put it onto the battlefield under your control with a +1/+1 counter. "
+    "it's a borg artifact creature and loses all other creature types.)"
+)
+
+
 def _same_turn_graveyard_return_template(text: str) -> PublicZoneMoveSetTemplate | None:
     normalized = " ".join(text.casefold().split())
+    if normalized.replace("\u2019", "'") in (
+        _OPPONENT_ARRIVAL_ASSIMILATION, _OPPONENT_ARRIVAL_ASSIMILATION + _ASSIMILATION_REMINDER,
+    ):
+        spec = opponent_graveyard_assimilation_spec()
+        return PublicZoneMoveSetTemplate(spec, target_schema=targeted_same_turn_graveyard_return_schema(spec))
     if normalized.startswith("choose up to "):
         from ..native_rules import native
 
@@ -443,6 +462,11 @@ class IslandToughnessReturnTemplate(EffectTemplate[None]):
 def _battlefield_return_template(text: str) -> PublicZoneMoveSetTemplate | IslandToughnessReturnTemplate | None:
     from ..native_rules import native
 
+    if re.fullmatch(
+        r"Target player returns each commander they control from the battlefield to the command zone\.?",
+        " ".join(text.split()), re.IGNORECASE,
+    ):
+        return PublicZoneMoveSetTemplate(target_player_commander_return_spec(), target_schema=player_target_schema())
     if native.ZoneTransitionModel.island_toughness_return_text(text):
         return IslandToughnessReturnTemplate()
     if re.fullmatch(
@@ -488,14 +512,14 @@ def _battlefield_return_template(text: str) -> PublicZoneMoveSetTemplate | Islan
             )
         )
     exception = re.fullmatch(
-        r"return all creatures to their owners['’] hands except for "
-        r"(?P<subtypes>.+)",
+        r"return all (?P<subject>creatures|permanents) to their owners['’] hands except for "
+        r"(?P<exceptions>.+)",
         text.strip().rstrip("."),
         re.IGNORECASE,
     )
     if exception is not None:
         parsed = fixed_affected_permanent_query(
-            "creatures except for " + exception.group("subtypes")
+            f"{exception.group('subject')} except for {exception.group('exceptions')}"
         )
         if parsed is None:
             return None

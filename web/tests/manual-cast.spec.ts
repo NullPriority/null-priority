@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { boardCard, castOffer, clickMove, driveTo, evidence, startPlaytestPod } from "./support/playtest";
+import { boardCard, castOffer, clickMove, driveTo, evidence, startPlaytestPod } from "./support/playtest.ts";
 
 test("@browser-rules a finite loop uses fresh capabilities and can hold priority afterward", async ({ browser }, info) => {
   const deck = { commander: "Yargle and Multani", cards: "99 Forest" };
@@ -80,6 +80,8 @@ test("@browser-rules @mana-action manual payment preserves a cast target across 
 
     const spell = castOffer(opponent, "An Offer You Can't Refuse");
     await driveTo(pages, spell, info, "Offer the counterspell response");
+    await opponent.getByTestId("auto-mana-toggle").click();
+    await expect(opponent.getByTestId("auto-mana-toggle")).toHaveAttribute("aria-pressed", "false");
     const stack = opponent.getByTestId("stack-panel");
     await expect(host.getByTestId("stack-panel")).toContainText("Sol Ring");
     await stack.getByRole("button", { name: "Minimize stack", exact: true }).click();

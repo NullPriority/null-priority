@@ -1,13 +1,24 @@
 from __future__ import annotations
 
 import scenario_protocol_fixture as scenario
+from dataclasses import replace
+import json
+from pathlib import Path
+import tempfile
 import unittest
 
+from common import ROOT
+from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardRecord
 from quorune.model import CardInstance
 from quorune.oracle_ir import compile_oracle_card
+from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
-from native_database_fixture import native_database_teardown
+from native_database_fixture import native_database_teardown, finish_bound_native_database
+from fixture_db_support import attach_fixture_db_deck, write_fixture_card_subset
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
+from scripts.build_test_database import build_fixture_database
+from test_controller_creature_keyword_absence import register_card
 
 
 def role_creator(text: str) -> CardRecord:
@@ -187,16 +198,11 @@ class PredefinedRoleNativeTests(unittest.TestCase):
         from pathlib import Path
         from common import ROOT
         from scripts.build_test_database import build_fixture_database
-        from quorune.carddb import CardDatabase
-        from quorune.deck import DeckDefinition, DeckEntry
         cls.temporary = tempfile.TemporaryDirectory()
         path = Path(cls.temporary.name) / 'roles.sqlite3'
         build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json',
             ROOT / 'tests/fixtures/predefined-role-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Roles', [DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
+        attach_fixture_db_deck(cls, path, 'Roles')
 
     tearDownClass = native_database_teardown()
 
@@ -449,6 +455,311 @@ class PredefinedRoleNativeTests(unittest.TestCase):
         self.resolve(session)
         self.assertEqual(1, session.state.cards[body.object_id].counters.get('+1/+1', 0))
         self.replay(session)
+
+
+class IndependentWickedRoleTests(InheritedNativeFixture, unittest.TestCase):
+    """Each target is revalidated separately. A Role must enter legally attached."""
+
+    originals = (
+        ("f545870d-b628-4acb-88c7-37c2d72a5a85", "Shatter the Oath", "{3}{B}{B}", 5.0,
+         "Destroy target creature or enchantment.",
+         "If you don't choose a second target for Shatter the Oath or that target is illegal as the spell "
+         "resolves, the Wicked Role token won't be created."),
+        ("27ca3201-a374-4a9d-b0ba-93b391f36844", "Eriette's Whisper", "{3}{B}", 4.0,
+         "Target opponent discards two cards.",
+         "If you don't choose a target creature, the Wicked Role token won't be created."),
+    )
+    role_text = (
+        "Create a Wicked Role token attached to up to one target creature you control. (If you control "
+        "another Role on it, put that one into the graveyard. Enchanted creature gets +1/+1. When this "
+        "token is put into a graveyard, each opponent loses 1 life.)"
+    )
+
+    @staticmethod
+    def _comments(specific):
+        return (
+            "A permanent can have multiple Roles attached to it if each one is controlled by a different "
+            "player.",
+            "Cards in the Wilds of Eldraine main set create six different Role tokens: Cursed, Monster, "
+            "Royal, Sorcerer, Wicked, and Young Hero. A seventh Role token, Virtuous, is created by Ellivere "
+            "of the Wild Court, the commander of the \"Virtue and Valor\" Commander Deck.",
+            "Hexproof and shroud won't prevent a Role from becoming attached to a permanent if the ability "
+            "creating that Role attached to that permanent doesn't target it.",
+            "If a permanent has more than one Role attached to it controlled by the same player, each of "
+            "those Roles except the one with the most recent timestamp is put into its owner's graveyard. "
+            "This is a state-based action.",
+            "If two or more Roles controlled by the same player become attached to a permanent at the same "
+            "time (perhaps due to an effect such as that of Doubling Season), that player chooses which one "
+            "to keep and which are put into their owners' graveyards.",
+            specific,
+            "In rare cases, a spell or ability might attempt to create a Role token enchanting a permanent "
+            "that it can't legally enchant (because of an ability like protection from enchantments). In "
+            "such cases, the Role token isn't created.",
+            "Roles are colorless enchantment tokens. Each one has the Aura and Role subtypes and the enchant "
+            "creature ability.",
+            "Some spells and abilities that create Role tokens require targets. If each target chosen is an "
+            "illegal target as that spell or ability tries to resolve, it won't resolve. The Role token "
+            "won't be created.",
+        )
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        fixtures = ROOT / "tests/fixtures"
+        formats = ("alchemy brawl commander competitivebrawl duel future gladiator historic legacy modern "
+                   "oathbreaker oldschool pauper paupercommander penny pioneer predh premodern standard "
+                   "standardbrawl timeless tlr vintage").split()
+        excluded = {"alchemy", "future", "oldschool", "predh", "premodern", "tlr"}
+        cards = [
+            {"oracle_id": oid, "name": name, "mana_cost": cost, "cmc": cmc, "type_line": "Sorcery",
+             "oracle_text": first + " " + cls.role_text, "layout": "normal", "released_at": "2023-09-08",
+             "colors": ["B"], "color_identity": ["B"], "keywords": ["Role token"], "produced_mana": [],
+             "power": None, "toughness": None, "loyalty": None, "defense": None, "faces": [],
+             "legalities": {fmt: "not_legal" if fmt in excluded else "legal" for fmt in formats}}
+            for oid, name, cost, cmc, first, _ in cls.originals
+        ]
+        rulings = [
+            {"oracle_id": oid, "published_at": "2023-09-01", "source": "wotc", "comment": comment}
+            for oid, *_, specific in cls.originals for comment in cls._comments(specific)
+        ]
+        fixture = folder / "independent-wicked-role.json"
+        fixture.write_text(json.dumps({
+            "schema_version": 1, "source": "pinned Oracle 0ec26cce4105ca96083453d98cfa50974b149de096aeb276f4844394bfd9a813",
+            "cards": cards, "rulings": rulings,
+        }), encoding="utf-8")
+        database = folder / "independent-wicked-role.sqlite3"
+        build_fixture_database([
+            fixture, fixtures / "bound-effect-program-cards.json", fixtures / "predefined-role-cards.json",
+            write_fixture_card_subset(fixtures, folder, "any-number-sacrifice-resolution-cards.json", {"Island", "Swamp"}),
+            write_fixture_card_subset(fixtures, folder, "fixed-type-aura-protection-cards.json", {"Tattoo Ward"}),
+            write_fixture_card_subset(fixtures, folder, "activation-target-view-cards.json", {"Vedalken Orrery"}),
+            write_fixture_card_subset(fixtures, folder, "gonti-native-cards.json", {"Veil of Summer"}),
+        ], database)
+        finish_bound_native_database(cls, database, deck_name="Independent Role attachments")
+
+    def test_exact_components_keep_separate_source_spans_and_target_groups(self):
+        from quorune.compiler.program_composition import is_closed_composed_spell_effect_program
+        from quorune.compiler.program_generation import _closed_effect_recognizers
+
+        for oid, name, _cost, _cmc, first, _ruling in self.originals:
+            with self.subTest(name=name):
+                card = self.db.lookup(name, fuzzy=False)
+                self.assertEqual(oid, card.oracle_id)
+                ir = compile_oracle_card(card, capability_registry=self.registry, capability_profile="commander_review")
+                self.assertEqual("exact", ir.status, ir.material_residuals)
+                self.assertEqual((), ir.material_residuals)
+                required, creation, *children = ir.faces[0].nodes
+                self.assertEqual((first, self.role_text), (required.text, creation.text))
+                self.assertEqual((0, len(first), len(first) + 1, len(card.oracle_text)),
+                                 (required.span.start, required.span.end, creation.span.start, creation.span.end))
+                self.assertEqual({"granted_static_ability", "granted_triggered_ability"},
+                                 {child.kind for child in children})
+                self.assertTrue(all(child.span == creation.span and child.text == self.role_text for child in children))
+                bound, semantics = register_card(self.db, self.registry, name)
+                self.assertTrue(bound["strict_capability_ready"], bound["blockers"])
+                self.assertEqual("capability_closed", bound["trust_basis"])
+                spell, = (p for p in semantics.programs_for_oracle(oid) if p.event == "resolve")
+                self.assertEqual("composed-spell-effect-sequence-v1", spell.provenance["template_id"])
+                primary, optional = spell.target_schema["groups"]
+                self.assertEqual((1, 1, 0, 1), (primary["min"], primary["max"], optional["min"], optional["max"]))
+                self.assertEqual((["creature"], "you"), (optional["types_any"], optional["controller_relation"]))
+                initial, role = spell.effects
+                self.assertEqual(("create_role_token", "Wicked", 1, "$target_group.clause_1.0"),
+                                 (role["op"], role["name"], role["quantity"], role["aura_target_ref"]))
+                self.assertIn("token.creation.predefined_role", spell.capability_dependencies)
+                if first.startswith("Destroy"):
+                    self.assertEqual({"creature", "enchantment"}, set(primary["types_any"]))
+                    self.assertEqual({"op": "destroy", "card": "$target_group.clause_0.0"}, initial)
+                    self.assertIn("permanent.destroy.effect", spell.capability_dependencies)
+                else:
+                    self.assertEqual("opponent", primary["player_relation"])
+                    self.assertEqual(("choose_cards_apnap", "discard", 2, True, ["$target_group.clause_0.0"]),
+                                     (initial["op"], initial["then"], initial["count"], initial["hidden"], initial["players"]))
+                    self.assertIn("choice.affected_player.fixed_discard", spell.capability_dependencies)
+                forged = replace(spell, effects=[initial, {**role, "aura_target_ref": "$target_group.clause_0.0"}])
+                self.assertFalse(is_closed_composed_spell_effect_program(
+                    forged, component_recognizers=_closed_effect_recognizers(),
+                ))
+                for phrase in ("up to two target creatures you control", "up to one target creature an opponent controls"):
+                    neighbor = replace(card, oracle_text=card.oracle_text.replace("up to one target creature you control", phrase))
+                    rejected = compile_oracle_card(neighbor, capability_registry=self.registry,
+                                                   capability_profile="commander_review")
+                    self.assertTrue(rejected.material_residuals, phrase)
+
+    def _scene(self, name, seed, *, swamps=5):
+        game = self.session(seed)
+        spell = self.add(game.engine, name, zone="hand")
+        own = self.add(game.engine, "Generic Role Small Creature", ref="friendly")
+        enemy = self.add(game.engine, "Grizzly Bears", seat="B", ref="opposing")
+        for index in range(swamps):
+            self.add(game.engine, "Swamp", ref=f"black-mana-{index}")
+        return game, spell, own, enemy
+
+    @staticmethod
+    def _targets(first, second=None):
+        targets = [{"group": "clause_0", "ref": first}]
+        if second is not None:
+            targets.append({"group": "clause_1", "ref": second})
+        return targets
+
+    @staticmethod
+    def _tokens(game):
+        return [c for c in game.state.cards.values() if c.is_token and c.zone == "battlefield"]
+
+    def _check_wicked(self, game, recipient):
+        token, = self._tokens(game)
+        self.assertEqual(("A", recipient.object_id), (token.controller, token.attached_to))
+        data = token.annotations["token_characteristics"]
+        self.assertEqual("Token Enchantment — Aura Role", data["type_line"])
+        self.assertEqual([], list(data["colors"]))
+        self.assertEqual((3, 3), tuple(game.engine._numeric_stat(recipient.object_id, key)
+                                      for key in ("power", "toughness")))
+        return token
+
+    def _finish(self, game, spell):
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("graveyard", game.state.cards[spell.object_id].zone)
+        resumed = self.replay(game, load=True)
+        self.assertEqual(authoritative_state_hash(game.state), authoritative_state_hash(resumed.state))
+        return resumed
+
+    def test_shatter_uses_independent_targets_and_never_attaches_to_a_departed_creature(self):
+        for index, case in enumerate(("both", "omit", "same", "first_left", "second_left", "both_left")):
+            with self.subTest(case=case):
+                game, spell, own, enemy = self._scene("Shatter the Oath", 7045100 + index)
+                response = self.add(game.engine, "Unsummon", seat="C", zone="hand")
+                self.add(game.engine, "Island", seat="C")
+                scenario.prepare_checkpoint(self, game, spell, response)
+                for bad in ([], self._targets("black-mana-0", own.ref), self._targets(enemy.ref, enemy.ref)):
+                    assert_rejected_action_preserves_state_hash(self, game, "pilot:A", {
+                        "action_id": "cast:" + spell.ref, "targets": bad, "pay": "auto",
+                    })
+                victim = own if case in ("same", "both_left") else enemy
+                self.cast(game, "A", spell, self._targets(victim.ref, None if case == "omit" else own.ref))
+                if case.endswith("_left"):
+                    self.cast(game, "C", response, [enemy.ref if case == "first_left" else own.ref])
+                    self.resolve_top(game)
+                game = self._finish(self.replay(game, load=True), spell)
+                victim_zone = "hand" if case in ("first_left", "both_left") else "graveyard"
+                self.assertEqual(victim_zone, game.state.cards[victim.object_id].zone)
+                if case in ("both", "first_left"):
+                    self._check_wicked(game, own)
+                else:
+                    self.assertFalse(any(c.is_token for c in game.state.cards.values()))
+                    self.assertTrue(all(game.state.players[s].life == 40 for s in "ABCD"))
+
+    def test_whisper_discards_privately_before_the_optional_role_even_if_its_recipient_leaves(self):
+        for index, case in enumerate(("both", "omit", "second_left")):
+            with self.subTest(case=case):
+                game, spell, own, enemy = self._scene("Eriette's Whisper", 7045110 + index)
+                for oid in tuple(game.state.players["B"].zones["hand"]):
+                    game.engine.move_card(oid, "library", log=False)
+                hand = [self.add(game.engine, name, seat="B", zone="hand", ref=f"private-discard-{i}")
+                        for i, name in enumerate(("Island", "Forest", "Swamp"))]
+                response = self.add(game.engine, "Unsummon", seat="C", zone="hand")
+                self.add(game.engine, "Island", seat="C")
+                scenario.prepare_checkpoint(self, game, spell, response)
+                for bad in (self._targets("A", own.ref), self._targets("B", enemy.ref)):
+                    assert_rejected_action_preserves_state_hash(self, game, "pilot:A", {
+                        "action_id": "cast:" + spell.ref, "targets": bad, "pay": "auto",
+                    })
+                self.cast(game, "A", spell, self._targets("B", None if case == "omit" else own.ref))
+                if case == "second_left":
+                    self.cast(game, "C", response, [own.ref])
+                    self.resolve_top(game)
+                self.assertEqual("choice.apnap", self.resolve(game).kind)
+                self.assertEqual(["pilot:B"], list(game.pending_principals()))
+                self.assertFalse(self._tokens(game))
+                for viewer in ("pilot:A", "pilot:C", "pilot:D", "spectator"):
+                    packet = game.packet(viewer, full=True)
+                    self.assertIsNone(packet.get("decision"))
+                    self.assertNotIn("private-discard-", json.dumps(packet))
+                game = self.replay(game, load=True)
+                selected = [hand[0].ref, hand[2].ref]
+                for who, refs in (("A", selected), ("B", [hand[0].ref]), ("B", [hand[0].ref] * 2)):
+                    assert_rejected_action_preserves_state_hash(
+                        self, game, "pilot:" + who, {"action_id": "choose", "cards": refs},
+                    )
+                scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "choose", "cards": selected})
+                game = self._finish(game, spell)
+                self.assertEqual(["graveyard", "hand", "graveyard"],
+                                 [game.state.cards[c.object_id].zone for c in hand])
+                self.assertNotIn(hand[1].ref, json.dumps(game.packet("pilot:A", full=True)))
+                if case == "both":
+                    self._check_wicked(game, own)
+                else:
+                    self.assertFalse(self._tokens(game))
+
+    def test_whisper_still_creates_the_role_when_only_the_targeted_opponent_gains_hexproof(self):
+        game, spell, own, _ = self._scene("Eriette's Whisper", 7045113)
+        veil = self.add(game.engine, "Veil of Summer", seat="B", zone="hand")
+        self.add(game.engine, "Forest", seat="B")
+        scenario.prepare_checkpoint(self, game, spell, veil)
+        self.cast(game, "A", spell, self._targets("B", own.ref))
+        self.cast(game, "B", veil)
+        self.resolve_top(game)
+        hand = list(game.state.players["B"].zones["hand"])
+        self.assertGreaterEqual(len(hand), 2)
+        game = self._finish(game, spell)
+        self.assertEqual(hand, game.state.players["B"].zones["hand"])
+        self.assertFalse(tuple(game.engine._current_turn_history("card_discarded")))
+        self._check_wicked(game, own)
+
+    def test_simultaneous_wicked_roles_order_timestamps_then_lose_one_life_per_opponent(self):
+        game, spell, own, enemy = self._scene("Shatter the Oath", 7045120)
+        doubler = self.add(game.engine, "Anointed Procession")
+        scenario.prepare_checkpoint(self, game, spell, doubler)
+        self.cast(game, "A", spell, self._targets(enemy.ref, own.ref))
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        self.assertEqual("graveyard", game.state.cards[enemy.object_id].zone)
+        game = self.replay(game, load=True)
+        for who, order in (("B", ["role:1", "role:0"]), ("A", ["role:0", "role:0"])):
+            assert_rejected_action_preserves_state_hash(
+                self, game, "pilot:" + who, {"action_id": "choose", "order": order},
+            )
+        scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "order": ["role:1", "role:0"]})
+        game = self._finish(game, spell)
+        kept = self._check_wicked(game, own)
+        tokens = [c for c in game.state.cards.values() if c.is_token]
+        self.assertEqual(2, len(tokens))
+        self.assertEqual(min(c.ref for c in tokens), kept.ref)
+        self.assertEqual([40, 39, 39, 39], [game.state.players[s].life for s in "ABCD"])
+
+    def test_different_controllers_coexist_until_an_enchantment_and_the_older_wicked_role_leave(self):
+        game, first, own, enemy = self._scene("Shatter the Oath", 7045121, swamps=10)
+        second = self.add(game.engine, "Shatter the Oath", zone="hand", ref="second-shatter")
+        monster = self.add(game.engine, "Generic Public Monster Role Spell", seat="B", zone="hand")
+        orrery = self.add(game.engine, "Vedalken Orrery", seat="B")
+        self.add(game.engine, "Forest", seat="B")
+        scenario.prepare_checkpoint(self, game, first, second, monster, orrery)
+        self.cast(game, "A", first, self._targets(enemy.ref, own.ref))
+        self.cast(game, "B", monster, [own.ref])
+        game = self._finish(game, first)
+        existing = {role.controller: role for role in self._tokens(game)}
+        self.assertEqual({"A", "B"}, set(existing))
+        self.assertTrue(all(role.attached_to == own.object_id for role in existing.values()))
+        self.assertEqual(4, game.engine._numeric_stat(own.object_id, "power"))
+        self.cast(game, "A", second, self._targets(existing["B"].ref, own.ref))
+        game = self._finish(game, second)
+        newest = self._check_wicked(game, own)
+        self.assertNotIn(newest.object_id, {role.object_id for role in existing.values()})
+        self.assertEqual([40, 39, 39, 39], [game.state.players[s].life for s in "ABCD"])
+
+    def test_protection_from_enchantments_prevents_creation_but_not_the_black_sorcery(self):
+        game, spell, own, enemy = self._scene("Shatter the Oath", 7045122)
+        ward = self.add(game.engine, "Tattoo Ward", zone="hand")
+        for index in range(3):
+            self.add(game.engine, "Generic Bound Plains", ref=f"ward-mana-{index}")
+        scenario.prepare_checkpoint(self, game, spell, ward)
+        self.cast(game, "A", ward, [own.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(own.object_id, game.state.cards[ward.object_id].attached_to)
+        self.cast(game, "A", spell, self._targets(enemy.ref, own.ref))
+        game = self._finish(game, spell)
+        self.assertEqual("graveyard", game.state.cards[enemy.object_id].zone)
+        self.assertFalse(any(c.is_token for c in game.state.cards.values()))
+        self.assertTrue(all(game.state.players[s].life == 40 for s in "ABCD"))
 
 
 if __name__ == '__main__':

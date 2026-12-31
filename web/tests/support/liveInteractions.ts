@@ -1,16 +1,16 @@
 import path from "node:path";
-import { activeFields, record } from "../../src/choices";
+import { activeFields, record } from "../../src/choices.ts";
 import { expect, test, type Browser, type Page } from "@playwright/test";
-import type { PublicGameEvent } from "../../src/api";
-import { projectedPacket } from "./playtest";
-import { openGameMenu } from "./startup";
-import type { CommandEnvelope, Decision } from "../../src/generated/protocol";
+import type { PublicGameEvent } from "../../src/api.ts";
+import { projectedPacket } from "./playtest.ts";
+import { openGameMenu } from "./startup.ts";
+import type { CommandEnvelope, Decision } from "../../src/generated/protocol.ts";
 
 type Scene = "overflow" | "overflow-2000" | "dice" | "coin" | "vote" | "secret" | "delegated-secret" | "surveil" | "vault" | "monarch" | "initiative" | "dungeon" | "distribution" | "copy"
-  | "delayed-secret" | "modes" | "replacement" | "search-election" | "entry-name" | "siege" | "grave-pair" | "library-order" | "nomination" | "grave-order" | "pile"
+  | "delayed-secret" | "modes" | "balor" | "replacement" | "search-election" | "entry-name" | "siege" | "grave-pair" | "library-order" | "nomination" | "grave-order" | "pile"
   | "cleanup" | "trigger" | "assist" | "battle" | "transform" | "ignored"
-  | "permission" | "companion" | "method" | "mulligan" | "cost" | "vocabulary" | "resolution" | "commander" | "faces" | "attachment" | "state" | "special" | "prevention" | "fights" | "repeat" | "roles" | "foreign-roles"
-  | "combat" | "payment" | "map" | "integer" | "boolean"
+  | "permission" | "companion" | "method" | "mulligan" | "cost" | "vocabulary" | "resolution" | "commander" | "faces" | "attachment" | "stonehewer" | "state" | "special" | "prevention" | "fights" | "repeat" | "roles" | "foreign-roles"
+  | "combat" | "payment" | "artifact-tap" | "artifact-return" | "map" | "integer" | "boolean"
   | "contract" | "search-decline" | "search-empty" | "search-one" | "myriad" | "public-piles" | "manifest-zero" | "manifest-creature" | "manifest-noncreature" | "manifest-two";
 const seats = ["A", "B", "C", "D"] as const;
 export type LiveGame = { pages: Record<typeof seats[number], Page>; spectator: Page; gameId: string };
@@ -57,12 +57,21 @@ export async function withGame(browser: Browser, scene: Scene, run: (game: LiveG
       if (!response.ok) throw new Error("Fixture setup HTTP " + response.status + " " + await response.text());
       return await response.json() as { room_id: string; game_id: string };
     }, { scene, guest_ids });
-    await Promise.all(clients.map(async (page, i) => {
+    const openTable = async (page: Page, i: number) => {
       if (scene === "nomination" && i === 3) return;
       await page.evaluate(id => sessionStorage.setItem("commander-room", id), game.room_id);
       await page.goto("/tabletop");
       await expect(page.locator(".game-shell")).toHaveAttribute("data-game-id", game.game_id, { timeout: 40_000 });
-    }));
+    };
+    if (scene === "artifact-return") {
+      // The shell precedes the lazy MatchStage import. Avoid five concurrent cold module loads.
+      for (const [i, page] of clients.entries()) {
+        await openTable(page, i);
+        await expect(page.getByTestId("meridian-field")).toBeVisible();
+      }
+    } else {
+      await Promise.all(clients.map(openTable));
+    }
     await run({ pages: { A, B, C, D }, spectator, gameId: game.game_id });
   } finally {
     await Promise.all(contexts.map(ctx => ctx.close()));
@@ -156,4 +165,19 @@ export async function submitOnce(page: Page, submit: () => Promise<void>, duplic
   expect(receipt).toMatchObject({ ok: true, replayed: false, command_id: envelope.command_id });
   recordOffer(decision, envelope, duplicate);
   return envelope;
+}
+
+export async function passActionAndWait(pilot: Page) {
+  const pass = pilot.getByTestId("action-pass");
+  await expect(pass).toBeEnabled();
+  await submitOnce(pilot, () => pass.press("Enter"));
+  await expect(pass).toBeHidden();
+}
+
+export async function passRoundAndReloadA(pages: LiveGame["pages"], gameId: string) {
+  for (const pilot of [pages.A, pages.B, pages.C, pages.D]) {
+    await passActionAndWait(pilot);
+  }
+  await pages.A.reload();
+  await expect(pages.A.locator(".game-shell")).toHaveAttribute("data-game-id", gameId);
 }

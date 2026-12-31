@@ -13,7 +13,6 @@ Covers 2 cards:
 
 from __future__ import annotations
 
-import copy
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -24,22 +23,15 @@ from tests.common import resolve_pinned_card_db
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
 from quorune.compiler.program_generation import register_generated_programs
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, StackItem
+from quorune.model import CardInstance, StackItem
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import (
-    CapabilityRegistry,
-    read_capability_registry_document,
-)
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_choices.model import (
-    AutoContinue,
     ScalarChoice,
     SemanticChoiceError,
 )
 from quorune.semantic_runtime.combat_triggers_15_runtime import (
-    ASHLING_THE_PILGRIM_CAPABILITY,
     ASHLING_THE_PILGRIM_EVENT,
     ASHLING_THE_PILGRIM_NAME,
     ASHLING_THE_PILGRIM_OP,
@@ -47,10 +39,8 @@ from quorune.semantic_runtime.combat_triggers_15_runtime import (
     AshlingThePilgrimIntent,
     P2_B3_38_OPS,
     TRIARCH_STALKER_CHOSEN_EVENT,
-    TRIARCH_STALKER_MENACE_CAPABILITY,
     TRIARCH_STALKER_NAME,
     TRIARCH_STALKER_ORACLE_ID,
-    TRIARCH_STALKER_RELAY_CAPABILITY,
     TRIARCH_STALKER_RELAY_OP,
     TriarchStalkerRelayIntent,
     active_triarch_stalker_targets,
@@ -61,17 +51,14 @@ from quorune.semantic_runtime.combat_triggers_15_runtime import (
     triarch_stalker_last_chosen_player,
 )
 from quorune.semantics import SemanticRegistry
+from tests.capability_registry_support import integrated_registry as _integrated_registry
+from session_fixture_support import build_registered_uniform_engine
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
 _WIRE_SPEC_PATH = _ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b3_38.json"
 _TARGET_ORACLE_IDS = (TRIARCH_STALKER_ORACLE_ID, ASHLING_THE_PILGRIM_ORACLE_ID)
-
-
-def _integrated_registry() -> CapabilityRegistry:
-    """Use the integrated registry with its real dependencies and evidence."""
-    from quorune.rules.capabilities import load_default_capability_registry
-    return load_default_capability_registry()
 
 
 def _build_engine(
@@ -80,29 +67,14 @@ def _build_engine(
     seats: tuple[str, ...] = ("A", "B", "C", "D"),
     seed: int = 98,
 ) -> CommanderEngine:
-    deck = DeckDefinition(
-        "P2 SB98 Test",
-        [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 40)],
-        ["Isamaru, Hound of Konda"],
-    )
-    decks = {seat: deck for seat in seats}
-    trusted_reg = _integrated_registry()
-    sem = SemanticRegistry()
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
-    register_generated_programs(
+    return build_registered_uniform_engine(
         db,
-        sem,
         records,
-        trust_level="provisional",
-        capability_registry=trusted_reg,
-        capability_profile="commander_review",
-    )
-    return CommanderEngine.create(
-        db,
-        decks,
-        first_player=seats[0],
-        config=GameConfig(seed=seed),
-        semantics=sem,
+        deck_name="P2 SB98 Test",
+        seats=seats,
+        seed=seed,
+        capability_registry=_integrated_registry(),
     )
 
 
@@ -126,7 +98,8 @@ def _place_permanent(
     type_line: str = "Creature — Test",
     counters: dict[str, int] | None = None,
 ) -> CardInstance:
-    card = CardInstance(
+    target = getattr(state, "state", state)
+    card = _build_card_instance(
         object_id=object_id,
         ref=ref,
         oracle_id=oracle_id,
@@ -134,16 +107,10 @@ def _place_permanent(
         owner=controller,
         controller=controller,
         zone="battlefield",
-        marked_damage=0,
         annotations={"type_line": type_line},
+        counters=counters if counters else None,
     )
-    if counters:
-        card.counters.update(counters)
-    state.cards[object_id] = card
-    bf = state.players[controller].zones.setdefault("battlefield", [])
-    if ref not in bf:
-        bf.append(ref)
-    return card
+    return place_zone_card(target, card, seat=card.controller, dedup=True, key_by="ref")
 
 
 class TestP2SB98WireAndRegistry(unittest.TestCase):

@@ -59,7 +59,7 @@ def main() -> int:
             sys.stdin, head=args.head, branch=args.branch, source_checkpoint=args.source_checkpoint,
         )
     except ValueError as error:
-        print(f"Quorune pre-push: {error}", file=sys.stderr)
+        print(f"Null Priority pre-push: {error}", file=sys.stderr)
         return 1
     return 0
 

@@ -14,14 +14,13 @@ from common import ROOT, keep_all, load_fixture_decks, make_session, register_cu
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase
 from quorune.errors import GameRuleError
-from quorune.model import GameConfig, GameState, PlayerState, StackItem, TurnEntry
+from quorune.model import GameConfig, GameState, PlayerState, StackItem
 from quorune.object_predicate import ObjectQuerySpec
 from quorune.oracle_ir import compile_oracle_card, register_generated_programs
 from quorune.planar import PlanarSetup
-from quorune.record import authoritative_state_hash, checkpoint_envelope, replay_record
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.casting import proposal as cast_proposal
-from quorune.rules.planes import Ability, PlanarAbility, Position
+from quorune.rules.planes import Position
 from quorune.rules.turn_cast_grant_model import TurnCastGrantSpec
 from quorune.semantic_runtime import static_cast_rules as static_cast
 from quorune.trigger_processing import collect_trigger_items

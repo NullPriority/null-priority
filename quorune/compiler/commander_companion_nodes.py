@@ -32,7 +32,6 @@ def commander_companion_role_node(*, record, node_id, line, material_line, span,
             residuals, kind="dependency_contract", text=line, span=span,
             reason="Companion requires the published Commander role restriction", blockers=gate.blockers,
         ),)
-    closure = gate.closure
     return OracleNode(
         node_id=node_id, kind="keyword_ability", text=line, span=span, active_zone="all",
         event=COMPANION_ROLE_EVENT, lowerable=True, exact=not residual_ids, template_id=COMPANION_ROLE_TEMPLATE,

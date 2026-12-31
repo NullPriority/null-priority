@@ -5,13 +5,13 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from common import reset_rules_fixture_session
-from common import keep_all, load_assets, make_session, find_fixture_card, register_current_fixture_programs
-from quorune.carddb import CardRecord
+from common import load_assets, find_fixture_card, register_current_fixture_programs
 from quorune.engine import GameRuleError, TURN_STEPS
 from quorune.model import CardInstance, StackItem
 from quorune.record import checkpoint_envelope, replay_record
 from native_database_fixture import native_database_teardown
+from stack_item_support import make_rules_fixture_session
+from engine_advance_support import set_phase_step
 
 
 class MainPhaseRuleTests(unittest.TestCase):
@@ -22,16 +22,9 @@ class MainPhaseRuleTests(unittest.TestCase):
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def make_session(self, seed: int):
-        session = make_session(
-            self.db,
-            self.mishra,
-            self.zimone,
-            players=2,
-            seed=seed,
-            auto_pass_empty=False,
+        return make_rules_fixture_session(
+            self.db, self.mishra, self.zimone, players=2, seed=seed, reset_mode="base",
         )
-        keep_all(session)
-        return reset_rules_fixture_session(session)
 
     @staticmethod
     def card(engine, owner: str, name: str):
@@ -274,9 +267,7 @@ class MainPhaseRuleTests(unittest.TestCase):
         )
         engine.state.cards[card.object_id] = card
         engine.state.players["A"].zones["hand"].append(card.object_id)
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
         engine.state.priority_player = "A"
         engine.state.stack.clear()
         engine.state.players["A"].land_plays_remaining = 1

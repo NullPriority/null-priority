@@ -1,5 +1,4 @@
 from __future__ import annotations
-from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -7,13 +6,12 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
+from capability_registry_support import registry_without_cap_transitive, build_wired_capability_registry
 # Constants migrated from retired quorune.compiler.p2_wire_b40 handlers to p2_wire_specs/sb_2.json.
 PRIMORDIAL_MIST_CAPABILITY = 'permanent.manifest.end_step_optional_and_exile_play'
 PRIMORDIAL_MIST_CAPS = ('keyword_action.manifest.card', 'permanent.exile.effect', 'permanent.manifest.end_step_optional_and_exile_play', 'trigger.placement.apnap', 'zone.change.destination_replacement')
 PROFESSOR_HOJO_CAPABILITY = 'creature.activated_target.first_discount_and_once_turn_draw'
 PROFESSOR_HOJO_CAPS = ('creature.activated_target.first_discount_and_once_turn_draw', 'trigger.placement.apnap')
-PROGENITORS_ICON_CAPABILITY = 'artifact.chosen_type.next_spell_flash_grant'
-PROGENITORS_ICON_CAPS = ('artifact.chosen_type.next_spell_flash_grant', 'casting.permission.classic_flash_cleanup')
 REAPERS_SCYTHE_CAPABILITY = 'equipment.end_step.soul_counter_per_player_life_loss'
 REAPERS_SCYTHE_CAPS = ('equipment.end_step.soul_counter_per_player_life_loss', 'trigger.placement.apnap')
 REEF_WORM_CAPABILITY = 'trigger.death.token_chain_fish_whale_kraken'
@@ -25,7 +23,6 @@ REJOIN_THE_FIGHT_CAPS = ('spell.mill.opponent_distinct_graveyard_creature_return
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.p2_b40 import (
-    FAMILY_CARDS,
     ManifestedPermanent,
     activate_primordial_mist_exile,
     activate_progenitors_icon_flash,
@@ -47,7 +44,6 @@ from quorune.rules.p2_b40 import (
     resolve_rejoin_the_fight,
     should_trigger_primordial_mist_end_step,
 )
-from capability_registry_fixture import wire_capability_entry
 from common import resolve_pinned_card_db
 
 _PINNED_DB = resolve_pinned_card_db()
@@ -65,11 +61,6 @@ _WIRED_CAP_SPECS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
         "Professor Hojo",
         PROFESSOR_HOJO_CAPABILITY,
         tuple(c for c in PROFESSOR_HOJO_CAPS if c != PROFESSOR_HOJO_CAPABILITY),
-    ),
-    (
-        "Progenitor's Icon",
-        PROGENITORS_ICON_CAPABILITY,
-        tuple(c for c in PROGENITORS_ICON_CAPS if c != PROGENITORS_ICON_CAPABILITY),
     ),
     (
         "Reaper's Scythe",
@@ -94,57 +85,24 @@ _WIRED_CAP_SPECS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
 )
 
 
-def _registry_without_cap(cap_id: str) -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    removed = {cap_id}
-    changed = True
-    while changed:
-        changed = False
-        for entry in raw["capabilities"]:
-            if entry["id"] not in removed and removed.intersection(entry.get("dependencies", ())):
-                removed.add(entry["id"])
-                changed = True
-    raw["capabilities"] = [entry for entry in raw["capabilities"] if entry["id"] not in removed]
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
-
-
-def _registry_with_fragment_caps(*, cap_status: str = "trusted") -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    caps = [dict(entry) for entry in raw["capabilities"]]
-    by_id = {entry["id"]: entry for entry in caps}
-    existing_ids = set(by_id)
-    for card_name, cap_id, deps in _WIRED_CAP_SPECS:
-        if cap_id in existing_ids:
-            if cap_status != "trusted":
-                by_id[cap_id]["status"] = cap_status
-            continue
-        caps.append(
-            wire_capability_entry(
-                cap_id=cap_id,
-                status=cap_status,
-                official_rules=["603.2", "608.2", "701.40"],
-                dependencies=list(deps),
-                implementation_components=[
-                    "quorune.compiler.p2_wire_b40",
-                    "quorune.rules.p2_b40",
-                ],
-                summary=f"Dedicated p2-b40 lowering for {card_name}.",
-                inputs=["oracle text matching canonical p2-b40 clause"],
-                positive_tests=["test_p2_wire_b40_all_cards_exact_with_caps"],
-                negative_tests=["test_p2_wire_b40_fail_closed_without_caps_or_none"],
-                interaction_tests=["test_p2_wire_b40_preserves_already_exact_nodes"],
-                multiplayer_tests=["test_p2_wire_b40_ruling_reign_of_the_pit_and_rejoin"],
-                privacy_tests=["test_p2_wire_b40_ruling_primordial_mist"],
-                replay_tests=["test_p2_wire_b40_all_cards_exact_with_caps"],
-                dependency_fail_closed_rationale="Verified by explicit_capabilities_gate in p2_wire_b40.",
-            )
-        )
-    raw["capabilities"] = caps
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
+def _registry_with_fragment_caps(*, cap_status: str='trusted') -> CapabilityRegistry:
+    return build_wired_capability_registry(
+        _DEFAULT_REGISTRY_PATH,
+        _WIRED_CAP_SPECS,
+        official_rules=['603.2', '608.2', '701.40'],
+        implementation_components=['quorune.compiler.p2_wire_b40', 'quorune.rules.p2_b40'],
+        summary_template='Dedicated p2-b40 lowering for {card_name}.',
+        inputs=['oracle text matching canonical p2-b40 clause'],
+        positive_tests=['test_p2_wire_b40_all_cards_exact_with_caps'],
+        negative_tests=['test_p2_wire_b40_fail_closed_without_caps_or_none'],
+        interaction_tests=['test_p2_wire_b40_preserves_already_exact_nodes'],
+        multiplayer_tests=['test_p2_wire_b40_ruling_reign_of_the_pit_and_rejoin'],
+        privacy_tests=['test_p2_wire_b40_ruling_primordial_mist'],
+        replay_tests=['test_p2_wire_b40_all_cards_exact_with_caps'],
+        dependency_fail_closed_rationale='Verified by explicit_capabilities_gate in p2_wire_b40.',
+        status=cap_status,
+        update_existing_status=True,
+    )
 
 
 class P2WireB40CompilerTests(unittest.TestCase):
@@ -157,7 +115,7 @@ class P2WireB40CompilerTests(unittest.TestCase):
     def test_p2_wire_b40_handlers_auto_discovered(self) -> None:
         handlers = [h for h in discover_p2_face_handlers(refresh=True) if h.source == "p2_wire_b40"]
         claimed = {name for h in handlers for name in h.face_names}
-        self.assertEqual(claimed, set(FAMILY_CARDS))
+        self.assertEqual(claimed, {name for name, _, _ in _WIRED_CAP_SPECS})
 
     def test_p2_wire_b40_all_cards_exact_with_caps(self) -> None:
         for card_name, cap_id, _ in _WIRED_CAP_SPECS:
@@ -169,9 +127,25 @@ class P2WireB40CompilerTests(unittest.TestCase):
             )
             self.assertEqual(ir.status, "exact", f"{card_name} expected exact, got {ir.status}")
             self.assertEqual(ir.material_residuals, (), f"{card_name} had material residuals")
-            self.assertTrue(all(face.exact for face in ir.faces))
+            faces = ir.faces
+            if card_name == "Primordial Mist":
+                from wire_assertion_support import dispatch_unclaimed_nodes
+
+                face, = faces
+                manifest, exile_play = face.nodes
+                self.assertEqual("fixed-typed-effect-step-trigger-v1", manifest.template_id)
+                self.assertEqual("p2-b40-primordial-mist-exile-play-v1", exile_play.template_id)
+                wire = dispatch_unclaimed_nodes(
+                    face, (0,), registry=self.reg_with_caps, profile="commander_review",
+                )
+                self.assertTrue(wire.exact)
+                self.assertEqual(wire.residuals, ())
+                wire_manifest, wire_exile_play = wire.nodes
+                self.assertEqual("p2-b40-primordial-mist-end-step-manifest-v1", wire_manifest.template_id)
+                self.assertEqual(exile_play, wire_exile_play)
+            self.assertTrue(all(face.exact for face in faces))
             self.assertTrue(
-                any(cap_id in node.capability_dependencies for face in ir.faces for node in face.nodes),
+                any(cap_id in node.capability_dependencies for face in faces for node in face.nodes),
                 f"{card_name} missing {cap_id} in capability_dependencies",
             )
             programs = generated_programs(
@@ -190,12 +164,16 @@ class P2WireB40CompilerTests(unittest.TestCase):
 
             ir_missing = compile_oracle_card(
                 card,
-                capability_registry=_registry_without_cap(cap_id),
+                capability_registry=registry_without_cap_transitive(_DEFAULT_REGISTRY_PATH, cap_id),
                 capability_profile="commander_review",
             )
             self.assertNotEqual(ir_missing.status, "exact", f"{card_name} should fail closed without cap")
             missing_blockers = {b for r in ir_missing.material_residuals for b in r.blockers}
             self.assertIn(f"capability:missing:{cap_id}", missing_blockers)
+            if card_name == "Primordial Mist":
+                manifest, exile_play = ir_missing.faces[0].nodes
+                self.assertTrue(manifest.exact)
+                self.assertFalse(exile_play.exact)
 
             ir_untrusted = compile_oracle_card(
                 card,
@@ -224,8 +202,8 @@ class P2WireB40CompilerTests(unittest.TestCase):
         self.assertEqual(len(icon_nodes), 3)
         self.assertEqual(icon_nodes[0].template_id, "intrinsic-entry-designation-v1")
         self.assertEqual(icon_nodes[1].template_id, "activated-mana-fixed-output-v1")
-        self.assertEqual(icon_nodes[2].template_id, "p2-b40-progenitors-icon-flash-grant-v1")
-        self.assertFalse(icon_nodes[2].lowerable)
+        self.assertTrue(icon_nodes[2].lowerable)
+        self.assertEqual("next_chosen_type", icon_nodes[2].effects[0]["temporary_cast_timing"])
 
         scythe_card = self.db.lookup("Reaper's Scythe")
         scythe_ir = compile_oracle_card(

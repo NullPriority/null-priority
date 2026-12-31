@@ -27,6 +27,7 @@ from quorune.semantic_runtime.life_replacements import (
 )
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 ORIGINALS = ("Tainted Remedy", "Plague Drone")
@@ -205,9 +206,7 @@ class OpponentLifeGainToLossTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertEqual(2, len(options))
                 choice = next(option for option in options if label in option["label"])
                 command = {"action_id": "choose", "replacement": choice["id"]}
-                before = authoritative_state_hash(game.state)
-                self.assertFalse(game.act("pilot:A", command).ok)
-                self.assertEqual(before, authoritative_state_hash(game.state))
+                assert_rejected_action_preserves_state_hash(self, game, "pilot:A", command)
                 game = self.replay(game, load=True)
                 result = scenario.accepted_action(self, game.act, "pilot:B", command)
                 self.assertEqual([40, life, 40, 40], [game.state.players[seat].life for seat in "ABCD"])

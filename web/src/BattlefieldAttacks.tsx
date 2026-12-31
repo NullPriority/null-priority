@@ -24,8 +24,10 @@ export type AttackSourceDrag = {
 
 function legalAttackRows(field: Record<string, JsonValue> | undefined) {
   return new Map(list(field?.rows).map(record).flatMap((row) => {
-    const options = list(row.options).map((entry) => String(record(entry).value));
-    return options.length ? [[String(row.value), options] as const] : [];
+    const options = list(row.options).map(record).filter(option => option.available !== false).map(option => option.value);
+    return typeof row.value === "string" && row.value && options.length
+      && options.every((ref): ref is string => typeof ref === "string" && !!ref)
+      ? [[row.value, options] as const] : [];
   }));
 }
 
@@ -90,9 +92,10 @@ export function useBattlefieldAttacks(
     && view?.principal !== "spectator" ? decision.legal_actions[0] : undefined;
   const form = action?.form;
   const field = form?.fields.find(({ name, control }) => name === "attackers" && control === "assignment_map");
-  if (!decision?.actor || action?.action !== "attack" || form?.v !== 1 || !field) return null;
+  if (!decision?.actor || view?.principal !== "pilot:" + decision.actor || action?.action !== "attack" || form?.v !== 1 || !field) return null;
 
-  const scope = JSON.stringify([record(view?.state.game).id, view?.principal, view?.timeline, decision.id, action.id]);
+  const scope = JSON.stringify([record(view.state.game).id, view.principal, view.timeline,
+    decision.id, decision.actor, action.id, form, decision.ctx.declaration_costs]);
   const rows = legalAttackRows(field);
   const defaults = initialChoices(form);
   const current = draft?.scope === scope ? draft : { scope, staged: record(defaults.attackers), values: defaults, source: "" };
@@ -107,7 +110,11 @@ export function useBattlefieldAttacks(
   const extras = attackExtras(form, decision.ctx, assigned, current.values);
   const pendingDefender = count !== Object.keys(assigned).length;
   const canPass = decision.ctx.allows_empty_attack !== false;
-  const needsGroup = decision.ctx.lesson_step==="attack" && count < rows.size;
+  const guidedAttack = decision.ctx.lesson_step === "attack";
+  const needsGroup = guidedAttack && count < rows.size;
+
+  // The guided attack lesson explicitly teaches selecting the defender portrait.
+  const initialDefender = (options: string[]) => !guidedAttack && options.length === 1 ? options[0] : "";
 
   function stage(next: AttackAssignments, source: string, bulk = current.bulk) {
     setProblem(undefined);
@@ -116,7 +123,8 @@ export function useBattlefieldAttacks(
 
   function attackWithAll() {
     if (!enabled || !rows.size) return;
-    stage(Object.fromEntries([...rows.keys()].map((ref) => [ref, ""])), "", "choose");
+    const next = Object.fromEntries([...rows].map(([ref, options]) => [ref, initialDefender(options)]));
+    stage(next, "", Object.values(next).includes("") ? "choose" : "staged");
   }
 
   const pending = Object.keys(staged).filter(ref=>!staged[ref]);
@@ -141,9 +149,9 @@ export function useBattlefieldAttacks(
       delete next[ref];
       stage(next, "");
     } else {
-      next[ref] = "";
-      stage(next, ref);
-      if (keyboard) {
+      next[ref] = initialDefender(options);
+      stage(next, next[ref] ? "" : ref);
+      if (keyboard && !next[ref]) {
         const buttons = controlsRef.current?.querySelectorAll<HTMLButtonElement>("[data-attack-ref]") ?? [];
         Array.from(buttons).find((button) => options.includes(button.dataset.attackRef ?? ""))?.focus();
       }

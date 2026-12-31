@@ -500,6 +500,64 @@ def _public_query_condition(text: str) -> ActivationCondition | None:
     )
 
 
+def _controlled_subtype_entry_alternatives(text: str):
+    """Require one qualifying permanent entry, using its recorded controller and subtypes."""
+
+    match = re.fullmatch(
+        r"(?:you had an? ([a-z]+) or ([a-z]+) enter|"
+        r"an? ([a-z]+), ([a-z]+), ([a-z]+), or ([a-z]+) entered)"
+        r" the battlefield under your control this turn",
+        text,
+    )
+    if match is None:
+        return None
+    subtypes = tuple(canonical_creature_subtype(word) for word in match.groups() if word)
+    if None in subtypes or len(set(subtypes)) != len(subtypes):
+        return None
+
+    from .compiler.descriptor_template_common import history_count_condition
+    from .continuous_conditions import FixedPublicStateConditionKind, FixedPublicStateConditionSpec
+    from .public_history_query_model import controlled_subtype_entry_query
+
+    return FixedPublicStateConditionSpec(
+        FixedPublicStateConditionKind.ANY, schema_version=6,
+        terms=tuple(history_count_condition(controlled_subtype_entry_query(subtype)) for subtype in subtypes),
+    )
+
+
+def _battlefield_activation_condition(text: str) -> ActivationCondition | None:
+    """Read live combat and ability-layer facts at activation, before paying costs."""
+    from .continuous_conditions import FixedPublicStateConditionKind, FixedPublicStateConditionSpec
+
+    if text == "if this creature is attacking or blocking":
+        from .object_predicate import PermanentStatePredicateSpec
+
+        state = FixedPublicStateConditionSpec(
+            FixedPublicStateConditionKind.SOURCE_MATCHES_QUERY,
+            predicate=ObjectQuerySpec(
+                zones=("battlefield",),
+                state_predicate=PermanentStatePredicateSpec(attacking_or_blocking=True),
+            ),
+            schema_version=2,
+        )
+    elif text == "if an opponent controls a creature with flying":
+        from .characteristic_fragments import CharacteristicQuantityScope, CharacteristicQuantitySpec
+
+        query = _permanent_query("creature with flying")
+        if query is None:
+            return None
+        state = FixedPublicStateConditionSpec(
+            FixedPublicStateConditionKind.QUERY_COUNT_AT_LEAST, amount=1,
+            quantity=CharacteristicQuantitySpec(
+                scope=CharacteristicQuantityScope.OPPONENT_ZONES, query=query, schema_version=6,
+            ),
+            schema_version=2,
+        )
+    else:
+        return None
+    return ActivationCondition(ActivationConditionKind.FIXED_PUBLIC_STATE, public_state=state)
+
+
 def activation_restriction_spec(text: str, *, source_name: str | None = None) -> ActivationRestrictionSpec | None:
     """Parse one complete activation restriction without interpreting an effect."""
 
@@ -623,11 +681,13 @@ def activation_restriction_spec(text: str, *, source_name: str | None = None) ->
                     ActivationCondition(ActivationConditionKind.FIXED_PUBLIC_STATE, public_state=graveyard),
                 ))
         return compound_activation_restriction(normalized,source_name=source_name)
-    query = _public_query_condition(normalized)
+    query = _battlefield_activation_condition(normalized) or _public_query_condition(normalized)
     if query is None and normalized.startswith('if '):
         from .compiler.public_state_queries import fixed_public_state_condition
         clauses = native.activation_history_material(normalized[3:]).replace(" or if ", " or ")
-        shared = fixed_public_state_condition(clauses, source_name=source_name or "Source")
+        shared = _controlled_subtype_entry_alternatives(normalized[3:]) or fixed_public_state_condition(
+            clauses, source_name=source_name or "Source",
+        )
         if shared is not None:return ActivationRestrictionSpec(conditions=(ActivationCondition(ActivationConditionKind.FIXED_PUBLIC_STATE,public_state=shared),))
     return (
         ActivationRestrictionSpec(conditions=(query,))

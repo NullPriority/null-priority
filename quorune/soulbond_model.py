@@ -4,7 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Iterable, Mapping, Any
 
-from .continuous_effect_model import ContinuousObjectIdentity
+from .continuous_effect_values import ContinuousObjectIdentity
 from .source_continuity import SourceContinuitySnapshot
 
 SOULBOND_CAPABILITY = 'pairing.soulbond'

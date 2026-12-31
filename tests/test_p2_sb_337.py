@@ -9,11 +9,10 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-import random
 import unittest
 
 from quorune.carddb import CardDatabase
-from quorune.model import CardInstance, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, GameState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import ObjectChoice, ScalarChoice, SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
@@ -35,44 +34,24 @@ from quorune.semantic_runtime.draw_library_06_runtime import (
     is_green_creature_spell,
 )
 from tests.common import resolve_pinned_card_db
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
+from runtime_assertion_support import make_basic_state
+from fake_runtime_support import FakeSeededLoggedSink
 
 MOMIR_OID = "6202d1cf-5359-4783-846d-7f35460e42b4"
 PONTIFF_OID = "3620ef25-d9e2-4460-b25f-592ff7df681b"
 SPEC_PATH = Path(__file__).resolve().parent.parent / "quorune" / "compiler" / "p2_wire_specs" / "p2_b7_37.json"
 
 
-class _FakeSink:
+class _FakeSink(FakeSeededLoggedSink):
     """Minimal sink mirroring GameState + logging + deterministic RNG."""
 
     def __init__(self, state: GameState, card_db: CardDatabase, seed: int = 17) -> None:
-        self.state = state
-        self.card_db = card_db
-        self.rng = random.Random(seed)
-        self.logged: list[tuple[str, str, str, dict]] = []
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        self.logged.append((actor, code, summary, dict(details)))
+        super().__init__(state, card_db, seed=seed)
 
 
 def _make_state(seats: tuple[str, ...] = ("p1", "p2")) -> GameState:
-    players = {
-        seat: PlayerState(seat=seat, name=seat, in_game=True)
-        for seat in seats
-    }
-    for pstate in players.values():
-        for zone in ("library", "hand", "battlefield", "graveyard", "exile", "stack"):
-            pstate.zones.setdefault(zone, [])
-    return GameState(
-        game_id="test-p2-sb-337",
-        config=GameConfig(),
-        players=players,
-        turn_order=list(seats),
-        cards={},
-        deck_names={seat: f"deck-{seat}" for seat in seats},
-        commander_oracle_ids={seat: [] for seat in seats},
-        current_turn=None,
-        last_normal_turn_player=None,
-    )
+    return make_basic_state('test-p2-sb-337', seats=seats, active_player=None, seed=None, turn_sequence=None, zones=('stack',))
 
 
 def _add_card(
@@ -92,22 +71,17 @@ def _add_card(
         anns["type_line"] = type_line
     if colors is not None:
         anns["colors"] = list(colors)
-    card = CardInstance(
+    card = _build_card_instance(
         object_id=object_id,
         ref=object_id,
         oracle_id=oracle_id,
         printed_name=printed_name,
-        marked_damage=0,
-        annotations=anns,
         zone=zone,
         owner=owner,
         controller=controller or owner,
+        annotations=anns,
     )
-    state.cards[object_id] = card
-    zone_list = state.players[owner].zones.setdefault(zone, [])
-    if object_id not in zone_list:
-        zone_list.append(object_id)
-    return card
+    return place_zone_card(state, card, seat=card.owner, dedup=True)
 
 
 def _make_trigger_item(
@@ -404,6 +378,129 @@ class TestP2Sb337(unittest.TestCase):
         self.assertEqual(state.cards["p2-foe"].annotations.get("toughness_mod"), -1)
         self.assertEqual(state.cards["p1-ally"].annotations.get("power_mod"), 1)
         self.assertEqual(len(state.players["p1"].stats[ORZHOV_PONTIFF_MODAL_STATS_KEY]), 2)
+
+    def test_single_line_haunt_effect_nodes_compile_and_fail_closed(self) -> None:
+        from types import SimpleNamespace
+        from quorune.ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+        from quorune.carddb import CardRecord
+        from quorune.oracle_ir import compile_oracle_card
+        from quorune.rules import haunt
+        from quorune.rules.capabilities import load_default_capability_registry
+
+        registry = load_default_capability_registry()
+        for name, oracle_id, mana_cost, mana_value, power, toughness, type_line, oracle_text in (
+            (
+                "Orzhov Euthanist",
+                "3cc82a02-2906-4411-aebf-474b0735bb53",
+                "{2}{B}",
+                3,
+                "2",
+                "2",
+                "Creature \u2014 Human Assassin",
+                "Haunt (When this creature dies, exile it haunting target creature.)\nWhen this creature enters or the creature it haunts dies, destroy target creature that was dealt damage this turn.",
+            ),
+            (
+                "Blind Hunter",
+                "a731f5bc-892c-4857-9590-4fa31c1caf00",
+                "{2}{W}{B}",
+                4,
+                "2",
+                "2",
+                "Creature \u2014 Bat",
+                "Flying\nHaunt (When this creature dies, exile it haunting target creature.)\nWhen this creature enters or the creature it haunts dies, target player loses 2 life and you gain 2 life.",
+            ),
+            (
+                "Absolver Thrull",
+                "a9002245-0f33-48cb-96d3-fde884236eb5",
+                "{3}{W}",
+                4,
+                "2",
+                "3",
+                "Creature \u2014 Thrull Cleric",
+                "Haunt (When this creature dies, exile it haunting target creature.)\nWhen this creature enters or the creature it haunts dies, destroy target enchantment.",
+            ),
+            (
+                "Belfry Spirit",
+                "c171065f-7947-4161-a481-1ea2d3ce8422",
+                "{3}{W}{W}",
+                5,
+                "1",
+                "1",
+                "Creature \u2014 Spirit",
+                "Flying\nHaunt (When this creature dies, exile it haunting target creature.)\nWhen this creature enters or the creature it haunts dies, create two 1/1 black Bat creature tokens with flying.",
+            ),
+            (
+                "Exhumer Thrull",
+                "cd2ae326-1a74-4b67-9718-92b6a209303b",
+                "{5}{B}",
+                6,
+                "3",
+                "3",
+                "Creature \u2014 Thrull",
+                "Haunt (When this creature dies, exile it haunting target creature.)\nWhen this creature enters or the creature it haunts dies, return target creature card from your graveyard to your hand.",
+            ),
+        ):
+            with self.subTest(card=name):
+                record = CardRecord(
+                    oracle_id=oracle_id, name=name, mana_cost=mana_cost, mana_value=mana_value,
+                    type_line=type_line, oracle_text=oracle_text, power=power, toughness=toughness,
+                    loyalty=None, defense=None, colors=(), color_identity=(),
+                    keywords=("Flying",) if "Flying\n" in oracle_text else (),
+                    produced_mana=(), layout="normal", released_at="2006-02-01",
+                    legalities={"commander": "legal"}, faces=(), raw={},
+                )
+                ir = compile_oracle_card(record, capability_registry=registry, capability_profile="commander_review")
+                self.assertEqual("exact", ir.status, (name, ir.material_residuals))
+                nodes = [n for n in ir.faces[0].nodes if n.template_id in (haunt.HAUNT_TEMPLATE, haunt.HAUNT_EFFECT_TEMPLATE)]
+                self.assertEqual(3, len(nodes), name)
+                haunt_node = next(n for n in nodes if n.template_id == haunt.HAUNT_TEMPLATE)
+                entry_node = next(n for n in nodes if n.template_id == haunt.HAUNT_EFFECT_TEMPLATE and n.active_zone == "battlefield")
+                exile_node = next(n for n in nodes if n.template_id == haunt.HAUNT_EFFECT_TEMPLATE and n.active_zone == "exile")
+                self.assertEqual(haunt.HAUNT_EVENT, haunt_node.event)
+                self.assertEqual("permanent.enter.self", entry_node.event)
+                self.assertEqual("permanent.graveyard", exile_node.event)
+                self.assertEqual(haunt.haunted_departure_condition(), exile_node.event_condition)
+                self.assertIn(CURRENT_ABILITY_FRAGMENT_COVERAGE, entry_node.runtime_coverage)
+                self.assertIn(haunt.EXILE_LINK_COVERAGE, exile_node.runtime_coverage)
+                self.assertNotIn(haunt.HAUNT_CAPABILITY, entry_node.capability_dependencies)
+                self.assertNotIn(haunt.HAUNT_CAPABILITY, exile_node.capability_dependencies)
+                # Verify haunt_program_dependencies validates both entry and exile programs.
+                for node in (entry_node, exile_node):
+                    program = SimpleNamespace(
+                        ability_id="trigger:test", handlers=(), cost_schema=None, trigger_limit=None,
+                        provenance={"template_id": node.template_id},
+                        capability_dependencies=node.capability_dependencies,
+                        event_condition=node.event_condition,
+                        effects=node.effects, target_schema=node.target_schema,
+                        coverage=(*node.mechanics, *node.runtime_coverage),
+                        event=node.event, active_zone=node.active_zone,
+                    )
+                    deps = haunt.haunt_program_dependencies(program)
+                    self.assertTrue(deps)
+                # Negative control: swapping exile coverage onto battlefield fails closed.
+                bad_program = SimpleNamespace(
+                    ability_id="trigger:test", handlers=(), cost_schema=None, trigger_limit=None,
+                    provenance={"template_id": entry_node.template_id},
+                    capability_dependencies=entry_node.capability_dependencies,
+                    event_condition=None,
+                    effects=entry_node.effects, target_schema=entry_node.target_schema,
+                    coverage=(*entry_node.mechanics, haunt.EXILE_LINK_COVERAGE),
+                    event="permanent.enter.self", active_zone="battlefield",
+                )
+                with self.assertRaises(ValueError):
+                    haunt.haunt_program_dependencies(bad_program)
+                # Negative control: mixing HAUNT_CAPABILITY into linked effect fails closed.
+                mixed_program = SimpleNamespace(
+                    ability_id="trigger:test", handlers=(), cost_schema=None, trigger_limit=None,
+                    provenance={"template_id": exile_node.template_id},
+                    capability_dependencies=(*exile_node.capability_dependencies, haunt.HAUNT_CAPABILITY),
+                    event_condition=exile_node.event_condition,
+                    effects=exile_node.effects, target_schema=exile_node.target_schema,
+                    coverage=(*exile_node.mechanics, *exile_node.runtime_coverage),
+                    event=exile_node.event, active_zone=exile_node.active_zone,
+                )
+                with self.assertRaises(ValueError):
+                    haunt.haunt_program_dependencies(mixed_program)
 
 
 if __name__ == "__main__":

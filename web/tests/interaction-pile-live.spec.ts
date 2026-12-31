@@ -1,6 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
-import { publicEvents, submitOnce, withGame } from "./support/liveInteractions";
-import { projectedPacket } from "./support/playtest";
+import { publicEvents, submitOnce, withGame } from "./support/liveInteractions.ts";
+import { projectedPacket } from "./support/playtest.ts";
 
 // A public exile row can have a reference. No public pile or chooser
 // descriptor may associate that reference with either hidden pile.

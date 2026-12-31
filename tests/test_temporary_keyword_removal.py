@@ -1,6 +1,7 @@
 from __future__ import annotations
 import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
+from tests.engine_card_fixture_support import bind_witness_methods
 
 """CR 611.2c/613.1f: resolved removal locks incarnations, not a live set."""
 
@@ -13,9 +14,10 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT
+from inherited_composition_fixture import SelectedCatalogFixture
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 from quorune.carddb import CardDatabase
 from quorune.compiler.temporary_keyword_removal_templates import temporary_keyword_removal_template
-from quorune.continuous_effect_state import expire_end_of_turn_continuous_effects
 from quorune.deck import DeckDefinition,DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
@@ -58,19 +60,9 @@ class TemporaryKeywordRemovalCompilerTests(unittest.TestCase):
             self.assertNotEqual('exact',compile_oracle_card(record(text),capability_registry=CapabilityRegistry(changed),capability_profile='commander_review').status,cap)
 
 
+@bind_witness_methods(controls.CompoundDamageRuntimeTests, "session", "add", "prepare", "checkpoint", "cast", "resolve", "replay", "binding", "actions", "action", "private_replay")
 class TemporaryKeywordRemovalRuntimeTests(unittest.TestCase):
     register_fixture_cards_on_add=True
-    session=controls.CompoundDamageRuntimeTests.session
-    add=controls.CompoundDamageRuntimeTests.add
-    prepare=controls.CompoundDamageRuntimeTests.prepare
-    checkpoint=controls.CompoundDamageRuntimeTests.checkpoint
-    cast=controls.CompoundDamageRuntimeTests.cast
-    resolve=controls.CompoundDamageRuntimeTests.resolve
-    replay=controls.CompoundDamageRuntimeTests.replay
-    binding=controls.CompoundDamageRuntimeTests.binding
-    actions=controls.CompoundDamageRuntimeTests.actions
-    action=controls.CompoundDamageRuntimeTests.action
-    private_replay=controls.CompoundDamageRuntimeTests.private_replay
 
     def advance(self,session,predicate):
         for _ in range(100):
@@ -525,3 +517,166 @@ class TemporaryKeywordRemovalRuntimeTests(unittest.TestCase):
             self.assertTrue(all(ability.compiled_cost for ability in abilities),name)
         unknown=replace(printed,oracle_text='{X}{S}: Scry 1.',keywords=())
         self.assertFalse(_printed_activated_abilities(unknown)[0].compiled_cost)
+
+
+class TemporaryDefenderSubtypeTests(SelectedCatalogFixture, unittest.TestCase):
+    name = "Wishful Merfolk"
+
+    def setUp(self):
+        self.use_selected_catalog()
+
+    def test_fixed_self_subtype_and_defender_loss_require_the_whole_instruction(self):
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.compiler.fixed_target_effect_sequences import (
+            FIXED_SOURCE_CHARACTERISTIC_CAPABILITY, FIXED_SOURCE_CHARACTERISTIC_MECHANIC,
+        )
+        from quorune.replacement.immutable import thaw_value
+        from quorune.rules.temporary_keyword_removal import temporary_keyword_removal_runtime_dependencies
+
+        card = self.db.lookup(self.name, fuzzy=False)
+        self.assertEqual("19ff1424-6505-4702-86ad-2d7518b584f6", card.oracle_id)
+        self.assertEqual(("{1}{U}", "Creature — Merfolk", "3", "2"),
+                         (card.mana_cost, card.type_line, card.power, card.toughness))
+        ruling, = self.db.rulings(card)
+        self.assertEqual("While Wishful Merfolk is a Human, it's no longer a Merfolk.", ruling.comment)
+        ability = "This creature loses defender and becomes a Human until end of turn."
+        text = "Defender\n{1}{U}: " + ability
+        self.assertEqual(text, card.oracle_text)
+        ir = compile_oracle_card(card, capability_registry=self.registry, capability_profile="commander_review")
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        defender, activation = ir.faces[0].nodes
+        self.assertEqual(text.splitlines(), [text[n.span.start:n.span.end] for n in (defender, activation)])
+        self.assertTrue(defender.lowerable and activation.lowerable)
+        self.assertEqual("activated_ability", activation.kind)
+        self.assertIn(CAPABILITY, activation.capability_dependencies)
+        self.assertIsNone(activation.target_schema)
+        effect, = activation.effects
+        self.assertEqual("$source.zone_object", effect["card"])
+        self.assertEqual(["human"], list(effect["set_creature_subtypes"]))
+        self.assertEqual(["Defender"], list(effect["remove_keywords"]))
+        for old, new in (("This", "Target"), ("defender", "flying"), ("a Human", "also a Human"),
+                         ("end of turn", "your next turn")):
+            with self.subTest(new=new):
+                self.assertIsNone(temporary_keyword_removal_template(
+                    ability.replace(old, new), source_name=self.name, source_is_permanent=True,
+                    source_card_types=("creature",)))
+        game = self.session(730310)
+        source = self.add(game.engine, self.name)
+        self.assert_closed(game, source)
+        program, = (p for p in game.engine.semantics.programs_for_oracle(card.oracle_id)
+                    if CAPABILITY in p.capability_dependencies)
+        self.assertEqual("trusted", program.trust_level)
+        self.assertFalse(program.requires_arbiter)
+        binding = bind_semantic_program_runtime(program, capability_registry=self.registry, profile="commander_review")
+        self.assertTrue(binding["strict"], binding["blockers"])
+        required = temporary_keyword_removal_runtime_dependencies(program)
+        for owner in (CAPABILITY, FIXED_SOURCE_CHARACTERISTIC_CAPABILITY):
+            with self.subTest(owner=owner):
+                self.assertIn(owner, activation.capability_dependencies)
+                self.assertIn(owner, required)
+                self.assertIn(owner, program.capability_dependencies)
+                self.assert_shared_capability_required(card.oracle_id, owner)
+        self.assertIn(FIXED_SOURCE_CHARACTERISTIC_MECHANIC, program.coverage)
+        with self.assertRaises(ValueError):
+            temporary_keyword_removal_runtime_dependencies(replace(
+                program, coverage=tuple(m for m in program.coverage if m != FIXED_SOURCE_CHARACTERISTIC_MECHANIC),
+            ))
+        raw = thaw_value(program.effects[0])
+        for changes in ({"card": "$target.0"}, {"power": 1}, {"keywords": ["Flying"]},
+                        {"set_creature_subtypes": ["human", "merfolk"]}, {"until_controller_next_turn": True}):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                temporary_keyword_removal_runtime_dependencies(replace(program, effects=({**raw, **changes},)))
+        omitted = dict(raw)
+        del omitted["set_creature_subtypes"]
+        with self.assertRaises(ValueError):
+            temporary_keyword_removal_runtime_dependencies(replace(program, effects=(omitted,)))
+
+    def _assert_form(self, game, source, *, human):
+        live = game.state.cards[source.object_id]
+        self.assertEqual("battlefield", live.zone)
+        values = game.engine._effective_card_data(live)
+        types, subtypes = game.engine._type_parts(values["type_line"])[:2]
+        self.assertIn("creature", types)
+        self.assertEqual({"human"} if human else {"merfolk"}, set(subtypes))
+        self.assertEqual(not human, "defender" in game.engine._combat_keywords(live))
+        self.assertEqual({"U"}, set(values["colors"]))
+        self.assertEqual((3, 2), tuple(game.engine._numeric_stat(live.object_id, stat) for stat in ("power", "toughness")))
+
+    def _activate(self, game, source):
+        self.priority(game, "A")
+        actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        live = game.state.cards[source.object_id]
+        offer, = (a for a in actions if a["id"].startswith("activate:" + live.ref + ":"))
+        command = {"action_id": offer["id"], "pay": "auto"}
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
+        scenario.accepted_action(self, game.act, "pilot:A", command)
+        self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
+        self.assertFalse(game.state.cards[source.object_id].tapped)
+        self.assertEqual(source.object_id, game.state.stack[-1].source_object_id)
+        self._assert_form(game, source, human=False)
+
+    def test_only_resolved_source_can_attack_and_cleanup_restores_both_layers(self):
+        game = self.session(730311)
+        source = self.add(game.engine, self.name, ref="active-merfolk")
+        sibling = self.add(game.engine, self.name, ref="other-merfolk")
+        source.acquired_control_turn_count = sibling.acquired_control_turn_count = -1
+        hidden = self.add(game.engine, "Counterspell", seat="C", zone="hand", ref="hidden-response")
+        scenario.prepare_checkpoint(self, game, source, sibling, mana={"U": 1, "C": 1})
+        self._assert_form(game, source, human=False)
+        self._activate(game, source)
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self._assert_form(game, source, human=True)
+        self._assert_form(game, sibling, human=False)
+        self.until(game, lambda g: getattr(g.state.pending_decision, "kind", None) == "combat.attackers")
+        assert_rejected_action_preserves_state_hash(
+            self, game, "pilot:A", {"action_id": "attack", "attackers": {sibling.ref: "B"}},
+        )
+        self.attack(game, [(game.state.cards[source.object_id], "B")])
+        self.assertTrue(game.state.cards[source.object_id].tapped)
+        self._assert_form(game, source, human=True)
+        turn = game.state.turn_sequence
+        self.until(game, lambda g: g.state.turn_sequence > turn)
+        self.assertEqual(37, game.state.players["B"].life)
+        self._assert_form(game, source, human=False)
+        self._assert_form(game, sibling, human=False)
+        game = self.replay(game, load=True)
+        for viewer in ("pilot:A", "pilot:B", "pilot:D", "spectator"):
+            self.assertNotIn(hidden.ref, json.dumps(game.packet(viewer, full=True)))
+
+    def test_activation_requires_blue_and_a_second_mana(self):
+        for index, mana in enumerate(({"C": 2}, {"U": 1})):
+            with self.subTest(mana=mana):
+                game = self.session(730315 + index)
+                source = self.add(game.engine, self.name)
+                scenario.prepare_checkpoint(self, game, source, mana=mana)
+                actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+                self.assertFalse(any(a["id"].startswith("activate:" + source.ref + ":") for a in actions))
+                self._assert_form(game, source, human=False)
+                self.assertFalse(game.state.stack)
+                self.replay(game, load=True)
+
+    def test_blink_in_response_or_after_resolution_restores_a_new_merfolk(self):
+        for index, pending in enumerate((True, False)):
+            with self.subTest(pending=pending):
+                game = self.session(730312 + index)
+                source = self.add(game.engine, self.name, zone="hand")
+                blink = self.add(game.engine, "Flicker of Fate", seat="B", zone="hand")
+                game.state.players["B"].mana_pool.update({"W": 1, "C": 1})
+                scenario.prepare_checkpoint(self, game, source, blink, mana={"U": 2, "C": 2})
+                self.cast(game, "A", source)
+                self.resolve_top(game)
+                original = game.state.cards[source.object_id].logical_object_id
+                self._activate(game, source)
+                if not pending:
+                    self.resolve_top(game)
+                    self._assert_form(game, source, human=True)
+                self.cast(game, "B", blink, [game.state.cards[source.object_id].ref])
+                self.resolve_top(game)
+                self.assertNotEqual(original, game.state.cards[source.object_id].logical_object_id)
+                self.assertEqual(int(pending), len(game.state.stack))
+                self._assert_form(game, source, human=False)
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                self._assert_form(game, source, human=False)
+                self.replay(game, load=True)

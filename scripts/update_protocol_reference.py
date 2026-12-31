@@ -7,6 +7,15 @@ from pathlib import Path
 import sys
 from typing import Any
 
+if __package__:
+    from .tooling_io import read_json
+else:
+    import sys as _sys
+    _scripts_dir = str(Path(__file__).resolve().parent)
+    if _scripts_dir not in _sys.path:
+        _sys.path.insert(0, _scripts_dir)
+    from tooling_io import read_json
+
 ROOT = Path(__file__).resolve().parents[1]
 root_text = str(ROOT)
 if root_text not in sys.path:
@@ -77,7 +86,7 @@ def _schema_inventory() -> tuple[list[dict[str, Any]], dict[str, Any]]:
     summaries: list[dict[str, Any]] = []
     source: dict[str, Any] = {}
     for path in sorted((ROOT / "schemas").glob("*.json")):
-        schema = json.loads(path.read_text(encoding="utf-8"))
+        schema = read_json(path)
         relative = path.relative_to(ROOT).as_posix()
         source[relative] = schema
         properties = schema.get("properties", {})

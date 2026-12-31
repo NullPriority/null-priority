@@ -5,13 +5,10 @@ from __future__ import annotations
 import hashlib
 import json
 import unittest
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
 
-from quorune.carddb import CardDatabase
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
-from quorune.record import authoritative_state_hash
 from quorune.semantic_choices.ally_forced_attack_and_player_board_ping import (
     ALLY_FORCED_ATTACK_AND_PLAYER_BOARD_PING_CHOICE_HANDLERS,
     ChandrasFuryTargetChoiceHandler,
@@ -37,70 +34,25 @@ from quorune.semantic_runtime.ally_forced_attack_and_player_board_ping import (
     execute_ally_forced_attack_and_player_board_ping_intent,
 )
 from quorune.model import StackItem
-import atexit
-from tempfile import TemporaryDirectory
-from scripts.build_test_database import build_fixture_database
+from session_fixture_support import open_recovery_db as _open_recovery_db
 
-_RECOVERY_FIXTURE_PATH = Path(__file__).resolve().parent / "fixtures" / "functional02-recovery-cards.json"
-_RECOVERY_TMPDIR: TemporaryDirectory[str] | None = None
-_RECOVERY_DB_PATH: Path | None = None
-
-
-def _open_recovery_db() -> CardDatabase:
-    global _RECOVERY_TMPDIR, _RECOVERY_DB_PATH
-    if _RECOVERY_DB_PATH is None:
-        _RECOVERY_TMPDIR = TemporaryDirectory(ignore_cleanup_errors=True)
-        atexit.register(_RECOVERY_TMPDIR.cleanup)
-        _RECOVERY_DB_PATH = Path(_RECOVERY_TMPDIR.name) / "functional02-recovery.sqlite3"
-        build_fixture_database([_RECOVERY_FIXTURE_PATH], _RECOVERY_DB_PATH)
-    db = CardDatabase(_RECOVERY_DB_PATH)
-    atexit.register(db.close)
-    return db
 
 ROOT = Path(__file__).resolve().parents[1]
+from fake_runtime_support import FakeEventSink
+from stub_state_support import StubAnnotatedPlayer as _StubPlayer, StubCard, StubState as _StubState
 
 
 @dataclass
-class _StubPlayer:
-    seat: str
-    life: int = 20
-    in_game: bool = True
-    annotations: dict[str, Any] = field(default_factory=dict)
-
-
-@dataclass
-class _StubCard:
-    ref: str
-    name: str
-    type_line: str
-    controller: str
-    owner: str = ""
-    zone: str = "battlefield"
-    tapped: bool = False
-    summoning_sick: bool = False
-    damage: int = 0
+class _StubCard(StubCard):
     damage_marked: int = 0
     loyalty: int | None = None
-    keywords: tuple[str, ...] = ()
-    counters: dict[str, int] = field(default_factory=dict)
-    annotations: dict[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         if not self.owner:
             self.owner = self.controller
 
 
-@dataclass
-class _StubState:
-    players: dict[str, _StubPlayer]
-    cards: dict[str, _StubCard]
-    stats: dict[str, Any] = field(default_factory=dict)
-    events: list[dict[str, Any]] = field(default_factory=list)
-
-
-class _StubHost:
-    def __init__(self, state: _StubState) -> None:
-        self.state = state
+_StubHost = FakeEventSink
 
 
 def _make_base_state() -> _StubState:

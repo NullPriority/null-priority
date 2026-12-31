@@ -27,12 +27,21 @@ from ..semantic_runtime.bounce_exile_04_runtime import (
     NarfiExileLinkedIntent,
 )
 from .library_and_hand import ExploreChoiceHandler
+from .context import shared_resolve_typed_candidate_row
 from .model import (
     ObjectChoice,
+    ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    intent_completion,
+    requested_preparation,
+    shared_actor_source_oid,
+    shared_actor_source_turn_seq,
+    shared_selected_max_one,
+    shared_unpack_continuation_player_candidates,
 )
 from ..semantic_runtime.bounce_exile_kayla_muzzio_runtime import (
     MUZZIO_DEPS,
@@ -63,10 +72,6 @@ from ..semantic_runtime.bounce_exile_whirlpool_hallow_runtime import (
     legal_creatures_for_whirlpool_whelm,
     legal_opponents_for_clash,
 )
-from .model import (
-    ScalarChoice,
-)
-from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 # === p2_b2_09_choices ===
@@ -319,15 +324,11 @@ class HakbalAttackLandOrDrawChoiceHandler:
         response: Mapping[str, Any],
         query: Any,
     ) -> SemanticChoiceCompletion:
-        effect = continuation.effect
-        player = effect.get("player")
-        candidates = effect.get("_candidates")
+        effect, player, candidates = shared_unpack_continuation_player_candidates(continuation)
         reason = str(effect.get("_stack_label") or "Hakbal of the Surging Soul")
         if type(player) is not str or player not in query.active_seats or not isinstance(candidates, Mapping):
             raise SemanticChoiceError("Hakbal attack continuation is invalid")
-        selected = response.get("cards", ())
-        if not isinstance(selected, (list, tuple)) or len(selected) > 1:
-            raise SemanticChoiceError("Choose at most one land card from your hand")
+        selected = shared_selected_max_one(response, "Choose at most one land card from your hand")
         if not selected:
             return intent_completion(
                 intent=HakbalDrawFallbackIntent(actor=player, count=1, reason=reason),
@@ -419,28 +420,22 @@ class NicanzilExploreLandChoiceHandler:
         response: Mapping[str, Any],
         query: Any,
     ) -> SemanticChoiceCompletion:
-        effect = continuation.effect
-        player = effect.get("player")
-        candidates = effect.get("_candidates")
+        effect, player, candidates = shared_unpack_continuation_player_candidates(continuation)
         reason = str(effect.get("_stack_label") or "Nicanzil, Current Conductor")
         if type(player) is not str or player not in query.active_seats or not isinstance(candidates, Mapping):
             raise SemanticChoiceError("Nicanzil land trigger continuation is invalid")
-        selected = response.get("cards", ())
-        if not isinstance(selected, (list, tuple)) or len(selected) > 1:
-            raise SemanticChoiceError("Choose at most one land card from your hand")
+        selected = shared_selected_max_one(response, "Choose at most one land card from your hand")
         if not selected:
             return SemanticChoiceCompletion()
         ref = selected[0]
         if type(ref) is not str or ref not in candidates:
             raise SemanticChoiceError(f"Card {ref!r} is not a legal land card in your hand")
         expected_logical = candidates[ref]
-        row = query.object(ref, zones=("hand",))
-        if (
-            row is None
-            or row.owner != player
-            or row.logical_object_id != expected_logical
-            or "land" not in {str(t).casefold() for t in row.types}
-        ):
+        row = shared_resolve_typed_candidate_row(
+            query, player, ref, expected_logical,
+            zones=("hand",), required_type="land",
+        )
+        if row is None:
             return SemanticChoiceCompletion()
         move_intent = ZoneMoveIntent(
             actor=player,
@@ -612,9 +607,7 @@ class NarfiChapterOneExileChoiceHandler:
         ):
             raise SemanticChoiceError("King Narfi chapter I exile continuation is invalid")
 
-        selected = response.get("cards", ())
-        if not isinstance(selected, (list, tuple)) or len(selected) > 1:
-            raise SemanticChoiceError("Choose at most one creature or planeswalker card from that graveyard")
+        selected = shared_selected_max_one(response, "Choose at most one creature or planeswalker card from that graveyard")
         if selected:
             ref = selected[0]
             if type(ref) is not str or ref not in candidates:
@@ -805,23 +798,18 @@ P2_B3_30_CHOICE_HANDLERS: tuple[Any, ...] = (MuzzioLookXChoiceHandler(),)
 
 
 # === p2_b5_02_choices ===
-from .semantic_choice_helpers_01 import shared_extract_optional_ref_with_card_alias as _extract_optional_ref
+from .response_extraction import (
+    shared_extract_bool_for_keys,
+    shared_extract_optional_ref_with_card_alias as _extract_optional_ref,
+)
 
 
 def _extract_bool(response: Any, field_name: str) -> bool:
-    if isinstance(response, bool):
-        return response
-    if isinstance(response, str):
-        low = response.strip().lower()
-        if low in ("true", "yes", "1", "top", "library_top"):
-            return True
-        if low in ("false", "no", "0", "hand", "bottom"):
-            return False
-    if isinstance(response, Mapping):
-        for key in (field_name, "put_on_top", "choice", "value", "destination"):
-            if key in response:
-                return _extract_bool(response[key], field_name)
-    raise SemanticChoiceError(f"Unsupported boolean response: {response!r}")
+    return shared_extract_bool_for_keys(
+        response, (field_name, 'put_on_top', 'choice', 'value', 'destination'),
+        true_tokens=('true', 'yes', '1', 'top', 'library_top'),
+        false_tokens=('false', 'no', '0', 'hand', 'bottom'),
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -877,9 +865,7 @@ class WhirlpoolWhelmChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_02_version for {WHIRLPOOL_WHELM_NAME}"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         legal = legal_creatures_for_whirlpool_whelm(context)
         opponents = legal_opponents_for_clash(context, actor)
 
@@ -1225,9 +1211,7 @@ class AllHallowsEveExileChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_02_version for {ALL_HALLOWS_EVE_NAME}"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        source_oid = str(effect.get("_source_object_id") or "") or None
+        actor, source_ref, source_oid = shared_actor_source_oid(effect, context) or None
         turn_seq = _current_turn_sequence(context)
         intent = AllHallowsEveExileIntent(
             actor=actor,
@@ -1255,9 +1239,7 @@ class AllHallowsEveExileChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        source_oid = str(effect.get("_source_object_id") or "") or None
+        actor, source_ref, source_oid = shared_actor_source_oid(effect, context) or None
         turn_seq = _current_turn_sequence(context)
         intent = AllHallowsEveExileIntent(
             actor=actor,
@@ -1310,9 +1292,7 @@ class AllHallowsEveUpkeepChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_02_version for {ALL_HALLOWS_EVE_NAME} (upkeep)"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        source_oid = str(effect.get("_source_object_id") or "") or None
+        actor, source_ref, source_oid = shared_actor_source_oid(effect, context) or None
         turn_seq = _current_turn_sequence(context)
         intent = AllHallowsEveUpkeepIntent(
             actor=actor,
@@ -1340,9 +1320,7 @@ class AllHallowsEveUpkeepChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        source_oid = str(effect.get("_source_object_id") or "") or None
+        actor, source_ref, source_oid = shared_actor_source_oid(effect, context) or None
         turn_seq = _current_turn_sequence(context)
         intent = AllHallowsEveUpkeepIntent(
             actor=actor,

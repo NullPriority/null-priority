@@ -16,7 +16,6 @@ from quorune.compiler.untap_step_templates import (
 )
 from quorune.engine import TURN_STEPS
 from quorune.object_query import ObjectQueryResult
-from quorune.phasing_model import PHASING_CAPABILITY, PHASING_HANDLER_ID
 from quorune.record import checkpoint_envelope, replay_record
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantic_runtime import (
@@ -26,20 +25,15 @@ from quorune.semantic_runtime import (
     UntapStepSourceContext,
 )
 from quorune.semantic_runtime.context import SemanticNodeError
-from quorune.semantic_runtime.untap_steps import (
-    OPTIONAL_UNTAP_HANDLER_ID,
-    STATIC_STEP_SKIP_CAPABILITY,
-    STATIC_STEP_SKIP_HANDLER_ID,
-)
 from quorune.untap_step import plan_untap_step
 from native_database_fixture import native_database_teardown
+from tests.engine_card_fixture_support import make_object_query_row
+from card_setup_support import make_default_test_session
+from engine_advance_support import clear_engine_priority
+from stub_state_support import NoRulingsDatabase
 
 
-class _NoRulingsDatabase:
-    @staticmethod
-    def rulings(record):
-        del record
-        return ()
+_NoRulingsDatabase = NoRulingsDatabase
 
 
 def _permanent(
@@ -71,14 +65,14 @@ def _row(
     controller: str,
     card_type: str = "creature",
 ) -> ObjectQueryResult:
-    return ObjectQueryResult(
+    return make_object_query_row(
+        f"ref:{object_id}",
         object_id=object_id,
-        ref=f"ref:{object_id}",
         printed_name=f"Fixture {object_id}",
         owner=controller,
         controller=controller,
-        zone="battlefield",
         types=(card_type,),
+        include_logical_id=False,
     )
 
 
@@ -380,10 +374,9 @@ class UntapStepParticipationRuntimeTests(unittest.TestCase):
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def session(self, seed: int, *, players: int = 4):
-        session = make_session(
-            self.db,
-            self.mishra,
-            self.zimone,
+        session = make_default_test_session(
+            self,
+            make_session_fn=make_session,
             players=players,
             seed=seed,
             auto_pass_empty=False,
@@ -397,10 +390,7 @@ class UntapStepParticipationRuntimeTests(unittest.TestCase):
     @staticmethod
     def _clear_window(session) -> None:
         engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
+        clear_engine_priority(engine, clear_passes=True)
 
     @staticmethod
     def card(engine, name: str):

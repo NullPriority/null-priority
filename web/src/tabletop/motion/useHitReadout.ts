@@ -1,11 +1,95 @@
 import { useLayoutEffect, useRef, type RefObject } from "react";
 import { record } from "../../choices";
 import { consecutiveMotion, type BoardMotion } from "./planCues";
+import { combatReadouts } from "./combatClash";
 import { resolutionPlan } from "./resolutionPlan";
+import { reducedMotionQuery } from "../../reducedMotion";
+
+// Launch receipts come from CueLayer after the scene driver has accepted
+// the moving source. Reconcile with the actual, still-mounted flights on
+// every packet so another pass or damage step does not cut off the first.
+function useCombatReadout(root: RefObject<HTMLElement | null>, motion?: BoardMotion) {
+  const previous = useRef<BoardMotion | undefined>(undefined);
+  const carry = useRef(new Map<string, Map<string, number>>());
+  const view = motion?.view, scope = motion?.scope;
+  useLayoutEffect(() => {
+    const field = root.current, owner = field?.ownerDocument.defaultView;
+    const old = previous.current;
+    previous.current = motion;
+    const pending = carry.current;
+    if (!field || !owner || !old || !motion || !consecutiveMotion(old, motion)
+      || owner.document.hidden || reducedMotionQuery(owner).matches) {
+      pending.clear();
+      return;
+    }
+    const media = reducedMotionQuery(owner);
+    const launched = new Set([...field.querySelectorAll<HTMLElement>(
+      '[data-combat-cue][data-contact-mode="flight"]:not([data-damage-shown-at])',
+    )].map(node => node.dataset.combatCue!));
+    const fresh = combatReadouts(old, motion, launched);
+    const life = (board: BoardMotion, seat: string) => record(record(board.view.state.players)[seat]).life;
+    for (const [seat, amounts] of pending) {
+      for (const key of amounts.keys()) if (!launched.has(key)) amounts.delete(key);
+      if (!amounts.size || (!fresh.has(seat) && life(old, seat) !== life(motion, seat))) pending.delete(seat);
+    }
+    for (const [seat, hits] of fresh) pending.set(seat, new Map([...(pending.get(seat) ?? []), ...hits]));
+    if (!pending.size) return;
+    const nodes = new Map<string, HTMLElement>();
+    function paint(seat: string, key?: string) {
+      const node = nodes.get(seat), hits = pending.get(seat);
+      if (!node || !hits) return;
+      if (key) node.dataset.lifeContact = key;
+      if (hits.size) {
+        // The near-card highlight normally brightens this text. Keep only
+        // its ::before subtotal visible until the impact frame.
+        node.style.setProperty("color", "transparent", "important");
+        node.dataset.beforeHit = String(Number(life(motion!, seat)) + [...hits.values()].reduce((a, b) => a + b, 0));
+      } else {
+        node.style.removeProperty("color");
+        delete node.dataset.beforeHit;
+        pending.delete(seat);
+      }
+    }
+    for (const seat of pending.keys()) {
+      const node = field.querySelector<HTMLElement>('[data-meridian-plinth][data-player-ref="' + CSS.escape(seat) + '"] strong');
+      if (!node) { pending.delete(seat); continue; }
+      nodes.set(seat, node);
+      paint(seat);
+    }
+    function contact(event: Event) {
+      const key = (event as CustomEvent<string>).detail;
+      for (const [seat, hits] of pending) if (hits.delete(key)) paint(seat, key);
+    }
+    function clear() {
+      for (const node of nodes.values()) {
+        node.style.removeProperty("color");
+        delete node.dataset.beforeHit;
+        delete node.dataset.lifeContact;
+      }
+    }
+    function release() { pending.clear(); clear(); }
+    const timer = owner.setTimeout(release, 3400);
+    field.addEventListener("meridian-combat-readout", contact);
+    field.addEventListener("meridian-strike-reset", release, true);
+    owner.addEventListener("resize", release);
+    owner.document.addEventListener("visibilitychange", release);
+    media.addEventListener("change", release);
+    return () => {
+      clear();
+      owner.clearTimeout(timer);
+      field.removeEventListener("meridian-combat-readout", contact);
+      field.removeEventListener("meridian-strike-reset", release, true);
+      owner.removeEventListener("resize", release);
+      owner.document.removeEventListener("visibilitychange", release);
+      media.removeEventListener("change", release);
+    };
+  }, [root, view, scope]);
+}
 
 // The server's new total and all commands are available immediately. Only the
 // painted number waits for a proven hit, and only for an exact net loss.
 export function useHitReadout(root: RefObject<HTMLElement | null>, motion: BoardMotion | undefined) {
+  useCombatReadout(root, motion);
   const previous=useRef<BoardMotion | undefined>(undefined);
   const view=motion?.view, scope=motion?.scope;
   useLayoutEffect(()=>{
@@ -15,7 +99,7 @@ export function useHitReadout(root: RefObject<HTMLElement | null>, motion: Board
     previous.current=motion;
     if(!old || !motion || !field || !owner || owner.document.hidden ||
        !consecutiveMotion(old,motion) || (motion.view.receivedAt!=null && owner.performance.now()-motion.view.receivedAt>400))return;
-    const media=owner.matchMedia("(prefers-reduced-motion: reduce)");
+    const media=reducedMotionQuery(owner);
     if(media.matches)return;
     const targets=resolutionPlan(old,motion).flatMap(plan=>plan.source || plan.family==="pulse"?
       plan.targets.filter(t=>t.kind==="seat" && t.amount):[]);

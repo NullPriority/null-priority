@@ -7,6 +7,15 @@ import shlex
 import sys
 
 
+if __package__:
+    from .tooling_io import read_json
+else:
+    import sys as _sys
+    _scripts_dir = str(Path(__file__).resolve().parent)
+    if _scripts_dir not in _sys.path:
+        _sys.path.insert(0, _scripts_dir)
+    from tooling_io import read_json
+
 ROOT = Path(__file__).resolve().parents[1]
 WEB_ROOT = ROOT / "web"
 PACKAGE_PATH = WEB_ROOT / "package.json"
@@ -44,7 +53,7 @@ def _generation_pairs(command: str) -> tuple[tuple[Path, Path], ...]:
 
 
 def validate() -> dict[str, object]:
-    package = json.loads(PACKAGE_PATH.read_text(encoding="utf-8"))
+    package = read_json(PACKAGE_PATH)
     command = package.get("scripts", {}).get("generate:types")
     if not isinstance(command, str) or not command.strip():
         raise GeneratedWebTypeError("web package has no generate:types command")

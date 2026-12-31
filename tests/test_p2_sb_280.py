@@ -25,7 +25,7 @@ import pathlib
 import unittest
 
 from quorune.carddb import CardDatabase
-from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, GameConfig, GameState, PlayerState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
@@ -44,6 +44,8 @@ from quorune.semantic_runtime.static_control_tandem_porcelain_runtime import (
     card_has_toxic,
 )
 from tests.common import resolve_pinned_card_db
+from fake_runtime_support import ConfigurableEventSink
+from tests.engine_card_fixture_support import place_zone_card
 
 TANDEM_TAKEDOWN_OID = "e8b0edb8-6a69-4760-9bcd-969c6c898a16"
 PORCELAIN_ZEALOT_OID = "4c11bda3-903f-4b7c-9e5e-f6c5c91977cf"
@@ -54,8 +56,9 @@ TAMIYO_OID = "021b4745-4a15-462c-a6b0-2dee1dc9d196"
 OCCUPATION_OF_KULRATH_OID = "99763d8f-a251-47b9-83e6-153a023628c0"
 
 
-class _FakeSink:
+class _FakeSink(ConfigurableEventSink):
     """Minimal GameState + CardDatabase host for Stage B intent/choice tests."""
+    _counter_attr = "_event_seq"
 
     def __init__(self, card_db: CardDatabase, *, turn_sequence: int = 1) -> None:
         self.card_db = card_db
@@ -109,9 +112,7 @@ class _FakeSink:
         )
         if counters:
             card.counters = dict(counters)
-        self.state.cards[str(object_id)] = card
-        self.state.players[ctrl].zones.setdefault(zone, []).append(str(object_id))
-        return card
+        return place_zone_card(self.state, card, seat=ctrl)
 
     def make_stack_item(
         self,
@@ -130,23 +131,6 @@ class _FakeSink:
             controller=controller,
             source_object_id=source_object_id,
             context={"effects": [effect]},
-        )
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        self._event_seq += 1
-        self.state.events.append(
-            Event(
-                event_id=self._event_seq,
-                revision=self._event_seq,
-                turn_sequence=self.state.turn_sequence,
-                active_player=self.state.active_player,
-                phase=self.state.phase,
-                step=self.state.step,
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
         )
 
 

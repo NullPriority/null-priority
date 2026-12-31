@@ -58,6 +58,42 @@ class SagaAnnouncedCounterAllocationTests(InheritedNativeFixture, unittest.TestC
                 with self.assertRaises(ValueError):
                     bind_announced_counter_allocation(effect, item)
 
+    def test_life_gain_distribution_remains_separate_from_exact_saga_shares(self):
+        from quorune.rules.counter_target_set_shapes import (
+            quantified_counter_target_capabilities, validate_quantified_counter_target_effect,
+        )
+        from quorune.rules.life_gained_target_reanimation import end_step_life_gained_condition
+        from quorune.rules.source_counter_distribution import (
+            LIFE_GAINED_COUNTER_CAPABILITY, LIFE_GAINED_COUNTER_MECHANICS,
+            life_gained_counter_effect, life_gained_counter_schema,
+        )
+
+        each = end_step_life_gained_condition(each=True)["all"]
+        own = end_step_life_gained_condition()["all"]
+        self.assertEqual([{"field": "step", "op": "eq", "value": "end_step"}], each[0]["all"])
+        self.assertEqual(own[0]["all"][1:], each[0]["all"])
+        self.assertEqual(own[1], each[1])
+        with self.assertRaises(ValueError):
+            end_step_life_gained_condition(each=1)
+        effect = life_gained_counter_effect()
+        self.assertEqual((False, False), validate_quantified_counter_target_effect(effect))
+        with self.assertRaises(ValueError):
+            validate_quantified_counter_target_effect(effect, resolved=True)
+        scope = dict(effects=(effect,), mechanic_ids=LIFE_GAINED_COUNTER_MECHANICS)
+        self.assertIn(LIFE_GAINED_COUNTER_CAPABILITY, quantified_counter_target_capabilities(
+            target_schema=life_gained_counter_schema(), **scope,
+        ))
+        for schema in (announced_counter_target_schema(), life_gained_counter_schema(3)):
+            self.assertFalse(quantified_counter_target_capabilities(target_schema=schema, **scope))
+        partial = {COUNTER_ALLOCATION_FIELD: {"one": 1, "two": 2}}
+        selected = ["one", "two"]
+        announcement = announce_counter_allocation(life_gained_counter_schema(8), selected, partial,
+                                                   trigger_creation=True)
+        item = SimpleNamespace(targets=[None, "two"], context={**announcement, "targets_revalidated": True})
+        self.assertEqual({"two": 2}, bind_announced_counter_allocation(effect, item)[BOUND_COUNTER_SHARES])
+        with self.assertRaises(ValueError):
+            bind_announced_counter_allocation(announced_counter_effect(), item)
+
     def test_swapping_original_shares_is_a_killed_mutation(self):
         from unittest.mock import patch
 

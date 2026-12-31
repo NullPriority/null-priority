@@ -15,19 +15,27 @@ from ..semantic_runtime.damage_removal_goblin_runtime import (
     GOBLIN_ARCHAEOLOGIST_OP,
     GOBLIN_KABOOMIST_CAPABILITY,
     GOBLIN_KABOOMIST_HANDLER_ID,
-    GOBLIN_KABOOMIST_NAME,
     GOBLIN_KABOOMIST_OP,
     GoblinArchaeologistIntent,
     GoblinKaboomistUpkeepIntent,
     legal_artifact_target_refs,
 )
-from .model import prepare_choice_request
 from .model import (
     ObjectChoice,
+    ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    capability_choice_context,
+    choice_source_binding,
+    intent_completion,
+    prepare_choice_request,
+    reject_auto_continue_response,
+    requested_preparation,
+    shared_actor_source_turn_seq,
+    shared_validate_version_and_actor,
 )
 from ..semantic_runtime.damage_removal_fiery_fireball_runtime import (
     FIERY_JUSTICE_CAPABILITY,
@@ -76,9 +84,6 @@ from ..semantic_runtime.damage_removal_talon_coalborn_runtime import (
     parse_target_token,
     talon_of_pain_charge_counters,
 )
-from .model import (
-    ScalarChoice,
-)
 from ..semantic_runtime.damage_removal_voltage_banishing_runtime import (
     BANISHING_SLASH_CAPABILITY,
     BANISHING_SLASH_HANDLER_ID,
@@ -99,17 +104,10 @@ from ..semantic_runtime.damage_removal_voltage_banishing_runtime import (
     legal_voltage_surge_targets,
     resolve_additional_cost_flag,
 )
-from .model import (
-    ObjectChoice,
-    ScalarChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
+from .response_extraction import (
+    shared_extract_optional_single_ref_recursive,
+    shared_extract_single_for_keys,
 )
-from .model import automatic_preparation, intent_completion, requested_preparation
-from .model import capability_choice_context
-from .model import choice_source_binding
 
 
 # === p2_b3_54_choices ===
@@ -140,11 +138,7 @@ class GoblinArchaeologistChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_114",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b3_54_version") != 1:
-            raise SemanticChoiceError("Goblin Archaeologist effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Goblin Archaeologist requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b3_54_version", "Goblin Archaeologist effect version is invalid", "Goblin Archaeologist requires a valid actor")
         source_ref = effect.get("_source_ref")
         if type(source_ref) is not str or not source_ref:
             raise SemanticChoiceError("Goblin Archaeologist requires a valid source_ref")
@@ -273,11 +267,7 @@ class GoblinKaboomistUpkeepChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_114",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b3_54_version") != 1:
-            raise SemanticChoiceError("Goblin Kaboomist upkeep effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Goblin Kaboomist upkeep requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b3_54_version", "Goblin Kaboomist upkeep effect version is invalid", "Goblin Kaboomist upkeep requires a valid actor")
         source_ref = effect.get("_source_ref")
         if type(source_ref) is not str or not source_ref:
             raise SemanticChoiceError("Goblin Kaboomist upkeep requires a valid source_ref")
@@ -293,13 +283,8 @@ class GoblinKaboomistUpkeepChoiceHandler:
             reason="goblin_kaboomist_upkeep",
         )
 
-    def complete(
-        self,
-        continuation: Any,
-        response: Mapping[str, Any],
-        query: Any,
-    ) -> SemanticChoiceCompletion:
-        raise SemanticChoiceError("Goblin Kaboomist upkeep does not prompt for a choice")
+    def complete(self, continuation: Any, response: Mapping[str, Any], query: Any) -> SemanticChoiceCompletion:
+        reject_auto_continue_response("Goblin Kaboomist upkeep does not prompt for a choice")
 
 
 P2_B3_54_CHOICE_HANDLERS: tuple[Any, ...] = (
@@ -393,9 +378,7 @@ class FieryJusticeChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b4_50_version for {FIERY_JUSTICE_NAME}"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
 
         if "damage_division" in effect and "life_gain_opponent" in effect:
             try:
@@ -476,9 +459,7 @@ class FieryJusticeChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b4_50_version for {FIERY_JUSTICE_NAME}"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
 
         if not isinstance(response, Mapping):
             raise SemanticChoiceError(
@@ -764,25 +745,16 @@ P2_B4_50_CHOICE_HANDLERS = (
 
 # === p2_b6_44_choices ===
 def _extract_single_value(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, int) and not isinstance(response, bool):
-        return str(response)
-    if isinstance(response, (list, tuple)) and len(response) == 1:
-        return _extract_single_value(response[0], field_name)
-    if isinstance(response, Mapping):
-        for key in (
-            field_name,
-            "target",
-            "target_ref",
-            "value",
-            "choice",
-            "x_value",
-            "x",
-        ):
-            if key in response:
-                return _extract_single_value(response[key], field_name)
-    raise SemanticChoiceError(f"Unsupported single-value response: {type(response).__name__}")
+    return shared_extract_optional_single_ref_recursive(
+        response,
+        field_name,
+        ("target", "target_ref", "value", "choice", "x_value", "x"),
+        allow_none=False,
+        allow_empty_list=False,
+        allow_int=True,
+        recurse_single_list=True,
+        error_template="Unsupported single-value response: {type}",
+    )
 
 
 @dataclass(frozen=True)
@@ -1075,27 +1047,11 @@ P2_B6_44_CHOICE_HANDLERS = (
 
 # === p2_b6_57_choices ===
 def _extract_single_ref(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, (list, tuple)) and len(response) == 1 and isinstance(response[0], str):
-        return response[0]
-    if isinstance(response, Mapping):
-        for key in (
-            field_name,
-            "target_ref",
-            "artifact_ref",
-            "object_ref",
-            "selected_ref",
-            "selected_refs",
-            "target_refs",
-            "refs",
-            "value",
-            "choice",
-            "target",
-        ):
-            if key in response:
-                return _extract_single_ref(response[key], field_name)
-    raise SemanticChoiceError(f"Unsupported single-ref response: {type(response).__name__}")
+    return shared_extract_single_for_keys(
+        response,
+        field_name,
+        ("target_ref", "artifact_ref", "object_ref", "selected_ref", "selected_refs", "target_refs", "refs", "value", "choice", "target"),
+    )
 
 
 @dataclass(frozen=True)

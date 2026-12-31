@@ -14,11 +14,11 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
 from unittest.mock import patch
 import test_recipient_control as seat_actions
 from native_database_fixture import native_database_teardown
+from fixture_db_support import attach_fixture_db_deck
 
 ORIGINALS = ('Into the Fray', 'Basandra, Battle Seraph', 'Heckling Fiends',
     "Imps' Taunt", 'Rage Nimbus', 'Boiling Blood')
@@ -461,11 +461,12 @@ class LegionWarbossNativeTests(InheritedNativeFixture, unittest.TestCase):
             fixtures / 'bound-effect-program-cards.json', fixtures / 'dealt-damage-recipient-cards.json',
             Path(environ.get('QUORUNE_WARBOSS_TEST_FIXTURE', fixtures / 'legion-warboss-cards.json')),
         ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Beginning of combat token', [
-            DeckEntry('Isamaru, Hound of Konda', 1, 'commander'), DeckEntry('Generic Bound Plains', 30),
-        ], ['Isamaru, Hound of Konda'])
+        attach_fixture_db_deck(
+            cls,
+            path,
+            'Beginning of combat token',
+            commander='Isamaru, Hound of Konda',
+        )
 
     def session(self, seed):
         game = super().session(seed)

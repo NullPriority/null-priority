@@ -191,6 +191,27 @@ class HighRiskInteractionAssuranceTests(unittest.TestCase):
         from quorune.semantics import SemanticRegistry
 
         cases = (
+            (self.db.lookup("Ravenous Gigantotherium", fuzzy=False), {
+                "capability.zone.entry.devour",
+                "capability.damage.batch.announced_allocation",
+                "capability.damage.creature_power.fixed_interaction",
+            }),
+            (self.db.lookup("Orcish Healer", fuzzy=False), {
+                "capability.permanent.regeneration.fixed_effect",
+                "capability.permanent.regeneration.self_activation",
+                "capability.permanent.destroy.regeneration_prohibition",
+            }),
+            (self.db.lookup("Serra's Hymn", fuzzy=False), {
+                "capability.counter.producer.fixed_effect",
+                "capability.counter.producer.optional_fixed_event_trigger",
+                "capability.damage.prevention.persistent_amount",
+            }),
+            (self.db.lookup("Vile Requiem", fuzzy=False), {
+                "capability.counter.producer.fixed_effect",
+                "capability.counter.producer.optional_fixed_event_trigger",
+                "capability.permanent.destroy.fixed_set",
+                "capability.permanent.destroy.regeneration_prohibition",
+            }),
             (self.db.lookup("Kirtar's Wrath", fuzzy=False), {
                 "capability.permanent.destroy.fixed_set",
                 "capability.permanent.destroy.regeneration_prohibition",
@@ -398,7 +419,8 @@ class HighRiskInteractionAssuranceTests(unittest.TestCase):
 
         registry=load_default_capability_registry()
         expected={
-            'Orcish Healer':('capability.permanent.regeneration.fixed_effect',
+            'greatest-power-regeneration-boundary':(
+                            'capability.permanent.regeneration.fixed_effect',
                             'capability.permanent.regeneration.self_activation',
                             'residual.replacement.regeneration'),
             'Grim Reminder':('capability.zone.self_move.activated',
@@ -1106,6 +1128,7 @@ class HighRiskPromotionSentinelTests(unittest.TestCase):
         build_fixture_database(
             [
                 fixtures / 'interaction-promotion-sentinel-cards.json',
+                fixtures / 'activated-and-triggered-ability-cards.json',
                 fixtures / 'precons-wave5-kirtar-cards.json',
                 *cohort_paths,
                 fixtures / 'untargeted-untap-cards.json',

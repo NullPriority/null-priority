@@ -2,7 +2,6 @@ import scenario_protocol_fixture as scenario
 import unittest
 from dataclasses import replace
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.oracle_ir import compile_oracle_card

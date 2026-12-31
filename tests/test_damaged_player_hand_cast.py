@@ -8,9 +8,8 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup, bound_native_database_setup
+from native_database_fixture import bound_native_database_setup
 from quorune.bounded_hand_cast_model import BOUNDED_HAND_CAST_FIELD, DAMAGED_PLAYER_HAND_CAST_CAPABILITY
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.model import CombatState
@@ -18,6 +17,7 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.session import CommanderSession
 from quorune.turn_step_owner import TURN_STEPS
+from engine_advance_support import clear_engine_priority
 
 
 class DamagedPlayerHandCastTests(InheritedNativeFixture, unittest.TestCase):
@@ -35,10 +35,7 @@ class DamagedPlayerHandCastTests(InheritedNativeFixture, unittest.TestCase):
         self.prepare(game, mana=mana)
         engine = game.engine
         engine.state.config.semantic_policy = "trusted_only"
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
+        clear_engine_priority(engine, clear_passes=True)
         engine.state.phase = "combat"
         engine.state.step = "declare_blockers"
         engine.state.phase_index = TURN_STEPS.index(("combat", "declare_blockers"))

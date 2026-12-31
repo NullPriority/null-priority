@@ -14,7 +14,6 @@ Covers 2 cards:
 
 from __future__ import annotations
 
-import copy
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -24,14 +23,8 @@ from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
-from quorune.compiler.program_generation import register_generated_programs
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, StackItem
-from quorune.rules.capabilities import (
-    CapabilityRegistry,
-    read_capability_registry_document,
-)
+from quorune.model import CardInstance, StackItem
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_choices.model import (
     AutoContinue,
@@ -39,15 +32,12 @@ from quorune.semantic_choices.model import (
     SemanticChoiceRequest,
 )
 from quorune.semantic_runtime.tokens_counters_11_runtime import (
-    BESS_ATTACK_CAPABILITY,
     BESS_ATTACK_EVENT,
     BESS_ATTACK_OP,
-    BESS_ETB_CAPABILITY,
     BESS_ETB_EVENT,
     BESS_ETB_OP,
     BESS_NAME,
     BESS_ORACLE_ID,
-    CHANGE_OF_PLANS_CAPABILITY,
     CHANGE_OF_PLANS_CONNIVE_EVENT,
     CHANGE_OF_PLANS_EVENT,
     CHANGE_OF_PLANS_NAME,
@@ -58,18 +48,14 @@ from quorune.semantic_runtime.tokens_counters_11_runtime import (
     execute_p2_b3_42_intent,
     is_base_1_1_creature,
 )
-from quorune.semantics import SemanticRegistry
+from tests.capability_registry_support import integrated_registry as _integrated_registry
+from session_fixture_support import build_registered_uniform_engine
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card, seat_for_zone
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
 _WIRE_SPEC_PATH = _ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b3_42.json"
 _TARGET_ORACLE_IDS = (BESS_ORACLE_ID, CHANGE_OF_PLANS_ORACLE_ID)
-
-
-def _integrated_registry() -> CapabilityRegistry:
-    """Use the integrated registry with its real dependencies and evidence."""
-    from quorune.rules.capabilities import load_default_capability_registry
-    return load_default_capability_registry()
 
 
 def _build_engine(
@@ -78,29 +64,14 @@ def _build_engine(
     seats: tuple[str, ...] = ("A", "B", "C", "D"),
     seed: int = 10201,
 ) -> CommanderEngine:
-    deck = DeckDefinition(
-        "P2 SB102 Test",
-        [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 40)],
-        ("Isamaru, Hound of Konda",),
-    )
-    decks = {seat: deck for seat in seats}
-    trusted_reg = _integrated_registry()
-    sem = SemanticRegistry()
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
-    register_generated_programs(
+    return build_registered_uniform_engine(
         db,
-        sem,
         records,
-        trust_level="provisional",
-        capability_registry=trusted_reg,
-        capability_profile="commander_review",
-    )
-    return CommanderEngine.create(
-        db,
-        decks,
-        first_player=seats[0],
-        config=GameConfig(seed=seed),
-        semantics=sem,
+        deck_name="P2 SB102 Test",
+        seats=seats,
+        seed=seed,
+        capability_registry=_integrated_registry(),
     )
 
 
@@ -118,23 +89,18 @@ def _add_card(
 ) -> CardInstance:
     ctrl = controller or owner
     oid = f"obj_{ref}"
-    card = CardInstance(
+    card = _build_card_instance(
         object_id=oid,
         ref=ref,
         oracle_id=oracle_id,
         printed_name=printed_name,
+        zone=zone,
         owner=owner,
         controller=ctrl,
-        zone=zone,
-        counters=dict(counters or {}),
         annotations=dict(annotations or {}),
+        counters=dict(counters or {}),
     )
-    engine.state.cards[oid] = card
-    if zone == "battlefield":
-        engine.state.players[ctrl].zones["battlefield"].append(oid)
-    else:
-        engine.state.players[owner].zones[zone].append(oid)
-    return card
+    return place_zone_card(engine.state, card, seat=seat_for_zone(card.owner, card.controller, card.zone, 'bf_controller'), strict=True)
 
 
 def _add_token_creature(

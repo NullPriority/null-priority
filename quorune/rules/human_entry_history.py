@@ -1,6 +1,5 @@
 """Declare the closed query for a controlled Human entering this turn."""
 from ..public_history_query_model import (
-    OTHER_HUMAN_ENTRY_CAPABILITY as CAPABILITY,
     OTHER_HUMAN_ENTRY_QUERY_VERSION as QUERY_VERSION,
     PublicHistoryQuerySpec,
 )

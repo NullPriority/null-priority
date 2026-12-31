@@ -4,9 +4,9 @@ Each card builds on its shared typed owner and remains cleanly fail-closed under
 the default registry until the coordinator registers the three new capability IDs.
 """
 import scenario_protocol_fixture as scenario
+from capability_registry_support import extend_registry_with_templates
 from quorune.rules.capabilities import read_capability_registry_document
 
-import copy
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -42,52 +42,36 @@ from scripts.build_test_database import build_fixture_database
 
 
 def _build_extended_registry(base_registry):
-    raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
-    sample = next(
-        row for row in raw["capabilities"]
-        if row["id"] == "trigger.condition.controller_end_step_hand_refill"
-    )
-
-    def make_cap(cid, rules, deps):
-        row = copy.deepcopy(sample)
-        row["id"] = cid
-        row["official_rules"] = list(rules)
-        row["dependencies"] = list(deps)
-        return row
-
-    raw["capabilities"] = [
-        row for row in raw["capabilities"]
-        if row["id"] not in {
-            TARGET_SPELL_COUNTER_PROTECTION_CAPABILITY,
-            CHOSEN_NAME_CAST_COST_CAPABILITY,
-            UPKEEP_HAND_REFILL.capability,
-        }
-    ]
-    raw["capabilities"].extend([
-        make_cap(
-            TARGET_SPELL_COUNTER_PROTECTION_CAPABILITY,
-            ("101.2", "115.1b", "608.2b", "701.6a"),
-            ("target.revalidate_resolution",),
-        ),
-        make_cap(
-            CHOSEN_NAME_CAST_COST_CAPABILITY,
-            ("109.5", "118.7a", "201.2", "601.2f", "614.12"),
-            (),
-        ),
-        make_cap(
-            UPKEEP_HAND_REFILL.capability,
-            ("121.1", "503.1a", "603.4", "603.8"),
+    return extend_registry_with_templates(
+        ROOT / "quorune/rules/capability-registry.json",
+        [
             (
-                "trigger.condition.fixed_public_state",
-                "trigger.effect.fixed_event",
-                "trigger.placement.apnap",
-                "zone.draw.library_to_hand",
+                TARGET_SPELL_COUNTER_PROTECTION_CAPABILITY,
+                "trigger.condition.controller_end_step_hand_refill",
+                {"official_rules": ["101.2", "115.1b", "608.2b", "701.6a"], "dependencies": ["target.revalidate_resolution"]},
             ),
-        ),
-    ])
-    extended = CapabilityRegistry(raw)
-    extended.mark_evidence_verified(base_registry.evidence_fingerprint)
-    return extended
+            (
+                CHOSEN_NAME_CAST_COST_CAPABILITY,
+                "trigger.condition.controller_end_step_hand_refill",
+                {"official_rules": ["109.5", "118.7a", "201.2", "601.2f", "614.12"], "dependencies": []},
+            ),
+            (
+                UPKEEP_HAND_REFILL.capability,
+                "trigger.condition.controller_end_step_hand_refill",
+                {
+                    "official_rules": ["121.1", "503.1a", "603.4", "603.8"],
+                    "dependencies": [
+                        "trigger.condition.fixed_public_state",
+                        "trigger.effect.fixed_event",
+                        "trigger.placement.apnap",
+                        "zone.draw.library_to_hand",
+                    ],
+                },
+            ),
+        ],
+        evidence_fingerprint=base_registry.evidence_fingerprint,
+        deep_copy=True,
+    )
 
 
 class F5Pass2Tests(InheritedNativeFixture, unittest.TestCase):

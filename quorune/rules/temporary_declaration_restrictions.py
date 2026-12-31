@@ -204,6 +204,57 @@ def commit_temporary_declaration_restriction(
     return effect
 
 
+_SECTOR_BLOCK = DeclarationRestrictionTemplate(
+    template_id="same-sector-block-v1", declarations=("block",), scope="source_option"
+)
+
+
+def _sector_query():
+    from ..object_predicate import ObjectQuerySpec
+
+    return ObjectQuerySpec(zones=("battlefield",), types_all=("creature",))
+
+
+def commit_sector_block_rule(host, *, source: ResolutionEffectSource):
+    """Record a live pair constraint even when the battlefield has no creatures."""
+    if not isinstance(source, ResolutionEffectSource) or source.object_id is None:
+        raise TemporaryDeclarationRestrictionError("Sector rule requires a sealed source")
+    rule = create_resolution_declaration_rule_effect(
+        host, source=source, targets=(), restriction=_SECTOR_BLOCK, live_query=_sector_query()
+    )
+    if rule is None:
+        raise TemporaryDeclarationRestrictionError("Sector rule requires a journal")
+    return rule
+
+
+def _is_sector_block_rule(effect):
+    if getattr(effect.restriction, "template_id", None) != _SECTOR_BLOCK.template_id:
+        return False
+    if (
+        effect.restriction != _SECTOR_BLOCK or effect.live_query != _sector_query()
+        or effect.duration is not ContinuousEffectDuration.UNTIL_END_OF_TURN
+        or effect.locked_objects or effect.controlled_source is not None
+        or effect.block_opponents_of is not None or effect.forbid_activations
+        or effect.expires_on_next_turn_of is not None
+    ):
+        from ..errors import GameRuleError
+
+        raise GameRuleError("Malformed sector blocking rule")
+    return True
+
+
+def sector_block_prohibited(state, attacker, blocker):
+    """Check current designations when an attacking creature is in a sector."""
+    from ..maximum_hand_size import collect_game_rule_effects
+    from .sectors import designation, same_sector
+
+    active = False
+    for entry in collect_game_rule_effects(state.continuous_effects or ()):
+        if entry.kind == "resolution_declaration_rule" and _is_sector_block_rule(entry.spec):
+            active = True
+    return active and designation(attacker) is not None and not same_sector(attacker, blocker)
+
+
 @characteristic_read_method
 def current_declaration_restrictions(
     host: TemporaryDeclarationRestrictionHost,
@@ -219,6 +270,7 @@ def current_declaration_restrictions(
         entry.kind == "resolution_declaration_rule"
         and isinstance(entry.spec.restriction, DeclarationRestrictionTemplate)
         and entry.spec.live_query is not None
+        and not _is_sector_block_rule(entry.spec)
         for entry in collect_game_rule_effects(host.state.continuous_effects or ())
     )
     for source in sorted(
@@ -256,6 +308,10 @@ def current_declaration_restrictions(
             key=lambda effect: (effect.timestamp, effect.effect_id),
         )
         for index, effect in enumerate(resolved):
+            # Pair rules are evaluated by _can_block. Treating them as unary
+            # declarations would remove even same-sector choices from the solver.
+            if _is_sector_block_rule(effect):
+                continue
             if not isinstance(effect.restriction, DeclarationRestrictionTemplate):
                 continue
             result.append(

@@ -11,7 +11,7 @@ from typing import Any, Mapping, Protocol
 from ..errors import GameRuleError
 from ..model import StackItem
 from ..replacement.immutable import FrozenMap, thaw_value
-from ..spell_copy_engine_adapter import dispatch_normalized_spell_copy_event
+from ..spell_copy_engine_adapter import CopyTargetAnnouncement, dispatch_normalized_spell_copy_event
 from ..declared_cast_cost_model import declared_cost_copy_fields
 from ..rules.casting.spell_text import CAST_TEXT_COPY_CHARACTERISTICS, cast_text_copy_fields
 from ..storm import STORM_SEMANTIC_KEY, SPELL_COPY_TRIGGER_KEYS, validated_spell_copy_trigger
@@ -314,6 +314,12 @@ class StormTargetChoiceOwnerMixin:
                             "copy_permanent_name": characteristics.get("name") or template["label"]}
                            if bestowed or template.get("copy_permanent_spell") is True else {}),
                         **({"copy_permanent_spell": True} if template.get("copy_permanent_spell") is True else {}),
+                        **({"aura_spell": True,
+                            "aura_enchant_spec": copy.deepcopy(dict(template["aura_enchant_spec"])),
+                            **({"target_schema_override": copy.deepcopy(dict(template["target_schema_override"]))}
+                               if isinstance(template.get("target_schema_override"), Mapping) else {})}
+                           if (not bestowed and template.get("aura_spell")
+                               and isinstance(template.get("aura_enchant_spec"), Mapping)) else {}),
                         "target_groups": grouped,
                         "target_snapshots": thaw_value(assignment.snapshots),
                         "targets_revalidated": False,
@@ -368,11 +374,16 @@ class StormTargetChoiceOwnerMixin:
         source_spell_ref = str(template.get("source_spell_ref") or "")
         semantic_trigger_refs: list[str] = []
         if source_spell_ref:
+            # Storm retains the cast's original targets even after its spell leaves the stack.
+            announcement = CopyTargetAnnouncement.capture(
+                source_spell_ref, template.get("targets") or (), template.get("target_snapshots"),
+            )
             for copy_item in copies:
                 semantic_trigger_refs.extend(
                     dispatch_normalized_spell_copy_event(
                         self,
                         copy_item,
+                        announcement=announcement,
                         copied_from_stack_ref=source_spell_ref,
                     )
                 )

@@ -12,7 +12,7 @@ from quorune.card_programs.adapters import compile_best_available_card_program
 from quorune.linked_exile_characteristic_model import CAPABILITY
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from native_database_fixture import native_database_teardown
 
 

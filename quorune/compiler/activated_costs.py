@@ -32,7 +32,7 @@ from ..activation_condition_model import (
 
 
 _PUBLIC_ACTIVATION_TAIL = re.compile(
-    r"(?P<body>[^:\n]+:\s*.+?\.)\s+Any player may activate this ability"
+    r'(?P<body>[^:\n]+:\s*.+?[\."\u201d])\s+Any player may activate this ability'
     r"(?: but only (?P<window>as a sorcery|during any upkeep step|during their draw step))?\.",
     re.IGNORECASE,
 )
@@ -253,6 +253,87 @@ def _selected_object_cost_capabilities(ability: ActivatedAbility) -> list[str]:
     return additional
 
 
+def _activation_limit_capabilities(ability: ActivatedAbility) -> list[str]:
+    additional: list[str] = []
+    if ability.activation_limit is ActivationLimit.EXHAUST_ONCE:
+        additional.append("activation.exhaust.once_per_object")
+    if ability.activation_limit is ActivationLimit.ONCE_PER_TURN:
+        additional.append(ACTIVATION_ONCE_PER_TURN_CAPABILITY)
+    if ability.activation_limit is ActivationLimit.TWICE_PER_TURN:
+        additional.append(ACTIVATION_TWICE_PER_TURN_CAPABILITY)
+    if ability.activation_limit is ActivationLimit.ONCE_PER_OBJECT:additional.append(ACTIVATION_ONCE_PER_OBJECT_CAPABILITY)
+    return additional
+
+
+def _activation_condition_capabilities(ability: ActivatedAbility) -> list[str]:
+    additional: list[str] = []
+    condition_kinds = {
+        condition.kind for condition in ability.activation_conditions
+    }
+    if condition_kinds.intersection(
+        {
+            ActivationConditionKind.CONTROLLERS_UPKEEP,
+            ActivationConditionKind.ANY_UPKEEP,
+            ActivationConditionKind.CONTROLLERS_TURN_BEFORE_ATTACKERS,
+        }
+    ):
+        additional.append(ACTIVATION_PHASE_CONDITION_CAPABILITY)
+    if ActivationConditionKind.END_OF_COMBAT_STEP in condition_kinds:
+        additional.append(END_COMBAT_ACTIVATION_CAPABILITY)
+    if ActivationConditionKind.GRAVEYARD_DISTINCT_PERMANENT_TYPES in condition_kinds:
+        from ..rules.activation.conditions import GRAVEYARD_PERMANENT_TYPES_CAPABILITY
+        additional.append(GRAVEYARD_PERMANENT_TYPES_CAPABILITY)
+    if ActivationConditionKind.PUBLIC_QUERY_COUNT in condition_kinds:
+        additional.append(ACTIVATION_PUBLIC_QUERY_CAPABILITY)
+    if ActivationConditionKind.CONTROLS_THREE_SAME_NAMED_LANDS in condition_kinds:
+        additional.append(SHARED_LAND_NAME_ACTIVATION_CAPABILITY)
+    if condition_kinds & {ActivationConditionKind.CONTROLLER_CAST_INSTANT_SORCERY_THIS_TURN,ActivationConditionKind.OPPONENT_LOST_LIFE_THIS_TURN}:
+        from ..rules.activation.turn_event_conditions import ACTIVATION_TURN_EVENT_CAPABILITY
+        additional.append(ACTIVATION_TURN_EVENT_CAPABILITY)
+    if ActivationConditionKind.CLASS_LEVEL_EQUALS in condition_kinds:
+        additional.append(CLASS_LEVEL_ACTIVATION_CAPABILITY)
+    if ActivationConditionKind.CONTROLLER_HAS_CITYS_BLESSING in condition_kinds:
+        additional.append('activation.condition.citys_blessing')
+    return additional
+
+
+def _trailing_source_cost_capabilities(ability: ActivatedAbility) -> list[str]:
+    additional: list[str] = []
+    if ability.mana_cost_options:
+        additional.append("activation.mana_cost.fixed_complex")
+    if not ability.mana_ability and (
+        ability.discard_source
+        or ability.sacrifice_source
+        or ability.exile_source
+    ):
+        additional.append("activation.source_zone_change.fixed")
+    additional.extend(_selected_object_cost_capabilities(ability))
+    if ability.source_counter_placement_cost is not None:
+        from ..activated_ability_descriptor import (
+            SOURCE_MANA_COUNTER_PLACEMENT_CAPABILITY, SOURCE_MINUS_ZERO_MINUS_ONE_COST,
+        )
+        additional.append(
+            SOURCE_MANA_COUNTER_PLACEMENT_CAPABILITY
+            if ability.source_counter_placement_cost == SOURCE_MINUS_ZERO_MINUS_ONE_COST
+            else SOURCE_COUNTER_PLACEMENT_CAPABILITY
+        )
+    if ability.source_library_bottom:
+        additional.append(SOURCE_LIBRARY_BOTTOM_CAPABILITY)
+    if ability.source_hand_return:
+        additional.append(SOURCE_HAND_RETURN_CAPABILITY)
+    if ability.exert_source:
+        additional.append("untap.step.exert_player")
+    if ability.discard_hand:
+        additional.extend(("zone.discard.whole_hand", "zone.change.destination_replacement"))
+    if ability.exile_library_top:
+        from ..rules.controller_top_exile_activation import PAID_TOP_EXILE_COUNTER_CAPABILITY
+        additional.append(PAID_TOP_EXILE_COUNTER_CAPABILITY)
+    if ability.mill_library_cost:
+        from ..rules.activation.mill_library_cost import MILL_LIBRARY_ACTIVATION_COST_CAPABILITY
+        additional.append(MILL_LIBRARY_ACTIVATION_COST_CAPABILITY)
+    return additional
+
+
 def activated_ability_cost_capabilities(
     ability: ActivatedAbility,
 ) -> tuple[str, ...]:
@@ -278,6 +359,9 @@ def activated_ability_cost_capabilities(
 
     if uses_commander_identity_life(ability) and ability.compiled_cost:
         additional.append(ACTIVATION_COMMANDER_LIFE_CAPABILITY)
+    if ability.fractional_life_payment is not None and ability.compiled_cost:
+        from ..fractional_life_payment_model import FRACTIONAL_LIFE_PAYMENT_CAPABILITY
+        additional.append(FRACTIONAL_LIFE_PAYMENT_CAPABILITY)
     if ability.loyalty_x:
         from ..rules.linked_loyalty_exile_model import LOYALTY_X_CAPABILITY
 
@@ -317,11 +401,16 @@ def activated_ability_cost_capabilities(
     if announced_hand_discard_choice(ability) is not None:
         additional.append(ANNOUNCED_HAND_DISCARD_CAPABILITY)
     if ability.announced_x_symbols is not None:
-        from ..activation_x import activation_x_capabilities, has_controlled_land_return_x_price
+        from ..activation_x import DESERT_COPY_COST, activation_x_capabilities, has_controlled_land_return_x_price
+        from ..activation_x import ARTIFACT_TAP_X_CAPABILITY, announced_artifact_tap_choice
         from ..rules.announced_artifact_copy import paid_graveyard_copy_ability
+        selected_tap = announced_artifact_tap_choice(ability)
+        if selected_tap:
+            additional.append(ARTIFACT_TAP_X_CAPABILITY)
         additional.extend(activation_x_capabilities(symbols=ability.announced_x_symbols,
             sacrifice_source=ability.sacrifice_source,
-            discard_cards=bool(ability.choices) and not ability.mana_cost_options
+            discard_cards=bool(ability.choices) and ability.cost_text != DESERT_COPY_COST
+            and not selected_tap and not ability.mana_cost_options
             and not has_controlled_land_return_x_price(ability) and not paid_graveyard_copy_ability(ability),
             discard_source=ability.discard_source,
             exile_source=ability.exile_source))
@@ -347,72 +436,9 @@ def activated_ability_cost_capabilities(
                               else "activation.source_counter_removal.fixed")
     if ability.loyalty_delta is not None and ability.loyalty_delta > 0:
         additional.append("activation.loyalty.positive_counter_cost")
-    if ability.activation_limit is ActivationLimit.EXHAUST_ONCE:
-        additional.append("activation.exhaust.once_per_object")
-    if ability.activation_limit is ActivationLimit.ONCE_PER_TURN:
-        additional.append(ACTIVATION_ONCE_PER_TURN_CAPABILITY)
-    if ability.activation_limit is ActivationLimit.TWICE_PER_TURN:
-        additional.append(ACTIVATION_TWICE_PER_TURN_CAPABILITY)
-    if ability.activation_limit is ActivationLimit.ONCE_PER_OBJECT:additional.append(ACTIVATION_ONCE_PER_OBJECT_CAPABILITY)
-    condition_kinds = {
-        condition.kind for condition in ability.activation_conditions
-    }
-    if condition_kinds.intersection(
-        {
-            ActivationConditionKind.CONTROLLERS_UPKEEP,
-            ActivationConditionKind.ANY_UPKEEP,
-            ActivationConditionKind.CONTROLLERS_TURN_BEFORE_ATTACKERS,
-        }
-    ):
-        additional.append(ACTIVATION_PHASE_CONDITION_CAPABILITY)
-    if ActivationConditionKind.END_OF_COMBAT_STEP in condition_kinds:
-        additional.append(END_COMBAT_ACTIVATION_CAPABILITY)
-    if ActivationConditionKind.GRAVEYARD_DISTINCT_PERMANENT_TYPES in condition_kinds:
-        from ..rules.activation.conditions import GRAVEYARD_PERMANENT_TYPES_CAPABILITY
-        additional.append(GRAVEYARD_PERMANENT_TYPES_CAPABILITY)
-    if ActivationConditionKind.PUBLIC_QUERY_COUNT in condition_kinds:
-        additional.append(ACTIVATION_PUBLIC_QUERY_CAPABILITY)
-    if ActivationConditionKind.CONTROLS_THREE_SAME_NAMED_LANDS in condition_kinds:
-        additional.append(SHARED_LAND_NAME_ACTIVATION_CAPABILITY)
-    if condition_kinds & {ActivationConditionKind.CONTROLLER_CAST_INSTANT_SORCERY_THIS_TURN,ActivationConditionKind.OPPONENT_LOST_LIFE_THIS_TURN}:
-        from ..rules.activation.turn_event_conditions import ACTIVATION_TURN_EVENT_CAPABILITY
-        additional.append(ACTIVATION_TURN_EVENT_CAPABILITY)
-    if ActivationConditionKind.CLASS_LEVEL_EQUALS in condition_kinds:
-        additional.append(CLASS_LEVEL_ACTIVATION_CAPABILITY)
-    if ActivationConditionKind.CONTROLLER_HAS_CITYS_BLESSING in condition_kinds:
-        additional.append('activation.condition.citys_blessing')
-    if ability.mana_cost_options:
-        additional.append("activation.mana_cost.fixed_complex")
-    if not ability.mana_ability and (
-        ability.discard_source
-        or ability.sacrifice_source
-        or ability.exile_source
-    ):
-        additional.append("activation.source_zone_change.fixed")
-    additional.extend(_selected_object_cost_capabilities(ability))
-    if ability.source_counter_placement_cost is not None:
-        from ..activated_ability_descriptor import (
-            SOURCE_MANA_COUNTER_PLACEMENT_CAPABILITY, SOURCE_MINUS_ZERO_MINUS_ONE_COST,
-        )
-        additional.append(
-            SOURCE_MANA_COUNTER_PLACEMENT_CAPABILITY
-            if ability.source_counter_placement_cost == SOURCE_MINUS_ZERO_MINUS_ONE_COST
-            else SOURCE_COUNTER_PLACEMENT_CAPABILITY
-        )
-    if ability.source_library_bottom:
-        additional.append(SOURCE_LIBRARY_BOTTOM_CAPABILITY)
-    if ability.source_hand_return:
-        additional.append(SOURCE_HAND_RETURN_CAPABILITY)
-    if ability.exert_source:
-        additional.append("untap.step.exert_player")
-    if ability.discard_hand:
-        additional.extend(("zone.discard.whole_hand", "zone.change.destination_replacement"))
-    if ability.exile_library_top:
-        from ..rules.controller_top_exile_activation import PAID_TOP_EXILE_COUNTER_CAPABILITY
-        additional.append(PAID_TOP_EXILE_COUNTER_CAPABILITY)
-    if ability.mill_library_cost:
-        from ..rules.activation.mill_library_cost import MILL_LIBRARY_ACTIVATION_COST_CAPABILITY
-        additional.append(MILL_LIBRARY_ACTIVATION_COST_CAPABILITY)
+    additional.extend(_activation_limit_capabilities(ability))
+    additional.extend(_activation_condition_capabilities(ability))
+    additional.extend(_trailing_source_cost_capabilities(ability))
     return tuple(dict.fromkeys(additional))
 
 
@@ -454,6 +480,9 @@ def activated_ability_cost(
 
     if uses_commander_identity_life(ability) and ability.compiled_cost:
         result[ACTIVATION_COMMANDER_LIFE_FIELD] = 1
+    if ability.fractional_life_payment is not None and ability.compiled_cost:
+        from ..activated_ability_descriptor import FRACTIONAL_LIFE_PAYMENT_FIELD
+        result[FRACTIONAL_LIFE_PAYMENT_FIELD] = ability.fractional_life_payment.to_dict()
 
     if ability.announced_energy_reanimation:
         result["announced_energy_reanimation"] = True
@@ -524,6 +553,14 @@ def one_generic_activation_price_is_closed(cost: Mapping | None) -> bool:
 
     expected = {**_TAP_ONLY_COST, "text": "{1}", "tap_source": False,
                 "mana": {**_TAP_ONLY_COST["mana"], "GENERIC": 1}}
+    return isinstance(cost, Mapping) and stable_json(thaw_value(cost)) == stable_json(expected)
+
+
+def reversal_price_is_closed(cost: Mapping | None) -> bool:
+    from ..replacement.immutable import thaw_value
+    from ..util import stable_json
+
+    expected = {**_TAP_ONLY_COST, "text": "{T}, Exile this artifact", "exile_source": True}
     return isinstance(cost, Mapping) and stable_json(thaw_value(cost)) == stable_json(expected)
 
 

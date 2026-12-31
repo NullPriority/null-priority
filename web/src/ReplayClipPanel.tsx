@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { api, type ClipAudience, type ReplayChapter, type ReplayChapterIndex, type ReplayClipFrame, type ReplayClipPreview } from "./api";
+import { api, errorMessage, type ClipAudience, type ReplayChapter, type ReplayChapterIndex, type ReplayClipFrame, type ReplayClipPreview } from "./api";
 
 function FrameList({ title, frames }: { title: string; frames: ReplayClipFrame[] }) {
   return <details><summary>{title}</summary><ol>
@@ -34,7 +34,7 @@ export function ReplayClipPanel({ gameId, spectator, publicTable, initial, suppl
       if (!controller.signal.aborted) setChapterIndex(result);
     }).catch((error: unknown) => {
       if (!controller.signal.aborted) {
-        setChapterProblem(error instanceof Error ? error.message : "Couldn’t load replay chapters.");
+        setChapterProblem(errorMessage(error, "Couldn’t load replay chapters."));
       }
     });
     return () => controller.abort();
@@ -65,7 +65,7 @@ export function ReplayClipPanel({ gameId, spectator, publicTable, initial, suppl
     try {
       await operation();
     } catch (caught) {
-      setProblem(caught instanceof Error ? caught.message : "Couldn’t open the replay preview.");
+      setProblem(errorMessage(caught, "Couldn’t open the replay preview."));
     } finally {
       setBusy(false);
     }
@@ -145,7 +145,7 @@ export function ReplayChapterPage({ gameId, chapterId }: { gameId: string; chapt
       if (!controller.signal.aborted) setIndex(result);
     }).catch((error: unknown) => {
       if (!controller.signal.aborted) {
-        setProblem(error instanceof Error ? error.message : "Couldn’t open this replay chapter.");
+        setProblem(errorMessage(error, "Couldn’t open this replay chapter."));
       }
     });
     return () => controller.abort();

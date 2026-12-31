@@ -4,13 +4,14 @@ import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import unittest
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.oracle_ir import compile_oracle_card
 from quorune.split_two_counter_target_amount import SPLIT_TWO_COUNTER_TARGET_CAPABILITY, SplitTwoCounterTargetAmount
 from test_controller_creature_keyword_absence import register_card
+from test_source_counter_distribution import announce_gain, gain_placement
+from quorune.rules.source_counter_distribution import life_gained_counter_effect, life_gained_counter_schema
 import test_monarch_movement_replacements as movement_fixture
 
 
@@ -22,7 +23,11 @@ class FixedTwoCounterTargetDistributionTests(InheritedNativeFixture, unittest.Te
 
     setUpClass = native_database_setup(
         filename="fixed-two-counter-distribution.sqlite3",
-        sources=("fixed-two-counter-target-distribution-cards.json",),
+        sources=(
+            "fixed-two-counter-target-distribution-cards.json", "bound-effect-program-cards.json",
+            "pinned-ci-backfill-part-01-cards.json", "same-turn-life-gain-loss-cards.json",
+            "current-target-replacement-cards.json", "fixed-one-counter-movement-cards.json",
+        ),
         deck_name="Two-counter distribution",
     )
 
@@ -170,3 +175,76 @@ class FixedTwoCounterTargetDistributionTests(InheritedNativeFixture, unittest.Te
             changed = replace(card, oracle_text=card.oracle_text.replace(old, new))
             result = compile_oracle_card(changed, capability_registry=self.registry, capability_profile=PROFILE)
             self.assertNotEqual("exact", result.status)
+
+    def test_lifeshares_no_donor_cost(self):
+        for existing in (0, 5):
+            game, source, own, _, _ = gain_placement(self, 62342001 + existing, donor=existing)
+            announce_gain(self, game, (own, 3))
+            self.assertIsNone(self.resolve(game))
+            self.assertEqual((existing, 3), (self.counter(game, source), self.counter(game, own)))
+
+    def test_lifeshares_partial_and_large_shares(self):
+        from types import SimpleNamespace
+        from quorune.announced_counter_allocation import announce_counter_allocation, bind_announced_counter_allocation
+
+        for shares in ([1], [2, 3], [1, 1, 1, 1, 1, 1, 1], [1000000, 7, 3]):
+            targets = [str(i) for i in range(len(shares))]
+            response = {"target_counter_allocation": dict(zip(targets, shares, strict=True))}
+            context = announce_counter_allocation(life_gained_counter_schema(1000010), targets, response,
+                                                  trigger_creation=True)
+            context["targets_revalidated"] = True
+            if len(targets) > 1:
+                targets[1] = None
+            bound = bind_announced_counter_allocation(life_gained_counter_effect(),
+                                                      SimpleNamespace(targets=targets, context=context))
+            self.assertEqual({ref: share for ref, share in zip(targets, shares, strict=True) if ref is not None},
+                             bound["counter_target_shares"])
+
+    def test_lifeshares_malformed_shares(self):
+        from quorune.announced_counter_allocation import announce_counter_allocation, validate_trigger_division
+
+        schema = life_gained_counter_schema(4)
+        for shares in (None, [], {}, {"A": 0}, {"A": -1}, {"A": 5}, {"A": True}, {"A": 2.0},
+                       {"A": "2"}, {"A": 2, "B": 1}, {"B": 3}):
+            with self.subTest(shares=shares), self.assertRaises(ValueError):
+                announce_counter_allocation(schema, ["A"], {"target_counter_allocation": shares}, trigger_creation=True)
+        with self.assertRaises(ValueError):
+            announce_counter_allocation(schema, ["A"], {"target_counter_allocation": {"A": 1}}, trigger_creation=False)
+        for bad in (life_gained_counter_schema(), {**schema, "groups": []},
+                    {**schema, "target_counter_allocation": {"schema_version": 3, "total": True, "up_to": True}}):
+            with self.assertRaises(ValueError):
+                validate_trigger_division(bad)
+
+    def test_lifeshares_replacement_order(self):
+        game, _, own, foreign, (scales, season) = gain_placement(self, 62342003, others=(
+            ("Hardened Scales", "B", "battlefield"), ("Doubling Season", "B", "battlefield"),
+        ))
+        announce_gain(self, game, (own, 1), (foreign, 2))
+        pending = self.resolve(game)
+        self.assertEqual(("replacement.order", ["B"]), (pending.kind, pending.actors))
+        self.assertEqual((0, 0), (self.counter(game, own), self.counter(game, foreign)))
+        for first, expected in ((scales, 6), (season, 5)):
+            resumed = self.replay(game, load=True)
+            options = resumed.packet("pilot:B", full=True)["decision"]["ctx"]["options"]
+            selection, = (row["id"] for row in options if row["source"] == first.ref)
+            scenario.accepted_action(self, resumed.act, "pilot:B", {"action_id": "choose", "replacement": selection})
+            self.assertIsNone(self.resolve(resumed))
+            self.assertEqual((1, expected), (self.counter(resumed, own), self.counter(resumed, foreign)))
+            self.replay(resumed)
+
+    def test_lifeshares_prevention_and_observers(self):
+        from unittest.mock import patch
+        from quorune import counter_placement_events as events
+
+        for prevented in (False, True):
+            others = (("Solemnity", "D", "battlefield"),) if prevented else ()
+            game, _, own, _, _ = gain_placement(self, 62342004 + prevented, others=others)
+            announce_gain(self, game, (own, 2))
+            with patch.object(events, "dispatch_prepared_counter_events",
+                              wraps=events.dispatch_prepared_counter_events) as dispatch:
+                self.assertIsNone(self.resolve(game))
+            placed = [(r.subject_id, r.placed) for call in dispatch.call_args_list for r in call.kwargs["results"]
+                      if r.counter_name == "+1/+1" and r.placed]
+            self.assertEqual([] if prevented else [(own.object_id, 2)], placed)
+            self.assertEqual(0 if prevented else 2, self.counter(game, own))
+            self.replay(game)

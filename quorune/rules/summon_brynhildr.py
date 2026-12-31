@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 
 from ..continuous_effect_state import ResolutionEffectSource
+from .scope_store_common import resolving_stack_item
 from ..errors import GameRuleError
 from ..next_creature_cast_entry_model import CastEntryRecipient
 from ..replacement.immutable import FrozenMap
@@ -223,8 +224,7 @@ def apply_next_creature_cast_haste(host, effect: Mapping[str, object], *, actor:
         if set(effect) != {"op", "recipient", "_runtime_source"} or effect["op"] != BRYNHILDR_HASTE_OPERATION:
             raise ValueError("The haste result requires one scheduler-bound spell recipient")
         recipient = CastEntryRecipient.from_dict(effect["recipient"])
-        source = ResolutionEffectSource.from_effect(effect)
-        trigger = next((part for part in host.state.stack if part.ref == source.stack_ref), None)
+        source, trigger = resolving_stack_item(host, effect)
         if (
             trigger is None
             or trigger.kind not in {"triggered_ability", "triggered_ability_copy"}

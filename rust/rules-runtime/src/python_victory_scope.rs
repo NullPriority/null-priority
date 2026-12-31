@@ -447,6 +447,45 @@ fn distinct_demon_condition(py: Python<'_>) -> PyResult<Value<'_>> {
     )
 }
 
+fn empty_hand_and_no_other_permanents(py: Python<'_>) -> PyResult<Value<'_>> {
+    let query = call(
+        py,
+        QUERIES,
+        "ObjectQuerySpec",
+        (),
+        Some(&fields!(py, "zones" => ("battlefield",))),
+    )?;
+    let scope = attr(py, CHAR, "CharacteristicQuantityScope")?.getattr("CONTROLLER_ZONE")?;
+    let quantity = call(
+        py,
+        CHAR,
+        "CharacteristicQuantitySpec",
+        (scope,),
+        Some(&fields!(py, "query" => query, "exclude_source" => true)),
+    )?;
+    let others = call(
+        py,
+        COND,
+        "FixedPublicStateConditionSpec",
+        (condition_kind(py, "QUERY_COUNT_AT_MOST")?,),
+        Some(&fields!(py, "schema_version" => 2, "quantity" => quantity, "amount" => 0)),
+    )?;
+    let hand = call(
+        py,
+        COND,
+        "FixedPublicStateConditionSpec",
+        (condition_kind(py, "CONTROLLER_HAND_COUNT_AT_MOST")?,),
+        Some(&fields!(py, "amount" => 0)),
+    )?;
+    call(
+        py,
+        COND,
+        "FixedPublicStateConditionSpec",
+        (condition_kind(py, "ALL")?,),
+        Some(&fields!(py, "schema_version" => 6, "terms" => tuple(py, &[others, hand])?)),
+    )
+}
+
 fn treasure_condition(py: Python<'_>) -> PyResult<Value<'_>> {
     count_condition(
         py,
@@ -470,7 +509,7 @@ fn admitted_condition(condition: &Value<'_>) -> PyResult<bool> {
     if condition_is(condition, "ALL")? {
         let amount = condition.getattr("terms")?.get_item(0)?.getattr("amount")?;
         if !truth(&amount)? {
-            return Ok(false);
+            return condition.eq(empty_hand_and_no_other_permanents(py)?);
         }
         for resource in ["life", "cards in your hand"] {
             if condition.eq(exact_quantity(&amount, resource)?)? {
@@ -791,6 +830,10 @@ impl VictoryScope {
     #[staticmethod]
     fn treasure_count_win_condition(py: Python<'_>) -> PyResult<Value<'_>> {
         treasure_condition(py)
+    }
+    #[staticmethod]
+    fn empty_hand_and_no_other_permanents_condition(py: Python<'_>) -> PyResult<Value<'_>> {
+        empty_hand_and_no_other_permanents(py)
     }
     #[staticmethod]
     fn upkeep_game_win_capabilities<'py>(condition: &Value<'py>) -> PyResult<Value<'py>> {

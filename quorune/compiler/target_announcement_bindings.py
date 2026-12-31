@@ -3,9 +3,10 @@ from __future__ import annotations
 """Closed source and controlled-creature target occurrence subscriptions."""
 
 from . import regex_working_set as re
-from _quorune_rules_native import (
-    native_target_announcing_player_damage_text, native_target_occurrence_text, native_target_tax_text,
-)
+from ..native_rules import native
+native_target_announcing_player_damage_text = native.native_target_announcing_player_damage_text
+native_target_occurrence_text = native.native_target_occurrence_text
+native_target_tax_text = native.native_target_tax_text
 
 from ..rules.source_references import SourceReferenceSpec, source_self_permanent_type
 from ..rules.stack_controller_payment_shapes import (
@@ -20,29 +21,57 @@ from ..rules.target_announcements import (
 from .fixed_public_event_trigger_bindings import _spec
 
 
+def announcing_controller_destroy_node(*, node_id, line, material_line, span, card_name,
+                                       capability_registry, capability_profile, residuals):
+    if "destroy target nonland permanent that player controls" not in material_line.casefold():
+        return None
+    from .oracle_source_text import without_ability_word_label
+    from .gated_node import build_gated_triggered_node
+    from ..rules.target_announcements import (
+        ANNOUNCING_CONTROLLER_DESTROY_TEMPLATE, announcing_controller_destroy_dependencies,
+        announcing_controller_destroy_result, source_opponent_announcement_condition,
+    )
+
+    body = without_ability_word_label(material_line)
+    match = re.fullmatch(
+        r"Whenever (?P<source>.+?) becomes the target of a spell or ability an opponent controls, "
+        r"destroy target nonland permanent that player controls\.", body or "", re.I,
+    )
+    if not match or not card_name or not SourceReferenceSpec(card_name).matches(match["source"]):
+        return None
+    effect, schema = announcing_controller_destroy_result()
+    return build_gated_triggered_node(
+        node_id=node_id, line=line, span=span, residuals=residuals,
+        dependencies=announcing_controller_destroy_dependencies(),
+        capability_registry=capability_registry, capability_profile=capability_profile,
+        event=TARGET_ANNOUNCEMENT_EVENT, event_condition=source_opponent_announcement_condition(),
+        template_id=ANNOUNCING_CONTROLLER_DESTROY_TEMPLATE, effects=(effect,), target_schema=schema,
+        mechanics=("cr-603-handling-triggered-abilities", "trigger-event-normalized-target-announcement",
+                   "destroy", "cr-115-targets"),
+        reason="Nonland destruction requires the opposing announcing controller and one current target",
+    )
+
+
 def target_announcing_player_damage_node(*, node_id, line, material_line, span, capability_registry,
                                           capability_profile, residuals):
     if not native_target_announcing_player_damage_text(" ".join(material_line.split())):
         return None
-    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
     from ..rules.target_announcements import (
         TARGET_ANNOUNCING_PLAYER_DAMAGE_DEPENDENCIES, controlled_dragon_opponent_target_condition,
         target_announcing_player_damage_effect,
     )
-    from .dependency_gate import explicit_capabilities_gate
-    from .ir_model import OracleNode, append_residual
+    from .gated_node import build_gated_triggered_node
 
-    gate = explicit_capabilities_gate(TARGET_ANNOUNCING_PLAYER_DAMAGE_DEPENDENCIES,
-        capability_registry=capability_registry, capability_profile=capability_profile)
-    blocked = gate.blocked_residuals(residuals, text=line, span=span,
-        reason="The controlled Dragon trigger requires the sealed opposing target announcement and fixed damage",)
-    closure = gate.closure
-    return OracleNode(node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
-        event=TARGET_ANNOUNCEMENT_EVENT, event_condition=controlled_dragon_opponent_target_condition(),
-        effects=(target_announcing_player_damage_effect(),), lowerable=True, exact=not blocked, residual_ids=blocked,
+    return build_gated_triggered_node(
+        node_id=node_id, line=line, span=span, dependencies=TARGET_ANNOUNCING_PLAYER_DAMAGE_DEPENDENCIES,
+        capability_registry=capability_registry, capability_profile=capability_profile,
+        residuals=residuals, event=TARGET_ANNOUNCEMENT_EVENT,
+        reason="The controlled Dragon trigger requires the sealed opposing target announcement and fixed damage",
+        template_id="controlled-dragon-target-announcing-player-damage-v1",
+        effects=(target_announcing_player_damage_effect(),),
+        event_condition=controlled_dragon_opponent_target_condition(),
         mechanics=("cr-120-damage", "cr-603-handling-triggered-abilities", "trigger-event-normalized-target-announcement"),
-        template_id="controlled-dragon-target-announcing-player-damage-v1", runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
-        **gate.node_capabilities(),)
+    )
 
 
 def target_announcement_result(binding, body: str, *, card_name: str) -> str:
@@ -119,6 +148,27 @@ def target_announcement_bound_result(binding, body: str, *, card_name: str):
             ('counter', STACK_CONTROLLER_PAYMENT_MECHANIC),
         )
     if (
+        protected
+        and binding.variant == 'public_target_announcement'
+        and binding.active_zone == 'battlefield'
+        and target_announcement_payment_condition_is_closed(binding.public_condition, protected=True)
+    ):
+        dmg = re.fullmatch(
+            r'(?P<src>.+?) deals (?P<amount>[1-9]\d*) damage to that player\.?',
+            body.strip(), re.I,
+        )
+        if dmg is not None and (
+            dmg['src'].casefold() in {'this enchantment', 'this permanent'}
+            or (card_name and SourceReferenceSpec(card_name).matches(dmg['src']))
+        ):
+            from ..rules.leyline_opening_hand_enter import PROTECTED_TARGET_DAMAGE_TEMPLATE, protected_target_damage_effect
+            return (
+                PROTECTED_TARGET_DAMAGE_TEMPLATE,
+                (protected_target_damage_effect(int(dmg['amount'])),),
+                None,
+                ('cr-120-damage',),
+            )
+    if (
         binding.variant == 'source_target_announcement'
         and binding.active_zone == 'battlefield'
         and source_opponent_target_announcement_condition_is_closed(binding.public_condition)
@@ -189,6 +239,28 @@ def target_announcement_binding_spec(material_line: str, *, card_name: str | Non
             condition=cond,
             capabilities=(TARGET_ANNOUNCEMENT_CAPABILITY, 'attachment.reference.current_or_lki'),
         )
+    protected_dmg = re.fullmatch(
+        r"Whenever you and/or at least one permanent you control becomes the target "
+        r"of a spell or ability an opponent controls, (?P<source>.+?) deals (?P<amount>[1-9][0-9]*) damage to that player\.",
+        material_line, re.I,
+    )
+    if protected_dmg is not None and (
+        protected_dmg["source"].casefold() in {"this enchantment", "this permanent"}
+        or (card_name and SourceReferenceSpec(card_name).matches(protected_dmg["source"]))
+    ):
+        return _spec(
+            PROTECTED_TARGET_ANNOUNCEMENT_EVENT, 'public_target_announcement',
+            f"{protected_dmg['source']} deals {protected_dmg['amount']} damage to that player.",
+            'protected-target-damage-trigger-v1', 'trigger-event-normalized-target-announcement',
+            condition=protected_target_announcement_condition(),
+            capabilities=(
+                TARGET_ANNOUNCEMENT_CAPABILITY,
+                PROTECTED_TARGET_ANNOUNCEMENT_CAPABILITY,
+                'damage.amount.positive',
+                'damage.result.player_life',
+                'damage.source.stack_current_or_lki',
+            ),
+        )
     match = native_target_occurrence_text(material_line, re)
     if match is None:
         return None
@@ -236,4 +308,30 @@ def target_announcement_binding_spec(material_line: str, *, card_name: str | Non
         conditions.append({'field': 'stack_controller', 'op': 'eq', 'value': '$source.controller'})
     return _target_announcement_spec(
         match['body'], condition={'all': conditions}, source_targeted=source_targeted,
+    )
+
+
+def greatest_reveal_target_change_node(*, node_id, line, material_line, card_name, span,
+                                       capability_registry, capability_profile, residuals):
+    """The final name is an exclusion on the change, not the source's current identity."""
+    prefix = (
+        "Whenever a player chooses one or more targets, each player reveals the top card of their library. "
+        "The player who reveals the card with the greatest mana value may change the target or targets. "
+        "If two or more cards are tied for greatest, the target or targets remain unchanged. "
+        "Changing targets this way doesn't trigger abilities of permanents named "
+    )
+    if not card_name or " ".join(material_line.split()) != f"{prefix}{card_name}.":
+        return None
+    from ..rules.stack_target_change_shapes import GREATEST_REVEAL_DEPENDENCIES, GREATEST_REVEAL_MECHANICS
+    from ..stack_target_change_model import TARGET_CHOICE_EVENT, GreatestRevealTargetChange
+    from .gated_node import build_gated_triggered_node
+
+    return build_gated_triggered_node(
+        node_id=node_id, line=line, span=span, dependencies=GREATEST_REVEAL_DEPENDENCIES,
+        capability_registry=capability_registry, capability_profile=capability_profile,
+        residuals=residuals, event=TARGET_CHOICE_EVENT,
+        reason="Changing targets after a public comparison requires the unique winner and original target rules",
+        template_id="greatest-reveal-target-change-v1",
+        effects=(GreatestRevealTargetChange("$context.stack", card_name).effect,),
+        mechanics=GREATEST_REVEAL_MECHANICS,
     )

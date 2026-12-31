@@ -17,6 +17,8 @@ from quorune.target_forms import TargetCharacteristicForm
 from quorune.targets import TargetGroup
 from test_fixed_direct_target_predicates import record
 from common import ROOT
+from fixture_db_support import assert_selected_card_matches_fixture, verified_original_fixture, write_fixture_card_subset
+from inherited_composition_fixture import SelectedCatalogFixture
 from quorune.attachments import attach_objects
 from scripts.build_test_database import build_fixture_database
 import test_life_gain_prohibitions as native
@@ -215,6 +217,7 @@ class MixedPermanentTargetModelTests(unittest.TestCase):
 
 
 class MixedPermanentTargetRuntimeTests(unittest.TestCase):
+    use_selected_catalog = SelectedCatalogFixture.use_selected_catalog
     register_fixture_cards_on_add=True
     session=native.LifeGainProhibitionRuntimeTests.session
     add=native.LifeGainProhibitionRuntimeTests.add
@@ -227,6 +230,8 @@ class MixedPermanentTargetRuntimeTests(unittest.TestCase):
     actions=native.LifeGainProhibitionRuntimeTests.actions
     reject=native.LifeGainProhibitionRuntimeTests.reject
     binding=native.LifeGainProhibitionRuntimeTests.binding
+    activation_command=native.LifeGainProhibitionRuntimeTests.activation_command
+    activate=native.LifeGainProhibitionRuntimeTests.activate
     resume=native.LifeGainProhibitionRuntimeTests.resume
     settle=native.LifeGainProhibitionRuntimeTests.settle
     advance=native.LifeGainProhibitionRuntimeTests.advance
@@ -234,8 +239,15 @@ class MixedPermanentTargetRuntimeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'mixed-permanent-targets.sqlite3'
+        mixed, _ = verified_original_fixture(
+            ROOT/'tests/fixtures/mixed-permanent-target-cards.json', path.parent, 'Focus Fire',
+            '6c4514be-fda7-45e8-83fe-04d49e2b932c', keep_support=True,
+        )
+        basics = write_fixture_card_subset(
+            ROOT/'tests/fixtures', path.parent, 'query-bounded-library-search-cards.json', {'Plains', 'Island'},
+        )
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
-            ROOT/'tests/fixtures/mixed-permanent-target-cards.json',
+            mixed, basics,
             ROOT/'tests/fixtures/spell-enchanted-target.json',
             ROOT/'tests/fixtures/color-pair-removal.json'],path)
         finish_bound_native_database(cls, path, deck_name='Mixed permanent target alternatives')
@@ -536,6 +548,105 @@ class MixedPermanentTargetRuntimeTests(unittest.TestCase):
         self.assertEqual(4, s.state.cards[target.object_id].marked_damage)
         self.private_replay(s, private)
 
+    def test_spacecraft_union_requires_a_closed_count_and_combat_target(self):
+        from quorune.compiler.query_characteristic_templates import query_characteristic_value
+
+        assert_selected_card_matches_fixture(self, "Focus Fire")
+        self.use_selected_catalog()
+        card = self.db.lookup("Focus Fire", fuzzy=False)
+        self.assertEqual(("6c4514be-fda7-45e8-83fe-04d49e2b932c", "{W}", "Instant"),
+                         (card.oracle_id, card.mana_cost, card.type_line))
+        self.assertEqual(2, len(tuple(self.db.rulings(card))))
+        for profile in ("traditional", "commander_review"):
+            ir = compile_oracle_card(card, capability_registry=self.registry, capability_profile=profile)
+            self.assertEqual("exact", ir.status, ir.material_residuals)
+            node, = ir.faces[0].nodes
+            self.assertEqual(card.oracle_text, card.oracle_text[node.span.start:node.span.end])
+            self.assertEqual("attacking_or_blocking", node.target_schema["combat_state"])
+            self.assertIn("state_query.permanent.receiver_union", node.capability_dependencies)
+            self.assertEqual("damage", node.effects[0]["op"])
+
+        quantity = query_characteristic_value(
+            "2 plus the number of creatures and/or Spacecraft you control", source_name="Union witness")
+        self.assertEqual(2, quantity.offset)
+        creature, spacecraft = quantity.query.any_of
+        self.assertEqual(("creature",), creature.types_all)
+        self.assertEqual((("artifact",), ("spacecraft",)), (spacecraft.types_all, spacecraft.subtypes_all))
+        for old, new in (("Focus Fire deals", "Unrelated source deals"),
+                         ("and/or Spacecraft", "and/or Spacecraft with flying"),
+                         ("you control", "in your hand")):
+            with self.subTest(change=new):
+                changed = replace(card, oracle_text=card.oracle_text.replace(old, new))
+                self.assertNotEqual("exact", compile_oracle_card(
+                    changed, capability_registry=self.registry, capability_profile="commander_review").status)
+        with patch("quorune.compiler.receiver_union_queries.characteristic_quantity_union", return_value=None):
+            self.assertNotEqual("exact", compile_oracle_card(
+                card, capability_registry=self.registry, capability_profile="commander_review").status)
+
+    def test_spacecraft_union_live_damage_to_attacker_or_blocker_and_lost_target(self):
+        self.use_selected_catalog()
+        for index, case in enumerate(("attacker", "blocker", "lost", "empty")):
+            with self.subTest(case=case):
+                s = self.session(595250 + index)
+                self.assertIs(s.engine.card_db, self.db)
+                caster = "B" if case == "empty" else "A"
+                spell = self.add(s.engine, "Focus Fire", seat=caster, zone="hand")
+                private = self.add(s.engine, "Unsummon", seat="C", zone="hand", ref="union-private")
+                plains = self.add(s.engine, "Plains", seat=caster)
+                attacker = self.add(s.engine, "Grizzly Bears", ref="union-attacker")
+                attacker.counters["+1/+1"] = 4
+                attacker.acquired_control_turn_count = -1
+                bystander = self.add(s.engine, "Grizzly Bears", ref="union-bystander")
+                craft = self.add(s.engine, "Sol Ring", ref="union-artifact")
+                craft.annotations["copy_overrides"] = {"type_line": "Artifact — Spacecraft"}
+                dual = self.add(s.engine, "Grizzly Bears", ref="union-dual")
+                dual.annotations["copy_overrides"] = {"type_line": "Artifact Creature — Spacecraft"}
+                self.add(s.engine, "Sol Ring", ref="union-ordinary-artifact")
+                if case != "empty":
+                    blocker = self.add(s.engine, "Grizzly Bears", seat="B", ref="union-blocker")
+                    blocker.counters["+1/+1"] = 4
+                    opposing = self.add(s.engine, "Sol Ring", seat="B", ref="union-opposing")
+                    opposing.annotations["copy_overrides"] = {"type_line": "Artifact — Spacecraft"}
+                    bounce = self.add(s.engine, "Unsummon", seat="B", zone="hand")
+                    island = self.add(s.engine, "Island", seat="B")
+                target = blocker if case == "blocker" else attacker
+                bound = self.binding(s, spell)
+                self.assertTrue(bound["strict_capability_ready"], bound["blockers"])
+                self.assertEqual("capability_closed", bound["trust_basis"])
+                ability, = bound["ability_bindings"]
+                self.assertIn("state_query.permanent.receiver_union", ability["declared_capabilities"])
+                self.prepare(s, mana={})
+                self.checkpoint(s)
+                self.reject(s, {"action_id": "cast:" + spell.ref, "targets": [attacker.ref], "pay": "auto"}, seat=caster)
+                self.advance(s, lambda game: getattr(game.state.pending_decision, "kind", None) == "combat.attackers")
+                scenario.accepted_action(self, s.act, "pilot:A", {"action_id": "attack", "atk": {attacker.ref: "B"}})
+                if case == "blocker":
+                    self.advance(s, lambda game: getattr(game.state.pending_decision, "kind", None) == "combat.blockers")
+                    scenario.accepted_action(self, s.act, "pilot:B", {"action_id": "block", "blocks": {blocker.ref: attacker.ref}})
+                self.activate(s, plains, seat=caster)
+                for invalid in (bystander.ref, craft.ref, "B"):
+                    self.reject(s, {"action_id": "cast:" + spell.ref, "targets": [invalid],
+                                    "pay": "manual", "payment": {"W": 1}}, seat=caster)
+                self.pay_cast(s, spell, [target.ref], payment={"W": 1}, seat=caster)
+                self.assertEqual(0, s.state.players[caster].mana_pool.get("W", 0))
+                self.assertEqual(0, s.state.cards[target.object_id].marked_damage)
+                if case != "empty":
+                    self.activate(s, island, seat="B")
+                    response_target = target if case == "lost" else bystander
+                    self.pay_cast(s, bounce, [response_target.ref], payment={"U": 1}, seat="B")
+                s = self.resume(s)
+                self.assertIs(s.engine.card_db, self.db)
+                self.assertIsNone(self.settle(s))
+                if case != "empty":
+                    self.assertEqual("hand", s.state.cards[response_target.object_id].zone)
+                # The live union after Unsummon consists of the attacker, the artifact
+                # Spacecraft and the creature Spacecraft. The dual member counts once.
+                expected = {"lost": 0, "empty": 2, "attacker": 5, "blocker": 5}[case]
+                self.assertEqual(expected, s.state.cards[target.object_id].marked_damage)
+                self.assertEqual("graveyard", s.state.cards[spell.object_id].zone)
+                restored = self.private_replay(s, private)
+                self.assertIs(restored.engine.card_db, self.db)
+
     def test_roadside_uses_actual_target_discount_and_keeps_private_draw(self):
         for i,cheap in enumerate((False,True)):
             with self.subTest(cheap=cheap):
@@ -766,10 +877,9 @@ class MixedPermanentTargetRuntimeTests(unittest.TestCase):
 
     def test_mixed_target_authority_withdrawals_are_specific_canonical_blocks(self):
         from copy import deepcopy
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from scripts.update_capability_evidence import discover_tests
         raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         tests=set(discover_tests(ROOT).values())
@@ -780,9 +890,7 @@ class MixedPermanentTargetRuntimeTests(unittest.TestCase):
             changed=deepcopy(raw)
             next(row for row in changed['capabilities'] if row['id']==cap).update(status='blocked',
                 blockers=['withdrawn mixed permanent target authority'],dependency_fail_closed_status='not_run')
-            registry=CapabilityRegistry(changed)
-            index=build_index(registry_value=changed,declaration_source=declarations,discovered_test_ids=tests)
-            registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+            registry = build_verified_capability_registry(changed, declaration_source=declarations, discovered_test_ids=tests)
             for name in names:
                 ir=compile_oracle_card(self.db.lookup(name),capability_registry=registry,capability_profile='commander_review')
                 blockers=[b for residual in ir.material_residuals for b in residual.blockers]

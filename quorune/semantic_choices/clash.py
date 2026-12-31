@@ -113,6 +113,7 @@ def resolve_clash(
     instruction: ClashInstruction | str,
     actor: str,
     *,
+    defending_player: str | None = None,
     opponents: Iterable[str] | None = None,
     teams: ClashTeams | None = None,
     choose_opponent: Callable[[str, tuple[str, ...]], str] | None = None,
@@ -126,6 +127,11 @@ def resolve_clash(
     """
     if type(instruction) is str:
         instruction = compile_clash(instruction)
+    if instruction is ClashInstruction.WITH_DEFENDER:
+        if any(v is not None for v in (opponents, choose_opponent, teams)):
+            raise GameRuleError("A declared defender cannot be selected")
+    elif defending_player is not None:
+        raise GameRuleError("Unexpected defending player")
     if pending is not None:
         if (type(pending) is not dict or replay is not None or choose_opponent is not None
                 or pending.get("actor") != actor or type(pending.get("participants")) is not list):
@@ -168,12 +174,14 @@ def resolve_clash(
                 def choose_opponent(_actor, _options):
                     return others[0]
             opponent = _choose(host, actor, opponents, choose_opponent, teams)
+            current = ClashRound.begin(host, actor, opponent)
+        elif instruction is ClashInstruction.WITH_DEFENDER:
+            current = ClashRound.with_defender(host, actor, defending_player)
         elif instruction is ClashInstruction.SOLO:
-            opponent = None
+            current = ClashRound.begin(host, actor)
         else:
             raise GameRuleError("Unknown clash instruction")
 
-        current = ClashRound.begin(host, actor, opponent)
         if replay is not None:
             if (actor != replay.actor or replay.participants != current.participants
                     or replay.revealed != current.revealed
@@ -185,15 +193,7 @@ def resolve_clash(
                     _reveal_details(current)):
                 raise GameRuleError("Clash reveal differs from pending round")
         elif current.revealed:
-            summary = ", ".join(
-                f"{row.player} revealed {row.name} ({row.mana_value:g})"
-                for row in current.revealed
-            )
-            host._log(
-                actor, "clash.reveal", summary + ".",
-                _reveal_details(current),
-                changed_players=current.participants,
-            )
+            _log_reveal(host, current)
         while current.chooser is not None:
             # Keep the authoritative reveal independent of the callback's prompt.
             prompt = ClashPrompt(current.chooser, tuple(replace(row) for row in current.revealed),
@@ -218,20 +218,47 @@ def resolve_clash(
                 return PendingClash(prompt, saved)
             current = current.decide(prompt.player, answer)
 
-        result = current.commit(host)
-        winner = result.winner
-        outcome = f"{winner} won the clash." if winner else "No player won the clash."
-        movements = [
-            f"{seat} put their card on the {'bottom' if bottom else 'top'}."
-            for seat, bottom in result.placements
-        ]
-        host._log(
-            actor, "clash.result", " ".join([*movements, outcome]),
-            _result_details(result),
-            changed_players=result.participants,
-            changed_objects=[identity.object_id for _, identity in current.tops],
-        )
-        return result
+        return _finish_clash(host, current)
+
+
+def _log_reveal(host, current):
+    summary = ", ".join(
+        f"{row.player} revealed {row.name} ({row.mana_value:g})"
+        for row in current.revealed
+    )
+    host._log(
+        current.actor, "clash.reveal", summary + ".",
+        _reveal_details(current),
+        changed_players=current.participants,
+    )
+
+
+def commit_clash(host, current: ClashRound) -> ClashOutcome:
+    """Commit the authenticated APNAP choices and their paired public records."""
+    with host.transaction():
+        if current.revealed:
+            _log_reveal(host, current)
+        return _finish_clash(host, current)
+
+
+def _finish_clash(host, current):
+    from ..rules.event_subscriptions import publish_clash_win
+
+    result = current.commit(host)
+    winner = result.winner
+    outcome = f"{winner} won the clash." if winner else "No player won the clash."
+    movements = [
+        f"{seat} put their card on the {'bottom' if bottom else 'top'}."
+        for seat, bottom in result.placements
+    ]
+    host._log(
+        current.actor, "clash.result", " ".join([*movements, outcome]),
+        _result_details(result),
+        changed_players=result.participants,
+        changed_objects=[identity.object_id for _, identity in current.tops],
+    )
+    publish_clash_win(host, result)
+    return result
 
 
 def resolve_private_clash(session, instruction, actor, *, request, finish, replay):

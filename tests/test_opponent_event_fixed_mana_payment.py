@@ -18,6 +18,7 @@ from quorune.rules.opponent_event_mana_payment import (
     OPPONENT_EVENT_MANA_PAYMENT_CAPABILITY, opponent_event_mana_payment_program_dependencies,
 )
 from test_controller_creature_keyword_absence import register_card
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 PROFILE = "commander_review"
@@ -40,9 +41,7 @@ class OpponentEventFixedManaPaymentTests(InheritedNativeFixture, unittest.TestCa
         outcome = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
 
     def reject(self, game, seat, command):
-        before = authoritative_state_hash(game.state)
-        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, command)
 
     def pay_offer(self, game, actor, amount, payable=True, *, automatic_decline=False):
         decision = self.resolve(game)
@@ -438,13 +437,12 @@ class OpponentEventFixedManaPaymentTests(InheritedNativeFixture, unittest.TestCa
                 self.assertNotEqual("exact", compile_oracle_card(
                     changed, capability_registry=self.registry, capability_profile=PROFILE,
                 ).status)
-        with patch("quorune.compiler.trigger_result_templates.opponent_event_mana_result", return_value=None):
+        with patch("quorune.compiler.trigger_control_and_counter_results.opponent_event_mana_result", return_value=None):
             self.assertNotEqual("exact", compile_oracle_card(
                 source, capability_registry=self.registry, capability_profile=PROFILE,
             ).status)
 
     def test_prw2_isolation_cell_life_loss_payment_and_fail_closed(self):
-        from quorune.carddb import CardRecord
         from quorune.rules.opponent_event_mana_payment import (
             opponent_event_mana_payment_capabilities,
             opponent_event_mana_payment_effect,

@@ -56,7 +56,7 @@ ENDLESS_RANKS_OF_HYDRA_DEPS = (
 )
 EXTRACT_POWER_DEPS = (
     CAPABILITY_EXTRACT_POWER,
-    "zone.exile.linked_library_face_down",
+    "zone.change.destination_replacement",
 )
 
 

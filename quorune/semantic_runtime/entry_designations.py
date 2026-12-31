@@ -127,6 +127,74 @@ class EntryDesignationHandler:
 
 
 @dataclass(frozen=True, slots=True)
+class LinkedLifeEntryHandler:
+    """Select a payment as the object enters, before any entry triggers exist."""
+
+    handler_id: str = "replacement.zone.entry-linked-life.v1"
+    schema_version: int = 1
+    family: str = "replacement.zone.entry_linked_life"
+    event: str = "zone.change"
+    rule_references: tuple[str, ...] = ("119.4", "607.2d", "614.1c", "614.12")
+    capability_dependencies: tuple[str, ...] = (
+        "artifact.etb_pay_any_life_linked_token_factory", "life.change.effect",
+        "token.creation.fixed_definition",
+    )
+
+    def validate(self, descriptor):
+        exact_fields(descriptor, {"handler_id", "schema_version", "event"}, field="linked life payment")
+        if (descriptor["handler_id"] != self.handler_id or descriptor["event"] != self.event
+                or type(descriptor["schema_version"]) is not int or descriptor["schema_version"] != 1):
+            raise SemanticNodeError("Invalid linked entry payment descriptor")
+        return self
+
+    def lower(self, descriptor, context):
+        self.validate(descriptor)
+        return ()
+
+    def subject_replacement_effects(self, descriptor, *, subject, component_id, host, simultaneous_departures):
+        from .life_prohibitions import life_payment_prohibited
+
+        self.validate(descriptor)
+        actor = subject.destination_controller
+        if (host is None or not component_id or actor not in host.active_seats
+                or subject.destination != "battlefield" or subject.origin == "battlefield"):
+            raise SemanticNodeError("Missing linked entry controller or object")
+        life = host.state.players[actor].life
+        limit = 0 if life_payment_prohibited(host, actor) else max(0, life)
+        return tuple(
+            ReplacementEffect(
+                effect_id=f"{self.handler_id}:{subject.object_ref}:{component_id}:{amount}",
+                source_id=subject.object_ref, event_kind=self.event, replacement_class=ReplacementClass.OTHER,
+                conditions={"destination": {"eq": "battlefield"}, "object_ref": {"eq": subject.object_ref},
+                            "destination_controller": {"eq": actor}, "entry_linked_life": {"eq": None}},
+                operations=(SetField("entry_linked_life", amount),),
+                label=f"{subject.object_ref}: pay life {amount}",
+            )
+            for amount in range(limit + 1)
+        )
+
+
+def commit_linked_entry_life(host, entry, card):
+    """Use only the committed replacement result and the new incarnation."""
+    if entry.destination != "battlefield" or entry.event is None:
+        return
+    amount = entry.event.payload.get("entry_linked_life")
+    if amount is None:
+        return
+    from ..effect_runtime.life_effects import prepare_linked_entry_payment, commit_linked_entry_payment
+
+    actor = entry.resolved_destination_controller
+    if (type(amount) is not int or amount < 0 or card.zone != "battlefield"
+            or actor not in host.active_seats or entry.object_id != card.object_id):
+        raise SemanticNodeError("Linked life payment lost the entering object")
+    plan = prepare_linked_entry_payment(host, actor, amount)
+    paid = commit_linked_entry_payment(host, plan, source_ref=card.ref)
+    if type(paid) is not int or paid != amount:
+        raise SemanticNodeError("Linked entry payment disagrees with its choice")
+    card.annotations["linked_entry_life"] = {"incarnation": card.logical_object_id, "amount": paid}
+
+
+@dataclass(frozen=True, slots=True)
 class EntryNumberDesignationHandler(EntryDesignationHandler):
     handler_id: str = ENTRY_NUMBER_HANDLER_ID
     capability_dependencies: tuple[str, ...] = (ENTRY_DESIGNATION_CAPABILITY, ENTRY_NUMBER_CAPABILITY)

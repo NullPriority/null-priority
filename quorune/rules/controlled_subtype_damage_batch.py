@@ -8,6 +8,7 @@ from ..hand_entry_queries import DAMAGE_PERMANENT_HAND_KIND, damage_permanent_ha
 from ..replacement.immutable import FrozenMap, thaw_value
 from .token_creation_capability_shapes import fixed_token_creation_node_capabilities
 from . import combat_opponent_count_draw_discard
+from .rdup_5_common import is_closed_native_program
 
 
 EVENT = "damage.dealt.controlled_subtype_opponents"
@@ -244,11 +245,7 @@ def _controlled_trample_damage_dependencies(program):
 
 
 def is_closed_controlled_subtype_damage_program(program):
-    try:
-        required = controlled_subtype_damage_runtime_dependencies(program)
-    except (TypeError, ValueError, KeyError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_native_program(controlled_subtype_damage_runtime_dependencies, program)
 
 
 @dataclass(frozen=True, slots=True)

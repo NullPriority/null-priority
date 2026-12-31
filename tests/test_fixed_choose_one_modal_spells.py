@@ -3,18 +3,19 @@ from __future__ import annotations
 import native_database_fixture as native_fixture
 import scenario_protocol_fixture as scenario
 import copy
-from pathlib import Path
+from dataclasses import replace
+import json
 import tempfile
 import unittest
 from unittest.mock import patch
 
-from common import reset_rules_fixture_session
-from common import ROOT, keep_all, make_session, pass_current, load_fixture_decks
+from common import ROOT, reset_rules_fixture_session
+from common import keep_all, make_session, pass_current, load_fixture_decks
 from common import assert_fixture_replays
 from common import minimal_card_record
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.deck import DeckDefinition, DeckEntry
-from quorune.carddb import CardDatabase, CardRecord
+from quorune.carddb import CardDatabase
 from quorune.compiler.modal_templates import (
     FIXED_CHOOSE_ONE_MODAL_CAPABILITY,
     FIXED_CHOOSE_ONE_MODAL_MECHANIC,
@@ -26,8 +27,10 @@ from quorune.rules.capabilities import (
     capability_dependencies_for_node,
     load_default_capability_registry,
 )
-from scripts.build_test_database import build_fixture_database
+from fixture_db_support import build_fixture_card_database, write_fixture_card_subset
 from native_database_fixture import native_database_teardown
+from engine_advance_support import reset_session_checkpoint_and_logs, start_precombat_main
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 REAL_MODAL_CARDS = {
@@ -78,16 +81,28 @@ REAL_MODAL_CARDS = {
 }
 
 
-def focused_card_database(directory: str) -> CardDatabase:
-    database = Path(directory) / "fixed-choose-one-modal.sqlite3"
-    build_fixture_database(
-        [
-            ROOT / "tests" / "fixtures" / "scryfall-exact-lists.json",
-            ROOT / "tests" / "fixtures" / "fixed-choose-one-modal-cards.json",
-        ],
-        database,
+def fatehold_record():
+    return minimal_card_record(
+        oracle_id="313aee0e-4090-4589-b323-a4edbda21c68", name="Fatehold Charm",
+        mana_cost="{W}{U}", mana_value=2.0, colors=("U", "W"), color_identity=("U", "W"),
+        type_line="Instant", keywords=("Empower Jace",),
+        oracle_text=("Choose one —\n• Draw a card. Empower Jace 2.\n"
+                     "• Return target spell or creature to its owner's hand.\n"
+                     "• Creatures you control get +1/+2 until end of turn."),
     )
-    return CardDatabase(database)
+
+
+def focused_card_database(directory: str) -> CardDatabase:
+    fixtures = ROOT / "tests" / "fixtures"
+    return build_fixture_card_database(directory, "fixed-choose-one-modal.sqlite3", (
+        "scryfall-exact-lists.json", "fixed-choose-one-modal-cards.json",
+        write_fixture_card_subset(fixtures, directory, "shared-card-records.json",
+                                  {"Doubling Season", "Twincast"}, by_sorted_key=True),
+        write_fixture_card_subset(fixtures, directory, "pinned-ci-backfill-part-01-cards.json", {"Fatehold Charm"}),
+        write_fixture_card_subset(fixtures, directory, "ability-source-counter-cards.json", {"Supreme Verdict"}),
+        write_fixture_card_subset(fixtures, directory, "bound-effect-program-cards.json",
+                                  {"Generic Bound Commander", "Generic Bound Plains", "Grizzly Bears"}),
+    ))
 
 
 class FixedChooseOneModalCompilerTests(unittest.TestCase):
@@ -110,6 +125,57 @@ class FixedChooseOneModalCompilerTests(unittest.TestCase):
             capability_registry=self.capabilities,
             capability_profile="commander_review",
         )
+
+    def test_fatehold_closed_modal_and_children(self):
+        from quorune.rules.token_creation_reflexive import (
+            DRAW_EMPOWER_MODAL_CAPABILITY, EMPOWER_JACE_CAPABILITY, empower_jace_instruction,
+        )
+
+        card = fatehold_record()
+        result = compile_oracle_card(card, capability_registry=self.capabilities, capability_profile="commander_review")
+        self.assertEqual("exact", result.status, result.material_residuals)
+        face, = result.faces
+        parent, surveil, draw = face.nodes
+        self.assertEqual(("spell_ability", "stack", "resolve"), (parent.kind, parent.active_zone, parent.event))
+        self.assertFalse(parent.effects)
+        self.assertEqual(card.oracle_text, card.oracle_text[parent.span.start:parent.span.end])
+        self.assertTrue({EMPOWER_JACE_CAPABILITY, DRAW_EMPOWER_MODAL_CAPABILITY,
+                         "choice.modal.fixed_nonrepeating", "zone.move.stack_spell_owner_hand",
+                         "token.creation.typed_ability_definition", "zone.draw.library_to_hand",
+                         "library.surveil.fixed_controller", "counter.placement.quantity_replacement"}
+                        <= set(parent.capability_closure))
+        schema = parent.target_schema
+        self.assertEqual([1, 1, 1], [schema[k] for k in ("min_modes", "max_modes", "mode_count")])
+        self.assertEqual(["mode_1", "mode_2", "mode_3"], list(schema["modes"]))
+        first, second, third = schema["modes"].values()
+        self.assertEqual([0, 1, 0], [len(branch["groups"]) for branch in (first, second, third)])
+        self.assertEqual("spell_or_battlefield_creature", second["groups"][0]["predicate"])
+        self.assertEqual((1, 2), tuple(third["effects"][0][key] for key in ("power", "toughness")))
+        private, empower = first["effects"]
+        self.assertEqual({"op": "draw", "count": 1, "player": "$controller", "private": True}, private)
+        instruction = empower_jace_instruction(empower)
+        self.assertEqual(2, instruction.amount)
+        self.assertEqual({card.oracle_id + ":" + spec.ability_id for spec in instruction.abilities},
+                         {spec.semantic_key for spec in instruction.abilities})
+        for node, price, operation in ((surveil, -1, "surveil"), (draw, -3, "draw")):
+            self.assertEqual(("granted_activated_ability", "activate", 2), (node.kind, node.event, node.span.line))
+            self.assertEqual(price, node.cost["loyalty_delta"])
+            self.assertEqual(operation, node.effects[0]["op"])
+            self.assertEqual(1, node.effects[0]["count"])
+
+    def test_fatehold_malformed_and_withdrawn_dependencies(self):
+        card = fatehold_record()
+        options = dict(capability_registry=self.capabilities, capability_profile="commander_review")
+        header, draw, bounce, pump = card.oracle_text.splitlines()
+        for text in (card.oracle_text + " Scry 1.", card.oracle_text.replace("Jace 2", "Jace 3"),
+                     "\n".join((header, bounce, draw, pump)), card.oracle_text.replace("Draw a card. ", ""),
+                     card.oracle_text.replace("+1/+2", "+2/+1"), card.oracle_text.replace("one", "two")):
+            with self.subTest(text=text):
+                self.assertNotEqual("exact", compile_oracle_card(replace(card, oracle_text=text), **options).status)
+        self.assertNotEqual("exact", compile_oracle_card(card, capability_registry=None).status)
+        with patch("quorune.compiler.modal_token_branches.empower_jace_children", return_value=None):
+            self.assertNotEqual("exact", compile_oracle_card(card, **options).status)
+        self.assertEqual("exact", self.compile("Grixis Charm", REAL_MODAL_CARDS["Grixis Charm"]).status)
 
     def test_actual_fixed_choose_one_corpus_is_capability_closed(self):
         for name, oracle_text in REAL_MODAL_CARDS.items():
@@ -209,7 +275,9 @@ class FixedChooseOneModalCompilerTests(unittest.TestCase):
         malformed.append((schema, (*mechanics, mechanics[-1])))
 
         for target_schema, mechanic_ids in malformed:
-            with self.subTest(target_schema=target_schema):
+            with self.subTest(target_schema=target_schema, mutation=(
+                    "schema" if target_schema is not schema else
+                    "extra_mechanic" if mechanic_ids[-1] == "unrepresented-mechanic" else "duplicate_mechanic")):
                 self.assertEqual(
                     (),
                     capability_dependencies_for_node(
@@ -238,12 +306,15 @@ class FixedChooseOneModalCompilerTests(unittest.TestCase):
                 assert_exact()
 
 
-class FixedChooseOneModalRuntimeTests(unittest.TestCase):
+class FixedChooseOneModalRuntimeTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.temporary = tempfile.TemporaryDirectory()
         cls.db = focused_card_database(cls.temporary.name)
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Fixed modal", [DeckEntry("Generic Bound Commander", 1, "commander"),
+                                  DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
 
     tearDownClass = native_database_teardown()
 
@@ -277,16 +348,11 @@ class FixedChooseOneModalRuntimeTests(unittest.TestCase):
     def prepare_main(session, source):
         engine = session.engine
         engine.move_card(source.object_id, "hand", controller="A", log=False)
-        engine.state.active_player = "A"
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        start_precombat_main(engine)
         engine.state.players["A"].mana_pool.update({"C": 4, "R": 1})
         engine._grant_priority("A")
         engine.pump()
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
     @staticmethod
     def cast_action(session, source):
@@ -308,6 +374,344 @@ class FixedChooseOneModalRuntimeTests(unittest.TestCase):
 
     def assert_replays(self, session, label: str):
         assert_fixture_replays(self, session, self.db, label)
+
+    def _charm(self, seed):
+        game = self.session(seed)
+        game.state.config.semantic_policy = "trusted_only"
+        spell = self.add(game.engine, "Fatehold Charm", zone="hand")
+        self.assert_closed(game, spell)
+        self.assertEqual(fatehold_record().oracle_text, self.db.by_oracle_id(spell.oracle_id).oracle_text)
+        return game, spell
+
+    def _announce(self, game, source, mode, *targets):
+        self.priority(game, "A")
+        command = {"action_id": self.cast_action(game, source)["id"], "pay": "auto",
+                   "modes": [mode], "targets": list(targets)}
+        scenario.accepted_action(self, game.act, "pilot:A", command)
+        self.assertEqual([mode], game.state.stack[-1].modes)
+        return command
+
+    def _private_draw(self, game, top, actor="A"):
+        self.assertIn(top, game.state.players[actor].zones["hand"])
+        for seat in (*"ABCD", "spectator"):
+            if seat == actor:
+                continue
+            packet = json.dumps(game.packet("spectator" if seat == "spectator" else "pilot:" + seat, full=True))
+            self.assertNotIn(json.dumps(top), packet)
+            self.assertNotIn(json.dumps(game.state.cards[top].ref), packet)
+
+    def test_fatehold_cast_offers_and_payment(self):
+        game, source = self._charm(814101)
+        scenario.prepare_checkpoint(self, game, mana={"W": 1, "U": 1})
+        schema = self.cast_action(game, source)["target_schema"]
+        self.assertEqual(["mode_1", "mode_3"], schema["legal_modes"])
+        self.assertNotIn("mode_2", schema["mode_schemas"])
+        before = len(game.state.players["A"].zones["library"])
+        self._announce(game, source, "mode_3")
+        self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(before, len(game.state.players["A"].zones["library"]))
+        self.assertFalse(any(card.is_token for card in game.state.cards.values()))
+        self.replay(game)
+
+    def test_fatehold_reject_bad_choices(self):
+        game, source = self._charm(814102)
+        body = self.add(game.engine, "Grizzly Bears", seat="B")
+        land = self.add(game.engine, "Generic Bound Plains")
+        scenario.prepare_checkpoint(self, game, mana={"W": 1, "U": 1})
+        offer = self.cast_action(game, source)
+        schema = offer["target_schema"]
+        self.assertEqual(["mode_1", "mode_2", "mode_3"], schema["legal_modes"])
+        self.assertEqual([body.ref], schema["mode_schemas"]["mode_2"]["groups"][0]["legal_refs"])
+        for modes, targets in (([], []), (["mode_2"], []), (["mode_1"], [body.ref]),
+                               (["mode_3"], [body.ref]), (["mode_2"], [body.ref, body.ref]),
+                               (["mode_2"], [source.ref]), (["mode_2"], [land.ref]),
+                               (["mode_4"], []), (["mode_1", "mode_3"], []), (["mode_2", "mode_2"], [body.ref])):
+            with self.subTest(modes=modes, targets=targets):
+                assert_rejected_action_preserves_state_hash(self, game, "pilot:A",
+                    {"action_id": offer["id"], "modes": modes, "targets": targets, "pay": "auto"})
+        self.assertEqual(2, sum(game.state.players["A"].mana_pool.values()))
+
+    def test_fatehold_authority_and_privacy(self):
+        game, source = self._charm(814103)
+        scenario.prepare_checkpoint(self, game, mana={"W": 1, "U": 1})
+        action = self.cast_action(game, source)
+        cmd = {"action_id": action["id"], "modes": ["mode_1"], "pay": "auto"}
+        for other in ("pilot:B", "pilot:C", "pilot:D", "spectator"):
+            self.assertNotIn(source.ref, json.dumps(game.packet(other, full=True)))
+            assert_rejected_action_preserves_state_hash(self, game, other, cmd)
+        self._announce(game, source, "mode_1")
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:A", cmd)
+        self.assertIsNone(self.resolve(game))
+        self.replay(game)
+
+    def test_fatehold_draw_order_and_privacy(self):
+        from quorune.engine import CommanderEngine
+
+        game, source = self._charm(814104)
+        scenario.prepare_checkpoint(self, game, mana={"W": 1, "U": 1})
+        self._announce(game, source, "mode_1")
+        zones = game.state.players["A"].zones
+        before = tuple(zones["library"])
+        create = CommanderEngine.create_token
+        observed = []
+
+        def inspect(host, *args, **kwargs):
+            observed.append(tuple(host.state.players["A"].zones["hand"]))
+            return create(host, *args, **kwargs)
+
+        with patch.object(CommanderEngine, "create_token", inspect):
+            self.assertIsNone(self.resolve(game))
+        hands, = observed
+        self.assertIn(before[-1], hands)
+        self.assertEqual(before[:-1], tuple(game.state.players["A"].zones["library"]))
+        self._private_draw(game, before[-1])
+        self.replay(game)
+
+    def test_fatehold_replaced_draw_and_resumption(self):
+        game, source = self._charm(814105)
+        dredge = self.add(game.engine, "Life from the Loam", zone="graveyard")
+        self.add(game.engine, "Doubling Season")
+        scenario.prepare_checkpoint(self, game, mana={"W": 1, "U": 1})
+        before = tuple(game.state.players["A"].zones["library"])
+        self._announce(game, source, "mode_1")
+        self.assertEqual("draw.replacement", self.resolve(game).kind)
+        self.assertFalse(any(card.is_token for card in game.state.cards.values()))
+        game = self.replay(game, load=True)
+        scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": dredge.ref})
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        game = self.replay(game, load=True)
+        first, second = game.packet("pilot:A", full=True)["decision"]["ctx"]["objects"]
+        self.assertNotEqual(first["id"], second["id"])
+        scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "objects": [first["id"]]})
+        self.assertFalse(game.state.stack)
+        self.assertEqual(before[:-3], tuple(game.state.players["A"].zones["library"]))
+        self.assertIn(dredge.object_id, game.state.players["A"].zones["hand"])
+        self.assertTrue(set(before[-3:]) <= set(game.state.players["A"].zones["graveyard"]))
+        self.replay(game)
+
+    def test_fatehold_copied_mode(self):
+        game, source = self._charm(814106)
+        twin = self.add(game.engine, "Twincast", seat="B", zone="hand")
+        first = self.add(game.engine, "Grizzly Bears", seat="C")
+        second = self.add(game.engine, "Grizzly Bears", seat="D", ref="new-bear")
+        self.prepare(game, mana={"W": 1, "U": 1})
+        game.state.players["B"].mana_pool.update(U=2)
+        self.checkpoint(game)
+        self._announce(game, source, "mode_2", first.ref)
+        self.cast_for(game, "B", twin, [game.state.stack[-1].ref])
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        command = {"action_id": "choose", "targets": [second.ref]}
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:A", command)
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B", {**command, "targets": ["A"]})
+        scenario.accepted_action(self, game.act, "pilot:B", command)
+        copied = game.state.stack[-1]
+        self.assertEqual(("spell_copy", ["mode_2"], [second.ref]), (copied.kind, copied.modes, copied.targets))
+        self.resolve_top(game)
+        self.assertIn(second.object_id, game.state.players["D"].zones["hand"])
+        self.assertEqual([first.ref], game.state.stack[-1].targets)
+        self.assertIsNone(self.resolve(game))
+        self.assertIn(first.object_id, game.state.players["C"].zones["hand"])
+        self.replay(game)
+
+    def test_fatehold_return_stack_and_permanent_to_owner(self):
+        for stack in (False, True):
+            with self.subTest(stack=stack):
+                game, source = self._charm(814107 + stack)
+                borrowed = self.add(game.engine, "Grizzly Bears", seat="D")
+                game.engine.change_control(borrowed.object_id, "B", reason="Borrow before targeting")
+                verdict = self.add(game.engine, "Supreme Verdict", seat="B", zone="hand")
+                self.prepare(game, active="B", actor="B", mana={"C": 1, "W": 2, "U": 1})
+                game.state.players["A"].mana_pool.update(W=1, U=1)
+                self.checkpoint(game)
+                if stack:
+                    self.cast_for(game, "B", verdict)
+                self._announce(game, source, "mode_2", game.state.stack[-1].ref if stack else borrowed.ref)
+                self.assertIsNone(self.resolve(game))
+                target = verdict if stack else borrowed
+                self.assertIn(target.object_id, game.state.players[target.owner].zones["hand"])
+                self.assertEqual("battlefield" if stack else "hand", game.state.cards[borrowed.object_id].zone)
+                self.assertFalse(any(card.is_token for card in game.state.cards.values()))
+                self.replay(game)
+
+    def test_fatehold_copies_and_tokens(self):
+        game, source = self._charm(814109)
+        token = PerplexingTestNativeTests.fixture_token(self, game, "D")
+        scenario.prepare_checkpoint(self, game, mana={"W": 1, "U": 1})
+        self._announce(game, source, "mode_2", token.ref)
+        self.assertIsNone(self.resolve(game))
+        self.assertTrue(any(event.code == "state.objects_ceased" and token.object_id in event.changed_objects
+                            for event in game.state.events))
+        self.assertNotIn(token.object_id, game.state.players["D"].zones["hand"])
+        self.replay(game)
+
+        game, source = self._charm(814110)
+        original = self.add(game.engine, "Fatehold Charm", zone="hand", seat="B", ref="other-charm")
+        twin = self.add(game.engine, "Twincast", seat="C", zone="hand")
+        self.prepare(game, mana={"W": 1, "U": 1})
+        game.state.players["B"].mana_pool.update(W=1, U=1)
+        game.state.players["C"].mana_pool.update(U=2)
+        self.checkpoint(game)
+        self.priority(game, "B")
+        scenario.accepted_action(self, game.act, "pilot:B", {
+            "action_id": self.action(game, "B", original)["id"], "modes": ["mode_3"], "pay": "auto"})
+        self.cast_for(game, "C", twin, [game.state.stack[-1].ref])
+        self.resolve_top(game)
+        copied = game.state.stack[-1]
+        self.assertEqual("spell_copy", copied.kind)
+        hand = tuple(game.state.players["C"].zones["hand"])
+        self._announce(game, source, "mode_2", copied.ref)
+        self.resolve_top(game)
+        self.assertEqual(hand, tuple(game.state.players["C"].zones["hand"]))
+        self.assertEqual([["mode_3"]], [item.modes for item in game.state.stack])
+        self.assertIsNone(self.resolve(game))
+        self.replay(game)
+
+    def test_fatehold_illegal_or_stale_target(self):
+        for reenter in (False, True):
+            game, source = self._charm(814111 + reenter)
+            bear = self.add(game.engine, "Grizzly Bears", seat="C")
+            scenario.prepare_checkpoint(self, game, mana={"W": 1, "U": 1})
+            self._announce(game, source, "mode_2", bear.ref)
+            before = tuple(game.state.players["A"].zones["library"])
+            old = bear.logical_object_id
+            game.engine.move_card(bear.object_id, "exile", controller="C")
+            if reenter:
+                game.engine.move_card(bear.object_id, "battlefield", controller="C")
+                self.assertNotEqual(old, game.state.cards[bear.object_id].logical_object_id)
+            self.checkpoint(game)
+            self.assertIsNone(self.resolve(game))
+            self.assertEqual("battlefield" if reenter else "exile", game.state.cards[bear.object_id].zone)
+            self.assertEqual(before, tuple(game.state.players["A"].zones["library"]))
+            self.assertFalse(any(card.is_token for card in game.state.cards.values()))
+            self.replay(game)
+
+    @staticmethod
+    def _stats(game, body):
+        return tuple(game.engine._numeric_stat(body.object_id, stat) for stat in ("power", "toughness"))
+
+    def test_fatehold_lock_creatures_at_resolution(self):
+        game, source = self._charm(814113)
+        gained = self.add(game.engine, "Grizzly Bears", seat="B")
+        excluded = self.add(game.engine, "Grizzly Bears", seat="D", ref="opponent")
+        body = self.add(game.engine, "Grizzly Bears", ref="blink")
+        token = PerplexingTestNativeTests.fixture_token(self, game, "A")
+        scenario.prepare_checkpoint(self, game, mana={"W": 1, "U": 1})
+        self._announce(game, source, "mode_3")
+        game.engine.change_control(gained.object_id, "A", reason="Before resolution")
+        self.checkpoint(game)
+        self.assertIsNone(self.resolve(game))
+        for creature in (gained, body, token):
+            self.assertEqual((3, 4), self._stats(game, creature))
+        self.assertEqual((2, 2), self._stats(game, excluded))
+        self.replay(game)
+        game.engine.change_control(gained.object_id, "D", reason="After resolution")
+        late = self.add(game.engine, "Grizzly Bears", ref="late")
+        game.engine.move_card(body.object_id, "exile", controller="A")
+        game.engine.move_card(body.object_id, "battlefield", controller="A")
+        self.assertEqual((3, 4), self._stats(game, gained))
+        self.assertEqual((2, 2), self._stats(game, late))
+        self.assertEqual((2, 2), self._stats(game, body))
+
+    def test_fatehold_layer_and_cleanup(self):
+        game, source = self._charm(814114)
+        body = self.add(game.engine, "Grizzly Bears")
+        body.counters["+1/+1"] = 1
+        scenario.prepare_checkpoint(self, game, mana={"W": 1, "U": 1})
+        self._announce(game, source, "mode_3")
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual((4, 5), self._stats(game, body))
+        self.until(game, lambda session: session.state.active_player == "B")
+        self.assertEqual((3, 3), self._stats(game, body))
+        self.replay(game)
+
+    def test_fatehold_rollback_and_replay(self):
+        from quorune.engine import CommanderEngine
+        from quorune.errors import GameRuleError
+
+        game, source = self._charm(814115)
+        self.add(game.engine, "Doubling Season")
+        scenario.prepare_checkpoint(self, game, mana={"W": 1, "U": 1})
+        self._announce(game, source, "mode_1")
+        top = game.state.players["A"].zones["library"][-1]
+        create = CommanderEngine.create_token
+        created = []
+
+        def fail(host, *args, **kwargs):
+            created.extend(create(host, *args, **kwargs))
+            raise GameRuleError("Interrupt after the private draw and token creation")
+
+        with patch.object(CommanderEngine, "create_token", fail):
+            for _ in range(8):
+                actor = game.pending_principals()[0]
+                before = authoritative_state_hash(game.state)
+                if not game.act(actor, {"action_id": "pass"}).ok:
+                    self.assertEqual(before, authoritative_state_hash(game.state))
+                    break
+            else:
+                self.fail("Creation did not reach rollback boundary")
+        self.assertEqual(2, len(created))
+        self.assertEqual(top, game.state.players["A"].zones["library"][-1])
+        scenario.accepted_action(self, game.act, actor, {"action_id": "pass"})
+        self.assertEqual("semantic.choice", game.state.pending_decision.kind)
+        game = self.replay(game, load=True)
+        self._private_draw(game, top)
+        offered = game.packet("pilot:A", full=True)["decision"]["ctx"]["objects"]
+        self.assertEqual(2, len(offered))
+        scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "objects": [offered[0]["id"]]})
+        self.assertFalse(game.state.stack)
+        self.replay(game)
+
+    def test_fatehold_source_and_dependency_controls(self):
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.replacement.immutable import FrozenMap, thaw_value
+        from quorune.rules.token_creation_reflexive import (
+            DRAW_EMPOWER_MODAL_CAPABILITY, EMPOWER_JACE_CAPABILITY,
+            is_closed_empower_jace_program, validate_empower_jace_children,
+        )
+        from test_controller_creature_keyword_absence import register_card
+
+        report, registry = register_card(self.db, self.registry, "Fatehold Charm")
+        self.assertTrue(report["strict_capability_ready"], report["blockers"])
+        programs = registry.programs_for_oracle(fatehold_record().oracle_id)
+        outer, = [program for program in programs if program.event == "resolve"]
+        self.assertTrue(is_closed_empower_jace_program(outer))
+        self.assert_requires_capability(outer.oracle_id, DRAW_EMPOWER_MODAL_CAPABILITY)
+        validate_empower_jace_children(outer, registry.get)
+        with self.assertRaises(ValueError):
+            validate_empower_jace_children(outer, lambda key: None)
+        with self.assertRaises(ValueError):
+            validate_empower_jace_children(outer, lambda key: replace(registry.get(key), oracle_id="foreign"))
+        for removed in (EMPOWER_JACE_CAPABILITY, DRAW_EMPOWER_MODAL_CAPABILITY,
+                        "zone.move.stack_spell_owner_hand", "library.surveil.fixed_controller"):
+            with self.subTest(removed=removed):
+                deps = tuple(cap for cap in outer.capability_dependencies if cap != removed)
+                changed = replace(outer, capability_dependencies=deps,
+                                  capability_closure=self.registry.closure(deps, profile="commander_review").to_dict())
+                self.assertFalse(is_closed_empower_jace_program(changed))
+                self.assertFalse(bind_semantic_program_runtime(changed, capability_registry=self.registry,
+                                                               profile="commander_review")["strict"])
+        for mutation in ("swap", "missing", "quantity", "order", "draw", "power", "modes"):
+            schema = thaw_value(FrozenMap(outer.target_schema))
+            first, second, third = schema["modes"].values()
+            effects = first["effects"]
+            token = effects[1]["empower_jace"]
+            slots = token["characteristics"]["ability_fragments"]
+            if mutation == "swap":
+                slots.reverse()
+            elif mutation == "missing":
+                slots.pop()
+            elif mutation == "quantity":
+                token.update(schema_version=2, amount=3)
+            elif mutation == "order":
+                effects.reverse()
+            elif mutation == "draw":
+                effects[0]["private"] = False
+            elif mutation == "power":
+                third["effects"][0]["power"] = 2
+            else:
+                schema["modes"].update(mode_1=third, mode_3=first)
+            self.assertFalse(is_closed_empower_jace_program(replace(outer, target_schema=schema)), mutation)
 
     def test_unavailable_branch_is_excluded_before_payment(self):
         session = self.session_with_modal_spell(seed=811703)
@@ -601,9 +1005,7 @@ class PerplexingTestNativeTests(InheritedNativeFixture, unittest.TestCase):
         result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
 
     def reject(self, game, seat, **command):
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:" + seat, command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, command)
 
     def private_replay(self, game, secret):
         import json

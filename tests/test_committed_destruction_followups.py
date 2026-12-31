@@ -21,7 +21,7 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.permanent_composition import MergePosition
 from quorune.record import authoritative_state_hash
 from quorune.replacement.immutable import thaw_value
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.destroyed_creature_toughness_life import DestroyedCreatureToughnessLife
 from scripts.build_test_database import build_fixture_database
 from test_bound_effect_programs import record
@@ -29,6 +29,7 @@ from test_controller_creature_keyword_absence import register_card
 import test_bound_effect_programs as bound_actions
 import test_composition_commander_departure as composition_controls
 import test_state_based_destination_replacements as replacement_controls
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 class CommittedDestructionFollowupCompilerTests(unittest.TestCase):
@@ -65,18 +66,12 @@ class CommittedDestructionFollowupCompilerTests(unittest.TestCase):
                 DestructionFollowup.from_dict({**descriptor, key: value})
 
     def test_destruction_followup_withdrawn_capability_keeps_ordinary_destroy(self):
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from capability_evidence_support import build_verified_capability_registry
 
         raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         capability = next(row for row in raw["capabilities"] if row["id"] == DESTRUCTION_RESULT_CAPABILITY)
         capability.update(status="blocked", blockers=["Committed destruction result withdrawn"])
-        registry = CapabilityRegistry(raw)
-        declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
-        evidence = build_index(registry_value=raw, declaration_source=declarations,
-                               discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(evidence, registry=registry))
+        registry = build_verified_capability_registry(raw)
         text = "Destroy all creatures. Draw a card for each creature destroyed this way."
         ir = compile_oracle_card(record(text, "Sorcery"), capability_registry=registry)
         self.assertNotEqual("exact", ir.status)
@@ -103,13 +98,9 @@ class CommittedDestructionFollowupCompilerTests(unittest.TestCase):
                 witness()
 
 
+@bind_witness_methods(bound_actions.BoundEffectProgramRuntimeTests, "session", "add", "checkpoint", "resolve", "replay")
 class CommittedDestructionFollowupNativeTests(unittest.TestCase):
     register_fixture_cards_on_add = True
-    session = bound_actions.BoundEffectProgramRuntimeTests.session
-    add = bound_actions.BoundEffectProgramRuntimeTests.add
-    checkpoint = bound_actions.BoundEffectProgramRuntimeTests.checkpoint
-    resolve = bound_actions.BoundEffectProgramRuntimeTests.resolve
-    replay = bound_actions.BoundEffectProgramRuntimeTests.replay
     priority = composition_controls.CompositionCommanderDepartureTests.priority
     cast = composition_controls.CompositionCommanderDepartureTests.cast
     assert_closed = composition_controls.CompositionCommanderDepartureTests.assert_closed

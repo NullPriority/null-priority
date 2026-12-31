@@ -36,6 +36,7 @@ import re
 import unittest
 
 from tests.common import resolve_pinned_card_db
+from fake_runtime_support import advance_turn_to_next_player
 
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.commander_pairing import CommanderPairingError, validate_commander_pair
@@ -100,6 +101,12 @@ from quorune.semantics import SemanticProgram, SemanticRegistry
 from quorune.session import CommanderSession
 from quorune.turn_history import roll_turn_history
 from quorune.zone_transitions import ZoneTransitionOwner
+from tests.capability_registry_support import integrated_registry as _integrated_registry
+from session_fixture_support import (
+    build_registered_semantics,
+    create_uniform_commander_session,
+)
+from tests.engine_card_fixture_support import attach_engine_record_card
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -108,12 +115,6 @@ _FRAGMENT_PATH = _ROOT / "local" / "cap-fragments" / "p2_sb_35.json"
 _TARGET_ORACLE_IDS = (BILL_POTTS_ORACLE_ID, CLARA_OSWALD_ORACLE_ID, IAN_CHESTERTON_ORACLE_ID)
 _DOCTOR_NAME = "The Eighth Doctor"
 _SAGA_NAME = "The Birth of Meletis"  # Enchantment — Saga, {1}{W}
-
-
-def _integrated_registry() -> CapabilityRegistry:
-    """Use the integrated registry with its real dependencies and evidence."""
-    from quorune.rules.capabilities import load_default_capability_registry
-    return load_default_capability_registry()
 
 
 def _is_sb35_program(prog) -> bool:
@@ -129,41 +130,27 @@ def _build_session(
     *,
     extra_records: tuple[CardRecord, ...] = (),
 ) -> tuple[CommanderSession, CapabilityRegistry]:
-    deck = DeckDefinition(
-        "P2 SB35 Test",
-        [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 40)],
-        ["Isamaru, Hound of Konda"],
-    )
-    decks = {"A": deck, "B": deck, "C": deck, "D": deck}
     default_reg = load_default_capability_registry()
     trusted_reg = _integrated_registry()
-    sem = SemanticRegistry()
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS] + list(extra_records)
-    register_generated_programs(
+    sem, target_keys = build_registered_semantics(
         db,
-        sem,
         records,
-        trust_level="provisional",
         capability_registry=default_reg,
         capability_profile="commander_duel",
+        trust_level="provisional",
+        promote_predicate=lambda prog: (
+            prog.oracle_id in _TARGET_ORACLE_IDS
+            and (_is_sb35_program(prog) or prog.key == f"{CLARA_OSWALD_ORACLE_ID}:static:front:n2")
+        ),
     )
-
-    target_keys: set[str] = set()
-    for oid in _TARGET_ORACLE_IDS:
-        for prog in list(sem.programs_for_oracle(oid)):
-            if _is_sb35_program(prog) or prog.key == f"{CLARA_OSWALD_ORACLE_ID}:static:front:n2":
-                closure = dict(prog.capability_closure or {})
-                closure["trusted"] = True
-                closure["blockers"] = []
-                sem.put(replace(prog, trust_level="trusted", requires_arbiter=False, capability_closure=closure))
-                target_keys.add(prog.key)
 
     # Register static runtime SemanticPrograms for Clara front:n1 and Ian front:n1
     # (which have no handler descriptor in the declarative wire spec).
-    for oid, key, zone, op, cap, deps in (
+    for oid, key_suffix, zone, op, cap, deps in (
         (
             CLARA_OSWALD_ORACLE_ID,
-            f"{CLARA_OSWALD_ORACLE_ID}:static:front:n1",
+            ":static:front:n1",
             "all",
             CLARA_OSWALD_OP,
             CLARA_OSWALD_CAPABILITY,
@@ -171,13 +158,14 @@ def _build_session(
         ),
         (
             IAN_CHESTERTON_ORACLE_ID,
-            f"{IAN_CHESTERTON_ORACLE_ID}:static:front:n1",
+            ":static:front:n1",
             "battlefield",
             IAN_CHESTERTON_OP,
             IAN_CHESTERTON_CAPABILITY,
             IAN_CHESTERTON_RUNTIME_DEPS,
         ),
     ):
+        key = f"{oid}{key_suffix}"
         if sem.get(key) is None:
             sibling = next(iter(sem.programs_for_oracle(oid)), None)
             prov = dict(sibling.provenance) if sibling is not None else {
@@ -211,12 +199,13 @@ def _build_session(
             )
             target_keys.add(key)
 
-    config = GameConfig(seed=seed)
-    engine = CommanderEngine.create(db, decks, first_player="A", config=config, semantics=sem)
-
-    p2_session.trust_program_keys(engine, target_keys)
-    session = CommanderSession._from_opening(db, decks, engine)
-    p2_session.finish_declared_mulligans(session)
+    session = create_uniform_commander_session(
+        db,
+        deck_name="P2 SB35 Test",
+        seed=seed,
+        semantics=sem,
+        trust_keys=target_keys,
+    )
     return session, trusted_reg
 
 
@@ -231,38 +220,24 @@ def _attach_card(
     is_token: bool = False,
     commander_designation_id: str | None = None,
 ) -> CardInstance:
-    if not hasattr(engine, "_p2_sb35_seq"):
-        engine._p2_sb35_seq = 0  # type: ignore[attr-defined]
-    engine._p2_sb35_seq += 1  # type: ignore[attr-defined]
-    seq = engine._p2_sb35_seq  # type: ignore[attr-defined]
-    object_id = f"sb35obj{seq:08d}"
-    safe_name = re.sub(r"[^a-z0-9]+", "-", record.name.lower()).strip("-")
-    card_ref = ref or f"{seat}-{safe_name}-{object_id[:6]}"
-    is_public = zone in {"battlefield", "graveyard", "exile", "command", "stack"}
-    card = CardInstance(
-        initial_identity=IdentitySnapshot.capture(record),
-        object_id=object_id,
-        ref=card_ref,
-        oracle_id=record.oracle_id,
-        printed_name=record.name,
-        owner=seat,
-        controller=seat,
-        zone=zone,
+    return attach_engine_record_card(
+        engine,
+        record,
+        seat,
+        zone,
+        seq_attr="_p2_sb35_seq",
+        id_format="sb35obj{seq:08d}",
+        ref_suffix_mode="id_prefix6",
+        require_zone=True,
+        ref=ref,
+        is_token=is_token,
         is_commander=is_commander,
         commander_designation_id=(
             commander_designation_id
             if commander_designation_id is not None
             else (f"commander:{seat}:2" if is_commander else None)
         ),
-        is_token=is_token,
-        known_to=list(engine.seats) if is_public else [seat],
-        revealed_to=list(engine.seats) if is_public else [],
-        entered_battlefield_turn_sequence=max(0, engine.state.turn_sequence - 1) if zone == "battlefield" else None,
     )
-    engine.state.cards[object_id] = card
-    if zone != "stack":
-        engine.state.players[seat].zones[zone].append(object_id)
-    return card
 
 
 def _add_card(
@@ -283,15 +258,7 @@ def _add_card(
 
 
 def _advance_to_next_turn(engine: CommanderEngine, next_player: str) -> None:
-    prev = engine.state.active_player
-    engine.state.turn_sequence += 1
-    engine.state.active_player = next_player
-    engine.state.priority_player = next_player
-    engine.state.turn_history = roll_turn_history(
-        engine.state.turn_history,
-        next_turn_sequence=engine.state.turn_sequence,
-        previous_active_player=prev,
-    )
+    advance_turn_to_next_player(engine, next_player)
 
 
 def _make_pairing_registry(db: CardDatabase) -> SemanticRegistry:

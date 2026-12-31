@@ -37,6 +37,7 @@ from quorune.semantic_runtime.mana_casting_cryptek_epistolary_runtime import (
     execute_p2_b3_33_intent,
 )
 from tests.common import resolve_pinned_card_db
+from tests.engine_card_fixture_support import build_card_instance
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 
@@ -128,19 +129,18 @@ def _card(
     oracle_id: str = "00000000-0000-0000-0000-000000000000",
     tapped: bool = False,
 ) -> CardInstance:
-    ann: dict[str, object] = {"type_line": type_line, "mana_cost": mana_cost}
-    if mana_value is not None:
-        ann["mana_value"] = mana_value
-    return CardInstance(
-        object_id=object_id,
-        ref=object_id,
-        oracle_id=oracle_id,
-        printed_name=name,
-        owner=owner,
+    return build_card_instance(
+        object_id,
+        object_id,
+        oracle_id,
+        name,
+        owner,
         controller=controller,
         zone=zone,
         tapped=tapped,
-        annotations=ann,
+        type_line=type_line,
+        mana_cost=mana_cost,
+        mana_value=mana_value,
     )
 
 

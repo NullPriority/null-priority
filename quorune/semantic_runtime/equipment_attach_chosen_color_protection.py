@@ -17,14 +17,13 @@ from typing import Any, Mapping
 
 from ..entity_models import Event
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import (
-    shared_card_controller_0e92d43a as _card_controller,
-    shared_ensure_stats_list_789c30e6 as _ensure_stats_list,
-    shared_resolve_state_87928090 as _resolve_state,
+from .event_logging import append_state_event
+from .state_access import (
+    card_controller as _card_controller,
+    resolve_state as _resolve_state,
 )
-from .semantic_runtime_helpers_02 import (
-    shared_card_by_ref_fb1de3e9 as _card_by_ref,
-)
+from .state_mutators import ensure_stats_list as _ensure_stats_list
+from .card_lookup import card_by_ref as _card_by_ref
 
 # ---------------------------------------------------------------------------
 # Constants & identifiers
@@ -160,17 +159,8 @@ def color_code_to_name(code: str | None) -> str | None:
 
 def _append_event(state: Any, code: str, payload: Mapping[str, Any]) -> None:
     """Append a typed ``Event`` from ``quorune.entity_models`` to ``state.events``."""
-    events = getattr(state, "events", None)
-    if not isinstance(events, list):
-        return
-    event_id = len(events) + 1
-    revision = int(getattr(state, "revision", 0) or 0)
-    turn_seq = int(payload.get("turn_sequence") or getattr(state, "turn_sequence", 0) or 0)
     active_player = getattr(state, "active_player", None)
-    phase = str(getattr(state, "phase", "main") or "main")
-    step = str(getattr(state, "step", "main") or "main")
     actor = payload.get("controller")
-    actor_str = str(actor) if isinstance(actor, str) and actor else None
     changed_objects = [
         str(ref)
         for ref in (
@@ -180,21 +170,18 @@ def _append_event(state: Any, code: str, payload: Mapping[str, Any]) -> None:
         )
         if isinstance(ref, str) and ref
     ]
-    events.append(
-        Event(
-            event_id=event_id,
-            revision=revision,
-            turn_sequence=turn_seq,
-            active_player=str(active_player) if isinstance(active_player, str) else None,
-            phase=phase,
-            step=step,
-            actor=actor_str,
-            code=code,
-            summary=code,
-            details=dict(payload),
-            visibility=["public"],
-            changed_objects=changed_objects,
-        )
+    append_state_event(
+        state,
+        code=code,
+        summary=code,
+        details=payload,
+        actor=str(actor) if isinstance(actor, str) and actor else None,
+        active_player=str(active_player) if isinstance(active_player, str) else None,
+        phase=str(getattr(state, "phase", "main") or "main"),
+        step=str(getattr(state, "step", "main") or "main"),
+        turn_sequence=int(payload.get("turn_sequence") or getattr(state, "turn_sequence", 0) or 0),
+        visibility=["public"],
+        changed_objects=changed_objects,
     )
 
 

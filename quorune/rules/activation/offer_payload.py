@@ -13,6 +13,7 @@ from ..activation_costs import activation_choice_candidates
 from .granting_attachment import payable_granting_attachment
 from .pricing import payable_activation_mana_options
 from .commander_identity_life import current_commander_identity_life, uses_commander_identity_life
+from .fractional_life_cost import fractional_life_amount
 
 
 def activation_cost_choice_hints(host, seat, source, ability, hint, *, selected, preview=False):
@@ -52,7 +53,9 @@ def activation_offer_cost_hint(host, seat, source, ability, *, selected=None):
         from ..imprint_tokens import current_price
         if amount := current_price(host, source, ability):
             hint["m"] = {"GENERIC": amount}
-    if uses_commander_identity_life(ability):
+    if ability.fractional_life_payment is not None:
+        hint["life"] = fractional_life_amount(host, seat, ability)
+    elif uses_commander_identity_life(ability):
         hint["life"] = current_commander_identity_life(host, seat, ability)
     from ..chosen_color_draw_price import current_draw_price_color
 

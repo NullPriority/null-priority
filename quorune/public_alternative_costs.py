@@ -39,6 +39,7 @@ FIXED_PUBLIC_ALTERNATIVE_COST_EVENT = "cast.cost"
 ANNOUNCED_X_PITCH_PRICE_VERSION = 2
 LIFE_AND_BLUE_HAND_EXILE_PRICE_VERSION = 3
 WHITE_AND_FOUR_FLYING_TAPS_PRICE_VERSION = 4
+LAND_CONDITIONED_TAP_PRICE_VERSION = 5
 LIFE_AND_BLUE_HAND_EXILE_PRICE_CAPABILITIES = (
     "casting.additional_cost.zone_change.fixed_exile",
     "casting.additional_cost.fixed_life_payment",
@@ -303,7 +304,7 @@ class FixedPublicAlternativeCostSpec:
     def __post_init__(self) -> None:
         if type(self.schema_version) is not int or self.schema_version not in (
             1, ANNOUNCED_X_PITCH_PRICE_VERSION, LIFE_AND_BLUE_HAND_EXILE_PRICE_VERSION,
-            WHITE_AND_FOUR_FLYING_TAPS_PRICE_VERSION,
+            WHITE_AND_FOUR_FLYING_TAPS_PRICE_VERSION, LAND_CONDITIONED_TAP_PRICE_VERSION,
         ):
             raise FixedPublicAlternativeCostError(
                 "Unsupported fixed alternative-cost version"
@@ -328,6 +329,14 @@ class FixedPublicAlternativeCostSpec:
                 "Fixed alternative cost requires a typed condition"
             )
         requirements = self._validated_mana_price()
+        if self.schema_version == LAND_CONDITIONED_TAP_PRICE_VERSION:
+            if (self.kind is not FixedPublicAlternativeCostKind.PLAIN
+                    or self.condition.kind is not FixedPublicAlternativeConditionKind.CONTROLS_BASIC_LAND_TYPE
+                    or self.cost_text is not None or type(self.additional_costs) is not tuple
+                    or len(self.additional_costs) != 1 or not isinstance(self.additional_costs[0], FrozenMap)
+                    or stable_json(thaw_value(self.additional_costs[0])) != stable_json(single_creature_tap_payment())):
+                raise FixedPublicAlternativeCostError("A land-conditioned tap price requires one untapped controlled creature")
+            return
         if self.schema_version == WHITE_AND_FOUR_FLYING_TAPS_PRICE_VERSION:
             if (self.kind is not FixedPublicAlternativeCostKind.PLAIN
                     or self.condition != FixedPublicAlternativeCondition(FixedPublicAlternativeConditionKind.ALWAYS)
@@ -556,16 +565,28 @@ def white_and_four_flying_tap_payments() -> tuple[FrozenMap, ...]:
     return (FrozenMap(cost.to_descriptor()),)
 
 
-def white_and_four_flying_taps_payload_dependencies(value: Mapping[str, Any]) -> tuple[str, ...]:
+def single_creature_tap_payment() -> dict[str, Any]:
+    from .rules.tap_additional_cost import FixedTapAdditionalCost
+
+    return FixedTapAdditionalCost(1, ("creature",)).to_descriptor()
+
+
+def fixed_tap_price_payload_dependencies(value: Mapping[str, Any]) -> tuple[str, ...]:
     if value.get("handler_id") != FIXED_PUBLIC_ALTERNATIVE_COST_HANDLER_ID:
         return ()
     body = value.get("alternative_cost")
-    if not isinstance(body, Mapping) or body.get("schema_version") != WHITE_AND_FOUR_FLYING_TAPS_PRICE_VERSION:
+    if not isinstance(body, Mapping) or body.get("schema_version") not in (
+        WHITE_AND_FOUR_FLYING_TAPS_PRICE_VERSION, LAND_CONDITIONED_TAP_PRICE_VERSION,
+    ):
         return ()
     spec = FixedPublicAlternativeCostSpec.from_dict(thaw_value(FrozenMap(body)))
     from .rules.tap_additional_cost import FixedTapAdditionalCost, fixed_tap_price_capabilities
 
     return fixed_tap_price_capabilities(FixedTapAdditionalCost.from_descriptor(thaw_value(spec.additional_costs[0])))
+
+
+# Preserve the dependency entry point used by existing CardProgram readers.
+white_and_four_flying_taps_payload_dependencies = fixed_tap_price_payload_dependencies
 
 
 def is_life_and_blue_hand_exile_price_option(

@@ -34,7 +34,6 @@ from quorune.damage_modifier_state import (
     DamageSubject,
     PreventionMode,
 )
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
 from quorune.model import CardInstance, Event, GameConfig, StackItem, TurnHistoryEvent
 from quorune.oracle_ir import compile_oracle_card
@@ -59,18 +58,12 @@ from quorune.semantic_runtime.draw_library_01_runtime import (
     controller_cast_or_activated_from_graveyard_this_turn,
     execute_p2_b3_28_intent,
 )
+from session_fixture_support import make_filler_deck as _make_deck
+from stack_item_support import make_engine_stack_item as _build_engine_stack_item
 
 _ROOT = Path(__file__).resolve().parents[1]
 _SPEC_PATH = _ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b3_28.json"
 _FRAGMENT_PATH = _ROOT / "local" / "cap-fragments" / "p2_sb_88.json"
-
-
-def _make_deck(name: str, commander_name: str, fill_name: str) -> DeckDefinition:
-    return DeckDefinition(
-        name,
-        [DeckEntry(commander_name, 1, "commander"), DeckEntry(fill_name, 40)],
-        [commander_name],
-    )
 
 
 def _make_3p_engine(card_db: CardDatabase) -> CommanderEngine:
@@ -140,16 +133,9 @@ def _make_stack_item(
     source_object_id: str | None = None,
     card_object_id: str | None = None,
 ) -> StackItem:
-    ref = engine._next_ref("S")
-    return StackItem(
-        stack_id=engine._stable_runtime_id("stack", ref),
-        ref=ref,
-        label=label,
-        kind=kind,
-        controller=controller,
-        targets=targets,
-        source_object_id=source_object_id,
-        card_object_id=card_object_id,
+    return _build_engine_stack_item(
+        engine, controller=controller, label=label, kind=kind, targets=targets,
+        source_object_id=source_object_id, card_object_id=card_object_id, include_visibility=False,
     )
 
 

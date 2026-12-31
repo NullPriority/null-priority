@@ -6,14 +6,13 @@ from dataclasses import replace
 import unittest
 from unittest.mock import patch
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.attachment_references import ATTACHMENT_INFORMATION_CAPABILITY, ATTACHMENT_INFORMATION_VERSION
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
 from test_controller_creature_keyword_absence import register_card
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 JITTE = "Umezawa's Jitte"
@@ -68,9 +67,7 @@ class EquippedModalStatsTests(InheritedNativeFixture, unittest.TestCase):
         result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
 
     def reject(self, game, command, seat="A"):
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:" + seat, command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, command)
 
     def actions(self, game, source):
         self.priority(game, "A")

@@ -13,7 +13,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Iterable, Iterator, Literal
 
-from .carddb import CardDatabase, CardRecord
+from .carddb import CardDatabase, CardRecord, catalog_read_epoch, pinned_catalog_reads
 from .commander_pairing_model import CommanderPairingKind, pairing_fields
 from .card_printing import CardPrinting, normalized_printing_name
 from .designated_construction import (
@@ -23,6 +23,7 @@ from .designated_construction import (
 from .https_fetch import (
     HttpsFetchBudget, HttpsFetchBudgetExpired, HttpsFetchPolicyError, open_public_https_get,
 )
+from .native_rules import native as _native
 from .util import stable_json, unique_preserving_order
 from .version import __version__
 
@@ -35,7 +36,7 @@ SET_SUFFIX_RE = re.compile(
     r"\s+(?:\([A-Za-z0-9_]+\)|\[[A-Za-z0-9_]+\])(?:\s+[^#]+)?$"
 )
 TAG_RE = re.compile(r"\s+#!?[-\w]+")
-_LINE_MARKERS_RE = re.compile(r"(?:\s+\*(?:CMDR|F)\*)+$", re.IGNORECASE)
+_LINE_MARKERS_RE = re.compile(r"(?:\s+\*(?:CMDR|F|E)\*)+$", re.IGNORECASE)
 DeckBoard = Literal["commander", "mainboard", "sideboard", "companion", "maybeboard", "tokens"]
 
 
@@ -751,27 +752,22 @@ def _strip_line_annotations(value: str) -> tuple[str, list[str], CardPrinting | 
     suffix = _LINE_MARKERS_RE.search(value)
     markers = suffix.group().upper().split() if suffix else []
     value = value[:suffix.start()] if suffix else value
-    foil = "*F*" in markers
+    if "*E*" in markers and "*F*" in markers:
+        raise DeckParseError("A printing cannot be both foil and etched")
+    finish = "etched" if "*E*" in markers else "foil" if "*F*" in markers else None
     commander = "*CMDR*" in markers
     match = re.fullmatch(r"(.*?)\s+\(([A-Za-z0-9_]+)\)\s+(\S+)", value)
     if not match:
-        return value.strip(), tags, CardPrinting(finish="foil") if foil else None, commander
+        return value.strip(), tags, CardPrinting(finish=finish) if finish else None, commander
     name, set_code, collector = match.groups()
     return name.strip(), tags, CardPrinting.from_dict({
         "set_code": set_code.casefold(), "collector_number": collector,
-        "finish": "foil" if foil else None,
+        "finish": finish,
     }), commander
 
 
-def parse_deck_text(
-    text: str,
-    *,
-    name: str = "Imported Deck",
-    commander: str | None = None,
-    source: str | None = None,
-) -> DeckDefinition:
+def _parse_text_entries(text: str) -> list[DeckEntry]:
     entries: list[DeckEntry] = []
-    commanders: list[str] = []
     board = "mainboard"
     section_aliases = {
         "commander": "commander",
@@ -786,13 +782,37 @@ def parse_deck_text(
         "tokens": "tokens",
     }
 
-    for raw_line in text.splitlines():
+    type_groups = {
+        "creatures", "artifacts", "enchantments", "instants", "sorceries", "lands", "planeswalkers", "battles",
+    }
+    section_start = 0
+    blank_ends_section = False
+    for raw_line in text.removeprefix("\ufeff").splitlines():
         line = raw_line.strip()
-        if not line or line.startswith("//") or line.startswith(";"):
+        if not line:
+            # A slash-prefixed leader block precedes an unlabelled main deck.
+            # Bracketed groups and bare headings may have blank lines between cards.
+            if blank_ends_section and len(entries) > section_start:
+                board = "mainboard"
+                blank_ends_section = False
             continue
-        lower = line.rstrip(":").strip().casefold()
-        if lower in section_aliases and (line.endswith(":") or not QUANTITY_RE.match(line)):
-            board = section_aliases[lower]
+        if line.startswith(";"):
+            continue
+        slash = line.startswith("//")
+        heading = line.removeprefix("//").rstrip(":").strip()
+        group = None if slash else re.fullmatch(r"\[([^\[\]]+)\]", heading)
+        label = (group[1].strip() if group else heading).casefold()
+        if label in section_aliases:
+            board = section_aliases[label]
+            section_start = len(entries)
+            blank_ends_section = slash and board in {"commander", "companion"}
+            continue
+        if slash or group:
+            # Custom groups subdivide a board. Ordinary // comments between
+            # partners do not assign either card a different role.
+            if board in {"commander", "companion"} and (group or label in type_groups):
+                board = "mainboard"
+                blank_ends_section = False
             continue
         quantity_match = QUANTITY_RE.match(line)
         if quantity_match:
@@ -805,28 +825,58 @@ def parse_deck_text(
         card_name, tags, printing, is_commander_marker = _strip_line_annotations(rest)
         if not card_name:
             continue
+        if is_commander_marker and board not in {"mainboard", "commander"}:
+            raise DeckParseError(f"A commander marker conflicts with the {board} section")
         entry_board = "commander" if is_commander_marker else board
-        entry = DeckEntry(name=card_name, quantity=quantity, board=entry_board, tags=tags, printing=printing)
-        entries.append(entry)
-        if entry_board == "commander":
-            commanders.extend([card_name] * quantity)
+        entries.append(DeckEntry(name=card_name, quantity=quantity, board=entry_board, tags=tags, printing=printing))
+    return entries
 
+
+def _select_text_commander(entries: list[DeckEntry], commander: str, card_db: CardDatabase | None) -> None:
+    # A room's primary name confirms a declared leader, including either half
+    # of a pair. Never promote another copy when the export already assigned roles.
+    declared = [entry for entry in entries if entry.board == "commander"]
+    candidates = declared or [entry for entry in entries if entry.board == "mainboard"]
+    key = normalized_printing_name(commander)
+    match = next((entry for entry in candidates if normalized_printing_name(entry.name) == key), None)
+    if match is None and card_db is not None:
+        try:
+            oracle_id = card_db.lookup(commander, fuzzy=False).oracle_id
+            match = next((entry for entry in candidates
+                          if card_db.lookup(entry.name, fuzzy=False).oracle_id == oracle_id), None)
+        except KeyError as exc:
+            raise DeckParseError("Could not resolve the commander or card name in the supplied deck") from exc
+    if declared:
+        if match is None:
+            raise DeckParseError("The selected commander does not match a declared commander")
+        return
+    if match is None:
+        entries.append(DeckEntry(commander, 1, "commander"))
+    elif match.quantity > 1:
+        match.quantity -= 1
+        entries.append(replace(match, quantity=1, board="commander", tags=match.tags.copy()))
+    else:
+        match.board = "commander"
+
+
+def parse_deck_text(
+    text: str,
+    *,
+    name: str = "Imported Deck",
+    commander: str | None = None,
+    source: str | None = None,
+    card_db: CardDatabase | None = None,
+) -> DeckDefinition:
+    from .deck_imports import parse_manabox_csv_entries
+
+    entries = parse_manabox_csv_entries(text)
+    if entries is None:
+        entries = _parse_text_entries(text)
     if commander:
-        normalized_commander = normalized_printing_name(commander)
-        commanders = [commander]
-        found = False
-        for entry in entries:
-            if entry.board in {"mainboard", "commander"} and normalized_printing_name(entry.name) == normalized_commander:
-                found = True
-                if entry.quantity > 1 and entry.board == "mainboard":
-                    entry.quantity -= 1
-                    entries.append(DeckEntry(entry.name, 1, "commander", entry.tags.copy(), entry.printing))
-                else:
-                    entry.board = "commander"
-                break
-        if not found:
-            entries.append(DeckEntry(commander, 1, "commander"))
-    commanders = unique_preserving_order(commanders)
+        _select_text_commander(entries, commander, card_db)
+    commanders = unique_preserving_order(
+        entry.name for entry in entries if entry.board == "commander" and entry.quantity > 0
+    )
     if not entries:
         raise DeckParseError("No card lines were found")
     return DeckDefinition(name=name, entries=entries, commanders=commanders, source=source)
@@ -1179,6 +1229,7 @@ class DeckLoader:
                     name=deck_name or path.stem,
                     commander=commander,
                     source=str(path),
+                    card_db=self.card_db,
                 )
         if deck_name:
             deck.name = deck_name
@@ -1349,6 +1400,33 @@ class DeckLoader:
             except ValueError as exc:
                 return [str(exc)]
             return []
+        issues, _ = self._commander_review(
+            deck, expected_size=expected_size, require_commander=require_commander,
+            check_color_identity=check_color_identity, check_legality=check_legality,
+        )
+        return issues
+
+    def check_commander_deck(
+        self, deck: DeckDefinition, *, as_of: date | None = None,
+    ) -> tuple[list[str], list[dict[str, Any]]]:
+        """Return construction and catalog issues separately from one snapshot."""
+        if _can_review_inventory(self, deck):
+            with pinned_catalog_reads(self.card_db):
+                issues, inventory = self._commander_review(deck, check_legality=False)
+                if inventory is not None and catalog_read_epoch(self.card_db) is not None:
+                    slots = [(e.board, e.name, e.quantity, e.circled) for e in deck.entries]
+                    if _INVENTORY_LEGAL(slots, inventory.physical_entries, inventory.records) is True:
+                        return issues, []
+                return issues, self.commander_legality_issues(deck, as_of=as_of)
+        issues = self.validate_commander_deck(deck, check_legality=False)
+        if as_of is None:
+            return issues, self.commander_legality_issues(deck)
+        return issues, self.commander_legality_issues(deck, as_of=as_of)
+
+    def _commander_review(
+        self, deck: DeckDefinition, *, expected_size: int = 100,
+        require_commander: bool = True, check_color_identity: bool = True, check_legality: bool,
+    ) -> tuple[list[str], CommanderDeckInventory | None]:
         issues: list[str] = []
         if issue := deck.commander_format_issue():
             issues.append(issue)
@@ -1357,7 +1435,7 @@ class DeckLoader:
         try:
             inventory = CommanderDeckInventory.resolve(self.card_db, deck, preview=True)
         except ValueError as exc:
-            return [*issues, str(exc)]
+            return [*issues, str(exc)], None
         counts, records = inventory.counts, inventory.records
         total = counts.total()
         try:
@@ -1397,7 +1475,7 @@ class DeckLoader:
                     f"Color identity warning: {card.name} has {sorted(card_identity)}, "
                     f"outside commander identity {identity}"
                 )
-        return issues
+        return issues, inventory
 
     def commander_legality_issues(
         self,
@@ -1471,3 +1549,28 @@ class DeckLoader:
                 }
             )
         return issues
+
+
+_INVENTORY_LEGAL = getattr(_native, "commander_inventory_legal", None)
+_REVIEW_METHODS = tuple(
+    (method, method.__code__) for method in (
+        DeckLoader.validate_commander_deck, DeckLoader.commander_legality_issues, DeckLoader._commander_review,
+    )
+)
+_CATALOG_LOOKUP = CardDatabase.lookup
+_CATALOG_LOOKUP_CODE = _CATALOG_LOOKUP.__code__
+
+
+def _can_review_inventory(loader: DeckLoader, deck: DeckDefinition) -> bool:
+    """Only the stock catalog and review methods can share the resolved slots."""
+    if (_INVENTORY_LEGAL is None or type(loader) is not DeckLoader or type(loader.card_db) is not CardDatabase
+            or getattr(loader.card_db.lookup, "__func__", None) is not _CATALOG_LOOKUP
+            or _CATALOG_LOOKUP.__code__ is not _CATALOG_LOOKUP_CODE
+            or type(deck) is not DeckDefinition or type(deck.entries) is not list
+            or not all(type(entry) is DeckEntry for entry in deck.entries)):
+        return False
+    for method, code in _REVIEW_METHODS:
+        if (getattr(getattr(loader, method.__name__), "__func__", None) is not method
+                or method.__code__ is not code):
+            return False
+    return True

@@ -1,4 +1,4 @@
-import { gold, ink, metal, satin, type Sculpt, shine, sides, silver } from "./sculpt";
+import { gold, ink, metal, satin, type Sculpt, shine, sides } from "./sculpt";
 import { crown, earBlade, eye, nose } from "./features";
 
 export function owl(head:Sculpt){

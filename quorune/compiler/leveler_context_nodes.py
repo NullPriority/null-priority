@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 from . import regex_working_set as re
-from typing import Any, Iterable, Mapping, Sequence
+from typing import Any, Mapping, Sequence
 
 from ..ability_fragments import (
     CURRENT_ABILITY_FRAGMENT_COVERAGE,
@@ -21,14 +21,20 @@ from ..leveler_bands import (
     LevelerBandsSpec,
     leveler_bands_handler_descriptor,
 )
+from .class_context_nodes import (
+    _semantic_key as _class_semantic_key,
+    _unsupported_dynamic_child as _class_unsupported_dynamic_child,
+    _uses_cycle_sensitive_fragment,
+    class_compilation_rows as leveler_compilation_rows,
+)
 from .dependency_gate import explicit_capabilities_gate
-from .generated_program_identity import generated_ability_id
+from .descriptor_template_common import descriptor_envelope
+from .gated_node import build_gated_static_node
 from .ir_model import (
     OracleFaceIR,
     OracleNode,
     OracleResidual,
     SourceSpan,
-    append_residual,
 )
 from .oracle_source_text import material_source_lines
 
@@ -40,13 +46,6 @@ _LEVEL_RANGE = re.compile(
 )
 _POWER_TOUGHNESS = re.compile(
     r"^(?P<power>\d+)/(?P<toughness>\d+)$"
-)
-_CYCLE_SENSITIVE_FRAGMENT_KINDS = frozenset(
-    {
-        "dynamic_power_toughness",
-        "query_characteristic_modifier",
-        "query_power_toughness_definition",
-    }
 )
 
 
@@ -72,20 +71,6 @@ class ParsedLevelerContext:
             for band in self.bands
             for row in (band.header_row, band.power_toughness_row)
         )
-
-
-def leveler_compilation_rows(
-    context: ParsedLevelerContext | None,
-    rows: Sequence[tuple[str, str, SourceSpan]],
-) -> Iterable[tuple[int, tuple[str, str, SourceSpan]]]:
-    """Preserve source numbering while withholding represented band rows."""
-
-    consumed = context.consumed_rows if context is not None else frozenset()
-    return (
-        (index, row)
-        for index, row in enumerate(rows, 1)
-        if index - 1 not in consumed
-    )
 
 
 def parse_leveler_context(
@@ -208,14 +193,12 @@ def _semantic_key(
     face_id: str,
     node: OracleNode,
 ) -> str | None:
-    ability_id = generated_ability_id(
-        kind=node.kind,
+    return _class_semantic_key(
+        oracle_id=oracle_id,
         face_id=face_id,
-        line=node.span.line,
+        node=node,
         static_declaration=_is_static_declaration(node),
-        node_id=node.node_id,
     )
-    return f"{oracle_id}:{ability_id}" if ability_id is not None else None
 
 
 def _with_leveler_dependency(
@@ -230,34 +213,21 @@ def _with_leveler_dependency(
         capability_registry=capability_registry,
         capability_profile=capability_profile,
     )
-    residual_ids = node.residual_ids
-    if gate.blockers:
-        residual_ids = (
-            *residual_ids,
-            append_residual(
-                residuals,
-                kind="dependency_contract",
-                text=node.text,
-                span=node.span,
-                reason="Level-band ability depends on untrusted range semantics",
-                blockers=gate.blockers,
-            ),
-        )
+    residual_ids = (
+        *node.residual_ids,
+        *gate.blocked_residuals(
+            residuals,
+            text=node.text,
+            span=node.span,
+            reason="Level-band ability depends on untrusted range semantics",
+        ),
+    )
     return replace(
         node,
         exact=node.exact and not gate.blockers,
         mechanics=tuple(dict.fromkeys((*node.mechanics, LEVELER_MECHANIC_ID))),
         residual_ids=residual_ids,
-        capability_dependencies=gate.capabilities,
-        capability_closure=(
-            gate.closure.reachable if gate.closure is not None else ()
-        ),
-        capability_profile=(
-            gate.closure.profile if gate.closure is not None else None
-        ),
-        capability_fingerprint=(
-            gate.closure.fingerprint if gate.closure is not None else None
-        ),
+        **gate.node_capabilities(closure_is_not_none=True),
     )
 
 
@@ -284,43 +254,20 @@ def _keyword_members(
     )
 
 
-def _uses_cycle_sensitive_fragment(node: OracleNode) -> bool:
-    return any(
-        isinstance(fragment, Mapping)
-        and fragment.get("kind") in _CYCLE_SENSITIVE_FRAGMENT_KINDS
-        for descriptor in node.handlers
-        for fragment in (descriptor.get("fragment"),)
-    )
-
-
 def _unsupported_dynamic_child(
     node: OracleNode,
     residuals: list[OracleResidual],
 ) -> OracleNode:
-    return replace(
+    return _class_unsupported_dynamic_child(
         node,
-        exact=False,
-        handlers=(),
-        runtime_coverage=(),
-        mechanics=tuple(
-            dict.fromkeys((*node.mechanics, LEVELER_MECHANIC_ID))
+        residuals,
+        mechanic_id=LEVELER_MECHANIC_ID,
+        kind="unsupported_leveler_dynamic_child",
+        reason=(
+            "Level-band dynamic characteristics require a "
+            "cycle-safe applicability boundary"
         ),
-        residual_ids=(
-            *node.residual_ids,
-            append_residual(
-                residuals,
-                kind="unsupported_leveler_dynamic_child",
-                text=node.text,
-                span=node.span,
-                reason=(
-                    "Level-band dynamic characteristics require a "
-                    "cycle-safe applicability boundary"
-                ),
-                blockers=(
-                    "cycle-safe level-band dynamic characteristic",
-                ),
-            ),
-        ),
+        blocker="cycle-safe level-band dynamic characteristic",
     )
 
 
@@ -330,18 +277,17 @@ def _component_scope_descriptor(
     child_semantic_keys: tuple[str, ...],
     keywords: tuple[str, ...],
 ) -> dict[str, Any]:
-    return {
-        "handler_id": STATIC_COMPONENT_SCOPE_FRAGMENT_HANDLER_ID,
-        "schema_version": 1,
-        "event": "characteristics.evaluate",
-        "fragment": ability_fragment_to_dict(
+    return descriptor_envelope(
+        STATIC_COMPONENT_SCOPE_FRAGMENT_HANDLER_ID,
+        "characteristics.evaluate",
+        fragment=ability_fragment_to_dict(
             StaticComponentScopeSpec(
                 parent_semantic_key=parent_semantic_key,
                 child_semantic_keys=child_semantic_keys,
                 keywords=keywords,
             )
         ),
-    }
+    )
 
 
 def _band_node(
@@ -359,41 +305,23 @@ def _band_node(
     header = material_rows[parsed.header_row][2]
     power_toughness = material_rows[parsed.power_toughness_row][2]
     span = SourceSpan(header.start, power_toughness.end, header.line)
-    gate = explicit_capabilities_gate(
-        (LEVELER_BANDS_CAPABILITY_ID,),
+    return build_gated_static_node(
+        node_id=f"{face_id}:level-band:{band_index}",
+        line=oracle_text[span.start : span.end],
+        span=span,
+        dependencies=(LEVELER_BANDS_CAPABILITY_ID,),
         capability_registry=capability_registry,
         capability_profile=capability_profile,
-    )
-    residual_ids = (
-        (
-            append_residual(
-                residuals,
-                kind="dependency_contract",
-                text=oracle_text[span.start : span.end],
-                span=span,
-                reason="Leveler band depends on untrusted characteristic semantics",
-                blockers=gate.blockers,
-            ),
-        )
-        if gate.blockers
-        else ()
-    )
-    return OracleNode(
-        node_id=f"{face_id}:level-band:{band_index}",
-        kind="static_ability",
-        text=oracle_text[span.start : span.end],
-        span=span,
-        active_zone="battlefield",
+        residuals=residuals,
+        reason="Leveler band depends on untrusted characteristic semantics",
         event=("characteristics.evaluate" if handlers else "continuous"),
-        lowerable=True,
-        exact=not gate.blockers,
         template_id=(
             "leveler-bands-v1" if handlers else "leveler-band-range-v1"
         ),
         handlers=tuple(handlers),
         mechanics=(LEVELER_MECHANIC_ID,),
-        residual_ids=residual_ids,
-        **gate.node_capabilities(closure_is_not_none=True),
+        closure_is_not_none=True,
+        exact_uses_blockers=True,
     )
 
 

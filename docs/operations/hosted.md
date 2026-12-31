@@ -231,6 +231,39 @@ an authenticated game stream after changing the route. If verification fails,
 restore the prior `http://127.0.0.1:8000` service and its origin parameters.
 The application stays on the same runtime and data in either case.
 
+## Serve compressed browser assets
+
+The production Vite build creates smaller Brotli and gzip siblings for
+eligible text and WebAssembly output. Ship them alongside the original
+files. The HTTP server negotiates a variant with `Accept-Encoding`, keeps
+the original MIME type and sends `Vary: Accept-Encoding`. Identity probes
+and byte ranges use the original bytes. The public starter catalog also
+accepts gzip. Private API data, encrypted print packs, game streams, images
+and already compressed media bypass this handler. No CDN rewrite is needed.
+
+Verify the same hashed script via the origin and public hostname with
+`identity`, `br, gzip` and `gzip`. Check the decoded content against the
+release file. Check transfer size separately since the edge can choose
+a different encoder. Retain the no-transform policy for the browser shell.
+
+## Verify the public hostname
+
+The apex HTTP redirect uses status 308 and preserves the path and query.
+The HTTPS response rules apply only to `nullpriority.com`. Verify the
+one-day HSTS policy without preload or subdomain scope, `nosniff`, correct
+JavaScript and CSS MIME types and ordinary guest entry. The document
+policy restricts the base URL, plug-ins, framing and inline event handlers.
+API and shared-deck paths retain their own referrer and content policies.
+Check the homepage, guide, sign-in return, live game stream and artwork after
+an origin or response-rule change. Avoid replacing a stronger route policy.
+
+The domain is configured for no email. Its apex has a null MX and a
+negative SPF policy. DMARC rejects unauthenticated mail, including subdomains,
+and wildcard DKIM has an empty public key. Before enabling a mailbox,
+forwarding or a domain sender, configure the provider's routing and
+authentication records and verify alignment. The separate Outlook contact
+uses its provider's mail policy.
+
 ## Public search discovery
 
 The static lobby at `/` and the JavaScript-free player guide at `/guide.html`

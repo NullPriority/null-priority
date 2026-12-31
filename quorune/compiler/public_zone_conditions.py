@@ -2,7 +2,8 @@ from __future__ import annotations
 
 from . import regex_working_set as re
 
-from ..continuous_conditions import FixedPublicStateConditionKind, FixedPublicStateConditionSpec, FixedPublicStateFact
+from ..continuous_conditions import FixedPublicStateFact
+from .descriptor_template_common import public_fact_condition
 from .fixed_numbers import fixed_number
 
 
@@ -21,6 +22,8 @@ def public_zone_condition(text: str):
         fact = FixedPublicStateFact.OPPONENT_HAND_EMPTY
     elif normalized == 'an opponent owns a card in exile':
         fact = FixedPublicStateFact.OPPONENT_OWNS_EXILED_CARD
+    elif normalized == 'you own a card in exile':
+        fact = FixedPublicStateFact.CONTROLLER_OWNS_EXILED_CARD
     else:
         library = _LIBRARY_COUNT.fullmatch(normalized)
         graveyard = _GRAVEYARD_COUNT.fullmatch(normalized)
@@ -42,5 +45,4 @@ def public_zone_condition(text: str):
         if amount is None or not 0 <= amount <= 2147483647:
             return None
         parameter = str(amount)
-    return FixedPublicStateConditionSpec(FixedPublicStateConditionKind.PUBLIC_FACT_AT_LEAST,
-        amount=1, fact=fact, fact_parameter=parameter, schema_version=4)
+    return public_fact_condition(fact, parameter=parameter)

@@ -35,6 +35,7 @@ from .linked_loyalty_emblem import apply_linked_loyalty_emblem_exile
 from ..rules.vehicle_damage_land_play import OPERATION as EXILE_VEHICLE_DAMAGE, resolve_vehicle_damage_land_play
 from ..rules.voyage_exile import APPLY as APPLY_VOYAGE_CHOICE, resolve_voyage_choice
 from ..rules.opponents_graveyards_exile_cast import apply_exile_pool_cast, apply_return_exile_pool
+from ..rules.random_hand_exile_cast import RETURN_OPERATION as UNCAST_HAND_RETURN, apply_return as apply_uncast_hand_return
 from .library_top_exile import apply_exile_top_library_card
 from ..object_predicate import ObjectQueryError, ObjectQuerySpec
 from ..targets import TargetGroup
@@ -61,6 +62,29 @@ _EXILE_RESULTS = {STACK_SPELL_EXILE_FIELD: apply_stack_spell_exile,
 OPERATIONS = effect_family_contract("zones-and-attachments.v1").operations
 
 
+def _destroy_resolved_target(
+    host: Any, effect: Mapping[str, Any], card: CardInstance, *, actor: str, reason: str,
+) -> CardInstance | None:
+    if "target_condition" in effect:
+        from .temporary_target_interactions import temporary_target_condition_matches
+
+        if not temporary_target_condition_matches(host, effect, card):
+            return None
+    from ..rules.destruction_result_model import _NO_REPLACEMENT, maybe_replace_destroy_with_subtype_exile
+    if (exiled := maybe_replace_destroy_with_subtype_exile(host, card, effect, reason=reason, actor=actor)) is not _NO_REPLACEMENT:
+        return exiled
+    result = destroy_permanent_refs(
+        host,
+        (card.ref,),
+        actor=actor,
+        reason=reason,
+        replacement_selections=tuple(
+            effect.get("_replacement_selections") or ()
+        ),
+    )
+    return card if result.destroyed_object_ids else None
+
+
 def _apply_bounce_or_destroy_or_discard_or_exile_or_move_or_sacrifice(
     host: Any,
     effect: Mapping[str, Any],
@@ -73,6 +97,10 @@ def _apply_bounce_or_destroy_or_discard_or_exile_or_move_or_sacrifice(
     from ..rules.linked_hand_mana_model import PAIR
     from ..rules.nonland_imprint_cost import PAIR as NONLAND_PAIR
 
+    if operation == "bounce" and "return_artifact_counter_version" in effect:
+        from ..rules.artifact_return_counter import commit_artifact_return
+
+        return commit_artifact_return(host, effect, actor=actor, reason=reason)
     op = operation
     if op == "exile":
         from ..rules.self_death_exile_reflexive import (
@@ -246,21 +274,7 @@ def _apply_bounce_or_destroy_or_discard_or_exile_or_move_or_sacrifice(
     else:
         card = host._resolve_object(actor,str(effect["card"]),zones=implicit_zones.get(op))
     if op == "destroy":
-        if "target_condition" in effect:
-            from .temporary_target_interactions import temporary_target_condition_matches
-
-            if not temporary_target_condition_matches(host, effect, card):
-                return None
-        result = destroy_permanent_refs(
-            host,
-            (card.ref,),
-            actor=actor,
-            reason=reason,
-            replacement_selections=tuple(
-                effect.get("_replacement_selections") or ()
-            ),
-        )
-        return card if result.destroyed_object_ids else None
+        return _destroy_resolved_target(host, effect, card, actor=actor, reason=reason)
     destination = {
         "sacrifice": "graveyard",
         "destroy": "graveyard",
@@ -985,9 +999,7 @@ def _apply_reanimate(
 ) -> Any:
     from ..event_card_return import current_death_source_return_effect
     from ..rules.reanimation_followup import reanimation_entry_handler
-    from ..rules.reanimation_subtype_counters import (
-        apply_reanimation_subtype_counters, uses_reanimation_subtype_counters,
-    )
+    from ..rules.keyword_counter_choice import dispatch_reanimation_special_handler
 
     from ..rules.ascent_of_the_worthy import (
         apply_reanimate_flying_angel_warrior,
@@ -999,8 +1011,7 @@ def _apply_reanimate(
     from ..rules.linked_exile_counter_reanimate import COMMIT_FIELD, apply_linked_exile_reanimate
     if COMMIT_FIELD in effect:
         return apply_linked_exile_reanimate(host, effect, actor=actor, reason=reason)
-    if uses_reanimation_subtype_counters(effect):
-        return apply_reanimation_subtype_counters(host, effect, actor=actor, reason=reason)
+    if (choice_result := dispatch_reanimation_special_handler(host, effect, actor=actor, reason=reason)) is not None: return choice_result
     if (entry_handler := reanimation_entry_handler(effect)) is not None:
         return entry_handler(host, effect, actor=actor, reason=reason)
     if 'attachment_return' in effect or effect.get('schema_version') == 7:
@@ -1427,16 +1438,10 @@ def _apply_modify_all_matching_permanents_until_end_of_turn(
         raise GameRuleError("Next-turn expiry requires the resolution effect journal")
     expiry_player = actor if next_turn else None
     from ..rules.source_protection_choice_shapes import (
-        CONTROLLED_CREATURE_PROTECTION_FIELD,
-        WHITE_CREATURE_PROTECTION_FIELD,
-        validate_white_creature_protection_result,
+        PROTECTION_COLOR_FIELDS, validate_creature_protection_result,
     )
 
-    chosen_protection_field = (
-        WHITE_CREATURE_PROTECTION_FIELD if WHITE_CREATURE_PROTECTION_FIELD in effect
-        else CONTROLLED_CREATURE_PROTECTION_FIELD if CONTROLLED_CREATURE_PROTECTION_FIELD in effect
-        else None
-    )
+    chosen_protection_field = next((field for field in PROTECTION_COLOR_FIELDS if field in effect), None)
     keywords = () if chosen_protection_field is not None else _fixed_characteristic_keywords(effect)
     from ..rules.fixed_resolution_characteristic_shapes import (
         EACH_COLOR_PROTECTION_FIELD, fixed_set_each_color_protection_is_closed,
@@ -1483,9 +1488,7 @@ def _apply_modify_all_matching_permanents_until_end_of_turn(
         from ..ability_fragments import ProtectionQualityKind, ProtectionSpec, ability_fragment_to_dict
 
         try:
-            color = validate_white_creature_protection_result(
-                effect, actor, white_only=chosen_protection_field == WHITE_CREATURE_PROTECTION_FIELD,
-            )
+            color = validate_creature_protection_result(effect, actor, chosen_protection_field)
         except ValueError as exc:
             raise GameRuleError(str(exc)) from exc
         fragments = (ability_fragment_to_dict(ProtectionSpec(ProtectionQualityKind.COLOR, color)),)
@@ -1831,6 +1834,7 @@ HANDLERS = {
     'exile_opponent_graveyards': _apply_exile_opponent_graveyards,
     'exile_opponents_graveyards_for_turn_cast': apply_exile_pool_cast,
     'exile_for_linked_loyalty_emblem': apply_linked_loyalty_emblem_exile,
+    UNCAST_HAND_RETURN: apply_uncast_hand_return,
     'return_opponents_graveyard_exile_pool': apply_return_exile_pool,
     'exile_top_library_card': apply_exile_top_library_card,
     'mill': _apply_mill,

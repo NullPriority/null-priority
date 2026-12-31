@@ -1,10 +1,9 @@
 """P1 unlock owner tests for Nyxborn Hydra (variable-mana Bestow {X}{G}{G})."""
 import scenario_protocol_fixture as scenario
+from capability_registry_support import extend_registry_with_templates
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 from unittest import mock
 import unittest
 
@@ -19,71 +18,54 @@ from quorune.bestow import (
 )
 from quorune.card_programs import bind_card_program_runtime
 from quorune.card_programs.adapters import compile_best_available_card_program
-from quorune.carddb import CardDatabase
-from quorune.compiler.program_generation import generated_programs
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.replacement.immutable import FrozenMap
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
-from quorune.semantics import SemanticRegistry
-from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
+from session_fixture_support import (
+    make_extended_session,
+    setup_fixture_db_cls,
+)
 
 
 def _extended_registry(base: CapabilityRegistry, *, status: str = "trusted") -> CapabilityRegistry:
-    raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
-    tpl = next(c for c in raw["capabilities"] if c["id"] == "casting.bestow.fixed_mana")
-    raw["capabilities"] = [c for c in raw["capabilities"] if c["id"] != VARIABLE_BESTOW_CAPABILITY_ID]
-    raw["capabilities"].append({
-        **tpl,
-        "id": VARIABLE_BESTOW_CAPABILITY_ID,
-        "status": status,
-        "applicability": {
-            "summary": "Compile one ordinary variable-mana Bestow ({X} plus ordinary mana) ability into a creature-targeted Aura spell alternative priced at X times x_symbols plus its non-X mana vector.",
-            "inputs": ["normal-layout creature card", "one source-spanned Bestow line containing {X} and ordinary mana", "announced X integer"],
-            "outputs": ["typed Bestow cost option with x_symbols", "Aura spell resolution attaching to target creature or reverting unattached", "exact replay"],
-            "exclusions": ["hybrid, Phyrexian, snow, or nonmana Bestow costs", "multiface cards and tokens"],
-        },
-    })
-    extended = CapabilityRegistry(raw)
-    extended.mark_evidence_verified(base.evidence_fingerprint)
-    return extended
+    return extend_registry_with_templates(
+        ROOT / "quorune/rules/capability-registry.json",
+        [
+            (
+                VARIABLE_BESTOW_CAPABILITY_ID,
+                "casting.bestow.fixed_mana",
+                {
+                    "status": status,
+                    "applicability": {
+                        "summary": "Compile one ordinary variable-mana Bestow ({X} plus ordinary mana) ability into a creature-targeted Aura spell alternative priced at X times x_symbols plus its non-X mana vector.",
+                        "inputs": ["normal-layout creature card", "one source-spanned Bestow line containing {X} and ordinary mana", "announced X integer"],
+                        "outputs": ["typed Bestow cost option with x_symbols", "Aura spell resolution attaching to target creature or reverting unattached", "exact replay"],
+                        "exclusions": ["hybrid, Phyrexian, snow, or nonmana Bestow costs", "multiface cards and tokens"],
+                    },
+                },
+            ),
+        ],
+        evidence_fingerprint=base.evidence_fingerprint,
+    )
 
 
 class FamP1NyxbornHydraTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "fam-p1-nyxborn-hydra.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/fam-p1-nyxborn-hydra.json"], path)
-        cls.db = CardDatabase(path)
-        cls.default_registry = load_default_capability_registry()
-        cls.extended_registry = _extended_registry(cls.default_registry)
-        cls.registry = cls.extended_registry
-        cls.semantics = SemanticRegistry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition(
-            "FAM P1 Nyxborn Hydra fixture",
-            [DeckEntry(commander, 1, "commander"), DeckEntry("Forest", 15), DeckEntry("Plains", 15)],
-            [commander],
+        setup_fixture_db_cls(
+            cls,
+            fixture_paths=[ROOT / 'tests/fixtures/fam-p1-nyxborn-hydra.json'],
+            db_filename='fam-p1-nyxborn-hydra.sqlite3',
+            deck_name='FAM P1 Nyxborn Hydra fixture',
+            fillers=(('Forest', 15), ('Plains', 15)),
+            extended_registry_fn=_extended_registry,
+            include_semantics=True,
         )
 
     tearDownClass = native_database_teardown()
 
     def _extended_session(self, seed: int):
-        game = self.session(seed)
-        game.engine.capabilities = self.extended_registry
-        game.state.config.semantic_policy = "trusted_only"
-        rec = self.db.lookup("Nyxborn Hydra", fuzzy=False)
-        for program in generated_programs(
-            self.db,
-            rec,
-            capability_registry=self.extended_registry,
-            capability_profile="commander_duel",
-            trust_level="trusted",
-        ):
-            game.engine.semantics.put(program)
-        return game
+        return make_extended_session(self.session, self.db, self.db.lookup('Nyxborn Hydra', fuzzy=False), seed=seed, extended_registry=self.extended_registry)
 
     def test_fam_p1_nyxborn_hydra_fails_closed_under_default_registry(self):
         rec = self.db.lookup("Nyxborn Hydra", fuzzy=False)

@@ -42,19 +42,20 @@
 }
 
 .effect[data-stack-cue="counter"] .arrival { border-color: #ff9b84; }
-.effect[data-stack-cue="did-not-resolve"] .arrival { border-color: #a7c9c8; }
+.effect[data-stack-cue="did-not-resolve"] :is(.arrival, .frame) { border-color: #c18aff; color: #dfc2ff; }
 
-.medallion {
+.effect[data-stack-cue-origin] .frame {
+  opacity: 0;
+  animation: enter 290ms 485ms ease-out forwards;
+  box-shadow: inset 0 0 10px #ffda8e55;
+}
+
+.energy {
   position: absolute;
-  width: 10px;
-  height: 10px;
-  margin: -5px;
-  rotate: 45deg;
-  border: 1px solid #ffe0a6;
-  border-radius: 2px;
-  background: #60482a;
-  box-shadow: 0 0 9px #ffd18e;
-  animation: approach 160ms ease-in-out both;
+  transform-origin: left center;
+  fill: #ffebbc;
+  filter: drop-shadow(0 0 3px #ffc777);
+  animation: approach 745ms ease-in-out both;
 }
 
 .announcement {
@@ -66,9 +67,9 @@
 }
 
 @keyframes approach {
-  from { translate: var(--stack-from-x) var(--stack-from-y); opacity: .95; }
-  80% { opacity: .95; }
-  to { translate: 0 0; opacity: 0; }
+  from { clip-path: inset(0 100% 0 0); opacity: .38; }
+  65% { clip-path: inset(0); opacity: .9; }
+  to { clip-path: inset(0 0 0 100%); opacity: 0; }
 }
 
 @keyframes enter {
@@ -83,4 +84,5 @@
 
 @media (prefers-reduced-motion: reduce) {
   .layer .effect .frame { animation: none; }
+  .energy { animation: none; display: none; }
 }

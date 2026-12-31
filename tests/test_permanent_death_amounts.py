@@ -17,10 +17,10 @@ from quorune.model import TurnHistory, TurnHistoryEvent
 from quorune.public_history_query_model import (
     PERMANENT_DEATH_HISTORY_CAPABILITY, PublicHistoryQuerySpec, public_history_query_value,
 )
-from quorune.record import authoritative_state_hash
 from quorune.scalar_effect_amount_model import ScalarAmountOrigin, ScalarEffectAmountSpec
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import finish_bound_native_database
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class PermanentDeathFactTests(unittest.TestCase):
@@ -72,9 +72,7 @@ class PermanentDeathAmountNativeTests(InheritedNativeFixture, unittest.TestCase)
         action, = [row for row in session.packet("pilot:" + seat, full=True)["decision"]["legal_actions"]
                    if row["id"].startswith(f"activate:{altar.ref}:")]
         command = {"action_id": action["id"], "cost_cards": [creature.ref]}
-        before = authoritative_state_hash(session.state)
-        self.assertFalse(session.act("pilot:D", command).ok)
-        self.assertEqual(before, authoritative_state_hash(session.state))
+        assert_rejected_action_preserves_state_hash(self, session, "pilot:D", command)
         result = scenario.accepted_action(self, session.act, "pilot:" + seat, command)
 
     def test_actual_zuberas_count_later_foreign_token_death_and_exclude_exile(self):

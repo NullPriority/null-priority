@@ -7,11 +7,28 @@ from typing import Any, Iterable, Mapping
 
 from .event_player_modifier_model import DEFENDING_PLAYER_REFERENCE
 from .replacement.immutable import FrozenMap
+from .native_rules import native as _quorune_rules_native
 from .object_predicate import ObjectQueryError, ObjectQuerySpec
-from .object_query import ObjectQueryResult, query_objects
+from .object_query import (
+    ObjectQueryResult,
+    _native_query_plan,
+    _validate_native_query_spec,
+    query_objects,
+    standard_object_matchers_active,
+)
 from .util import stable_json
-from .mana_value_filter import ManaValueFilter
+from .mana_value_filter import ManaValueComparison, ManaValueFilter
 from .rules.influence_snapshot import in_scope
+
+_STOCK_IN_SCOPE = in_scope
+_STOCK_MANA_VALUE_MATCHES = ManaValueFilter.matches
+_MIN_NATIVE_ROWS = 8
+_EXACT_INT_LIMIT = 1 << 53
+_MANA_VALUE_CMP_CODES = {
+    ManaValueComparison.EQUAL: 0,
+    ManaValueComparison.AT_MOST: 1,
+    ManaValueComparison.AT_LEAST: 2,
+}
 
 
 class AffectedPermanentSetError(ValueError):
@@ -25,11 +42,20 @@ class PermanentControllerRelation(str, Enum):
     TARGET_PLAYER = "target_player"
 
 
+_CONTROLLER_RELATION_CODES = {
+    PermanentControllerRelation.ANY: 0,
+    PermanentControllerRelation.ACTOR: 1,
+    PermanentControllerRelation.OPPONENTS: 2,
+    PermanentControllerRelation.TARGET_PLAYER: 3,
+}
+
+
 DEFENDING_PLAYER_UNTAP_SET_FIELD = "defending_player_untap_set_version"
 TARGET_UNSPENT_MANA_FIELD = "target_unspent_mana_version"
 TARGET_PLAYER_CREATURE_UNTAP_SNAPSHOT_FIELD = "target_player_creature_untap_snapshot_version"
 TARGET_OPPONENT_NONLAND_UNTAP_SNAPSHOT_FIELD = "target_opponent_nonland_untap_snapshot_version"
 TARGET_OPPONENT_NONLAND_UNTAP_CAPABILITY = "permanent.tap_state.opponent_nonland_untap_snapshot"
+UNTARGETED_CONTROLLER_UNTAP_SNAPSHOT_FIELD = "untargeted_controller_untap_snapshot_version"
 COMBAT_PLAYER_LAND_TAP_FIELD = "combat_player_land_tap_version"
 COMBAT_DAMAGE_PLAYER_REFERENCE = "$context.target"
 
@@ -186,6 +212,87 @@ class AffectedPermanentSetSpec:
         return hashlib.sha256(
             stable_json(self.to_dict()).encode("utf-8")
         ).hexdigest()
+
+
+_CREATURE_QUERY = ObjectQuerySpec(zones=("battlefield",), types_all=("creature",))
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class BoundCreatureSet(AffectedPermanentSetSpec):
+    """Resolution-local identities derived by a trusted choice or rules owner."""
+
+    selected: frozenset[tuple[str, str, str]]
+
+    def __post_init__(self) -> None:
+        AffectedPermanentSetSpec.__post_init__(self)
+        if (
+            self.query != _CREATURE_QUERY
+            or self.controller_relation not in (
+                PermanentControllerRelation.ANY, PermanentControllerRelation.ACTOR
+            )
+            or self.exclude_source or self.mana_value_filter is not None
+            or self.missing_color_version is not None or self.random_survivor is not None
+        ):
+            raise AffectedPermanentSetError("Expected an unqualified creature set")
+        if type(self.selected) is not frozenset or any(
+            type(key) is not tuple or len(key) != 3
+            or any(type(part) is not str or not part for part in key)
+            for key in self.selected
+        ):
+            raise AffectedPermanentSetError("Invalid bound creature identities")
+        if any(len({key[i] for key in self.selected}) != len(self.selected) for i in range(3)):
+            raise AffectedPermanentSetError("Ambiguous bound creature identities")
+
+    def to_dict(self) -> dict[str, Any]:
+        # For snapshot fingerprints only. No input descriptor may supply recipients.
+        result = AffectedPermanentSetSpec.to_dict(self)
+        result["bound_creatures"] = [list(key) for key in sorted(self.selected)]
+        return result
+
+
+def bind_creature_set(
+    spec: AffectedPermanentSetSpec, *, selected: frozenset[tuple[str, str, str]]
+) -> BoundCreatureSet:
+    """Narrow a canonical current-creature query after server-side selection."""
+    if type(spec) is not AffectedPermanentSetSpec:
+        raise AffectedPermanentSetError("Expected a base creature set")
+    return BoundCreatureSet(
+        query=spec.query, controller_relation=spec.controller_relation,
+        target_controller=spec.target_controller, exclude_source=spec.exclude_source,
+        mana_value_filter=spec.mana_value_filter, missing_color_version=spec.missing_color_version,
+        random_survivor=spec.random_survivor, selected=selected,
+    )
+
+
+def replacement_set_identity(spec):
+    """Bind the comparison to exact membership without exposing a recipient list."""
+    if not isinstance(spec, BoundCreatureSet):
+        return spec.to_dict()
+    ordinary = AffectedPermanentSetSpec.to_dict(spec)
+    return {**ordinary, "bound_creature_digest": spec.fingerprint}
+
+
+def split_replacement_set_identity(value):
+    """Validate the shape for comparison only. Never decode a bound set."""
+    if not isinstance(value, Mapping) or "bound_creature_digest" not in value:
+        return value, {}
+    digest = value["bound_creature_digest"]
+    if (type(digest) is not str or len(digest) != 64
+            or any(c not in "0123456789abcdef" for c in digest)):
+        raise AffectedPermanentSetError("Invalid creature membership digest")
+    ordinary = {key: field for key, field in value.items() if key != "bound_creature_digest"}
+    if ordinary != AffectedPermanentSetSpec(_CREATURE_QUERY).to_dict():
+        raise AffectedPermanentSetError("Only the unqualified creature set can carry a sector digest")
+    return ordinary, {"bound_creature_digest": digest}
+
+
+def _bound_rows(rows, selected):
+    matches = tuple(row for row in rows
+                    if (row.object_id, row.logical_object_id, row.ref) in selected)
+    identities = frozenset((row.object_id, row.logical_object_id, row.ref) for row in matches)
+    if identities != selected or len(matches) != len(identities):
+        raise AffectedPermanentSetError("Bound creature membership changed")
+    return matches
 
 
 KICKED_ENTRY_DESTRUCTION_FIELD = "kicked_entry_destruction"
@@ -392,6 +499,80 @@ def decode_target_opponent_nonland_untap_snapshot(
     return spec
 
 
+_UNTARGETED_CONTROLLER_UNTAP_NOUNS: dict[str, str] = {
+    "creature": "creatures",
+    "artifact": "artifacts",
+    "enchantment": "enchantments",
+    "land": "lands",
+    "planeswalker": "planeswalkers",
+    "battle": "battles",
+}
+
+
+def untargeted_controller_untap_snapshot_noun(query: ObjectQuerySpec) -> str | None:
+    if (
+        not isinstance(query, ObjectQuerySpec)
+        or query.zones != ("battlefield",)
+        or len(query.types_all) != 1
+        or query.types_any
+        or query.excluded_types
+        or query.subtypes_all
+        or query.subtypes_any
+        or query.excluded_subtypes
+        or query.any_of
+        or query.owner is not None
+        or query.controller is not None
+        or query.include_phased_out
+        or query.known_to_actor is not None
+        or query.exclude_ref is not None
+    ):
+        return None
+    return _UNTARGETED_CONTROLLER_UNTAP_NOUNS.get(query.types_all[0])
+
+
+def untargeted_controller_untap_snapshot_spec_valid(spec: AffectedPermanentSetSpec) -> bool:
+    return (
+        type(spec) is AffectedPermanentSetSpec
+        and spec.controller_relation is PermanentControllerRelation.ANY
+        and spec.target_controller is None
+        and not spec.exclude_source
+        and spec.mana_value_filter is None
+        and spec.missing_color_version is None
+        and spec.random_survivor is None
+        and untargeted_controller_untap_snapshot_noun(spec.query) is not None
+    )
+
+
+def decode_untargeted_controller_untap_snapshot(
+    effect: Mapping[str, Any], *, resolved: bool = False,
+) -> AffectedPermanentSetSpec:
+    source = effect.get("source")
+    if resolved:
+        if source is not None and (type(source) is not str or not source or source.startswith("$")):
+            raise AffectedPermanentSetError("Controller untap restraint requires a resolved or empty source")
+    elif source != "$source":
+        raise AffectedPermanentSetError("Controller untap restraint requires the symbolic source")
+    spec = AffectedPermanentSetSpec.from_dict(effect.get("set"))
+    if not untargeted_controller_untap_snapshot_spec_valid(spec):
+        raise AffectedPermanentSetError(
+            "Controller untap restraint requires a closed untargeted typed permanent set"
+        )
+    expected = {
+        "op": "set_public_tap_state",
+        "source": source,
+        "set": spec.to_dict(),
+        "tapped": True,
+        UNTARGETED_CONTROLLER_UNTAP_SNAPSHOT_FIELD: 1,
+    }
+    if (
+        FrozenMap(effect) != FrozenMap(expected)
+        or type(effect.get(UNTARGETED_CONTROLLER_UNTAP_SNAPSHOT_FIELD)) is not int
+        or effect.get("tapped") is not True
+    ):
+        raise AffectedPermanentSetError("Controller untap restraint follows only the complete original tapped set")
+    return spec
+
+
 def target_unspent_mana_tap_spec(player: str) -> AffectedPermanentSetSpec:
     return AffectedPermanentSetSpec(
         query=ObjectQuerySpec(zones=("battlefield",), types_all=("land",)),
@@ -435,9 +616,20 @@ def select_affected_permanents(
         raise AffectedPermanentSetError(
             "Affected permanent selection requires a typed set"
         )
+    if isinstance(spec, BoundCreatureSet):
+        # Run the existing public selector, including native acceleration and
+        # APNAP ordering, before narrowing to exact server-derived identities.
+        ordinary = AffectedPermanentSetSpec(
+            query=spec.query, controller_relation=spec.controller_relation
+        )
+        eligible = select_affected_permanents(
+            rows, ordinary, actor=actor, active_seats=active_seats,
+            apnap_order=apnap_order, source_ref=source_ref, reached_seats=reached_seats,
+        )
+        return _bound_rows(eligible, spec.selected)
     _nonempty(actor, field="Affected permanent actor")
-    active = tuple(active_seats)
-    order = tuple(apnap_order)
+    active = active_seats if type(active_seats) is tuple else tuple(active_seats)
+    order = apnap_order if type(apnap_order) is tuple else tuple(apnap_order)
     if (
         actor not in active
         or len(active) != len(set(active))
@@ -449,7 +641,6 @@ def select_affected_permanents(
         )
     if spec.exclude_source:
         _nonempty(source_ref, field="Affected permanent source")
-    order_index = {seat: index for index, seat in enumerate(order)}
     if spec.mana_value_filter is not None:
         try:spec.mana_value_filter.resolved_value
         except ValueError as exc:raise AffectedPermanentSetError(str(exc)) from exc
@@ -459,16 +650,25 @@ def select_affected_permanents(
         or len(set(reached_seats)) != len(reached_seats)
     ):
         raise AffectedPermanentSetError("Invalid effect controller reach")
-    candidates = tuple(rows)
+    candidates = rows if type(rows) is tuple else tuple(rows)
+    native_selected = _try_native_select_affected(
+        candidates, spec, actor=actor, active=active, order=order,
+        source_ref=source_ref, reached_seats=reached_seats,
+    )
+    if native_selected is not None:
+        return native_selected
+    order_index = {seat: index for index, seat in enumerate(order)}
     if reached_seats is not None:
         if any(row.zone == "battlefield" and row.controller not in order_index for row in candidates):
             raise AffectedPermanentSetError("Unknown permanent controller")
         candidates = tuple(row for row in candidates if row.zone != "battlefield" or in_scope(row, reached_seats))
     selected = query_objects(candidates, spec.query)
     if spec.missing_color_version is not None:
-        from _quorune_rules_native import native_creature_missing_a_color
-
-        selected = tuple(row for row in selected if native_creature_missing_a_color(row.colors))
+        selected = tuple(
+            row
+            for row in selected
+            if _quorune_rules_native.native_creature_missing_a_color(row.colors)
+        )
     from .attachment_destruction_model import AttachmentDestructionSetSpec, select_attachment_destruction_rows
     if isinstance(spec, AttachmentDestructionSetSpec):
         selected = select_attachment_destruction_rows(selected, spec, actor=actor)
@@ -528,6 +728,75 @@ def select_affected_permanents(
             ),
         )
     )
+
+
+def _try_native_select_affected(
+    candidates: tuple[ObjectQueryResult, ...],
+    spec: AffectedPermanentSetSpec,
+    *,
+    actor: str,
+    active: tuple[str, ...],
+    order: tuple[str, ...],
+    source_ref: str | None,
+    reached_seats: tuple[str, ...] | None,
+) -> tuple[ObjectQueryResult, ...] | None:
+    if not (
+        type(spec) is AffectedPermanentSetSpec
+        and len(candidates) >= _MIN_NATIVE_ROWS
+        and type(spec.controller_relation) is PermanentControllerRelation
+        and (reached_seats is None or in_scope is _STOCK_IN_SCOPE)
+        and (source_ref is None or type(source_ref) is str)
+        and (spec.target_controller is None or type(spec.target_controller) is str)
+        and (spec.random_survivor is None or type(spec.random_survivor) is str)
+        and type(spec.exclude_source) is bool
+        and standard_object_matchers_active()
+        and _quorune_rules_native is not None
+    ):
+        return None
+    mv_filter = spec.mana_value_filter
+    mv_arg = None
+    if mv_filter is not None:
+        if not (
+            type(mv_filter) is ManaValueFilter
+            and ManaValueFilter.matches is _STOCK_MANA_VALUE_MATCHES
+            and type(mv_filter.comparison) is ManaValueComparison
+            and type(mv_filter.value) is int
+            and 0 <= mv_filter.value < _EXACT_INT_LIMIT
+        ):
+            return None
+        mv_arg = (_MANA_VALUE_CMP_CODES[mv_filter.comparison], mv_filter.value)
+    validated = _validate_native_query_spec(spec.query)
+    if validated is None or validated[0]:
+        return None
+    need_state, need_counters = validated[1], validated[2]
+    relation_code = _CONTROLLER_RELATION_CODES[spec.controller_relation]
+    try:
+        plan = _native_query_plan(spec.query)
+        indices = _quorune_rules_native.select_affected_positions(
+            candidates,
+            ObjectQueryResult,
+            plan,
+            actor,
+            active,
+            order,
+            relation_code,
+            spec.target_controller,
+            spec.exclude_source,
+            source_ref,
+            mv_arg,
+            spec.missing_color_version is not None,
+            spec.random_survivor,
+            reached_seats,
+            FrozenMap if (need_state or need_counters) else None,
+        )
+    except (TypeError, ValueError, UnicodeError, OverflowError) as exc:
+        if type(exc) is AffectedPermanentSetError or (
+            type(exc) is ValueError
+            and str(exc) == "Mana-value facts must be finite nonnegative numbers"
+        ):
+            raise
+        return None
+    return tuple(candidates[index] for index in indices) if indices is not None else None
 
 
 __all__ = [

@@ -15,7 +15,7 @@ so both preserve supertypes, non-creature card types, and non-creature subtypes
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 import random
 from typing import Any

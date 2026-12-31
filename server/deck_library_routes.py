@@ -13,7 +13,7 @@ from .deck_discovery import add_commander_art
 from .deck_workspace import register_deck_workspace_routes
 from .local_print_routes import register_local_print_routes
 from .precon_routes import register_precon_routes
-from .request_auth import _csrf, _guest, _runtime, _translate_store_error
+from .request_auth import ORACLE_UUID_PATTERN, _csrf, _guest, _runtime, _translate_store_error
 from .store import StoreConflict, StoreNotFound
 
 
@@ -44,10 +44,46 @@ def deck_editor_payload(database: CardDatabase, definition: DeckDefinition) -> d
     }
 
 
+def _register_printing_route(app: FastAPI) -> None:
+    @app.get("/api/v1/me/deck-editor/printings")
+    async def deck_editor_printings(
+        request: Request,
+        name: str = Query(min_length=1, max_length=200),
+        page: int = Query(default=1, ge=1),
+        include_other_languages: bool = Query(default=False),
+        set_code: str = Query(default="", pattern=r"^(?:[a-z0-9]{2,10})?$"),
+        sets_only: bool = Query(default=False),
+        token_oracle_id: str | None = Query(default=None, pattern=ORACLE_UUID_PATTERN),
+        guest: dict[str, Any] = Depends(_guest),
+        runtime=Depends(_runtime),
+    ) -> dict[str, Any]:
+        del guest  # Only signed-in guests can request a printing page.
+        card = _editor_card(runtime.card_db, name)
+        if token_oracle_id:
+            try:
+                token = runtime.card_db.by_oracle_id(token_oracle_id)
+            except KeyError:
+                token = None
+            card = token if token is not None and token.layout in {"token", "double_faced_token"} and token.name == name else None
+        if card is None:
+            raise HTTPException(status_code=404, detail="This card name is unavailable in the current catalog")
+        images: CardImageCache = request.app.state.images
+        try:
+            if sets_only:
+                return {"sets": await images.printing_sets(card.oracle_id, include_other_languages=include_other_languages)}
+            options = await images.printing_options(
+                card.oracle_id, page, include_other_languages=include_other_languages, set_code=set_code,
+            )
+        except (OSError, ValueError) as exc:
+            raise HTTPException(status_code=502, detail="The printing lookup is temporarily unavailable") from exc
+        return {"name": card.name, **editor_card_summary(card), **options}
+
+
 def register_deck_library_routes(app: FastAPI) -> None:
     register_deck_workspace_routes(app, editor_card_summary)
     register_local_print_routes(app)
     register_precon_routes(app, editor_card_summary)
+    _register_printing_route(app)
 
     @app.get("/api/v1/cards/reference")
     def card_reference(
@@ -103,36 +139,3 @@ def register_deck_library_routes(app: FastAPI) -> None:
         except (StoreNotFound, StoreConflict) as exc:
             raise _translate_store_error(exc) from exc
         return {"deleted": True}
-
-    @app.get("/api/v1/me/deck-editor/printings")
-    async def deck_editor_printings(
-        request: Request,
-        name: str = Query(min_length=1, max_length=200),
-        page: int = Query(default=1, ge=1),
-        include_other_languages: bool = Query(default=False),
-        set_code: str = Query(default="", pattern=r"^(?:[a-z0-9]{2,10})?$"),
-        sets_only: bool = Query(default=False),
-        token_oracle_id: str | None = Query(default=None, pattern=r"^[0-9a-f-]{36}$"),
-        guest: dict[str, Any] = Depends(_guest),
-        runtime=Depends(_runtime),
-    ) -> dict[str, Any]:
-        del guest  # Only signed-in guests can request a printing page.
-        card = _editor_card(runtime.card_db, name)
-        if token_oracle_id:
-            try:
-                token = runtime.card_db.by_oracle_id(token_oracle_id)
-            except KeyError:
-                token = None
-            card = token if token is not None and token.layout in {"token", "double_faced_token"} and token.name == name else None
-        if card is None:
-            raise HTTPException(status_code=404, detail="This card name is unavailable in the current catalog")
-        images: CardImageCache = request.app.state.images
-        try:
-            if sets_only:
-                return {"sets": await images.printing_sets(card.oracle_id, include_other_languages=include_other_languages)}
-            options = await images.printing_options(
-                card.oracle_id, page, include_other_languages=include_other_languages, set_code=set_code,
-            )
-        except (OSError, ValueError) as exc:
-            raise HTTPException(status_code=502, detail="The printing lookup is temporarily unavailable") from exc
-        return {"name": card.name, **editor_card_summary(card), **options}

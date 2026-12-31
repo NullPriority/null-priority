@@ -29,33 +29,24 @@ from ..semantic_runtime.dragon_reveal_counter_and_scorn import (
     legal_stack_spell_refs,
     qualifies_for_dragon_bonus,
 )
-from ..semantic_runtime.semantic_runtime_helpers_02 import (
-    shared_card_by_ref_fb1de3e9 as _card_by_ref,
-)
+from ..semantic_runtime.card_lookup import card_by_ref as _card_by_ref
 from .model import (
     ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
+    automatic_preparation,
+    choice_source_binding,
+    intent_completion,
+    requested_preparation,
 )
-from .model import automatic_preparation, intent_completion, requested_preparation
-from .semantic_choice_helpers_01 import (
+from .response_extraction import (
+    shared_extract_scalar_value as _extract_scalar_value,
     shared_extract_single_ref_da9b516e as _extract_single_ref,
 )
-from .model import choice_source_binding
 
 
-def _extract_scalar_value(response: Any, field_name: str) -> str:
-    if isinstance(response, Mapping):
-        raw = response.get(field_name)
-        if raw is None and "value" in response:
-            raw = response.get("value")
-        return str(raw) if raw is not None else ""
-    if hasattr(response, field_name):
-        raw = getattr(response, field_name)
-        return str(raw) if raw is not None else ""
-    return str(response) if response is not None else ""
 
 
 def _resolve_dragon_flags(

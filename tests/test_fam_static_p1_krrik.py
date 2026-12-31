@@ -10,7 +10,6 @@ import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from contextlib import contextmanager
-from copy import deepcopy
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -39,27 +38,25 @@ from quorune.semantic_runtime.context import SemanticNodeError
 from quorune.semantic_runtime.optional_life_costs import BlackToPhyrexianLifeHandler
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
+from capability_registry_support import extend_registry_with_templates
 
 
 def _synthetic_krrik_registry(default_registry):
-    raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
-    template_row = deepcopy(
-        next(r for r in raw["capabilities"] if r["id"] == "casting.cost.optional_life_colored_reduction")
+    return extend_registry_with_templates(
+        ROOT / "quorune/rules/capability-registry.json",
+        [(
+            BLACK_PHYREXIAN_LIFE_CAPABILITY,
+            "casting.cost.optional_life_colored_reduction",
+            {
+                "status": "trusted",
+                "official_rules": ["107.4f", "118.3b", "118.8", "119.4", "119.8", "601.2f", "601.2h", "602.2b"],
+                "dependencies": ["casting.additional_cost.fixed_life_payment"],
+                "blockers": [],
+            },
+        )],
+        evidence_fingerprint=default_registry.evidence_fingerprint,
+        deep_copy=True,
     )
-    template_row.update(
-        {
-            "id": BLACK_PHYREXIAN_LIFE_CAPABILITY,
-            "status": "trusted",
-            "official_rules": ["107.4f", "118.3b", "118.8", "119.4", "119.8", "601.2f", "601.2h", "602.2b"],
-            "dependencies": ["casting.additional_cost.fixed_life_payment"],
-            "blockers": [],
-        }
-    )
-    raw["capabilities"] = [r for r in raw["capabilities"] if r["id"] != BLACK_PHYREXIAN_LIFE_CAPABILITY]
-    raw["capabilities"].append(template_row)
-    synth = CapabilityRegistry(raw)
-    synth.mark_evidence_verified(default_registry.evidence_fingerprint)
-    return synth
 
 
 @contextmanager

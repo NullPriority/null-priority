@@ -20,6 +20,12 @@ from .defined_token_faces import DEFINED_TOKEN_FACES_FIELD,defined_token_current
 ENTRY_COPY_HANDLER = 'replacement.zone.entry-copy.v1'
 ENTRY_COPY_QUERY_HANDLER = 'replacement.zone.entry-copy.v2'
 ENTRY_COPY_CAPABILITY = 'zone.entry.fixed_copy'
+DISTINCT_LAND_COPY_CAPABILITY = "replacement.entry.copy_creature_nonlegendary_distinct_lands_pt"
+DISTINCT_LAND_COPY_DEPENDENCIES = (
+    DISTINCT_LAND_COPY_CAPABILITY, "continuous.characteristics.composition_copiable_values",
+    "continuous.characteristics.query_power_toughness_definition",
+    "quantity_expression.distinct_public_names", "zone.change.destination_replacement",
+)
 ENTRY_COPY_QUERY_CAPABILITIES = (ENTRY_COPY_CAPABILITY, 'state_query.permanent.public_state_predicate')
 ENTRY_COPY_VALUES_HANDLER = 'replacement.zone.entry-copy.v3'
 ENTRY_COPY_VALUES_CAPABILITY = 'zone.entry.copy_value_exceptions'
@@ -410,6 +416,8 @@ class EntryCopySpec:
             raise ValueError('Entry copy requires one current typed schema')
         if not isinstance(self.selection, ObjectQuerySpec) or not isinstance(self.exception, TokenCopyExceptionSpec):
             raise ValueError('Entry copy requires typed selection and copy exceptions')
+        if self.distinct_land_definition:
+            self._validate_distinct_land_definition()
         if (self.schema_version==4)!=(self.predicate is not None) or self.predicate is not None and not isinstance(self.predicate,EntryCopyPredicate):raise ValueError('Entry copy predicates require version four')
         if (self.schema_version==5)!=(self.conditional_exception is not None) or self.conditional_exception is not None and not isinstance(self.conditional_exception,ConditionalCopyException):raise ValueError('Conditional exception requires version five')
         if type(self.tapped) is not bool or self.tapped != (self.schema_version == 6):
@@ -506,6 +514,29 @@ class EntryCopySpec:
                 or any(canonical_creature_subtype(v) != v for v in query.subtypes_all)
                 or query.subtypes_all and query.types_all != ('creature',)):
             raise ValueError('Entry copy selection is outside the closed public permanent domain')
+
+    @property
+    def distinct_land_definition(self) -> bool:
+        return any(fragment.get("kind") == "query_power_toughness_definition"
+                   for fragment in self.exception.add_ability_fragments)
+
+    def _validate_distinct_land_definition(self):
+        from .ability_fragments import canonical_ability_fragments
+        from .characteristic_fragments import (
+            DISTINCT_LAND_NAMES_QUERY, CharacteristicQuantityReduction, CharacteristicQuantityScope,
+            CharacteristicQuantitySpec, QueryPowerToughnessDefinitionSpec,
+        )
+
+        quantity = CharacteristicQuantitySpec(
+            CharacteristicQuantityScope.CONTROLLER_ZONE, query=DISTINCT_LAND_NAMES_QUERY,
+            schema_version=2, reduction=CharacteristicQuantityReduction.DISTINCT_PUBLIC_NAMES,
+        )
+        definition = QueryPowerToughnessDefinitionSpec(quantity, define_power=True, define_toughness=True)
+        if (self.schema_version != 1
+                or self.selection != ObjectQuerySpec(zones=("battlefield",), types_all=("creature",))
+                or replace(self.exception, add_ability_fragments=()) != TokenCopyExceptionSpec(remove_legendary=True)
+                or canonical_ability_fragments(self.exception.add_ability_fragments) != (definition,)):
+            raise ValueError("The copy requires any battlefield creature, nonlegendary and both distinct-land stats")
 
     @property
     def graveyard_copy_keyword_dependencies(self) -> tuple[str, ...]:

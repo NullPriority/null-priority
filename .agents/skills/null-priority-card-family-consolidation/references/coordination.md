@@ -1,9 +1,13 @@
 # Coordinate a bounded family
 
-Use this spoke for the hub. Reuse the throughput skill's
-[operations](../../null-priority-card-throughput/references/operations.md) and one
-applicable provider reference. Do not start a second scheduler, test hub,
-capability registry or acceptance process.
+Use this spoke for the hub. For a standalone goal, use the available capabilities
+and authorized workers. For a supported card campaign, use the
+[throughput skill](../../null-priority-card-throughput/SKILL.md) as required by
+root `AGENTS.md`. Keep `null-priority-card-family-consolidation` strictly
+provider-neutral with zero duplicated provider-specific copies; any host-specific
+note carries only host-capability deltas (tool names or invocation syntax), never
+duplicated workflow, acceptance, or verification prose. Reuse the existing
+scheduler, test hub, capability registry and acceptance process.
 
 ## Keep ownership explicit
 
@@ -60,6 +64,20 @@ Record a compact resume entry after each coherent change: what changed, where th
 diff is, source identity, remaining risk and the next concrete action. On resume
 reread changed source and invalidate stale dependent evidence. Keep raw reports,
 logs and downloaded data outside the source patch.
+
+## Nonblocking asynchronous publication lane
+
+When publication is authorized, push through a dedicated isolated publisher
+checkout with a CPython 3.12 `.venv` running the real `.githooks/pre-push`
+hooks so active development continues unblocked while pushes and CI run:
+
+- Pin the exact candidate SHA (never a mutable `HEAD`).
+- Allow at most 1 in-flight push per branch; never force-push.
+- Track each candidate through explicit queue states: `locally committed` →
+  `locally verified` → `queued for publication` → `push running` →
+  `remote publication confirmed` → `CI running` → `CI passed` / `CI failed`.
+- Leave the publisher checkout untouched by new edits until its in-flight push
+  completes and remote publication is confirmed.
 
 ## Integrate without duplicate effort
 

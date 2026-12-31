@@ -7,7 +7,6 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 from ..discard_effect_origin import DiscardEffectOrigin
-from ..errors import GameRuleError
 from ..rules.opponent_draw_result import ObserveOpponentDraw
 from ..milling import MillRequest, mill_cards
 from ..replacement import FrozenMap, ReplacementEffectError

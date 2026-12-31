@@ -1,7 +1,6 @@
 """Rootcast retains independent scopes for three selections from four printed modes."""
 
 import scenario_protocol_fixture as scenario
-import json
 import unittest
 from dataclasses import replace
 from pathlib import Path
@@ -9,6 +8,7 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from common import ROOT
+from fixture_db_support import write_fixture_card_subset
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -17,6 +17,7 @@ from quorune.pawprint_modes import FixedRepeatableModeChoices, REPEATABLE_MODE_F
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 ROOTCAST = "Rootcast Apprenticeship"
@@ -34,16 +35,10 @@ class RootcastApprenticeshipTests(InheritedNativeFixture, unittest.TestCase):
             "activation-result-views-cards.json": {"Sol Ring"},
         }
         files = [ROOT / "tests/fixtures/rootcast-apprenticeship-cards.json"]
-        for basename, names in support.items():
-            data = json.loads((ROOT / "tests/fixtures" / basename).read_bytes())
-            cards = [row for row in data["cards"] if row["name"] in names]
-            assert names == {row["name"] for row in cards}
-            ids = {row["oracle_id"] for row in cards}
-            data["cards"] = cards
-            data["rulings"] = [row for row in data.get("rulings", ()) if row["oracle_id"] in ids]
-            path = folder / basename
-            path.write_text(json.dumps(data), encoding="utf-8")
-            files.append(path)
+        files.extend(
+            write_fixture_card_subset(ROOT / "tests/fixtures", folder, basename, names)
+            for basename, names in support.items()
+        )
         db = folder / "rootcast-apprenticeship.sqlite3"
         build_fixture_database(files, db)
         cls.db = CardDatabase(db)
@@ -99,9 +94,7 @@ class RootcastApprenticeshipTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(0, copy.counters.get("+1/+1", 0))
         game = self.replay(game, load=True)
         command = {"action_id": "choose", "cards": [artifact.ref]}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:C", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:C", command)
         result = scenario.accepted_action(self, game.act, "pilot:B", command)
         self.assertEqual("graveyard", game.state.cards[artifact.object_id].zone)
         self.assertEqual("battlefield", game.state.cards[spared.object_id].zone)

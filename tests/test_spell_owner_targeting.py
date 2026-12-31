@@ -8,7 +8,7 @@ import unittest
 from quorune.card_programs.runtime_requirements import _event_query_runtime_requirements
 from quorune.compiler.dependency_gate import explicit_capability_gate
 from quorune.model import GameConfig,GameState
-from quorune.rules.capabilities import CapabilityRegistry,load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.spell_owner_targets import (
     TARGET_SPELL_OWNER_CAPABILITY,spell_owner_target_dependencies,target_has_spell_owner,
 )

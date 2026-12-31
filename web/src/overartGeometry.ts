@@ -1,4 +1,5 @@
 import { cardHeightMm, cardWidthMm, portraitPlacement } from "./printPortrait";
+import { clampRange as clamp } from "./tabletop/scene/atlas/motionMath.ts";
 
 export type OverartLetteringLayout = {
   titleLeft: number;
@@ -31,10 +32,6 @@ export function overartTrim(width: number, height: number, inset: number) {
   const trimWidth = cardWidthMm * scale;
   const trimHeight = cardHeightMm * scale;
   return { left: (width - trimWidth) / 2, top: (height - trimHeight) / 2, width: trimWidth, height: trimHeight };
-}
-
-function clamp(value: number, minimum: number, maximum: number) {
-  return Math.max(minimum, Math.min(maximum, value));
 }
 
 function percent(pixel: number, size: number) {

@@ -13,11 +13,17 @@ from .context import ReadOnlyHandlerContext, SemanticNodeError
 from .intents import IntentPlan
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_2de45d10 as _card_by_object_id_or_ref
-from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
+from .state_access import resolve_state as _resolve_state
+from .state_access import current_turn_sequence_strict as _current_turn_sequence
+from .card_lookup import card_by_ref as _card_by_ref
+from .card_lookup import card_by_key_or_ref as _card_by_object_id_or_ref
+from .stack_item_queries import require_current_resolving_item as _require_current_resolving_item
+from .card_type_queries import (
+    card_record_for as shared_card_record_for,
+    is_creature_card_checked as shared_is_creature_card_checked,
+)
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
+from .event_logging import log_event_with_defaults
 
 
 # === p2_b2_07_runtime ===
@@ -710,29 +716,7 @@ P2_B6_25_OPS: frozenset[str] = frozenset(
 
 
 def _card_record_for(host_or_query: Any, card: Any) -> Any | None:
-    card_db = getattr(host_or_query, "card_db", None)
-    if card_db is None:
-        return None
-    oracle_id = getattr(card, "oracle_id", None)
-    if isinstance(oracle_id, str) and oracle_id:
-        by_oid = getattr(card_db, "by_oracle_id", None)
-        if callable(by_oid):
-            try:
-                rec = by_oid(oracle_id)
-                if rec is not None:
-                    return rec
-            except Exception:
-                pass
-    name = getattr(card, "printed_name", None) or getattr(card, "name", None)
-    if not name:
-        return None
-    lookup = getattr(card_db, "lookup", None)
-    if callable(lookup):
-        try:
-            return lookup(name)
-        except Exception:
-            return None
-    return None
+    return shared_card_record_for(host_or_query, card, require_str_oracle_id=True)
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
@@ -755,18 +739,7 @@ def _card_type_line(host_or_query: Any, card: Any) -> str:
 
 
 def _is_creature_card(host_or_query: Any, card: Any) -> bool:
-    tl = _card_type_line(host_or_query, card)
-    if tl:
-        types, _, _ = type_parts(tl)
-        if "creature" in types:
-            return True
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        raw_types = ann.get("types")
-        if isinstance(raw_types, (list, tuple, set, frozenset)):
-            if any(str(t).lower() == "creature" for t in raw_types):
-                return True
-    return False
+    return shared_is_creature_card_checked(host_or_query, card, type_line_fn=_card_type_line, type_parts_fn=type_parts, check_ann_types=True)
 
 
 def _next_object_id(state: Any, prefix: str = "tok") -> str:
@@ -792,29 +765,17 @@ def _next_card_ref(state: Any, prefix: str = "saproling") -> str:
 
 
 def _log_event(sink: Any, actor: str, code: str, summary: str, details: Mapping[str, Any]) -> None:
-    log_fn = getattr(sink, "_log", None)
-    if callable(log_fn):
-        log_fn(actor, code, summary, dict(details))
-        return
-    state = _resolve_state(sink)
-    events = getattr(state, "events", None)
-    if isinstance(events, list):
-        from ..entity_models import Event
-
-        events.append(
-            Event(
-                event_id=len(events) + 1,
-                revision=getattr(state, "revision", 0) or 0,
-                turn_sequence=_current_turn_sequence(state),
-                active_player=str(getattr(state, "active_player", actor) or actor),
-                phase=str(getattr(state, "phase", "combat") or "combat"),
-                step=str(getattr(state, "step", "declare_attackers") or "declare_attackers"),
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
+    log_event_with_defaults(
+        sink,
+        actor,
+        code,
+        summary,
+        details,
+        use_callable_check=True,
+        turn_sequence_fn=_current_turn_sequence,
+        default_phase="combat",
+        default_step="declare_attackers",
+    )
 
 
 def _move_card_to_zone(
@@ -825,39 +786,21 @@ def _move_card_to_zone(
     owner_seat: str | None = None,
     exiling_controller: str | None = None,
 ) -> None:
-    state = _resolve_state(sink)
+    if card is None:
+        return
     oid = str(getattr(card, "object_id", "") or "")
-    target_seat = owner_seat or str(getattr(card, "owner", "") or getattr(card, "controller", "") or "")
-    move_fn = getattr(sink, "move_card", None)
-
-    if dest_zone == "exile" and exiling_controller:
-        try:
-            from ..zone_transitions import ZoneTransitionOwner
-
-            zt_owner = ZoneTransitionOwner(sink)
-            zt_owner.move_card(oid, "exile", exiling_controller=exiling_controller)
-            return
-        except Exception:
-            pass
-
-    if callable(move_fn):
-        try:
-            move_fn(oid, dest_zone)
-            return
-        except Exception:
-            pass
-
-    old_zone = str(getattr(card, "zone", "") or "")
-    players = getattr(state, "players", None) or {}
-    if old_zone and target_seat in players:
-        old_list = players[target_seat].zones.get(old_zone)
-        if isinstance(old_list, list) and oid in old_list:
-            old_list.remove(oid)
-    if target_seat in players:
-        dest_list = players[target_seat].zones.setdefault(dest_zone, [])
-        if isinstance(dest_list, list) and oid not in dest_list:
-            dest_list.append(oid)
-    card.zone = dest_zone
+    if not oid:
+        return
+    dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
+            object_id=oid,
+            destination=dest_zone,
+            exiling_controller=exiling_controller if dest_zone == "exile" else None,
+            tapped=False if dest_zone != "battlefield" else None,
+        ),
+    )
 
 
 def _create_saproling_token(sink: Any, controller: str, source_ref: str) -> Any:

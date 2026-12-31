@@ -10,12 +10,13 @@ from quorune.deck import DeckDefinition,DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry,load_default_capability_registry
-from quorune.rules.temporary_ability_grant import BACKUP_CAPABILITY,decode_temporary_ability_grant,backup_node_capabilities
+from quorune.rules.temporary_ability_grant import decode_temporary_ability_grant, backup_node_capabilities
 from scripts.build_test_database import build_fixture_database
 from test_qualified_zone_event_queries import query_record
 import test_bound_effect_programs as witnesses
 import test_counter_placement_events as counter_witnesses
 from native_database_fixture import native_database_teardown, finish_bound_native_database
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 class BackupCompilerTests(unittest.TestCase):
@@ -63,6 +64,7 @@ class BackupCompilerTests(unittest.TestCase):
             with self.assertRaises(AssertionError):self.test_source_order_keeps_only_complete_following_printed_keyword_bundle()
 
 
+@bind_witness_methods(witnesses.BoundEffectProgramRuntimeTests, "session", "add", "ready", "checkpoint", "replay")
 class BackupRuntimeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -70,12 +72,7 @@ class BackupRuntimeTests(unittest.TestCase):
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/backup-cards.json'],path)
         finish_bound_native_database(cls, path, deck_name='Backup')
     tearDownClass = native_database_teardown()
-    session=witnesses.BoundEffectProgramRuntimeTests.session
-    add=witnesses.BoundEffectProgramRuntimeTests.add
-    ready=witnesses.BoundEffectProgramRuntimeTests.ready
-    checkpoint=witnesses.BoundEffectProgramRuntimeTests.checkpoint
     resolve=counter_witnesses.CounterPlacementEventRuntimeTests.resolve
-    replay=witnesses.BoundEffectProgramRuntimeTests.replay
 
     def test_actual_backup_cast_donates_printed_bundle_to_other_creature_and_replays(self):
         s=self.session(319001);e=s.engine;source=self.add(e,'Boon-Bringer Valkyrie',zone='hand');recipient=self.add(e,'Generic Bound Body',seat='B')

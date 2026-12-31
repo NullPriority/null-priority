@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup, bound_native_database_setup
+from native_database_fixture import bound_native_database_setup
 from test_granted_skulk import record
 from quorune.compiler.controlled_return_templates import controlled_return_template
 from quorune.fixed_effect_payment import RETURN_PAYMENT_KIND, fixed_payment_payload_dependencies

@@ -109,6 +109,19 @@ const fragment = `
     float smoke=exp(-max(wake,0.)*6.6)*smoothstep(-.07,.06,wake);
     float crest=ragged*(.19+heat)+gleam*.61;
     float flecks=smoothstep(.58,.79,tongues*.38+f*.19+ridges*.43);
+    if(kind==0.){
+      // Resolve Wildfire's broad value-noise cells into finer, non-aligned
+      // wisps. Reuse the same flow and leave the wavefront and timing intact.
+      mat2 turn=mat2(.8,.6,-.6,.8);
+      vec2 flow=cell*2.32-dir*t*2.5+f;
+      vec2 warp=vec2(f+swirl,ridges+tongues)-1.;
+      vec2 filament=turn*(flow+warp*.88);
+      float fine=noise(filament*2.19);
+      float grain=noise(turn*(filament*4.57+vec2(fine,-fine)*.92));
+      float detail=.62*fine+.38*grain;
+      float plume=.26*tongues+.14*f+.22*ridges+.38*detail;
+      flecks=smoothstep(.49,.79,plume)*(.34+1.25*detail);
+    }
     float fire=smoke*(flecks*3.+heat*.89);
     if(kind==1.){
       // Faceted ridges, warped by the same local disturbance as the leading edge.

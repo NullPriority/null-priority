@@ -13,7 +13,8 @@ from .static_runtime_nodes import runtime_handler_node
 
 
 _TEXT = re.compile(
-    r"if this land would enter, sacrifice (?:a|an) (?P<subtype>Plains|Island|Swamp|Mountain|Forest) instead\. "
+    r"if this land would enter, sacrifice (?:an (?P<untapped>untapped) |an? )"
+    r"(?P<subtype>Plains|Island|Swamp|Mountain|Forest) instead\. "
     r"if you do, put this land onto the battlefield\. "
     r"if you don['’]t, put it into its owner['’]s graveyard\.",
     re.I,
@@ -40,13 +41,15 @@ def entry_basic_land_sacrifice_node(
     subtype = match["subtype"].casefold()
     if subtype not in BASIC_LAND_SUBTYPES:
         return None
+    untapped = match["untapped"] is not None
+    qualifier = "untapped-" if untapped else ""
     return runtime_handler_node(
         node_id=node_id,
         line=line,
         span=span,
         compiled=(
-            f"intrinsic-entry-basic-land-sacrifice-{subtype}-v1",
-            entry_basic_land_sacrifice_descriptor(subtype),
+            f"intrinsic-entry-basic-land-sacrifice-{qualifier}{subtype}-v1",
+            entry_basic_land_sacrifice_descriptor(subtype, requires_untapped=untapped),
             ENTRY_LAND_SACRIFICE_DEPENDENCIES,
         ),
         kind="replacement_effect",

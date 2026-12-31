@@ -7,20 +7,31 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from ..characteristic_evaluation import type_parts
-from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
-from .semantic_runtime_helpers_01 import shared_card_record_for_1d70c5ca as _card_record_for
-from .semantic_runtime_helpers_02 import shared_card_type_line_e0a3a392 as _card_type_line
-from .semantic_runtime_helpers_03 import shared_card_types_f2200280 as _card_types
-from .semantic_runtime_helpers_03 import shared_is_battlefield_creature_b2445c55 as _is_battlefield_creature
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_789c30e6 as _ensure_stats_list
-from .semantic_runtime_helpers_03 import shared_log_event_1bf4bccd as _log_event
-from .semantic_runtime_helpers_03 import shared_card_types_and_subtypes_4639e64a as _card_types_and_subtypes
-from .semantic_runtime_helpers_01 import shared_remove_from_all_zones_d4d1c28f as _remove_from_all_zones
-from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
+from .state_access import resolve_state as _resolve_state
+from .state_access import current_turn_sequence_strict as _current_turn_sequence
+from .card_lookup import card_by_ref as _card_by_ref
+from .card_type_queries import card_types_with_added as _card_types
+
+def _is_battlefield_creature(host_or_query: Any, card: Any) -> bool:
+    from .card_type_queries import card_types_with_added as shared_card_types_f2200280
+
+    return (
+        card is not None
+        and getattr(card, "zone", None) == "battlefield"
+        and "creature" in shared_card_types_f2200280(host_or_query, card)
+    )
+
+from .state_mutators import ensure_stats_list as _ensure_stats_list
+from .event_logging import log_event_main1_strict as _log_event
+from .card_type_queries import card_types_and_subtypes_with_added as _card_types_and_subtypes
+from .op_guarded_effect_binder import OpBindRule, from_fields_binder, make_declarative_op_effect_binder
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
+from .effect_source_binding import bind_controller_source_fields as _bind_source_fields
+from .context import (
+    shared_player_stats,
+    shared_resolve_state_cards,
+    shared_resolve_state_player,
+)
 
 
 # === p2_b7_04_runtime ===
@@ -130,7 +141,7 @@ def _extract_x_value(item: Any, effect: Mapping[str, Any], default: int = 0) -> 
 def _pay_flashback_mana(pstate: Any, red_req: int = 1, generic_req: int = 3) -> bool:
     """Attempt to pay {3}{R} from ``pstate.mana_pool`` if present.
 
-    Colorless key in Quorune mana pools is ``"C"``.
+    Colorless key in Null Priority mana pools is ``"C"``.
     """
     pool = getattr(pstate, "mana_pool", None)
     if not isinstance(pool, dict):
@@ -199,8 +210,7 @@ def legal_controlled_planeswalkers_with_loyalty(
     """Return ``(ref, loyalty_count)`` pairs for battlefield planeswalkers
     controlled by ``controller`` that have at least 1 loyalty counter.
     """
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     pairs: list[tuple[str, int]] = []
     for card in cards.values():
         ref = getattr(card, "ref", None)
@@ -231,8 +241,7 @@ def total_available_loyalty_counters(
 
 def legal_searing_blood_targets(host_or_query: Any) -> tuple[str, ...]:
     """Return legal targets for Searing Blood: battlefield creatures."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs = {
         str(card.ref)
         for card in cards.values()
@@ -383,9 +392,7 @@ def _execute_light_up_the_night_flashback(
     sink: Any,
     intent: LightUpTheNightFlashbackIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(intent.controller)
+    state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
     x_val = int(intent.x_value)
     details: dict[str, Any] = {
         "source_ref": intent.source_ref,
@@ -720,10 +727,7 @@ P2_B7_33_OPS: frozenset[str] = frozenset(
 
 
 def _is_creature_card(host_or_query: Any, card: Any | None) -> bool:
-    if card is None:
-        return False
-    types, _ = _card_types_and_subtypes(host_or_query, card)
-    return "creature" in types
+    return card is not None and "creature" in _card_types_and_subtypes(host_or_query, card)[0]
 
 
 def _is_creature_controlled_by(
@@ -761,24 +765,21 @@ def _move_card_compat(
     *,
     controller: str | None = None,
 ) -> None:
-    state = _resolve_state(sink)
     oid = str(card.object_id)
-    target_owner = controller if controller is not None else str(getattr(card, "owner", "") or "")
-    if callable(getattr(sink, "active_seats", None)):
-        from ..zone_transitions import ZoneTransitionOwner
-
-        if destination == "battlefield":
-            ZoneTransitionOwner(sink).move_card(oid, destination, controller=target_owner)
-        else:
-            ZoneTransitionOwner(sink).move_card(oid, destination)
-        return
-    _remove_from_all_zones(state, oid)
-    dest_seat = target_owner if destination == "battlefield" else str(getattr(card, "owner", "") or "")
-    dest_player = (getattr(state, "players", None) or {}).get(dest_seat)
-    if dest_player is not None:
-        dest_player.zones.setdefault(destination, []).append(oid)
-    card.zone = destination
-    card.controller = dest_seat
+    ctrl = (
+        (controller if controller is not None else str(getattr(card, "owner", "") or ""))
+        if destination == "battlefield"
+        else None
+    )
+    dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
+            oid,
+            destination,
+            controller=ctrl or None,
+        ),
+    )
 
 
 def _extract_target_ref(item: Any, effect: Mapping[str, Any], *keys: str) -> str:
@@ -801,8 +802,7 @@ def _extract_target_ref(item: Any, effect: Mapping[str, Any], *keys: str) -> str
 
 def legal_sacrifice_creature_refs(host_or_query: Any, controller: str) -> tuple[str, ...]:
     """Return refs of creatures on the battlefield controlled by ``controller``."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs = [
         str(card.ref)
         for card in cards.values()
@@ -821,36 +821,25 @@ def legal_graveyard_creature_refs(
     """Return refs of creature cards in ``controller``'s graveyard."""
     state = _resolve_state(host_or_query)
     pstate = (getattr(state, "players", None) or {}).get(controller)
-    if pstate is None:
-        return ()
     cards = getattr(state, "cards", None) or {}
-    gy_ids = list((getattr(pstate, "zones", None) or {}).get("graveyard") or ())
+    refs: list[str] = []
     seen: set[str] = set()
-    result: list[str] = []
-    for oid in gy_ids:
-        card = cards.get(oid)
+    def _maybe_add(card: Any) -> None:
         if card is None or getattr(card, "zone", None) != "graveyard":
-            continue
+            return
         ref = str(getattr(card, "ref", "") or "")
-        if not ref or ref in seen or ref in excluded_refs:
-            continue
+        if not ref or ref in excluded_refs or ref in seen:
+            return
         if _is_creature_card(host_or_query, card):
             seen.add(ref)
-            result.append(ref)
-    if not result:
-        # Fallback if test fixture populated card.zone/owner without zone list order.
+            refs.append(ref)
+    for oid in (getattr(pstate, "zones", None) or {}).get("graveyard") or () if pstate is not None else ():
+        _maybe_add(cards.get(oid))
+    if not refs:
         for card in cards.values():
-            if getattr(card, "zone", None) != "graveyard":
-                continue
-            if str(getattr(card, "owner", "") or "") != controller:
-                continue
-            ref = str(getattr(card, "ref", "") or "")
-            if not ref or ref in seen or ref in excluded_refs:
-                continue
-            if _is_creature_card(host_or_query, card):
-                seen.add(ref)
-                result.append(ref)
-    return tuple(result)
+            if getattr(card, "zone", None) == "graveyard" and str(getattr(card, "owner", "") or "") == controller:
+                _maybe_add(card)
+    return tuple(refs)
 
 
 # ---------------------------------------------------------------------------
@@ -866,12 +855,9 @@ def combine_guildmage_etb_counter_bonus(
     """Return how many additional +1/+1 counters creatures entering under
     ``controller``'s control receive this turn from Combine Guildmage.
     """
-    state = _resolve_state(host_or_query)
-    pstate = (getattr(state, "players", None) or {}).get(controller)
-    if pstate is None:
-        return 0
-    stats = getattr(pstate, "stats", None)
-    if not isinstance(stats, Mapping):
+    state, pstate = shared_resolve_state_player(host_or_query, controller, _resolve_state)
+    stats = shared_player_stats(pstate)
+    if stats is None:
         return 0
     rider = stats.get(COMBINE_GUILDMAGE_ETB_STATS_KEY)
     if not isinstance(rider, Mapping):
@@ -1202,26 +1188,21 @@ def execute_p2_b7_33_intent(sink: Any, intent: Any) -> tuple[str, dict[str, Any]
 # Stack effect binding
 # ---------------------------------------------------------------------------
 
-def bind_p2_b7_33_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in P2_B7_33_OPS:
-        return None
-    controller, source_ref, bound = _bind_source_fields(item, raw_effect, op)
+def _coerce_move_target_ref(entry: Any) -> str:
+    if isinstance(entry, str):
+        return entry
+    if isinstance(entry, Mapping):
+        return str(entry.get("ref") or entry.get("target_ref") or "")
+    return ""
 
+
+def _post_bind_p2_b7_33(
+    host: Any, item: Any, raw_effect: Mapping[str, Any], op: Any, bound: dict[str, Any],
+) -> dict[str, Any]:
     if op == BLOOD_FOR_BONES_COST_OP:
         sac_ref = _extract_target_ref(item, bound, "sacrifice_ref")
         if sac_ref:
             bound["sacrifice_ref"] = sac_ref
-    elif op == BLOOD_FOR_BONES_OP:
-        item_ctx = getattr(item, "context", None)
-        if isinstance(item_ctx, Mapping):
-            for key in ("phase", "excluded_ref", "reanimate_ref", "raise_ref"):
-                if key not in bound and key in item_ctx:
-                    bound[key] = item_ctx[key]
     elif op == COMBINE_GUILDMAGE_MOVE_OP:
         from_ref = _extract_target_ref(item, bound, "from_ref", "source_creature_ref")
         to_ref = _extract_target_ref(item, bound, "to_ref", "destination_creature_ref")
@@ -1230,24 +1211,24 @@ def bind_p2_b7_33_effect(
             if isinstance(item_ctx, Mapping):
                 targets = item_ctx.get("targets")
                 if isinstance(targets, (list, tuple)) and len(targets) >= 2:
-                    t0, t1 = targets[0], targets[1]
                     if not from_ref:
-                        from_ref = (
-                            t0 if isinstance(t0, str)
-                            else str(t0.get("ref") or t0.get("target_ref") or "")
-                            if isinstance(t0, Mapping)
-                            else ""
-                        )
+                        from_ref = _coerce_move_target_ref(targets[0])
                     if not to_ref:
-                        to_ref = (
-                            t1 if isinstance(t1, str)
-                            else str(t1.get("ref") or t1.get("target_ref") or "")
-                            if isinstance(t1, Mapping)
-                            else ""
-                        )
+                        to_ref = _coerce_move_target_ref(targets[1])
         if from_ref:
             bound["from_ref"] = from_ref
         if to_ref:
             bound["to_ref"] = to_ref
-
     return bound
+
+
+bind_p2_b7_33_effect = make_declarative_op_effect_binder(
+    P2_B7_33_OPS,
+    from_fields_binder(_bind_source_fields),
+    rules={
+        BLOOD_FOR_BONES_OP: OpBindRule(
+            copy_context_keys=("phase", "excluded_ref", "reanimate_ref", "raise_ref"),
+        ),
+    },
+    post_bind=_post_bind_p2_b7_33,
+)

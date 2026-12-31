@@ -37,7 +37,7 @@
             "cr-111-tokens",
             "cr-615-damage-prevention",
             "cr-702-63-vanishing",
-            "cr-714-sagas"
+            "cr-715-sagas"
           ],
           "capability_deps": [
             "trigger.saga.chapter_1_vanishing_prevent_damage_token",
@@ -47,7 +47,7 @@
             "trigger.placement.apnap"
           ],
           "lowerable": true,
-          "reason": "Stage B runtime wired via GirlChapter1TokenHandler, vanishing 3 triggers/time counters, and permanent PreventionMode.ALL DamagePreventionShield; awaiting trust promotion of trigger.saga.chapter_1_vanishing_prevent_damage_token."
+          "reason": "Create a Noble with three time counters, both source-pinned Vanishing triggers and all-damage prevention."
         },
         {
           "match": {
@@ -76,17 +76,18 @@
             "cr-111-tokens",
             "cr-613-layer-6",
             "cr-702-31-horsemanship",
-            "cr-714-sagas"
+            "cr-715-sagas"
           ],
           "capability_deps": [
             "trigger.saga.chapter_2_horse_doctors_horsemanship_token",
             "token.creation.fixed_definition",
             "continuous.ability.fixed_query_keyword_grant",
+            "combat.block.horsemanship",
             "counter.producer.saga_lore",
             "trigger.placement.apnap"
           ],
           "lowerable": true,
-          "reason": "Stage B runtime wired via GirlChapter2TokenHandler and StaticComponentSpec(FixedQueryKeywordGrantHandler for Doctors -> Horsemanship); awaiting trust promotion of trigger.saga.chapter_2_horse_doctors_horsemanship_token."
+          "reason": "Create a Horse carrying a source-pinned, controller-relative Horsemanship grant for Doctors."
         },
         {
           "match": {
@@ -112,7 +113,7 @@
             "p2-b2-18",
             "cr-603-7-delayed-triggers",
             "cr-701-56-time-travel",
-            "cr-714-sagas"
+            "cr-715-sagas"
           ],
           "capability_deps": [
             "trigger.saga.chapter_3_delayed_combat_damage_time_travel",
@@ -120,7 +121,9 @@
             "counter.producer.time_travel",
             "counter.producer.saga_lore",
             "trigger.event.normalized_damage",
-            "trigger.placement.apnap"
+            "trigger.placement.apnap",
+            "counter.placement.quantity_replacement",
+            "casting.lifecycle.fixed_zone_cast"
           ],
           "lowerable": true,
           "reason": "Stage B runtime wired via GirlChapter3DelayHandler and DelayedTrigger dispatching native time_travel; awaiting trust promotion of trigger.saga.chapter_3_delayed_combat_damage_time_travel."

@@ -123,7 +123,8 @@ def _term_predicates(term: str) -> tuple[dict[str, Any], ...] | None:
     if normalized.endswith(' creature') and normalized[:-9] in CREATURE_SUBTYPES:
         return (_query(types_any=('creature',), subtypes_any=(normalized[:-9],)),)
     if normalized.startswith('non-') and normalized.endswith(' creature'):
-        from _quorune_rules_native import native_excluded_creature_subtype_library_term
+        from ..native_rules import native
+        native_excluded_creature_subtype_library_term = native.native_excluded_creature_subtype_library_term
 
         subtype = native_excluded_creature_subtype_library_term(normalized)
         if subtype in CREATURE_SUBTYPES:
@@ -666,6 +667,21 @@ def _normalized_top_selection(
     top = normalized.casefold()
     top_land = "look at the top card of your library. if it's a land card, you may put it onto the battlefield tapped."
     normalized_top = top.replace("’", "'")
+    bottom_unselected = re.fullmatch(
+        r"look at the top card of your library\. if it's a (?P<quality>creature or planeswalker) card, "
+        r"you may reveal it and put it into your hand\. "
+        r"if you don't put the card into your hand, put it on the bottom of your library\.",
+        normalized_top,
+    )
+    if bottom_unselected:
+        alternatives = _selector_alternatives(bottom_unselected["quality"])
+        if not alternatives:
+            return None
+        return FixedLibrarySelectionEffectTemplate(
+            look_count=1, public_reveal=False, selected_reveal=True,
+            selection_policy="up_to_matching", minimum=0, maximum=1,
+            predicate_groups=(alternatives,), remainder_destination="library_bottom", remainder_order="chosen",
+        )
     optional_fixed_top = re.fullmatch(
         r"look at the top card of your library\. if it's a (?P<quality>land|creature|zombie) card, "
         r"you may reveal it and put it into your hand\. "

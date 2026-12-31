@@ -46,7 +46,8 @@ def fixed_attacking_card_entry_template(text):
     hand_return_prefix = None
     folded = material.casefold()
     if "tapped and attacking." in folded and folded.endswith("at the beginning of the next end step."):
-        from _quorune_rules_native import native_attacking_hand_return_prefix
+        from ..native_rules import native
+        native_attacking_hand_return_prefix = native.native_attacking_hand_return_prefix
 
         hand_return_prefix = native_attacking_hand_return_prefix(" ".join(material.split()))
     match = _ATTACKING.fullmatch(hand_return_prefix or material)

@@ -10,9 +10,11 @@ from pathlib import Path
 from types import SimpleNamespace
 import unittest
 
+from fake_runtime_support import FakeStateDictEventSink
 from quorune.carddb import CardDatabase
 from tests.common import resolve_pinned_card_db
 from quorune.model import CardInstance, PlayerState, StackItem
+from tests.engine_card_fixture_support import build_card_instance
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_choices.damage_removal_03_choices import (
@@ -36,9 +38,7 @@ from quorune.semantic_runtime.damage_removal_sudden_tempt_runtime import (
     TEMPT_WITH_IMMORTALITY_STATS_KEY,
     P2_B4_55_INTENT_TYPES,
     P2_B4_55_OPS,
-    SuddenDemiseIntent,
     TemptWithImmortalityFinalizeOpponentsIntent,
-    TemptWithImmortalityReanimateIntent,
     bind_p2_b4_55_effect,
 )
 
@@ -57,19 +57,10 @@ def _make_card(
     marked_damage: int = 0,
     annotations: dict | None = None,
 ) -> CardInstance:
-    anns = {"type_line": type_line, "colors": list(colors)}
-    if annotations:
-        anns.update(annotations)
-    return CardInstance(
-        object_id=object_id,
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=name,
-        marked_damage=marked_damage,
-        annotations=anns,
-        zone=zone,
-        owner=owner,
-        controller=controller or owner,
+    return build_card_instance(
+        object_id, ref, oracle_id, name, owner,
+        controller=controller, zone=zone, marked_damage=marked_damage,
+        annotations={"type_line": type_line, "colors": list(colors), **(annotations or {})},
     )
 
 
@@ -94,20 +85,10 @@ def _make_state_and_sink(cards: list[CardInstance], turn_order: tuple[str, ...] 
         annotations=[],
     )
 
-    class _Sink:
+    class _Sink(FakeStateDictEventSink):
         def __init__(self, st):
-            self.state = st
+            super().__init__(st)
             self.actor = turn_order[0]
-
-        def _log(self, actor, code, summary, details):
-            self.state.events.append(
-                {
-                    "actor": actor,
-                    "code": code,
-                    "summary": summary,
-                    "details": dict(details),
-                }
-            )
 
     return state, _Sink(state)
 

@@ -2,7 +2,8 @@
 
 from collections.abc import Mapping
 
-from _quorune_rules_native import native_harness_price_kind
+from ..native_rules import native
+native_harness_price_kind = native.native_harness_price_kind
 
 from ..attachment_references import AttachmentReferenceKind, AttachmentReferenceSpec
 from ..suspect_model import SUSPECT_CAPABILITY, SUSPECT_MECHANIC, SUSPECT_OPERATION
@@ -13,6 +14,7 @@ from ..permanent_designations import (
 from ..continuous_conditions import FIXED_PUBLIC_STATE_INTERVENING_COVERAGE
 from ..replacement.immutable import thaw_value
 from ..util import stable_json
+from .rdup_5_common import is_closed_node_capabilities_program
 from .permanent_predicate_capability_shapes import (
     direct_permanent_target_schema_is_closed, direct_target_predicate_capabilities,
 )
@@ -46,8 +48,39 @@ def suspect_descriptor_dependencies(effect):
     raise ValueError("Suspect requires a represented creature target, source or attached reference")
 
 
+def _reanimate_and_suspect_capabilities(effects, target_schema, mechanic_ids):
+    from .reanimation_capability_shapes import fixed_target_reanimation_node_capabilities
+
+    first, second = effects
+    if not isinstance(first, Mapping) or not isinstance(second, Mapping):
+        return ()
+    if dict(second) != {"op": SUSPECT_OPERATION, "card": "$target.0"}:
+        return ()
+    if not isinstance(target_schema, Mapping):
+        return ()
+    if target_schema.get("types_any") != ["creature"] and "creature" not in target_schema.get("types_all", ()):
+        return ()
+    if type(target_schema.get("count")) is not int or target_schema["count"] != 1:
+        return ()
+    reanimate_mechanics = tuple(m for m in mechanic_ids if m != SUSPECT_MECHANIC)
+    reanimate_caps = fixed_target_reanimation_node_capabilities(
+        effects=(first,), target_schema=target_schema, mechanic_ids=reanimate_mechanics,
+    )
+    if not reanimate_caps:
+        return ()
+    try:
+        suspect_caps = suspect_descriptor_dependencies(second)
+    except (TypeError, ValueError):
+        return ()
+    return tuple(dict.fromkeys((*reanimate_caps, *suspect_caps)))
+
+
 def suspect_node_capabilities(*, effects, target_schema, mechanic_ids):
-    if SUSPECT_MECHANIC not in mechanic_ids or len(effects) != 1:
+    if SUSPECT_MECHANIC not in mechanic_ids:
+        return ()
+    if len(effects) == 2:
+        return _reanimate_and_suspect_capabilities(effects, target_schema, mechanic_ids)
+    if len(effects) != 1:
         return ()
     effect = effects[0]
     try:
@@ -77,10 +110,7 @@ def suspect_node_capabilities(*, effects, target_schema, mechanic_ids):
 
 
 def is_closed_suspect_program(program):
-    required = suspect_node_capabilities(
-        effects=program.effects, target_schema=program.target_schema, mechanic_ids=program.coverage,
-    )
-    return bool(required) and set(required).issubset(program.capability_dependencies)
+    return is_closed_node_capabilities_program(suspect_node_capabilities, program)
 
 
 def harness_activation_capabilities(effects, target_schema, active_zone, cost_schema):

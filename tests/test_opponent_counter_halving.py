@@ -225,10 +225,9 @@ class OpponentCounterHalvingTests(InheritedNativeFixture, unittest.TestCase):
             self.assertTrue(control["strict_capability_ready"], control["blockers"])
 
     def test_genuine_counter_quantity_authority_withdrawal_denies_the_complete_original(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from scripts.update_capability_evidence import discover_tests
 
         raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
@@ -236,9 +235,7 @@ class OpponentCounterHalvingTests(InheritedNativeFixture, unittest.TestCase):
         document = deepcopy(raw)
         next(row for row in document["capabilities"] if row["id"] == PLACEMENT).update(
             status="blocked", blockers=["Scoped opponent counter halving authority withdrawal"])
-        registry = CapabilityRegistry(document)
-        index = build_index(registry_value=document, declaration_source=declarations, discovered_test_ids=known)
-        registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+        registry = build_verified_capability_registry(document, declaration_source=declarations, discovered_test_ids=known)
         closure = registry.closure((PLACEMENT,), profile=PROFILE)
         self.assertIn(f"status:{PLACEMENT}:blocked", closure.blockers)
         self.assertFalse(any("unverified" in blocker for blocker in closure.blockers))

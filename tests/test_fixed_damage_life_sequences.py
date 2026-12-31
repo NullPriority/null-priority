@@ -126,16 +126,10 @@ class DamageLifeNativeTests(InheritedNativeFixture,unittest.TestCase):
         s,source,private,extra=self.scene('Fear of Lost Teeth',zone='battlefield')
         p,=[p for p in s.engine.semantics.programs_for_oracle(source.oracle_id) if p.effects]
         self.assertIn(CAPABILITY,p.capability_dependencies)
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from capability_evidence_support import build_verified_capability_registry
         raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(c for c in raw['capabilities'] if c['id']==CAPABILITY).update(status='blocked',blockers=['sequence owner withdrawn'])
-        withheld=CapabilityRegistry(raw)
-        index=build_index(registry_value=raw,declaration_source=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json'),
-            discovered_test_ids=set(discover_tests(ROOT).values()))
-        withheld.mark_evidence_verified(validate_capability_evidence_index(index,registry=withheld))
+        withheld = build_verified_capability_registry(raw)
         text='When this creature enters, it deals 2 damage to any target and you gain 3 life.'
         self.assertNotEqual('exact',compile_oracle_card(records.record(text,'Creature — Human'),capability_registry=withheld,capability_profile='commander_review').status)
         self.assertEqual('exact',compile_oracle_card(records.record('Draw a card.','Instant'),capability_registry=withheld,capability_profile='commander_review').status)

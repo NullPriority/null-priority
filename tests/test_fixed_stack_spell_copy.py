@@ -14,7 +14,7 @@ import unittest
 from unittest import mock
 
 from common import ROOT
-from quorune.carddb import CardDatabase, CardRecord
+from quorune.carddb import CardRecord
 from quorune.card_programs import bind_card_program_runtime
 from quorune.card_programs.adapters import compile_best_available_card_program
 from quorune.card_programs.validation import program_source_is_current

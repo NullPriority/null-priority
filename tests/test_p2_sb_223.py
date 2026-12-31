@@ -12,7 +12,9 @@ import pathlib
 import unittest
 from typing import Any
 
-from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerState, StackItem
+from fake_runtime_support import ConfigurableEventSink
+from quorune.model import CardInstance, Event, GameState, StackItem
+from tests.engine_card_fixture_support import build_card_instance
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_choices.tokens_counters_14_choices import (
@@ -36,6 +38,7 @@ from quorune.semantic_runtime.tokens_counters_waterbending_sold_runtime import (
     WaterbendingLessonIntent,
 )
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
+from runtime_assertion_support import make_basic_state as _make_basic_state
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[1]
 WIRE_SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b5_43.json"
@@ -56,22 +59,11 @@ def _make_card(
     tapped: bool = False,
     annotations: dict[str, Any] | None = None,
 ) -> CardInstance:
-    ann: dict[str, Any] = {"type_line": type_line}
-    if annotations:
-        ann.update(annotations)
-    card = CardInstance(
-        object_id=oid,
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=name,
-        marked_damage=marked_damage,
-        annotations=ann,
-        zone=zone,
-        owner=owner,
-        controller=controller if controller is not None else owner,
+    return build_card_instance(
+        oid, ref, oracle_id, name, owner,
+        controller=controller, zone=zone, marked_damage=marked_damage, tapped=tapped,
+        annotations={"type_line": type_line, **(annotations or {})},
     )
-    card.tapped = tapped
-    return card
 
 
 def _make_state(
@@ -81,50 +73,32 @@ def _make_state(
     active_player: str = "p1",
     turn_sequence: int = 1,
 ) -> GameState:
-    players = {seat: PlayerState(seat=seat, name=seat, in_game=True) for seat in seats}
-    card_map: dict[str, CardInstance] = {}
-    for card in cards or ():
-        card_map[card.object_id] = card
-        bucket_owner = card.controller if card.zone == "battlefield" else card.owner
-        if bucket_owner in players:
-            players[bucket_owner].zones.setdefault(card.zone, []).append(card.object_id)
-    state = GameState(
-        game_id="test_p2_sb_223",
-        config=GameConfig(seed=42),
-        players=players,
-        turn_order=list(seats),
-        cards=card_map,
+    state = _make_basic_state(
+        "test_p2_sb_223",
+        seats=seats,
+        active_player=active_player,
+        seed=42,
+        turn_sequence=turn_sequence,
         deck_names={seat: f"deck_{seat}" for seat in seats},
         commander_oracle_ids={seat: () for seat in seats},
-        current_turn=None,
-        last_normal_turn_player=None,
     )
-    state.active_player = active_player
-    state.turn_sequence = turn_sequence
+    for card in cards or ():
+        state.cards[card.object_id] = card
+        bucket_owner = card.controller if card.zone == "battlefield" else card.owner
+        if bucket_owner in state.players:
+            state.players[bucket_owner].zones.setdefault(card.zone, []).append(card.object_id)
     return state
 
 
-class _TestSink:
-    def __init__(self, state: GameState, actor: str = "p1") -> None:
-        self.state = state
-        self.actor = actor
-        self.card_db = None
+class _TestSink(ConfigurableEventSink):
+    _revision_mode = "state_getattr"
+    _turn_seq_mode = "state_getattr_0"
+    _active_player_mode = "state_getattr_actor"
+    _getattr_phase_step = True
 
-    def _log(self, actor: str, code: str, summary: str, details: dict[str, Any]) -> None:
-        self.state.events.append(
-            Event(
-                event_id=len(self.state.events) + 1,
-                revision=int(getattr(self.state, "revision", 0) or 0),
-                turn_sequence=int(getattr(self.state, "turn_sequence", 0) or 0),
-                active_player=getattr(self.state, "active_player", None),
-                phase=str(getattr(self.state, "phase", "") or ""),
-                step=str(getattr(self.state, "step", "") or ""),
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
+    def __init__(self, state: GameState, actor: str = "p1") -> None:
+        super().__init__(state, None)
+        self.actor = actor
 
 
 def _add_damage_event(

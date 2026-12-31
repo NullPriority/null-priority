@@ -12,7 +12,6 @@ from ..semantic_runtime.damage_removal_08_runtime import (
     BUMI_BASH_CAPABILITY,
     BUMI_BASH_HANDLER_ID,
     BUMI_BASH_MODE_DAMAGE,
-    BUMI_BASH_MODE_DESTROY,
     BUMI_BASH_MODES,
     BUMI_BASH_NAME,
     BUMI_BASH_OP,
@@ -31,7 +30,6 @@ from ..semantic_runtime.damage_removal_08_runtime import (
     legal_bumi_bash_targets,
     legal_razor_rings_targets,
 )
-from .model import prepare_choice_request
 from .model import (
     ObjectChoice,
     ScalarChoice,
@@ -39,8 +37,19 @@ from .model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    capability_choice_context,
+    choice_source_binding,
+    intent_completion,
+    prepare_choice_request,
+    shared_actor_source_turn_seq,
+    shared_bind_continuation_source,
 )
-from .semantic_choice_helpers_01 import shared_extract_str_01e289f5 as _extract_str
+from .response_extraction import (
+    shared_extract_single_for_keys,
+    shared_extract_single_ref_for_keys,
+    shared_extract_str_01e289f5 as _extract_str,
+)
 from ..semantic_runtime.damage_removal_fertilid_sunder_runtime import (
     FERTILIDS_FAVOR_CAPABILITY,
     FERTILIDS_FAVOR_COUNTERS_HANDLER_ID,
@@ -54,7 +63,6 @@ from ..semantic_runtime.damage_removal_fertilid_sunder_runtime import (
     SUNDER_DESTROY_HANDLER_ID,
     SUNDER_DESTROY_OP,
     SUNDER_MODE_DESTROY,
-    SUNDER_MODE_TRANSFORM,
     SUNDER_THE_GATEWAY_CAPABILITY,
     SUNDER_THE_GATEWAY_HANDLER_ID,
     SUNDER_THE_GATEWAY_NAME,
@@ -86,16 +94,6 @@ from ..semantic_runtime.damage_removal_flames_homing_runtime import (
     _legal_creature_refs,
     _legal_opponent_creature_refs,
 )
-from .model import (
-    ObjectChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
-)
-from .model import automatic_preparation, intent_completion
-from .model import capability_choice_context
-from .model import choice_source_binding
 
 
 # === p2_b5_44_choices ===
@@ -343,9 +341,7 @@ class BumiBashChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_44_version for {BUMI_BASH_NAME}"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         available_modes = legal_bumi_bash_modes(context)
         land_count = count_controlled_lands(context, actor)
 
@@ -458,9 +454,7 @@ class BumiBashChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_44_version for {BUMI_BASH_NAME}"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         available_modes = legal_bumi_bash_modes(context)
 
         mode = _validate_bumi_bash_mode(_extract_str(response, "mode", "value"))
@@ -674,26 +668,12 @@ P2_B5_44_CHOICE_HANDLERS = (
 
 # === p2_b6_39_choices ===
 def _extract_single_value(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, (list, tuple)) and len(response) == 1 and isinstance(response[0], str):
-        return response[0]
-    if isinstance(response, Mapping):
-        for key in (
-            field_name,
-            "target_player",
-            "counter_target_ref",
-            "land_ref",
-            "target_ref",
-            "incubator_ref",
-            "mode",
-            "value",
-            "choice",
-            "target",
-        ):
-            if key in response:
-                return _extract_single_value(response[key], field_name)
-    raise SemanticChoiceError(f"Unsupported single-value response: {type(response).__name__}")
+    return shared_extract_single_for_keys(
+        response,
+        field_name,
+        ("target_player", "counter_target_ref", "land_ref", "target_ref", "incubator_ref", "mode", "value", "choice", "target"),
+        kind_label="single-value",
+    )
 
 
 @dataclass(frozen=True)
@@ -1121,20 +1101,10 @@ P2_B6_39_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 # === p2_b7_25_choices ===
 def _extract_single_ref(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, (list, tuple)):
-        if len(response) != 1 or not isinstance(response[0], str):
-            raise SemanticChoiceError(
-                f"Expected single ref for '{field_name}', got {response!r}"
-            )
-        return response[0]
-    if isinstance(response, Mapping):
-        for key in (field_name, "selected_refs", "refs", "value", "choice"):
-            if key in response:
-                return _extract_single_ref(response.get(key), field_name)
-    raise SemanticChoiceError(
-        f"Expected single ref response for '{field_name}', got {type(response).__name__}"
+    return shared_extract_single_ref_for_keys(
+        response, field_name, ('selected_refs', 'refs', 'value', 'choice'),
+        list_error="Expected single ref for '{field}', got {response!r}",
+        error_template="Expected single ref response for '{field}', got {type}",
     )
 
 
@@ -1154,9 +1124,7 @@ class FlamesOfTheRazeBoarChoiceHandler:
     ) -> SemanticChoicePreparation:
         controller, source_ref = choice_source_binding(effect, item)
         legal_refs = _legal_opponent_creature_refs(host_or_query, controller)
-        cont = dict(effect)
-        cont["controller"] = controller
-        cont["source_ref"] = source_ref
+        cont = shared_bind_continuation_source(effect, controller, source_ref)
 
         prebound = effect.get("target_ref")
         if isinstance(prebound, str) and prebound and prebound in legal_refs:
@@ -1238,9 +1206,7 @@ class HomingLightningChoiceHandler:
     ) -> SemanticChoicePreparation:
         controller, source_ref = choice_source_binding(effect, item)
         legal_refs = _legal_creature_refs(host_or_query, controller)
-        cont = dict(effect)
-        cont["controller"] = controller
-        cont["source_ref"] = source_ref
+        cont = shared_bind_continuation_source(effect, controller, source_ref)
 
         prebound = effect.get("target_ref")
         if isinstance(prebound, str) and prebound and prebound in legal_refs:

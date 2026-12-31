@@ -17,9 +17,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from ..characteristic_evaluation import type_parts
-from .context import SemanticNodeError
-from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
+from .context import SemanticNodeError, shared_resolve_state_cards, shared_resolve_state_player
+from .effect_source_binding import bind_controller_source_object_fields as _bind_source_object_fields
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -53,28 +52,36 @@ P2_B7_41_OPS: frozenset[str] = frozenset({BRIGHTFLAME_OP, CEREBRAL_VORTEX_OP})
 # Generic helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 
 
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_6554e55c as _current_turn_sequence
+from .state_access import current_turn_sequence_direct as _current_turn_sequence
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_f4d5c2a5 as _ensure_stats_list
+from .state_mutators import ensure_stats_list as _ensure_stats_list
 
 
-from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
+from .event_logging import log_sink_event as _log_event
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_e07b1332 as _card_by_ref
+from .card_lookup import card_by_key_or_ref_str as _card_by_ref
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_oid_687b2761 as _card_by_oid
+from .card_lookup import card_by_oid as _card_by_oid
 
 
-from .semantic_runtime_helpers_01 import shared_card_type_line_09ca151d as _card_type_line
 
 
-from .semantic_runtime_helpers_02 import shared_is_creature_card_7d799f5b as _is_creature_card
+from ..characteristic_evaluation import type_parts
+from .card_type_queries import card_type_line_ann_db_oid as _card_type_line
+
+
+def _is_creature_card(host_or_query: Any, card: Any) -> bool:
+    tl = _card_type_line(host_or_query, card)
+    if not tl:
+        return False
+    types, _subtypes, _supertypes = type_parts(tl)
+    return "creature" in types
 
 
 def _normalize_colors(raw: Any) -> frozenset[str]:
@@ -131,33 +138,24 @@ def _card_colors(host_or_query: Any, card: Any) -> frozenset[str]:
     return frozenset()
 
 
-from .semantic_runtime_helpers_01 import shared_resolve_x_value_0c7b331e as _resolve_x_value
+from .query_effect_amounts import resolve_x_value as _resolve_x_value
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 
 def _resolve_target_ref(effect: Mapping[str, Any], item: Any) -> str:
-    for key in ("target_ref", "target_creature_ref", "target"):
-        raw = effect.get(key)
-        if isinstance(raw, str) and raw.strip():
-            return raw.strip()
-    targets = effect.get("targets")
-    if isinstance(targets, (list, tuple)) and targets:
-        first = targets[0]
-        if isinstance(first, str) and first.strip():
-            return first.strip()
-        if isinstance(first, Mapping):
-            for key in ("ref", "target_ref", "object_id"):
-                val = first.get(key)
-                if isinstance(val, str) and val.strip():
-                    return val.strip()
+    keys = ("target_ref", "target_creature_ref", "target")
+    containers: list[Mapping[str, Any]] = [effect]
     context = getattr(item, "context", None)
     if isinstance(context, Mapping):
-        for key in ("target_ref", "target_creature_ref", "target"):
-            raw = context.get(key)
+        containers.append(context)
+    for mapping in containers:
+        for key in keys:
+            raw = mapping.get(key)
             if isinstance(raw, str) and raw.strip():
                 return raw.strip()
-        ctx_targets = context.get("targets")
-        if isinstance(ctx_targets, (list, tuple)) and ctx_targets:
-            first = ctx_targets[0]
+        targets = mapping.get("targets")
+        if isinstance(targets, (list, tuple)) and targets:
+            first = targets[0]
             if isinstance(first, str) and first.strip():
                 return first.strip()
             if isinstance(first, Mapping):
@@ -214,8 +212,7 @@ def _battlefield_creatures_sharing_color(
         # CR 105.4: colorless is not a color; colorless creatures share no colors.
         return affected
 
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     seen: set[str] = {target_oid}
     for card in cards.values():
         oid = str(getattr(card, "object_id", "") or "")
@@ -264,29 +261,18 @@ def _increment_drawn_this_turn(state: Any, pstate: Any, count: int) -> int:
     return updated
 
 
-def _move_card_to_hand(sink: Any, card: Any, seat: str) -> None:
+def _move_card_to_hand(sink: Any, card: Any, controller: str) -> None:
+    if card is None:
+        return
     oid = str(getattr(card, "object_id", "") or "")
-    if callable(getattr(sink, "active_seats", None)) and callable(getattr(sink, "move_card", None)):
-        from ..zone_transitions import ZoneTransitionOwner
-
-        ZoneTransitionOwner(sink).move_card(oid, "hand", controller=seat)
+    if not oid:
         return
-    if callable(getattr(sink, "move_card", None)):
-        sink.move_card(oid, "hand", controller=seat)
-        return
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(seat)
-    if pstate is not None:
-        zones = getattr(pstate, "zones", None)
-        if isinstance(zones, dict):
-            library = zones.setdefault("library", [])
-            hand = zones.setdefault("hand", [])
-            if oid in library:
-                library.remove(oid)
-            if oid not in hand:
-                hand.append(oid)
-    card.zone = "hand"
+    owner_seat = str(getattr(card, "owner", None) or controller or "")
+    dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(oid, "hand", controller=owner_seat or None),
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -324,9 +310,7 @@ def _execute_brightflame(
     sink: Any,
     intent: BrightflameIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(intent.controller)
+    state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
     if pstate is None:
         raise SemanticNodeError(f"Unknown controller seat '{intent.controller}'")
 

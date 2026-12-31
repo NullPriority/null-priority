@@ -1,6 +1,7 @@
 """Unit, compiler-wiring, fail-closed, and ruling tests for **Indulge // Excess**."""
 
 from __future__ import annotations
+from capability_registry_support import registry_with_fragment_caps_from_path
 
 import ast
 from dataclasses import dataclass, field
@@ -9,6 +10,12 @@ from pathlib import Path
 import sys
 from typing import Any
 import unittest
+from fake_query_host_support import TupleLogHost
+from stub_state_support import (
+    StubFiveZonePlayer as _StubPlayer,
+    StubMinimalStackItem as _StubStackItem,
+    StubTurnState,
+)
 
 TESTS_DIR = Path(__file__).resolve().parent
 if str(TESTS_DIR) not in sys.path:
@@ -71,61 +78,12 @@ INDULGE_EXCESS_ORACLE_ID = "abcb5b99-bf5e-402f-97a2-abb1ab39dd72"
 
 
 def _registry_with_fragment_caps(base: CapabilityRegistry) -> CapabilityRegistry:
-    raw = read_capability_registry_document(
-        REPO_ROOT / "quorune" / "rules" / "capability-registry.json"
-    )
-    frag = json.loads(FRAGMENT_PATH.read_text(encoding="utf-8"))
-    caps = raw["capabilities"]
-    entries = caps if isinstance(caps, list) else list(caps.values())
-    template = next(c for c in entries if c.get("status") == "trusted")
-    existing_ids = {c["id"] for c in entries}
-    for cap in frag["capabilities"]:
-        promoted = dict(template)
-        promoted["id"] = cap["id"]
-        promoted["version"] = cap["version"]
-        promoted["status"] = "trusted"
-        promoted["official_rules"] = list(cap["official_rules"])
-        promoted["supported_profiles"] = list(cap["supported_profiles"])
-        promoted["dependencies"] = list(cap["dependencies"])
-        promoted["implementation_components"] = list(cap["implementation_components"])
-        promoted["blockers"] = []
-        tests = list(cap["tests"])
-        for test_field in (
-            "positive_tests",
-            "negative_tests",
-            "interaction_tests",
-            "multiplayer_tests",
-            "privacy_tests",
-            "replay_tests",
-        ):
-            promoted[test_field] = tests
-        if cap["id"] in existing_ids:
-            for idx, entry in enumerate(entries):
-                if entry["id"] == cap["id"]:
-                    entries[idx] = promoted
-                    break
-        else:
-            entries.append(promoted)
-            existing_ids.add(cap["id"])
-    raw["capabilities"] = entries
-    reg = CapabilityRegistry(raw)
-    reg.mark_evidence_verified(base.evidence_fingerprint)
-    return reg
+    raw = read_capability_registry_document(REPO_ROOT / "quorune" / "rules" / "capability-registry.json")
+    return registry_with_fragment_caps_from_path(base, raw, FRAGMENT_PATH)
 
 
 @dataclass
-class _StubPlayer:
-    seat: str
-    in_game: bool = True
-    zones: dict[str, list[str]] = field(
-        default_factory=lambda: {"battlefield": [], "graveyard": [], "hand": [], "exile": [], "library": []}
-    )
-    stats: dict[str, Any] = field(default_factory=dict)
-
-
-@dataclass
-class _StubState:
-    players: dict[str, _StubPlayer]
+class _StubState(StubTurnState):
     cards: dict[str, Any] = field(default_factory=dict)
     turn_sequence: int = 3
     turn_history: Any = None
@@ -147,18 +105,9 @@ class _StubDelayedTrigger:
     expires_turn_sequence: int | None
 
 
-@dataclass
-class _StubStackItem:
-    ref: str
-    controller: str
-    card_object_id: str | None = None
-    context: dict[str, Any] = field(default_factory=dict)
-
-
-class _StubHost:
+class _StubHost(TupleLogHost):
     def __init__(self, state: _StubState, *, with_scheduler: bool = True) -> None:
-        self.state = state
-        self.logs: list[tuple[str, str, str, dict[str, Any]]] = []
+        super().__init__(state)
         self.scheduled_triggers: list[_StubDelayedTrigger] = []
         self._with_scheduler = with_scheduler
         if with_scheduler:
@@ -181,9 +130,6 @@ class _StubHost:
         )
         self.scheduled_triggers.append(trigger)
         return trigger
-
-    def _log(self, actor: str, code: str, summary: str, details: dict[str, Any]) -> None:
-        self.logs.append((actor, code, summary, details))
 
 
 def _make_host(

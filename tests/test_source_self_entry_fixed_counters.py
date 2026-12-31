@@ -2,13 +2,14 @@
 import scenario_protocol_fixture as scenario
 from copy import deepcopy
 from dataclasses import replace
+import json
 from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
-from inherited_composition_fixture import InheritedNativeFixture
+from inherited_composition_fixture import InheritedNativeFixture, SelectedCatalogFixture
 import test_recipient_control as seat_actions
 from test_granted_skulk import record
 from quorune.abilities import parse_activated_abilities
@@ -21,7 +22,7 @@ from quorune.source_self_entry_counter_model import (
     CAPABILITY, FIELD, FixedSelfEntryCounter, compile_source_self_entry_counter,
     source_self_entry_counter_from_effect,
 )
-from scripts.build_test_database import build_fixture_database
+from scripts.build_test_database import _card_payload, build_fixture_database
 from quorune.activation_cost_modifiers import (
     OPPONENT_CONTROLLED_ACTIVATION_CAPABILITY, OpponentControlledActivationReduction,
     ability_local_mana_reduction_from_dict, ability_local_reduction_origin_is_supported,
@@ -31,6 +32,24 @@ from native_database_fixture import native_database_teardown, finish_bound_nativ
 
 
 class SourceSelfEntryCounterModelTests(unittest.TestCase):
+    def test_finality_has_one_versioned_counter_and_cannot_reinterpret_legacy_stats(self):
+        body = 'Return this card from your graveyard to the battlefield with a finality counter on it.'
+        spec = compile_self_zone_move(self.ability('{2}{B}{B}: ' + body))
+        expected = {'counter_name': 'finality', 'amount': 1, 'version': 2}
+        self.assertEqual(expected, spec.effect()[FIELD])
+        self.assertEqual(spec, SelfZoneMoveSpec.from_dict(spec.to_dict()))
+        self.assertEqual({'counter_name': '+1/+1', 'amount': 1, 'version': 1},
+                         FixedSelfEntryCounter(1).to_dict())
+        for invalid in ({'version': 1}, {'counter_name': '+1/+1'}, {'amount': 2}, {'amount': True}):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                FixedSelfEntryCounter.from_dict({**expected, **invalid})
+        with self.assertRaises(ValueError):
+            source_self_entry_counter_from_effect({**spec.effect(), 'tapped': True})
+        with self.assertRaises(SelfZoneMoveError):
+            replace(spec, entry_counter=FixedSelfEntryCounter(1))
+        for text in ('two finality counters', 'a shield counter', 'a finality counter and a +1/+1 counter'):
+            self.assertIsNone(compile_source_self_entry_counter(body.replace('a finality counter', text)))
+
     def ability(self, text):
         ability, = parse_activated_abilities(card_name='Generic Source Entry', oracle_text=text)
         return ability
@@ -94,6 +113,7 @@ class SourceSelfEntryCounterModelTests(unittest.TestCase):
         node, = ir.faces[0].nodes
         self.assertTrue({CAPABILITY, 'counter.producer.effect_entry', 'zone.self_move.activated'}
                         <= set(node.capability_dependencies))
+        self.assertNotIn('counter.rule.finality', node.capability_dependencies)
         self.assertEqual('graveyard', node.active_zone)
         self.assertEqual(1, len(node.effects))
         self.assertEqual(2, node.effects[0][FIELD]['amount'])
@@ -432,3 +452,170 @@ class SourceSelfEntryCounterNativeTests(InheritedNativeFixture, unittest.TestCas
         method = 'test_actual_retrofitted_enters_tapped_with_counters_before_lethal_static_toughness'
         with patch.object(CommanderEngine, 'move_object_intent', omit):
             with self.assertRaises(AssertionError):getattr(type(self)(method), method)()
+
+
+class DeliriumSelfEntryTests(SelectedCatalogFixture, unittest.TestCase):
+    activate = SourceSelfEntryCounterNativeTests.activate
+    offered = SourceSelfEntryCounterNativeTests.offered
+    reject = SourceSelfEntryCounterNativeTests.reject
+    finish = SourceSelfEntryCounterNativeTests.finish
+
+    def setUp(self):
+        self.use_selected_catalog()
+
+    def board(self, seed, *, fourth_type=True):
+        game = self.session(seed)
+        source = self.add(game.engine, 'Resurrected Cultist', zone='graveyard')
+        # The source provides creature. One artifact land contributes two more types.
+        self.add(game.engine, 'Darksteel Citadel', zone='graveyard')
+        instant = self.add(game.engine, 'Counterspell', zone='graveyard', seat='A' if fourth_type else 'B')
+        private = self.add(game.engine, 'Boomerang', zone='hand', seat='C', ref='private-delirium-control')
+        self.assert_closed(game, source)
+        programs = game.engine.semantics.programs_for_oracle(source.oracle_id)
+        self.assertTrue(programs)
+        self.assertTrue(all(game.engine.semantic_program_is_current_trusted(p) for p in programs))
+        return game, source, instant, private
+
+    def test_exact_selected_source_and_binding_require_finality_and_activation(self):
+        card = self.db.lookup('Resurrected Cultist', fuzzy=False)
+        fixture = json.loads((ROOT / 'tests/fixtures/activation-public-state-cards.json').read_bytes())
+        expected, = (row for row in fixture['cards'] if row.get('name') == card.name)
+        self.assertEqual('8b6d37a7-a88e-45dd-b45e-642a44caaf05', card.oracle_id)
+        self.assertEqual('not_legal', expected['legalities']['future'])
+        self.assertEqual(expected, _card_payload(card))
+        rulings = [row for row in fixture['rulings'] if row['oracle_id'] == card.oracle_id]
+        self.assertEqual(4, len(rulings))
+        self.assertCountEqual(rulings, [
+            dict(oracle_id=r.oracle_id, published_at=r.published_at, source=r.source, comment=r.comment)
+            for r in self.db.rulings(card)
+        ])
+        ir = compile_oracle_card(card, capability_registry=self.registry, capability_profile='commander_review')
+        self.assertEqual('exact', ir.status, ir.material_residuals)
+        self.assertFalse(ir.material_residuals)
+        node, = ir.faces[0].nodes
+        self.assertEqual(card.oracle_text, node.text)
+        self.assertEqual(('activate', 'graveyard'), (node.event, node.active_zone))
+        self.assertIsNone(node.target_schema)
+        self.assertTrue({CAPABILITY, 'counter.rule.finality', 'counter.producer.effect_entry',
+                         'zone.self_move.activated'} <= set(node.capability_dependencies))
+        game, source, _, _ = self.board(1226101)
+        program, = (p for p in game.engine.semantics.programs_for_oracle(source.oracle_id) if p.event == 'activate')
+        for cap in ('counter.rule.finality', CAPABILITY):
+            deps = tuple(c for c in program.capability_dependencies if c != cap)
+            stripped = replace(program, coverage=(), capability_dependencies=deps,
+                               capability_closure=self.registry.closure(deps, profile='commander_review').to_dict())
+            report = bind_semantic_program_runtime(stripped, capability_registry=self.registry, profile='commander_review')
+            self.assertFalse(report['strict'], report)
+
+    def test_withdrawing_finality_denies_only_the_finality_entry(self):
+        from quorune.rules.capabilities import CapabilityRegistry, read_capability_registry_document
+
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
+        finality = next(row for row in raw['capabilities'] if row['id'] == 'counter.rule.finality')
+        finality.update(status='blocked', blockers=['Independent finality requirement test'])
+        registry = CapabilityRegistry(raw)
+        registry.mark_evidence_verified(self.registry.evidence_fingerprint)
+        for name, allowed in (('Resurrected Cultist', False), ('Retrofitted Transmogrant', True)):
+            with self.subTest(name=name):
+                card = self.db.lookup(name, fuzzy=False)
+                ir = compile_oracle_card(card, capability_registry=registry, capability_profile='commander_review')
+                self.assertEqual(allowed, ir.status == 'exact', ir.material_residuals)
+
+    def test_normal_hand_cast_is_a_four_one_without_a_finality_counter(self):
+        game = self.session(1226100)
+        source = self.add(game.engine, 'Resurrected Cultist', zone='hand')
+        private = self.add(game.engine, 'Counterspell', seat='C', zone='hand')
+        scenario.prepare_checkpoint(self, game, source, mana={'C': 2, 'B': 1})
+        self.assertIsNone(self.offered(game, source))
+        self.cast(game, 'A', source)
+        self.assertFalse(any(game.state.players['A'].mana_pool.values()))
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual('battlefield', game.state.cards[source.object_id].zone)
+        self.assertFalse(game.state.cards[source.object_id].counters)
+        self.assertEqual((4, 1), tuple(game.engine._numeric_stat(source.object_id, key)
+                                       for key in ('power', 'toughness')))
+        self.finish(game, private)
+
+    def test_type_threshold_owner_timing_and_black_price_are_all_required(self):
+        for case in ('three types', 'other turn', 'wrong color'):
+            with self.subTest(case=case):
+                game, source, _, private = self.board(1226102, fourth_type=case != 'three types')
+                if case == 'three types':
+                    self.add(game.engine, 'Mountain', zone='graveyard')
+                    self.add(game.engine, 'Grizzly Bears', zone='graveyard')
+                mana = {'C': 3, 'B': 1} if case == 'wrong color' else {'C': 2, 'B': 2}
+                scenario.prepare_checkpoint(self, game, active='B' if case == 'other turn' else 'A', mana=mana)
+                self.assertIsNone(self.offered(game, source))
+                self.reject(game, 'A', {'action_id': 'activate:' + source.ref + ':ab1', 'pay': 'auto'})
+                self.assertEqual('graveyard', game.state.cards[source.object_id].zone)
+                self.finish(game, private)
+
+    def test_source_incarnation_is_rechecked_but_delirium_is_an_activation_gate(self):
+        for exile_source in (False, True):
+            with self.subTest(exile_source=exile_source):
+                game, source, instant, private = self.board(1226103 + exile_source)
+                response = self.add(game.engine, 'Cremate', seat='B', zone='hand')
+                self.add(game.engine, 'Swamp', seat='B')
+                scenario.prepare_checkpoint(self, game, response, mana={'C': 4, 'B': 4})
+                self.activate(game, source)
+                self.assertEqual('graveyard', game.state.cards[source.object_id].zone)
+                self.assertFalse(game.state.cards[source.object_id].counters)
+                self.assertIsNone(self.offered(game, source))  # Enough mana, but the stack isn't empty.
+                self.cast(game, 'B', response, [source.ref if exile_source else instant.ref])
+                self.resolve_top(game)
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                current = game.state.cards[source.object_id]
+                self.assertEqual('exile' if exile_source else 'battlefield', current.zone)
+                self.assertEqual(0 if exile_source else 1, current.counters.get('finality', 0))
+                self.assertEqual('graveyard' if exile_source else 'exile', game.state.cards[instant.object_id].zone)
+                self.finish(game, private)
+
+    def test_finality_entry_death_removal_and_non_graveyard_move(self):
+        for index, case in enumerate(('lethal', 'remove', 'bounce', 'double', 'prevent', 'ability loss')):
+            with self.subTest(case=case):
+                game, source, _, private = self.board(1226110 + index)
+                if case == 'remove':
+                    hexmage = self.add(game.engine, 'Vampire Hexmage')
+                    self.assert_closed(game, hexmage)
+                if case in ('double', 'prevent'):
+                    modifier = self.add(game.engine, 'Doubling Season' if case == 'double' else 'Solemnity')
+                    self.assert_closed(game, modifier)
+                if case == 'ability loss':
+                    loss = self.add(game.engine, 'Dress Down', seat='B', zone='hand')
+                    witness = self.add(game.engine, 'Vampire Hexmage')
+                    game.state.players['B'].mana_pool.update({'C': 1, 'U': 1})
+                bounce = case == 'bounce'
+                removal = self.add(game.engine, 'Unsummon' if bounce else 'Shock', seat='B', zone='hand')
+                self.add(game.engine, 'Island' if bounce else 'Mountain', seat='B')
+                scenario.prepare_checkpoint(self, game, removal, mana={'C': 2, 'B': 2})
+                self.activate(game, source)
+                self.assertFalse(any(game.state.players['A'].mana_pool.values()))
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                current = game.state.cards[source.object_id]
+                self.assertEqual('battlefield', current.zone)
+                self.assertFalse(current.tapped)
+                self.assertEqual((4, 1), tuple(game.engine._numeric_stat(current.object_id, key)
+                                               for key in ('power', 'toughness')))
+                expected = {'double': 2, 'prevent': 0}.get(case, 1)
+                self.assertEqual(expected, current.counters.get('finality', 0))
+                if case == 'ability loss':
+                    self.assertIn('first strike', game.engine._combat_keywords(game.state.cards[witness.object_id]))
+                    self.cast(game, 'B', loss)
+                    self.assertIsNone(self.resolve(game))
+                    self.assertNotIn('first strike', game.engine._combat_keywords(game.state.cards[witness.object_id]))
+                    self.assertEqual(1, game.state.cards[source.object_id].counters.get('finality'))
+                if case == 'remove':
+                    action = self.offered(game, hexmage)
+                    command = {'action_id': action['id'], 'targets': [current.ref], 'pay': 'auto'}
+                    scenario.accepted_action(self, game.act, 'pilot:A', command)
+                    self.assertIsNone(self.resolve(game))
+                    self.assertEqual('graveyard', game.state.cards[hexmage.object_id].zone)
+                    self.assertFalse(game.state.cards[source.object_id].counters)
+                self.cast(game, 'B', removal, [current.ref])
+                self.assertIsNone(self.resolve(game))
+                destination = 'hand' if bounce else 'graveyard' if case in ('remove', 'prevent') else 'exile'
+                self.assertEqual(destination, game.state.cards[source.object_id].zone)
+                self.assertFalse(game.state.cards[source.object_id].counters)
+                self.finish(game, private)

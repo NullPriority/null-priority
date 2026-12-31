@@ -86,6 +86,32 @@ def fixed_impulse_access_effect_template(text: str) -> FixedImpulseAccessTemplat
 UPKEEP_EXILE_TYPE_TOKENS_TEMPLATE = "upkeep-exile-type-tokens-v1"
 
 
+def optional_latest_cast_node(*, material_line, **source):
+    text = " ".join(material_line.split())
+    if not text.casefold().endswith("until you exile another card with this creature."):
+        return None
+    from ..rules.controller_top_exile_activation import (
+        CAST_LATEST_REQUIRED, CAST_LATEST_TEMPLATE, cast_latest_condition, cast_latest_offer,
+    )
+    from .gated_node import build_gated_triggered_node
+    from .optional_effect_templates import FIXED_OPTIONAL_EFFECT_MECHANIC
+    from .spell_cast_predicates import fixed_spell_cast_binding_spec
+
+    cast = fixed_spell_cast_binding_spec(text)
+    if (cast is None or cast.subject.event_condition != cast_latest_condition()
+            or cast.body.casefold() != (
+                "you may exile the top card of your library. if you do, you may play that card "
+                "until you exile another card with this creature."
+            )):
+        return None
+    return build_gated_triggered_node(
+        **source, event="spell.cast", template_id=CAST_LATEST_TEMPLATE,
+        dependencies=CAST_LATEST_REQUIRED, event_condition=cast.subject.event_condition, effects=(cast_latest_offer(),),
+        mechanics=("cr-603-handling-triggered-abilities", FIXED_OPTIONAL_EFFECT_MECHANIC),
+        reason="Only an actual optional exile replaces the prior permission of this source and controller",
+    )
+
+
 def upkeep_exile_type_tokens_trigger_result(binding, text):
     from ..impulse_access_model import upkeep_exile_type_tokens_effect
 
@@ -136,3 +162,25 @@ __all__ = [
     "IMPULSE_ACCESS_CAPABILITY_ID",
     "IMPULSE_ACCESS_MECHANIC_ID",
 ]
+
+
+def goblin_death_cast_node(*, material_line, **context):
+    if " ".join(material_line.split()) != (
+        "Whenever this creature or another Goblin you control dies, exile the top card of your library. "
+        "If it's a Goblin creature card, you may cast that card until the end of your next turn."
+    ):
+        return None
+    from ..impulse_access_model import goblin_death_cast_effect
+    from ..rules.impulse_access_capability_shapes import (
+        GOBLIN_DEATH_CAST_DEPENDENCIES, GOBLIN_DEATH_CAST_TEMPLATE, goblin_death_condition,
+    )
+    from .gated_node import build_gated_triggered_node
+
+    return build_gated_triggered_node(
+        **context, template_id=GOBLIN_DEATH_CAST_TEMPLATE, dependencies=GOBLIN_DEATH_CAST_DEPENDENCIES,
+        event="permanent.graveyard", event_condition=goblin_death_condition(),
+        effects=(goblin_death_cast_effect(),),
+        mechanics=("cr-603-handling-triggered-abilities", "trigger-event-normalized-zone-change",
+                   IMPULSE_ACCESS_MECHANIC_ID),
+        reason="Requires one last-known death and a paid cast grant for the matching exile arrival",
+    )

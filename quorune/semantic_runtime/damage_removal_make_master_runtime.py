@@ -17,13 +17,17 @@ Cards covered:
 
 from __future__ import annotations
 
+from .op_guarded_effect_binder import make_op_guarded_host_effect_binder
+
 from dataclasses import dataclass
 from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
 from ..fixed_token_production import TREASURE_TOKEN_CHARACTERISTICS
 from ..rules.p2_common import apnap_order
-from .context import SemanticNodeError
+from .context import SemanticNodeError, shared_require_version_flag
+from .effect_source_binding import bind_item_controller_first_actor_source as shared_bind_item_controller_first_actor_source
+from ..rules.p2_host_helpers import filtered_active_seats
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -79,35 +83,39 @@ CITIZEN_TOKEN_CHARACTERISTICS: dict[str, Any] = {
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_card_by_ref_974c62ad as _card_by_ref
+from .card_lookup import card_by_ref_strict as _card_by_ref
 
 
-from .semantic_runtime_helpers_01 import shared_card_type_line_80ceb73c as _card_type_line
+from .card_type_queries import card_type_line_eff_ann_card_db as _card_type_line
 
 
-from .semantic_runtime_helpers_01 import shared_is_on_battlefield_b6fce5b8 as _is_on_battlefield
+def _is_on_battlefield(sink: Any, card: Any) -> bool:
+    if card is None:
+        return False
+    zone = getattr(card, "zone", None)
+    if zone == "battlefield":
+        return True
+    controller = getattr(card, "controller", None)
+    if controller and controller in sink.state.players:
+        bf = sink.state.players[controller].zones.get("battlefield")
+        if bf is not None and card.object_id in bf:
+            return True
+    return False
+
+
+from ..object_query import controlled_creature_refs as _controlled_creature_refs
+from .event_logging import emit_log_with_annotation
+
+
+from .card_type_queries import is_creature_card_checked
 
 
 def is_creature_card(host: Any, card: Any) -> bool:
-    tl = _card_type_line(host, card)
-    if not tl:
-        return False
-    types, _, _ = type_parts(tl)
-    return "creature" in types
+    return is_creature_card_checked(host, card, type_line_fn=_card_type_line, type_parts_fn=type_parts)
 
 
 def _active_seats(query_or_sink: Any) -> list[str]:
-    active = getattr(query_or_sink, "active_seats", None)
-    if active is not None:
-        return list(active)
-    state = getattr(query_or_sink, "state", None)
-    if state is not None and getattr(state, "players", None):
-        return [
-            seat
-            for seat, pstate in state.players.items()
-            if getattr(pstate, "in_game", True)
-        ]
-    return []
+    return filtered_active_seats(query_or_sink, resolve_state_fn=lambda s: getattr(s, "state", None), filter_in_game=True, stringify=False, return_type=list)
 
 
 def ordered_opponents(query_or_sink: Any, controller: str) -> tuple[str, ...]:
@@ -122,36 +130,30 @@ def ordered_opponents(query_or_sink: Any, controller: str) -> tuple[str, ...]:
     return tuple(seat for seat in ordered if seat != controller)
 
 
+def _is_creature_query_row(row: Any) -> bool:
+    tl = getattr(row, "type_line", None)
+    if not isinstance(tl, str) or not tl.strip():
+        ann = getattr(row, "annotations", None)
+        if isinstance(ann, Mapping):
+            tl = ann.get("type_line")
+    if isinstance(tl, str) and tl.strip():
+        types, _, _ = type_parts(tl)
+        return "creature" in types
+    return False
+
+
 def controlled_creature_refs(query: Any, seat: str) -> tuple[str, ...]:
     """Return battlefield creature refs controlled by ``seat`` in stable order."""
-    if hasattr(query, "objects"):
-        rows = query.objects(zones=("battlefield",), controller=seat)
-        refs: list[str] = []
-        for row in rows:
-            tl = getattr(row, "type_line", None)
-            if not isinstance(tl, str) or not tl.strip():
-                ann = getattr(row, "annotations", None)
-                if isinstance(ann, Mapping):
-                    tl = ann.get("type_line")
-            if isinstance(tl, str) and tl.strip():
-                types, _, _ = type_parts(tl)
-                if "creature" in types:
-                    ref = getattr(row, "ref", None)
-                    if isinstance(ref, str) and ref:
-                        refs.append(ref)
-        return tuple(refs)
-    state = getattr(query, "state", None)
-    if state is None:
-        return ()
-    refs = []
-    for card in state.cards.values():
-        if getattr(card, "controller", None) != seat:
-            continue
-        if not _is_on_battlefield(query, card):
-            continue
-        if is_creature_card(query, card):
-            refs.append(str(card.ref))
-    return tuple(refs)
+    return _controlled_creature_refs(
+        query,
+        seat,
+        is_creature_fn=is_creature_card,
+        is_creature_row_fn=_is_creature_query_row,
+        is_on_battlefield_fn=_is_on_battlefield,
+        use_query_objects=True,
+        pass_host_to_on_battlefield=True,
+        cast_ref_str=True,
+    )
 
 
 def _draw_one_card(sink: Any, player: str, *, reason: str) -> list[str]:
@@ -172,18 +174,16 @@ def _emit_event(
     changed_players: list[str],
     actor: str,
 ) -> None:
-    if hasattr(sink, "_log"):
-        sink._log(actor, code, summary, dict(details))
-    if hasattr(sink, "state") and hasattr(sink.state, "annotations"):
-        if isinstance(sink.state.annotations, list):
-            sink.state.annotations.append(
-                {
-                    "code": code,
-                    "actor": actor,
-                    "details": dict(details),
-                    "changed_players": list(changed_players),
-                }
-            )
+    emit_log_with_annotation(
+        sink,
+        code,
+        summary,
+        details,
+        actor=actor,
+        changed_players=changed_players,
+        include_players=True,
+        always_annotate=True,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -356,22 +356,11 @@ def _execute_master_of_ceremonies(
 # Stack effect binder
 # ---------------------------------------------------------------------------
 
-def bind_p2_b3_48_effect(
-    host: Any, item: Any, raw_effect: Mapping[str, Any]
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in P2_B3_48_OPS:
-        return None
-    if raw_effect.get("p2_b3_48_version") != 1:
-        raise SemanticNodeError(f"Invalid p2_b3_48_version for op {op!r}")
-
+def _bind_p2_b3_48_effect_impl(_host: Any, item: Any, raw_effect: Mapping[str, Any], op: Any) -> dict[str, Any]:
+    shared_require_version_flag(raw_effect, "p2_b3_48_version", op, prefix="Invalid", op_label="op ", repr_op=True)
     bound = dict(raw_effect)
-    actor = getattr(item, "controller", None) or bound.get("_actor")
-    if isinstance(actor, str) and actor:
-        bound["_actor"] = actor
-
-    source_ref = getattr(item, "source_ref", None) or getattr(item, "ref", None)
-    if isinstance(source_ref, str) and source_ref and not bound.get("_source_ref"):
-        bound["_source_ref"] = source_ref
-
+    shared_bind_item_controller_first_actor_source(item, bound)
     return bound
+
+
+bind_p2_b3_48_effect = make_op_guarded_host_effect_binder(P2_B3_48_OPS, _bind_p2_b3_48_effect_impl)

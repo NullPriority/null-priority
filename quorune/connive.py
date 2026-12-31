@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any, Mapping
-import _quorune_rules_native as _native_codecs
+from .native_rules import native as _native_codecs
 
 
 CONNIVE_OPERATION = 'connive'
@@ -96,6 +96,9 @@ def capture_connive_source_departure(host, card):
     from .rules.connive_type_facts import capture_departure, departure_facts
 
     capture_departure(host, card)
+    from .rules.equipped_combat_damage_effects import apply_equipped_connive_x_departure
+
+    apply_equipped_connive_x_departure(host, card)
     for item in host.state.stack:
         preserve_convoker_departure(item, card)
     items=list(host.state.stack)

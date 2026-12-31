@@ -2,7 +2,7 @@
 
 from collections.abc import Mapping
 
-import _quorune_rules_native as _native
+from .native_rules import native as _native
 
 from .public_characteristic_aggregate_model import CONTROLLED_CREATURES_POWER_QUERY, PublicCharacteristicAggregateSpec
 from .query_effect_amount_model import PublicQueryAmountError

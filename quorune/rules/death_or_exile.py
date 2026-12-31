@@ -1,6 +1,7 @@
 """Native individual death-or-exile observers and source-power departure."""
 
-from _quorune_rules_native import DeathOrExile
+from ..native_rules import native
+DeathOrExile = native.DeathOrExile
 
 
 OTHER_CAPABILITY = "trigger.event.other_controlled_creature_death_or_exile"

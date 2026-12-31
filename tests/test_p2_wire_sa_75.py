@@ -4,7 +4,6 @@ from __future__ import annotations
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
-import os
 from pathlib import Path
 import unittest
 
@@ -28,33 +27,11 @@ from quorune.rules.p2_sa_75 import (
     validate_agility_bobblehead_targets,
 )
 from common import resolve_pinned_card_db
-from capability_registry_fixture import (
-    promote_fragment_capabilities,
-    without_capabilities_normalizing_dependencies,
-)
+from capability_registry_support import registry_with_fragment_caps_from_path, registry_without_caps
 
 PINNED_DB = resolve_pinned_card_db()
 FRAGMENT_PATH = (Path(__file__).resolve().parent / "fixtures" / "cap-fragments" / "P2_wire_sa_75_capabilities.json")
 PROFILE = "commander_review"
-
-
-def _load_raw_registry() -> dict:
-    return read_capability_registry_document(Path("quorune/rules/capability-registry.json"))
-
-
-def _registry_with_fragment_caps(base: CapabilityRegistry) -> CapabilityRegistry:
-    return promote_fragment_capabilities(
-        base, _load_raw_registry(),
-        json.loads(FRAGMENT_PATH.read_text(encoding="utf-8")),
-        registry_type=CapabilityRegistry,
-    )
-
-
-def _registry_without(base: CapabilityRegistry, *cap_ids: str) -> CapabilityRegistry:
-    removed = set(cap_ids)
-    return without_capabilities_normalizing_dependencies(
-        base, _load_raw_registry(), removed, registry_type=CapabilityRegistry,
-    )
 
 
 class P2WireSa75Tests(unittest.TestCase):
@@ -62,7 +39,7 @@ class P2WireSa75Tests(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.db = CardDatabase(PINNED_DB)
         cls.base_reg = load_default_capability_registry()
-        cls.promoted_reg = _registry_with_fragment_caps(cls.base_reg)
+        cls.promoted_reg = registry_with_fragment_caps_from_path(cls.base_reg, read_capability_registry_document(Path("quorune/rules/capability-registry.json")), FRAGMENT_PATH)
 
     def _assert_fail_closed_and_exact(
         self,
@@ -94,7 +71,7 @@ class P2WireSa75Tests(unittest.TestCase):
         )
         self.assertIsInstance(programs, list)
 
-        reg_without = _registry_without(self.base_reg, cap_id)
+        reg_without = registry_without_caps(self.base_reg, cap_id, normalize_dependencies=True)
         ir_missing = compile_oracle_card(card, capability_registry=reg_without, capability_profile=PROFILE)
         face_missing = ir_missing.faces[0]
         for idx in wired_indices:
@@ -238,12 +215,33 @@ class P2WireSa75Tests(unittest.TestCase):
         )
 
     def test_p2_wire_sa_75_assaultron_dominator_exact_and_fail_closed(self) -> None:
-        self._assert_fail_closed_and_exact(
-            "Assaultron Dominator",
-            CAP_ASSAULTRON_DOMINATOR,
-            exact_indices=(0,),
-            wired_indices=(1,),
-        )
+        card = self.db.lookup("Assaultron Dominator")
+        ir = compile_oracle_card(card, capability_registry=self.base_reg, capability_profile=PROFILE)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        nodes = ir.faces[0].nodes
+        self.assertEqual(2, len(nodes))
+        self.assertTrue(all(n.lowerable and n.exact and not n.residual_ids for n in nodes))
+        self.assertEqual("fixed-counter-public-attack-trigger-v1", nodes[-1].template_id)
+        self.assertIn(CAP_ASSAULTRON_DOMINATOR, nodes[-1].capability_dependencies)
+        programs = generated_programs(self.db, card, capability_registry=self.base_reg, capability_profile=PROFILE)
+        self.assertEqual(2, len(programs))
+        missing = registry_without_caps(self.base_reg, CAP_ASSAULTRON_DOMINATOR, normalize_dependencies=True)
+        denied = compile_oracle_card(card, capability_registry=missing, capability_profile=PROFILE)
+        self.assertTrue(all(n.exact for n in denied.faces[0].nodes[:-1]))
+        self.assertFalse(denied.faces[0].nodes[-1].exact)
+        blockers = {b for r in denied.faces[0].residuals for b in r.blockers}
+        self.assertIn("capability:missing:" + CAP_ASSAULTRON_DOMINATOR, blockers)
+        unregistered = compile_oracle_card(card, capability_registry=None, capability_profile=PROFILE)
+        # Without a registry the generic trigger gate reports untrusted mechanics.
+        self.assertNotEqual("exact", unregistered.status)
+        attack = unregistered.faces[0].nodes[-1]
+        self.assertEqual(nodes[-1].template_id, attack.template_id)
+        self.assertFalse(attack.exact)
+        self.assertTrue(attack.residual_ids)
+        attack_blockers = {b for r in unregistered.material_residuals
+                           if r.residual_id in attack.residual_ids for b in r.blockers}
+        self.assertLessEqual({"mechanic:fixed-counter-event-trigger", "mechanic:fixed-optional-mana-payment"},
+                             attack_blockers)
 
     def test_p2_wire_sa_75_assaultron_dominator_rulings(self) -> None:
         attacker = {"id": "r1", "controller": "p1", "types": ("Artifact", "Creature"), "subtypes": ("Robot",)}

@@ -19,7 +19,8 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
-from .context import SemanticNodeError
+from .context import SemanticNodeError, shared_require_version_flag
+from .effect_source_binding import bind_item_controller_first_actor_source as shared_bind_item_controller_first_actor_source
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -80,20 +81,20 @@ P2_B3_54_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_card_by_ref_974c62ad as _card_by_ref
+from .card_lookup import card_by_ref_strict as _card_by_ref
 
 
 def _is_on_battlefield(sink: Any, card: Any) -> bool:
-    if card is None:
-        return False
-    if getattr(card, "zone", None) != "battlefield":
-        return False
-    if getattr(card, "phased_out", False):
-        return False
-    return True
+    return (
+        card is not None
+        and not bool(getattr(card, "phased_out", False))
+        and getattr(card, "zone", "") == "battlefield"
+    )
 
 
-from .semantic_runtime_helpers_01 import shared_card_type_line_80ceb73c as _card_type_line
+from .card_type_queries import card_type_line_eff_ann_card_db as _card_type_line
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
+from .event_logging import emit_log_or_record_event
 
 
 def _is_artifact(host: Any, card: Any) -> bool:
@@ -105,23 +106,19 @@ def _is_artifact(host: Any, card: Any) -> bool:
 
 
 def _is_indestructible(host: Any, card: Any) -> bool:
-    kw_fn = getattr(host, "_effective_keywords", None)
-    if callable(kw_fn):
-        try:
-            kws = kw_fn(card)
-            if kws and any(str(k).lower() == "indestructible" for k in kws):
-                return True
-        except Exception:
-            pass
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        kws = ann.get("keywords")
-        if isinstance(kws, (list, tuple, set, frozenset)):
-            if any(str(k).lower() == "indestructible" for k in kws):
-                return True
-        if ann.get("indestructible") is True:
-            return True
-    return False
+    _seq = lambda s: isinstance(s, (list, tuple, set, frozenset)) and any(str(k).casefold() == "indestructible" for k in s)
+    if host is not None:
+        kw_fn = getattr(host, "_effective_keywords", None)
+        if callable(kw_fn):
+            try:
+                if _seq(kw_fn(card)):
+                    return True
+            except Exception:
+                pass
+    anns = getattr(card, "annotations", None)
+    if isinstance(anns, Mapping) and (anns.get("indestructible") is True or _seq(anns.get("keywords"))):
+        return True
+    return _seq(getattr(card, "keywords", None))
 
 
 def _resolve_seed(sink: Any) -> Any:
@@ -135,28 +132,23 @@ def _resolve_seed(sink: Any) -> Any:
 
 
 def _move_to_graveyard(sink: Any, card: Any, *, actor: str, reason: str) -> None:
-    move_card = getattr(sink, "move_card", None)
-    if callable(move_card):
-        move_card(
-            card.object_id,
-            "graveyard",
-            reason=reason,
-        )
+    if card is None:
         return
-    owner = getattr(card, "owner", None) or getattr(card, "controller", None) or actor
-    prev_zone = getattr(card, "zone", None)
-    if prev_zone:
-        prev_player = sink.state.players.get(getattr(card, "controller", owner))
-        if prev_player is not None and prev_zone in prev_player.zones:
-            if card.object_id in prev_player.zones[prev_zone]:
-                prev_player.zones[prev_zone].remove(card.object_id)
-    owner_player = sink.state.players.get(owner)
-    if owner_player is not None and "graveyard" in owner_player.zones:
-        owner_player.zones["graveyard"].append(card.object_id)
-    card.zone = "graveyard"
-    card.controller = owner
-    card.tapped = False
-    card.zone_change_counter = int(getattr(card, "zone_change_counter", 0)) + 1
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return
+    owner = str(getattr(card, "owner", None) or actor)
+    dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
+            object_id=oid,
+            destination="graveyard",
+            controller=owner or None,
+            reason=reason,
+            tapped=False,
+        ),
+    )
 
 
 def _emit_event(
@@ -168,15 +160,15 @@ def _emit_event(
     changed_players: list[str] | tuple[str, ...] = (),
     actor: str | None = None,
 ) -> None:
-    if actor is None:
-        actor = str(details.get("controller") or details.get("player") or "")
-    log_fn = getattr(sink, "_log", None)
-    if callable(log_fn):
-        log_fn(actor, code, summary, dict(details))
-        return
-    record = getattr(sink, "record_event", None)
-    if callable(record):
-        record(code, summary, details, changed_players=list(changed_players))
+    emit_log_or_record_event(
+        sink,
+        code,
+        summary,
+        details,
+        actor=actor,
+        changed_players=changed_players,
+        actor_from_details_keys=("controller", "player"),
+    )
 
 
 def legal_artifact_target_refs(host: Any) -> tuple[str, ...]:
@@ -464,17 +456,10 @@ def bind_p2_b3_54_effect(
     op = raw_effect.get("op")
     if op not in P2_B3_54_OPS:
         return None
-    if raw_effect.get("p2_b3_54_version") != 1:
-        raise SemanticNodeError(f"Invalid p2_b3_54_version for op {op!r}")
+    shared_require_version_flag(raw_effect, "p2_b3_54_version", op, prefix="Invalid", op_label="op ", repr_op=True)
 
     bound = dict(raw_effect)
-    actor = getattr(item, "controller", None) or bound.get("_actor")
-    if isinstance(actor, str) and actor:
-        bound["_actor"] = actor
-
-    source_ref = getattr(item, "source_ref", None) or getattr(item, "ref", None)
-    if isinstance(source_ref, str) and source_ref and not bound.get("_source_ref"):
-        bound["_source_ref"] = source_ref
+    shared_bind_item_controller_first_actor_source(item, bound)
 
     stack_ref = getattr(item, "ref", None)
     if isinstance(stack_ref, str) and stack_ref and not bound.get("_stack_ref"):

@@ -16,7 +16,10 @@ from random import Random
 from ..characteristic_evaluation import type_parts
 from ..counter_placement import place_counters_on_refs
 from .context import SemanticNodeError
-from ..entity_models import CardInstance, Event, StackItem
+from ..entity_models import CardInstance, StackItem
+from .stack_item_queries import current_resolving_item as _current_resolving_item
+from .event_logging import log_sink_state_event
+from ..rules.p2_host_helpers import lookup_card_by_ref
 
 
 # === p2_b3_06_runtime ===
@@ -86,22 +89,6 @@ def _card_by_ref(host: Any, ref: str) -> Any | None:
     return next((c for c in host.state.cards.values() if c.ref == ref), None)
 
 
-def _current_resolving_item(
-    sink: Any,
-    stack_ref: str,
-    actor: str,
-    allowed_kinds: frozenset[str],
-) -> Any:
-    for item in reversed(sink.state.stack):
-        if item.ref == stack_ref:
-            if (
-                item.controller != actor
-                or item.kind not in allowed_kinds
-                or item.context.get("currently_resolving") is not True
-            ):
-                raise SemanticNodeError("Stack item is not currently resolving for this actor")
-            return item
-    raise SemanticNodeError(f"Resolving stack item not found: {stack_ref}")
 
 
 def _source_identity_for_item(host: Any, item: Any) -> tuple[str, str, str]:
@@ -474,7 +461,7 @@ def _execute_wilfred_resolve(sink: Any, intent: WilfredMottResolveIntent) -> tup
 
     if remaining_oids:
         new_lib = [oid for oid in lib_oids if oid not in remaining_oids]
-        # Top of library is the end of the list (index -1) in Quorune; bottom is index 0.
+        # Top of library is the end of the list (index -1) in Null Priority; bottom is index 0.
         lib_oids[:] = ordered_bottom_oids + new_lib
 
     # Log outcome without leaking the identity of bottomed library cards to opponents.
@@ -682,21 +669,16 @@ def _emit_event(
     summary: str,
     details: dict[str, Any],
 ) -> None:
-    if hasattr(sink, "_log"):
-        sink._log(actor, code, summary, details)
-        return
-    state = sink.state
-    seq = int(getattr(state, "event_sequence", 0)) + 1
-    if hasattr(state, "event_sequence"):
-        state.event_sequence = seq
-    event = Event(
-        code=code,
-        summary=summary,
-        details=details,
-        turn_sequence=int(getattr(state, "turn_sequence", 1)),
+    log_sink_state_event(
+        sink,
+        actor,
+        code,
+        summary,
+        details,
+        cast_turn_sequence=True,
+        increment_event_sequence=True,
+        default_turn_sequence=1,
     )
-    if hasattr(state, "events") and isinstance(state.events, list):
-        state.events.append(event)
 
 
 def _find_card_by_object_id(sink: Any, object_id: str | None) -> CardInstance | None:
@@ -707,13 +689,7 @@ def _find_card_by_object_id(sink: Any, object_id: str | None) -> CardInstance | 
 
 
 def _find_card_by_ref(sink: Any, ref: str | None) -> CardInstance | None:
-    if not ref:
-        return None
-    target = str(ref)
-    for card in sink.state.cards.values():
-        if card.ref == target:
-            return card
-    return None
+    return lookup_card_by_ref(sink, ref, unwrap_state=True, stringify_ref=True)
 
 
 def _is_creature_p2_b3_44(host: Any, card: CardInstance) -> bool:

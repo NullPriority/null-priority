@@ -22,6 +22,8 @@ from tests.test_morph_rules import (
     tempfile,
     unittest,
 )
+from stack_item_support import prepare_session_main_priority
+from session_fixture_support import teardown_prepared_rules_cls
 
 
 class FixedManaMorphRuntimeTests(unittest.TestCase):
@@ -35,9 +37,7 @@ class FixedManaMorphRuntimeTests(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
-        cls.prepared_rules_by_players.clear()
-        cls.db.close()
-        cls.temporary.cleanup()
+        teardown_prepared_rules_cls(cls, rules_attr="prepared_rules_by_players", cleanup_temporary=True)
 
     def session(self, seed: int, *, players: int = 4):
         session = make_session(
@@ -100,18 +100,7 @@ class FixedManaMorphRuntimeTests(unittest.TestCase):
 
     @staticmethod
     def prepare_priority(session, seat: str = "B") -> None:
-        engine = session.engine
-        engine.state.active_player = seat
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
-        engine.state.stack.clear()
-        engine.state.priority_passes = []
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.permissions.invalidate_current()
-        engine._grant_priority(seat)
-        engine.pump()
+        prepare_session_main_priority(session, seat)
 
     @staticmethod
     def resolve_spell_with_passes(session, card) -> None:

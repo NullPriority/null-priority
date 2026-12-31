@@ -5,7 +5,7 @@ from html import escape
 from fastapi import Depends, FastAPI, Path, Query
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 
-from .request_auth import _csrf, _guest, _runtime, _translate_store_error
+from .request_auth import HEX_ID_32_PATTERN, NO_STORE, _csrf, _guest, _runtime, _translate_store_error
 from .store import StoreNotFound, token_hash
 from .deck_artwork_publication import shared_artwork
 
@@ -15,7 +15,7 @@ _BOARDS = (
     ("companion", "Companion"), ("maybeboard", "Maybeboard"), ("tokens", "Tokens"),
 )
 _READ_ONLY_HEADERS = {
-    "Cache-Control": "no-store",
+    "Cache-Control": NO_STORE,
     "Referrer-Policy": "no-referrer",
     "Content-Security-Policy": "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'",
     "X-Content-Type-Options": "nosniff",
@@ -95,7 +95,7 @@ def register_deck_share_routes(app: FastAPI) -> None:
     def read_share(
         token: str = Path(pattern=r"^[A-Za-z0-9_-]{32}$"),
         download: bool = Query(default=False),
-        artwork: str | None = Query(default=None, pattern=r"^[0-9a-f]{32}$"),
+        artwork: str | None = Query(default=None, pattern=HEX_ID_32_PATTERN),
         runtime=Depends(_runtime),
     ):
         if artwork:

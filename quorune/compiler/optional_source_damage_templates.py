@@ -47,20 +47,25 @@ _SPELL_CONTROLLER_DAMAGE = re.compile(
 )
 
 
-def _optional_target_controller_damage(body, card_name):
+def _optional_target_controller_damage(body, card_name, *, creature_source=False):
     from ..rules.stack_counter_followup import STACK_TARGET_CONTROLLER
 
     creature = _CREATURE_CONTROLLER_DAMAGE.fullmatch(body)
     match = creature or _SPELL_CONTROLLER_DAMAGE.fullmatch(body)
     if match is None:
         return None
-    source = SourceReferenceSpec(card_name)
     subjects = (match["source"], creature["primary_source"]) if creature is not None else (match["source"],)
-    if any(subject.casefold() != "this spell" and not source.matches(subject) for subject in subjects):
-        return None
+    if creature_source:
+        if creature is None or any(subject.casefold() != "this creature" for subject in subjects):
+            return None
+    else:
+        source = SourceReferenceSpec(card_name)
+        if any(subject.casefold() != "this spell" and not source.matches(subject) for subject in subjects):
+            return None
     if creature is not None:
+        subject = "This creature" if creature_source else "This spell"
         template = fixed_damage_effect_template(
-            f"This spell deals {creature['primary']} damage to target creature.", card_name=card_name,
+            f"{subject} deals {creature['primary']} damage to target creature.", card_name=card_name,
         )
         chooser = target_controller_reference()
         binding = (TARGET_CONTROLLER_INFORMATION_MECHANIC,)
@@ -73,8 +78,8 @@ def _optional_target_controller_damage(body, card_name):
     _, (alternate,), schema, mechanics = template.compiled()
     damage = {"op": "damage", "source": "$source", "target": chooser, "amount": int(match["damage"])}
     return (
-        "fixed-optional-target-controller-damage-v1",
-        (source_damage_choice(damage, alternate, chooser=chooser),),
+        "sacrificed-source-target-controller-damage-v1" if creature_source else "fixed-optional-target-controller-damage-v1",
+        (source_damage_choice(damage, alternate, chooser=chooser, sacrificed=creature_source),),
         schema,
         tuple(dict.fromkeys((OPTIONAL_SOURCE_DAMAGE_MECHANIC, *binding, "cr-120-damage", *mechanics))),
     )
@@ -101,6 +106,10 @@ def optional_milled_mana_damage_entry_template(text, *, card_name):
 
 
 def optional_source_damage_template(text, *, card_name, source_is_permanent):
+    if source_is_permanent is True:
+        if not text.lstrip().casefold().startswith("this creature"):
+            return None
+        return _optional_target_controller_damage(" ".join(text.split()), card_name, creature_source=True)
     if source_is_permanent is not False:
         return None
     body = " ".join(text.split())

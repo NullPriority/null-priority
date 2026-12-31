@@ -2,16 +2,13 @@ from __future__ import annotations
 import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
-import copy
 from dataclasses import replace
 import json
-from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
 
-from common import reset_rules_fixture_session
-from common import ROOT, keep_all, make_session, load_fixture_decks
+from common import ROOT, load_fixture_decks
 from common import assert_fixture_replays, pass_fixture_stack
 from quorune.attachment_references import (
     AttachmentReferenceKind,
@@ -38,20 +35,18 @@ from quorune.rules.capabilities import (
     load_default_capability_registry,
 )
 from quorune.semantics import SemanticRegistry
-from scripts.build_test_database import build_fixture_database
+from fixture_db_support import build_fixture_card_database
 from native_database_fixture import native_database_teardown
+from stack_item_support import make_rules_fixture_session
+from engine_advance_support import (
+    grant_priority_and_reset_checkpoint,
+    reset_session_checkpoint_and_logs,
+    start_precombat_main,
+)
 
 
 def focused_card_database(directory: str) -> CardDatabase:
-    database = Path(directory) / "targeted-tap-state.sqlite3"
-    build_fixture_database(
-        [
-            ROOT / "tests" / "fixtures" / "scryfall-exact-lists.json",
-            ROOT / "tests" / "fixtures" / "targeted-tap-state-cards.json",
-        ],
-        database,
-    )
-    return CardDatabase(database)
+    return build_fixture_card_database(directory, "targeted-tap-state.sqlite3", ('scryfall-exact-lists.json', 'targeted-tap-state-cards.json'))
 
 
 class TargetedTapStateTemplateTests(unittest.TestCase):
@@ -538,20 +533,10 @@ class TargetedTapStateRuntimeTests(unittest.TestCase):
     tearDownClass = native_database_teardown()
 
     def session_with_card(self, card_name: str, *, players: int, seed: int):
-        deck = copy.deepcopy(self.mishra)
-        next(entry for entry in deck.entries if entry.board == "mainboard").name = (
-            card_name
+        return make_rules_fixture_session(
+            self.db, self.mishra, self.zimone, players=players, seed=seed,
+            reset_mode="base", card_override=card_name,
         )
-        session = make_session(
-            self.db,
-            deck,
-            self.zimone,
-            players=players,
-            seed=seed,
-            auto_pass_empty=False,
-        )
-        keep_all(session)
-        return reset_rules_fixture_session(session)
 
     @staticmethod
     def pass_stack(session):
@@ -651,9 +636,7 @@ class TargetedTapStateRuntimeTests(unittest.TestCase):
                 action["target_schema"]["legal_refs"]
             )
         )
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         before = authoritative_state_hash(engine.state)
         rejected = scenario.rejected_action_without_message(self, session.act,
@@ -701,9 +684,7 @@ class TargetedTapStateRuntimeTests(unittest.TestCase):
             for row in packet["decision"]["ctx"]["legal"]["actions"]
             if row["id"] == f"activate:{source.ref}:ab1"
         )
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         accepted = scenario.accepted_action(self, session.act,
             "pilot:A",
@@ -750,9 +731,7 @@ class TargetedTapStateRuntimeTests(unittest.TestCase):
         legal_refs = action["target_schema"]["legal_refs"]
         self.assertIn(forest_ref, legal_refs)
         self.assertNotIn(other_ref, legal_refs)
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         accepted = scenario.accepted_action(self, session.act,
             "pilot:A",
@@ -782,9 +761,7 @@ class TargetedTapStateRuntimeTests(unittest.TestCase):
         )
         action = self.activation_action(session, source, "ab3")
         self.assertNotIn("target_schema", action)
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         accepted = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action["id"]})
         self.pass_stack(session)
@@ -829,9 +806,7 @@ class TargetedTapStateRuntimeTests(unittest.TestCase):
         stale_engine.state.pending_decision = None
         stale_engine._grant_priority("A")
         stale_engine.pump()
-        stale.initial_checkpoint = checkpoint_envelope(stale_engine.state)
-        stale.commands.clear()
-        stale.decisions.clear()
+        reset_session_checkpoint_and_logs(stale, stale_engine.state, checkpoint_envelope)
 
         self.pass_stack(stale)
         self.assertTrue(stale_source.tapped)
@@ -882,9 +857,7 @@ class TargetedTapStateRuntimeTests(unittest.TestCase):
         engine.state.pending_decision = None
         engine._grant_priority("A")
         engine.pump()
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         self.pass_stack(session)
         self.assertTrue(target.tapped)
@@ -943,15 +916,8 @@ class TargetedTapStateRuntimeTests(unittest.TestCase):
         self.assertEqual("21", characteristics["power"])
         self.assertEqual("21", characteristics["toughness"])
 
-        engine.state.active_player = "A"
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
-        engine._grant_priority("A")
-        engine._issue_priority("A")
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        start_precombat_main(engine)
+        grant_priority_and_reset_checkpoint(session, 'A', checkpoint_fn=checkpoint_envelope)
 
         self.pass_stack(session)
         self.assertTrue(target.tapped)
@@ -988,9 +954,7 @@ class TargetedTapStateRuntimeTests(unittest.TestCase):
         target.counters["stun"] = 1
         self.stage_activation(session, source, mana={"U": 1})
         action = self.activation_action(session, source, "ab2")
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         accepted = scenario.accepted_action(self, session.act,
             "pilot:A",
@@ -1036,9 +1000,7 @@ class TargetedTapStateRuntimeTests(unittest.TestCase):
         engine._grant_priority("A")
         engine.pump()
         decline_action = self.activation_action(session, source, "ab2")
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         accepted = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": decline_action["id"], "targets": [target_ref]},

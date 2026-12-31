@@ -60,17 +60,10 @@ def _cost_requires_characteristics(cost: FixedZoneChangeAdditionalCost) -> bool:
     )
 
 
-def _resolve_fixed_zone_change_additional_cost(
-    host: CastCommitHost,
-    proposal: CastProposal,
-    response: Mapping[str, Any],
+def _validate_fixed_zone_change_selection(
     selected_option: Mapping[str, Any],
     selected: Mapping[str, Any],
-) -> tuple[
-    tuple[Any, ...],
-    FixedZoneChangeAdditionalCost,
-    Mapping[str, tuple[str | None | Mapping[str, Any], ...]],
-]:
+) -> tuple[FixedZoneChangeAdditionalCost, str]:
     raw_costs = selected_option.get("additional_costs")
     cost_position = selected.get("cost_position")
     common_fields = {"kind", "operation", "cost_position"}
@@ -115,6 +108,18 @@ def _resolve_fixed_zone_change_additional_cost(
             "The zone-change additional cost is outside the represented family",
             reason="additional_cost_unsupported",
         )
+    return cost, reference_field
+
+
+def _resolve_fixed_zone_change_cards(
+    host: CastCommitHost,
+    proposal: CastProposal,
+    response: Mapping[str, Any],
+    selected_option: Mapping[str, Any],
+    selected: Mapping[str, Any],
+    cost: FixedZoneChangeAdditionalCost,
+    reference_field: str,
+) -> tuple[Any, int, tuple[Any, ...]]:
     declared_x = selected_option.get('announced_additional_x')
     if cost.count_parameter is not None and announced_cost_x(response.get('x')) != declared_x:
         raise CastProposalError('Declared additional-cost X changed before commit', reason='stale_additional_x')
@@ -184,19 +189,28 @@ def _resolve_fixed_zone_change_additional_cost(
         if not selected_discard_has_island(host, proposal.seat, raw_refs, exclude_object_id=proposal.object_id):
             raise CastProposalError("The discard pair requires an Island card", status="unpayable",
                                     reason="zone_change_cost_unpayable")
-    raw_journal = response.get("_mana_replacement_selections") or {}
-    from ...semantic_runtime.zone_life_followup import zone_life_cost_selections, zone_life_event_ref
+    return raw_refs, count, paid
 
-    if not isinstance(raw_journal, Mapping) or sum(zone_life_event_ref(key) is None for key in raw_journal) > count:
+
+def _build_zone_change_replacement_journals(
+    response: Mapping[str, Any],
+    paid: tuple[Any, ...],
+    raw_refs: Any,
+    count: int,
+) -> dict[str, tuple[str | None | Mapping[str, Any], ...]]:
+    raw_journal = response.get("_mana_replacement_selections") or {}
+    from ...semantic_runtime.zone_life_followup import zone_result_cost_selections, zone_result_event_ref
+
+    if not isinstance(raw_journal, Mapping) or sum(zone_result_event_ref(key) is None for key in raw_journal) > count:
         raise CastProposalError(
             "The casting replacement journal is malformed",
             reason="replacement_journal_malformed",
         )
     journals: dict[str, tuple[str | None | Mapping[str, Any], ...]] = {}
     for event_id, selections in raw_journal.items():
-        if (life_ref := zone_life_event_ref(event_id)) is not None:
+        if (life_ref := zone_result_event_ref(event_id)) is not None:
             if life_ref not in raw_refs:
-                raise CastProposalError("The life journal names an unselected payment object",
+                raise CastProposalError("The zone-result journal names an unselected payment object",
                                         reason="replacement_journal_malformed")
             continue
         matched = next(
@@ -219,8 +233,27 @@ def _resolve_fixed_zone_change_additional_cost(
             )
         journals[matched.ref] = tuple(selections)
     for card in paid:
-        if life := zone_life_cost_selections(raw_journal, card.ref):
+        if life := zone_result_cost_selections(raw_journal, card.ref):
             journals[card.ref] = (*journals.get(card.ref, ()), *life)
+    return journals
+
+
+def _resolve_fixed_zone_change_additional_cost(
+    host: CastCommitHost,
+    proposal: CastProposal,
+    response: Mapping[str, Any],
+    selected_option: Mapping[str, Any],
+    selected: Mapping[str, Any],
+) -> tuple[
+    tuple[Any, ...],
+    FixedZoneChangeAdditionalCost,
+    Mapping[str, tuple[str | None | Mapping[str, Any], ...]],
+]:
+    cost, reference_field = _validate_fixed_zone_change_selection(selected_option, selected)
+    raw_refs, count, paid = _resolve_fixed_zone_change_cards(
+        host, proposal, response, selected_option, selected, cost, reference_field,
+    )
+    journals = _build_zone_change_replacement_journals(response, paid, raw_refs, count)
     return paid, cost, journals
 
 
@@ -307,6 +340,10 @@ def commit_card_cost_changes(
                 replacement_selections=replacement_selections,
                 transition_kind=transition_kind,
             )
+        if kind == "delve" and paid.zone == "exile":
+            from ..attack_return_linked_exile import capture_paid_delve_exile
+
+            capture_paid_delve_exile(paid, result.delve_linked_exile)
         if price is not None and kind == "discard":
             # CR 701.9c. Use only a committed reveal of this hand incarnation.
             defined = (paid.zone in PUBLIC_ZONES and not paid.face_down) or logical_id in reveals

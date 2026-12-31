@@ -42,7 +42,11 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 import re
 from typing import Any
-from .p2_common import apnap_order, non_empty_str, state_replay_hash
+from .p2_common import apnap_order, non_empty_str, require_schema_version, state_replay_hash
+from ..value_codec import (
+    record_from_dict as _value_record_from_dict,
+    record_to_dict as _value_record_to_dict,
+)
 
 
 FAMILY_ID = "p2-b35"
@@ -463,8 +467,7 @@ class IntetExileLink:
     schema_version: int = SCHEMA_VERSION
 
     def __post_init__(self) -> None:
-        if self.schema_version != SCHEMA_VERSION:
-            raise ValueError("IntetExileLink requires schema_version=1")
+        require_schema_version(self.schema_version, SCHEMA_VERSION, message="IntetExileLink requires schema_version=1")
         non_empty_str(self.card_id, "card_id", strip=False)
         non_empty_str(self.card_name, "card_name", strip=False)
         non_empty_str(self.owner, "owner", strip=False)
@@ -475,52 +478,30 @@ class IntetExileLink:
             raise ValueError(f"Invalid IntetExileLink zone {self.zone!r}")
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "schema_version": self.schema_version,
-            "card_id": self.card_id,
-            "card_name": self.card_name,
-            "owner": self.owner,
-            "controller": self.controller,
-            "intet_source_ref": self.intet_source_ref,
-            "intet_instance_id": self.intet_instance_id,
-            "zone": self.zone,
-            "face_down": self.face_down,
-            "is_land": self.is_land,
-            "intet_on_battlefield": self.intet_on_battlefield,
-            "permission_active": self.permission_active,
-        }
+        return _value_record_to_dict(
+            self, __class__,
+            order=(
+                "schema_version", "card_id", "card_name", "owner", "controller",
+                "intet_source_ref", "intet_instance_id", "zone", "face_down",
+                "is_land", "intet_on_battlefield", "permission_active",
+            ),
+        )
 
     @classmethod
     def from_dict(cls, value: Any) -> IntetExileLink:
-        expected = {
-            "schema_version",
-            "card_id",
-            "card_name",
-            "owner",
-            "controller",
-            "intet_source_ref",
-            "intet_instance_id",
-            "zone",
-            "face_down",
-            "is_land",
-            "intet_on_battlefield",
-            "permission_active",
-        }
-        if not isinstance(value, Mapping) or set(value) != expected:
-            raise ValueError("IntetExileLink fields are closed")
-        return cls(
-            schema_version=int(value["schema_version"]),
-            card_id=value["card_id"],
-            card_name=value["card_name"],
-            owner=value["owner"],
-            controller=value["controller"],
-            intet_source_ref=value["intet_source_ref"],
-            intet_instance_id=value["intet_instance_id"],
-            zone=value["zone"],
-            face_down=bool(value["face_down"]),
-            is_land=bool(value["is_land"]),
-            intet_on_battlefield=bool(value["intet_on_battlefield"]),
-            permission_active=bool(value["permission_active"]),
+        return _value_record_from_dict(
+            cls, value, cls,
+            mapping_type=Mapping,
+            shape_error="IntetExileLink fields are closed",
+            order=(
+                "schema_version", "card_id", "card_name", "owner", "controller",
+                "intet_source_ref", "intet_instance_id", "zone", "face_down",
+                "is_land", "intet_on_battlefield", "permission_active",
+            ),
+            convert={
+                "schema_version": "int", "face_down": "bool", "is_land": "bool",
+                "intet_on_battlefield": "bool", "permission_active": "bool",
+            },
         )
 
 
@@ -805,8 +786,7 @@ class KaaliaAttackSnapshot:
     schema_version: int = SCHEMA_VERSION
 
     def __post_init__(self) -> None:
-        if self.schema_version != SCHEMA_VERSION:
-            raise ValueError("KaaliaAttackSnapshot requires schema_version=1")
+        require_schema_version(self.schema_version, SCHEMA_VERSION, message="KaaliaAttackSnapshot requires schema_version=1")
         non_empty_str(self.kaalia_id, "kaalia_id", strip=False)
         non_empty_str(self.controller, "controller", strip=False)
         non_empty_str(self.defended_player, "defended_player", strip=False)

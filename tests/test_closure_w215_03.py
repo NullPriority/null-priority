@@ -6,6 +6,7 @@ import test_temporary_cast_timing as timing
 from quorune.intrinsic_land_abilities import intrinsic_land_mana_abilities
 from quorune.record import authoritative_state_hash
 from quorune.engine import GameRuleError
+from engine_advance_support import clear_engine_priority, set_phase_step
 
 
 def check_main_only(test, engine, spell):
@@ -225,9 +226,7 @@ class EntryAndRepair(unittest.TestCase):
                                    action="choose", payload={"protector": "D"})
         siege = w.card(engine, ref)
         self.assertEqual("D", siege.battle_protector)
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
+        clear_engine_priority(engine)
         for remaining in (1, 0):
             with self.subTest(remaining=remaining):
                 damage = apply_damage_results_to_permanent(engine, siege, 1)
@@ -307,9 +306,7 @@ class EntryAndRepair(unittest.TestCase):
             "A", name="Siege", battle_protector="B",
             characteristics={"type_line": "Token Battle \u2014 Siege", "defense": "3"},
         )
-        engine.state.active_player = "A"
-        engine.state.phase = "combat"
-        engine.state.step = "declare_attackers"
+        set_phase_step(engine, 'A', 'combat', 'declare_attackers')
         engine._complete_attackers(DecisionGroup(
             decision_id="siege-attack", kind="combat.attackers", role="pilot",
             actors=["A"], allowed_actions=["attack"],

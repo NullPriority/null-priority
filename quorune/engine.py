@@ -58,7 +58,6 @@ from .characteristic_evaluation import (
 from .characteristic_evaluation_host import CharacteristicEvaluationHostMixin
 from .combat import (
     LIFELINK,
-    assigns_in_damage_step,
     first_strike_step_required,
     normalized_keywords,
     ordinary_second_step_combatants,
@@ -69,6 +68,7 @@ from .combat_damage_assignment import CombatDamageAssignmentError, build_combat_
 from .combat_damage_engine_adapter import (
     EngineCombatDamageQuery,
     current_combat_damage_actors,
+    current_combat_damage_eligibility,
     current_combat_damage_proposal,
     current_combat_damage_snapshot,
 )
@@ -1069,16 +1069,20 @@ class CommanderEngine(
             raise GameRuleError("No active players remain")
         if seat not in self.state.turn_order:
             raise GameRuleError("Unknown turn order anchor")
-        index = self.state.turn_order.index(seat)
-        for offset in range(1, len(self.state.turn_order) + 1):
-            candidate = self.state.turn_order[(index + offset) % len(self.state.turn_order)]
+        from .turn_direction import directed_roster
+
+        order = directed_roster(self.state)
+        index = order.index(seat)
+        for offset in range(1, len(order) + 1):
+            candidate = order[(index + offset) % len(order)]
             if self.state.players[candidate].in_game:
                 return candidate
         return active[0]
 
     def apnap_order(self) -> list[str]:
-        from .turn_priority_model import apnap_participants
-        return list(apnap_participants(self.state.turn_order, self.active_seats, self.state.active_player))
+        from .turn_direction import decision_order
+
+        return list(decision_order(self.state, self.active_seats, self.state.active_player))
 
     # ------------------------------------------------------------------
     # Zone movement, draw, and knowledge
@@ -2960,7 +2964,7 @@ class CommanderEngine(
                         "exile": "exile",
                     }.get(choice.kind, "graveyard")
                 )
-                from .semantic_runtime.zone_life_followup import zone_life_cost_selections
+                from .semantic_runtime.zone_life_followup import zone_result_cost_selections
 
                 raw_journal = response.get(
                     "_mana_replacement_selections"
@@ -2990,7 +2994,7 @@ class CommanderEngine(
                     destination,
                     reason="activated ability cost",
                     semantic_events=True,
-                    replacement_selections=(*selections, *zone_life_cost_selections(raw_journal, card.ref)),
+                    replacement_selections=(*selections, *zone_result_cost_selections(raw_journal, card.ref)),
                     transition_kind=cost_transition_kind(
                         typed_cost.log_kind
                         if typed_cost is not None
@@ -3082,27 +3086,34 @@ class CommanderEngine(
         source: CardInstance,
         ability: ActivatedAbility,
     ) -> bool:
-        slots: list[list[str]] = []
+        slots: list[tuple[str, ...]] = []
+        union: set[str] = set()
         for choice in ability.choices:
-            candidates = list(
-                activation_choice_candidates(self, seat, source, choice, ability=ability)
+            candidates = tuple(
+                dict.fromkeys(
+                    activation_choice_candidates(self, seat, source, choice, ability=ability)
+                )
             )
-            for _ in range(choice.count):
-                slots.append(candidates)
+            if len(candidates) < choice.count:
+                return False
+            union.update(candidates if choice.count > 0 else ())
+            slots.extend([candidates] * choice.count)
+        if len(union) < len(slots):
+            return False
+        matched: dict[str, int] = {}
 
-        def assign(index: int, used: set[str]) -> bool:
-            if index >= len(slots):
-                return True
-            for object_id in slots[index]:
-                if object_id in used:
+        def augment(slot_index: int, seen: set[str]) -> bool:
+            for object_id in slots[slot_index]:
+                if object_id in seen:
                     continue
-                used.add(object_id)
-                if assign(index + 1, used):
+                seen.add(object_id)
+                owner = matched.get(object_id)
+                if owner is None or augment(owner, seen):
+                    matched[object_id] = slot_index
                     return True
-                used.remove(object_id)
             return False
 
-        return assign(0, set())
+        return all(augment(index, set()) for index in range(len(slots)))
 
     @staticmethod
     def _crew_threshold(ability: ActivatedAbility) -> int | None:
@@ -3770,18 +3781,19 @@ class CommanderEngine(
             )
             return
         program = self.semantics.get(item.semantic_key)
-        if (
+        from .rules.monarch_transition import DEATH_MONARCH_EVENT, death_monarch_condition
+
+        delayed_monarch = item.context.get("event") == DEATH_MONARCH_EVENT
+        if delayed_monarch or (
             program is not None
             and "intervening_condition" in program.coverage
             and program.event_condition is not None
         ):
-            source = self.state.cards.get(item.source_object_id or "")
-            condition_holds = semantic_intervening_condition_matches(
-                self,
-                program,
-                source=source,
-                context=item.context,controller=item.controller,source_object_id=item.source_object_id,
-            )
+            condition_holds = (death_monarch_condition(self.state, item) if delayed_monarch
+                               else semantic_intervening_condition_matches(
+                                   self, program, source=self.state.cards.get(item.source_object_id or ""),
+                                   context=item.context, controller=item.controller, source_object_id=item.source_object_id,
+                               ))
             if not condition_holds:
                 self.state.stack.remove(item)
                 self._log(
@@ -4099,7 +4111,12 @@ class CommanderEngine(
             inherit_copied_entry_kicker(copy_object, copied.context, self.state.stack_resolution_authority_version)
         control_effects.pin_pending_control_duration(self, copied, reset=True)
         self.state.stack.append(copied)
-        copy_events.dispatch_normalized_spell_copy_event(self, copied, target.ref)
+        copy_events.dispatch_normalized_spell_copy_event(
+            self, copied, target.ref,
+            announcement=copy_events.CopyTargetAnnouncement.capture(
+                target.ref, target.targets, target.context.get("target_snapshots"),
+            ),
+        )
         self._log(
             controller,
             "stack.copy",
@@ -4243,6 +4260,7 @@ class CommanderEngine(
             str | Mapping[str, Any]
         ] = (),
     ) -> None:
+        from .rules.combat_damage_linked_exile_play import prepare_apnap_linked_play
         from .stack_resolution import live_resolution_item
         item = live_resolution_item(self, stack_ref)
         item.context["currently_resolving"] = True
@@ -4284,19 +4302,11 @@ class CommanderEngine(
                         entry.to_dict() for entry in resolved_order
                     ]
             if effect.get("op") == "choose_cards_apnap":
-                self._issue_apnap_choice(
-                    effect=effect,
-                    continuation={
-                        "stack_ref": stack_ref,
-                        "effects": effects[index + 1 :],
-                        "destination": destination,
-                        "note": note,
-                        "semantic_frame": self._semantic_frame(
-                            item,
-                            instruction_pointer=instruction_pointer + index,
-                        ),
-                    },
+                issued, cont = prepare_apnap_linked_play(
+                    self, item, effect, stack_ref=stack_ref, remaining=effects[index + 1 :],
+                    destination=destination, note=note, instruction_pointer=instruction_pointer + index,
                 )
+                self._issue_apnap_choice(effect=issued, continuation=cont)
                 return
             if effect.get("op") == "search":
                 self._begin_semantic_search(
@@ -4528,18 +4538,7 @@ class CommanderEngine(
         self,
         card: CardInstance,
     ) -> bool:
-        combat = self.state.combat
-        if card.logical_object_id in combat.no_combat_damage_attackers:
-            return False
-        return assigns_in_damage_step(
-            object_id=card.object_id,
-            current_keywords=self._combat_keywords(card),
-            step_index=combat.damage_step_index,
-            first_strike_step=combat.first_strike_step,
-            ordinary_second_step=frozenset(
-                combat.ordinary_second_damage_combatants
-            ),
-        )
+        return current_combat_damage_eligibility(self, card)
 
     def _source_colors_for_ref(self, source_ref: str | None) -> set[str]:
         data = source_characteristics_for_ref(self, source_ref)

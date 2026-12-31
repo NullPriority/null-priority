@@ -10,10 +10,11 @@ from typing import Any
 
 from .event_log_projection import (
     EntryHistoryBoundary, PublicSpellPosition, PublicZonePosition, attach_permanent_entries,
-    attach_public_zone_transfers, attach_resolved_damage, attach_stack_arrivals, entry_history_boundary,
+    attach_public_zone_transfers, entry_history_boundary,
     public_spell_positions, public_zone_positions,
 )
 from .native_rules import native as _quorune_rules_native
+from .event_motion_projection import attach_resolution_motion
 from .protocol import PROTOCOL_VERSION, ProtocolError, detach_projection, view_hash
 
 
@@ -166,11 +167,14 @@ class ProjectionPacketOwner:
             spells = public_spell_positions(self.state, self._event_card_public)
             entry_history = entry_history_boundary(self.state)
             if (not full and cursor.observation_principal == principal and cursor.snapshot is not None
-                    and cursor.snapshot["rev"] + 1 == snapshot["rev"]):
-                attach_public_zone_transfers(self.state, events, cursor.public_zone_positions, positions)
-                attach_stack_arrivals(self.state, events, cursor.public_spell_positions, positions)
-                attach_resolved_damage(self.state, events, cursor.public_zone_positions, positions, cursor.public_spell_positions)
-                attach_permanent_entries(self.state, events, cursor.entry_history, cursor.public_zone_positions, positions)
+                    and cursor.snapshot["rev"] < snapshot["rev"]):
+                adjacent = cursor.snapshot["rev"] + 1 == snapshot["rev"]
+                if adjacent:
+                    attach_public_zone_transfers(self.state, events, cursor.public_zone_positions, positions)
+                attach_resolution_motion(self.state, events, cursor.public_zone_positions, positions,
+                                         cursor.public_spell_positions, cursor.snapshot, self._target_activity.stack_commit)
+                if adjacent or any(row.get("motion", {}).get("departure_events") for row in events):
+                    attach_permanent_entries(self.state, events, cursor.entry_history, cursor.public_zone_positions, positions)
         activity_cards = _quorune_rules_native.collect_activity_cards(events)
         views = (previews, activity_cards) if cached and not full else (snapshot, previews, activity_cards)
         visible, ambiguous = self._visible_oracles(*views)

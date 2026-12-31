@@ -9,7 +9,6 @@ import unittest
 from common import ROOT
 from scripts.build_test_database import build_fixture_database
 import test_attached_occurrences as controls
-from quorune.rules.evidence_storage import read_evidence_document
 from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
@@ -88,7 +87,6 @@ class TapControllerInformationTests(unittest.TestCase):
 
     def test_source_departure_keeps_result_and_missing_controller_lki_rolls_back(self):
         from quorune.record import authoritative_state_hash
-        from quorune.errors import GameRuleError
         session,aura,land,private=self.original('Corrupted Roots',751913,{'B':1})
         session.engine.change_control(land.object_id,'D');session.engine.move_card(aura.object_id,'graveyard',log=False)
         self.checkpoint(session);session=self.replay(session,load=True);self.assertIsNone(self.resolve(session))
@@ -141,16 +139,12 @@ class TapControllerInformationTests(unittest.TestCase):
     def test_verified_controller_information_withdrawal_blocks_corrected_originals(self):
         import json
         from copy import deepcopy
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.oracle_ir import compile_oracle_card
         raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         changed=deepcopy(raw);cap='resolution.target_controller_information'
         next(r for r in changed['capabilities'] if r['id']==cap).update(status='blocked',blockers=['withdrawn controller information authority'])
-        registry=CapabilityRegistry(changed);decl=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
-        index=build_index(registry_value=changed,declaration_source=decl,discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+        registry = build_verified_capability_registry(changed)
         for name in ('Corrupted Roots','Chronic Flooding','Psychic Venom'):
             ir=compile_oracle_card(self.db.lookup(name),capability_registry=registry,capability_profile='commander_review')
             self.assertNotEqual('exact',ir.status,name);blockers=[b for r in ir.material_residuals for b in r.blockers]

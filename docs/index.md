@@ -22,6 +22,7 @@ belongs in the changelog or `docs/history/`.
 - [Rules engine](../quorune/README.md) · [Semantic compiler](../quorune/compiler/README.md)
 - [Server](../server/README.md) · [Web client](../web/README.md)
 - [Contributor contract](../CONTRIBUTING.md)
+- [AI use in development](../AI-DECLARATION.md)
 - [Security policy](../SECURITY.md)
 - [Code of Conduct](../CODE_OF_CONDUCT.md)
 - [Agent instructions](../AGENTS.md)
@@ -33,10 +34,12 @@ belongs in the changelog or `docs/history/`.
 ## Product, operations, and protocol
 
 - [Browser product guide](product/browser.md)
+- [How Local AI plays Commander](product/local-ai.md)
 - [Pinned cards and queued responses proposal](product/pinned-cards.md)
 - [Tabletop UI v2 proposal](design/tabletop-ui-v2.md) · [Implementation stories](design/tabletop-ui-v2-stories.md)
 - [Studio template preview assets](../web/src/assets/artwork-recipe-previews/README.md)
 - [Local application operations](operations/local-app.md)
+- [Discord game invitations and server membership](operations/discord-invites.md)
 - [Hosted deployment boundary](operations/hosted.md)
 - [Network protocol](reference/protocol.md)
 - [Generated protocol inventory](development/ci-pipeline.md#generated-reports)
@@ -83,6 +86,9 @@ belongs in the changelog or `docs/history/`.
 
 ## Optional clients
 
+- [Commander Campaign](product/browser.md#play-commander-campaign) · [Campaign storage and results](adr/0183-commander-campaign.md)
+- [Local Commander demo](operations/local-app.md#local-commander-demo) · [Pilot decision](adr/0182-local-commander-pilot.md)
+
 - [Provider adapters](optional-clients/providers.md)
 - [Null Priority Pilot Harness adapter](optional-clients/codex-arena.md)
 - [Pilot Harness operational skill](../.agents/skills/quorune-pilot-harness/SKILL.md)
@@ -95,6 +101,8 @@ define rules authority or become a production runtime dependency.
 - [Testing strategy](testing/strategy.md)
 - [CI pipeline and local workflow](development/ci-pipeline.md)
 - [Audit duplication and behavior ownership](development/code-health.md)
+- [Card throughput and factory operations](../.agents/skills/null-priority-card-throughput/SKILL.md)
+- [Locate an owner and verify a caller](../.agents/skills/null-priority-card-family-consolidation/references/ownership.md)
 - [Card family consolidation skill](../.agents/skills/null-priority-card-family-consolidation/SKILL.md)
 - [Native rules build](../rust/rules-runtime/README.md)
 - [Batch Rust migration tools](../rust/migration/README.md)

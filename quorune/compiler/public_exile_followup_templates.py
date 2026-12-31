@@ -107,8 +107,110 @@ def _exile_land_search_compensation(text):
             ("fixed-public-zone-move", "fixed-public-zone-move-set", EXILE_LAND_SEARCH_MECHANIC))
 
 
-def public_exile_followup_template(text: str, *, compile_literal):
-    from _quorune_rules_native import DestructionCompiler
+_OPPONENT_GY_EXILE_SELF_COPY = re.compile(
+    r"(?P<prefix>Exile up to one target creature card from an opponent['’]s graveyard\.) "
+    r"If you do, (?P<copy>create a token that['’]s a copy of (?P<subject>[^.,;]+)\.)",
+    re.IGNORECASE,
+)
+
+
+def targeted_opponent_gy_exile_self_copy_template(
+    text: str,
+    *,
+    source_name: str | None = None,
+    source_is_permanent: bool | None = None,
+):
+    """Compose an optional opponent-graveyard creature exile with an un-modified self token copy."""
+    from ..rules.source_references import SourceReferenceSpec, source_self_permanent_type
+    from ..token_copy_recipes import TokenCopyRecipeSpec
+    from .fixed_homogeneous_target_sets import fixed_homogeneous_target_set_effect_template
+    from .token_copy_templates import token_copy_recipe_template
+
+    if source_is_permanent is False:
+        return None
+    normalized = " ".join(text.split())
+    match = _OPPONENT_GY_EXILE_SELF_COPY.fullmatch(normalized)
+    if match is None:
+        return None
+    subject = " ".join(match["subject"].split())
+    self_type = source_self_permanent_type(subject)
+    if self_type is not None:
+        if self_type != "creature":
+            return None
+        effective_source_name = source_name if source_name and source_name.strip() else "Generic Creature"
+    else:
+        if not source_name or not source_name.strip():
+            return None
+        if not re.fullmatch(SourceReferenceSpec(source_name).regex_pattern, subject, re.IGNORECASE):
+            return None
+        effective_source_name = source_name
+    exile = fixed_homogeneous_target_set_effect_template(match["prefix"].replace("\u2019", "'"))
+    if exile is None:
+        return None
+    _, exile_effects, exile_schema, exile_mechanics = exile.compiled()
+    expected_schema = {
+        "zones": ["graveyard"],
+        "categories": ["card"],
+        "owner_relation": "opponent",
+        "types_any": ["creature"],
+        "up_to": 1,
+    }
+    if (
+        len(exile_effects) != 1
+        or exile_effects[0] != {
+            "op": "exile_public_graveyard_targets",
+            "cards": "$targets",
+            "maximum_targets": 1,
+        }
+        or exile_schema != expected_schema
+    ):
+        return None
+    copy_clause = match["copy"].replace("\u2019", "'")
+    copy_clause = copy_clause[0].upper() + copy_clause[1:]
+    copy_template = token_copy_recipe_template(
+        copy_clause,
+        source_name=effective_source_name,
+        source_is_permanent=True,
+    )
+    if copy_template is None or copy_template.target_schema is not None:
+        return None
+    expected_copy_effect = {
+        "op": "create_token",
+        "controller": "$controller",
+        "quantity": 1,
+        "copy_spec": TokenCopyRecipeSpec("source").to_dict(),
+    }
+    if dict(copy_template.effect) != expected_copy_effect:
+        return None
+    followup = {
+        "schema_version": 1,
+        "scope": "up_to_one_opponent_creature",
+        "outcome": "create_source_copy",
+    }
+    return (
+        "targeted-graveyard-exile-self-copy-v1",
+        ({**dict(exile_effects[0]), "followup": followup},),
+        dict(exile_schema),
+        tuple(dict.fromkeys((*exile_mechanics, *copy_template.mechanics))),
+    )
+
+
+def public_exile_followup_template(
+    text: str,
+    *,
+    compile_literal,
+    source_name: str | None = None,
+    source_is_permanent: bool | None = None,
+):
+    from ..native_rules import native
+    DestructionCompiler = native.DestructionCompiler
+
+    if self_copy := targeted_opponent_gy_exile_self_copy_template(
+        text,
+        source_name=source_name,
+        source_is_permanent=source_is_permanent,
+    ):
+        return self_copy
 
     if DestructionCompiler.committed_creature_exile_incubate_text(text):
         from ..public_zone_moves import PublicZoneDestination, PublicZoneOrigin

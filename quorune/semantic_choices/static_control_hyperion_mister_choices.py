@@ -39,47 +39,26 @@ from ..semantic_runtime.static_control_13_runtime import (
     _current_turn_sequence,
     legal_tapped_creatures_on_battlefield,
 )
+from .handler_mixins import NoOpCompleteEffectHandlerMixin
 from .model import (
     ObjectChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    intent_completion,
 )
-from .model import automatic_preparation, intent_completion
 
 
-def _extract_refs(response: Any, field_name: str) -> tuple[str, ...]:
-    if response is None:
-        return ()
-    if isinstance(response, str):
-        return (response,) if response else ()
-    if isinstance(response, (list, tuple)):
-        return tuple(str(item) for item in response if item is not None and str(item))
-    if isinstance(response, Mapping):
-        for key in (
-            field_name,
-            "selected_refs",
-            "target_refs",
-            "refs",
-            "target_ref",
-            "object_ref",
-            "selected_ref",
-        ):
-            if key in response:
-                return _extract_refs(response[key], field_name)
-        return ()
-    raise SemanticChoiceError(f"Unsupported choice response: {type(response).__name__}")
+from .response_ref_lists import shared_extract_mapping_str_tuple, shared_extract_refs_target_object_selected as _extract_refs
 
 
 def _extract_scry_choices(response: Any) -> tuple[tuple[str, ...], tuple[str, ...]]:
-    if not isinstance(response, Mapping):
-        return (), ()
-    top_raw = response.get("scry_top_order") or ()
-    bottom_raw = response.get("scry_bottom_refs") or ()
-    top = tuple(str(x) for x in top_raw if x) if isinstance(top_raw, (list, tuple)) else ()
-    bottom = tuple(str(x) for x in bottom_raw if x) if isinstance(bottom_raw, (list, tuple)) else ()
-    return top, bottom
+    return (
+        shared_extract_mapping_str_tuple(response, "scry_top_order", truthy_raw=True),
+        shared_extract_mapping_str_tuple(response, "scry_bottom_refs", truthy_raw=True),
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -87,7 +66,7 @@ def _extract_scry_choices(response: Any) -> tuple[tuple[str, ...], tuple[str, ..
 # ---------------------------------------------------------------------------
 
 @dataclass(frozen=True, slots=True)
-class HyperionsAtomicVisionBeholdChoiceHandler:
+class HyperionsAtomicVisionBeholdChoiceHandler(NoOpCompleteEffectHandlerMixin):
     operation: str = HYPERIONS_ATOMIC_VISION_BEHOLD_OP
     handler_id: str = HYPERIONS_ATOMIC_VISION_BEHOLD_HANDLER_ID
     schema_version: int = 1
@@ -103,13 +82,6 @@ class HyperionsAtomicVisionBeholdChoiceHandler:
             reason="behold_hero_additional_cost_cast_time",
         )
 
-    def complete(
-        self,
-        effect: Mapping[str, Any],
-        response: Any,
-        context: Any,
-    ) -> SemanticChoiceCompletion:
-        return SemanticChoiceCompletion()
 
 
 # ---------------------------------------------------------------------------

@@ -19,9 +19,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from ..characteristic_evaluation import type_parts
-from .context import SemanticNodeError
-from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
+from ..characteristic_evaluation import effective_type_line, type_parts
+from .card_value_helpers import top_library_refs as _shared_top_library_refs
+from .context import SemanticNodeError, shared_resolve_state_player
+from .effect_source_binding import bind_controller_source_object_fields as _bind_source_object_fields
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -62,56 +63,39 @@ P2_B7_42_OPS: frozenset[str] = frozenset({DIMIR_CHARM_OP, DROWN_IN_FILTH_OP})
 # Generic helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 
 
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_6554e55c as _current_turn_sequence
+from .state_access import current_turn_sequence_direct as _current_turn_sequence
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_f4d5c2a5 as _ensure_stats_list
+from .state_mutators import ensure_stats_list as _ensure_stats_list
 
 
-from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
+from .event_logging import log_sink_event as _log_event
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_e07b1332 as _card_by_ref
+from .card_lookup import card_by_key_or_ref_str as _card_by_ref
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_oid_687b2761 as _card_by_oid
+from .card_lookup import card_by_oid as _card_by_oid
 
 
-from .semantic_runtime_helpers_01 import shared_card_db_entry_39b59279 as _card_db_entry
+from .card_type_queries import card_db_entry_by_oracle_id as _card_db_entry, is_creature_card_checked
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    if card is None:
-        return ""
-    annotations = getattr(card, "annotations", None) or {}
-    if isinstance(annotations, Mapping):
-        ann_tl = annotations.get("type_line")
-        if isinstance(ann_tl, str) and ann_tl.strip():
-            return ann_tl
-    entry = _card_db_entry(host_or_query, card)
-    tl = getattr(entry, "type_line", None) if entry is not None else None
-    if isinstance(tl, str) and tl.strip():
-        return tl
-    return ""
+    return effective_type_line(host_or_query, card)
+
+
 
 
 def _is_creature_card(host_or_query: Any, card: Any) -> bool:
-    tl = _card_type_line(host_or_query, card)
-    if not tl:
-        return False
-    types, _subtypes, _supertypes = type_parts(tl)
-    return "creature" in types
+    return is_creature_card_checked(host_or_query, card, type_line_fn=_card_type_line, type_parts_fn=type_parts)
 
 
 def _is_land_card(host_or_query: Any, card: Any) -> bool:
-    tl = _card_type_line(host_or_query, card)
-    if not tl:
-        return False
-    types, _subtypes, _supertypes = type_parts(tl)
-    return "land" in types
+    return shared_card_has_type_via_parts(host_or_query, card, "land", card_type_line_fn=_card_type_line, type_parts_fn=type_parts)
 
 
 def _is_sorcery_card(host_or_query: Any, card: Any) -> bool:
@@ -123,71 +107,55 @@ def _is_sorcery_card(host_or_query: Any, card: Any) -> bool:
 
 
 def _parse_int(value: Any) -> int | None:
-    if isinstance(value, bool) or value is None:
-        return None
-    if isinstance(value, int):
-        return value
-    if isinstance(value, float):
-        return int(value)
-    if isinstance(value, str):
-        text = value.strip()
-        if not text:
-            return None
-        try:
-            return int(text)
-        except ValueError:
-            return None
-    return None
+    return shared_parse_int_or_none(value)
 
 
 def _creature_power(host_or_query: Any, card: Any) -> int | None:
     if card is None:
         return None
+    def _parse_int(val: Any) -> int | None:
+        if isinstance(val, bool) or val is None:
+            return None
+        if isinstance(val, int):
+            return val
+        if isinstance(val, str) and (s := val.strip()).lstrip("-").isdigit() and s not in ("", "-"):
+            return int(s)
+        return None
+    ann = getattr(card, "annotations", None)
     base: int | None = None
-    anns = getattr(card, "annotations", None) or {}
-    if isinstance(anns, Mapping):
-        for key in ("power", "base_power"):
-            parsed = _parse_int(anns.get(key))
-            if parsed is not None:
-                base = parsed
+    if isinstance(ann, Mapping):
+        for k in ("power", "base_power"):
+            if (v := _parse_int(ann.get(k))) is not None:
+                base = v
                 break
-    if base is None:
-        entry = _card_db_entry(host_or_query, card)
-        if entry is not None:
-            parsed = _parse_int(getattr(entry, "power", None))
-            if parsed is not None:
-                base = parsed
+    if base is None and (rec := _card_db_entry(host_or_query, card)) is not None:
+        base = _parse_int(getattr(rec, "power", None))
     if base is None:
         return None
-    power_mod = 0
-    if isinstance(anns, Mapping):
-        mod = _parse_int(anns.get("power_mod"))
-        if mod is not None:
-            power_mod = mod
-        plus_one = _parse_int((anns.get("counters") or {}).get("+1/+1")) if isinstance(anns.get("counters"), Mapping) else None
-        minus_one = _parse_int((anns.get("counters") or {}).get("-1/-1")) if isinstance(anns.get("counters"), Mapping) else None
-        if plus_one:
-            power_mod += plus_one
-        if minus_one:
-            power_mod -= minus_one
-    return base + power_mod
+    total = base
+    if isinstance(ann, Mapping):
+        cmap = ann.get("counters")
+        if isinstance(cmap, Mapping):
+            total += (_parse_int(cmap.get("+1/+1")) or 0) - (_parse_int(cmap.get("-1/-1")) or 0)
+        total += _parse_int(ann.get("power_mod")) or 0
+    return total
 
 
 def _is_indestructible(host_or_query: Any, card: Any) -> bool:
     if card is None:
         return False
-    anns = getattr(card, "annotations", None) or {}
-    if isinstance(anns, Mapping):
-        if anns.get("indestructible") or anns.get("cant_be_destroyed"):
+    target = "indestructible"
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        if any(bool(ann.get(f)) for f in ("indestructible", "cant_be_destroyed")):
             return True
-        kws = anns.get("keywords")
-        if isinstance(kws, (list, tuple, set, frozenset)):
-            if any(str(k).strip().lower() == "indestructible" for k in kws):
-                return True
-    entry = _card_db_entry(host_or_query, card)
-    if entry is not None:
-        entry_kws = getattr(entry, "keywords", None) or ()
-        if any(str(k).strip().lower() == "indestructible" for k in entry_kws):
+        vals = ann.get("keywords")
+        if isinstance(vals, (list, tuple, set, frozenset)) and any(str(k).strip().lower() == target for k in vals):
+            return True
+    rec = _card_db_entry(host_or_query, card)
+    if rec is not None:
+        rk = getattr(rec, "keywords", None)
+        if isinstance(rk, (list, tuple, set, frozenset)) and any(str(k).strip().lower() == target for k in rk):
             return True
     return False
 
@@ -227,32 +195,11 @@ def _resolve_dimir_charm_mode(effect: Mapping[str, Any], item: Any) -> str:
 
 
 def _resolve_target_ref(effect: Mapping[str, Any], item: Any) -> str:
-    for key in ("target_ref", "target_spell_ref", "target_creature_ref", "target"):
-        raw = effect.get(key)
-        if isinstance(raw, str) and raw.strip():
-            return raw.strip()
-    targets = effect.get("targets")
-    if isinstance(targets, (list, tuple)) and targets:
-        first = targets[0]
-        if isinstance(first, str) and first.strip():
-            return first.strip()
-        if isinstance(first, Mapping):
-            for key in ("ref", "target_ref", "stack_ref", "object_id"):
-                val = first.get(key)
-                if isinstance(val, str) and val.strip():
-                    return val.strip()
-    context = getattr(item, "context", None)
-    if isinstance(context, Mapping):
-        for key in ("target_ref", "target_spell_ref", "target_creature_ref", "target"):
-            raw = context.get(key)
-            if isinstance(raw, str) and raw.strip():
-                return raw.strip()
-        ctx_targets = context.get("targets")
-        if isinstance(ctx_targets, (list, tuple)) and ctx_targets:
-            first = ctx_targets[0]
-            if isinstance(first, str) and first.strip():
-                return first.strip()
-    return ""
+    return shared_resolve_target_ref_from_effect_or_item(
+        effect, item,
+        top_keys=("target_ref", "target_spell_ref", "target_creature_ref", "target"),
+        target_map_keys=("ref", "target_ref", "stack_ref", "object_id"),
+    )
 
 
 def _resolve_target_player(effect: Mapping[str, Any], item: Any, default_seat: str) -> str:
@@ -271,33 +218,25 @@ def _resolve_target_player(effect: Mapping[str, Any], item: Any, default_seat: s
 
 def _top_library_refs(host_or_query: Any, seat: str, count: int) -> tuple[str, ...]:
     """Return refs of the top ``count`` cards in ``seat``'s library (top-first)."""
-    if count <= 0:
-        return ()
+    return _shared_top_library_refs(host_or_query, seat, count)
+
+
+def _find_stack_item(host_or_query: Any, target_ref: str) -> tuple[int, Any] | tuple[None, None]:
+    if not target_ref:
+        return None, None
     state = _resolve_state(host_or_query)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(seat)
-    if pstate is None:
-        return ()
-    zones = getattr(pstate, "zones", None) or {}
-    library = zones.get("library") or []
-    cards = getattr(state, "cards", None) or {}
-    take = min(count, len(library))
-    if take <= 0:
-        return ()
-    # Library convention: index -1 is the top, index 0 is the bottom.
-    top_oids = list(reversed(library[-take:]))
-    refs: list[str] = []
-    for oid in top_oids:
-        card = cards.get(oid)
-        if card is not None:
-            refs.append(str(getattr(card, "ref", oid)))
-    return tuple(refs)
+    stack = getattr(state, "stack", None)
+    if not isinstance(stack, list):
+        return None, None
+    for idx, entry in enumerate(stack):
+        ref = str(getattr(entry, "ref", "") or "")
+        sid = str(getattr(entry, "stack_id", "") or "")
+        if ref == target_ref or sid == target_ref:
+            return idx, entry
+    return None, None
 
 
-from .semantic_runtime_helpers_02 import shared_find_stack_item_b31b7cc6 as _find_stack_item
-
-
-from .semantic_runtime_helpers_02 import shared_is_spell_stack_item_f321c337 as _is_spell_stack_item
+from .stack_item_queries import is_spell_stack_item as _is_spell_stack_item
 
 
 def _is_sorcery_spell_stack_item(host_or_query: Any, entry: Any) -> bool:
@@ -317,19 +256,22 @@ def _is_sorcery_spell_stack_item(host_or_query: Any, entry: Any) -> bool:
     return False
 
 
-from .semantic_runtime_helpers_03 import shared_is_uncounterable_7e8d8301 as _is_uncounterable
+from .stack_item_queries import is_uncounterable as _is_uncounterable
 
 
-from .semantic_runtime_helpers_02 import shared_move_card_to_zone_6f84c6d5 as _move_card_to_zone
+from .card_movement import move_card_to_zone_with_owner as _move_card_to_zone
 
 
-from .semantic_runtime_helpers_03 import shared_counter_stack_entry_f0e15e04 as _counter_stack_entry
+from .card_movement import counter_stack_entry as _counter_stack_entry
+from .card_type_queries import card_has_type_via_parts as shared_card_has_type_via_parts
+from .zone_target_queries import (
+    parse_int_or_none as shared_parse_int_or_none,
+    resolve_target_ref_from_effect_or_item as shared_resolve_target_ref_from_effect_or_item,
+)
 
 
 def _count_lands_in_graveyard(host_or_query: Any, seat: str) -> int:
-    state = _resolve_state(host_or_query)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(seat)
+    state, pstate = shared_resolve_state_player(host_or_query, seat, _resolve_state)
     if pstate is None:
         return 0
     zones = getattr(pstate, "zones", None) or {}
@@ -397,9 +339,7 @@ def _execute_dimir_charm_counter(
     sink: Any,
     intent: DimirCharmCounterSorceryIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(intent.controller)
+    state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
     if pstate is None:
         raise SemanticNodeError(f"Unknown controller seat '{intent.controller}'")
 
@@ -464,9 +404,7 @@ def _execute_dimir_charm_destroy(
     sink: Any,
     intent: DimirCharmDestroyIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(intent.controller)
+    state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
     if pstate is None:
         raise SemanticNodeError(f"Unknown controller seat '{intent.controller}'")
 
@@ -666,9 +604,7 @@ def _execute_drown_in_filth(
     sink: Any,
     intent: DrownInFilthIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(intent.controller)
+    state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
     if pstate is None:
         raise SemanticNodeError(f"Unknown controller seat '{intent.controller}'")
 

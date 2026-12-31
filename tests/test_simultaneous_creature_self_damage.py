@@ -28,6 +28,7 @@ from quorune.rules.creature_power_damage_capability_shapes import fixed_creature
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 from native_database_fixture import finish_bound_native_database
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 SOLAR = "Solar Blaze"
@@ -255,10 +256,9 @@ class SimultaneousCreatureSelfDamageTests(InheritedNativeFixture, unittest.TestC
                 self.assertFalse(report["strict_capability_ready"], report)
 
     def test_genuine_self_damage_set_authority_withdrawal_keeps_targeted_justice_strike(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from scripts.update_capability_evidence import discover_tests
 
         raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
@@ -266,9 +266,7 @@ class SimultaneousCreatureSelfDamageTests(InheritedNativeFixture, unittest.TestC
         document = deepcopy(raw)
         next(row for row in document["capabilities"] if row["id"] == CREATURE_SELF_DAMAGE_SET_CAPABILITY).update(
             status="blocked", blockers=["Scoped simultaneous creature self-damage withdrawal"])
-        registry = CapabilityRegistry(document)
-        index = build_index(registry_value=document, declaration_source=declarations, discovered_test_ids=known)
-        registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+        registry = build_verified_capability_registry(document, declaration_source=declarations, discovered_test_ids=known)
         closure = registry.closure((CREATURE_SELF_DAMAGE_SET_CAPABILITY,), profile=PROFILE)
         self.assertIn("status:" + CREATURE_SELF_DAMAGE_SET_CAPABILITY + ":blocked", closure.blockers)
         self.assertFalse(any("unverified" in blocker for blocker in closure.blockers))
@@ -461,9 +459,7 @@ class CreatedTokenFightNativeTests(InheritedNativeFixture, unittest.TestCase):
                 if card.zone == "battlefield" and card.is_token and card.printed_name == "Phyrexian Beast Token"]
 
     def reject(self, game, seat, command):
-        before = authoritative_state_hash(game.state)
-        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, command)
 
     def test_predation_pairs_original_tokens_in_one_fight_batch(self):
         game = self.session(7011401)

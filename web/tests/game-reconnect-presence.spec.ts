@@ -1,6 +1,7 @@
 import { expect, test, type Browser } from "@playwright/test";
-import { clickMove, projectedPacket, startRulesPod } from "./support/playtest";
-import { openGameMenu } from "./support/startup";
+import { clickMove, projectedPacket, startRulesPod } from "./support/playtest.ts";
+import { openGameMenu } from "./support/startup.ts";
+import { disableAutoPass } from "./support/tableAuth.ts";
 
 test("@browser-lifecycle an authenticated seat reconnects after a dropped browser tab", async ({ browser }) => {
   test.skip(process.env.VITE_TABLETOP_ENABLED !== "0" && process.env.VITE_TABLETOP_DUAL_RENDERER === "0",
@@ -22,12 +23,7 @@ async function exerciseReconnect(browser: Browser, path: "/" | "/tabletop", meri
   ], 67267, { width: 1440, height: 820 }, undefined, async (page) => {
     await page.context().route("**/api/v1/cards/*/image?*", (route) => route.abort());
   }, async (owner) => {
-    await owner.evaluate(async () => {
-      const module = "/src/api.ts";
-      const { api } = await import(module);
-      const { guest_id: guest } = await api.tableSettings();
-      await api.updateTableSettings(guest, { preferences: { autoPass: false } });
-    });
+    await disableAutoPass(owner);
   }, [path, path]);
   try {
     const board = host.getByTestId("meridian-field");
@@ -59,15 +55,19 @@ async function exerciseReconnect(browser: Browser, path: "/" | "/tabletop", meri
       return { tab, room, guestId: guest.guest_id };
     });
 
-    async function reopenSeat() {
-      const page = await contexts[1].newPage();
+    async function reopenSeat(context = contexts[1]) {
+      const page = await context.newPage();
       await page.addInitScript(({ tab, room }) => {
         sessionStorage.setItem("commander-browser-tab", tab);
         sessionStorage.setItem("commander-room", room);
       }, credentials);
-      const connected = page.waitForEvent("websocket", (stream) => new URL(stream.url()).pathname.endsWith("/stream"));
-      await page.goto(path);
-      const socket = await connected;
+      const [socket] = await Promise.all([
+        page.waitForEvent("websocket", {
+          predicate: stream => new URL(stream.url()).pathname.endsWith("/stream"),
+          timeout: 20_000,
+        }),
+        page.goto(path),
+      ]);
       await expect(page.getByTestId("connection-label")).toHaveText("Connected");
       await expect(page.locator(".game-shell")).toHaveAttribute("data-game-id", gameId);
       return { page, socket };
@@ -75,9 +75,21 @@ async function exerciseReconnect(browser: Browser, path: "/" | "/tabletop", meri
 
     await expect(badge).toHaveCount(0);
     if (meridian) {
-      const { page: secondTab } = await reopenSeat();
-      expect((await projectedPacket(secondTab)).principal).toBe("pilot:B");
-      await secondTab.close();
+      // A duplicated live tab is intentionally isolated. A second authenticated
+      // connection uses a separate browser profile and the real seat cookie.
+      const origin = new URL(player.url()).origin;
+      const peer = await browser.newContext({ baseURL: origin, viewport: { width: 1440, height: 820 } });
+      try {
+        await peer.addCookies(await contexts[1].cookies(origin));
+        await peer.route("**/api/v1/cards/*/image?*", route => route.abort());
+        const { page: secondTab } = await reopenSeat(peer);
+        const simultaneous = await projectedPacket(secondTab);
+        expect(simultaneous.principal).toBe("pilot:B");
+        expect(simultaneous.decision?.id).toBe(initial.decision?.id);
+        await expect(badge).toHaveCount(0);
+      } finally {
+        await peer.close();
+      }
       await expect(player.getByTestId("connection-label")).toHaveText("Connected");
       await expect(badge).toHaveCount(0);
     }

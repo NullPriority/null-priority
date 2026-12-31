@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { openGameMenu } from "./support/startup";
+import { openGameMenu } from "./support/startup.ts";
 
 async function enter(page: Page, name: string) {
   await page.goto("/");
@@ -71,6 +71,10 @@ test("@browser-lifecycle a seated guest can rejoin and resume while a same-name 
     expect((await resumed).ok()).toBe(true);
     await expect(participant.getByTestId("game-status")).toHaveText("In progress");
     await expect(observer.getByTestId("game-status")).toHaveText("In progress");
+    await openGameMenu(participant);
+    await expect(participant.getByTestId("stop-game")).toBeVisible();
+    await participant.getByTestId("stop-game").click();
+    await expect(observer.getByTestId("game-status")).toHaveText("Paused");
   } finally {
     await Promise.all([participantContext.close(), observerContext.close()]);
   }

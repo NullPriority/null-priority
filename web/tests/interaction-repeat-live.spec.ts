@@ -1,7 +1,7 @@
-import { readOutcomes } from "../src/outcomes";
+import { readOutcomes } from "../src/outcomes.ts";
 import { expect, test } from "@playwright/test";
-import { openResults, publicEvents, submitOnce, withGame } from "./support/liveInteractions";
-import { projectedPacket } from "./support/playtest";
+import { openResults, publicEvents, submitOnce, withGame } from "./support/liveInteractions.ts";
+import { projectedPacket } from "./support/playtest.ts";
 
 test.describe("@interaction-live Delina repeat roll", () => {
   test.skip(process.env.MTG_E2E_INTERACTIONS !== "1", "Requires the isolated server with native scenes");

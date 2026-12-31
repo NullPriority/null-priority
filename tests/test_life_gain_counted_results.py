@@ -480,10 +480,9 @@ class LifeGainCountedCounterNativeTests(InheritedNativeFixture, unittest.TestCas
         from copy import deepcopy
         from unittest.mock import patch
         from quorune.oracle_ir import compile_oracle_card
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from scripts.update_capability_evidence import discover_tests
 
         card = self.db.lookup("Prize Pig")
         profiles = ("traditional", "commander_duel", "commander_review")
@@ -502,9 +501,7 @@ class LifeGainCountedCounterNativeTests(InheritedNativeFixture, unittest.TestCas
             changed = deepcopy(raw)
             row = next(value for value in changed["capabilities"] if value["id"] == capability)
             row.update(status="blocked", blockers=["Independently withdrew the named-counter authority"])
-            registry = CapabilityRegistry(changed)
-            evidence = build_index(registry_value=changed, declaration_source=declarations, discovered_test_ids=discovered)
-            registry.mark_evidence_verified(validate_capability_evidence_index(evidence, registry=registry))
+            registry = build_verified_capability_registry(changed, declaration_source=declarations, discovered_test_ids=discovered)
             for profile in profiles:
                 result = compile_oracle_card(card, capability_registry=registry, capability_profile=profile)
                 self.assertNotEqual("exact", result.status)
@@ -544,10 +541,9 @@ class LifeGainCountedCounterNativeTests(InheritedNativeFixture, unittest.TestCas
 
     def test_genuinely_verified_scalar_price_counter_and_life_event_withdrawals_block_whole_cradle(self):
         from copy import deepcopy
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from scripts.update_capability_evidence import discover_tests
         from quorune.oracle_ir import register_generated_programs
         from quorune.semantics import SemanticRegistry
         from quorune.card_programs.adapters import compile_best_available_card_program
@@ -557,8 +553,7 @@ class LifeGainCountedCounterNativeTests(InheritedNativeFixture, unittest.TestCas
         for missing in ('quantity_expression.scalar_effect_amount', 'effect.choice.optional_fixed_mana_payment',
                 'counter.producer.fixed_effect', 'trigger.event.normalized_life_gain'):
             changed = deepcopy(raw); next(c for c in changed['capabilities'] if c['id'] == missing).update(status='blocked', blockers=['Paid life-event counter owner withdrawn'])
-            registry = CapabilityRegistry(changed); index = build_index(registry_value=changed, declaration_source=doc, discovered_test_ids=known)
-            registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+            registry = build_verified_capability_registry(changed, declaration_source=doc, discovered_test_ids=known)
             controls = [('Cradle of Vitality', False), ('Grizzly Bears', True)]
             if missing == 'effect.choice.optional_fixed_mana_payment': controls += [('Sunbond', True), ('Light of Promise', True)]
             for name, expected in controls:

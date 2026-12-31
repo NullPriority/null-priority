@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
-import type { PlayerProfile, PublicGame } from "../src/api";
-import { evidence, startPlaytestPod } from "./support/playtest";
+import type { PlayerProfile, PublicGame } from "../src/api.ts";
+import { evidence, startPlaytestPod } from "./support/playtest.ts";
 
 async function createGuest(page: Page, name: string) {
   await page.getByTestId("display-name").fill(name);

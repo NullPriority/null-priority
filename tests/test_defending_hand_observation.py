@@ -202,10 +202,9 @@ class DefendingHandObservationTests(InheritedNativeFixture, unittest.TestCase):
             self.assert_private(game, (private.ref,), unrelated.ref, accepted=True)
 
     def test_verified_withdrawal_preserves_targeted_hand_look_and_combat(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from scripts.update_capability_evidence import discover_tests
 
         registry_path = ROOT / "quorune/rules/capability-registry.json"
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
@@ -216,10 +215,7 @@ class DefendingHandObservationTests(InheritedNativeFixture, unittest.TestCase):
                 raw = deepcopy(source)
                 next(row for row in raw["capabilities"] if row["id"] == missing).update(
                     status="blocked", blockers=["Defending hand dependency withdrawn"])
-                registry = CapabilityRegistry(raw)
-                evidence = build_index(registry_value=raw, declaration_source=declarations,
-                                       discovered_test_ids=discovered)
-                registry.mark_evidence_verified(validate_capability_evidence_index(evidence, registry=registry))
+                registry = build_verified_capability_registry(raw, declaration_source=declarations, discovered_test_ids=discovered)
                 self.assertIn("status:" + missing + ":blocked", registry.closure((missing,), profile=PROFILE).blockers)
                 for name in (NAME, LEGACY, "Grizzly Bears"):
                     admission, _ = register_card(self.db, registry, name)

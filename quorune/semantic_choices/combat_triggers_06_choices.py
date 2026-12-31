@@ -19,14 +19,21 @@ from ..semantic_runtime.combat_triggers_03_runtime import (
     START_TARDIS_PLANESWALK_HANDLER_ID,
     START_TARDIS_PLANESWALK_OP,
 )
-from .model import prepare_choice_request
 from .model import (
     AutoContinue,
+    ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    capability_choice_context,
+    intent_completion,
+    prepare_choice_request,
+    requested_preparation,
+    shared_unpack_continuation_actor,
+    shared_validate_version_and_actor,
 )
 from ..semantic_runtime.combat_triggers_berserker_chaos_runtime import (
     BERSERKERS_FRENZY_CAPABILITY,
@@ -44,9 +51,6 @@ from ..semantic_runtime.combat_triggers_berserker_chaos_runtime import (
     chaos_channeler_exile_count,
     chaos_channeler_roll,
     legal_battlefield_creatures,
-)
-from .model import (
-    ObjectChoice,
 )
 from ..semantic_runtime.combat_triggers_06_runtime import (
     EARTH_RUMBLE_AMOUNT,
@@ -68,16 +72,6 @@ from ..semantic_runtime.combat_triggers_06_runtime import (
     legal_opponent_creature_refs,
     top_library_cards,
 )
-from .model import (
-    AutoContinue,
-    ObjectChoice,
-    ScalarChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
-)
-from .model import automatic_preparation, intent_completion, requested_preparation
 from ..semantic_runtime.combat_triggers_ent_gollum_runtime import (
     ENTS_FURY_CAPABILITY,
     ENTS_FURY_HANDLER_ID,
@@ -102,7 +96,10 @@ from ..semantic_runtime.combat_triggers_ent_gollum_runtime import (
     legal_opponent_creatures,
     top_two_library_refs,
 )
-from .model import capability_choice_context
+from .response_extraction import (
+    shared_extract_flat_single_ref_for_keys,
+    shared_extract_scalar_for_keys,
+)
 
 
 # === p2_b2_27_choices ===
@@ -318,11 +315,7 @@ class BerserkersFrenzyChoiceHandler:
     def prepare(
         self, effect: Mapping[str, Any], context: Any
     ) -> SemanticChoicePreparation:
-        if effect.get("p2_b4_12_version") != 1:
-            raise SemanticChoiceError("Berserker's Frenzy effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Berserker's Frenzy requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b4_12_version", "Berserker's Frenzy effect version is invalid", "Berserker's Frenzy requires a valid actor")
         source_ref = effect.get("_source_ref")
         if type(source_ref) is not str or not source_ref:
             raise SemanticChoiceError("Berserker's Frenzy requires a valid source_ref")
@@ -444,9 +437,7 @@ class BerserkersFrenzyChoiceHandler:
         response: Mapping[str, Any],
         query: Any,
     ) -> SemanticChoiceCompletion:
-        del query
-        effect = continuation.effect
-        actor = effect.get("_actor")
+        effect, actor = shared_unpack_continuation_actor(continuation, query)
         source_ref = effect.get("_source_ref")
         stack_ref = str(effect.get("_stack_ref") or "")
         samples = tuple(effect.get("_samples") or ())
@@ -531,11 +522,7 @@ class ChaosChannelerAttackChoiceHandler:
     def prepare(
         self, effect: Mapping[str, Any], context: Any
     ) -> SemanticChoicePreparation:
-        if effect.get("p2_b4_12_version") != 1:
-            raise SemanticChoiceError("Chaos Channeler effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Chaos Channeler requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b4_12_version", "Chaos Channeler effect version is invalid", "Chaos Channeler requires a valid actor")
         source_ref = effect.get("_source_ref")
         if type(source_ref) is not str or not source_ref:
             raise SemanticChoiceError("Chaos Channeler requires a valid source_ref")
@@ -938,32 +925,15 @@ P2_B5_48_CHOICE_HANDLERS = (
 
 # === p2_b6_31_choices ===
 def _extract_single_ref(response: Any, field_name: str) -> str:
-    if isinstance(response, str) and response:
-        return response
-    if isinstance(response, Mapping):
-        for key in (field_name, "ref", "selected_ref", "value", "choice"):
-            val = response.get(key)
-            if isinstance(val, str) and val:
-                return val
-            if isinstance(val, (list, tuple)) and len(val) == 1 and isinstance(val[0], str):
-                return val[0]
-    if isinstance(response, (list, tuple)) and len(response) == 1 and isinstance(response[0], str):
-        return response[0]
-    raise SemanticChoiceError(
-        f"Expected single ref for '{field_name}', got {type(response).__name__}"
+    return shared_extract_flat_single_ref_for_keys(
+        response, field_name, ('ref', 'selected_ref', 'value', 'choice'), non_empty=True,
     )
 
 
 def _extract_scalar(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response.lower()
-    if isinstance(response, Mapping):
-        for key in (field_name, "value", "choice"):
-            val = response.get(key)
-            if isinstance(val, str):
-                return val.lower()
-    raise SemanticChoiceError(
-        f"Expected scalar string for '{field_name}', got {type(response).__name__}"
+    return shared_extract_scalar_for_keys(
+        response, field_name, ('value', 'choice'), lower=True,
+        error_template="Expected scalar string for '{field}', got {type}",
     )
 
 

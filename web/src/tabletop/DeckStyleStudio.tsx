@@ -1,9 +1,10 @@
 import { Component, lazy, Suspense, useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { arrivalStyles, entries, useArrivalAppearance } from "./arrivalAppearance";
+import { prefersReducedMotion, reducedMotionQuery } from "../reducedMotion";
 import { useMeridianDeviceOptions } from "./renderingOptions";
-import { milestones, progress, ranks, readLook, saveLook, type DeckLook } from "./deckAppearance";
+import { milestones, progress, ranks, readLook, saveLook, useKeeperAccess, type DeckLook } from "./deckAppearance";
 import { allowed, families, slots, styleFor, themes } from "./motion/effectLibrary";
-import { figures, roster } from "./motion/figureCatalog";
+import { availableFigures, defaultFigure, roster } from "./motion/figureCatalog";
 import { worldIds, worlds, worldSetting } from "./scene/worlds";
 import { evolves, sleeveName, sleeveStyles, stockSleeve } from "./sleeveArt";
 import { SleeveLight } from "./SleeveLight";
@@ -13,7 +14,7 @@ const Figure = lazy(() => import("./scene/FigureStage").then(({ FigureStage }) =
 const Entry = lazy(() => import("./scene/DeckStage"));
 const panels = ["Sleeves", "Character", "Entry effects", "Spells & table"] as const;
 type Panel = typeof panels[number];
-type Props = { guest: string; deck?: string; embedded?: boolean; name: string; onSaved?: () => void };
+type Props = { guest: string; deck?: string; embedded?: boolean; defaultSummary?: string; name: string; onSaved?: () => void };
 
 class Preview extends Component<{ children: ReactNode }, { failed: boolean }> {
   state = { failed: false };
@@ -29,12 +30,15 @@ export function DeckAppearance(props: Props) {
   const [open, setOpen] = useState(false);
   if (props.embedded) return <Studio {...props} />;
   return <>
-    <button className={styles.trigger} type="button" onClick={() => setOpen(true)} aria-haspopup="dialog">
+    {props.defaultSummary ? <button type="button" className="secondary-button" aria-haspopup="dialog"
+      aria-label={props.name} aria-description={props.defaultSummary} onClick={() => setOpen(true)}>
+      {props.name}<span>{props.defaultSummary}</span>
+    </button> : <button className={styles.trigger} type="button" onClick={() => setOpen(true)} aria-haspopup="dialog">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
         <path d="M5 6 2 7l4 14 8-2M7 3h12v15H7z"/><path fill="currentColor" d="M13 6 14 9 17 10 14 11 13 14 12 11 9 10 12 9Z"/>
       </svg>
       Deck style
-    </button>
+    </button>}
     {open && <Studio {...props} close={() => setOpen(false)} />}
   </>;
 }
@@ -42,18 +46,20 @@ export function DeckAppearance(props: Props) {
 function Studio({ guest, deck, name, close, onSaved, embedded }: Props & { close?: () => void }) {
   const title = useId();
   const [saved, setSaved] = useState(false);
-  const inherited = deck ? readLook(guest) : {};
+  const canUseKeeper = useKeeperAccess(guest);
+  const figures = availableFigures(canUseKeeper);
+  const inherited = deck ? readLook(guest, undefined, canUseKeeper) : {};
   const dialog = useRef<HTMLDialogElement>(null);
   const [panel, select] = useState<Panel>("Sleeves");
-  const [look, set] = useState<DeckLook>(() => readLook(guest, deck));
+  const [look, set] = useState<DeckLook>(() => readLook(guest, deck, canUseKeeper));
   const [sampleRank, show] = useState<number>();
   const [start, play] = useState<number>();
   const [problem, report] = useState(false);
   const device = useMeridianDeviceOptions(guest);
   const defaults = useArrivalAppearance();
-  const [systemReduced, reduced] = useState(() => matchMedia("(prefers-reduced-motion: reduce)").matches);
+  const [systemReduced, reduced] = useState(() => prefersReducedMotion(window));
   const reduce = systemReduced || !device.motion;
-  const figure = look.figure ?? inherited.figure ?? "keeper";
+  const figure = look.figure ?? inherited.figure ?? defaultFigure("A");
   const entry = look.entry ?? inherited.entry ?? defaults.style;
   const tableSleeve = device.sleeve.active?.sleeve;
   const sleeve = look.sleeve ?? inherited.sleeve ?? tableSleeve?.style ?? "Meridian";
@@ -71,14 +77,19 @@ function Studio({ guest, deck, name, close, onSaved, embedded }: Props & { close
   useEffect(() => {
     const node = dialog.current;
     node?.showModal();
-    const media = matchMedia("(prefers-reduced-motion: reduce)");
+    const media = reducedMotionQuery(window);
     const change = () => { reduced(media.matches); play(undefined); };
     media.addEventListener("change", change);
     return () => { media.removeEventListener("change", change); node?.close(); };
   }, []);
 
+  function dismiss() {
+    dialog.current?.close();
+    close?.();
+  }
+
   function equip() {
-    if (saveLook(guest, deck, look)) { report(false); setSaved(true); onSaved?.(); close?.(); }
+    if (saveLook(guest, deck, look, canUseKeeper)) { report(false); setSaved(true); onSaved?.(); dismiss(); }
     else report(true);
   }
   const item = <K extends keyof DeckLook,>(key: K, value: DeckLook[K]) => {
@@ -89,7 +100,7 @@ function Studio({ guest, deck, name, close, onSaved, embedded }: Props & { close
   const body = <>
     <header>
       <div><small>{deck ? "Deck style" : "Your defaults"}</small><h2 id={title}>{name}</h2></div>
-      {close && <button type="button" aria-label="Close deck style" onClick={close}>×</button>}
+      {close && <button type="button" aria-label="Close deck style" onClick={dismiss}>×</button>}
     </header>
     <div className={styles.content}>
       <section className={styles.display} style={tint(palette)} aria-label="Preview">
@@ -195,6 +206,6 @@ function Studio({ guest, deck, name, close, onSaved, embedded }: Props & { close
   </>;
   return embedded
     ? <section className={styles.modal + " " + styles.embedded} aria-labelledby={title}>{body}</section>
-    : <dialog className={styles.modal} ref={dialog} aria-labelledby={title}
-        onCancel={event => { event.preventDefault(); close?.(); }}>{body}</dialog>;
+    : <dialog className={deck ? styles.modal : styles.modal + " profile-deck-defaults"} ref={dialog} aria-labelledby={title}
+        onCancel={event => { event.preventDefault(); dismiss(); }}>{body}</dialog>;
 }

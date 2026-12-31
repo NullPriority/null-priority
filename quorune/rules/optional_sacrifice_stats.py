@@ -7,6 +7,7 @@ from ..optional_sacrifice_stat_model import (
     OPTIONAL_SACRIFICE_STAT_WRAPPER_VERSION as VERSION,
 )
 from ..replacement.immutable import thaw_value
+from .rdup_5_common import is_closed_native_program
 
 OPTIONAL_SACRIFICE_STAT_MECHANIC = 'optional-sacrifice-creature-stat-result'
 _CONDITION = {'all': [{'field': 'player', 'op': 'eq', 'value': '$source.controller'},
@@ -77,8 +78,4 @@ def optional_sacrifice_stat_program_dependencies(program):
 
 
 def is_closed_optional_sacrifice_stat_program(program):
-    try:
-        required = optional_sacrifice_stat_program_dependencies(program)
-    except (TypeError, ValueError, KeyError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_native_program(optional_sacrifice_stat_program_dependencies, program)

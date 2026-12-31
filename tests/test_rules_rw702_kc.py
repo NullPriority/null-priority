@@ -5,8 +5,6 @@ import unittest
 from unittest.mock import patch
 
 from quorune.compiled_kicker import (
-    KickerReceipt,
-    KickerSource,
     _matches_printed_kicker,
     validate_kicker_commit,
 )

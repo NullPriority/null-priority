@@ -44,6 +44,7 @@ from quorune.semantic_choices.surveil import (
     can_decline_optional_surveil,
     validate_targeted_surveil_actor,
 )
+from tests.engine_card_fixture_support import build_card_instance
 
 
 def _card(
@@ -56,13 +57,12 @@ def _card(
     face_down: bool = False,
     name: str = "Test Card",
 ) -> CardInstance:
-    return CardInstance(
-        object_id=object_id,
-        ref=ref or f"ref-{object_id}",
-        oracle_id=f"oracle-{object_id}",
-        printed_name=name,
-        owner=owner,
-        controller=owner,
+    return build_card_instance(
+        object_id,
+        ref or f"ref-{object_id}",
+        f"oracle-{object_id}",
+        name,
+        owner,
         zone=zone,
         zone_change_counter=zone_change_counter,
         face_down=face_down,

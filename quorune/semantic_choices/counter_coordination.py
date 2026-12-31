@@ -44,7 +44,6 @@ from ..semantic_runtime import (
     ProliferateIntent,
     SurveilLibraryIntent,
     ZoneMoveIntent,
-    execute_intent_plan,
 )
 from .defaults import default_semantic_choice_registry
 from .intent_replacement import (
@@ -240,11 +239,14 @@ def _with_committed_quantity_followup(host, completion, intent, index, result, *
             raise SemanticChoiceError("An ordered discard requires its exact committed result")
         if is_ordered_group_discard(effect):
             return completion
-        binding = SelectedLandDiscardCounterDraws if intent.selected_lands else IntentResultPlayerDraws
-        if effect.get("schema_version") == 9:
+        if intent.selected_types:
+            from ..discard_result_model import DiscardTypeSpirits
+            effects = DiscardTypeSpirits(0, "own").resolved_effects(result)
+        elif effect.get("schema_version") == 9:
             from ..discard_result_model import RedDiscardDraws
             effects = RedDiscardDraws(0, "own", 1).resolved_effects(result)
         else:
+            binding = SelectedLandDiscardCounterDraws if intent.selected_lands else IntentResultPlayerDraws
             effects = binding(0, "own").resolved_effects(result)
         return replace(completion, prepend_effects=(*effects, *completion.prepend_effects))
     if isinstance(intent, ProliferateIntent) and intent.choose_phase_out:
@@ -291,6 +293,162 @@ def _with_committed_quantity_followup(host, completion, intent, index, result, *
     return replace(completion, prepend_effects=(*result.effects, *completion.prepend_effects))
 
 
+def _resolve_expected_completion_identity(
+    expected_counter_intent: Mapping[str, Any] | None,
+    expected_intent_kind: str | None,
+    expected_intent: Mapping[str, Any] | None,
+) -> tuple[str | None, Any]:
+    if expected_counter_intent is not None and (
+        expected_intent_kind is not None or expected_intent is not None
+    ):
+        raise SemanticChoiceError("Semantic completion has competing identities")
+    if expected_counter_intent is not None:
+        return "place_counters", validate_counter_intent_identity(expected_counter_intent)
+    if expected_intent_kind is not None or expected_intent is not None:
+        if expected_intent_kind is None or expected_intent is None:
+            raise SemanticChoiceError(
+                "Semantic completion intent identity is incomplete"
+            )
+        return expected_intent_kind, validate_semantic_intent_identity(
+            expected_intent_kind, expected_intent
+        )
+    return None, None
+
+
+def _execute_single_completion_intent(
+    host: SemanticCounterCoordinationHost,
+    *,
+    item: Any,
+    continuation: SemanticChoiceContinuation,
+    actor: str,
+    response: Mapping[str, Any],
+    completion: SemanticChoiceCompletion,
+    intents: tuple[Any, ...],
+    index: int,
+    intent: Any,
+    blight_choice: Any,
+) -> tuple[SemanticChoiceCompletion, bool]:
+    from ..conditional_exile_return import defer_conditional_cost_returns
+    from ..rules.casting.assist_costs import ASSIST_HELPER_FIELD
+    from ..targeted_graveyard_cast_model import any_type_paid_graveyard_cast
+    from .blight import BlightCompleted, dispatch_blight_completions
+
+    with defer_conditional_cost_returns() as waiting:
+        if (isinstance(intent, GraveyardCastIntent) and any_type_paid_graveyard_cast(intent.effect)
+                and ASSIST_HELPER_FIELD in intent.response and intent.assist_payment is None):
+            from .completed_choice import encode_remaining_completion
+            from .targeted_graveyard_cast import execute_targeted_graveyard_cast
+
+            start = replace(completion, intents=(*intents[:index], intent, *intents[index + 1:]))
+            saved = encode_remaining_completion(continuation, actor, response, start, index)
+            result = execute_targeted_graveyard_cast(host, intent, assist_choice=FrozenMap(saved))
+        else:
+            result = execute_completion_with_entry_tap(
+                host,
+                item,
+                continuation.effect,
+                IntentPlan(
+                    operation=str(continuation.effect.get("op") or ""),
+                    handler_id=continuation.handler_id,
+                    intents=(intent,),
+                ),
+            )
+    if index == 0 and blight_choice is not None:
+        # CR 701.68d. Replacement suspension skips this point. A successful
+        # placement with zero surviving counter events still completes Blight.
+        dispatch_blight_completions(host, (BlightCompleted(blight_choice, intent.amount),))
+    if continuation.effect.get("op") == "choose_mana":
+        from .resolution_mana import record_optional_target_mana_committed
+
+        record_optional_target_mana_committed(host, item, actor, continuation.effect, intent, result)
+    completion = _with_committed_quantity_followup(
+        host, completion, intent, index, result, effect=continuation.effect
+    )
+    if waiting:
+        from .completed_choice import encode_remaining_completion, finish_choice_intent_returns
+
+        saved = encode_remaining_completion(continuation, actor, response, completion, index + 1)
+        if finish_choice_intent_returns(host, waiting, saved):
+            return completion, True
+    return completion, False
+
+
+def _handle_completion_replacement_required(
+    host: SemanticCounterCoordinationHost,
+    *,
+    continuation: SemanticChoiceContinuation,
+    actor: str,
+    response: Mapping[str, Any],
+    completion: SemanticChoiceCompletion,
+    intent: Any,
+    index: int,
+    committed_completion: bool,
+    required: ReplacementChoiceRequired,
+) -> None:
+    if isinstance(intent, PlaceCountersIntent):
+        _issue_counter_replacement_choice(
+            host,
+            continuation=continuation,
+            actor=actor,
+            response=response,
+            intent=intent,
+            intent_index=index,
+            selections=intent.replacement_selections,
+            required=required,
+        )
+        return
+    if isinstance(
+        intent,
+        (
+            *DESTRUCTION_INTENT_TYPES,
+            *CHAMPION_INTENT_TYPES,
+            DiscoverCastIntent,
+            ResolvingExileLandPlayIntent,
+            ResolvingSharedTypeLibraryPlayIntent,
+            ResolveQualifiedLibraryCastIntent,
+            SettleNamedCardCopyIntent,
+            ResolveCapturedDrawCastIntent,
+            ResolveBoundedHandCastIntent,
+            ResolveBudgetedCastIntent,
+            GraveyardCastIntent,
+            *LINKED_RESOLUTION_INTENT_TYPES,
+            PlaceCountersOnSetIntent,
+            *COUNTER_MOVEMENT_INTENT_TYPES,
+            LifeChangeIntent,
+            LifeGainCostBatchIntent,
+            PlaceCounterBatchIntent,
+            PlaceCountersOnTargetsIntent,
+            PlacePlayerCountersIntent,
+            TimeTravelIntent,
+            ProliferateIntent,
+            MoveObjectsSimultaneouslyIntent,
+            SurveilLibraryIntent,
+            LibrarySelectionIntent,
+            ZoneMoveIntent,
+            CreateTokenIntent,
+        ),
+    ):
+        from .completed_choice import encode_remaining_completion
+
+        saved = (
+            encode_remaining_completion(continuation, actor, response, completion, index)
+            if index or committed_completion
+            else None
+        )
+        _issue_semantic_intent_replacement_choice(
+            host,
+            continuation=continuation,
+            actor=actor,
+            response=response,
+            intent=intent,
+            intent_index=index,
+            required=required,
+            completed_choice=saved,
+        )
+        return
+    raise required
+
+
 def continue_semantic_completion(
     host: SemanticCounterCoordinationHost,
     *,
@@ -322,29 +480,11 @@ def continue_semantic_completion(
 
         if begin_prepared_spell_copy_batch(host, item, continuation, actor, response, completion):
             return False
-    if expected_counter_intent is not None and (
-        expected_intent_kind is not None or expected_intent is not None
-    ):
-        raise SemanticChoiceError("Semantic completion has competing identities")
-    if expected_counter_intent is not None:
-        expected_kind = "place_counters"
-        expected = validate_counter_intent_identity(expected_counter_intent)
-    elif expected_intent_kind is not None or expected_intent is not None:
-        if expected_intent_kind is None or expected_intent is None:
-            raise SemanticChoiceError(
-                "Semantic completion intent identity is incomplete"
-            )
-        expected_kind = expected_intent_kind
-        expected = validate_semantic_intent_identity(
-            expected_intent_kind, expected_intent
-        )
-    else:
-        expected_kind = None
-        expected = None
+    expected_kind, expected = _resolve_expected_completion_identity(
+        expected_counter_intent, expected_intent_kind, expected_intent
+    )
     from ..rules.casting.assist_payment import AssistCastStart, issue_assist_choice
-    from ..rules.casting.assist_costs import ASSIST_HELPER_FIELD
-    from ..targeted_graveyard_cast_model import any_type_paid_graveyard_cast
-    from .blight import BlightCompleted, dispatch_blight_completions, pending_blight_selection
+    from .blight import pending_blight_selection
 
     blight_choice = None
     if start_index == 0 and intents:
@@ -369,32 +509,20 @@ def continue_semantic_completion(
                 )
             intent = with_replacement_selections(intent, selections)
         try:
-            from ..conditional_exile_return import defer_conditional_cost_returns
-            with defer_conditional_cost_returns() as waiting:
-                if (isinstance(intent, GraveyardCastIntent) and any_type_paid_graveyard_cast(intent.effect)
-                        and ASSIST_HELPER_FIELD in intent.response and intent.assist_payment is None):
-                    from .completed_choice import encode_remaining_completion
-                    from .targeted_graveyard_cast import execute_targeted_graveyard_cast
-
-                    start = replace(completion, intents=(*intents[:index], intent, *intents[index+1:]))
-                    saved = encode_remaining_completion(continuation, actor, response, start, index)
-                    result = execute_targeted_graveyard_cast(host, intent, assist_choice=FrozenMap(saved))
-                else:
-                    result = execute_completion_with_entry_tap(host,item,continuation.effect,IntentPlan(operation=str(continuation.effect.get('op') or ''),
-                        handler_id=continuation.handler_id,intents=(intent,)))
-            if index == 0 and blight_choice is not None:
-                # CR 701.68d. Replacement suspension skips this point. A successful
-                # placement with zero surviving counter events still completes Blight.
-                dispatch_blight_completions(host, (BlightCompleted(blight_choice, intent.amount),))
-            if continuation.effect.get("op") == "choose_mana":
-                from .resolution_mana import record_optional_target_mana_committed
-
-                record_optional_target_mana_committed(host, item, actor, continuation.effect, intent, result)
-            completion = _with_committed_quantity_followup(host, completion, intent, index, result, effect=continuation.effect)
-            if waiting:
-                from .completed_choice import encode_remaining_completion,finish_choice_intent_returns
-                saved=encode_remaining_completion(continuation,actor,response,completion,index+1)
-                if finish_choice_intent_returns(host,waiting,saved):return False
+            completion, suspended = _execute_single_completion_intent(
+                host,
+                item=item,
+                continuation=continuation,
+                actor=actor,
+                response=response,
+                completion=completion,
+                intents=intents,
+                index=index,
+                intent=intent,
+                blight_choice=blight_choice,
+            )
+            if suspended:
+                return False
         except AssistCastStart as required:
             issue_assist_choice(host, required.frame)
             return False
@@ -402,62 +530,17 @@ def continue_semantic_completion(
             from ..composition_ordering import suspend_composition_completion
             return suspend_composition_completion(host,item,continuation,completion,index,intent,required)
         except ReplacementChoiceRequired as required:
-            if isinstance(intent, PlaceCountersIntent):
-                _issue_counter_replacement_choice(
-                    host,
-                    continuation=continuation,
-                    actor=actor,
-                    response=response,
-                    intent=intent,
-                    intent_index=index,
-                    selections=intent.replacement_selections,
-                    required=required,
-                )
-            elif isinstance(
-                intent,
-                (
-                    *DESTRUCTION_INTENT_TYPES,
-                    *CHAMPION_INTENT_TYPES,
-                    DiscoverCastIntent,
-                    ResolvingExileLandPlayIntent,
-                    ResolvingSharedTypeLibraryPlayIntent,
-                    ResolveQualifiedLibraryCastIntent,
-                    SettleNamedCardCopyIntent,
-                    ResolveCapturedDrawCastIntent,
-                    ResolveBoundedHandCastIntent,
-                    ResolveBudgetedCastIntent,
-                    GraveyardCastIntent,
-                    *LINKED_RESOLUTION_INTENT_TYPES,
-                    PlaceCountersOnSetIntent,
-                    *COUNTER_MOVEMENT_INTENT_TYPES,
-                    LifeChangeIntent,
-                    LifeGainCostBatchIntent,
-                    PlaceCounterBatchIntent,
-                    PlaceCountersOnTargetsIntent,
-                    PlacePlayerCountersIntent,
-                    TimeTravelIntent,
-                    ProliferateIntent,
-                    MoveObjectsSimultaneouslyIntent,
-                    SurveilLibraryIntent,
-                    LibrarySelectionIntent,
-                    ZoneMoveIntent,
-                    CreateTokenIntent,
-                ),
-            ):
-                from .completed_choice import encode_remaining_completion
-                saved=encode_remaining_completion(continuation,actor,response,completion,index) if index or committed_completion else None
-                _issue_semantic_intent_replacement_choice(
-                    host,
-                    continuation=continuation,
-                    actor=actor,
-                    response=response,
-                    intent=intent,
-                    intent_index=index,
-                    required=required,
-                    completed_choice=saved,
-                )
-            else:
-                raise
+            _handle_completion_replacement_required(
+                host,
+                continuation=continuation,
+                actor=actor,
+                response=response,
+                completion=completion,
+                intent=intent,
+                index=index,
+                committed_completion=committed_completion,
+                required=required,
+            )
             return False
         expected = None
         replacement_selections = ()
@@ -519,6 +602,9 @@ def resume_semantic_counter_completion(
             continuation.semantic_frame.to_dict(), item
         )
         actor = restored.semantic_choice_actor
+        from .engine_coordination import require_saved_trigger_choice
+
+        require_saved_trigger_choice(host, item, continuation, actor, registry=registry, handler=handler)
         completion = handler.complete(
             continuation,
             response,
@@ -581,6 +667,11 @@ def resume_semantic_intent_completion(
             continuation.semantic_frame.to_dict(), item
         )
         actor = restored.semantic_choice_actor
+        from .engine_coordination import require_saved_trigger_choice
+
+        require_saved_trigger_choice(
+            host, item, continuation, actor, registry=registry, handler=handler, suspended=restored,
+        )
         if restored.completed_choice is None:
             completion = handler.complete(continuation,response,host._semantic_choice_query(
                 actor,response=response,effect=continuation.effect,source_ref=_source_ref(host,item),stack_item=item))

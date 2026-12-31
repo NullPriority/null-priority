@@ -1,13 +1,12 @@
 """Public, controller-first vote in games without planar decks."""
 
 from dataclasses import dataclass
-from _quorune_rules_native import native_planar_vote
-from .model import AutoContinue, ObjectChoice
+from ..native_rules import native
+from .model import ObjectChoice
 
 from ..replacement.immutable import FrozenMap
 from ..semantic_runtime.intents import RecordChoiceIntent
-from .model import (ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError,
-                    SemanticChoicePreparation, SemanticChoiceRequest)
+from .model import ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError
 from .model import automatic_preparation, intent_completion, requested_preparation
 
 OPTIONS = ("planeswalk", "chaos")
@@ -19,7 +18,7 @@ def _read(effect, caster, query):
     if (caster not in order or len(order) != len(set(order))
             or set(order) != set(query.active_seats)):
         raise SemanticChoiceError("Missing or duplicate voter")
-    order = tuple(native_planar_vote(order, caster, [])[0])
+    order = tuple(native.native_planar_vote(order, caster, [])[0])
     base = {"op", "schema_version", "player"}
     if (set(effect) not in (base, base | {"_order", "_votes"})
             or effect["op"] != OP or type(effect["schema_version"]) is not int
@@ -76,7 +75,7 @@ class PlanarVoteHandler:
         if len(votes) < len(order):
             following = FrozenMap({**effect, "player": order[len(votes)], "_votes": votes})
             return intent_completion(intent=ballot, prepend_effects=(following,))
-        _, winner = native_planar_vote(order, caster, votes)
+        _, winner = native.native_planar_vote(order, caster, votes)
         result = RecordChoiceIntent(caster, "planar_vote.result", f"Vote result is {winner}.",
                                     FrozenMap({"choice": winner, "votes": votes, "voters_v1": order}))
         return SemanticChoiceCompletion(intents=(ballot, result))
@@ -192,7 +191,7 @@ def concede_during_vote(host, *, item, continuation, actor, response):
         completion = SemanticChoiceCompletion(repeat_effect=FrozenMap({
             **saved, "player": order[len(votes)], "_order": order}))
     else:
-        _, winner = native_planar_vote(order, caster, votes)
+        _, winner = native.native_planar_vote(order, caster, votes)
         completion = intent_completion(
             intent=RecordChoiceIntent(caster, "planar_vote.result",
                 f"Vote result is {winner}.", FrozenMap({"choice": winner, "votes": votes, "voters_v1": order})),

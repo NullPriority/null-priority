@@ -225,6 +225,14 @@ LAND_PLAY_EVENT = "land.played"
 DRAW_EXCEPT_FIRST_OWN_STEP_EVENT = "card.draw_except_first_draw_step"
 PHYSICAL_CARD_PLAY_TEMPLATE = "fixed-physical-card-play-trigger-v1"
 PHYSICAL_EXILE_PLAY_TREASURE_TEMPLATE = "fixed-physical-exile-play-treasure-v1"
+EXILE_PLAY_PROTECTION_TEMPLATE = "physical-exile-play-source-protection-v1"
+EXILE_PLAY_PROTECTION_CAPABILITY = "trigger.play_from_exile.self_indestructible_eot"
+EXILE_PLAY_PROTECTION_DEPENDENCIES = (
+    EXILE_PLAY_PROTECTION_CAPABILITY, "trigger.event.normalized_public_action",
+    "trigger.event.normalized_spell_cast", "trigger.subscription.fixed_multi_event",
+    "trigger.effect.fixed_event", "trigger.placement.apnap",
+    "continuous.resolution.fixed_characteristics_until_end_of_turn", "permanent.indestructible.ordinary",
+)
 PLAYED_LAND_REFERENCE_FIELD = "played_land_reference"
 LEGENDARY_PLAY_DRAW_LIFE_CAPABILITY = "trigger.subscription.controlled_legendary_land_or_spell"
 LEGENDARY_LAND_PLAY_FIELD = "committed_legendary_land_play"
@@ -367,6 +375,18 @@ def committed_legendary_land_play(host, condition, source, context):
 
 def physical_card_play_runtime_dependencies(program) -> tuple[str, ...]:
     template = program.provenance.get("template_id")
+    if (template == EXILE_PLAY_PROTECTION_TEMPLATE
+            or EXILE_PLAY_PROTECTION_CAPABILITY in program.capability_dependencies):
+        from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+        from .permanent_resolution_choices import controlled_creature_protection_result
+
+        if (template != EXILE_PLAY_PROTECTION_TEMPLATE
+                or not _is_simple_untargeted_program(program, event=LAND_PLAY_EVENT)
+                or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage
+                or stable_json(program.event_condition) != stable_json(physical_card_play_event_condition(from_exile=True))
+                or stable_json(program.effects) != stable_json((controlled_creature_protection_result("$source.zone_object"),))):
+            raise EventSubscriptionError("Temporary protection requires a physical land or spell played from exile")
+        return EXILE_PLAY_PROTECTION_DEPENDENCIES
     if template == OTHER_LAND_PLAY_SACRIFICE_TEMPLATE:
         from ..source_sacrifice_model import fixed_source_sacrifice_effect
 
@@ -939,6 +959,12 @@ def public_state_intervening_actual(
         if is_death_keyword_absence(raw_condition):
             death_condition = DeathKeywordAbsence.from_dict(raw_condition)
             return death_condition.holds(context, controller=context.get("intervening_condition_controller", source.controller))
+        from .end_step_damaged_opponent_counter import (
+            is_damaged_opponent_condition,
+            source_dealt_damage_to_opponent_this_turn,
+        )
+        if is_damaged_opponent_condition(raw_condition):
+            return source_dealt_damage_to_opponent_this_turn(host, source, raw_condition)
         public_condition = FixedPublicStateConditionSpec.from_dict(raw_condition)
     except ValueError as exc:
         raise GameRuleError(str(exc)) from exc
@@ -1169,6 +1195,29 @@ def _recheck_priority_event_conditions(host, program, *, context, controller, so
     )
 
     try:
+        from .monarch_conditions import recheck as recheck_monarch
+
+        monarch = recheck_monarch(host, program, context, controller)
+        if monarch is not None:
+            return monarch
+        from ..source_damage_death import OPPOSING_DEATH_DRAW_COVERAGE, recheck_opposing_death_draw
+
+        if OPPOSING_DEATH_DRAW_COVERAGE in program.coverage:
+            return recheck_opposing_death_draw(host, program, context, source_object_id)
+        if "off_turn_destroy" in program.coverage:
+            from ..event_counter_reference import EVENT_COUNTER_CONTEXT, event_object_identity
+            from ..triggered_mana_model import LAND_MANA_TAP_EVENT
+            from .land_mana_tap_triggers import land_tap_off_turn, runtime_dependencies
+
+            # CR 603.4 checks the original activating player again, independently
+            # of the enchantment's current zone or the land's current controller.
+            player = context.get("player")
+            if (not runtime_dependencies(program) or context.get("event") != LAND_MANA_TAP_EVENT
+                    or type(player) is not str or player not in host.state.players
+                    or context.get("land_tap_off_turn") is not True
+                    or context.get(EVENT_COUNTER_CONTEXT) != event_object_identity(LAND_MANA_TAP_EVENT, context)):
+                raise ValueError("Off-turn land destruction lost its activating player or land incarnation")
+            return land_tap_off_turn(host.state, player)
         if ({OFF_TURN_CAST_DAMAGE_CAPABILITY, OFF_TURN_OPPONENT_TOKEN_CAPABILITY}.intersection(program.capability_dependencies)
                 or any(OFF_TURN_CAST_DRAW_FIELD in effect for effect in program.effects)):
             return recheck_off_turn_cast_damage(host.state, context)
@@ -1193,6 +1242,19 @@ def _recheck_priority_event_conditions(host, program, *, context, controller, so
 
 def source_event_intervening_recheck(host, program, *, context, controller, source_object_id):
     """Recheck a condition whose source occurrence carries the relevant facts."""
+    from .suspended_time_triggers import COVERAGE as SUSPENDED_TIME, intervening_holds
+
+    if SUSPENDED_TIME in program.coverage:
+        return intervening_holds(host, program, context=context, controller=controller,
+                                 source_object_id=source_object_id)
+    from .eminence_event_sources import CAPABILITY as DUAL_ZONE_EVENT, recheck as recheck_source
+    from .turned_face_up_fight import COVERAGE as TURN_UP_FIGHT, still_a_creature
+
+    if DUAL_ZONE_EVENT in program.capability_dependencies:
+        return recheck_source(host, program, context=context, controller=controller, source_object_id=source_object_id)
+
+    if TURN_UP_FIGHT in program.coverage:
+        return still_a_creature(host, context)
     priority = _recheck_priority_event_conditions(
         host, program, context=context, controller=controller, source_object_id=source_object_id,
     )
@@ -1267,6 +1329,11 @@ def source_event_intervening_recheck(host, program, *, context, controller, sour
 
         from .monarch_capability_shapes import OPPONENT_MONARCH_UPKEEP_TOKEN_CAPABILITY, recheck_opponent_monarch_upkeep
 
+        from .monarch_capability_shapes import (
+            controller_monarch_upkeep_dependencies, recheck_controller_monarch_upkeep,
+        )
+        if controller_monarch_upkeep_dependencies(program):
+            return recheck_controller_monarch_upkeep(host, program, context, controller)
         if OPPONENT_MONARCH_UPKEEP_TOKEN_CAPABILITY in program.capability_dependencies:
             return recheck_opponent_monarch_upkeep(host, program, context, controller)
         from .main_phase_combat_model import ENTRY_NEXT_ATTACK_UNTAP_CAPABILITY
@@ -1353,6 +1420,11 @@ def _recheck_attack_or_entry_occurrence(host, program, *, context, controller, s
             and program.event_condition.get("field") == "other_creatures_on_battlefield_at_least"):
         return other_creatures_on_battlefield_at_least_holds(host, program.event_condition, context, controller=controller)
     try:
+        from .attack_batches import SOLE_PLAYER_ATTACK_FIELD, sole_player_attack_recheck
+
+        if (isinstance(program.event_condition, Mapping)
+                and program.event_condition.get("field") == SOLE_PLAYER_ATTACK_FIELD):
+            return sole_player_attack_recheck(host, context)
         if DECLARED_ATTACK_POWER_COVERAGE in program.coverage:
             from .attack_batches import declared_attack_power_recheck
             return declared_attack_power_recheck(program, context, controller=controller, source_object_id=source_object_id)
@@ -1426,3 +1498,31 @@ __all__ = [
     "death_keyword_absence_runtime_dependencies",
     "source_event_intervening_recheck",
 ]
+
+
+def publish_clash_win(host, result):
+    """Consume only the just-committed outcome inside the resolver transaction."""
+    from ..errors import GameRuleError
+    from ..semantic_choices.clash import validate_clash_events
+    from .clash import ClashOutcome
+
+    events = host.state.events
+    if type(result) is not ClashOutcome or not events or events[-1].code != "clash.result":
+        raise GameRuleError("A clash must be committed exactly once before win discovery")
+    event = events[-1]
+    result.validate()
+    validate_clash_events(events[-2:] if result.revealed else events[-1:])
+    if (event.actor != result.actor or event.event_id != host.state.event_sequence
+            or result != ClashOutcome.restore(event.to_dict()["details"]["replay"])):
+        raise GameRuleError("The committed clash does not match this round")
+    winner = result.winner
+    if winner is None:
+        return
+    # The receipt precedes discovery so even a reentrant callback cannot publish twice.
+    # Dispatch discovers current fragments and queues triggers for normal APNAP placement.
+    context = {"player": winner, "clash_event_id": event.event_id}
+    if any(row.get("kind") == "clash.win_discovery" and row.get("clash_event_id") == event.event_id
+           for row in host.state.annotations):
+        raise GameRuleError("A clash win cannot be delivered twice")
+    host.state.annotations.append({"kind": "clash.win_discovery", **context})
+    host._dispatch_semantic_event("clash.won", context)

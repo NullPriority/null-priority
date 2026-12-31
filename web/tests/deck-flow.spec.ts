@@ -1,3 +1,4 @@
+import { allowArtwork } from "./support/personalModel";
 import { expect, test } from "@playwright/test";
 
 test("Meridian keeps one library and defaults only new drafts to public", async ({ page }) => {
@@ -35,12 +36,23 @@ test("Meridian keeps one library and defaults only new drafts to public", async 
     if (process.env.NP_FLOW) await page.screenshot({ path: process.env.NP_FLOW + "/" + name + ".png" });
   };
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/tabletop#/decks");
+  const production = process.env.MTG_E2E_PRODUCTION_ROOT === "1" || process.env.VITE_TABLETOP_DUAL_RENDERER === "0";
+  await allowArtwork(page);
+  await page.goto(production ? "/" : "/tabletop");
+  await page.getByRole("navigation", { name: "Lobby", exact: true }).getByRole("link", { name: "Decks" }).click();
+  await expect(page).toHaveURL(production ? /\/#\/decks$/ : /\/tabletop#\/decks$/);
+  const breadcrumb = page.locator(".deck-breadcrumb");
+  const allDecks = breadcrumb.getByRole("link", { name: "All decks", exact: true });
+  await expect(library).toHaveCount(1);
   await expect(library.getByRole("link", { name: /Vivi’s Spellbook/ })).toBeVisible();
   await expect(editor).toHaveCount(0);
   await fit();
   await library.getByRole("link", { name: "New deck" }).click();
-  await expect(editor.getByRole("button", { name: "Paste link" })).toBeVisible();
+  await expect(breadcrumb).toContainText("New deck");
+  await expect(allDecks).toHaveAttribute("href", "#/decks");
+  const start = editor.getByRole("group", { name: "Start a deck" });
+  await start.getByRole("button", { name: "Paste link" }).click();
+  await expect(editor.getByLabel("Public deck URL", { exact: true })).toBeVisible();
   await shot("new-deck-mobile");
   await editor.getByRole("button", { name: "Paste list or file" }).click();
   await expect(editor.getByLabel("Deck text or Null Priority JSON")).toBeVisible();
@@ -49,9 +61,14 @@ test("Meridian keeps one library and defaults only new drafts to public", async 
   await fit();
   await editor.getByRole("button", { name: "Build from scratch" }).click();
   await expect(editor.getByRole("searchbox", { name: "Find a card" })).toBeVisible();
-  await page.getByRole("link", { name: "All decks", exact: true }).click();
+  await allDecks.click();
+  await expect(editor).toHaveCount(0);
   await library.getByRole("button", { name: "Discover" }).click();
+  const discover = library.getByRole("search", { name: "Discover decks" });
+  await expect(discover.getByRole("searchbox", { name: "Name or commander" })).toBeVisible();
+  await expect(discover.getByLabel("Sort by")).toBeEnabled();
   await expect(library.getByText("No public decks yet.")).toBeVisible();
+  await fit();
   await page.setViewportSize({width:1440, height:900});
   await expect.poll(() => library.getByRole("search",{name:"Discover decks"}).evaluate(form=>form.clientWidth)).toBeGreaterThan(900);
   await page.setViewportSize({width:390, height:844});
@@ -59,6 +76,7 @@ test("Meridian keeps one library and defaults only new drafts to public", async 
   await expect(library.getByText("You aren’t following any decks yet.")).toBeVisible();
   await library.getByRole("button", { name: "Saved" }).click();
   await library.getByRole("link", { name: /Vivi’s Spellbook/ }).click();
+  await expect(breadcrumb).toContainText("Editor");
   await expect(editor.getByRole("button", { name: "Save privately" })).toBeVisible();
   await expect(editor.getByRole("button", { name: "Start invite-only table" })).toBeVisible();
   const deckTabs = editor.getByRole("navigation", { name: "Deck views" });
@@ -71,6 +89,7 @@ test("Meridian keeps one library and defaults only new drafts to public", async 
   await title.fill("Unsaved revision");
   await sharing.click();
   await expect(page).toHaveURL(new RegExp(id + "/share$"));
+  await expect(breadcrumb).toContainText("Share & export");
   await expect(sharing).toHaveAttribute("aria-current", "page");
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(editor.getByRole("button", { name: "Export PDF" })).toBeVisible();
@@ -139,8 +158,10 @@ test("Meridian keeps one library and defaults only new drafts to public", async 
   await expect(listed).toBeChecked();
   await listed.uncheck();
   await deckTabs.getByRole("link", { name: "Artwork" }).click();
+  await expect(breadcrumb).toContainText("Artwork");
   await page.getByRole("navigation", {name:"Deck views"}).getByRole("link", {name:"Share & export"}).click();
   await expect(editor.getByRole("button", {name:"Create share link"})).toBeEnabled();
   await page.reload();
+  await expect(breadcrumb).toContainText("Share & export");
   await expect(editor.getByRole("button", {name:"Create share link"})).toBeEnabled();
 });

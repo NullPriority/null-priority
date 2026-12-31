@@ -9,7 +9,8 @@ from ..replacement.immutable import FrozenMap
 from ..rules.secret_number_choices import DEPENDENCIES, OPERATION, REVEAL_EVENT, validate_extreme_number_instruction
 from ..semantic_runtime.intents import RecordChoiceIntent
 from .model import (
-    ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError, SemanticChoicePreparation, SemanticChoiceRequest,
+    ScalarChoice,
+    SemanticChoiceError,
 )
 from .model import intent_completion, requested_preparation
 

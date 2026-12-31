@@ -1,6 +1,7 @@
 """Version-twelve repeated object prices preserve historical codecs."""
 
-from _quorune_rules_native import AffectedSacrificeAlternative
+from ..native_rules import native
+AffectedSacrificeAlternative = native.AffectedSacrificeAlternative
 
 
 REPEATED_OBJECT_PAYMENT_VERSION = 12

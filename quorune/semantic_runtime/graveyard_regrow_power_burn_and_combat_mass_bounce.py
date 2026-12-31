@@ -7,25 +7,26 @@ to its owner's hand).
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Mapping, Sequence
+from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import (
-    shared_card_controller_0e92d43a as _card_controller,
-    shared_card_owner_b8fc6491 as _card_owner,
-    shared_ensure_stats_list_789c30e6 as _ensure_stats_list,
-    shared_log_event_94dfe0c7 as _log_event,
-    shared_remove_from_all_zones_d4d1c28f as _remove_from_all_zones,
-    shared_resolve_state_87928090 as _resolve_state,
-)
-from .semantic_runtime_helpers_02 import (
-    shared_card_by_ref_fb1de3e9 as _card_by_ref,
-    shared_card_type_line_e0a3a392 as _card_type_line,
-    shared_in_graveyard_4c762151 as _in_graveyard,
-    shared_is_targetable_by_3d89c6d0 as _is_targetable_by,
-    shared_on_battlefield_19a2d8a1 as _on_battlefield,
-)
+from .state_access import card_owner as _card_owner, resolve_state as _resolve_state
+from .state_mutators import ensure_stats_list as _ensure_stats_list
+from .event_logging import log_sink_event as _log_event
+from .zone_move_intent import remove_from_all_player_zones as _remove_from_all_zones
+from .card_lookup import card_by_ref as _card_by_ref
+from .state_access import in_graveyard as _in_graveyard, is_battlefield_permanent as _on_battlefield
+from .card_type_queries import card_type_line_card_ann_rec_oid_hasattr as _card_type_line
+from .card_value_helpers import is_targetable_by_combat_keywords as _is_targetable_by_combat_keywords_helper
+
+
+def _card_ref(card: Any) -> str:
+    return str(getattr(card, "ref", "") or getattr(card, "object_id", "") or "")
+
+
+def _is_targetable_by(host: Any, card: Any, actor: str) -> bool:
+    return _is_targetable_by_combat_keywords_helper(host, card, actor)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -123,26 +124,26 @@ def is_battle_card(host_or_query: Any, card: Any) -> bool:
     return "battle" in _card_types(host_or_query, card)
 
 
-from .semantic_runtime_helpers_01 import shared_state_cards_sequence as _iter_state_cards
+def _iter_state_cards(host_or_query: Any) -> list[Any]:
+    from typing import Sequence as _Sequence
+    state = getattr(host_or_query, "state", host_or_query)
+    if state is None:
+        return []
+    cards = getattr(state, "cards", None)
+    if isinstance(cards, Mapping):
+        return list(cards.values())
+    if isinstance(cards, _Sequence) and not isinstance(cards, (str, bytes)):
+        return list(cards)
+    return []
 
 
-def _card_ref(card: Any) -> str:
-    return str(getattr(card, "ref", "") or getattr(card, "object_id", "") or "")
-
-
-from .semantic_runtime_helpers_01 import shared_player_state as _player_state
+from .state_access import player_state as _player_state
 
 
 def _player_zone_list(player: Any, zone_name: str) -> list[str] | None:
-    zones = getattr(player, "zones", None)
-    if isinstance(zones, Mapping):
-        zone = zones.get(zone_name)
-        if isinstance(zone, list):
-            return zone
-    attr = getattr(player, zone_name, None)
-    if isinstance(attr, list):
-        return attr
-    return None
+    from ..effect_runtime.state_and_permissions import zone_list
+
+    return zone_list(player, zone_name, mapping_ok=True, fallback_attr=True)
 
 
 def _is_card_in_player_graveyard(

@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from typing import Any, Iterable, Mapping, Sequence
 
 from .model import CombatState
+from .unblocked_attacker_model import current_attacker, is_unblocked_attacker_after_declaration
 
 
 class CombatRelationshipStateError(ValueError):
@@ -528,33 +529,12 @@ def commit_block_declaration(
     return tuple(committed)
 
 
-def current_attacker(combat: CombatState | None, card: Any) -> bool:
-    """An attack survives loss of its recipient, but not loss of its own edge."""
-    return (
-        combat is not None and card is not None and card.zone == "battlefield"
-        and not card.phased_out and isinstance(card.attacking, str) and bool(card.attacking)
-        and combat.attackers.get(card.object_id) == card.attacking
-    )
-
-
 def current_blocker(combat: CombatState | None, card: Any) -> bool:
     """A detached blocker retains its role even when it has no attacking counterpart."""
     return (
         combat is not None and card is not None and card.zone == "battlefield"
         and not card.phased_out and card.blocking is not None
         and card.object_id in combat.blocker_object_ids()
-    )
-
-
-def is_unblocked_attacker_after_declaration(
-    combat: CombatState, card: Any, *, step: str | None = None,
-) -> bool:
-    # With no attackers at declaration, blockers may have been skipped.
-    # A new attacker in end combat still enters unblocked (CR 506.3d).
-    return (
-        current_attacker(combat, card)
-        and (combat.blockers_declared or step in {"combat_damage", "end_combat"})
-        and card.object_id not in combat.blockers
     )
 
 

@@ -10,22 +10,27 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT
-from inherited_composition_fixture import InheritedNativeFixture
+from inherited_composition_fixture import SelectedCatalogFixture
+from quorune.card_programs.binding import bind_semantic_program_runtime
+from quorune.haste import is_summoning_sick, summoning_sickness_prohibits_attack
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
-from quorune.rules.paid_noncreature_counter_transform import CAPABILITY, paid_cast_transform_runtime_dependencies
+from quorune.rules.capabilities import CapabilityRegistry
+from quorune.rules.paid_noncreature_counter_transform import (
+    CAPABILITY, TREASURE_DEPENDENCIES, paid_cast_transform_runtime_dependencies, recheck_committed_payment,
+)
 from scripts.compact_ci_dependencies import read_card_fixture
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import finish_bound_native_database
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 FRONT = "The Emperor of Palamecia"
 BACK = "The Lord Master of Hell"
 CARD = FRONT + " // " + BACK
+SCOUT = "Prompto Argentum"
 FIXTURES = ROOT / "tests" / "fixtures"
 
 
-class PaidNoncreatureCounterTransformTests(InheritedNativeFixture, unittest.TestCase):
+class PaidNoncreatureCounterTransformTests(SelectedCatalogFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.temporary = TemporaryDirectory()
@@ -66,9 +71,7 @@ class PaidNoncreatureCounterTransformTests(InheritedNativeFixture, unittest.Test
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         offer = next(row for row in actions if row["id"].startswith("activate:" + source.ref + ":"))
         command = {"action_id": offer["id"], "mana_output": {color: 1}, "pay": "auto"}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:C", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:C", command)
         result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual(1, game.state.players["A"].mana_pool[color])
 
@@ -180,9 +183,7 @@ class PaidNoncreatureCounterTransformTests(InheritedNativeFixture, unittest.Test
         self.priority(game, "A")
         self.assertFalse(any(row["id"] == "cast:" + creature.ref
                             for row in game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]))
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:A", {"action_id": "cast:" + creature.ref, "pay": "auto"}).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:A", {"action_id": "cast:" + creature.ref, "pay": "auto"})
         self.replay(game, load=True)
 
     def test_dropping_the_original_paid_transform_is_killed(self):
@@ -192,3 +193,171 @@ class PaidNoncreatureCounterTransformTests(InheritedNativeFixture, unittest.Test
         with patch("quorune.compiler.controlled_spell_counter_nodes.paid_noncreature_counter_transform_node", return_value=None):
             with self.assertRaises(AssertionError):
                 witness()
+
+    def test_paid_treasure_closes_only_the_exact_source_and_result(self):
+        self.use_selected_catalog()
+        record = self.db.lookup(SCOUT, fuzzy=False)
+        self.assertEqual("e13d7600-0924-42eb-9d65-aa18548624a7", record.oracle_id)
+        ruling, = self.db.rulings(record)
+        self.assertEqual("Prompto's last ability resolves before the spell that caused it to trigger. "
+                         "It resolves even if that spell is countered or otherwise leaves the stack.", ruling.comment)
+        text = ("Haste\nSelfie Shot — Whenever you cast a noncreature spell, "
+                "if at least four mana was spent to cast it, create a Treasure token.")
+        self.assertEqual(text, record.oracle_text)
+
+        def compile_text(oracle):
+            return compile_oracle_card(replace(record, oracle_text=oracle), capability_registry=self.registry,
+                                       capability_profile="commander_review")
+
+        ir = compile_text(text)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        haste, trigger = ir.faces[0].nodes
+        self.assertEqual(text.splitlines(), [text[n.span.start:n.span.end] for n in (haste, trigger)])
+        self.assertTrue(haste.lowerable and trigger.lowerable)
+        self.assertEqual(("spell.cast", "battlefield", None),
+                         (trigger.event, trigger.active_zone, trigger.target_schema))
+        creation, = trigger.effects
+        self.assertEqual(("create_token", "$controller", "Treasure Token", 1),
+                         (creation["op"], creation["controller"], creation["name"], creation["quantity"]))
+        self.assertEqual("Token Artifact — Treasure", creation["characteristics"]["type_line"])
+        self.assertEqual("tap_sac_any_color_mana_v1", creation["characteristics"]["activated_ability_profile"])
+        for changed in ("four mana|five mana", "a Treasure token|two Treasure tokens",
+                        "you cast|an opponent casts", "noncreature spell|creature spell"):
+            with self.subTest(change=changed):
+                self.assertNotEqual("exact", compile_text(text.replace(*changed.split("|"))).status)
+        game = self.session(8021450)
+        source = self.add(game.engine, SCOUT)
+        self.assert_closed(game, source)
+        program, = (p for p in game.engine.semantics.programs_for_oracle(source.oracle_id) if p.event == "spell.cast")
+        self.assertEqual("trusted", program.trust_level)
+        self.assertFalse(program.requires_arbiter)
+        bound = bind_semantic_program_runtime(program, capability_registry=self.registry, profile="commander_review")
+        self.assertTrue(bound["strict"], bound["blockers"])
+        self.assertEqual(TREASURE_DEPENDENCIES, paid_cast_transform_runtime_dependencies(program))
+        self.assertTrue(set(TREASURE_DEPENDENCIES).issubset(program.capability_dependencies))
+        self.assertNotIn(CAPABILITY, program.capability_dependencies)
+        self.assert_shared_capability_required(source.oracle_id, "token.creation.fixed_definition")
+        for mutation in (replace(program, effects=({**program.effects[0], "quantity": 2},)),
+                         replace(program, event_condition={"field": "mana_value", "op": "gte", "value": 4})):
+            with self.assertRaises(ValueError):
+                paid_cast_transform_runtime_dependencies(mutation)
+
+    @staticmethod
+    def _tokens(game):
+        return [card for card in game.state.cards.values() if card.is_token and card.zone == "battlefield"]
+
+    def test_cast_scout_attacks_immediately_and_treasure_precedes_paid_spell(self):
+        self.use_selected_catalog()
+        game = self.session(8021451)
+        source = self.add(game.engine, SCOUT, zone="hand")
+        bears = self.add(game.engine, "Grizzly Bears", zone="hand")
+        spell = self.add(game.engine, "Inspiration", zone="hand")
+        hidden = self.add(game.engine, "Sol Ring", zone="hand", seat="C", ref="private-ring")
+        scenario.prepare_checkpoint(self, game, source, mana={"R": 1, "G": 1, "U": 1, "C": 5})
+        self.cast(game, "A", source)
+        self.resolve_top(game)
+        self.cast(game, "A", bears)
+        self.resolve_top(game)
+        for card, prohibited in ((source, False), (bears, True)):
+            live = game.state.cards[card.object_id]
+            self.assertTrue(is_summoning_sick(game.engine, live))
+            self.assertEqual(prohibited, summoning_sickness_prohibits_attack(game.engine, live))
+        self.cast(game, "A", spell, ["A"])
+        original, trigger = game.state.stack
+        self.assertEqual((source.object_id, 4, original.ref),
+                         (trigger.source_object_id, trigger.context["mana_spent_total"], trigger.context["stack"]))
+        self.assertTrue(recheck_committed_payment(trigger.context))
+        for invalid in ({"mana_spent_total": 3}, {"mana_spent_total": True}, {"event": "spell.copy"}, {"stack": ""}):
+            self.assertFalse(recheck_committed_payment({**trigger.context, **invalid}))
+        self.assertFalse(self._tokens(game))
+        before = len(game.state.players["A"].zones["hand"])
+        game = self.replay(game, load=True)
+        self.resolve_top(game)
+        self.assertEqual([original.ref], [item.ref for item in game.state.stack])
+        self.assertEqual(before, len(game.state.players["A"].zones["hand"]))
+        token, = self._tokens(game)
+        data = game.engine._effective_card_data(token)
+        self.assertIs(token.is_token, True)
+        self.assertEqual(("A", "A", False, "Treasure Token", "Artifact — Treasure"),
+                         (token.controller, token.owner, token.tapped, data["name"], data["type_line"]))
+        self.assertFalse(data.get("colors"))
+        self.priority(game, "A")
+        actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        offer, = [row for row in actions if row["id"].startswith("activate:" + token.ref + ":")]
+        command = {"action_id": offer["id"], "mana_output": {"B": 1}, "pay": "auto"}
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
+        scenario.accepted_action(self, game.act, "pilot:A", command)
+        self.assertEqual(1, game.state.players["A"].mana_pool["B"])
+        self.assertFalse(self._tokens(game))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:A", command)
+        self.resolve_top(game)
+        self.assertEqual(before + 2, len(game.state.players["A"].zones["hand"]))
+        self.attack(game, [(game.state.cards[source.object_id], "B")])
+        self.assertTrue(game.state.cards[source.object_id].tapped)
+        game = self.replay(game, load=True)
+        for principal in ("pilot:A", "pilot:B", "pilot:D", "spectator"):
+            self.assertNotIn(hidden.ref, json.dumps(game.packet(principal, full=True)))
+
+    def test_paid_treasure_survives_countering_the_triggering_spell(self):
+        self.use_selected_catalog()
+        game = self.session(8021452)
+        source = self.add(game.engine, SCOUT)
+        spell = self.add(game.engine, "Inspiration", zone="hand")
+        counter = self.add(game.engine, "Counterspell", zone="hand", seat="B")
+        game.state.players["B"].mana_pool["U"] = 2
+        scenario.prepare_checkpoint(self, game, source, mana={"U": 1, "C": 3})
+        self.cast(game, "A", spell, ["A"])
+        self.cast(game, "B", counter, [game.state.stack[0].ref])
+        self.resolve_top(game)
+        self.assertEqual("graveyard", game.state.cards[spell.object_id].zone)
+        self.assertEqual(1, self.trigger_count(game, source))
+        self.assertFalse(self._tokens(game))
+        game = self.replay(game, load=True)
+        self.resolve_top(game)
+        token, = self._tokens(game)
+        self.assertEqual(("A", "Treasure Token"), (token.controller, game.engine._effective_card_data(token)["name"]))
+        self.replay(game, load=True)
+
+    def test_paid_treasure_rejects_discount_foreign_cast_creature_and_wrong_zone(self):
+        self.use_selected_catalog()
+        for index, case in enumerate(("discount", "opponent", "creature", "graveyard")):
+            with self.subTest(case=case):
+                game = self.session(8021453 + index)
+                source = self.add(game.engine, SCOUT, zone="graveyard" if case == "graveyard" else "battlefield")
+                actor = "B" if case == "opponent" else "A"
+                creature = case == "creature"
+                spell = self.add(game.engine, "Air Elemental" if creature else "Inspiration", zone="hand", seat=actor)
+                if case == "discount":
+                    self.add(game.engine, "Goblin Electromancer")
+                expected = 5 if creature else 3 if case == "discount" else 4
+                scenario.prepare_checkpoint(self, game, source, actor=actor,
+                                            mana={"U": 2 if creature else 1, "C": 2 if case == "discount" else 3})
+                self.cast(game, actor, spell, [] if creature else [actor])
+                original, = game.state.stack
+                self.assertEqual(expected, original.context["mana_spent_total"])
+                self.assertEqual(0, self.trigger_count(game, source))
+                self.resolve_top(game)
+                self.assertFalse(self._tokens(game))
+                self.replay(game, load=True)
+
+    def test_five_paid_mana_triggers_once_and_copy_does_not_cast_again(self):
+        self.use_selected_catalog()
+        game = self.session(8021457)
+        source = self.add(game.engine, SCOUT)
+        spell = self.add(game.engine, "Tidings", zone="hand")
+        copy = self.add(game.engine, "Twincast", zone="hand")
+        scenario.prepare_checkpoint(self, game, source, mana={"U": 4, "C": 3})
+        self.cast(game, "A", spell)
+        original, trigger = game.state.stack
+        self.assertEqual(5, trigger.context["mana_spent_total"])
+        self.cast(game, "A", copy, [original.ref])
+        self.resolve_top(game)
+        self.assertEqual("spell_copy", game.state.stack[-1].kind)
+        self.assertEqual(1, self.trigger_count(game, source))
+        game = self.replay(game, load=True)
+        self.resolve_top(game)
+        self.assertFalse(self._tokens(game))
+        self.assertEqual(trigger.ref, game.state.stack[-1].ref)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(1, len(self._tokens(game)))
+        self.replay(game, load=True)

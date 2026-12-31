@@ -11,7 +11,25 @@ from typing import Any, Mapping
 from .context import ReadOnlyHandlerContext, SemanticNodeError
 from .intents import IntentPlan
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import shared_source_ids_from_item_272b61e2 as _source_ids_from_item
+def _source_ids_from_item(host: Any, item: Any) -> tuple[str, str]:
+    src_oid = str(getattr(item, "source_object_id", None) or "")
+    src_lid = str(
+        getattr(item, "source_logical_object_id", None)
+        or (item.context or {}).get("source_logical_object_id")
+        or ""
+    )
+    if src_oid and not src_lid:
+        src_card = host.state.cards.get(src_oid)
+        if src_card is not None:
+            src_lid = src_card.logical_object_id
+    return src_oid, src_lid
+def _is_targetable_by_host(host: Any, card: Any, actor: str) -> bool:
+    keywords = {str(k).casefold() for k in host._combat_keywords(card)}
+    if "shroud" in keywords:
+        return False
+    if "hexproof" in keywords and card.controller != actor:
+        return False
+    return True
 
 
 # === p2_b2_10_runtime ===
@@ -611,16 +629,7 @@ class BlinkShuffleInvestigateIntent:
     reason: str
 
     def __post_init__(self) -> None:
-        if any(
-            type(v) is not str or not v
-            for v in (
-                self.actor,
-                self.stack_ref,
-                self.target_ref,
-                self.expected_logical_object_id,
-                self.reason,
-            )
-        ):
+        if any(type(v) is not str or not v for v in (self.actor, self.stack_ref, self.target_ref, self.expected_logical_object_id, self.reason)):
             raise SemanticNodeError("Blink shuffle/investigate intent requires nonempty identities")
 
 
@@ -1018,31 +1027,9 @@ P2_B2_32_OPS: frozenset[str] = frozenset({
 # ---------------------------------------------------------------------------
 
 
-def _require_resolving_item(sink: Any, stack_ref: str, actor: str, label: str) -> Any:
-    item = next(
-        (
-            entry
-            for entry in reversed(sink.state.stack)
-            if entry.ref == stack_ref
-            and entry.controller == actor
-            and entry.context.get("currently_resolving") is True
-        ),
-        None,
-    )
-    if item is None:
-        raise SemanticNodeError(f"{label} requires its current resolving stack item")
-    return item
+from .stack_item_queries import require_matching_resolving_item as _require_resolving_item
 
 
-
-
-def _is_targetable_by_host(host: Any, card: Any, actor: str) -> bool:
-    keywords = {str(k).casefold() for k in host._combat_keywords(card)}
-    if "shroud" in keywords:
-        return False
-    if "hexproof" in keywords and card.controller != actor:
-        return False
-    return True
 
 
 # ---------------------------------------------------------------------------
@@ -1092,16 +1079,7 @@ class Vault87Ch2Intent:
     reason: str
 
     def __post_init__(self) -> None:
-        if any(
-            type(v) is not str or not v
-            for v in (
-                self.actor,
-                self.stack_ref,
-                self.target_ref,
-                self.expected_logical_object_id,
-                self.reason,
-            )
-        ):
+        if any(type(v) is not str or not v for v in (self.actor, self.stack_ref, self.target_ref, self.expected_logical_object_id, self.reason)):
             raise SemanticNodeError("Vault 87 chapter II intent requires nonempty identities")
 
 
@@ -1192,16 +1170,7 @@ class ConcoctReanimateIntent:
     reason: str
 
     def __post_init__(self) -> None:
-        if any(
-            type(v) is not str or not v
-            for v in (
-                self.actor,
-                self.stack_ref,
-                self.card_ref,
-                self.expected_logical_object_id,
-                self.reason,
-            )
-        ):
+        if any(type(v) is not str or not v for v in (self.actor, self.stack_ref, self.card_ref, self.expected_logical_object_id, self.reason)):
             raise SemanticNodeError("Concoct reanimate intent requires nonempty identities")
 
 

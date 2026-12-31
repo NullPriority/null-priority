@@ -256,8 +256,8 @@ class KeywordBoundaryTests(unittest.TestCase):
                                 "cost_option": "normal", "pay": "auto"})
         w.cast_face(game, source, converted=True)
         w.replay(game, load=True)
-        for active, creature in (("A", True), ("C", False), ("A", True)):
-            with self.subTest(active=active):
+        for step_index, (active, creature) in enumerate((("A", True), ("C", False), ("A", True))):
+            with self.subTest(active=active, step_index=step_index):
                 game.state.active_player = active
                 game.engine.permissions.invalidate_current()
                 card_types, subtypes, supertypes = type_parts(w.effective(game, source)["type_line"])
@@ -646,9 +646,24 @@ class KeywordBoundaryTests(unittest.TestCase):
             return compile_oracle_card(card, capability_registry=registry, capability_profile="commander_review")
 
         self.assertEqual("exact", compile_record(squad.squad_record("Squad {2}")).status)
+        sculptor = replace(record("Space sculptor", "Planeswalker"), keywords=("Space sculptor",))
+        self.assertEqual("exact", compile_record(sculptor).status)
+        # The exact spelling still needs the sector owner and a verified registry.
+        from capability_registry_support import registry_downgrading
+        owner = "state.sector.space_sculptor"
+        for missing, reason in (
+            (None, f"capability:{owner}"),
+            (registry_downgrading(owner), f"capability:status:{owner}:implemented"),
+        ):
+            with self.subTest(denial=reason):
+                denied = compile_oracle_card(
+                    sculptor, capability_registry=missing, capability_profile="commander_review",
+                )
+                self.assertNotEqual("exact", denied.status)
+                self.assertIn(reason, {b for r in denied.material_residuals for b in r.blockers})
         for card in (
             squad.squad_record("Squad {2}\nSquad {2}"),
-            replace(record("Space sculptor", "Planeswalker"), keywords=("Space sculptor",)),
+            replace(sculptor, oracle_text="Space sculptor twice"),
             replace(record("Choose a sector. Tap each creature in that sector.", "Sorcery"), keywords=()),
             replace(record("Visit — Draw a card.", "Artifact — Attraction"), keywords=("Visit",)),
             replace(record("Visit — Claim the prize.\nPrize — Draw a card.", "Artifact — Attraction"),

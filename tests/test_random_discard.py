@@ -1,5 +1,6 @@
 from __future__ import annotations
 from quorune.rules.capabilities import read_capability_registry_document
+from tests.engine_card_fixture_support import bind_witness_methods
 
 """Pinned CR701.9b: random selection replaces the affected player's choice."""
 
@@ -23,7 +24,43 @@ import test_resolution_public_conditions as combat_witnesses
 from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
+REDRAW = "Discard your hand. Draw seven cards, then discard three cards at random."
+REDRAW_ID = "cc519689-031c-48ba-9c79-3f5a435a0848"
+REDRAW_CAPS = ("resolution.effect_program.closed_components", "zone.discard.whole_hand",
+               "zone.draw.library_to_hand", "zone.discard.fixed_random")
+
+
 class RandomDiscardCompilerTests(unittest.TestCase):
+    def test_whole_hand_then_redraw_random_discard_is_one_ordered_program(self):
+        from quorune.compiler.whole_hand_discard_templates import whole_hand_discard_draw_sequence_template
+        from quorune.rules.capabilities import CapabilityRegistry
+
+        registry = load_default_capability_registry()
+        for text, draws, discards in ((REDRAW, 7, 3), ("Discard your hand. Draw two cards, then discard a card at random.", 2, 1)):
+            ir = compile_oracle_card(record(text, "Sorcery"), capability_registry=registry,
+                                     capability_profile="commander_review")
+            self.assertEqual("exact", ir.status, ir.material_residuals)
+            node, = ir.faces[0].nodes
+            self.assertEqual((0, len(text), text), (node.span.start, node.span.end, node.text))
+            self.assertIsNone(node.target_schema)
+            self.assertEqual([
+                {"op": "discard_whole_hands", "actor": "$controller", "players": ["$controller"]},
+                {"op": "draw", "player": "$controller", "count": draws, "private": True},
+                {"op": "discard_random_cards", "actor": "$controller", "players": ["$controller"], "count": discards},
+            ], list(node.effects))
+            self.assertTrue(set(REDRAW_CAPS) <= set(node.capability_dependencies))
+        for wrong in ("discard three creature cards at random", "target player discards three cards at random",
+                      "discard X cards at random", "discard three card at random", "you may discard three cards at random"):
+            self.assertIsNone(whole_hand_discard_draw_sequence_template(REDRAW.replace("discard three cards at random", wrong)))
+        data = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
+        for cap in REDRAW_CAPS:
+            changed = [{**r, "status": "blocked", "blockers": ["test:withdrawn"]} if r["id"] == cap else r
+                       for r in data["capabilities"]]
+            ir = compile_oracle_card(record(REDRAW, "Sorcery"),
+                                     capability_registry=CapabilityRegistry({**data, "capabilities": changed}),
+                                     capability_profile="commander_review")
+            self.assertNotEqual("exact", ir.status, cap)
+
     def test_fixed_random_discard_closes_target_controller_and_apnap_sets(self):
         for text in ('Target player discards two cards at random.', 'Target opponent discards a card at random.',
                      'Discard three cards at random.', 'Each player discards a card at random.'):
@@ -68,13 +105,8 @@ class RandomDiscardCompilerTests(unittest.TestCase):
             with self.assertRaises(ValueError):RandomDiscardIntent('A',('A',),count,'stack:one','Malformed count')
 
 
+@bind_witness_methods(bound_witnesses.BoundEffectProgramRuntimeTests, "add", "ready", "checkpoint", "resolve", "replay", "session")
 class RandomDiscardActionTests(unittest.TestCase):
-    add=bound_witnesses.BoundEffectProgramRuntimeTests.add
-    ready=bound_witnesses.BoundEffectProgramRuntimeTests.ready
-    checkpoint=bound_witnesses.BoundEffectProgramRuntimeTests.checkpoint
-    resolve=bound_witnesses.BoundEffectProgramRuntimeTests.resolve
-    replay=bound_witnesses.BoundEffectProgramRuntimeTests.replay
-    session=bound_witnesses.BoundEffectProgramRuntimeTests.session
     finish_combat=combat_witnesses.IndependentDualSourceEventRuntimeTests.finish_combat
 
     @classmethod
@@ -85,6 +117,141 @@ class RandomDiscardActionTests(unittest.TestCase):
         finish_bound_native_database(cls, path, deck_name='Random discard witness')
 
     tearDownClass = native_database_teardown()
+
+    def test_redraw_original_source_and_production_registration(self):
+        from common import resolve_pinned_card_db
+        from fixture_db_support import assert_selected_card_matches_fixture
+        from quorune.card_programs.binding import bind_card_program_runtime
+        from quorune.carddb import CardDatabase
+        from quorune.deck import DeckDefinition, DeckEntry
+        from quorune.preflight import semantic_preflight
+        from quorune.semantics import SemanticRegistry
+
+        assert_selected_card_matches_fixture(self, "Drastic Revelation")
+        with CardDatabase(resolve_pinned_card_db()) as db:
+            card = db.lookup("Drastic Revelation", fuzzy=False)
+            self.assertEqual((REDRAW_ID, "{2}{U}{B}{R}", "Sorcery", "normal", (), REDRAW),
+                             (card.oracle_id, card.mana_cost, card.type_line, card.layout, card.faces, card.oracle_text))
+            fixture = self.db.lookup(card.name, fuzzy=False)
+            self.assertEqual(fixture.legalities, card.legalities)
+            self.assertCountEqual(self.db.rulings(fixture), db.rulings(card))
+            self.assertEqual(3, len(db.rulings(card)))
+            registry = SemanticRegistry()
+            deck = DeckDefinition("Ordered redraw", [DeckEntry(card.name)], [])
+            row, = semantic_preflight(db, deck, registry=registry, collect_source_diagnostics=True,
+                                      capability_profile="commander_review")["cards"]
+            self.assertEqual(("fully_playable", [], True), (row["status"], row["unresolved"], row["source_hash_match"]))
+            program = registry.card_program_for_oracle(card.oracle_id)
+            self.assertEqual(program.fingerprint, row["card_program_fingerprint"])
+            bound = bind_card_program_runtime(program, capability_registry=self.registry, profile="commander_review")
+            self.assertTrue(bound["strict_capability_ready"], bound["blockers"])
+            spell, = registry.programs_for_oracle(card.oracle_id)
+            self.assertEqual(("resolve", "stack"), (spell.event, spell.active_zone))
+            self.assertTrue(set(REDRAW_CAPS) <= set(spell.capability_dependencies))
+
+    def test_redraw_at_resolution_samples_only_the_new_hand_and_replays(self):
+        import random
+        from common import resolve_pinned_card_db
+        from native_database_fixture import finish_native_database
+        from quorune.record import RECORD_SCHEMA_VERSION
+        from quorune.semantic_runtime import executor
+        from runtime_assertion_support import assert_rejected_action_preserves_state_hash as reject
+        from test_self_public_zone_casting import SelfPublicZoneRuntimeTests as actions
+
+        self.assertEqual(3, RECORD_SCHEMA_VERSION)
+        self.register_fixture_cards_on_add = True
+        finish_native_database(self, resolve_pinned_card_db(), deck_name="Ordered redraw")
+        self.addCleanup(self.db.close)
+        for index, case in enumerate(("ordinary", "empty", "double", "redirect", "short", "counter", "steal")):
+            with self.subTest(case=case):
+                game = self.session(701960 + index)
+                engine = game.engine
+                if case == "empty":
+                    for oid in tuple(game.state.players["A"].zones["hand"]):
+                        engine.move_card(oid, "library", log=False)
+                if case == "short":
+                    for oid in tuple(game.state.players["A"].zones["library"])[:-5]:
+                        engine.move_card(oid, "graveyard", log=False)
+                if case == "double":
+                    self.add(engine, "Thought Reflection")
+                if case == "steal":
+                    self.add(engine, "Notion Thief", seat="B")
+                if case == "redirect":
+                    self.add(engine, "Dauthi Voidwalker", seat="B")
+                if case == "counter":
+                    counter = self.add(engine, "Counterspell", seat="B", zone="hand")
+                    game.state.players["B"].mana_pool.update({"U": 2})
+                original = set(game.state.players["A"].zones["hand"])
+                self.assertEqual(case == "empty", not original)
+                source = self.add(engine, "Drastic Revelation", zone="hand", ref="redraw-spell")
+                self.assertEqual(REDRAW_ID, source.oracle_id)
+                mana = {"U": 1, "B": 1, "R": 1, "C": 2}
+                if case == "ordinary":
+                    actions.prepare(self, game, active="B", mana=mana)
+                    offers = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+                    self.assertNotIn("cast:" + source.ref, [offer["id"] for offer in offers])
+                action = self.ready(game, source, mana)
+                self.checkpoint(game)
+                command = {"action_id": action["id"], "pay": "auto"}
+                if case == "ordinary":
+                    reject(self, game, "pilot:C", command)
+                    other = game.state.players["B"].zones["hand"][0]
+                    reject(self, game, "pilot:A", {**command, "action_id": "cast:" + game.state.cards[other].ref})
+                result = game.act("pilot:A", command)
+                self.assertTrue(result.ok, result.summary)
+                self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
+                self.assertEqual(original, set(game.state.players["A"].zones["hand"]))
+                self.assertEqual("stack", game.state.cards[source.object_id].zone)
+                if case == "counter":
+                    actions.cast(self, game, "B", counter, [game.state.stack[-1].ref])
+                game = self.replay(game, load=True)
+                others = {s: tuple(game.state.players[s].zones["hand"]) for s in "BCD"}
+                library = list(game.state.players["A"].zones["library"])
+                cursor = len(game.state.events)
+                draw_count = {"double": 14, "short": 5, "counter": 0}.get(case, 7)
+                drawn = set(library[-draw_count:]) if draw_count and case != "steal" else set()
+                if case == "steal":
+                    stolen = tuple(reversed(game.state.players["B"].zones["library"][-7:]))
+                    others["B"] += stolen
+                destination = "exile" if case == "redirect" else "graveyard"
+                execute = executor.execute_random_discard
+                samples = []
+
+                def observe(sink, intent):
+                    # The short library loss is checked only after this batch.
+                    self.assertTrue(game.state.players["A"].in_game)
+                    self.assertEqual(drawn, set(game.state.players["A"].zones["hand"]))
+                    self.assertTrue(all(game.state.cards[oid].zone == destination for oid in original))
+                    self.assertEqual(("A", ("A",), 3), (intent.actor, intent.players, intent.count))
+                    rng = random.Random(f"{game.state.config.seed}|{intent.randomization_key}|random-discard|A")
+                    selected = set(rng.sample(sorted(drawn), min(3, len(drawn))))
+                    result = execute(sink, intent)
+                    self.assertEqual(drawn - selected, set(game.state.players["A"].zones["hand"]))
+                    self.assertTrue(all(game.state.cards[oid].zone == destination for oid in selected))
+                    samples.append(selected)
+                    return result
+
+                with patch.object(executor, "execute_random_discard", side_effect=observe):
+                    self.assertIsNone(self.resolve(game))
+                self.assertEqual(int(case != "counter"), len(samples))
+                self.assertEqual(draw_count, sum(e.code == "card.draw" for e in game.state.events[cursor:]))
+                self.assertEqual(case != "short", game.state.players["A"].in_game)
+                self.assertEqual(others, {s: tuple(game.state.players[s].zones["hand"]) for s in "BCD"})
+                if case == "steal":
+                    self.assertEqual(library, game.state.players["A"].zones["library"])
+                    for viewer in "ACD":
+                        packet = json.dumps(game.packet("pilot:" + viewer, full=True))
+                        for oid in stolen:
+                            self.assertNotIn('"' + game.state.cards[oid].ref + '"', packet)
+                if case != "short":
+                    self.assertEqual(destination, game.state.cards[source.object_id].zone)
+                    survivors = drawn - samples[0] if samples else original
+                    self.assertEqual(survivors, set(game.state.players["A"].zones["hand"]))
+                    for viewer in "BCD":
+                        packet = json.dumps(game.packet("pilot:" + viewer, full=True))
+                        for oid in survivors:
+                            self.assertNotIn('"' + game.state.cards[oid].ref + '"', packet)
+                self.replay(game, load=True)
 
     def test_announced_random_discard_uses_paid_x_for_one_batch_and_clamps_to_hand(self):
         cases = (("Mind Twist", 0), ("Mind Shatter", 5), ("Mind Twist", 9), ("Greel, Mind Raker", 3))

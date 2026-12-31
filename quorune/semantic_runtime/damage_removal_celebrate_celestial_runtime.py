@@ -19,8 +19,8 @@ from dataclasses import dataclass
 import random
 from typing import Any, Mapping
 
-from ..characteristic_evaluation import type_parts
-from .context import SemanticNodeError
+from ..characteristic_evaluation import effective_type_line, type_parts
+from .context import SemanticNodeError, shared_require_version_flag, shared_resolve_state_player
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -67,56 +67,20 @@ P2_B4_07_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 
 
 def _resolve_db(host_or_query: Any) -> Any:
     return getattr(host_or_query, "db", None) or getattr(host_or_query, "card_db", None)
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_ed11a9b8 as _card_by_ref
+from .card_lookup import card_by_ref_state_strict as _card_by_ref
+from .library_shuffle import shuffle_library_with_method
+from .event_logging import log_minimal_event
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    eff = getattr(host_or_query, "_effective_card_data", None)
-    if callable(eff):
-        try:
-            data = eff(card)
-            if isinstance(data, Mapping):
-                tl = data.get("type_line")
-                if isinstance(tl, str) and tl.strip():
-                    return tl
-        except Exception:
-            pass
-    chars = getattr(card, "characteristics", None)
-    if isinstance(chars, Mapping):
-        tl = chars.get("type_line")
-        if isinstance(tl, str) and tl.strip():
-            return tl
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        tl = ann.get("type_line")
-        if isinstance(tl, str) and tl.strip():
-            return tl
-    printed_tl = getattr(card, "type_line", None)
-    if isinstance(printed_tl, str) and printed_tl.strip():
-        return printed_tl
-    db = _resolve_db(host_or_query)
-    if db is not None and getattr(card, "oracle_id", None):
-        try:
-            rec = db.by_oracle_id(card.oracle_id)
-            if rec is not None and getattr(rec, "type_line", None):
-                return str(rec.type_line)
-        except Exception:
-            pass
-    if db is not None and getattr(card, "printed_name", None):
-        try:
-            rec = db.lookup(card.printed_name)
-            if rec is not None and getattr(rec, "type_line", None):
-                return str(rec.type_line)
-        except Exception:
-            pass
-    return ""
+    return effective_type_line(host_or_query, card)
 
 
 def is_creature_card(host_or_query: Any, card: Any) -> bool:
@@ -228,8 +192,7 @@ def distinct_powers_controlled(host_or_query: Any, controller: str) -> tuple[int
 
 def legal_basic_land_library_refs(host_or_query: Any, controller: str) -> tuple[str, ...]:
     """Return sorted refs of basic land cards in ``controller``'s library."""
-    state = _resolve_state(host_or_query)
-    player = state.players.get(controller)
+    state, player = shared_resolve_state_player(host_or_query, controller, _resolve_state)
     if player is None:
         return ()
     lib_ids = set(player.zones.get("library", ()))
@@ -264,23 +227,12 @@ def creatures_grouped_by_power(host_or_query: Any) -> dict[int, tuple[str, ...]]
 
 
 def _shuffle_library(sink: Any, player_id: str, reason: str) -> bool:
-    shuffle = getattr(sink, "shuffle_library", None)
-    if callable(shuffle):
-        shuffle(player_id, reason=reason)
-        return True
-    state = _resolve_state(sink)
-    player = state.players.get(player_id)
-    if player is None:
-        return False
-    lib = list(player.zones.get("library", ()))
-    rng = getattr(sink, "rng", None) or getattr(state, "rng", None)
-    if rng is not None and hasattr(rng, "shuffle"):
-        rng.shuffle(lib)
-    else:
-        seed = getattr(getattr(state, "config", None), "seed", 0)
-        random.Random(f"{seed}:{player_id}:{reason}:{len(lib)}").shuffle(lib)
-    player.zones["library"] = lib
-    return True
+    return shuffle_library_with_method(
+        sink,
+        player_id,
+        reason,
+        seed_fn=lambda _s, st, lib: f"{getattr(getattr(st, 'config', None), 'seed', 0)}:{player_id}:{reason}:{len(lib)}",
+    )
 
 
 def _log_event(
@@ -290,23 +242,7 @@ def _log_event(
     summary: str,
     details: Mapping[str, Any],
 ) -> None:
-    log_fn = getattr(sink, "_log", None)
-    if callable(log_fn):
-        log_fn(actor, code, summary, dict(details))
-        return
-    state = _resolve_state(sink)
-    events = getattr(state, "events", None)
-    if isinstance(events, list):
-        from ..entity_models import Event
-
-        events.append(
-            Event(
-                code=code,
-                summary=summary,
-                details=dict(details),
-                turn_sequence=int(getattr(state, "turn_sequence", 0)),
-            )
-        )
+    log_minimal_event(sink, actor, code, summary, details, cast_turn_sequence=True)
 
 
 # ---------------------------------------------------------------------------
@@ -352,8 +288,7 @@ def bind_p2_b4_07_effect(
     op = raw_effect.get("op")
     if op not in P2_B4_07_OPS:
         return None
-    if raw_effect.get("p2_b4_07_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b4_07 effect version for {op!r}")
+    shared_require_version_flag(raw_effect, "p2_b4_07_version", op, repr_op=True, version_label="p2_b4_07 effect version")
 
     actor = str(
         raw_effect.get("_actor")

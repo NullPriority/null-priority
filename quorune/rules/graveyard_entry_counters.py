@@ -1,6 +1,7 @@
 """Native controlled graveyard-origin entry batch with two source counters."""
 
-from _quorune_rules_native import GraveyardEntryCounters
+from ..native_rules import native
+GraveyardEntryCounters = native.GraveyardEntryCounters
 
 
 CAPABILITY = "trigger.event.controlled_graveyard_creature_entry_batch_counter"

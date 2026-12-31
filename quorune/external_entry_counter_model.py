@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Mapping
-from _quorune_rules_native import native_external_entry_wire, native_validate_external_entry_counter
+from .native_rules import native
+native_external_entry_wire = native.native_external_entry_wire
+native_validate_external_entry_counter = native.native_validate_external_entry_counter
 from .creature_subtypes import canonical_creature_subtype
 
 EXTERNAL_ENTRY_COUNTER_CAPABILITY='counter.producer.external_additional_entry'

@@ -33,6 +33,9 @@ def dispatch_completed_decision(host,decision):
     elif kind=='combat.block_payment':
         from .rules.opponent_block_control import complete_block_payment
         complete_block_payment(host,decision)
+    elif kind=='combat.choose_lone_blocker':
+        from .rules.opponent_choose_lone_blocker import complete_opponent_choose_lone_blocker
+        complete_opponent_choose_lone_blocker(host,decision)
     elif kind=='combat.damage':host._complete_combat_damage(decision)
     elif kind=='cleanup.discard':host._complete_cleanup_discard(decision)
     elif kind=='state.legend':host._complete_legend_choice(decision)
@@ -61,7 +64,10 @@ def dispatch_completed_decision(host,decision):
         from .composition_state_based_order import complete_state_based_composition_order
         from .semantic_choices.apnap_composition import APNAP_PHYSICAL_ORDER_FIELD, complete_apnap_composition_order
         from .selection.repeated_payment_physical_order import FIELD, complete_payment_physical_order
-        if FIELD in decision.continuation:
+        from .rules.sacrifice_battlefield_return import PAID_ORDER_FIELD, complete_paid_order
+        if PAID_ORDER_FIELD in decision.continuation:
+            complete_paid_order(host, decision)
+        elif FIELD in decision.continuation:
             complete_payment_physical_order(host, decision)
         elif APNAP_PHYSICAL_ORDER_FIELD in decision.continuation:
             complete_apnap_composition_order(host, decision)

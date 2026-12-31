@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from typing import Any, Literal, Mapping, Sequence
 
-import _quorune_rules_native as _native_codecs
+from .native_rules import native as _native_codecs
 
 from .characteristic_fragments import CharacteristicQuantitySpec
 from .public_characteristic_aggregate_model import (

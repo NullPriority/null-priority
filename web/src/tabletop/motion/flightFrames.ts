@@ -8,13 +8,15 @@ function pose(x: number, y: number, w: number, h: number, pitch = 0, bank = 0, r
 
 function between(a: number, b: number, t: number) { return a + (b - a) * t; }
 
-export function flightFrames(from: DOMRect, to: DOMRect, tapped: boolean, kind: "cast" | "land" | "resolve" | "turn") {
+export type Launch = DOMRect & { angle?: number };
+
+export function flightFrames(from: Launch, to: DOMRect, tapped: boolean, kind: "cast" | "approach" | "land" | "resolve" | "turn", landscape = false) {
   const x = from.left + from.width / 2 - to.left - to.width / 2;
   const y = from.top + from.height / 2 - to.top - to.height / 2;
-  const w = tapped ? to.height : to.width, h = tapped ? to.width : to.height;
+  const w = tapped || landscape ? to.height : to.width, h = tapped || landscape ? to.width : to.height;
   const start = from.width / w;
   const lift = Math.min(185, Math.max(h * .53, from.height * .27));
-  const sign = x > 0 ? 1 : -1, aim = tapped ? -90 : 0;
+  const sign = x > 0 ? 1 : -1, aim = landscape ? 90 : tapped ? -90 : 0;
   const frame = (offset: number, p: ReturnType<typeof pose>, elevation: number, easing = "linear"): Keyframe => ({
     offset, easing,
     transform: "translate3d(" + p.x + "px," + p.y + "px,0) perspective(" + Math.round(h * 6)
@@ -23,7 +25,7 @@ export function flightFrames(from: DOMRect, to: DOMRect, tapped: boolean, kind: 
     boxShadow: "0 " + (2 + elevation * h * .13) + "px " + (4 + elevation * h * .115)
       + "px rgba(0,0,0,.62),0 0 " + elevation * h * .06 + "px rgba(255,210,136,.52)",
   });
-  const initial = pose(x, y, start, from.height / h);
+  const initial = pose(x, y, start, from.height / h, 0, 0, from.angle);
   if (kind === "turn") {
     const initialWidth = (tapped ? from.width : from.height) / w;
     const initialHeight = (tapped ? from.height : from.width) / h;
@@ -33,6 +35,18 @@ export function flightFrames(from: DOMRect, to: DOMRect, tapped: boolean, kind: 
         -6, 7 * sign, -45), .8, "ease-out"),
       frame(1, pose(0, 0, 1, 1, 0, 0, aim), 0),
     ];
+  }
+  if (kind === "approach") {
+    // Interpolate the pose along one arc. The last sample is the launch
+    // position of the physical slab, without a settling bounce or overshoot.
+    return Array.from({ length: 15 }, (_, index) => {
+      const t = index / 14, u = t*t*(3 - 2*t);
+      const air = 4*u*(1-u);
+      const lean = (from.angle ?? 0)*(1-u) - 5*sign*air;
+      const k = 1 + air*.12;
+      return frame(t, pose(x*(1-u), y*(1-u) - lift*.35*air, between(start, 1, u)*k,
+        between(from.height/h, 1, u)*k, -11*air, -8*sign*air, lean), .3 + .48*u + air*.4);
+    });
   }
   if (kind === "cast") return [
     frame(0, initial, .18, "cubic-bezier(.18,.6,.47,1)"),

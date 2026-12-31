@@ -17,7 +17,7 @@ from fastapi import Depends, FastAPI, HTTPException
 from pydantic import Field
 
 from .game_stream_routes import scoped_game_packet
-from .request_auth import StrictModel, _bearer, _csrf, _guest, _runtime, _translate_store_error
+from .request_auth import HexId32, StrictModel, _bearer, _csrf, _guest, _runtime, _translate_store_error
 from .store import ServerStore, StoreConflict, StoreForbidden, StoreNotFound, utc_now
 
 
@@ -54,11 +54,11 @@ class ReportContext(StrictModel):
 
 
 class PlayerBugReport(StrictModel):
-    report_id: str = Field(pattern=r"^[0-9a-f]{32}$")
+    report_id: HexId32
     title: str = Field(min_length=3, max_length=100)
     description: str = Field(min_length=5, max_length=3000)
-    game_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
-    room_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
+    game_id: HexId32 | None = None
+    room_id: HexId32 | None = None
     context: ReportContext | None = None
     client_build: str = Field(default="", max_length=80, pattern=r"^[A-Za-z0-9_.+ -]*$")
 

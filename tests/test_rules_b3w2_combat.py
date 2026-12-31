@@ -39,6 +39,7 @@ from quorune.rules.combat_window import combat_condition, combat_fact_holds, rec
 from quorune.turn_history import record_begun_combat_phase
 from quorune.turn_history_model import TurnHistory
 from quorune.unblocked_attacker_model import CURRENT_UNBLOCKED_ATTACKER_EVENT_VERSION
+from tests.engine_card_fixture_support import make_combat_card_ns
 
 
 def _card(
@@ -50,17 +51,16 @@ def _card(
     attacking: str | None = None,
     blocking: str | None = None,
 ):
-    return SimpleNamespace(
-        object_id=object_id,
-        logical_object_id=logical_id or f"{object_id}@1",
-        ref=f"C:{object_id}",
-        controller=controller,
-        zone="battlefield",
-        phased_out=False,
-        type_line=type_line,
-        keywords=(),
+    return make_combat_card_ns(
+        object_id,
+        controller,
+        logical_object_id=logical_id,
         attacking=attacking,
         blocking=blocking,
+        include_object_kind=False,
+        include_owner=False,
+        type_line=type_line,
+        include_keywords=True,
     )
 
 

@@ -5,6 +5,7 @@ import unittest
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import load_default_capability_registry
 from test_qualified_zone_event_queries import query_record
+from fixture_db_support import attach_fixture_db_deck
 
 
 class RetainedConsumers(unittest.TestCase):
@@ -45,8 +46,6 @@ from quorune.card_programs.binding import bind_semantic_program_runtime
 class RetainedRuntime(fixtures.ManaCompositionFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        from quorune.carddb import CardDatabase
-        from quorune.deck import DeckDefinition, DeckEntry
         from scripts.build_test_database import build_fixture_database
 
         cls.temporary = TemporaryDirectory()
@@ -58,12 +57,7 @@ class RetainedRuntime(fixtures.ManaCompositionFixture, unittest.TestCase):
             ROOT / "tests/fixtures/activation-paid-result-slot-cards.json",
             ROOT / "tests/fixtures/precons-finish-cards.json",
         ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Attack mana", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        attach_fixture_db_deck(cls, path, 'Attack mana')
 
     def place_attacker(self, game, *, name="Savage Ventmaw"):
         source = self.add(game.engine, name)

@@ -1,12 +1,23 @@
 """A Treasure-first Saga chapter and its sacrifice-cost follow-up."""
 from collections.abc import Mapping
 from dataclasses import dataclass
-from _quorune_rules_native import (native_treasure_saga_result,native_has_four_controlled_treasures,
-    c10_treasure_saga_dragon,c10_treasure_saga_effects,c10_treasure_saga_template,
-    c10_treasure_saga_node_dependencies,c10_treasure_saga_carrier_valid,c10_shrine_reveal_program_required,
-    c10_treasure_saga_bind,c10_treasure_saga_enough,c10_saga_intent_init,
-    c10_saga_intent_identity,c10_saga_intent_decode,c10_saga_execute_source,c10_saga_execute_card,
-    c10_saga_committed_result)
+from ..native_rules import native
+native_treasure_saga_result = native.native_treasure_saga_result
+native_has_four_controlled_treasures = native.native_has_four_controlled_treasures
+c10_treasure_saga_dragon = native.c10_treasure_saga_dragon
+c10_treasure_saga_effects = native.c10_treasure_saga_effects
+c10_treasure_saga_template = native.c10_treasure_saga_template
+c10_treasure_saga_node_dependencies = native.c10_treasure_saga_node_dependencies
+c10_treasure_saga_carrier_valid = native.c10_treasure_saga_carrier_valid
+c10_shrine_reveal_program_required = native.c10_shrine_reveal_program_required
+c10_treasure_saga_bind = native.c10_treasure_saga_bind
+c10_treasure_saga_enough = native.c10_treasure_saga_enough
+c10_saga_intent_init = native.c10_saga_intent_init
+c10_saga_intent_identity = native.c10_saga_intent_identity
+c10_saga_intent_decode = native.c10_saga_intent_decode
+c10_saga_execute_source = native.c10_saga_execute_source
+c10_saga_execute_card = native.c10_saga_execute_card
+c10_saga_committed_result = native.c10_saga_committed_result
 from ..errors import GameRuleError
 from ..fixed_token_production import treasure_token_effect
 from ..keyword_abilities import FIXED_CHARACTERISTIC_KEYWORD_CAPABILITIES

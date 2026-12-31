@@ -5,10 +5,14 @@ from __future__ import annotations
 from typing import Any, Iterable, Mapping, Sequence
 
 from ..compiler.fixed_entry_return_requirements import (
+    ARTIFACT_RETURN_MECHANICS,
+    ARTIFACT_RETURN_VERSION_FIELD,
+    artifact_return_result,
     FIXED_ENTRY_RETURN_CAPABILITY,
     FIXED_ENTRY_RETURN_MECHANIC,
 )
 from .entry_return_payment import ENTRY_RETURN_PAYMENT_VERSION, ENTRY_RETURN_PAYMENT_VERSION_FIELD
+from .rdup_5_common import controller_upkeep_condition
 from ..object_predicate import ObjectQueryError, ObjectQuerySpec
 
 
@@ -115,6 +119,35 @@ def checked_entry_return_payment_is_closed(effect: Mapping[str, Any]) -> bool:
     return ENTRY_RETURN_PAYMENT_VERSION_FIELD in effect and _contains_closed_choice(effect)
 
 
+ARTIFACT_RETURN_CAPABILITY = "trigger.etb.bounce_up_to_one_other_artifact_or_creature_counter_if_artifact"
+ARTIFACT_RETURN_DEPENDENCIES = (
+    ARTIFACT_RETURN_CAPABILITY,
+    "trigger.effect.fixed_event",
+    "trigger.event.normalized_zone_change",
+    "trigger.placement.apnap",
+    "target.permanent.characteristic_predicate",
+    "target.revalidate_resolution",
+    "permanent.return.owner_hand",
+    "counter.producer.fixed_effect",
+    "counter.placement.quantity_replacement",
+)
+
+
+def _artifact_return_is_closed(effects, target_schema) -> bool:
+    from ..replacement.immutable import thaw_value
+
+    if len(effects) != 1 or not isinstance(effects[0], Mapping) or not isinstance(target_schema, Mapping):
+        return False
+    effect, schema = artifact_return_result()
+    return (
+        type(effects[0].get(ARTIFACT_RETURN_VERSION_FIELD)) is int
+        and type(target_schema.get("up_to")) is int
+        and target_schema.get("source_exclusion") is True
+        and thaw_value(effects[0]) == effect
+        and thaw_value(target_schema) == schema
+    )
+
+
 def fixed_entry_return_node_capabilities(
     *,
     effects: Sequence[Mapping[str, Any]],
@@ -124,6 +157,12 @@ def fixed_entry_return_node_capabilities(
     """Recognize one typed source return or controller return choice."""
 
     mechanics = {str(value).casefold() for value in mechanic_ids}
+    if effects and ARTIFACT_RETURN_VERSION_FIELD in effects[0]:
+        if (set(ARTIFACT_RETURN_MECHANICS).issubset(mechanics)
+                and {"cr-603-handling-triggered-abilities", "trigger-event-normalized-zone-change"} <= mechanics
+                and _artifact_return_is_closed(effects, target_schema)):
+            return ARTIFACT_RETURN_DEPENDENCIES
+        return ()
     if (
         FIXED_ENTRY_RETURN_MECHANIC not in mechanics
         or target_schema is not None
@@ -145,14 +184,18 @@ def checked_entry_return_runtime_dependencies(program) -> tuple[str, ...]:
     from ..replacement.immutable import thaw_value
     from .effect_shape_walkers import nested_effects
 
-    if not any(ENTRY_RETURN_PAYMENT_VERSION_FIELD in effect for effect in nested_effects(program.effects)):
-        return ()
     self_entry = (program.event == "permanent.enter"
                   and program.event_condition == {"field": "card", "op": "eq", "value": "$source.ref"})
-    upkeep = program.event == "step.begin" and program.event_condition == {"all": [
-        {"field": "player", "op": "eq", "value": "$source.controller"},
-        {"field": "step", "op": "eq", "value": "upkeep"},
-    ]}
+    if any(ARTIFACT_RETURN_VERSION_FIELD in effect
+           for effect in nested_effects((program.effects, program.handlers, program.cost_schema))):
+        if (not self_entry or program.active_zone != "battlefield" or program.handlers
+                or program.cost_schema is not None or program.trigger_limit is not None
+                or not _artifact_return_is_closed(program.effects, program.target_schema)):
+            raise ValueError("Artifact return requires its original entry and one optional controlled target")
+        return ARTIFACT_RETURN_DEPENDENCIES
+    if not any(ENTRY_RETURN_PAYMENT_VERSION_FIELD in effect for effect in nested_effects(program.effects)):
+        return ()
+    upkeep = program.event == "step.begin" and program.event_condition == controller_upkeep_condition()
     if (
         len(program.effects) != 1
         or not checked_entry_return_payment_is_closed(thaw_value(program.effects[0]))
@@ -172,6 +215,8 @@ def checked_entry_return_runtime_dependencies(program) -> tuple[str, ...]:
 
 
 __all__ = [
+    "ARTIFACT_RETURN_CAPABILITY",
+    "ARTIFACT_RETURN_DEPENDENCIES",
     "checked_entry_return_payment_is_closed",
     "checked_entry_return_runtime_dependencies",
     "fixed_entry_return_node_capabilities",

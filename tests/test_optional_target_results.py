@@ -32,6 +32,7 @@ from scripts.build_test_database import build_fixture_database
 import test_attachment_followup_bindings as controls
 import test_bound_effect_programs as bound_controls
 from native_database_fixture import native_database_teardown
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 FIXTURE = ROOT / 'tests/fixtures/optional-target-results-cards.json'
 BODY = "Exile up to one other target creature. That creature's controller gains life equal to its power."
@@ -393,9 +394,7 @@ class OptionalTargetResultRuntimeTests(unittest.TestCase):
         return self.replay(session, load=True)
 
     def reject(self, session, command, seat='A'):
-        before = authoritative_state_hash(session.state)
-        result = scenario.rejected_action(self, session.act, 'pilot:' + seat, command)
-        self.assertEqual(before, authoritative_state_hash(session.state))
+        assert_rejected_action_preserves_state_hash(self, session, 'pilot:' + seat, command)
 
     def test_actual_zero_target_is_available_with_only_source_and_replays(self):
         session, source, _, secret, _, _ = self.start(300100, target=False)

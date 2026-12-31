@@ -17,6 +17,7 @@ from common import (
 from quorune import CommanderSession, GameConfig
 from quorune.engine import TURN_STEPS
 from quorune.record import replay_record
+from engine_advance_support import clear_engine_priority
 
 
 class DrawStepRuleTests(unittest.TestCase):
@@ -51,10 +52,7 @@ class DrawStepRuleTests(unittest.TestCase):
         turn_sequence: int = 2,
     ) -> None:
         engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
+        clear_engine_priority(engine, clear_passes=True)
         engine.state.active_player = active
         set_fixture_turn(engine, turn_sequence)
         engine.state.phase_index = TURN_STEPS.index(
@@ -246,9 +244,7 @@ class DrawStepRuleTests(unittest.TestCase):
             log=False,
             semantic_events=False,
         )
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
+        clear_engine_priority(engine)
 
         engine._begin_draw_sequence(
             "B",

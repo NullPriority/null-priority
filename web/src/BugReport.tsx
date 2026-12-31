@@ -1,5 +1,5 @@
 import { useId, useRef, useState, type FormEvent } from "react";
-import { api, type GameLifecycle } from "./api";
+import { api, errorMessage, type GameLifecycle } from "./api";
 import { parseLobbyRoute } from "./lobbyRoutes";
 import "./bug-report.css";
 
@@ -86,7 +86,7 @@ export function BugReport(props: ReportProps) {
       await api.reportBug({ report_id: id, ...details });
       setSubmitted(true);
     } catch (problem) {
-      setError(problem instanceof Error ? problem.message : "Could not queue your report.");
+      setError(errorMessage(problem, "Could not queue your report."));
     } finally {
       setBusy(false);
     }

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -12,6 +13,7 @@ root_text = str(ROOT)
 if root_text not in sys.path:
     sys.path.insert(0, root_text)
 
+from scripts.tooling_io import read_json as _read_json, run_git as _run_git
 from scripts.validate_python_runtime import validate as validate_python_runtime
 
 FORBIDDEN_TRACKED = (
@@ -22,22 +24,46 @@ FORBIDDEN_TRACKED = (
     re.compile(r"(?:^|/)\.arena\.lock$", re.IGNORECASE),
     re.compile(r"\.(?:whl|pem|key)$", re.IGNORECASE),
 )
+# Prefixes are part of each expression, so an absent prefix proves that
+# branch cannot match. A newly added ordinary regex still runs unconditionally.
+_PREFIXES: dict[re.Pattern[bytes], tuple[bytes, ...]] = {}
+
+
+def _prefixed(*branches: tuple[bytes, bytes]) -> re.Pattern[bytes]:
+    rule = re.compile(b"|".join(re.escape(prefix) + b"(?:" + suffix + b")" for prefix, suffix in branches))
+    _PREFIXES[rule] = tuple(prefix for prefix, _ in branches)
+    return rule
+
+
 SECRET_PATTERNS = {
-    "GitHub token": re.compile(
-        rb"(?:gh[pousr]_[A-Za-z0-9_]{10,}|github_pat_[A-Za-z0-9_]{10,})"
+    "GitHub token": _prefixed(
+        (b"gh", rb"[pousr]_[A-Za-z0-9_]{10,}"),
+        (b"github_pat_", rb"[A-Za-z0-9_]{10,}"),
     ),
-    "OpenAI-style key": re.compile(rb"sk-[A-Za-z0-9_-]{20,}"),
-    "AWS access key": re.compile(rb"AKIA[0-9A-Z]{16}"),
-    "private key": re.compile(rb"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----"),
-    "raw capability": re.compile(rb'["\']c_[A-Za-z0-9_-]{8,}["\']'),
+    "OpenAI-style key": _prefixed((b"sk-", rb"[A-Za-z0-9_-]{20,}")),
+    "AWS access key": _prefixed((b"AKIA", rb"[0-9A-Z]{16}")),
+    "private key": _prefixed((b"-----BEGIN ", rb"(?:RSA |EC |OPENSSH )?PRIVATE KEY-----")),
+    "raw capability": _prefixed(
+        (b'"c_', rb'[A-Za-z0-9_-]{8,}["\x27]'),
+        (b"'c_", rb'[A-Za-z0-9_-]{8,}["\x27]'),
+    ),
 }
+
+
+def _secret_labels(data: bytes):
+    for label, rule in SECRET_PATTERNS.items():
+        prefixes = _PREFIXES.get(rule)
+        if prefixes is not None and not any(prefix in data for prefix in prefixes):
+            continue
+        if rule.search(data):
+            yield label
+
+
 MAX_SOURCE_BLOB_BYTES = 10 * 1024 * 1024
 
 
 def _git(*args: str) -> str:
-    return subprocess.check_output(
-        ["git", *args], cwd=ROOT, text=True, encoding="utf-8"
-    )
+    return _run_git(ROOT, *args, text=True)
 
 
 def validate_schemas() -> int:
@@ -53,7 +79,7 @@ def validate_schemas() -> int:
         *(ROOT / "quorune" / "schemas").glob("*.json"),
     ]
     for path in sorted(paths):
-        schema = json.loads(path.read_text(encoding="utf-8"))
+        schema = _read_json(path)
         validator_for(schema).check_schema(schema)
         checked += 1
     return checked
@@ -61,20 +87,19 @@ def validate_schemas() -> int:
 
 def validate_public_fixture() -> None:
     path = ROOT / "tests" / "fixtures" / "sanitized-replay-smoke.json"
-    fixture = json.loads(path.read_text(encoding="utf-8"))
+    fixture = _read_json(path)
     required = {"schema_version", "fixture_kind", "seed", "profile", "decks", "actions"}
     missing = sorted(required - set(fixture))
     if missing:
         raise ValueError(f"{path} is missing {missing}")
     serialized = path.read_bytes()
-    for label, pattern in SECRET_PATTERNS.items():
-        if pattern.search(serialized):
-            raise ValueError(f"{path} contains {label}")
+    for label in _secret_labels(serialized):
+        raise ValueError(f"{path} contains {label}")
 
 
 def validate_tracked_files(*, scan_history: bool = True) -> tuple[int, int]:
     history_revision = _git("rev-parse", "--verify", "HEAD").strip() if scan_history else None
-    tracked = [line for line in _git("ls-files").splitlines() if line]
+    tracked = [os.fsdecode(name) for name in _run_git(ROOT, "ls-files", "-z").split(b"\0") if name]
     errors: list[str] = []
     scanned_bytes = 0
     for relative in tracked:
@@ -83,15 +108,19 @@ def validate_tracked_files(*, scan_history: bool = True) -> tuple[int, int]:
             errors.append(f"forbidden tracked artifact: {normalized}")
             continue
         path = ROOT / relative
-        if not path.is_file():
+        try:
+            data = path.read_bytes()
+        except FileNotFoundError:
             continue
-        data = path.read_bytes()
+        except (IsADirectoryError, PermissionError):
+            if not path.is_dir():
+                raise
+            continue
         scanned_bytes += len(data)
         if len(data) > MAX_SOURCE_BLOB_BYTES:
             errors.append(f"tracked file exceeds 10 MiB: {normalized}")
-        for label, pattern in SECRET_PATTERNS.items():
-            if pattern.search(data):
-                errors.append(f"{normalized} contains {label}")
+        for label in _secret_labels(data):
+            errors.append(f"{normalized} contains {label}")
     if scan_history and history_revision is not None:
         historical_paths = {
             line.replace("\\", "/")

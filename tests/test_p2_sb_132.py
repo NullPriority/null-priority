@@ -19,7 +19,7 @@ from quorune.carddb import CardDatabase
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, StackItem
+from quorune.model import CardInstance, StackItem
 from quorune.rules.capabilities import (
     CapabilityRegistry,
     read_capability_registry_document,
@@ -60,6 +60,8 @@ from quorune.semantic_runtime.combat_triggers_berserker_chaos_runtime import (
     chaos_channeler_roll,
     execute_p2_b4_12_intent,
 )
+from session_fixture_support import create_seeded_engine
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -101,16 +103,8 @@ def _build_engine(
         DeckEntry(BERSERKERS_FRENZY_NAME, 1, "mainboard"),
         DeckEntry(CHAOS_CHANNELER_NAME, 1, "mainboard"),
     )
-    decks = {
-        seat: DeckDefinition(f"P2 SB132 {seat}", entries, ("Mountain",))
-        for seat in seats
-    }
-    return CommanderEngine.create(
-        db,
-        decks,
-        first_player=seats[0],
-        config=GameConfig(seed=seed),
-    )
+    decks = {seat: DeckDefinition(f"P2 SB132 {seat}", entries, ("Mountain",)) for seat in seats}
+    return create_seeded_engine(db, decks, seed=seed, first_player=seats[0])
 
 
 def _put_card_on_battlefield(
@@ -123,7 +117,8 @@ def _put_card_on_battlefield(
 ) -> CardInstance:
     rec = db.lookup(name)
     assert rec is not None, f"Card not found in DB: {name}"
-    card = CardInstance(
+    target = getattr(engine, "state", engine)
+    card = _build_card_instance(
         object_id=object_id,
         ref=f"ref:{object_id}",
         oracle_id=rec.oracle_id,
@@ -133,9 +128,7 @@ def _put_card_on_battlefield(
         zone="battlefield",
         annotations={"type_line": rec.type_line},
     )
-    engine.state.cards[card.object_id] = card
-    engine.state.players[seat].zones["battlefield"].append(card.object_id)
-    return card
+    return place_zone_card(target, card, seat=card.owner, strict=True)
 
 
 def _find_seed_for_frenzy_mode(

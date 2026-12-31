@@ -3,6 +3,7 @@ from ..replacement.immutable import FrozenMap
 from ..library_search_model import FixedCountedLibrarySearchTemplate, FIXED_COUNTED_LIBRARY_SEARCH_CAPABILITY_ID
 from ..library_order_model import SHUFFLE_CAPABILITY
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+from .dependency_validators import is_plain_battlefield_trigger
 from .source_counter_kind_draw import source_combat_damage_to_player_condition_is_exact
 
 CAPABILITY = "resolution.effect.combat_return_plains_search"
@@ -31,12 +32,10 @@ def program_dependencies(program):
             and not contains_nested_key((program.effects, program.handlers, program.cost_schema), FIELD)):
         return ()
     required = dependencies(program.effects, program.target_schema)
-    if (not required or program.event != "damage.dealt.self" or program.active_zone != "battlefield"
+    if (not required or not is_plain_battlefield_trigger(program, "damage.dealt.self")
             or not source_combat_damage_to_player_condition_is_exact(program.event_condition)
             or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage
-            or {"intervening_condition", "one_or_more_event_batch"} & set(program.coverage)
-            or program.trigger_limit is not None
-            or program.cost_schema is not None or program.handlers):
+            or {"intervening_condition", "one_or_more_event_batch"} & set(program.coverage)):
         raise ValueError("Expected only the original damage source return and optional Plains search")
     return required
 

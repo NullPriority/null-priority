@@ -1,7 +1,8 @@
 """Three independent live public power gates in a single ordered upkeep ability."""
 
 from collections.abc import Mapping
-from _quorune_rules_native import native_ordered_power_thresholds_valid
+from ..native_rules import native
+native_ordered_power_thresholds_valid = native.native_ordered_power_thresholds_valid
 
 from ..continuous_conditions import FixedPublicStateConditionSpec
 from ..replacement.immutable import FrozenMap

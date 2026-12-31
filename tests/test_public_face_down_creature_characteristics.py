@@ -11,8 +11,6 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.object_predicate import (
     FACE_DOWN_CREATURE_QUERY_CAPABILITY,
     ObjectQueryError,
@@ -23,11 +21,12 @@ from quorune.object_predicate import (
 from quorune.object_query import ObjectQueryResult, object_matches_query
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.evidence import validate_capability_evidence_index
 from quorune.rules.evidence_storage import read_evidence_document
 from scripts.build_test_database import build_fixture_database
 from scripts.update_capability_evidence import build_index, discover_tests
+from fixture_db_support import attach_fixture_db_deck
 
 
 PLANS = "Secret Plans"
@@ -38,12 +37,13 @@ CAPABILITY = FACE_DOWN_CREATURE_QUERY_CAPABILITY
 class PublicFaceDownCreatureTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def use_database(cls, path):
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Face-down public characteristics", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-            DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+        attach_fixture_db_deck(
+            cls,
+            path,
+            'Face-down public characteristics',
+            commander='Isamaru, Hound of Konda',
+            land='Plains',
+        )
 
     @classmethod
     def setUpClass(cls):

@@ -4,6 +4,7 @@ import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
+from dataclasses import replace
 from pathlib import Path
 import json
 import tempfile
@@ -11,12 +12,12 @@ import unittest
 from unittest import mock
 
 from common import ROOT, keep_all
-from quorune.model import CardInstance, GameConfig
+from quorune.model import CardInstance, GameConfig, TurnEntry
 from quorune.oracle_ir import compile_oracle_card, register_generated_programs
 from quorune.record import authoritative_state_hash, checkpoint_envelope, replay_record
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.session import CommanderSession
-from native_database_fixture import native_database_setup, native_database_teardown
+from native_database_fixture import native_database_teardown
 
 
 class CountedActivationCompilerTests(unittest.TestCase):
@@ -291,7 +292,152 @@ class CountedActivationActionTests(unittest.TestCase):
         self.resolve(session); self.assertEqual('hand', session.state.cards[target.object_id].zone)
         self.replay(session)
 
-from inherited_composition_fixture import InheritedNativeFixture
+from inherited_composition_fixture import InheritedNativeFixture, SelectedCatalogFixture
+import test_source_attack_alone as combat
+
+
+class GraveyardSelfReturnCostTests(SelectedCatalogFixture, unittest.TestCase):
+    name = "Bone Dragon"
+    _reject = combat.SourceAttackAloneNativeTests._reject
+    _flying_block = combat.SourceAttackAloneNativeTests._flying_block
+
+    def setUp(self):
+        self.use_selected_catalog()
+
+    def test_counted_unrestricted_other_cards_requires_graveyard_source(self):
+        from capability_registry_support import registry_downgrading
+        from quorune.abilities import activation_origin_allowed, parse_activated_abilities
+
+        card = self.db.lookup(self.name, fuzzy=False)
+        self.assertEqual("51926430-b98a-424d-9347-c36938132825", card.oracle_id)
+        ability, = parse_activated_abilities(card_name=card.name, oracle_text=card.oracle_text)
+        self.assertEqual(("graveyard",), ability.zones)
+        self.assertTrue(activation_origin_allowed(ability, "graveyard"))
+        widened = replace(ability, zones=("graveyard", "battlefield", "hand"))
+        self.assertFalse(activation_origin_allowed(widened, "battlefield"))
+        self.assertFalse(activation_origin_allowed(widened, "hand"))
+        options = dict(capability_registry=self.registry, capability_profile="commander_review")
+        ir = compile_oracle_card(card, **options)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        flying, activation = ir.faces[0].nodes
+        self.assertIn("combat.block.flying", flying.capability_dependencies)
+        self.assertEqual(card.oracle_text.splitlines()[1], card.oracle_text[activation.span.start:activation.span.end])
+        self.assertEqual("graveyard", activation.active_zone)
+        self.assertIn("activation.selected_zone_change.fixed", activation.capability_dependencies)
+        choice, = activation.cost["choices"]
+        self.assertEqual(("exile_one_from_graveyard", 7, 1), (choice["k"], choice["n"], choice["other"]))
+        self.assertEqual("$actor", choice["q"]["owner"])
+        self.assertFalse(choice["q"]["types_all"])
+        self.assertFalse(choice["q"]["types_any"])
+        for dependency in ("activation.selected_zone_change.fixed", "combat.block.flying"):
+            registry = registry_downgrading(dependency, verified_fingerprint=self.registry.evidence_fingerprint)
+            incomplete = compile_oracle_card(card, capability_registry=registry, capability_profile="commander_review")
+            self.assertNotEqual("exact", incomplete.status)
+            self.assertTrue(incomplete.material_residuals)
+        for old, new in (("seven other cards", "eleven other cards"),
+                         ("seven other cards", "seven other cards at random"),
+                         ("Return this card from your graveyard to the battlefield tapped.", "Draw a card.")):
+            with self.subTest(new=new):
+                other = replace(card, oracle_text=card.oracle_text.replace(old, new))
+                self.assertNotEqual("exact", compile_oracle_card(other, **options).status)
+
+    def graveyard(self, game, *, count=7, prefix="cost"):
+        names = ("Grizzly Bears", "Island", "Sol Ring", "Dark Ritual", "Fervor", "Disenchant", self.name)
+        return [self.add(game.engine, name, zone="graveyard", ref=f"{prefix}-{i}")
+                for i, name in enumerate(names[:count])]
+
+    def offers(self, game, source):
+        actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        return [row for row in actions if row["id"].startswith(f"activate:{source.ref}:")]
+
+    def test_no_offer_without_seven_others_two_black_and_a_graveyard_source(self):
+        for index, (count, black, zone) in enumerate(((6, 2, "graveyard"), (7, 1, "graveyard"),
+                                                     (7, 2, "battlefield"), (7, 2, "hand"))):
+            with self.subTest(count=count, black=black, zone=zone):
+                game = self.session(6020280 + index)
+                source = self.add(game.engine, self.name, zone=zone)
+                self.graveyard(game, count=count)
+                self.add(game.engine, "Swamp", seat="B", zone="graveyard")
+                scenario.prepare_checkpoint(self, game, source, mana={"B": black, "C": 5 - black})
+                self.assertFalse(self.offers(game, source))
+
+    def test_seven_other_cards_paid_before_return_tapped_then_flying_blocks(self):
+        game = self.session(6020284)
+        source = self.add(game.engine, self.name, zone="graveyard")
+        original = source.logical_object_id
+        cards = self.graveyard(game)
+        foreign = self.add(game.engine, "Swamp", seat="B", zone="graveyard")
+        hidden = self.add(game.engine, "Counterspell", zone="hand", ref="private-dragon-hand")
+        ground = self.add(game.engine, "Grizzly Bears", seat="B")
+        reach = self.add(game.engine, "Giant Spider", seat="B")
+        game.state.current_turn = TurnEntry("before-dragon-untap", "D")
+        game.state.last_normal_turn_player = "D"
+        scenario.prepare_checkpoint(self, game, source, active="D", actor="A", mana={"C": 3, "B": 2})
+        action, = self.offers(game, source)
+        refs = [card.ref for card in cards]
+        selection, = action["cost_summary"]["choose_cost"]
+        self.assertEqual(7, selection["n"])
+        self.assertEqual(set(refs), set(selection["legal_refs"]))
+        command = {"action_id": action["id"], "pay": "auto", "cost_cards": refs}
+        for invalid in (refs[:-1], refs[:-1] + [refs[0]], refs[:-1] + [foreign.ref],
+                        refs[:-1] + [source.ref], refs[:-1] + [hidden.ref], refs + [source.ref]):
+            self._reject(game, "pilot:A", {**command, "cost_cards": invalid})
+        self._reject(game, "pilot:B", command)
+        scenario.accepted_action(self, game.act, "pilot:A", command)
+        self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
+        self.assertEqual({card.object_id for card in cards}, set(game.state.players["A"].zones["exile"]))
+        self.assertEqual("graveyard", game.state.cards[foreign.object_id].zone)
+        self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
+        ability, = game.state.stack
+        self.assertEqual(("activated_ability", source.object_id), (ability.kind, ability.source_object_id))
+        for seat in "BCD":
+            self.assertNotIn(hidden.ref, json.dumps(game.packet("pilot:" + seat, full=True)))
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        returned = game.state.cards[source.object_id]
+        self.assertNotEqual(original, returned.logical_object_id)
+        self.assertEqual(("battlefield", "A", True), (returned.zone, returned.controller, returned.tapped))
+        self.assertEqual((5, 4), tuple(game.engine._numeric_stat(returned.object_id, stat)
+                                       for stat in ("power", "toughness")))
+        self.until(game, lambda s: s.state.active_player == "A" and s.state.phase == "precombat_main")
+        self.assertFalse(game.state.cards[source.object_id].tapped)
+        self.attack(game, [(returned, "B")])
+        self._flying_block(game, returned, ground, reach)
+        self.replay(game, load=True)
+
+    def test_earlier_activation_cannot_reanimate_a_later_graveyard_incarnation(self):
+        game = self.session(6020285)
+        source = self.add(game.engine, self.name, zone="graveyard")
+        original = source.logical_object_id
+        first = self.graveyard(game, prefix="first")
+        second = self.graveyard(game, prefix="second")
+        removal = self.add(game.engine, "Murder", zone="hand", seat="B")
+        self.assert_closed(game, source)
+        self.prepare(game, mana={"C": 6, "B": 4})
+        game.state.players["B"].mana_pool.update({"C": 1, "B": 2})
+        self.checkpoint(game)
+        for group in (first, second):
+            self.priority(game, "A")
+            action, = self.offers(game, source)
+            scenario.accepted_action(self, game.act, "pilot:A", {
+                "action_id": action["id"], "cost_cards": [card.ref for card in group], "pay": "auto",
+            })
+        self.assertEqual(2, len(game.state.stack))
+        self.resolve_top(game)
+        returned = game.state.cards[source.object_id]
+        self.assertEqual("battlefield", returned.zone)
+        self.assertTrue(returned.tapped)
+        self.cast_for(game, "B", removal, [returned.ref])
+        self.resolve_top(game)
+        departed = game.state.cards[source.object_id]
+        self.assertEqual("graveyard", departed.zone)
+        self.assertNotEqual(original, departed.logical_object_id)
+        self.assertEqual(1, len(game.state.stack))
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
+        self.assertEqual({c.object_id for c in first + second}, set(game.state.players["A"].zones["exile"]))
+        self.replay(game, load=True)
 
 
 class ForageNativeTests(InheritedNativeFixture, unittest.TestCase):

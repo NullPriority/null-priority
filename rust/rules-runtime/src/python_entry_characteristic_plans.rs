@@ -1,7 +1,7 @@
 //! Prospective battlefield characteristics and their single committed entry journal.
 
 use crate::python_scalar_bridge::{
-    Value, attr, call, dict_copy, fields, get, map, string, truth, tuple, values,
+    Value, attr, call, dict_copy, fields, map, string, truth, tuple, values,
 };
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict, PyInt, PyList, PySet, PyString, PyTuple};
@@ -9,6 +9,7 @@ use pyo3::types::{PyBool, PyDict, PyInt, PyList, PySet, PyString, PyTuple};
 const OWNER: &str = "quorune.entry_results";
 const CONTINUOUS: &str = "quorune.continuous_effect_state";
 const EFFECT: &str = "quorune.continuous_effect_model";
+const BORG: &str = "quorune.rules.borg_entry_setting";
 
 fn err(py: Python<'_>, module: &str, name: &str, message: &str) -> PyErr {
     match call(py, module, name, (message,), None) {
@@ -36,6 +37,29 @@ fn is_tuple(value: &Value<'_>) -> bool {
     value.get_type().is(&value.py().get_type::<PyTuple>())
 }
 
+fn assimilates(addition: &Value<'_>) -> PyResult<bool> {
+    let py = addition.py();
+    let enabled = addition.getattr("assimilate")?;
+    if enabled.is(&PyBool::new(py, false)) {
+        return Ok(false);
+    }
+    let colors = addition.getattr("colors")?;
+    let subtypes = addition.getattr("creature_subtypes")?;
+    if !enabled.is(&PyBool::new(py, true))
+        || !addition.getattr("prospective")?.is(&PyBool::new(py, true))
+        || !addition.getattr("creature_base_stats")?.is_none()
+        || !is_tuple(&colors)
+        || !is_tuple(&subtypes)
+        || truth(&colors)?
+        || truth(&subtypes)?
+    {
+        return Err(invalid(
+            "Assimilation requires only its prospective type change",
+        ));
+    }
+    Ok(true)
+}
+
 fn validate(addition: &Value<'_>) -> PyResult<()> {
     let py = addition.py();
     let source = addition.getattr("source")?;
@@ -43,6 +67,9 @@ fn validate(addition: &Value<'_>) -> PyResult<()> {
         return Err(invalid(
             "Entry characteristics require their typed resolving source",
         ));
+    }
+    if assimilates(addition)? {
+        return Ok(());
     }
     let colors = addition.getattr("colors")?;
     let prospective = addition.getattr("prospective")?;
@@ -156,6 +183,9 @@ fn prospective<'py>(
     let py = host.py();
     let facts = capture(host, card, face, None)?;
     let values = facts.get_item(0)?;
+    if !addition.is_none() && assimilates(addition)? {
+        return call(py, BORG, "characteristics", (values,), None);
+    }
     if addition.is_none() || !truth(&addition.getattr("prospective")?)? {
         return Ok(values);
     }
@@ -170,7 +200,7 @@ fn prospective<'py>(
     let card_types = types.get_item(0)?;
     let subtypes = types.get_item(1)?;
     let stats = addition.getattr("creature_base_stats")?;
-    let mut row = dict_copy(&values)?;
+    let row = dict_copy(&values)?;
     if !stats.is_none() {
         let line = line.extract::<String>()?;
         let mut sides = line.splitn(2, " — ");
@@ -395,6 +425,16 @@ fn commit<'py>(host: &Value<'py>, prepared: &Value<'py>) -> PyResult<()> {
     }
     let duration = attr(py, EFFECT, "ContinuousEffectDuration")?.getattr("ZONE_OBJECT")?;
     for (addition, cards) in groups.iter() {
+        if assimilates(&addition)? {
+            call(
+                py,
+                BORG,
+                "commit_graveyard_entries",
+                (host, addition.getattr("source")?, cards),
+                None,
+            )?;
+            continue;
+        }
         let args = fields!(py,"source"=>addition.getattr("source")?,"targets"=>cards,
             "components"=>committed_components(&addition)?,"duration"=>&duration);
         call(
@@ -410,6 +450,29 @@ fn commit<'py>(host: &Value<'py>, prepared: &Value<'py>) -> PyResult<()> {
 
 #[pyclass(module = "_quorune_rules_native")]
 pub struct EntryCharacteristicPlans;
+
+#[test]
+fn shuffled_manifest_is_a_complete_instruction_without_general_exile_permission() {
+    let body = "Exile it and the top card of your library in a face-down pile, shuffle that pile, then manifest those cards.";
+    assert!(EntryCharacteristicPlans::manifest_shuffled_pile_clause(
+        body
+    ));
+    for changed in [
+        body.replace("your library", "their library"),
+        body.replace("face-down", "face-up"),
+        body.replace("shuffle that pile, ", ""),
+        body.replace("those cards", "one card"),
+    ] {
+        assert!(!EntryCharacteristicPlans::manifest_shuffled_pile_clause(
+            &changed
+        ));
+    }
+    for cloak in [false, true] {
+        assert!(!EntryCharacteristicPlans::face_down_entry_source_zone(
+            "exile", cloak
+        ));
+    }
+}
 
 #[test]
 fn cloud_kernel() {
@@ -430,6 +493,14 @@ impl EntryCharacteristicPlans {
         text.eq_ignore_ascii_case(
             "it becomes an Aura with enchant creature. Manifest the top card of your library and attach this enchantment to it.",
         )
+    }
+
+    #[staticmethod]
+    fn manifest_shuffled_pile_clause(text: &str) -> bool {
+        text.eq_ignore_ascii_case(concat!(
+            "exile it and the top card of your library in a face-down pile, ",
+            "shuffle that pile, then manifest those cards."
+        ))
     }
 
     #[staticmethod]

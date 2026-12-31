@@ -28,7 +28,7 @@ from quorune.deck import DeckLoader, MatchPool, _construction_issue
 from quorune.emblems import commit_emblem_creation, prepare_emblem_creation
 from quorune.errors import GameRuleError
 from quorune.maximum_hand_size import effective_maximum_hand_size
-from quorune.model import CardInstance, GameConfig, GameState, PlayerState, StackItem, TurnEntry
+from quorune.model import CardInstance, GameConfig, GameState, PlayerState, StackItem
 from quorune.object_query import variant_controller
 from quorune.record import authoritative_state_hash, checkpoint_envelope
 from quorune.rules.action_catalog import _granted_actions, commit_granted_special

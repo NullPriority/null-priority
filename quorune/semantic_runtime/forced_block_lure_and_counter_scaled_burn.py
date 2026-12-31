@@ -6,20 +6,15 @@ creature has a +1/+1 counter on it as it resolves).
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Mapping, Sequence
+from typing import Any, Iterable, Mapping, Sequence
 
 from ..characteristic_evaluation import type_parts
-from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import (
-    shared_card_controller_0e92d43a as _card_controller,
-    shared_card_record_for_1d70c5ca as _card_record_for,
-    shared_ensure_stats_list_789c30e6 as _ensure_stats_list,
-    shared_log_event_94dfe0c7 as _log_event,
-    shared_resolve_state_87928090 as _resolve_state,
-)
-from .semantic_runtime_helpers_02 import (
-    shared_card_by_ref_fb1de3e9 as _card_by_ref,
-)
+from .context import SemanticNodeError, shared_bind_controller_source
+from .card_type_queries import card_record_for_oid_hasattr as _card_record_for
+from .event_logging import log_sink_event as _log_event
+from .state_access import card_controller as _card_controller, resolve_state as _resolve_state
+from .state_mutators import ensure_stats_list as _ensure_stats_list
+from .card_lookup import card_by_ref as _card_by_ref
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -104,47 +99,47 @@ FORCED_BLOCK_LURE_AND_COUNTER_SCALED_BURN_INTENT_TYPES: tuple[type[Any], ...] = 
 # ---------------------------------------------------------------------------
 
 
-from .semantic_runtime_helpers_01 import shared_state_cards_list_tuple as _iter_state_cards
+from .state_access import state_cards_list as _iter_state_cards
 
 
-from .semantic_runtime_helpers_03 import shared_card_type_parts_lower_frozen as _card_type_parts
+from .card_type_queries import card_type_parts_lower_frozen as _card_type_parts
 
 
 def _card_keywords(host_or_query: Any, card: Any) -> frozenset[str]:
-    found: set[str] = set()
     if card is None:
         return frozenset()
+    out: list[str] = []
     rec = _card_record_for(host_or_query, card)
     if rec is not None:
-        for kw in getattr(rec, "keywords", ()) or ():
-            if kw:
-                found.add(str(kw).strip().casefold())
-    for kw in getattr(card, "temporary_keywords", ()) or ():
-        if kw:
-            found.add(str(kw).strip().casefold())
+        rk = getattr(rec, "keywords", None)
+        if rk is not None and not isinstance(rk, (str, bytes)):
+            out.extend(str(k).strip().casefold() for k in rk if k)
+    raw = getattr(card, "temporary_keywords", None)
+    if raw is not None and not isinstance(raw, (str, bytes)):
+        out.extend(str(k).strip().casefold() for k in raw if k)
     ann = getattr(card, "annotations", None)
     if isinstance(ann, Mapping):
-        for kw in ann.get("keywords") or ():
-            if kw:
-                found.add(str(kw).strip().casefold())
-    return frozenset(found)
+        vals = ann.get("keywords")
+        if isinstance(vals, Iterable) and not isinstance(vals, (str, bytes, Mapping)):
+            out.extend(str(k).strip().casefold() for k in vals if k)
+    return frozenset(out)
 
 
 def _card_colors(host_or_query: Any, card: Any) -> frozenset[str]:
     if card is None:
         return frozenset()
-    found: set[str] = set()
+    collected: list[Any] = []
     rec = _card_record_for(host_or_query, card)
     if rec is not None:
-        for col in getattr(rec, "colors", ()) or ():
-            if col:
-                found.add(str(col).strip().casefold())
+        rc = getattr(rec, "colors", None)
+        if isinstance(rc, (list, tuple, set, frozenset)):
+            collected.extend(rc)
     ann = getattr(card, "annotations", None)
     if isinstance(ann, Mapping):
-        for col in ann.get("colors") or ():
-            if col:
-                found.add(str(col).strip().casefold())
-    return frozenset(found)
+        ac = ann.get("colors")
+        if isinstance(ac, (list, tuple, set, frozenset)):
+            collected.extend(ac)
+    return frozenset(n for item in collected if (n := str(item).strip().casefold()))
 
 
 def _card_annotations(card: Any) -> Mapping[str, Any]:
@@ -214,9 +209,7 @@ def _active_seat_order(host_or_query: Any) -> tuple[str, ...]:
 
 def legal_opponent_seats(host_or_query: Any, controller: str) -> tuple[str, ...]:
     """Return active seats other than ``controller`` in turn order."""
-    return tuple(
-        seat for seat in _active_seat_order(host_or_query) if seat and seat != controller
-    )
+    return tuple(seat for seat in _active_seat_order(host_or_query) if seat and seat != controller)
 
 
 def _has_protection_from(
@@ -818,9 +811,7 @@ def bind_forced_block_lure_and_counter_scaled_burn_effect(
     )
     source_ref = str(raw_effect.get("source_ref") or getattr(item, "ref", "") or "")
 
-    bound = dict(raw_effect)
-    bound["controller"] = controller
-    bound["source_ref"] = source_ref
+    bound = shared_bind_controller_source(raw_effect, controller, source_ref)
 
     item_ctx = getattr(item, "context", None)
     item_targets = getattr(item, "targets", None) or ()

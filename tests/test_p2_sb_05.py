@@ -19,7 +19,6 @@ from __future__ import annotations
 from tests import p2_session_fixture as p2_session
 
 import copy
-from dataclasses import replace
 import json
 import re
 import unittest
@@ -35,10 +34,9 @@ from quorune.carddb import CardDatabase, CardRecord
 from common import minimal_card_record
 from quorune.compiler.program_generation import register_generated_programs
 from quorune.damage import damage_proposal, resolve_damage_batch
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
 from quorune.impulse_access import current_temporary_play_permission
-from quorune.model import CardInstance, GameConfig, GoadDesignation, IdentitySnapshot
+from quorune.model import CardInstance, GoadDesignation
 from quorune.opponent_library_exile import opponent_library_exile_spend_context
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import (
@@ -64,6 +62,8 @@ from quorune.semantic_runtime import default_semantic_handler_registry
 from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
 from quorune.trigger_processing import begin_pending_trigger_batch, enqueue_trigger_batch
+from session_fixture_support import build_predicate_promoted_session
+from tests.engine_card_fixture_support import attach_engine_record_card
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -105,34 +105,20 @@ def _target_trigger_programs(sem: SemanticRegistry) -> list:
 
 
 def _build_session(db: CardDatabase, seed: int) -> tuple[CommanderSession, CapabilityRegistry]:
-    deck = DeckDefinition(
-        "P2 SB05 Test",
-        [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Mountain", 40)],
-        ["Isamaru, Hound of Konda"],
-    )
-    decks = {"A": deck, "B": deck, "C": deck, "D": deck}
     cap_reg = _cloned_registry_with_sb05_trusted()
-    sem = SemanticRegistry()
     records = [db.by_oracle_id(oid) for oid in _TARGET_OIDS]
-    register_generated_programs(
+    target_set: set[str] = set()
+    session = build_predicate_promoted_session(
         db,
-        sem,
         records,
-        trust_level="provisional",
+        deck_name="P2 SB05 Test",
+        fillers=(("Mountain", 40),),
+        seed=seed,
         capability_registry=cap_reg,
-        capability_profile="commander_review",
+        promote_predicate=lambda prog: prog.key in target_set,
+        pre_promote=lambda s: target_set.update(p.key for p in _target_trigger_programs(s)),
     )
-    target_keys = set()
-    for prog in _target_trigger_programs(sem):
-        closure = dict(prog.capability_closure or {})
-        closure["trusted"] = True
-        closure["blockers"] = []
-        sem.put(replace(prog, trust_level="trusted", requires_arbiter=False, capability_closure=closure))
-        target_keys.add(prog.key)
-
-    config = GameConfig(seed=seed)
-    engine = CommanderEngine.create(db, decks, first_player="A", config=config, semantics=sem)
-    p2_session.trust_program_keys(engine, target_keys)
+    engine = session.engine
     engine._p2_sb05_synth = {}  # type: ignore[attr-defined]
     orig_by_oid = engine.card_db.by_oracle_id
     orig_require_oid = engine.card_db.require_oracle_id
@@ -149,8 +135,6 @@ def _build_session(db: CardDatabase, seed: int) -> tuple[CommanderSession, Capab
 
     engine.card_db.by_oracle_id = _by_oid  # type: ignore[method-assign]
     engine.card_db.require_oracle_id = _require_oid  # type: ignore[method-assign]
-    session = CommanderSession._from_opening(db, decks, engine)
-    p2_session.finish_declared_mulligans(session)
     return session, cap_reg
 
 
@@ -162,26 +146,17 @@ def _attach_card(
     *,
     is_token: bool = False,
 ) -> CardInstance:
-    object_id = uuid.uuid4().hex
-    card_ref = f"{seat}-{record.name.lower().replace(' ', '-').replace(',', '')}-{object_id[:6]}"
-    is_public = zone in {"battlefield", "graveyard", "exile", "command", "stack"}
-    card = CardInstance(
-        initial_identity=IdentitySnapshot.capture(record),
-        object_id=object_id,
-        ref=card_ref,
-        oracle_id=record.oracle_id,
-        printed_name=record.name,
-        owner=seat,
-        controller=seat,
-        zone=zone,
+    return attach_engine_record_card(
+        engine,
+        record,
+        seat,
+        zone,
+        object_id=uuid.uuid4().hex,
+        ref_slug_mode="simple",
+        ref_suffix_mode="id_prefix6",
+        require_zone=True,
         is_token=is_token,
-        known_to=list(engine.seats) if is_public else [seat],
-        revealed_to=list(engine.seats) if is_public else [],
-        entered_battlefield_turn_sequence=max(0, engine.state.turn_sequence - 1) if zone == "battlefield" else None,
     )
-    engine.state.cards[object_id] = card
-    engine.state.players[seat].zones[zone].append(object_id)
-    return card
 
 
 def _add_card(
@@ -258,16 +233,9 @@ def _pass_until_semantic_choice(session: CommanderSession, *, max_steps: int = 2
 
 
 def _pass_all_priority(session: CommanderSession, *, max_steps: int = 24) -> None:
-    for _ in range(max_steps):
-        dec = session.state.pending_decision
-        if dec is None or dec.kind != "priority" or not session.engine.state.stack:
-            return
-        principals = session.pending_principals()
-        if not principals:
-            return
-        res = session.act(principals[0], {"action_id": "pass"})
-        if not res.ok:
-            raise AssertionError(f"pass failed: {res}")
+    from runtime_assertion_support import pass_all_priority
+
+    pass_all_priority(session, max_steps=max_steps)
 
 
 def _move_to_phase_step(engine: CommanderEngine, phase: str, step: str, active: str = "A") -> None:

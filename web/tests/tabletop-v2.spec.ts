@@ -1,8 +1,8 @@
-import { serveOfflinePrints } from "./support/offlinePrints";
+import { serveOfflinePrints } from "./support/offlinePrints.ts";
 import { createHash } from "node:crypto";
 import { expect, test, type Locator, type Page, type TestInfo } from "@playwright/test";
-import { clickMove, driveTo, pressMove, projectedPacket, projectedState, startPlaytestPod, startRulesPod, useQuietTable } from "./support/playtest";
-import { viewRevision } from "./support/progress";
+import { clickMove, driveTo, pressMove, projectedPacket, projectedState, startPlaytestPod, startRulesPod } from "./support/playtest.ts";
+import { viewRevision } from "./support/progress.ts";
 
 const showcase = "/tabletop-showcase?showcase=1";
 
@@ -554,7 +554,6 @@ test("@browser-rules @T03 @T05 drops a physical land and stages a targeted spell
     { commander: "Mishra, Eminent One", cards: "1 Lightning Bolt\n98 Mountain" },
     { commander: "Yargle and Multani", cards: "99 Swamp" },
   ], 323, { width: 1366, height: 768 }, undefined, page => observeMoves(page, counts), async host => {
-    await useQuietTable(host);
     // The peer verifies public state only. Keep the caster on the live renderer.
     const peer = [...counts.keys()].find(page => page !== host)!;
     await peer.evaluate(async () => {
@@ -562,7 +561,7 @@ test("@browser-rules @T03 @T05 drops a physical land and stages a targeted spell
       localStorage.setItem("np:tabletop:v1:" + guest.guest_id, JSON.stringify({ scene: false }));
     });
   },
-  ["/tabletop", "/tabletop"]);
+  ["/tabletop", "/tabletop"], undefined, clickMove, "quiet");
   const [caster, peer] = pages;
   const field = caster.getByTestId("own-battlefield");
   // Keep the interactive fan animated. The other seat verifies public state,
@@ -576,9 +575,16 @@ test("@browser-rules @T03 @T05 drops a physical land and stages a targeted spell
     if (action.startsWith("cast:")) casts.push(action);
   });
   async function drag(entry: Locator, destination: Locator, keyboardStart = false) {
-    const slot = (await entry.boundingBox())!;
     if (keyboardStart) await entry.focus();
-    else await caster.mouse.move(slot.x + slot.width / 2, slot.y + slot.height * .74);
+    else {
+      // During departure the moving print owns the hit, even over another card's resting slot.
+      await entry.evaluate(async node => {
+        await Promise.allSettled(node.getAnimations({ subtree: true })
+          .filter(animation => animation.id === "hand-reflow").map(animation => animation.finished));
+      });
+      const slot = (await entry.boundingBox())!;
+      await caster.mouse.move(slot.x + slot.width / 2, slot.y + slot.height * .74);
+    }
     await expect(entry).toHaveAttribute("data-raised", "true");
     const face = entry.locator("[data-fan-face]");
     await face.evaluate(async node => {
@@ -947,6 +953,8 @@ for (const globalShortcuts of [true, false]) test(
     await pressMove(classic, ring);
     const counter = meridianOffer("An Offer You Can't Refuse");
     await reachOnKeyboard(pages, counter);
+    await meridian.getByTestId("auto-mana-top-toggle").press("Enter");
+    await expect(meridian.getByTestId("auto-mana-top-toggle")).toHaveText("Manual mana");
     const beforeDraft = counts.get(meridian)!.posts;
     await counter.press("Enter");
     await expect(activeDraft).toBeVisible();
@@ -1003,9 +1011,16 @@ async function finishCombatOnKeyboard(pages: readonly Page[], counts: Map<Page, 
   const all = attacker.getByRole("button", { name: "Attack All", exact: true });
   await reachOnKeyboard(pages, all);
   const goblin = attacker.getByTestId("own-battlefield").getByRole("button", { name: /^Inspect Raging Goblin/ });
+  const beforeAttack = counts.get(attacker)!.posts;
   await goblin.press("Space");
-  await attacker.getByTestId("player-A").getByRole("button", { name: /^Seat A,/ }).press("Enter");
-  await pressMove(attacker, attacker.getByRole("button", { name: "Confirm 1 attacker", exact: true }));
+  const declaration = attacker.getByRole("button", { name: "Confirm 1 attacker", exact: true });
+  if (pages.length > 2) {
+    await expect(declaration).toBeDisabled();
+    await attacker.getByTestId("player-A").getByRole("button", { name: /^Seat A,/ }).press("Enter");
+  }
+  await expect(declaration).toBeEnabled();
+  expect(counts.get(attacker)!.posts).toBe(beforeAttack);
+  await pressMove(attacker, declaration);
 
   const confirm = defender.getByRole("button", { name: "Confirm blockers", exact: true });
   await reachOnKeyboard(pages, confirm);
@@ -1182,6 +1197,8 @@ for (const globalShortcuts of [true, false]) test(
     await play(attacker, "B", "Lotus Petal");
     const counter = fanOffer(defender, "An Offer You Can't Refuse");
     await reachOnKeyboard(pages, counter);
+    await defender.getByTestId("auto-mana-top-toggle").press("Enter");
+    await expect(defender.getByTestId("auto-mana-top-toggle")).toHaveText("Manual mana");
     const beforeCast = counts.get(defender)!.posts;
     await counter.press("Enter");
     const draft = defender.getByTestId("public-action-draft");
@@ -1514,7 +1531,11 @@ test("@browser-rules @T03 plays a physical land and an issued exile land without
     await expect(dock.getByTestId("stack-panel")).toHaveCount(0);
     await expect(dock.getByRole("region", { name: "Card viewer", exact: true })).toBeVisible();
     const exiled = fan.getByRole("button", { name: /Mountain, A · Exile/ });
-    await driveTo(pages, exiled.first(), info, "Reach the next issued exile land");
+    // The permission survives between priority windows and after using the turn's land play.
+    const playableExile = exiled.and(fan.locator("button[data-playable]"));
+    await expect(exiled).toHaveCount(2);
+    await expect(playableExile).toHaveCount(0);
+    await driveTo(pages, playableExile.first(), info, "Reach the next issued exile land");
     await expect(exiled).toHaveCount(2);
     const [firstOffer, secondOffer] = await Promise.all([exiled.first().boundingBox(), exiled.last().boundingBox()]);
     expect(firstOffer!.y).toBe(secondOffer!.y);
@@ -1530,7 +1551,9 @@ test("@browser-rules @T03 plays a physical land and an issued exile land without
     await expect(exile).toHaveAttribute("aria-label", "Exile 1");
     await expect(hostBoard).toHaveAttribute("data-permanent-count", String(permanentCount + 1));
     await expect(peerBoard).toHaveAttribute("data-permanent-count", String(permanentCount + 1));
-    await expect(exiled).toHaveCount(0);
+    await expect(exiled).toHaveCount(1);
+    await expect(exiled).toHaveAccessibleDescription("Inspect only. No action available.");
+    await expect(playableExile).toHaveCount(0);
     await expect(exile).not.toHaveAttribute("data-playable", "true");
     await expect(fan).toHaveAttribute("data-hand-count", handSize!);
     expect(hostCount.posts).toBe(prior + 1);
@@ -1568,7 +1591,7 @@ test("@browser-rules @T05 shows private Flashback and Unearth prices beside the 
     }
     async function revealOffer(name: string) {
       const card = fromGraveyard(name);
-      await driveTo(pages, card, info, `Reach the offered price for ${name}`);
+      await driveTo(pages, card.and(fan.locator("button[data-playable]")), info, `Reach the offered price for ${name}`);
       await expect(card).toBeVisible();
       await expect(peer.getByTestId("hand-zone-offers").getByText(name, { exact: true })).toHaveCount(0);
       return card;
@@ -1599,8 +1622,7 @@ test("@browser-rules @T05 shows private Flashback and Unearth prices beside the 
     const flashback = await revealOffer("Faithless Looting");
     async function inspectPrintedCard(control: Locator, name: string, capture: string) {
       await expect(control).toBeVisible();
-      const bounds = (await control.boundingBox())!;
-      await host.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+      await control.hover();
       const nearCursor = host.locator(".floating-card-preview[data-full-print]");
       await expect(nearCursor).toContainText(name);
       const image = nearCursor.locator(".inspector-art img");
@@ -1658,7 +1680,7 @@ test("@browser-rules @T05 shows private Flashback and Unearth prices beside the 
         await expect(contents).toHaveValue("both");
         await expect(details.getByLabel("Oracle text")).toContainText("Draw two cards");
         await viewer.getByRole("button", { name: "Unpin card", exact: true }).press("Enter");
-        await host.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+        await control.hover();
         await expect(nearCursor).toContainText(name);
       }
       await captureConnected(host, info, capture);
@@ -1742,6 +1764,8 @@ test("@browser-rules @T05 keeps a parked payment unavailable after its live spel
 
     const counter = fanOffer(responder, "An Offer You Can't Refuse", "B");
     await driveTo(pages, counter, info, "Reach the counterspell offer");
+    await responder.getByTestId("auto-mana-top-toggle").press("Enter");
+    await expect(responder.getByTestId("auto-mana-top-toggle")).toHaveText("Manual mana");
     const before = counts.get(responder)!.posts;
     await counter.press("Enter");
     const draft = responder.getByTestId("public-action-draft");
@@ -1794,6 +1818,8 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 1440, height: 900 
 
       const counter = fanOffer(responder, "An Offer You Can't Refuse", "B");
       await driveTo(pages, counter, info, "Reach the counterspell offer");
+      await responder.getByTestId("auto-mana-top-toggle").press("Enter");
+      await expect(responder.getByTestId("auto-mana-top-toggle")).toHaveText("Manual mana");
       await responder.setViewportSize(viewport);
       await counter.press("Enter");
       const draft = responder.getByTestId("public-action-draft");
@@ -1858,7 +1884,7 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 1440, height: 900 
 test("@browser-rules @T13 @T19 retries an accepted command once after context loss during an uncertain response", async ({ browser }, info) => {
   test.setTimeout(150_000);
   const { contexts, pages } = await startPlaytestPod(browser, impulseDuel, 6710, { width: 1366, height: 768 },
-    undefined, undefined, useQuietTable, ["/tabletop", "/"]);
+    undefined, undefined, undefined, ["/tabletop", "/"], undefined, clickMove, "quiet");
   const [host, peer] = pages;
   try {
     await requireManualPriority(pages);
@@ -1917,6 +1943,53 @@ test("@browser-rules @T13 @T19 retries an accepted command once after context lo
   }
 });
 
+test("@browser-lifecycle @T07 a single commander remains readable and playable from the command well", async ({ browser }, info) => {
+  test.setTimeout(180_000);
+  const commander = "Isamaru, Hound of Konda";
+  const { contexts, pages } = await startRulesPod(browser, [
+    { commander, cards: "99 Plains" },
+    { commander: "Yargle and Multani", cards: "99 Swamp" },
+  ], 6710, { width: 1366, height: 768 }, undefined, undefined, undefined, ["/tabletop", "/"]);
+  const [host] = pages;
+  try {
+    await requireManualPriority(pages);
+    const land = fanOffer(host, "Plains");
+    await driveTo(pages, land, info, "Reach the first main phase");
+    await clickMove(host, land);
+    const well = host.getByTestId("zone-A-command");
+    await expect(well).toHaveAttribute("data-playable", "true");
+    const gallery = host.getByRole("dialog", { name: "Command zone" });
+    const card = gallery.getByRole("button", { name: commander, exact: true });
+    await host.mouse.move(10, 10);
+    for (const [width, height] of [[1366, 768], [3160, 1975], [390, 844]]) {
+      await host.setViewportSize({ width, height });
+      await well.press("Enter");
+      await expect(card).toBeVisible();
+      await expect(card).toHaveAttribute("data-playable", "true");
+      await expect(card).toContainText("Commander tax +0");
+      await expect(gallery).toBeInViewport({ ratio: 1 });
+      const evidence = process.env.MTG_TABLETOP_EVIDENCE_DIR;
+      if (evidence) await gallery.screenshot({ path: `${evidence}/command-zone-${width}.png`, animations: "disabled" });
+      await expect(card).toHaveAccessibleDescription(/Commander tax \+0.*Action available/);
+      const panel = (await gallery.boundingBox())!;
+      expect((await card.boundingBox())!.width).toBeGreaterThan(panel.width * .85);
+      expect(panel.height).toBeLessThan(panel.width);
+      expect(await gallery.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
+      expect(await card.locator("small").evaluate(tax => tax.clientHeight / parseFloat(getComputedStyle(tax).lineHeight))).toBeLessThan(1.1);
+      await host.keyboard.press("Escape");
+      await expect(gallery).toBeHidden();
+      await expect(well).toBeFocused();
+    }
+    await host.setViewportSize({ width: 1366, height: 768 });
+    await well.press("Enter");
+    await pressMove(host, card);
+    await expect(gallery).toBeHidden();
+    expect((await projectedState(host)).players.A.cmd).toHaveLength(0);
+  } finally {
+    await Promise.all(contexts.map(context => context.close()));
+  }
+});
+
 test("@browser-lifecycle @T07 inspects each partner on the physical command well", async ({ browser }, info) => {
   test.setTimeout(150_000);
   const rograkh = "Rograkh, Son of Rohgahh";
@@ -1925,7 +1998,6 @@ test("@browser-lifecycle @T07 inspects each partner on the physical command well
     { commander: rograkh, cards: "98 Plains" },
     { commander: "Yargle and Multani", cards: "99 Swamp" },
   ], 6710, { width: 1366, height: 768 }, undefined, undefined, async page => {
-    await useQuietTable(page);
     await page.route(/\/api\/v1\/rooms\/[a-f0-9]+\/deck$/, async route => {
       const request = route.request();
       if (request.method() !== "PUT") return route.continue();
@@ -1941,7 +2013,7 @@ test("@browser-lifecycle @T07 inspects each partner on the physical command well
         }),
       });
     });
-  }, ["/tabletop", "/"]);
+  }, ["/tabletop", "/"], undefined, clickMove, "quiet");
   const [host] = pages;
   try {
     await requireManualPriority(pages);
@@ -1966,6 +2038,11 @@ test("@browser-lifecycle @T07 inspects each partner on the physical command well
     const gallery = host.getByRole("dialog", { name: "Command zone" });
     await expect(gallery.getByRole("button", { name: rograkh })).toContainText("Commander tax +0");
     await expect(gallery.getByRole("button", { name: prava })).toContainText("Commander tax +0");
+    for (const commander of commanders) {
+      const print = gallery.getByRole("button", { name: commander.n }).locator("img");
+      await expect(print).toBeVisible();
+      await expect.poll(() => print.evaluate(image => (image as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+    }
     const [panel, leftPreview, rightPreview, tax] = await Promise.all([
       gallery.boundingBox(),
       gallery.getByRole("button", { name: commanders[0].n }).locator("img").boundingBox(),
@@ -2061,9 +2138,8 @@ test("@browser-rules @T06 uses a visible canvas slab for a real action and keeps
         if (/BoardCanvas|react-three_fiber/.test(new URL(request.url()).pathname)) engine.get(page)?.push(request.url());
       });
     }, async host => {
-      await useQuietTable(host);
       await serveOfflinePrints(host, "Mountain");
-    }, ["/tabletop", "/"]);
+    }, ["/tabletop", "/"], undefined, clickMove, "quiet");
   const [host, classic] = pages;
   try {
     await requireManualPriority(pages);
@@ -2131,7 +2207,7 @@ test("@browser-rules @T06 uses a visible canvas slab for a real action and keeps
       const pixels = board.clientWidth * board.clientHeight;
       const software = board.dataset.softwareRasterizer === "true";
       const budget = software ? 640_000 : 4_000_000;
-      const scale = Math.max(software ? .625 : 1, Math.min(1.5, Math.sqrt(budget / pixels)));
+      const scale = Math.max(software ? .625 : 1, Math.min(software ? 1.5 : 2, Math.sqrt(budget / pixels)));
       return pixels > 4_000_000 && Math.abs(board.width - board.clientWidth * scale) <= 1
         && Math.abs(board.height - board.clientHeight * scale) <= 1;
     })).toBe(true);

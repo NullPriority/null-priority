@@ -1,4 +1,6 @@
-"""Bind a single printed result to its source's distinct cast and attack events."""
+"""Bind one printed result to a spell cast and a battlefield event."""
+
+from dataclasses import replace
 
 from ..optional_target_result_model import OPTIONAL_TARGET_RESULT_MECHANIC
 from .cycle_or_discard_bindings import cycle_and_death_trigger_nodes
@@ -7,6 +9,42 @@ from .optional_target_result_templates import OPTIONAL_NONLAND_POWERSTONE_ORACLE
 
 _PREFIX = "When you cast this spell and whenever this creature attacks, "
 _RESULT = OPTIONAL_NONLAND_POWERSTONE_ORACLE
+_CAST_AND_DEATH = "When you cast this spell and when this creature dies, "
+_SPAWN = 'create a 0/1 colorless Eldrazi Spawn creature token with "Sacrifice this token: Add {C}."'
+
+
+def cast_and_death_token_nodes(*, material_line, printed_card_types, **arguments):
+    """Share a single printed token ability between two independent source events."""
+    if "creature" not in printed_card_types or not material_line.startswith(_CAST_AND_DEATH):
+        return None
+    result = material_line.removeprefix(_CAST_AND_DEATH)
+    if result != _SPAWN:
+        return None
+    from .typed_token_ability_nodes import typed_token_ability_nodes
+
+    branches = []
+    for prefix, event, zone in (
+        ("When you cast this spell, ", "spell.cast", "stack"),
+        ("When this creature dies, ", "creature.dies.self", "battlefield"),
+    ):
+        # Only the material text differs. Both subscriptions own the same
+        # printed span, so the quoted ability must have one common identity.
+        nodes = typed_token_ability_nodes(
+            material_line=prefix + result, printed_card_types=printed_card_types, **arguments,
+        )
+        if nodes is None or len(nodes) != 2:
+            return None
+        parent, child = nodes
+        if (not parent.exact or not child.exact or child.kind != "granted_mana_ability"
+                or (parent.event, parent.active_zone) != (event, zone)
+                or parent.target_schema is not None or len(parent.effects) != 1
+                or parent.effects[0].get("op") != "create_token"):
+            return None
+        branches.append((parent, child))
+    (cast, grant), (death, death_grant) = branches
+    if grant != death_grant or cast.effects != death.effects:
+        return None
+    return cast, replace(death, node_id=f"{death.node_id}:active-zone:battlefield"), grant
 
 
 def split_zone_trigger_nodes(

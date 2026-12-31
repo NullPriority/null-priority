@@ -8,6 +8,8 @@ from ..errors import GameRuleError
 from ..replacement.immutable import FrozenMap
 from .committed_quantity_followups import CommittedQuantityFollowup
 from .effect_shape_walkers import nested_effects
+from .rdup_4_common import is_closed_redirection_program
+from .spell_closure_common import is_unconditional_direct_spell_program
 
 
 PUBLIC_MILLED_CARDS_CAPABILITY = "zone.mill.committed_public_cards"
@@ -292,9 +294,8 @@ def committed_mill_card_program_dependencies(program):
         return ()
     required = committed_mill_card_node_capabilities(program.effects, program.target_schema)
     if (
-        not required or marked != tuple(program.effects) or program.handlers or program.event_condition is not None
-        or (program.event, program.active_zone) != ("resolve", "stack")
-        or not program.ability_id.startswith("spell:")
+        not required or marked != tuple(program.effects)
+        or not is_unconditional_direct_spell_program(program, check_cost_schema=False)
     ):
         raise ValueError("Committed Mill Adventures require the exact original fixed-count spell")
     return required
@@ -341,11 +342,7 @@ def committed_town_mill_hand_life(host, effect, moved, *, actor):
 
 
 def is_closed_committed_mill_card_program(program):
-    try:
-        required = committed_mill_card_program_dependencies(program)
-    except ValueError:
-        return False
-    return bool(required) and set(required).issubset(program.capability_dependencies)
+    return is_closed_redirection_program(program, committed_mill_card_program_dependencies)
 
 
 def _current_mill_move_cards(host, snapshots, player):

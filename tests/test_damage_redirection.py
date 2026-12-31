@@ -14,15 +14,12 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.controller_damage_redirection import CAPABILITY
 from scripts.build_test_database import build_fixture_database
 from damage_replacement_support import DamageReplacementPipelineBase
-from inherited_composition_fixture import InheritedNativeFixture
 from quorune.damage import (
     commit_prepared_damage_batch,
     prepare_damage_batch,
@@ -35,12 +32,14 @@ from quorune.damage_prevention import (
 )
 from quorune.model import StackItem
 from quorune.oracle_ir import register_generated_programs
-from quorune.record import checkpoint_envelope, replay_record
+from quorune.record import checkpoint_envelope
 from quorune.rules.capabilities import (
     load_default_capability_registry,
 )
 from quorune.semantics import SemanticProgram
 from common import assert_saved_fixture_replay
+from fixture_db_support import attach_fixture_db_deck
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class DamageRedirectionTests(DamageReplacementPipelineBase):
@@ -345,12 +344,309 @@ class DamageRedirectionTests(DamageReplacementPipelineBase):
 
         replay = assert_saved_fixture_replay(self, session, "static-redirection-replay")
 
+
+class UntappedDamageRedirectionTests(InheritedNativeFixture, unittest.TestCase):
+    """CR 614.9 and 616.1. Check the redirector separately from the damage source."""
+
+    SOURCES = ("Martyrs of Korlis", "Veteran Bodyguard")
+
+    @classmethod
+    def setUpClass(cls):
+        from fixture_db_support import write_fixture_card_subset
+
+        cls.temporary = tempfile.TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        common = {
+            "mana_cost": "{3}{W}{W}", "cmc": 5.0, "type_line": "Creature — Human",
+            "colors": ["W"], "color_identity": ["W"], "loyalty": None, "defense": None,
+            "layout": "normal", "keywords": [], "produced_mana": [], "faces": [],
+        }
+        formats = {
+            "alchemy": "not_legal", "brawl": "not_legal", "commander": "legal",
+            "competitivebrawl": "not_legal", "duel": "legal", "future": "not_legal",
+            "gladiator": "not_legal", "historic": "not_legal", "legacy": "legal",
+            "modern": "not_legal", "oathbreaker": "legal", "pauper": "not_legal",
+            "paupercommander": "not_legal", "penny": "legal", "pioneer": "not_legal",
+            "predh": "legal", "premodern": "not_legal", "standard": "not_legal",
+            "standardbrawl": "not_legal", "timeless": "not_legal", "tlr": "not_legal", "vintage": "legal",
+        }
+        martyrs = "7ca54a23-f8eb-4982-b4ee-7392e2f2a1b3"
+        bodyguard = "d29078c0-1fb8-437a-81d1-bb319f646941"
+        ruling = {"published_at": "2004-10-04", "source": "wotc"}
+        fixture = folder / "untapped-redirection.json"
+        fixture.write_text(json.dumps({
+            "schema_version": 1,
+            "source": "pinned Oracle 0ec26cce4105ca96083453d98cfa50974b149de096aeb276f4844394bfd9a813",
+            "cards": [
+                {**common, "oracle_id": martyrs, "name": "Martyrs of Korlis",
+                 "power": "1", "toughness": "6", "released_at": "2011-01-10",
+                 "legalities": {**formats, "oldschool": "not_legal"},
+                 "oracle_text": "As long as this creature is untapped, all damage that would be dealt to you "
+                                "by artifacts is dealt to this creature instead."},
+                {**common, "oracle_id": bodyguard, "name": "Veteran Bodyguard",
+                 "power": "2", "toughness": "5", "released_at": "1994-04-11",
+                 "legalities": {**formats, "oldschool": "legal"},
+                 "oracle_text": "As long as this creature is untapped, all damage that would be dealt to you "
+                                "by unblocked creatures is dealt to this creature instead."},
+            ],
+            "rulings": [
+                {**ruling, "oracle_id": martyrs, "comment": "If you have multiple Martyrs of Korlis, you can decide "
+                 "which one receives the redirected damage each time artifact damage would be dealt to you."},
+                {**ruling, "oracle_id": bodyguard, "comment": "Damage goes to the Bodyguard as long as he is untapped. "
+                 "This works even if he is blocking."},
+                {**ruling, "oracle_id": bodyguard, "comment": "If a creature is blocked but Trample damage is still "
+                 "done to a player, this damage can't be redirected to the Bodyguard because the Bodyguard only "
+                 "takes damage from unblocked creatures."},
+                {**ruling, "oracle_id": bodyguard, "comment": "If you have multiple Veteran Bodyguards, you can decide "
+                 "which one receives the redirected damage each time damage would be dealt to you."},
+            ],
+        }), encoding="utf-8")
+        support = {
+            "bound-effect-program-cards.json": {"Generic Bound Commander", "Generic Bound Plains"},
+            "distinct-creature-damage-alternative-price-cards.json": {"Triskelion"},
+            "fixed-emblem-event-cards.json": {
+                "Colossal Dreadmaw", "Grizzly Bears", "Twiddle", "Island", "Plains", "Shock", "Rod of Ruin",
+            },
+        }
+        pieces = [write_fixture_card_subset(ROOT / "tests/fixtures", folder, filename, names)
+                  for filename, names in support.items()]
+        database = folder / "untapped-redirection.sqlite3"
+        build_fixture_database([fixture, *pieces], database)
+        native_fixture.finish_bound_native_database(cls, database, deck_name="Untapped damage redirection")
+
+    def test_closed_controller_redirection_and_malformed_neighbors(self):
+        from quorune.ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+        from quorune.semantic_runtime.context import SemanticNodeError
+        from quorune.semantic_runtime.damage_replacements import default_damage_replacement_registry
+
+        registry = default_damage_replacement_registry()
+        for name, types in zip(self.SOURCES, (["artifact"], ["creature", "unblocked"]), strict=True):
+            with self.subTest(name=name):
+                record = self.db.lookup(name, fuzzy=False)
+                ir = self.assert_shared_capability_required(record.oracle_id, "damage.redirection.static_to_source")
+                self.assertFalse(ir.material_residuals)
+                node, = ir.faces[0].nodes
+                self.assertEqual(("replacement_effect", "damage", "battlefield"), (node.kind, node.event, node.active_zone))
+                self.assertIn(CURRENT_ABILITY_FRAGMENT_COVERAGE, node.runtime_coverage)
+                descriptor, = node.handlers
+                self.assertEqual("replacement.damage.redirect-to-source.v1", descriptor["handler_id"])
+                self.assertEqual({"destination": "source"}, descriptor["modification"])
+                self.assertEqual({
+                    "source_controller_relation": "any", "target_controller_relation": "source_controller",
+                    "target_kinds": ["player"], "source_types_all": types, "target_types_all": [],
+                    "combat": None, "redirector_untapped": True,
+                }, descriptor["condition"])
+                registry.validate(descriptor)
+                for change in ({"redirector_untapped": 1}, {"redirector_untapped": False}, {"combat": True},
+                               {"source_types_all": ["creature"]}, {"target_kinds": ["player", "permanent"]},
+                               {"target_controller_relation": "any"}, {"optional": True}):
+                    with self.assertRaises(SemanticNodeError):
+                        registry.validate({**descriptor, "condition": {**descriptor["condition"], **change}})
+                for text in (record.oracle_text.replace("untapped", "tapped"),
+                             record.oracle_text.replace("all damage", "all combat damage"),
+                             record.oracle_text.replace("to you", "to an opponent")):
+                    neighbor = compile_oracle_card(replace(record, oracle_text=text), capability_registry=self.registry,
+                                                   capability_profile="commander_review")
+                    self.assertTrue(neighbor.material_residuals, text)
+
+    def test_qualified_program_cannot_drop_its_tap_condition(self):
+        from quorune.compiler.damage_templates import static_damage_handler
+        from quorune.semantic_runtime.context import SemanticNodeError
+        from quorune.semantic_runtime.damage_replacements import default_damage_replacement_registry
+
+        registry = default_damage_replacement_registry()
+        game = self.session(6149160)
+        for name in self.SOURCES:
+            with self.subTest(name=name):
+                guard = self.add(game.engine, name, seat="B")
+                self.assert_closed(game, guard)
+                program, = game.engine.semantics.runtime_handler_programs_for_oracle(
+                    guard.oracle_id, active_zone="battlefield", event="damage",
+                )
+                self.assertEqual("trusted", program.trust_level)
+                self.assertFalse(program.requires_arbiter)
+                descriptor, = program.handlers
+                condition = dict(descriptor["condition"])
+                self.assertIs(condition.pop("redirector_untapped"), True)
+                qualified = condition["source_types_all"]
+                for sources in (qualified, [f" {value.upper()} " for value in qualified]):
+                    missing = {**descriptor, "condition": {**condition, "source_types_all": sources}}
+                    with self.assertRaisesRegex(SemanticNodeError, "untapped-source"):
+                        registry.validate(missing)
+                    with self.assertRaisesRegex(SemanticNodeError, "untapped-source"):
+                        replace(program, handlers=[missing])
+        for recipients in ("you", "you and other permanents you control"):
+            _, legacy, _ = static_damage_handler(
+                f"All damage that would be dealt to {recipients} is dealt to this creature instead."
+            )
+            self.assertEqual([], legacy["condition"]["source_types_all"])
+            self.assertNotIn("redirector_untapped", legacy["condition"])
+            registry.validate(legacy)
+
+    def _ping(self, game, artifact, target):
+        self.priority(game, "A")
+        actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        action, = (row for row in actions if row["id"].startswith(f"activate:{artifact.ref}:"))
+        scenario.accepted_action(self, game.act, "pilot:A", {
+            "action_id": action["id"], "targets": [target], "pay": "auto",
+        })
+
+    def _declare_blocks(self, game, blocks):
+        self.until(game, lambda s: s.state.pending_decision.kind == "combat.blockers")
+        scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "block", "blocks": blocks})
+
+    def test_same_controller_chooses_again_for_each_noncombat_event_from_an_unblocked_artifact(self):
+        for index, name in enumerate(self.SOURCES):
+            with self.subTest(name=name):
+                game = self.session(6149110 + index)
+                guards = [self.add(game.engine, name, seat="B", ref=f"redirector-{i}") for i in range(2)]
+                artifact = self.add(game.engine, "Triskelion")
+                artifact.counters["+1/+1"] = 3
+                artifact.acquired_control_turn_count = -1
+                private = self.add(game.engine, "Shock", seat="D", zone="hand", ref="redirect-private")
+                scenario.prepare_checkpoint(self, game, *guards, artifact)
+                self.attack(game, [(artifact, "B")])
+                self._declare_blocks(game, {})
+                for selected, expected in ((guards[1], [0, 1]), (guards[0], [1, 1])):
+                    self._ping(game, artifact, "B")
+                    self.assertEqual("replacement.order", self.resolve(game).kind)
+                    self.assertEqual(["B"], game.state.pending_decision.actors)
+                    game = self.replay(game, load=True)
+                    packet = game.packet("pilot:B", full=True)
+                    self.assertNotIn(private.ref, json.dumps(packet))
+                    self.assertIn(private.ref, json.dumps(game.packet("pilot:D", full=True)))
+                    options = packet["decision"]["ctx"]["options"]
+                    self.assertEqual(2, len(options))
+                    choice, = (row["id"] for row in options if row["label"].startswith(selected.ref + ":"))
+                    for seat in "ACD":
+                        self.assertNotIn(choice, json.dumps(game.packet("pilot:" + seat, full=True)))
+                    command = {"action_id": "choose", "replacement": choice}
+                    assert_rejected_action_preserves_state_hash(self, game, "pilot:A", command)
+                    assert_rejected_action_preserves_state_hash(self, game, "pilot:B",
+                                                               {**command, "replacement": "missing"})
+                    scenario.accepted_action(self, game.act, "pilot:B", command)
+                    self.assertIsNone(self.resolve(game))
+                    self.assertEqual(40, game.state.players["B"].life)
+                    self.assertEqual(expected, [game.state.cards[g.object_id].marked_damage for g in guards])
+                self.replay(game, load=True)
+
+    def test_untapped_is_checked_at_damage_after_tap_and_untap_responses(self):
+        for index, name in enumerate(self.SOURCES):
+            with self.subTest(name=name):
+                game = self.session(6149120 + index)
+                guard = self.add(game.engine, name, seat="C")
+                game.engine.change_control(guard.object_id, "B", reason="Prepare borrowed redirector")
+                artifact = self.add(game.engine, "Triskelion")
+                artifact.counters["+1/+1"] = 3
+                artifact.acquired_control_turn_count = -1
+                responses = [self.add(game.engine, "Twiddle", seat="C", zone="hand", ref=f"response-{i}")
+                             for i in range(2)]
+                for i in range(2):
+                    self.add(game.engine, "Island", seat="C", ref=f"response-island-{i}")
+                scenario.prepare_checkpoint(self, game, guard, artifact, *responses)
+                self.attack(game, [(artifact, "B")])
+                self._declare_blocks(game, {})
+                for spell, choice, marked in ((responses[0], "tap", 0), (responses[1], "untap", 1)):
+                    self._ping(game, artifact, "B")
+                    self.cast_for(game, "C", spell, [guard.ref])
+                    self.assertEqual("semantic.choice", self.resolve(game).kind)
+                    scenario.accepted_action(self, game.act, "pilot:C", {"action_id": "choose", "choice": choice})
+                    self.assertIsNone(self.resolve(game))
+                    self.assertEqual(39, game.state.players["B"].life)
+                    self.assertEqual(marked, game.state.cards[guard.object_id].marked_damage)
+                self._ping(game, artifact, "C")
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(39, game.state.players["C"].life)
+                self.until(game, lambda s: s.state.step == "combat_damage" and s.state.pending_decision.kind == "priority")
+                self.assertEqual(39, game.state.players["B"].life)
+                self.assertEqual(2, game.state.cards[guard.object_id].marked_damage)
+                self.replay(game, load=True)
+
+    def test_blocking_redirector_distinguishes_unblocked_nonartifact_damage(self):
+        for index, (name, life, marked) in enumerate((("Martyrs of Korlis", 38, 2), ("Veteran Bodyguard", 40, 4))):
+            with self.subTest(name=name):
+                game = self.session(6149130 + index)
+                guard = self.add(game.engine, name, seat="B")
+                attackers = [self.add(game.engine, "Grizzly Bears", ref=f"attacker-{i}") for i in range(2)]
+                for attacker in attackers:
+                    attacker.acquired_control_turn_count = -1
+                scenario.prepare_checkpoint(self, game, guard)
+                self.attack(game, [(attacker, "B") for attacker in attackers])
+                self._declare_blocks(game, {guard.ref: attackers[0].ref})
+                self.until(game, lambda s: s.state.step == "combat_damage" and s.state.pending_decision.kind == "priority")
+                self.assertEqual(life, game.state.players["B"].life)
+                self.assertEqual(marked, game.state.cards[guard.object_id].marked_damage)
+                self.replay(game, load=True)
+
+    def test_blocked_trample_damage_stays_on_the_defending_player(self):
+        game = self.session(6149140)
+        guard = self.add(game.engine, "Veteran Bodyguard", seat="B")
+        blocker = self.add(game.engine, "Grizzly Bears", seat="B")
+        attacker = self.add(game.engine, "Colossal Dreadmaw")
+        attacker.acquired_control_turn_count = -1
+        scenario.prepare_checkpoint(self, game, guard)
+        self.attack(game, [(attacker, "B")])
+        self._declare_blocks(game, {blocker.ref: attacker.ref})
+        self.until(game, lambda s: s.state.pending_decision.kind == "combat.damage")
+        scenario.accepted_action(self, game.act, "pilot:A", {"a": "dmg", "assignments": [
+            {"source": attacker.ref, "target": blocker.ref, "amount": 2},
+            {"source": attacker.ref, "target": "B", "amount": 4},
+        ]})
+        self.assertEqual("graveyard", game.state.cards[blocker.object_id].zone)
+        self.assertEqual(36, game.state.players["B"].life)
+        self.assertEqual(0, game.state.cards[guard.object_id].marked_damage)
+        self.replay(game, load=True)
+
+    def test_late_attacker_redirects_after_skipped_blockers_but_not_before_declaration(self):
+        from engine_advance_support import grant_priority_and_reset_checkpoint, reset_to_combat_step
+        from quorune.model import CombatState
+        from quorune.rules.attacking_card_entry import AttackingEntryRecipient, commit_attacking_entry
+        from quorune.turn_step_owner import TURN_STEPS
+
+        for step, life, marked in (("declare_attackers", 39, 0), ("end_combat", 40, 1)):
+            with self.subTest(step=step):
+                game = self.session(6149170 + marked)
+                guard = self.add(game.engine, "Veteran Bodyguard", seat="B")
+                attacker = self.add(game.engine, "Triskelion")
+                attacker.counters["+1/+1"] = 3
+                self.assert_closed(game, guard)
+                self.assert_closed(game, attacker)
+                reset_to_combat_step(game.engine, step, phase_index=TURN_STEPS.index(("combat", step)))
+                game.state.combat = CombatState(attackers_declared=True, blockers_declared=False)
+                commit_attacking_entry(game.engine, attacker, AttackingEntryRecipient("B", None))
+                self.assertEqual("B", attacker.attacking)
+                self.assertFalse(game.state.combat.blockers_declared)
+                grant_priority_and_reset_checkpoint(game, checkpoint_fn=checkpoint_envelope)
+                self._ping(game, attacker, "B")
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(life, game.state.players["B"].life)
+                self.assertEqual(marked, game.state.cards[guard.object_id].marked_damage)
+                self.replay(game, load=True)
+
+    def test_paid_redirector_receives_own_artifact_damage_only_with_the_matching_scope(self):
+        for index, (name, life, marked) in enumerate((("Martyrs of Korlis", 40, 1), ("Veteran Bodyguard", 39, 0))):
+            with self.subTest(name=name):
+                game = self.session(6149150 + index)
+                guard = self.add(game.engine, name, zone="hand")
+                artifact = self.add(game.engine, "Rod of Ruin")
+                for i in range(8):
+                    self.add(game.engine, "Plains", ref=f"guard-land-{i}")
+                scenario.prepare_checkpoint(self, game, guard, artifact)
+                self.cast_for(game, "A", guard)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual("battlefield", game.state.cards[guard.object_id].zone)
+                self._ping(game, artifact, "A")
+                self.assertIsNone(self.resolve(game))
+                self.assertTrue(game.state.cards[artifact.object_id].tapped)
+                self.assertEqual(life, game.state.players["A"].life)
+                self.assertEqual(marked, game.state.cards[guard.object_id].marked_damage)
+                self.replay(game, load=True)
+
+
 class ChosenSourceShamanTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         from common import ROOT
-        from quorune.carddb import CardDatabase
-        from quorune.deck import DeckDefinition, DeckEntry
         from scripts.build_test_database import build_fixture_database
 
         cls.temporary = tempfile.TemporaryDirectory()
@@ -708,17 +1004,16 @@ class ControllerDamageRedirectionTests(InheritedNativeFixture, unittest.TestCase
 
     @classmethod
     def use_database(cls, path):
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Controller damage redirection", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+        attach_fixture_db_deck(
+            cls,
+            path,
+            'Controller damage redirection',
+            commander='Isamaru, Hound of Konda',
+            land='Plains',
+        )
 
     def reject(self, game, seat, command):
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:" + seat, command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, command)
 
     def choose(self, game, seat, permanent):
         command = {"action_id": "choose", "objects": [permanent.ref]}
@@ -921,9 +1216,7 @@ class WatchedDeathRedirectionTests(InheritedNativeFixture, unittest.TestCase):
     )
 
     def assert_rejected(self, game, seat, command):
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:" + seat, command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, command)
 
     def choose_trigger(self, game, targets):
         result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "targets": targets})

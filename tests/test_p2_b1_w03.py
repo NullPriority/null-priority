@@ -13,7 +13,7 @@ from quorune.rules.capabilities import (
     load_default_capability_registry,
     read_capability_registry_document,
 )
-from quorune.rules.p2_b1_w03 import (
+from quorune.rules.p2_fallout_pip_bundle import (
     CAP_LEGATE_LANIUS,
     CAP_MOIRA_BROWN,
     CAP_OVERSEER_VAULT_76,
@@ -42,6 +42,10 @@ from quorune.rules.p2_b1_w03 import (
     wasteland_survival_guide_bonus,
 )
 from native_database_fixture import native_database_teardown
+from capability_registry_support import (
+    promote_fragment_entries_registry,
+    registry_without_cap,
+)
 
 _ROOT = Path(__file__).resolve().parent.parent
 _PINNED_DB = resolve_pinned_card_db()
@@ -71,28 +75,15 @@ def _load_fragment_capabilities() -> list[dict]:
 
 
 def _registry_with_fragment_caps(*, promote_to_trusted: bool = False) -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    caps = list(raw["capabilities"])
-    existing_ids = {entry["id"] for entry in caps}
-    for entry in _load_fragment_capabilities():
-        if entry["id"] not in existing_ids:
-            clone = dict(entry)
-            if promote_to_trusted:
-                clone["status"] = "trusted"
-                clone["blockers"] = []
-            caps.append(clone)
-    raw["capabilities"] = caps
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
-
-
-def _registry_without_cap(cap_id: str) -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    raw["capabilities"] = [entry for entry in raw["capabilities"] if entry["id"] != cap_id]
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
+    if not _FRAGMENT_PATH.exists():
+        raise unittest.SkipTest(f"gitignored local fragment absent: {_FRAGMENT_PATH}")
+    return promote_fragment_entries_registry(
+        _FRAGMENT_PATH,
+        lambda entry: {**entry, "status": "trusted", "blockers": []} if promote_to_trusted else dict(entry),
+        registry_path=_DEFAULT_REGISTRY_PATH,
+        replace_existing=False,
+        owns_document=True,
+    )
 
 
 class P2B1W03CompilerAndRulesTests(unittest.TestCase):
@@ -179,7 +170,7 @@ class P2B1W03CompilerAndRulesTests(unittest.TestCase):
         for card_name, cap_id, _node_idx, _tpl in _WIRED_SPECS:
             with self.subTest(card=card_name, cap=cap_id):
                 record = self.db.lookup(card_name)
-                reg_missing = _registry_without_cap(cap_id)
+                reg_missing = registry_without_cap(_DEFAULT_REGISTRY_PATH, cap_id)
                 ir_missing = compile_oracle_card(
                     record,
                     capability_registry=reg_missing,

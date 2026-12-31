@@ -8,8 +8,11 @@ from ..replacement.immutable import FrozenMap
 from ..turn_history import current_turn_history_events
 from .committed_quantity_followups import CommittedQuantityFollowup
 from .destruction_result_model import DESTRUCTION_RESULT_CAPABILITY
-from .effect_shape_walkers import nested_effects
 from .influence_snapshot import EffectOrigin, influence_snapshot
+from .spell_closure_common import (
+    destroy_followup_program_dependencies,
+    destroy_followup_target_dependencies,
+)
 
 
 DESTROY_OTHER_DIED_DRAW_KIND = "destroy_other_died_draw"
@@ -82,24 +85,26 @@ def uses_destroy_other_died_draw(effect) -> bool:
 
 
 def destroy_other_died_draw_dependencies(effect, target_schema):
-    if (not uses_destroy_other_died_draw(effect) or set(effect) != {"op", "card", "followup"}
-            or effect["card"] != "$target.0" or not isinstance(target_schema, Mapping)
-            or type(target_schema.get("count")) is not int
-            or FrozenMap(target_schema) != _CREATURE_TARGET):
-        raise ValueError("Destroy other-died draw requires exactly one target creature")
-    DestroyOtherDiedDraw.from_dict(effect["followup"])
-    return (DESTRUCTION_RESULT_CAPABILITY, "permanent.destroy.effect", "zone.draw.library_to_hand",
-            "target.revalidate_resolution")
+    return destroy_followup_target_dependencies(
+        effect,
+        target_schema,
+        matches=uses_destroy_other_died_draw,
+        expected_target=_CREATURE_TARGET,
+        descriptor_cls=DestroyOtherDiedDraw,
+        capabilities=(
+            DESTRUCTION_RESULT_CAPABILITY,
+            "permanent.destroy.effect",
+            "zone.draw.library_to_hand",
+            "target.revalidate_resolution",
+        ),
+        error_message="Destroy other-died draw requires exactly one target creature",
+    )
 
 
 def destroy_other_died_draw_program_dependencies(program):
-    marked = tuple(effect for effect in nested_effects((program.effects, program.handlers))
-                   if uses_destroy_other_died_draw(effect))
-    if not marked:
-        return ()
-    if (len(marked) != 1 or tuple(program.effects) != marked or program.handlers
-            or program.cost_schema is not None or program.event_condition is not None
-            or (program.event, program.active_zone) != ("resolve", "stack")
-            or not program.ability_id.startswith("spell:")):
-        raise ValueError("Destroy other-died draw requires its direct spell instruction")
-    return destroy_other_died_draw_dependencies(marked[0], program.target_schema)
+    return destroy_followup_program_dependencies(
+        program,
+        matches=uses_destroy_other_died_draw,
+        dependencies=destroy_other_died_draw_dependencies,
+        error_message="Destroy other-died draw requires its direct spell instruction",
+    )

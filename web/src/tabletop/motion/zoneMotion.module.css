@@ -134,3 +134,21 @@
 :global([data-fan-face][data-dealing]) { opacity: 0; }
 :global([data-print-in-flight]:not(:focus-visible):not(:hover)),
 :global([data-print-in-flight]:not(:focus-visible) > span) { opacity: 0; }
+
+:global([data-opponent-hand] img[data-dealing]) { visibility: hidden; }
+
+.held[data-turn-print] {
+  background: transparent;
+  box-shadow: none;
+  outline: none;
+  filter: none;
+}
+.held[data-turn-print]::before { visibility: hidden; }
+.held[data-turn-print] > img {
+  position: absolute;
+  inset: 0;
+  backface-visibility: hidden;
+  box-shadow: 0 .8cqh 1.3cqh #000a, 0 0 2px 1px #e3bc7880;
+}
+.held[data-express-cast] { filter: none; }
+.held .reverse { object-fit: fill; }

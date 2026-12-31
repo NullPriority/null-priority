@@ -10,7 +10,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from common import ROOT, keep_all, make_session, load_fixture_decks
+from common import ROOT, load_fixture_decks
 from common import minimal_card_record
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune import CommandEnvelope, GameService, PROTOCOL_VERSION
@@ -36,8 +36,11 @@ from quorune.rules.activation.commit import (
 from quorune.rules.activation_costs import activation_choice_candidates
 from quorune.rules.capabilities import CapabilityRegistry
 from scripts.build_test_database import build_fixture_database
+from fixture_db_support import build_fixture_card_database, attach_fixture_db_deck
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from capability_registry_support import load_trusted_registry
+from stack_item_support import make_rules_fixture_session, pass_session_until
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -55,9 +58,7 @@ SOURCE_COST_CAPABILITY = "activation.source_zone_change.fixed"
 
 
 def trusted_registry() -> CapabilityRegistry:
-    registry = CapabilityRegistry.from_path(REGISTRY_PATH)
-    registry.mark_evidence_verified("0" * 64)
-    return registry
+    return load_trusted_registry(registry_path=REGISTRY_PATH, owns_document=True)
 
 
 def fixture_card(
@@ -80,21 +81,7 @@ def fixture_card(
 
 
 def focused_card_database(directory: str) -> CardDatabase:
-    database = Path(directory) / "fixed-activated-zone-change-costs.sqlite3"
-    build_fixture_database(
-        [
-            ROOT / "tests" / "fixtures" / "scryfall-exact-lists.json",
-            ROOT / "tests" / "fixtures" / "counter-replacement-cards.json",
-            ROOT
-            / "tests"
-            / "fixtures"
-            / "fixed-counter-keyword-activations.json",
-            FIXTURE_PATH,
-            PREDICATE_FIXTURE_PATH,
-        ],
-        database,
-    )
-    return CardDatabase(database)
+    return build_fixture_card_database(directory, "fixed-activated-zone-change-costs.sqlite3", ('scryfall-exact-lists.json', 'counter-replacement-cards.json', 'fixed-counter-keyword-activations.json', FIXTURE_PATH, PREDICATE_FIXTURE_PATH))
 
 
 class ActivationCostChoiceWireTests(unittest.TestCase):
@@ -612,19 +599,12 @@ class FixedActivatedZoneChangeCostCompilerTests(unittest.TestCase):
 class SourceRelativeSacrificeTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        from quorune.deck import DeckDefinition, DeckEntry
-        from quorune.rules.capabilities import load_default_capability_registry
 
         cls.temporary = tempfile.TemporaryDirectory()
         path = Path(cls.temporary.name) / "sacrifice-alternatives.sqlite3"
         fixtures = ROOT / "tests/fixtures"
         build_fixture_database([fixtures / "bound-effect-program-cards.json", fixtures / "scoped-sacrifice-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Scoped sacrifices", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+        attach_fixture_db_deck(cls, path, 'Scoped sacrifices')
 
     def test_activation_pair_requires_its_own_source_and_exact_second_subject(self):
         from dataclasses import replace
@@ -740,22 +720,10 @@ class FixedActivatedZoneChangeCostRuntimeTests(unittest.TestCase):
     tearDownClass = native_database_teardown()
 
     def session(self, seed: int, *, players: int = 2):
-        session = make_session(
-            self.db,
-            self.mishra,
-            self.zimone,
-            players=players,
-            seed=seed,
-            auto_pass_empty=False,
+        return make_rules_fixture_session(
+            self.db, self.mishra, self.zimone, players=players, seed=seed,
+            priority_player=None, clear_passes=True, clear_logs=True,
         )
-        keep_all(session)
-        session.engine.permissions.invalidate_current()
-        session.engine.state.pending_decision = None
-        session.engine.state.priority_player = None
-        session.engine.state.priority_passes = []
-        session.commands.clear()
-        session.decisions.clear()
-        return session
 
     def add_card(
         self,
@@ -818,16 +786,7 @@ class FixedActivatedZoneChangeCostRuntimeTests(unittest.TestCase):
 
     @staticmethod
     def pass_until(session, predicate, *, limit: int = 48):
-        for _ in range(limit):
-            if predicate():
-                return
-            principals = session.pending_principals()
-            if not principals:
-                raise AssertionError("Resolution stopped without a decision")
-            result = session.act(principals[0], {"action_id": "pass"})
-            if not result.ok:
-                raise AssertionError(result.summary)
-        raise AssertionError("Resolution did not converge")
+        pass_session_until(session, predicate, limit=limit, timeout_message="Resolution did not converge")
 
     @staticmethod
     def choose_replacements(session, *, limit: int = 8):

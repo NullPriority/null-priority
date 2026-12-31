@@ -70,6 +70,8 @@ class TimingTests(unittest.TestCase):
              patch("quorune.compiled_cast_timing.owned_off_battlefield_flash_permissions",
                    return_value=(permission,)), \
              patch.object(owner, "compiled_sneak_timing_permissions", return_value=()), \
+             patch("quorune.rules.tap_creatures_flash_cost.tap_permanents_flash_permission",
+                   return_value=()), \
              patch.object(owner, "static_cast_timing_permissions", return_value=()), \
              patch.object(owner, "_temporary_spell_permissions", return_value=()):
             permissions = owner._combined_cast_timing_permissions(

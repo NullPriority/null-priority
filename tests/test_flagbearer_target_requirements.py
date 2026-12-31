@@ -13,7 +13,6 @@ from quorune.selection.target_validation import (
     target_choice_requirement,
 )
 from quorune.targets import target_plan
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.attachments import attach_objects
@@ -24,6 +23,7 @@ from quorune.semantic_runtime.target_requirements import (
     FLAGBEARER_TARGET_CAPABILITY, FLAGBEARER_TARGET_EVENT,
 )
 from test_controller_creature_keyword_absence import register_card
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 PERMANENT = {"categories": ["permanent"], "zones": ["battlefield"]}
@@ -155,9 +155,7 @@ class FlagbearerNativeTests(InheritedNativeFixture, unittest.TestCase):
         return set(self.offer(game, seat, card, activation=activation)["target_schema"]["legal_refs"])
 
     def reject(self, game, seat, command):
-        before = authoritative_state_hash(game.state)
-        result = scenario.rejected_action(self, game.act, f"pilot:{seat}", command)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, f"pilot:{seat}", command)
 
     def test_all_three_originals_bind_a_closed_static_target_requirement(self):
         for name in ("Standard Bearer", "Coalition Honor Guard", "Coalition Flag"):

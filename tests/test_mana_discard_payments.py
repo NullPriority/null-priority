@@ -19,8 +19,10 @@ from common import (
 from quorune.compiler.fixed_effect_payment_templates import is_closed_fixed_effect_payment_program
 from quorune.flashback import FLASHBACK_CAST_OPTION_ID
 from quorune.model import CardInstance
-from quorune.record import authoritative_state_hash, checkpoint_envelope, replay_record
-from quorune.rules.fixed_effect_clause_shapes import fixed_effect_clause_sequence_node_capabilities
+from quorune.record import authoritative_state_hash, checkpoint_envelope
+from quorune.rules.fixed_effect_clause_shapes import (
+    fixed_effect_clause_sequence_node_capabilities, is_closed_fixed_effect_clause_sequence_program,
+)
 from quorune.rules.fixed_effect_payment_shapes import fixed_payment_event_player_runtime_dependencies
 from quorune.carddb import CardDatabase
 from quorune.fixed_effect_payment import (
@@ -37,6 +39,11 @@ import test_turn_cast_grants as controls
 from quorune.rules.evidence_storage import read_evidence_document
 from native_database_fixture import native_database_teardown, finish_bound_native_database
 from common import assert_saved_fixture_replay
+from fixture_db_support import write_fixture_card_subset
+from inherited_composition_fixture import InheritedNativeFixture
+from quorune.card_programs.binding import bind_semantic_program_runtime
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
+from test_controller_creature_keyword_absence import register_card
 
 NAMES=("Banon, the Returners' Leader",)
 
@@ -284,15 +291,12 @@ class ManaDiscardPaymentTests(unittest.TestCase):
             self.assertIsNone(turn_cast_grant_handler(bad),bad)
 
     def test_verified_capability_withdrawal_and_fresh_cost_omissions_reject(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from capability_evidence_support import build_verified_capability_registry
         baseline=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         for capability in (PAYMENT,ARRIVAL):
             raw=deepcopy(baseline);next(c for c in raw['capabilities'] if c['id']==capability).update(status='blocked',blockers=['withdrawn combined payment contract'],dependency_fail_closed_status='not_run')
-            registry=CapabilityRegistry(raw);index=build_index(registry_value=raw,declaration_source=declarations,discovered_test_ids=set(discover_tests(ROOT).values()))
-            registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+            registry = build_verified_capability_registry(raw, declaration_source=declarations)
             ir=compile_oracle_card(self.db.lookup(NAMES[0]),capability_registry=registry,capability_profile='commander_review')
             blockers=[b for r in ir.material_residuals for b in r.blockers]
             self.assertTrue(any('status:'+capability+':blocked' in b for b in blockers),blockers)
@@ -533,3 +537,206 @@ class PursueThePastTests(unittest.TestCase):
                 self.assertFalse(is_closed_fixed_effect_payment_program(malformed))
                 with self.assertRaises(ValueError):
                     fixed_payment_event_player_runtime_dependencies(malformed)
+
+
+class DamageThenDiscardDrawTests(InheritedNativeFixture, unittest.TestCase):
+    """CR 608.2b–d. The damage has the only target and precedes the private payment."""
+
+    originals = (
+        ("9a294cbd-df18-4ee0-acaa-e31390a7f508", "Tweeze", "2026-01-23", "penny"),
+        ("46ce40e9-b7fb-4f40-a7ab-f8a2234d1d63", "Plasma Cascade", "2026-11-13", "alchemy"),
+    )
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        fixtures = ROOT / "tests/fixtures"
+        formats = ("alchemy brawl commander competitivebrawl duel future gladiator historic legacy modern "
+                   "oathbreaker oldschool pauper paupercommander penny pioneer predh premodern standard "
+                   "standardbrawl timeless tlr vintage").split()
+        cards = [
+            {"oracle_id": oid, "name": name, "released_at": date, "layout": "normal", "type_line": "Instant",
+             "mana_cost": "{2}{R}", "cmc": 3.0, "colors": ["R"], "color_identity": ["R"],
+             "oracle_text": f"{name} deals 3 damage to any target. You may discard a card. If you do, draw a card.",
+             "power": None, "toughness": None, "loyalty": None, "defense": None,
+             "keywords": [], "produced_mana": [], "faces": [],
+             "legalities": {fmt: "not_legal" if fmt in {"oldschool", "predh", "premodern", excluded} else "legal"
+                            for fmt in formats}}
+            for oid, name, date, excluded in cls.originals
+        ]
+        fixture = folder / "damage-discard.json"
+        fixture.write_text(json.dumps({
+            "schema_version": 1,
+            "source": "pinned Oracle 0ec26cce4105ca96083453d98cfa50974b149de096aeb276f4844394bfd9a813",
+            "cards": cards,
+            "rulings": [{
+                "oracle_id": "9a294cbd-df18-4ee0-acaa-e31390a7f508", "published_at": "2025-11-17",
+                "source": "wotc", "comment": "If the target is illegal as Tweeze tries to resolve, it won't resolve "
+                "and none of its effects will happen. You won't have the opportunity to discard a card to draw a card.",
+            }],
+        }), encoding="utf-8")
+        path = folder / "damage-discard.sqlite3"
+        build_fixture_database([
+            fixture, fixtures / "bound-effect-program-cards.json",
+            write_fixture_card_subset(fixtures, folder, "activation-target-view-cards.json", {"Island", "Mountain"}),
+            write_fixture_card_subset(fixtures, folder, "any-number-sacrifice-resolution-cards.json", {"Rest in Peace"}),
+        ], path)
+        finish_bound_native_database(cls, path, deck_name="Damage then optional discard")
+
+    def test_one_damage_target_and_a_separate_optional_controller_payment(self):
+        for oid, name, *_ in self.originals:
+            with self.subTest(name=name):
+                record = self.db.lookup(name, fuzzy=False)
+                self.assertEqual(oid, record.oracle_id)
+                ir = compile_oracle_card(record, capability_registry=self.registry, capability_profile="commander_review")
+                self.assertEqual("exact", ir.status, ir.material_residuals)
+                self.assertEqual((), ir.material_residuals)
+                node, = ir.faces[0].nodes
+                self.assertEqual((0, len(record.oracle_text)), (node.span.start, node.span.end))
+                bound, semantics = register_card(self.db, self.registry, name)
+                self.assertTrue(bound["strict_capability_ready"], bound["blockers"])
+                self.assertEqual("capability_closed", bound["trust_basis"])
+                spell, = semantics.programs_for_oracle(oid)
+                self.assertEqual("fixed-effect-clause-sequence-v1", spell.provenance["template_id"])
+                self.assertTrue(is_closed_fixed_effect_clause_sequence_program(spell))
+                self.assertEqual({"zones": ["player", "battlefield"], "categories": ["player", "permanent"],
+                                  "predicate": "damageable", "count": 1}, spell.target_schema)
+                damage, offer = spell.effects
+                self.assertEqual({"op": "damage", "source": "$source", "target": "$target.0", "amount": 3}, damage)
+                self.assertEqual(("offer_optional_mana_payment", "$controller", "discard", 1),
+                                 (offer["op"], offer["player"], offer["payment"]["kind"], offer["payment"]["amount"]))
+                self.assertEqual([{"op": "draw", "player": "$controller", "count": 1, "private": True}], offer["effects"])
+                self.assertTrue({"resolution.effect_sequence.fixed_clauses", "effect.choice.optional_fixed_mana_payment",
+                                 "target.public.player_or_damageable_permanent", "damage.result.player_life",
+                                 "damage.result.multitype_permanent", "choice.affected_player.fixed_discard",
+                                 "zone.draw.library_to_hand"} <= set(spell.capability_dependencies))
+                for altered in ([damage, {**offer, "effects": []}], [{**damage, "target": "$target.1"}, offer]):
+                    self.assertFalse(is_closed_fixed_effect_clause_sequence_program(replace(spell, effects=altered)))
+                missing_price = {key: value for key, value in offer.items() if key != "payment"}
+                denied = bind_semantic_program_runtime(
+                    replace(spell, effects=[damage, missing_price]),
+                    capability_registry=self.registry, profile="commander_review",
+                )
+                self.assertFalse(denied["strict"], denied)
+                for replacement in ("discard a card at random", "discard any number of cards"):
+                    neighbor = replace(record, oracle_text=record.oracle_text.replace("discard a card", replacement))
+                    rejected = compile_oracle_card(neighbor, capability_registry=self.registry,
+                                                   capability_profile="commander_review")
+                    self.assertTrue(rejected.material_residuals, neighbor.oracle_text)
+
+    def _scene(self, name, seed, *, empty=False):
+        game = self.session(seed)
+        for oid in tuple(game.state.players["A"].zones["hand"]):
+            game.engine.move_card(oid, "library", log=False)
+        spell = self.add(game.engine, name, zone="hand")
+        if not empty:
+            self.add(game.engine, "Grizzly Bears", zone="hand", ref="private-price")
+            self.add(game.engine, "Island", zone="hand", ref="private-other")
+        for index in range(3):
+            self.add(game.engine, "Mountain", ref=f"red-mana-{index}")
+        self.add(game.engine, "Island", zone="library", ref="private-draw")
+        return game, spell
+
+    def _finish(self, game, cards):
+        scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "cards": cards})
+        self.assertIsNone(self.resolve(game))
+        resumed = self.replay(game, load=True)
+        self.assertEqual(authoritative_state_hash(game.state), authoritative_state_hash(resumed.state))
+        return resumed
+
+    def test_damage_precedes_payment_and_only_a_paid_discard_draws_one(self):
+        for index, (_, name, _date, _excluded) in enumerate(self.originals):
+            for pay in (True, False):
+                with self.subTest(name=name, pay=pay):
+                    game, spell = self._scene(name, 6082200 + 2 * index + int(pay))
+                    other = self.add(game.engine, "Mountain", zone="hand", seat="B", ref="opponent-hand")
+                    scenario.prepare_checkpoint(self, game, spell)
+                    life = game.state.players["B"].life
+                    library = list(game.state.players["A"].zones["library"])
+                    assert_rejected_action_preserves_state_hash(self, game, "pilot:A", {
+                        "action_id": "cast:" + spell.ref, "targets": ["red-mana-0"], "pay": "auto",
+                    })
+                    self.cast(game, "A", spell, ["B"])
+                    self.assertEqual(life, game.state.players["B"].life)
+                    pending = self.resolve(game)
+                    self.assertEqual(("semantic.choice", ["A"]), (pending.kind, pending.actors))
+                    self.assertEqual(life - 3, game.state.players["B"].life)
+                    self.assertEqual("stack", game.state.cards[spell.object_id].zone)
+                    self.assertEqual(library, game.state.players["A"].zones["library"])
+                    context = game.packet("pilot:A", full=True)["decision"]["ctx"]
+                    schema = context["legal_actions"][0]["choice_schema"]
+                    self.assertEqual(("discard", 0, 1), (context["payment_kind"], schema["minimum"], schema["maximum"]))
+                    self.assertEqual({"private-price", "private-other"}, set(schema["legal_refs"]))
+                    for viewer in ("pilot:B", "pilot:C", "pilot:D", "spectator"):
+                        packet = game.packet(viewer, full=True)
+                        self.assertIsNone(packet.get("decision"))
+                        self.assertNotIn("private-price", json.dumps(packet))
+                    game = self.replay(game, load=True)
+                    for who, refs in (("B", ["private-price"]), ("A", [other.ref]),
+                                      ("A", ["private-price", "private-other"])):
+                        assert_rejected_action_preserves_state_hash(
+                            self, game, "pilot:" + who, {"action_id": "choose", "cards": refs},
+                        )
+                    game = self._finish(game, ["private-price"] if pay else [])
+                    self.assertEqual("graveyard", game.state.cards[spell.object_id].zone)
+                    self.assertEqual(life - 3, game.state.players["B"].life)
+                    self.assertEqual("graveyard" if pay else "hand", game.state.cards["fixture:private-price"].zone)
+                    self.assertEqual("hand" if pay else "library", game.state.cards["fixture:private-draw"].zone)
+                    self.assertEqual(library[:-1] if pay else library, game.state.players["A"].zones["library"])
+                    self.assertEqual(int(pay), len(tuple(game.engine._current_turn_history("card_discarded"))))
+                    for viewer in ("pilot:B", "spectator"):
+                        packet = json.dumps(game.packet(viewer, full=True))
+                        self.assertNotIn("private-draw", packet)
+                        self.assertNotIn("private-other", packet)
+
+    def test_illegal_target_on_resolution_skips_the_entire_payment(self):
+        for index, (_, name, _date, _excluded) in enumerate(self.originals):
+            with self.subTest(name=name):
+                game, spell = self._scene(name, 6082210 + index)
+                target = self.add(game.engine, "Grizzly Bears", seat="B")
+                bounce = self.add(game.engine, "Unsummon", seat="B", zone="hand")
+                self.add(game.engine, "Island", seat="B")
+                scenario.prepare_checkpoint(self, game, spell, bounce)
+                self.cast(game, "A", spell, [target.ref])
+                self.cast(game, "B", bounce, [target.ref])
+                self.resolve_top(game)
+                self.assertEqual("hand", game.state.cards[target.object_id].zone)
+                game = self.replay(game, load=True)
+                hand = list(game.state.players["A"].zones["hand"])
+                library = list(game.state.players["A"].zones["library"])
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual("graveyard", game.state.cards[spell.object_id].zone)
+                self.assertEqual("hand", game.state.cards[target.object_id].zone)
+                self.assertEqual(hand, game.state.players["A"].zones["hand"])
+                self.assertEqual(library, game.state.players["A"].zones["library"])
+                self.assertFalse(tuple(game.engine._current_turn_history("card_discarded")))
+                self.replay(game, load=True)
+
+    def test_empty_hand_keeps_the_damage_and_has_no_payable_discard(self):
+        game, spell = self._scene("Tweeze", 6082220, empty=True)
+        target = self.add(game.engine, "Grizzly Bears", seat="B")
+        scenario.prepare_checkpoint(self, game, spell)
+        self.cast(game, "A", spell, [target.ref])
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        self.assertEqual(3, game.state.cards[target.object_id].marked_damage)
+        ctx = game.packet("pilot:A", full=True)["decision"]["ctx"]
+        self.assertFalse(ctx["payable"])
+        self.assertEqual([], ctx["legal_actions"][0]["choice_schema"]["legal_refs"])
+        game = self._finish(game, [])
+        self.assertEqual("graveyard", game.state.cards[target.object_id].zone)
+        self.assertFalse(game.state.players["A"].zones["hand"])
+        self.assertEqual("library", game.state.cards["fixture:private-draw"].zone)
+
+    def test_discard_replaced_by_exile_still_draws_once(self):
+        game, spell = self._scene("Plasma Cascade", 6082221)
+        replacement = self.add(game.engine, "Rest in Peace", seat="C")
+        scenario.prepare_checkpoint(self, game, spell, replacement)
+        life = game.state.players["B"].life
+        self.cast(game, "A", spell, ["B"])
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        game = self._finish(game, ["private-price"])
+        self.assertEqual(life - 3, game.state.players["B"].life)
+        self.assertEqual("exile", game.state.cards["fixture:private-price"].zone)
+        self.assertEqual("hand", game.state.cards["fixture:private-draw"].zone)
+        self.assertEqual(2, len(game.state.players["A"].zones["hand"]))

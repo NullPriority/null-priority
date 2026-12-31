@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import { request } from "../../api";
+import { errorMessage } from "../../api";
 import "./liveLesson.css";
 import "../board/board.css";
 import {finished as courseDone} from "../courseProgress";
-import {finished,topics,puzzles,progress,preparePosition,type Topic} from "../board/positions";
+import {finished,topics,puzzles,progress,preparePosition,startPosition,type Topic} from "../board/positions";
 
 export default function StartLesson({guestId,onGame, onExit}: {
   guestId:string;
@@ -24,12 +24,10 @@ export default function StartLesson({guestId,onGame, onExit}: {
     running.current = controller;
     setError(""); setPending(kind);
     try {
-      const response = await request<{game_id:string;room_id:string}>("/api/v1/me/practice/learn/"+kind,{
-        method:"POST",signal:controller.signal,
-      });
+      const response = await startPosition(kind,controller.signal);
       if (!controller.signal.aborted) onGame(response.game_id,response.room_id);
     } catch (reason) {
-      if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : "The practice table couldn’t open.");
+      if (!controller.signal.aborted) setError(errorMessage(reason, "The practice table couldn’t open."));
     } finally {
       if (!controller.signal.aborted) setPending("");
       running.current = null;

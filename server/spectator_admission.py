@@ -8,6 +8,7 @@ from uuid import uuid4
 
 from .store_errors import StoreForbidden
 from .lobby_lifecycle import BANNED_MESSAGE, is_room_banned, lobby_time
+from .personal_seats import delegated_seat, personal_seats
 
 if TYPE_CHECKING:
     from .store import ServerStore
@@ -79,7 +80,10 @@ def approved_spectator_games(connection: sqlite3.Connection, guest_id: str | Non
         "SELECT watch.game_id " + _REQUESTS + " AND watch.guest_id = ? AND member.guest_id IS NOT NULL",
         (guest_id,),
     )
-    return {str(row["game_id"]) for row in rows}
+    return {str(row["game_id"]) for row in rows} | {
+        p.game_id for p in personal_seats(connection, owner=guest_id, include_closed=True)
+        if p.replaced and p.game_id
+    }
 
 
 def public_watch_target(connection: sqlite3.Connection, game_id: str, guest_id: str) -> sqlite3.Row:
@@ -121,7 +125,7 @@ def _require_viewer(connection: sqlite3.Connection, game: sqlite3.Row, guest_id:
     room_id = game["room_id"]
     if is_room_banned(connection, room_id, guest_id):
         raise SpectatorAdmissionError(403, BANNED_MESSAGE)
-    if game["owner_guest_id"] == guest_id or connection.execute("""
+    if game["owner_guest_id"] == guest_id or delegated_seat(connection, room_id, guest_id) or connection.execute("""
         SELECT 1 FROM room_seats WHERE room_id = :room_id AND guest_id = :guest_id
         UNION ALL
         SELECT 1 FROM room_members WHERE room_id = :room_id AND guest_id = :guest_id AND spectator = 0
@@ -220,5 +224,6 @@ def require_spectator_access(
     connection: sqlite3.Connection, room: sqlite3.Row, guest_id: str, spectator: bool,
 ) -> None:
     if spectator and room["visibility"] != "public" and room["owner_guest_id"] != guest_id:
-        if not has_approved_spectator_admission(connection, room["room_id"], guest_id):
+        if not (delegated_seat(connection, room["room_id"], guest_id)
+                or has_approved_spectator_admission(connection, room["room_id"], guest_id)):
             raise StoreForbidden("Guest cannot access this game")

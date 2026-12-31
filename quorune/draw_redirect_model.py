@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from .continuous_effect_model import ContinuousEffectDuration, ContinuousEffectError
+from .continuous_effect_values import ContinuousEffectDuration, ContinuousEffectError
 
 
 DRAW_REDIRECT_OPERATION = "redirect_draws_until_end_of_turn"

@@ -2,18 +2,18 @@
 
 from __future__ import annotations
 
-from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..continuous_effect_model import ContinuousObjectIdentity
 from ..continuous_effect_state import ResolutionEffectSource
 from ..entry_counter_model import EffectEntryCounter
 from ..errors import GameRuleError
 from ..linked_ability_exile_state import card_has_current_exile_link, record_linked_ability_exile
 from ..linked_exile_return_model import ExiledObjectIdentity
-from ..replacement.immutable import FrozenMap, thaw_value
 from ..selection.target_query import target_identity_matches_snapshot
 from ..zone_transitions import ZoneTransitionOwner
+from .dependency_validators import require_exact_trigger_effects
 from .effect_shape_walkers import nested_effects
 from .finality_counters import FINALITY_COUNTER_CAPABILITY
+from .rdup_4_common import validate_bound_trigger_program
 from .reanimation_followup import (
     BattlefieldEntryFollowup,
     REANIMATION_FOLLOWUP_CAPABILITY,
@@ -90,53 +90,44 @@ def program_dependencies(program) -> tuple[str, ...]:
     if has_exile and has_reanimate:
         raise ValueError("Linked exile and reanimation must live in separate paired abilities")
     if has_exile:
-        if (
-            (program.event, program.active_zone) != (EXILE_EVENT, "battlefield")
-            or thaw_value(FrozenMap(program.event_condition or {})) != EXILE_CONDITION
-            or thaw_value(FrozenMap(program.target_schema or {})) != EXILE_TARGET_SCHEMA
-            or not isinstance(program.ability_id, str)
-            or not program.ability_id.startswith("trigger:")
-            or program.handlers
-            or program.trigger_limit is not None
-            or program.cost_schema is not None
-            or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage
-            or tuple(thaw_value(FrozenMap(eff)) for eff in program.effects) != (exile_instruction(),)
-        ):
-            raise ValueError("Linked combat graveyard exile requires its exact up-to-one trigger")
+        require_exact_trigger_effects(
+            program,
+            EXILE_EVENT,
+            EXILE_CONDITION,
+            (exile_instruction(),),
+            "Linked combat graveyard exile requires its exact up-to-one trigger",
+            target_schema=EXILE_TARGET_SCHEMA,
+        )
         return EXILE_DEPENDENCIES
-    if (
-        (program.event, program.active_zone) != (REANIMATE_EVENT, "battlefield")
-        or thaw_value(FrozenMap(program.event_condition or {})) != REANIMATE_CONDITION
-        or not isinstance(program.ability_id, str)
-        or not program.ability_id.startswith("trigger:")
-        or program.handlers
-        or program.trigger_limit is not None
-        or program.target_schema is not None
-        or program.cost_schema is not None
-        or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage
-        or tuple(thaw_value(FrozenMap(eff)) for eff in program.effects) != (reanimate_instruction(),)
-    ):
-        raise ValueError("Linked counter-put reanimation requires its exact untargeted counter.put trigger")
+    require_exact_trigger_effects(
+        program,
+        REANIMATE_EVENT,
+        REANIMATE_CONDITION,
+        (reanimate_instruction(),),
+        "Linked counter-put reanimation requires its exact untargeted counter.put trigger",
+    )
     return REANIMATE_DEPENDENCIES
 
 
 def bind_linked_combat_graveyard_exile(host, item, effects) -> list[dict] | None:
     if not any(EXILE_FIELD in eff for eff in nested_effects(effects)):
         return None
-    program = host.semantics.get(item.semantic_key) if item.semantic_key else None
+    error_message = "Linked combat graveyard exile lost its original ability or combat-step event"
+    validate_bound_trigger_program(
+        host,
+        item,
+        effects,
+        program_dependencies_fn=program_dependencies,
+        expected_effects=(exile_instruction(),),
+        error_message=error_message,
+    )
     try:
-        required = program_dependencies(program) if program is not None else ()
         if (
-            not required
-            or not set(required).issubset(program.capability_dependencies)
-            or not host.semantic_program_is_current_trusted(program)
-            or item.kind not in {"triggered_ability", "triggered_ability_copy"}
-            or item.context.get("event") != EXILE_EVENT
+            item.context.get("event") != EXILE_EVENT
             or item.context.get("step") != "beginning_combat"
             or len(item.targets) > 1
-            or tuple(thaw_value(FrozenMap(eff)) for eff in effects) != (exile_instruction(),)
         ):
-            raise ValueError("Linked combat graveyard exile lost its original ability or combat-step event")
+            raise ValueError(error_message)
     except (TypeError, ValueError, KeyError) as exc:
         raise GameRuleError(str(exc)) from exc
 
@@ -179,24 +170,26 @@ def bind_linked_combat_graveyard_exile(host, item, effects) -> list[dict] | None
 def bind_counter_put_linked_exile_reanimate(host, item, effects) -> list[dict] | None:
     if not any(REANIMATE_FIELD in eff for eff in nested_effects(effects)):
         return None
-    program = host.semantics.get(item.semantic_key) if item.semantic_key else None
+    error_message = "Linked counter-put reanimation lost its original ability or committed counter.put event"
+    validate_bound_trigger_program(
+        host,
+        item,
+        effects,
+        program_dependencies_fn=program_dependencies,
+        expected_effects=(reanimate_instruction(),),
+        error_message=error_message,
+    )
     try:
-        required = program_dependencies(program) if program is not None else ()
         amount = item.context.get("amount")
         if (
-            not required
-            or not set(required).issubset(program.capability_dependencies)
-            or not host.semantic_program_is_current_trusted(program)
-            or item.kind not in {"triggered_ability", "triggered_ability_copy"}
-            or item.targets
+            item.targets
             or item.context.get("event") != REANIMATE_EVENT
             or item.context.get("counter") != "+1/+1"
             or type(amount) is not int
             or amount < 1
             or item.controller not in host.state.players
-            or tuple(thaw_value(FrozenMap(eff)) for eff in effects) != (reanimate_instruction(),)
         ):
-            raise ValueError("Linked counter-put reanimation lost its original ability or committed counter.put event")
+            raise ValueError(error_message)
     except (TypeError, ValueError, KeyError) as exc:
         raise GameRuleError(str(exc)) from exc
 

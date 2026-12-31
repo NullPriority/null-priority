@@ -48,6 +48,11 @@ def composition_component_destinations(host,root,prepared,actor):
         if cards != capture_composed_card_zone_components(root):
             raise ValueError('Card-component replacement scope does not match the physical store')
         destinations = commander_component_destinations(payload)
+        direct = bool(components) and prepared.requested_destination == "command"
+        if direct:
+            if (prepared.destination != "command" or destinations or prepared.event.applied_effects
+                    or prepared.counter_events or payload.get(EPOCH_FIELD, 0) != 0):
+                raise ValueError("A direct command departure cannot split the physical group")
         if components and group is not None:
             scoped = group.event.payload
             if (payload_commander_components(scoped) != components
@@ -58,6 +63,12 @@ def composition_component_destinations(host,root,prepared,actor):
             if {prepared.destination, group.destination} & {'hand', 'library'} and (
                     group.destination != prepared.destination or scoped.get(EPOCH_FIELD) != payload.get(EPOCH_FIELD)):
                 raise ValueError('Commander destination requires independent card-scope choices')
+            if direct:
+                # A token parent's card scope shares the base destination. Do not
+                # turn non-designated cards into CR 903.9c commander exceptions.
+                if group.destination != "command" or group.event.applied_effects or group.counter_events:
+                    raise ValueError("A direct command arrival cannot split its card scope")
+                return FrozenMap(), FrozenMap()
             if group.destination not in {'hand', 'library', 'graveyard', 'exile'}:
                 raise ValueError('Unsupported commander card destination')
             if destinations and group.counter_events:

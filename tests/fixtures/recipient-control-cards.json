@@ -6661,7 +6661,7 @@
         "W"
       ],
       "layout": "normal",
-      "released_at": "2026-11-13",
+      "released_at": "2024-02-23",
       "legalities": {
         "alchemy": "legal",
         "brawl": "legal",
@@ -12993,6 +12993,24 @@
       "comment": "A player gaining control of a creature doesn't cause that player to gain control of any Auras or Equipment attached to that creature.",
       "oracle_id": "d1cfbbcc-4aee-4400-b5a8-18713829ae72",
       "published_at": "2020-11-10",
+      "source": "wotc"
+    },
+    {
+      "comment": "An effect that changes a permanent’s colors overwrites all its old colors unless it specifically says “in addition to its other colors.” For example, after Cerulean Wisps resolves, the affected creature will just be blue. It doesn’t matter what colors it used to be (even if, for example, it used to be blue and black).",
+      "oracle_id": "db951ec2-d751-479d-af1f-885d3cf50027",
+      "published_at": "2008-05-01",
+      "source": "wotc"
+    },
+    {
+      "comment": "Colorless is not a color.",
+      "oracle_id": "db951ec2-d751-479d-af1f-885d3cf50027",
+      "published_at": "2008-05-01",
+      "source": "wotc"
+    },
+    {
+      "comment": "Changing a permanent’s color won’t change its text. If you turn Wilt-Leaf Liege blue, it will still affect green creatures and white creatures.",
+      "oracle_id": "db951ec2-d751-479d-af1f-885d3cf50027",
+      "published_at": "2008-05-01",
       "source": "wotc"
     },
     {

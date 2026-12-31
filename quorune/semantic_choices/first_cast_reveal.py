@@ -6,7 +6,7 @@ from ..replacement.immutable import FrozenMap
 from ..rules.first_cast_reveal import CAPABILITY,OPERATION,FirstRevealCastIntent
 from ..rules.library_selection import LibrarySelectionObjectIdentity
 from ..semantic_runtime.intents import RevealLibraryCardsIntent,ZoneMoveIntent
-from .model import AutoContinue,CastOrDeclineChoice,SemanticChoiceCompletion,SemanticChoiceError,SemanticChoicePreparation,SemanticChoiceRequest
+from .model import CastOrDeclineChoice, SemanticChoiceError
 from .model import automatic_preparation, intent_completion, requested_preparation
 
 

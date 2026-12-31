@@ -21,14 +21,19 @@ from ..rules.p2_sa_77 import (
     CAMP_FORTIFY_DEPS,
     CAMP_MANA_TRIGGER_DEPS,
 )
-from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleFaceIR, OracleNode, SourceSpan, append_residual
-from .p2_face_registry import P2FaceHandler
+from .gated_node import build_gated_activated_node
+from .ir_model import OracleFaceIR, SourceSpan
+from .p2_face_registry import register_face_handler
 from .p2_wire_helpers import NodeWireSpec, normalize_line, rewrite_residual_nodes
 
 CAMP_NAME = "C.A.M.P."
 
 
+@register_face_handler(
+    frozenset({CAMP_NAME}),
+    source="p2_wire_sa_77",
+    required_capabilities=CAMP_MANA_TRIGGER_DEPS + CAMP_FORTIFY_DEPS,
+)
 def compile_camp_faces(
     faces: Sequence[OracleFaceIR],
     *,
@@ -76,38 +81,22 @@ def compile_camp_faces(
             final_faces.append(face)
             continue
         node = face.nodes[1]
-        gate = explicit_capabilities_gate(
-            CAMP_FORTIFY_DEPS,
-            capability_registry=capability_registry,
-            capability_profile=capability_profile,
-        )
-        closure = gate.closure
         span = SourceSpan(node.span.start, node.span.end, node.span.line)
         text = face.oracle_text[span.start : span.end]
         residuals = list(face.residuals)
-        blocked = (
-            gate.blocked_residuals(
-                residuals,
-                text=text,
-                span=span,
-                reason="Fortify {3} requires its own activation and attachment closure.",
-            )
-        )
-        fortify_node = OracleNode(
+        fortify_node = build_gated_activated_node(
             node_id=node.node_id,
-            kind="activated_ability",
-            text=text,
+            line=text,
             span=span,
-            active_zone="battlefield",
-            event="activate",
-            event_condition=None,
+            dependencies=CAMP_FORTIFY_DEPS,
+            capability_registry=capability_registry,
+            capability_profile=capability_profile,
+            residuals=residuals,
+            reason="Fortify {3} requires its own activation and attachment closure.",
             lowerable=False,
-            exact=not blocked,
             template_id="p2-sa-77-camp-fortify-v1",
             effects=({"op": "p2_sa_77_camp_fortify", "p2_sa_77_version": 1, "cost": "{3}"},),
             mechanics=("p2-sa-77", "cr-702-67-fortify", "cr-301-6-fortification"),
-            residual_ids=blocked,
-            **gate.node_capabilities(),
         )
         final_faces.append(
             OracleFaceIR(
@@ -121,15 +110,6 @@ def compile_camp_faces(
     return tuple(final_faces)
 
 
-P2_FACE_HANDLERS = (
-    P2FaceHandler(
-        face_names=frozenset({CAMP_NAME}),
-        compile_fn=compile_camp_faces,
-        required_capabilities=CAMP_MANA_TRIGGER_DEPS + CAMP_FORTIFY_DEPS,
-    ),
-)
-
 __all__ = [
-    "P2_FACE_HANDLERS",
     "compile_camp_faces",
 ]

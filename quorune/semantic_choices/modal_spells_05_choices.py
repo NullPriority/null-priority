@@ -23,11 +23,19 @@ from ..semantic_runtime.modal_spells_02_runtime import (
     top_library_refs,
 )
 from .model import (
+    ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    build_auto_prepare_with_source,
+    choice_source_binding,
+    intent_completion,
+    requested_preparation,
+    shared_bind_continuation_source,
+    shared_choice_source_binding_and_target,
 )
 from ..semantic_runtime.modal_spells_glorfindel_gorbag_runtime import (
     GLORFINDEL_CAPABILITY,
@@ -58,7 +66,6 @@ from ..semantic_runtime.modal_spells_dimir_drown_runtime import (
     DIMIR_CHARM_LOOK_COUNT,
     DIMIR_CHARM_MODE_COUNTER,
     DIMIR_CHARM_MODE_DESTROY,
-    DIMIR_CHARM_MODE_LOOK,
     DIMIR_CHARM_NAME,
     DIMIR_CHARM_OP,
     DROWN_IN_FILTH_CAPABILITY,
@@ -73,11 +80,7 @@ from ..semantic_runtime.modal_spells_dimir_drown_runtime import (
     _resolve_target_ref,
     _top_library_refs,
 )
-from .model import (
-    ObjectChoice,
-)
-from .model import automatic_preparation, intent_completion, requested_preparation
-from .model import choice_source_binding
+from .response_extraction import shared_extract_scalar_for_keys, shared_extract_single_ref_for_keys
 
 
 # === p2_b4_36_choices ===
@@ -330,17 +333,7 @@ P2_B4_36_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 # === p2_b6_28_choices ===
 def _extract_scalar(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, Mapping):
-        for key in (field_name, "value", "choice", "option", "mode", "action"):
-            if key in response:
-                val = response[key]
-                if isinstance(val, str):
-                    return val
-    raise SemanticChoiceError(
-        f"Unsupported scalar response for {field_name}: {type(response).__name__}"
-    )
+    return shared_extract_scalar_for_keys(response, field_name, ('value', 'choice', 'option', 'mode', 'action'))
 
 
 @dataclass(frozen=True)
@@ -674,22 +667,10 @@ P2_B6_28_CHOICE_HANDLERS = (
 
 # === p2_b7_42_choices ===
 def _extract_single_ref(response: Any, field_name: str) -> str:
-    if response is None:
-        return ""
-    if isinstance(response, str):
-        return response.strip()
-    if isinstance(response, (list, tuple)):
-        if len(response) != 1 or not isinstance(response[0], str):
-            raise SemanticChoiceError(
-                f"Expected a single string ref for '{field_name}', got {response!r}"
-            )
-        return response[0].strip()
-    if isinstance(response, Mapping):
-        for key in (field_name, "selected_refs", "refs", "value", "choice"):
-            if key in response:
-                return _extract_single_ref(response.get(key), field_name)
-    raise SemanticChoiceError(
-        f"Expected ref response for '{field_name}', got {type(response).__name__}"
+    return shared_extract_single_ref_for_keys(
+        response, field_name, ('selected_refs', 'refs', 'value', 'choice'), allow_none=True, strip=True,
+        list_error="Expected a single string ref for '{field}', got {response!r}",
+        error_template="Expected ref response for '{field}', got {type}",
     )
 
 
@@ -720,11 +701,9 @@ class DimirCharmChoiceHandler:
         )
         mode = _resolve_dimir_charm_mode(effect, item)
 
-        cont = dict(effect)
-        cont["controller"] = controller
-        cont["source_ref"] = source_ref
-        if source_object_id:
-            cont["source_object_id"] = source_object_id
+        cont = shared_bind_continuation_source(
+            effect, controller, source_ref, source_object_id=source_object_id,
+        )
         cont["mode"] = mode
 
         if mode == DIMIR_CHARM_MODE_COUNTER:
@@ -862,26 +841,9 @@ class DrownInFilthChoiceHandler:
     )
     capability_dependencies: tuple[str, ...] = (DROWN_IN_FILTH_CAPABILITY,)
 
-    def prepare(
-        self,
-        host_or_query: Any,
-        item: Any,
-        effect: Mapping[str, Any],
-    ) -> SemanticChoicePreparation:
-        controller, source_ref = choice_source_binding(effect, item)
-        source_object_id = str(
-            effect.get("source_object_id") or getattr(item, "source_object_id", "") or ""
-        )
-        target_ref = _resolve_target_ref(effect, item)
-        cont = dict(effect)
-        cont["controller"] = controller
-        cont["source_ref"] = source_ref
-        if source_object_id:
-            cont["source_object_id"] = source_object_id
-        cont["target_ref"] = target_ref
-        return automatic_preparation(
-            reason="resolve_drown_in_filth",
-            continuation_effect=FrozenMap(cont),
+    def prepare(self, host_or_query: Any, item: Any, effect: Mapping[str, Any]) -> SemanticChoicePreparation:
+        return build_auto_prepare_with_source(
+            effect, item, reason="resolve_drown_in_filth", target_ref=_resolve_target_ref(effect, item),
         )
 
     def complete(
@@ -891,11 +853,7 @@ class DrownInFilthChoiceHandler:
         effect: Mapping[str, Any],
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller, source_ref = choice_source_binding(effect, item)
-        source_object_id = str(
-            effect.get("source_object_id") or getattr(item, "source_object_id", "") or ""
-        )
-        target_ref = str(effect.get("target_ref") or _resolve_target_ref(effect, item))
+        controller, source_ref, source_object_id, target_ref = shared_choice_source_binding_and_target(effect, item, _resolve_target_ref)
         return intent_completion(
             intent=DrownInFilthIntent(
                 controller=controller,

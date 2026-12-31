@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
-import { projectedPacket } from "./support/playtest";
-import { submitOnce, withGame } from "./support/liveInteractions";
+import { projectedPacket } from "./support/playtest.ts";
+import { submitOnce, withGame } from "./support/liveInteractions.ts";
 
 type Damage = { event_id: string; amount: number };
 

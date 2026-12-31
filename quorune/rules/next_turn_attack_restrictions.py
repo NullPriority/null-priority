@@ -10,6 +10,7 @@ from ..next_turn_attack_restriction_model import (
 from ..replacement.immutable import FrozenMap
 from .directional_control import DIRECTIONS
 from .effect_shape_walkers import nested_effects
+from .rdup_5_common import is_closed_native_program
 
 
 DIRECTIONAL_ATTACK_MECHANIC = "directional-attack-restriction"
@@ -66,11 +67,7 @@ def directional_attack_runtime_dependencies(program):
 
 
 def is_closed_directional_attack_program(program):
-    try:
-        required = directional_attack_runtime_dependencies(program)
-    except (TypeError, ValueError, KeyError):
-        return False
-    return bool(required) and set(required).issubset(program.capability_dependencies)
+    return is_closed_native_program(directional_attack_runtime_dependencies, program)
 
 
 def _apply_directional_attack_restriction(host, intent):

@@ -15,15 +15,11 @@ from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.casting.proposal import build_cast_offer
 from scripts.build_test_database import build_fixture_database
 import test_bound_effect_programs as bound
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
+@bind_witness_methods(bound.BoundEffectProgramRuntimeTests, "session", "add", "ready", "checkpoint", "resolve", "replay")
 class PhysicalCardTests(unittest.TestCase):
-    session = bound.BoundEffectProgramRuntimeTests.session
-    add = bound.BoundEffectProgramRuntimeTests.add
-    ready = bound.BoundEffectProgramRuntimeTests.ready
-    checkpoint = bound.BoundEffectProgramRuntimeTests.checkpoint
-    resolve = bound.BoundEffectProgramRuntimeTests.resolve
-    replay = bound.BoundEffectProgramRuntimeTests.replay
 
     @classmethod
     def setUpClass(cls):

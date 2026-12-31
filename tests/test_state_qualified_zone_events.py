@@ -55,17 +55,15 @@ class StateQualifiedZoneCompilerTests(unittest.TestCase):
     def test_verified_state_and_zone_owner_withdrawals_keep_plain_entry_draw(self):
         import json
         from common import ROOT
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from scripts.update_capability_evidence import discover_tests
         raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json');known=set(discover_tests(ROOT).values())
         for missing in ('trigger.event.state_qualified_zone_change','trigger.event.qualified_zone_change'):
             changed=json.loads(json.dumps(raw))
             next(c for c in changed['capabilities'] if c['id']==missing).update(status='blocked',blockers=['Sealed zone state owner withdrawn'])
-            registry=CapabilityRegistry(changed);index=build_index(registry_value=changed,declaration_source=declarations,discovered_test_ids=known)
-            registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+            registry = build_verified_capability_registry(changed, declaration_source=declarations, discovered_test_ids=known)
             self.assertNotEqual('exact',compile_oracle_card(query_record('Whenever an equipped creature you control dies, draw a card.'),capability_registry=registry).status)
             self.assertEqual('exact',compile_oracle_card(query_record('When this creature enters, draw a card.'),capability_registry=registry).status)
 
@@ -91,17 +89,15 @@ class StateQualifiedDamageCompilerTests(unittest.TestCase):
     def test_verified_damage_state_and_damage_owner_withdrawals_keep_plain_damage(self):
         import json
         from common import ROOT
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from scripts.update_capability_evidence import discover_tests
         raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json');known=set(discover_tests(ROOT).values())
         for missing in ('trigger.event.state_qualified_damage','trigger.event.qualified_damage_singular'):
             changed=json.loads(json.dumps(raw))
             next(c for c in changed['capabilities'] if c['id']==missing).update(status='blocked',blockers=['Sealed damage state owner withdrawn'])
-            registry=CapabilityRegistry(changed);index=build_index(registry_value=changed,declaration_source=declarations,discovered_test_ids=known)
-            registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+            registry = build_verified_capability_registry(changed, declaration_source=declarations, discovered_test_ids=known)
             self.assertNotEqual('exact',compile_oracle_card(query_record('Whenever a modified creature you control deals combat damage to a player, draw a card.'),capability_registry=registry).status)
             self.assertEqual('exact',compile_oracle_card(query_record('Whenever this creature deals combat damage to a player, draw a card.'),capability_registry=registry).status)
 
@@ -610,3 +606,311 @@ class StateQualifiedZoneNativeTests(InheritedNativeFixture,unittest.TestCase):
                 s=self.replay(s,load=True);self.assertIsNone(self.resolve(s))
                 self.assertEqual(hand+int(not blinked),len(s.state.players['A'].zones['hand']))
                 self.replay(s,load=True)
+
+
+class OwnedGraveyardDrawTests(InheritedNativeFixture, unittest.TestCase):
+    learning = "Pedantic Learning"
+    caller = "Kithkin Mourncaller"
+
+    @classmethod
+    def setUpClass(cls):
+        from fixture_db_support import write_fixture_card_subset
+        from native_database_fixture import finish_bound_native_database
+
+        cls.temporary = tempfile.TemporaryDirectory()
+        root = Path(cls.temporary.name)
+        fixtures = ROOT / "tests" / "fixtures"
+        source = root / "owned-graveyard-draw.json"
+        common = {
+            "loyalty": None, "defense": None, "layout": "normal", "keywords": [], "produced_mana": [], "faces": [],
+        }
+        legalities = {
+            **dict.fromkeys("commander duel legacy oathbreaker predh vintage".split(), "legal"),
+            **dict.fromkeys((
+                "alchemy brawl competitivebrawl future gladiator historic oldschool pauper paupercommander "
+                "standard standardbrawl timeless"
+            ).split(), "not_legal"),
+        }
+        cards = [
+            {
+                **common, "oracle_id": "194c0ace-4c5d-4698-a924-901bdef99a5f", "name": cls.learning,
+                "mana_cost": "{U}{U}", "cmc": 2, "type_line": "Enchantment", "power": None, "toughness": None,
+                "colors": ["U"], "color_identity": ["U"], "released_at": "2021-04-24",
+                "legalities": dict(legalities, modern="not_legal", penny="not_legal", pioneer="not_legal",
+                                   premodern="legal", tlr="legal"),
+                "oracle_text": (
+                    "Whenever a land card is put into your graveyard from your library, "
+                    "you may pay {1}. If you do, draw a card."
+                ),
+            },
+            {
+                **common, "oracle_id": "a21e773e-1f23-42af-a1bf-b92c84b7436e", "name": cls.caller,
+                "mana_cost": "{2}{G}", "cmc": 3, "type_line": "Creature — Kithkin Scout", "power": "2", "toughness": "2",
+                "colors": ["G"], "color_identity": ["G"], "released_at": "2007-10-12",
+                "legalities": dict(legalities, modern="legal", penny="legal", pioneer="not_legal",
+                                   premodern="not_legal", tlr="legal"),
+                "oracle_text": (
+                    "Whenever an attacking Kithkin or Elf is put into your graveyard from the battlefield, "
+                    "you may draw a card."
+                ),
+            },
+        ]
+        ruling = {
+            "oracle_id": cards[1]["oracle_id"], "published_at": "2007-10-01", "source": "wotc",
+            "comment": "If an attacking creature that’s both a Kithkin and an Elf is put into your graveyard from the battlefield, Kithkin Mourncaller’s ability triggers only once.",
+        }
+        source.write_text(json.dumps({
+            "schema_version": 1, "source": "pinned Oracle 0ec26cce4105ca96083453d98cfa50974b149de096aeb276f4844394bfd9a813",
+            "cards": cards, "rulings": [ruling],
+        }), encoding="utf-8")
+        database = root / "owned-graveyard-draw.sqlite3"
+        support = [
+            write_fixture_card_subset(fixtures, root, filename, names)
+            for filename, names in (
+                ("qualified-return-cost-cards.json", ["Island", "Swamp", "Llanowar Elves", "Woodland Changeling"]),
+                ("graveyard-exile-replacement-cards.json", ["Mind Rot", "Rest in Peace"]),
+            )
+        ]
+        build_fixture_database([fixtures / "bound-effect-program-cards.json",
+                                fixtures / "state-qualified-zone-cards.json", source, *support], database)
+        finish_bound_native_database(cls, database, deck_name="Owned graveyard draws")
+
+    def test_exact_sources_keep_arrival_and_attacking_departure_distinct(self):
+        from quorune.ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+        from test_controller_creature_keyword_absence import register_card
+
+        for name, owner, event, optional in (
+            (self.learning, "trigger.event.normalized_anywhere_graveyard", "card.enter_graveyard",
+             "offer_optional_mana_payment"),
+            (self.caller, "trigger.event.state_qualified_zone_change", "permanent.graveyard", "offer_optional_effect"),
+        ):
+            with self.subTest(name=name):
+                card = self.db.lookup(name, fuzzy=False)
+                ir = self.assert_shared_capability_required(card.oracle_id, owner)
+                self.assertEqual((), ir.material_residuals)
+                node, = ir.faces[0].nodes
+                self.assertEqual(card.oracle_text, card.oracle_text[node.span.start:node.span.end])
+                self.assertEqual((event, "battlefield", None), (node.event, node.active_zone, node.target_schema))
+                self.assertIn(CURRENT_ABILITY_FRAGMENT_COVERAGE, node.runtime_coverage)
+                self.assertNotIn("one_or_more_event_batch", node.runtime_coverage)
+                self.assertIn(owner, node.capability_dependencies)
+                wrapper, = node.effects
+                self.assertEqual((optional, "$controller"), (wrapper["op"], wrapper["player"]))
+                self.assertEqual([{"op": "draw", "count": 1, "player": "$controller", "private": True}], wrapper["effects"])
+                destination = {"field": "owner", "op": "eq", "value": "$source.controller"}
+                if name == self.learning:
+                    self.assertEqual({"GENERIC": 1}, {k: v for k, v in wrapper["cost"].items() if v})
+                    self.assertIn("effect.choice.optional_fixed_mana_payment", node.capability_dependencies)
+                    self.assertEqual({"all": [
+                        {"field": "token", "op": "eq", "value": False},
+                        {"field": "types", "op": "contains_any", "value": ["land"]}, destination,
+                        {"field": "from", "op": "eq", "value": "library"},
+                    ]}, node.event_condition)
+                else:
+                    self.assertNotIn("cost", wrapper)
+                    self.assertIn("effect.choice.optional_fixed", node.capability_dependencies)
+                    self.assertIn("trigger.event.qualified_zone_change", node.capability_dependencies)
+                    self.assertEqual({"all": [{"all": [
+                        {"field": "subtypes", "op": "contains_any", "value": ["elf", "kithkin"]},
+                        {"field": "permanent_state_version", "op": "eq", "value": 1},
+                        {"field": "permanent_state_attacking", "op": "eq", "value": True},
+                    ]}, destination]}, node.event_condition)
+                binding, _ = register_card(self.db, self.registry, name)
+                self.assertTrue(binding["strict_capability_ready"], binding)
+                self.assertEqual("capability_closed", binding["trust_basis"])
+
+    def test_other_movement_optional_draw_and_aggregate_scopes_stay_residual(self):
+        land = self.db.lookup(self.learning, fuzzy=False).oracle_text
+        attacker = self.db.lookup(self.caller, fuzzy=False).oracle_text
+        for text in (
+            land.replace("your library", "your hand"), land.replace("{1}", "{X}"),
+            land.replace("a land card is", "one or more land cards are"),
+            land + " Repeat this process.", attacker.replace("attacking", "blocking"),
+            attacker.replace("Kithkin or Elf", "Kithkin or Elf or Goblin"),
+            attacker.replace("an attacking Kithkin or Elf is", "one or more attacking Kithkin or Elves are"),
+            attacker.replace("the battlefield", "your hand"), attacker + " Rewrite history.",
+        ):
+            with self.subTest(text=text):
+                self.assertNotIn(text, (land, attacker))
+                self.assertTrue(compile_oracle_card(query_record(text), capability_registry=self.registry).material_residuals)
+
+    def choose(self, game, *, kind="semantic.choice", **response):
+        from runtime_assertion_support import assert_rejected_action_preserves_state_hash
+
+        pending = self.resolve(game)
+        self.assertEqual((kind, ["A"]), (pending.kind, list(pending.actors)))
+        for seat in "BCD":
+            self.assertIsNone(game.packet("pilot:" + seat, full=True)["decision"])
+        command = {"action_id": "choose", **response}
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:C", command)
+        scenario.accepted_action(self, game.act, "pilot:A", command)
+
+    def order(self, game, source, count):
+        from runtime_assertion_support import assert_rejected_action_preserves_state_hash
+
+        pending = game.state.pending_decision
+        self.assertEqual(("trigger.order", ["A"]), (pending.kind, list(pending.actors)))
+        refs = [row["id"] for row in game.packet("pilot:A", full=True)["decision"]["ctx"]["triggers"]]
+        self.assertEqual(count, len(set(refs)))
+        command = {"action_id": "order", "triggers": refs[::-1]}
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
+        scenario.accepted_action(self, game.act, "pilot:A", command)
+        self.assertEqual(count, self.trigger_count(game, source))
+        for item in game.state.stack:
+            self.assertFalse(item.targets)
+            self.assertEqual(("A", "A"), (item.controller, item.context["owner"]))
+
+    def test_learning_orders_milled_lands_and_pays_only_for_the_chosen_draw(self):
+        game = self.session(60310901)
+        source = self.add(game.engine, self.learning, seat="D")
+        game.engine.change_control(source.object_id, "A", reason="borrow the graveyard observer")
+        mill = self.add(game.engine, "Thought Scour", seat="B", zone="hand")
+        self.add(game.engine, "Island", seat="B")
+        fee = self.add(game.engine, "Plains", ref="learning-fee")
+        scenario.prepare_checkpoint(self, game, source, mill)
+        action, = [row for row in game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+                   if fee.ref in row["id"]]
+        scenario.accepted_action(self, game.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
+        self.assertEqual(1, game.state.players["A"].mana_pool["W"])
+        library = game.state.players["A"].zones["library"]
+        milled = library[-2:]
+        drawn = library[-3]
+        hand = len(game.state.players["A"].zones["hand"])
+        self.cast(game, "B", mill, ["A"])
+        self.assertEqual("trigger.order", self.resolve(game).kind)
+        game = self.replay(game, load=True)
+        self.order(game, source, 2)
+        self.assertCountEqual(milled, game.state.players["A"].zones["graveyard"])
+        self.assertCountEqual([game.state.cards[oid].logical_object_id for oid in milled],
+                              [item.context["card_object_identity"] for item in game.state.stack])
+        self.assertTrue(all(item.context["from"] == "library" for item in game.state.stack))
+        self.choose(game, pay=False)
+        self.assertEqual(hand, len(game.state.players["A"].zones["hand"]))
+        self.assertEqual(1, game.state.players["A"].mana_pool["W"])
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        game = self.replay(game, load=True)
+        self.choose(game, pay=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(0, game.state.players["A"].mana_pool.get("W", 0))
+        self.assertEqual(hand + 1, len(game.state.players["A"].zones["hand"]))
+        self.assertIn(drawn, game.state.players["A"].zones["hand"])
+        for seat in "BCD":
+            self.assertNotIn(game.state.cards[drawn].ref, json.dumps(game.packet("pilot:" + seat, full=True)))
+        self.replay(game, load=True)
+
+    def test_learning_ignores_opposing_mill_nonlands_and_discarded_lands(self):
+        from runtime_assertion_support import assert_rejected_action_preserves_state_hash
+
+        game = self.session(60310902)
+        source = self.add(game.engine, self.learning)
+        nonland = self.add(game.engine, "Grizzly Bears", zone="library")
+        discards = [self.add(game.engine, "Forest", ref=f"discard-{i}", zone="hand") for i in range(2)]
+        discard = self.add(game.engine, "Mind Rot", seat="B", zone="hand")
+        mills = [self.add(game.engine, "Thought Scour", seat="B", zone="hand", ref=f"mill-{i}") for i in range(2)]
+        for i in range(3):
+            self.add(game.engine, "Swamp", seat="B", ref=f"swamp-{i}")
+        for i in range(2):
+            self.add(game.engine, "Island", seat="B", ref=f"island-{i}")
+        scenario.prepare_checkpoint(self, game, source, discard, mills[0], actor="B", active="B")
+        self.cast(game, "B", mills[0], ["B"])
+        self.assertIsNone(self.resolve(game))
+        hand = len(game.state.players["A"].zones["hand"])
+        self.cast(game, "B", mills[1], ["A"])
+        self.resolve_top(game)
+        self.assertEqual("graveyard", game.state.cards[nonland.object_id].zone)
+        self.assertEqual(1, self.trigger_count(game, source))
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        game = self.replay(game, load=True)
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:A", {"action_id": "choose", "pay": True})
+        self.choose(game, pay=False)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(hand, len(game.state.players["A"].zones["hand"]))
+        self.cast(game, "B", discard, ["A"])
+        self.choose(game, kind="choice.apnap", cards=[c.ref for c in discards])
+        self.assertIsNone(self.resolve(game))
+        self.assertTrue(all(game.state.cards[c.object_id].zone == "graveyard" for c in discards))
+        self.replay(game, load=True)
+
+    def test_mourncaller_sees_itself_and_each_owned_attacker_once_including_changeling(self):
+        game = self.session(60310903)
+        source = self.add(game.engine, self.caller)
+        elf = self.add(game.engine, "Llanowar Elves")
+        both = self.add(game.engine, "Woodland Changeling")
+        borrowed = self.add(game.engine, "Llanowar Elves", seat="B", ref="borrowed-attacker")
+        game.engine.change_control(borrowed.object_id, "A", reason="borrow an opposing Elf")
+        attackers = (source, elf, both, borrowed)
+        guards = [self.add(game.engine, "Grizzly Bears", seat="B", ref=f"guard-{i}") for i in range(4)]
+        for attacker in attackers:
+            attacker.acquired_control_turn_count = -1
+        scenario.prepare_checkpoint(self, game, source, both)
+        self.assertTrue({"elf", "kithkin"} <= set(game.engine._effective_type_parts(both)[1]))
+        hand = len(game.state.players["A"].zones["hand"])
+        self.attack(game, [(c, "B") for c in attackers])
+        self.until(game, lambda g: g.state.pending_decision.kind == "combat.blockers")
+        scenario.accepted_action(self, game.act, "pilot:B", {
+            "action_id": "block", "blocks": {b.ref: a.ref for b, a in zip(guards, attackers, strict=True)},
+        })
+        self.until(game, lambda g: g.state.pending_decision.kind == "trigger.order")
+        game = self.replay(game, load=True)
+        self.assertIn(borrowed.object_id, game.state.players["B"].zones["graveyard"])
+        self.assertIn(source.object_id, game.state.players["A"].zones["graveyard"])
+        self.order(game, source, 3)
+        self.assertCountEqual([source.ref, elf.ref, both.ref], [i.context["card"] for i in game.state.stack])
+        for item in game.state.stack:
+            self.assertEqual(1, item.context["permanent_state_version"])
+            self.assertIs(item.context["permanent_state_attacking"], True)
+        for count, choice in ((1, "apply"), (1, "decline"), (2, "apply")):
+            self.choose(game, choice=choice)
+            self.assertEqual(hand + count, len(game.state.players["A"].zones["hand"]))
+        self.assertIsNone(self.resolve(game))
+        self.replay(game, load=True)
+
+    def test_mourncaller_checks_attack_at_departure_and_draws_for_a_stolen_elf(self):
+        game = self.session(60310904)
+        source = self.add(game.engine, self.caller)
+        stolen = self.add(game.engine, "Llanowar Elves")
+        idle = self.add(game.engine, "Llanowar Elves", ref="idle-elf")
+        game.engine.change_control(stolen.object_id, "B", reason="the owner remains A")
+        stolen.acquired_control_turn_count = -1
+        bolts = [self.add(game.engine, "Shock", seat="C", zone="hand", ref=f"shock-{i}") for i in range(2)]
+        for i in range(2):
+            self.add(game.engine, "Mountain", seat="C", ref=f"mountain-{i}")
+        scenario.prepare_checkpoint(self, game, source, bolts[0], actor="B", active="B")
+        self.until(game, lambda g: g.state.pending_decision.kind == "combat.attackers")
+        scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "attack", "attackers": {stolen.ref: "C"}})
+        self.cast(game, "C", bolts[0], [idle.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("graveyard", game.state.cards[idle.object_id].zone)
+        self.cast(game, "C", bolts[1], [stolen.ref])
+        self.resolve_top(game)
+        item, = game.state.stack
+        self.assertEqual(("A", "A", "B"), (item.controller, item.context["owner"], item.context["previous_controller"]))
+        self.assertIn(stolen.object_id, game.state.players["A"].zones["graveyard"])
+        hand = len(game.state.players["A"].zones["hand"])
+        game = self.replay(game, load=True)
+        self.choose(game, choice="apply")
+        self.assertEqual(hand + 1, len(game.state.players["A"].zones["hand"]))
+        self.replay(game, load=True)
+
+    def test_replaced_mill_and_attacking_death_never_reach_the_graveyard(self):
+        game = self.session(60310905)
+        learning = self.add(game.engine, self.learning)
+        caller = self.add(game.engine, self.caller)
+        replacement = self.add(game.engine, "Rest in Peace")
+        mill = self.add(game.engine, "Thought Scour", seat="B", zone="hand")
+        kill = self.add(game.engine, "Shock", seat="B", zone="hand")
+        self.add(game.engine, "Mountain", seat="B")
+        self.add(game.engine, "Island", seat="B")
+        caller.acquired_control_turn_count = -1
+        scenario.prepare_checkpoint(self, game, learning, caller, replacement, mill, kill)
+        hand = len(game.state.players["A"].zones["hand"])
+        self.cast(game, "B", mill, ["A"])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(2, len(game.state.players["A"].zones["exile"]))
+        self.attack(game, [(caller, "B")])
+        self.cast(game, "B", kill, [caller.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("exile", game.state.cards[caller.object_id].zone)
+        self.assertFalse(game.state.players["A"].zones["graveyard"])
+        self.assertEqual(hand, len(game.state.players["A"].zones["hand"]))
+        self.replay(game, load=True)

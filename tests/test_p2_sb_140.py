@@ -27,9 +27,8 @@ from types import SimpleNamespace
 from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, StackItem
+from quorune.model import CardInstance, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_choices.bounce_exile_04_choices import (
@@ -55,17 +54,13 @@ from quorune.semantic_runtime.bounce_exile_living_muse_runtime import (
     living_lore_cda_pt,
     living_lore_exiled_links,
 )
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
+from session_fixture_support import create_uniform_commander_engine
 
 
 def _make_engine(seed: int = 140) -> CommanderEngine:
     db = CardDatabase(resolve_pinned_card_db())
-    deck = DeckDefinition(
-        "P2 SB140 Test",
-        [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Island", 40)],
-        ("Isamaru, Hound of Konda",),
-    )
-    decks = {"P1": deck, "P2": deck}
-    return CommanderEngine.create(db, decks, first_player="P1", config=GameConfig(seed=seed))
+    return create_uniform_commander_engine(db, deck_name="P2 SB140 Test", fillers=(("Island", 40),), seats=("P1", "P2"), seed=seed)
 
 
 def _place_card(
@@ -77,24 +72,16 @@ def _place_card(
     zone: str,
 ) -> CardInstance:
     rec = engine.card_db.lookup(name)
-    card = CardInstance(
+    card = _build_card_instance(
         object_id=oid,
         ref=ref,
         oracle_id=rec.oracle_id,
         printed_name=rec.name,
-        owner=seat,
-        controller=seat,
         zone=zone,
-        marked_damage=0,
-        annotations={
-            "type_line": rec.type_line,
-            "mana_value": int(rec.mana_value) if rec.mana_value is not None else 0,
-        },
+        owner=seat,
+        annotations={'type_line': rec.type_line, 'mana_value': int(rec.mana_value) if rec.mana_value is not None else 0},
     )
-    engine.state.cards[oid] = card
-    if zone in engine.state.players[seat].zones:
-        engine.state.players[seat].zones[zone].append(oid)
-    return card
+    return place_zone_card(engine.state, card, seat=card.owner, if_present=True)
 
 
 def _ctx(engine: CommanderEngine, actor: str = "P1") -> SimpleNamespace:

@@ -20,10 +20,10 @@ Covers 2 cards:
 
 from __future__ import annotations
 
-from tests import p2_session_fixture as p2_session
+from stack_item_support import push_resolving_stack_item
+
 
 import copy
-from dataclasses import replace
 import hashlib
 import json
 from pathlib import Path
@@ -33,10 +33,8 @@ import unittest
 from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase
-from quorune.compiler.program_generation import register_generated_programs
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, IdentitySnapshot, StackItem, TurnHistoryEvent
+from quorune.model import CardInstance, IdentitySnapshot, StackItem, TurnHistoryEvent
 from quorune.oracle_ir import compile_oracle_card
 from quorune.permissions import CapabilityManager
 from quorune.projection import ProjectionCursor, StateProjector
@@ -44,27 +42,16 @@ from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import (
     CapabilityRegistry,
     load_default_capability_registry,
-    read_capability_registry_document,
 )
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_choices.model import ObjectChoice
 from quorune.semantic_runtime import default_semantic_handler_registry
 from quorune.semantic_runtime.combat_triggers_otherworldly_lunar_runtime import (
-    ESCORT_DESTROY_CAPABILITY,
-    ESCORT_DESTROY_DEPS,
     ESCORT_DESTROY_OP,
-    ESCORT_DIES_RETURN_CAPABILITY,
-    ESCORT_DIES_RETURN_DEPS,
     ESCORT_DIES_RETURN_OP,
-    ESCORT_NAME,
     ESCORT_ORACLE_ID,
-    LUNAR_ESCAPE_CAPABILITY,
-    LUNAR_ESCAPE_DEPS,
     LUNAR_ESCAPE_OP,
-    LUNAR_LANDCYCLING_CAPABILITY,
-    LUNAR_LANDCYCLING_DEPS,
     LUNAR_LANDCYCLING_OP,
-    LUNAR_NAME,
     LUNAR_ORACLE_ID,
     LunarHatchlingBasicLandcyclingIntent,
     LunarHatchlingEscapeIntent,
@@ -79,8 +66,10 @@ from quorune.semantic_runtime.combat_triggers_otherworldly_lunar_runtime import 
     is_spirit_type_line,
     lunar_hatchling_can_escape,
 )
-from quorune.semantics import SemanticProgram, SemanticRegistry
+from quorune.semantics import SemanticProgram
 from quorune.session import CommanderSession
+from tests.capability_registry_support import integrated_registry as _integrated_registry
+from tests.session_fixture_support import build_predicate_promoted_session
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -93,12 +82,6 @@ _TARGET_ORACLE_IDS = (
 _HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
 
 
-def _integrated_registry() -> CapabilityRegistry:
-    """Use the integrated registry with its real dependencies and evidence."""
-    from quorune.rules.capabilities import load_default_capability_registry
-    return load_default_capability_registry()
-
-
 def _is_sb54_program(prog: SemanticProgram) -> bool:
     return any(
         hasattr(e, "get") and e.get("op") in P2_B2_41_OPS
@@ -107,50 +90,17 @@ def _is_sb54_program(prog: SemanticProgram) -> bool:
 
 
 def _build_session(db: CardDatabase, seed: int = 5401) -> tuple[CommanderSession, CapabilityRegistry]:
-    deck = DeckDefinition(
-        "P2 SB54 Test",
-        [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 40)],
-        ["Isamaru, Hound of Konda"],
-    )
-    decks = {"A": deck, "B": deck, "C": deck, "D": deck}
     default_reg = load_default_capability_registry()
     trusted_reg = _integrated_registry()
-    sem = SemanticRegistry()
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
-    register_generated_programs(
+    session = build_predicate_promoted_session(
         db,
-        sem,
         records,
-        trust_level="provisional",
+        deck_name="P2 SB54 Test",
+        seed=seed,
         capability_registry=default_reg,
-        capability_profile="commander_review",
+        promote_predicate=_is_sb54_program,
     )
-
-    target_keys: set[str] = set()
-    for oid in _TARGET_ORACLE_IDS:
-        for prog in list(sem.programs_for_oracle(oid)):
-            if _is_sb54_program(prog):
-                closure = dict(prog.capability_closure or {})
-                closure["trusted"] = True
-                closure["blockers"] = []
-                sem.put(replace(prog, trust_level="trusted", requires_arbiter=False, capability_closure=closure))
-                target_keys.add(prog.key)
-
-    config = GameConfig(seed=seed)
-    engine = CommanderEngine.create(db, decks, first_player="A", config=config, semantics=sem)
-    p2_session.trust_program_keys(engine, target_keys)
-    session = CommanderSession._from_opening(db, decks, engine)
-    for _ in range(16):
-        dec = session.state.pending_decision
-        if dec is None or dec.kind == "priority":
-            break
-        principals = session.pending_principals()
-        if not principals:
-            break
-        if dec.kind == "mulligan.declare":
-            session.act(principals[0], {"action_id": "keep"})
-        else:
-            break
     return session, trusted_reg
 
 
@@ -197,7 +147,8 @@ def _push_resolving_item(
     context: dict | None = None,
     targets: tuple[str, ...] = (),
 ) -> StackItem:
-    item = StackItem(
+    return push_resolving_stack_item(
+        engine,
         stack_id=ref,
         ref=ref,
         kind=kind,
@@ -205,10 +156,8 @@ def _push_resolving_item(
         label=ref,
         card_object_id=card_object_id,
         targets=list(targets),
-        context={"currently_resolving": True, **(context or {})},
+        context=context,
     )
-    engine.state.stack.append(item)
-    return item
 
 
 class TestP2Sb54(unittest.TestCase):

@@ -1,6 +1,8 @@
+import { allowArtwork } from "./support/personalModel";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
+import { openDeckTextImport } from "./support/tableAuth.ts";
 
 test("saves and reloads editable deck direction and a private reference without a provider", async ({ page }, info) => {
   const deckName = "Lantern garden fixture";
@@ -13,6 +15,7 @@ test("saves and reloads editable deck direction and a private reference without 
     return route.abort();
   });
   await page.route("**/api/v1/me/deck-editor/printings?*", (route) => route.abort());
+  await allowArtwork(page);
   await page.goto("/");
   await page.getByTestId("display-name").fill("Private reference editor");
   await page.getByTestId("create-guest").click();
@@ -20,10 +23,7 @@ test("saves and reloads editable deck direction and a private reference without 
   await expect(galleryLink).toHaveAttribute("href", "#/artwork/templates");
   await expect(galleryLink).not.toHaveAttribute("target", "_blank");
   await page.getByRole("link", { name: "Decks", exact: true }).click();
-  const workspace = page.getByRole("region", { name: "Deck workspace", exact: true });
-  await workspace.getByLabel("Deck name", { exact: true }).fill(deckName);
-  await workspace.getByRole("button", { name: "Text and import", exact: true }).click();
-  await workspace.getByRole("button", { name: "Deck text or JSON", exact: true }).click();
+  const workspace = await openDeckTextImport(page, deckName);
   await workspace.getByLabel("Deck text or Null Priority JSON")
     .fill("Commander:\n1 Yargle and Multani\nMainboard:\n96 Swamp\n1 Sol Ring\n1 Llanowar Elves\n1 Cultivate");
   await workspace.getByRole("button", { name: "Review import", exact: true }).click();

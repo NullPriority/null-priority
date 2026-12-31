@@ -7,7 +7,7 @@ from pathlib import Path
 import unittest
 
 from quorune.carddb import CardDatabase
-from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, GameState, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import CapabilityRegistry
 from quorune.semantic_choices.clue_end_step_and_exile_burn import (
@@ -24,7 +24,6 @@ from quorune.semantic_runtime.clue_end_step_and_exile_burn import (
     BURN_FROM_WITHIN_ORACLE_ID,
     EXILE_ON_DEATH_ANNOTATION_KEY,
     INDESTRUCTIBLE_LOST_ANNOTATION_KEY,
-    BriarbridgeEndStepPutCreatureIntent,
     BriarbridgeInvestigateIntent,
     BurnFromWithinIntent,
     bind_clue_end_step_and_exile_burn_effect,
@@ -37,6 +36,11 @@ from quorune.semantic_runtime.clue_end_step_and_exile_burn import (
     should_exile_on_death_this_turn,
 )
 from tests.common import resolve_pinned_card_db
+from stack_item_support import make_stack_item
+from capability_registry_support import registry_appending_fragment
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
+from runtime_assertion_support import make_basic_state
+from fake_runtime_support import ConfigurableEventSink
 
 FRAGMENT_PATH = (
     Path(__file__).resolve().parents[1]
@@ -46,26 +50,13 @@ FRAGMENT_PATH = (
 )
 
 
-class _FakeSink:
-    def __init__(self, state: GameState, card_db: CardDatabase) -> None:
-        self.state = state
-        self.card_db = card_db
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        self.state.events.append(
-            Event(
-                event_id=len(self.state.events) + 1,
-                revision=int(getattr(self.state, "revision", 0) or 0),
-                turn_sequence=int(getattr(self.state, "turn_sequence", 0) or 0),
-                active_player=str(getattr(self.state, "active_player", actor) or actor),
-                phase=str(getattr(self.state, "phase", "main1") or "main1"),
-                step=str(getattr(self.state, "step", "main1") or "main1"),
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
+class _FakeSink(ConfigurableEventSink):
+    _revision_mode = "state_getattr"
+    _turn_seq_mode = "state_getattr_0"
+    _active_player_mode = "state_getattr_actor"
+    _phase_fallback = "main1"
+    _step_fallback = "main1"
+    _getattr_phase_step = True
 
 
 def _make_state(
@@ -73,23 +64,7 @@ def _make_state(
     active_player: str = "p1",
     seed: int = 7,
 ) -> GameState:
-    players = {seat: PlayerState(seat=seat, name=seat, in_game=True) for seat in seats}
-    state = GameState(
-        game_id="test-clue-cheating-burn",
-        config=GameConfig(seed=seed),
-        players=players,
-        turn_order=list(seats),
-        cards={},
-        deck_names={seat: f"deck-{seat}" for seat in seats},
-        commander_oracle_ids={seat: [] for seat in seats},
-        current_turn=None,
-        last_normal_turn_player=None,
-    )
-    state.active_player = active_player
-    state.turn_sequence = 1
-    state.phase = "combat"
-    state.step = "combat_damage"
-    return state
+    return make_basic_state('test-clue-cheating-burn', seats=seats, active_player=active_player, seed=seed, phase='combat', step='combat_damage')
 
 
 def _add_card(
@@ -109,27 +84,23 @@ def _add_card(
     ann = dict(annotations or {})
     if type_line and "type_line" not in ann:
         ann["type_line"] = type_line
-    card = CardInstance(
+    card = _build_card_instance(
         object_id=object_id,
         ref=ref,
         oracle_id=oracle_id,
         printed_name=printed_name,
-        marked_damage=0,
-        annotations=ann,
         zone=zone,
         owner=owner,
         controller=ctrl,
+        annotations=ann,
     )
-    state.cards[object_id] = card
-    state.players[owner].zones.setdefault(zone, []).append(object_id)
-    return card
+    return place_zone_card(state, card, seat=card.owner)
 
 
 def _make_stack_item(ref: str, controller: str, context: dict | None = None) -> StackItem:
-    return StackItem(
+    return make_stack_item(
         stack_id=f"stack-{ref}",
         ref=ref,
-        kind="spell",
         controller=controller,
         label=ref,
         source_object_id=ref,
@@ -138,33 +109,7 @@ def _make_stack_item(ref: str, controller: str, context: dict | None = None) -> 
 
 
 def _cloned_registry_with_fragment() -> CapabilityRegistry:
-    rules_dir = Path(__file__).resolve().parents[1] / "quorune" / "rules"
-    manifest = json.loads((rules_dir / "capability-registry.json").read_text(encoding="utf-8"))
-    all_caps: list[dict] = []
-    existing_ids: set[str] = set()
-    for shard in manifest["shards"]:
-        sdata = json.loads((rules_dir / shard["path"]).read_text(encoding="utf-8"))
-        for entry in sdata["capabilities"]:
-            cid = entry["id"]
-            if cid not in existing_ids:
-                existing_ids.add(cid)
-                all_caps.append(entry)
-    frag = json.loads(FRAGMENT_PATH.read_text(encoding="utf-8"))
-    for entry in frag["capabilities"]:
-        cid = entry["id"]
-        if cid not in existing_ids:
-            existing_ids.add(cid)
-            all_caps.append(entry)
-    doc = {
-        "schema_version": manifest["schema_version"],
-        "registry_version": manifest["registry_version"],
-        "effective_date": manifest["effective_date"],
-        "source_sha256": manifest["source_sha256"],
-        "profiles": manifest["profiles"],
-        "aggregates": manifest.get("aggregates", []),
-        "capabilities": all_caps,
-    }
-    return CapabilityRegistry(doc)
+    return registry_appending_fragment(FRAGMENT_PATH, verify_evidence=False)
 
 
 class TestClueEndStepAndExileBurn(unittest.TestCase):

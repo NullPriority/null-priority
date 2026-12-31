@@ -12,6 +12,7 @@ from ..shared_creature_type_model import canonical_creature_types
 from ..public_quantity_reductions import public_mana_value
 from ..replacement.immutable import FrozenMap, thaw_value
 from ..scalar_effect_amount_model import PaidSacrificeManaValueSnapshot
+from .rdup_5_common import is_closed_native_program
 
 
 PAID_ARTIFACT_SEARCH_CAPABILITY = "library.search.paid_artifact_mana_value_plus_one"
@@ -298,11 +299,7 @@ def validate_paid_artifact_search_payment(paid_objects, context):
 
 
 def is_closed_paid_artifact_search_program(program):
-    try:
-        required = paid_artifact_search_runtime_dependencies(program)
-    except (ValueError, TypeError, KeyError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_native_program(paid_artifact_search_runtime_dependencies, program)
 
 
 def materialize_paid_artifact_search(host, item, effect, *, already_materialized=False):

@@ -2,9 +2,10 @@ from __future__ import annotations
 
 from typing import Any, Protocol
 
-from ...abilities import ActivatedAbility, activation_origin_allowed
+from ...abilities import ActivatedAbility
+from .query import activation_source_allowed
 from ...cast_timing import ActionWindow
-from ...life_state import available_life_for_payment
+from ...life_state import LifeStateError, available_life_for_payment
 from .pricing import payable_activation_mana_options
 from .x_costs import activation_requirements
 from ...crew import CrewAbilityError, activation_power_tap_cost, available_crew_power
@@ -26,6 +27,7 @@ from ...semantic_runtime.activation_restrictions import (
 from .conditions import activation_condition_status
 from .equip_permissions import equip_instant_timing
 from .commander_identity_life import current_commander_identity_life
+from .fractional_life_cost import fractional_life_amount
 
 
 class ActivationAvailabilityHost(Protocol):
@@ -74,7 +76,7 @@ def activation_availability(
 
     player = host.state.players[seat]
     zone = card.zone
-    if not activation_origin_allowed(ability, zone):
+    if not activation_source_allowed(host, card, ability):
         return "unavailable", "wrong_zone"
     from ...activation_usage import ActivationLimit, ActivationUsageError, exhaust_begun_this_turn
     if ability.activation_limit is ActivationLimit.EXHAUST_ONCE:
@@ -110,7 +112,7 @@ def activation_availability(
 
     if land_play_mana_output(ability) is not None and land_played_this_turn(host.state, seat) is None:
         return "unavailable", "complete_land_play_history_required"
-    if (ability.sorcery_speed and not _main_phase_timing(host, seat)
+    if (ability.sorcery_speed and not _activation_main_phase_timing(host, seat, ability)
             and not equip_instant_timing(host, seat, card, ability)):
         return "unavailable", "sorcery_timing"
     ability = priced_ability or ability
@@ -120,9 +122,15 @@ def activation_availability(
     source_status = _source_cost_availability(host, seat, card, ability)
     if source_status is not None:
         return source_status
-    life_payment = current_commander_identity_life(host, seat, ability)
-    if life_payment is None:
-        return "unavailable", "commander_identity_life_unavailable"
+    if ability.fractional_life_payment is not None:
+        try:
+            life_payment = fractional_life_amount(host, seat, ability)
+        except LifeStateError:
+            return "unavailable", "fractional_life_unavailable"
+    else:
+        life_payment = current_commander_identity_life(host, seat, ability)
+        if life_payment is None:
+            return "unavailable", "commander_identity_life_unavailable"
     if life_payment and not ability.mana_ability:
         from ..cast_activation_life_prohibition import cast_activate_life_payment_prohibited
 
@@ -238,6 +246,17 @@ def _activation_mana_availability(host, seat, card, ability):
         ):
             return "unpayable", "insufficient_mana"
     return "payable", None
+
+
+def _activation_main_phase_timing(host: ActivationAvailabilityHost, seat: str, ability: ActivatedAbility) -> bool:
+    if getattr(ability, "saddle_threshold", None) is None:
+        return _main_phase_timing(host, seat)
+    # Match the Saddle proposal and commit guard. Shared priority alone is
+    # insufficient on the other team's turn or while the stack is occupied.
+    from ...turn_priority_model import priority_members
+
+    anchor = host.state.active_player
+    return seat in priority_members(host.state, anchor) and _main_phase_timing(host, anchor)
 
 
 def _main_phase_timing(host: ActivationAvailabilityHost, seat: str) -> bool:

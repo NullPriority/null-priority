@@ -1,6 +1,6 @@
 import { errors, expect, type Browser, type BrowserContext, type Locator, type Page, type TestInfo } from "@playwright/test";
-import { driveUntil, viewRevision } from "./progress";
-import { startRoomGame } from "./startup";
+import { driveUntil, viewRevision } from "./progress.ts";
+import { startRoomGame } from "./startup.ts";
 
 export type PlaytestDeck = { commander: string; cards: string };
 
@@ -89,7 +89,6 @@ export async function startPlaytestPod(
     // Rules and journal witnesses use the existing 2D setting. Running a
     // software GPU per player can starve the next seat's decision stream.
     // Renderer, motion and recovery scenarios keep their explicit settings.
-    if (renderer === "quiet") await Promise.all(pages.map(useQuietTable));
     if (renderer === "flat") await Promise.all(pages.map(page => page.evaluate(async () => {
       const response = await fetch("/api/v1/me");
       if (!response.ok) throw new Error("Unable to select a table renderer for the rules witness");
@@ -105,6 +104,19 @@ export async function startPlaytestPod(
     await host.getByTestId("create-room").click();
     const invite = await host.getByTestId("room-invite").textContent();
     expect(invite).toBeTruthy();
+    if (renderer === "quiet") {
+      // Live tables share the host's map. A device preference only applies to
+      // solo lessons. Use the normal host API even if the host plays Classic
+      // and only one of the other seats needs a WebGL board.
+      const map = await host.evaluate(async () => {
+        const room = sessionStorage.getItem("commander-room");
+        if (!room) throw new Error("The host has no room");
+        const module = "/src/api.ts";
+        const { api } = await import(module);
+        return (await api.setTableMap(room, "quiet")).table_map;
+      });
+      expect(map).toBe("quiet");
+    }
     await Promise.all(opponents.map(async (page, index) => {
       await page.getByTestId("invite-code").fill(invite!);
       await page.getByTestId("seat-select").selectOption("BCD"[index]);

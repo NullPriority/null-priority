@@ -83,6 +83,8 @@ def _forms(
     for part in parts:
         if part in _CARD_TYPES:
             forms.append(TargetCharacteristicForm(types_all=(part,)))
+        elif part == "non-aura enchantment":
+            forms.append(TargetCharacteristicForm(types_all=("enchantment",), subtypes_none=("aura",)))
         elif part in _SUBTYPES:
             forms.append(TargetCharacteristicForm(subtypes_any=(part,)))
         else:

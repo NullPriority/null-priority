@@ -21,6 +21,11 @@ _SHARED_ROUNDING_SEQUENCE = re.compile(
     r"of their choice\. Round (?P<rounding>up|down) each time\.",
     re.IGNORECASE,
 )
+_HALF_LIFE_DRAIN = re.compile(
+    r"Target opponent loses half their life, rounded up\. "
+    r"You gain life equal to the life lost this way\.",
+    re.IGNORECASE,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -90,12 +95,31 @@ def fractional_player_sequence_template(text):
     return closed_effect_program_template(normalized, compile_component=compile_component)
 
 
+def fractional_player_drain_template(text):
+    if _HALF_LIFE_DRAIN.fullmatch(" ".join(text.strip().split())) is None:
+        return None
+    from ..rules.fractional_player_result_shapes import (
+        HALF_LIFE_DRAIN_TARGET, HALF_LIFE_DRAIN_TEMPLATE, half_life_drain_effect,
+    )
+
+    return FractionalPlayerTemplate(
+        HALF_LIFE_DRAIN_TEMPLATE,
+        (half_life_drain_effect(),),
+        dict(HALF_LIFE_DRAIN_TARGET),
+        (HALF_LIFE_MECHANIC, "cr-119-life", "cr-115-targets"),
+    )
+
+
 def fixed_player_result_template(text,*,source_name=None):
     from .third_life_templates import third_life_effect_template
     third=third_life_effect_template(text)
     if third is not None:return third
     if 'half' in text.casefold():
-        fractional = fractional_player_result_template(text) or fractional_player_sequence_template(text)
+        fractional = (
+            fractional_player_result_template(text)
+            or fractional_player_sequence_template(text)
+            or fractional_player_drain_template(text)
+        )
         if fractional is not None:
             return fractional
     return fixed_life_effect_template(text,source_name=source_name)

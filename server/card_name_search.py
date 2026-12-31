@@ -1,11 +1,12 @@
 """Public Commander name suggestions independent of game state and private libraries."""
 
-from typing import Literal
+from collections.abc import Callable, Iterable
+from typing import Any, Literal
 
 from fastapi import Depends
 from pydantic import Field
 
-from quorune.carddb import CardDatabase
+from quorune.carddb import CardDatabase, CardRecord
 from quorune.util import normalize_card_name
 
 from .request_auth import StrictModel, _guest, _runtime
@@ -14,6 +15,21 @@ from .request_auth import StrictModel, _guest, _runtime
 class CardNameQuery(StrictModel):
     query: str = Field(min_length=2, max_length=200)
     scope: Literal["any", "land", "nonland"] = "any"
+
+
+def card_details(
+    card_db: CardDatabase,
+    names: Iterable[str],
+    card_summary: Callable[[CardRecord], dict[str, Any]],
+) -> dict[str, Any]:
+    """Resolve unique printed card names without fuzzy matching, skipping missing entries."""
+    details: dict[str, Any] = {}
+    for name in dict.fromkeys(names):
+        try:
+            details[name] = card_summary(card_db.lookup(name, fuzzy=False))
+        except KeyError:
+            continue
+    return details
 
 
 def suggest_card_names(

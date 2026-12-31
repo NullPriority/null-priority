@@ -17,10 +17,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 import re
 from typing import Any, Mapping
+from .op_guarded_effect_binder import make_op_guarded_effect_binder
 
-from ..characteristic_evaluation import type_parts
-from .context import SemanticNodeError
-from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
+from .effect_source_binding import bind_controller_source_fields as _bind_source_fields
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -57,44 +56,51 @@ P2_B6_41_OPS: frozenset[str] = frozenset(
 # Generic helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
+from ..target_predicates import battlefield_creature_refs_from_cards
 
 
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
+from .state_access import current_turn_sequence_strict as _current_turn_sequence
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
+from .card_lookup import card_by_ref as _card_by_ref
 
 
-from .semantic_runtime_helpers_01 import shared_card_record_for_1d70c5ca as _card_record_for
+from .card_type_queries import card_record_for_oid_hasattr as _card_record_for
 
 
-from .semantic_runtime_helpers_02 import shared_card_type_line_e0a3a392 as _card_type_line
 
 
-from .semantic_runtime_helpers_03 import shared_card_types_f5a10b6c as _card_types
 
 
-from .semantic_runtime_helpers_03 import shared_is_battlefield_creature_f433ba60 as _is_battlefield_creature
+from .card_type_queries import is_battlefield_creature as _is_battlefield_creature
 
 
 def _card_mana_value(host_or_query: Any, card: Any) -> int:
-    raw = getattr(card, "mana_value", None)
-    if raw is None:
-        ann = getattr(card, "annotations", None)
-        if isinstance(ann, Mapping):
-            raw = ann.get("mana_value")
-    if raw is None:
-        rec = _card_record_for(host_or_query, card)
-        if rec is not None:
-            raw = getattr(rec, "mana_value", None)
-    if isinstance(raw, (int, float)) and not isinstance(raw, bool):
-        return int(raw)
-    if isinstance(raw, str):
-        try:
-            return int(float(raw.strip()))
-        except ValueError:
-            return 0
+    for source in ("card", "ann", "rec"):
+        if source == "card":
+            obj, is_map = card, False
+        elif source == "ann":
+            obj = getattr(card, "annotations", None)
+            if not isinstance(obj, Mapping):
+                continue
+            is_map = True
+        else:
+            obj = _card_record_for(host_or_query, card)
+            if obj is None:
+                continue
+            is_map = False
+        val = obj.get("mana_value") if is_map else getattr(obj, "mana_value", None)
+        if val is None:
+            continue
+        if isinstance(val, (int, float)) and not isinstance(val, bool):
+            return int(val)
+        if isinstance(val, str):
+            try:
+                return int(float(val.strip()))
+            except ValueError:
+                return 0
+        return 0
     return 0
 
 
@@ -138,10 +144,10 @@ def _creature_has_toxic(host_or_query: Any, card: Any) -> bool:
     return False
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_789c30e6 as _ensure_stats_list
+from .state_mutators import ensure_stats_list as _ensure_stats_list
 
 
-from .semantic_runtime_helpers_03 import shared_log_event_1bf4bccd as _log_event
+from .event_logging import log_event_main1_strict as _log_event
 
 
 def _move_card_to_exile(
@@ -158,15 +164,15 @@ def _move_card_to_exile(
             ZoneTransitionOwner(sink).move_card(
                 oid,
                 "exile",
-                controller=owner,
                 exiling_controller=exiling_controller,
+                controller=owner,
             )
             return
         except Exception:
             pass
     state = _resolve_state(sink)
-    old_zone = str(getattr(card, "zone", ""))
-    old_controller = str(getattr(card, "controller", "") or owner)
+    old_zone = str(getattr(card, "zone", "") or "")
+    old_controller = str(getattr(card, "controller", None) or owner)
     players = getattr(state, "players", {}) or {}
     for pseat in (old_controller, owner, exiling_controller):
         ps = players.get(pseat)
@@ -176,40 +182,25 @@ def _move_card_to_exile(
     card.zone = "exile"
     card.controller = owner
     card.tapped = False
-    owner_ps = players.get(owner)
-    if owner_ps is not None:
-        exile_zone = owner_ps.zones.setdefault("exile", [])
-        if oid not in exile_zone:
-            exile_zone.append(oid)
+    dest_player = players.get(owner)
+    if dest_player is not None:
+        dest_zone = dest_player.zones.setdefault("exile", [])
+        if oid not in dest_zone:
+            dest_zone.append(oid)
 
 
 def _draw_one_card(sink: Any, seat: str) -> str | None:
-    if hasattr(sink, "draw_cards"):
-        try:
-            state = _resolve_state(sink)
-            pstate = (getattr(state, "players", None) or {}).get(seat)
-            before = list(pstate.zones.get("hand", [])) if pstate is not None else []
-            sink.draw_cards(seat, 1)
-            after = list(pstate.zones.get("hand", [])) if pstate is not None else []
-            new_oids = [oid for oid in after if oid not in before]
-            return new_oids[0] if new_oids else None
-        except Exception:
-            pass
-    state = _resolve_state(sink)
-    pstate = (getattr(state, "players", None) or {}).get(seat)
-    if pstate is None:
-        return None
-    library = pstate.zones.get("library")
-    if not isinstance(library, list) or not library:
-        return None
-    oid = library.pop(0)
-    hand = pstate.zones.setdefault("hand", [])
-    hand.append(oid)
-    card = (getattr(state, "cards", None) or {}).get(oid)
-    if card is not None:
-        card.zone = "hand"
-        card.controller = seat
-    return str(oid)
+    drawn = draw_one_card(sink, seat)
+    if not drawn:
+        return drawn
+    state = getattr(sink, "state", sink)
+    cards = getattr(state, "cards", None) or {}
+    if drawn in cards:
+        return drawn
+    for oid, card in cards.items():
+        if getattr(card, "ref", None) == drawn:
+            return str(getattr(card, "object_id", None) or oid)
+    return drawn
 
 
 # ---------------------------------------------------------------------------
@@ -217,30 +208,20 @@ def _draw_one_card(sink: Any, seat: str) -> str | None:
 # ---------------------------------------------------------------------------
 
 def legal_battlefield_creatures(host_or_query: Any) -> tuple[str, ...]:
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs = [
-        str(card.ref)
-        for card in cards.values()
-        if getattr(card, "ref", None) and _is_battlefield_creature(host_or_query, card)
-    ]
-    return tuple(sorted(set(refs)))
+    return battlefield_creature_refs_from_cards(
+        host_or_query,
+        is_bf_creature_fn=_is_battlefield_creature,
+    )
 
 
-def legal_controlled_battlefield_creatures(
-    host_or_query: Any,
-    controller: str,
-) -> tuple[str, ...]:
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs = [
-        str(card.ref)
-        for card in cards.values()
-        if getattr(card, "ref", None)
-        and _is_battlefield_creature(host_or_query, card)
-        and str(getattr(card, "controller", "") or "") == controller
-    ]
-    return tuple(sorted(set(refs)))
+from ..target_predicates import legal_controlled_battlefield_creatures as _shared_legal_controlled_bf_creatures
+from .draw_replacements import draw_one_card
+
+
+def legal_controlled_battlefield_creatures(host_or_query: Any, controller: str) -> tuple[str, ...]:
+    return _shared_legal_controlled_bf_creatures(
+        host_or_query, controller, is_bf_creature_fn=_is_battlefield_creature,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -402,13 +383,4 @@ def execute_p2_b6_41_intent(sink: Any, intent: Any) -> tuple[str, dict[str, Any]
 # Stack effect binding
 # ---------------------------------------------------------------------------
 
-def bind_p2_b6_41_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in P2_B6_41_OPS:
-        return None
-    controller, source_ref, bound = _bind_source_fields(item, raw_effect, op)
-    return bound
+bind_p2_b6_41_effect = make_op_guarded_effect_binder(P2_B6_41_OPS, _bind_source_fields)

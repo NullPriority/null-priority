@@ -11,21 +11,20 @@ from typing import Any, Mapping, Sequence
 
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import (
-    shared_card_controller_0e92d43a as _card_controller,
-    shared_card_owner_b8fc6491 as _card_owner,
-    shared_card_record_for_1d70c5ca as _card_record_for,
-    shared_ensure_stats_list_789c30e6 as _ensure_stats_list,
-    shared_log_event_94dfe0c7 as _log_event,
-    shared_remove_from_all_zones_d4d1c28f as _remove_from_all_zones,
-    shared_resolve_card_db_d6935d21 as _resolve_card_db,
-    shared_resolve_state_87928090 as _resolve_state,
-)
-from .semantic_runtime_helpers_02 import (
-    shared_card_by_ref_fb1de3e9 as _card_by_ref,
-    shared_card_type_line_e0a3a392 as _card_type_line,
-)
-from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
+from .card_type_queries import card_record_for_oid_hasattr as _card_record_for
+from .event_logging import log_sink_event as _log_event
+from .state_access import card_controller as _card_controller, card_owner as _card_owner, resolve_card_db as _resolve_card_db, resolve_state as _resolve_state
+from .state_mutators import ensure_stats_list as _ensure_stats_list
+from .zone_move_intent import remove_from_all_player_zones as _remove_from_all_zones
+from .card_type_queries import card_type_line_card_ann_rec_oid_hasattr as _card_type_line
+from .card_lookup import card_by_ref as _card_by_ref
+from .effect_source_binding import bind_controller_source_fields as _bind_source_fields
+from .card_type_queries import card_type_parts_resolved as shared_card_type_parts_resolved
+
+
+def _card_ref(card: Any) -> str:
+    return str(getattr(card, "ref", "") or getattr(card, "object_id", "") or "")
+
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -133,11 +132,7 @@ NAMED_CARD_HAND_DISCARD_AND_SELF_DISCARD_STRIP_INTENT_TYPES: tuple[type[Any], ..
 # ---------------------------------------------------------------------------
 
 
-from .semantic_runtime_helpers_01 import shared_state_cards_list_tuple as _iter_state_cards
-
-
-def _card_ref(card: Any) -> str:
-    return str(getattr(card, "ref", "") or getattr(card, "object_id", "") or "")
+from .state_access import state_cards_list as _iter_state_cards
 
 
 def _card_object_id(card: Any) -> str:
@@ -169,41 +164,7 @@ def _card_type_parts(
     host_or_query: Any,
     card: Any,
 ) -> tuple[frozenset[str], frozenset[str], frozenset[str]]:
-    if card is None:
-        return frozenset(), frozenset(), frozenset()
-    eff = getattr(host_or_query, "_effective_card_data", None)
-    type_line = ""
-    if callable(eff):
-        data = eff(card)
-        if isinstance(data, Mapping):
-            tl = data.get("type_line")
-            if isinstance(tl, str) and tl.strip():
-                type_line = tl.strip()
-    if not type_line:
-        type_line = _card_type_line(host_or_query, card)
-    if not type_line:
-        rec = _card_record_for(host_or_query, card)
-        type_line = str(getattr(rec, "type_line", "") or "") if rec is not None else ""
-    if not type_line:
-        ann = getattr(card, "annotations", None)
-        if isinstance(ann, Mapping):
-            type_line = str(ann.get("type_line") or "")
-    if type_line:
-        types, subtypes, supertypes = type_parts(type_line)
-        return (
-            frozenset(str(t).casefold() for t in types),
-            frozenset(str(s).casefold() for s in subtypes),
-            frozenset(str(s).casefold() for s in supertypes),
-        )
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        types = frozenset(str(t).casefold() for t in (ann.get("types") or ()) if t)
-        subtypes = frozenset(str(s).casefold() for s in (ann.get("subtypes") or ()) if s)
-        supertypes = frozenset(
-            str(s).casefold() for s in (ann.get("supertypes") or ()) if s
-        )
-        return types, subtypes, supertypes
-    return frozenset(), frozenset(), frozenset()
+    return shared_card_type_parts_resolved(host_or_query, card, steps=("eff", "type_line_fn", "rec", "ann"), type_parts_fn=type_parts, type_line_fn=_card_type_line, record_for_fn=_card_record_for, require_card=True, eff_catch=False, eff_require_strip=True, ann_parts_fallback=True)
 
 
 def is_land_card(host_or_query: Any, card: Any) -> bool:

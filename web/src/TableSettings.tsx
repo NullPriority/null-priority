@@ -55,6 +55,7 @@ export function TableSettings({
   arrivalAppearance,
   sizing, meridianOptions,
   sleeveSeat,
+  embedded = false,
 }: {
   ownerName: string;
   value: TablePreferences;
@@ -68,7 +69,9 @@ export function TableSettings({
   sizing?: React.ComponentProps<typeof ViewerSizingSettings>["sizing"];
   meridianOptions?: ReturnType<typeof useMeridianDeviceOptions>;
   sleeveSeat?: string;
+  embedded?: boolean;
 }) {
+  const Container = embedded ? "div" : "details";
   const firstPanel = value.rightRailOrder[0];
   const [sizeZone, setSizeZone] = useState<CardSizeZone>("battlefield");
   const zoneLabel = CARD_SIZE_ZONES.find(([zone]) => zone === sizeZone)?.[1];
@@ -76,8 +79,8 @@ export function TableSettings({
     onChange("rightRailOrder", [panel, ...value.rightRailOrder.filter((item) => item !== panel)]);
   }
   return (
-    <details className="table-settings" data-testid="table-settings" data-meridian-settings={Boolean(meridianOptions) || undefined}>
-      <summary>Table settings</summary>
+    <Container className="table-settings" data-testid="table-settings" data-meridian-settings={Boolean(meridianOptions) || undefined}>
+      {!embedded && <summary>Table settings</summary>}
       <section className="table-settings-owner" aria-label="Settings owner">
         <p>Signed in as <strong>{ownerName}</strong></p>
         <p>Your layout and colors follow this sign-in across games on this server.</p>
@@ -122,14 +125,15 @@ export function TableSettings({
                 <option value="amount">Damage numbers only</option>
               </select>
             </label>}
-          <label>Table environment
+          {meridianOptions.sharedMap ? <div>Table map · {meridianOptions.environment === "quiet" || meridianOptions.environment === "random"
+            ? "Quiet felt" : worlds[meridianOptions.environment].name}</div> : <label>Table environment
             <select value={meridianOptions.environment} disabled={!meridianOptions.scene}
               onChange={event => meridianOptions.update("environment", worldSetting(event.currentTarget.value))}>
               <option value="random">Match the table</option>
               {worldIds.map(key => <option key={key} value={key}>{worlds[key].name}</option>)}
               <option value="quiet">Quiet felt</option>
             </select>
-          </label>
+          </label>}
           {meridianOptions.scene && meridianOptions.motion && meridianOptions.environment!=="quiet" &&
             <small className="environment-hint">
               {meridianOptions.environment==="random" ? "Click an empty part of the table to explore." :
@@ -235,6 +239,6 @@ export function TableSettings({
         </div>
         <small>Zone sizes are relative to the table card size.</small>
       </details>
-    </details>
+    </Container>
   );
 }

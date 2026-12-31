@@ -7,7 +7,7 @@ import unittest
 
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class VariableDrawTests(InheritedNativeFixture, unittest.TestCase):
@@ -25,9 +25,7 @@ class VariableDrawTests(InheritedNativeFixture, unittest.TestCase):
 
     def choose(self, game, **payload):
         command = {"action_id": "choose", **payload}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:D", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:D", command)
         result = scenario.accepted_action(self, game.act, "pilot:A", command)
 
     def exercise(self, name, before, after, *, decline=False, restricted=False):

@@ -1,4 +1,5 @@
 import { useAmbientDraw } from "./useIdleVisit";
+import { puckPose } from "./slabLabelPose";
 import { enamel } from "../keywordColor";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
@@ -7,6 +8,7 @@ import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.j
 import type { BattlefieldAbilityBadge } from "../../CardConditions";
 import type { CardPlacement } from "./boardLayout";
 import { hash } from "./atlas/motionMath";
+import { reducedMotionQuery } from "../../reducedMotion";
 
 const miss=()=>undefined;
 function badgeKey(b:BattlefieldAbilityBadge) { return b.glyph || b.keyword; }
@@ -114,18 +116,15 @@ export function usePuckKit(rows: readonly CardPlacement[]) {
 export function Pucks({row,kit,width,depth}:{row:CardPlacement;kit:ReturnType<typeof usePuckKit>;width:number;depth:number}) {
   if(!row.card?.abilities?.length||row.zone||row.relation)return null;
   const symbols=visiblePucks(row.card.abilities);
-  const split=Math.max(3,Math.ceil(symbols.length/2));
-  const side=Math.min(Math.max(14,Math.min(width,depth)*.273),depth*.90/(split*1.046),width*.336);
-  const pitch=side*1.046;
-  const start=-depth*.5+Math.min(depth*.193,(depth-(split-1)*pitch)*.49);
   return <group dispose={null}>
     {symbols.map((key,i)=>{
       const material=kit.materials.get(key);
       if(!material)return null;
-      const x=(i<split?-1:1)*(width*.5-side*.34);
-      const z=start+(i%split)*pitch;
+      const rest=puckPose(width,depth,symbols.length,i);
+      const opposite=puckPose(depth,width,symbols.length,i);
       return <mesh key={i+"-"+key} geometry={kit.geometry} material={material}
-        position={[x,side*.14,z]} scale={side} raycast={miss} castShadow/>;
+        userData={{slabLabel:{rest,opposite,puck:true}}}
+        position={[rest.x,rest.y,rest.z]} scale={rest.width} raycast={miss} castShadow/>;
     })}
   </group>;
 }
@@ -139,7 +138,7 @@ export function usePermanentClock(active:boolean){
   const tick=useRef({moving:false,seconds:0});
   useLayoutEffect(()=>{
     const doc=canvas.ownerDocument,owner=doc.defaultView!;
-    const media=owner.matchMedia("(prefers-reduced-motion: reduce)");
+    const media=reducedMotionQuery(owner);
     const refresh=()=>{
       tick.current.moving=active&&!doc.hidden&&!media.matches;
       invalidate();

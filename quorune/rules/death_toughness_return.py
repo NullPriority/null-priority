@@ -1,6 +1,8 @@
 """One optional owned creature card, bounded by its triggering death's sealed toughness."""
 from collections.abc import Mapping
-from _quorune_rules_native import native_death_toughness_return_matches, native_death_toughness_shape
+from ..native_rules import native
+native_death_toughness_return_matches = native.native_death_toughness_return_matches
+native_death_toughness_shape = native.native_death_toughness_shape
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..replacement.immutable import FrozenMap, thaw_value
 from ..util import stable_json

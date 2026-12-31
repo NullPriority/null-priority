@@ -17,10 +17,19 @@ from ..semantic_runtime.combat_triggers_wayta_sergeant_runtime import (
 )
 from .model import (
     ObjectChoice,
+    ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    choice_source_binding,
+    intent_completion,
+    reject_auto_continue_response,
+    requested_preparation,
+    shared_bind_continuation_source,
+    shared_choice_source_binding_and_target,
+    shared_validate_version_and_actor,
 )
 from ..semantic_runtime.combat_triggers_05_runtime import (
     KATE_STEWART_ATTACK_HANDLER_ID,
@@ -33,9 +42,6 @@ from ..semantic_runtime.combat_triggers_05_runtime import (
     THRILL_KILL_NAME,
     THRILL_KILL_RUNTIME_DEPS,
     ThrillKillPaySquadCostIntent,
-)
-from .model import (
-    ScalarChoice,
 )
 from ..semantic_runtime.combat_triggers_10_runtime import (
     DONAL_CAPABILITY,
@@ -52,13 +58,6 @@ from ..semantic_runtime.combat_triggers_10_runtime import (
     DonalHeraldOfWingsCopyIntent,
     SmokeBlessingDeathIntent,
     SmokeSpiritsAidIntent,
-)
-from .model import (
-    ScalarChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
 from ..semantic_runtime.combat_triggers_16_runtime import (
     MAEVE_CAPABILITY,
@@ -101,23 +100,15 @@ from ..semantic_runtime.combat_triggers_19_runtime import (
 from ..semantic_runtime.combat_triggers_vigor_agrus_runtime import (
     AGRUS_KOS_CAPABILITY,
     AGRUS_KOS_HANDLER_ID,
-    AGRUS_KOS_NAME,
     AGRUS_KOS_OP,
     VIGOR_MORTIS_CAPABILITY,
     VIGOR_MORTIS_HANDLER_ID,
-    VIGOR_MORTIS_NAME,
     VIGOR_MORTIS_OP,
     AgrusKosAttackPumpIntent,
     VigorMortisIntent,
     _resolve_target_ref,
     _was_green_spent,
 )
-from .model import (
-    SemanticChoiceCompletion,
-    SemanticChoicePreparation,
-)
-from .model import automatic_preparation, intent_completion, requested_preparation
-from .model import choice_source_binding
 
 
 # === p2_b2_25_choices ===
@@ -148,14 +139,9 @@ def _build_intent(effect: Mapping[str, Any], selected: list[tuple[str, str, str]
     )
 
 
-def _parse_selected(raw: Any) -> list[tuple[str, str, str]]:
-    result: list[tuple[str, str, str]] = []
-    if not raw:
-        return result
-    for entry in raw:
-        if isinstance(entry, (list, tuple)) and len(entry) == 3:
-            result.append((str(entry[0]), str(entry[1]), str(entry[2])))
-    return result
+from .response_extraction import shared_extract_flat_str_for_keys, shared_extract_scalar_for_keys, shared_extract_single_ref_for_keys
+from .response_ref_lists import shared_parse_selected_triples as _parse_selected
+from .model import build_auto_prepare_with_source
 
 
 @dataclass(frozen=True, slots=True)
@@ -522,11 +508,7 @@ class SmokeSpiritsAidChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_121",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b4_01_version") != 1:
-            raise SemanticChoiceError("Smoke Spirits' Aid effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Smoke Spirits' Aid requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b4_01_version", "Smoke Spirits' Aid effect version is invalid", "Smoke Spirits' Aid requires a valid actor")
         source_ref = str(effect.get("_source_ref") or "")
         x_value = max(0, int(effect.get("_x_value", effect.get("x_value", 0)) or 0))
         target_refs = tuple(str(r) for r in (effect.get("_target_refs") or ()))
@@ -572,11 +554,7 @@ class SmokeBlessingDeathChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_121",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b4_01_version") != 1:
-            raise SemanticChoiceError("Smoke Blessing death trigger version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Smoke Blessing death trigger requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b4_01_version", "Smoke Blessing death trigger version is invalid", "Smoke Blessing death trigger requires a valid actor")
         enchanted_controller = str(effect.get("_enchanted_controller") or "")
         intent = SmokeBlessingDeathIntent(
             actor=actor,
@@ -618,11 +596,7 @@ class DonalHeraldOfWingsChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_121",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b4_01_version") != 1:
-            raise SemanticChoiceError("Donal, Herald of Wings effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Donal, Herald of Wings requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b4_01_version", "Donal, Herald of Wings effect version is invalid", "Donal, Herald of Wings requires a valid actor")
         source_oid = str(effect.get("_source_object_id") or "")
         source_stack_ref = str(effect.get("_source_stack_ref") or "")
         snap = dict(effect.get("_spell_snapshot") or {})
@@ -693,29 +667,13 @@ P2_B4_01_CHOICE_HANDLERS = (
 
 # === p2_b6_56_choices ===
 def _extract_scalar(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, Mapping):
-        for key in (field_name, "value", "choice", "vote", "outcome"):
-            val = response.get(key)
-            if isinstance(val, str):
-                return val
-    raise SemanticChoiceError(
-        f"Expected scalar string response for '{field_name}', got {type(response).__name__}"
-    )
+    return shared_extract_flat_str_for_keys(response, field_name, ("value", "choice", "vote", "outcome"))
 
 
 def _extract_single_ref(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, (list, tuple)) and len(response) == 1 and isinstance(response[0], str):
-        return response[0]
-    if isinstance(response, Mapping):
-        for key in (field_name, "target_ref", "selected_ref", "ref", "value", "choice"):
-            if key in response:
-                return _extract_single_ref(response[key], field_name)
-    raise SemanticChoiceError(
-        f"Expected single ref response for '{field_name}', got {type(response).__name__}"
+    return shared_extract_single_ref_for_keys(
+        response, field_name, ('target_ref', 'selected_ref', 'ref', 'value', 'choice'),
+        error_template="Expected single ref response for '{field}', got {type}",
     )
 
 
@@ -1081,14 +1039,12 @@ P2_B6_56_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 # === p2_b7_24_choices ===
 def _extract_destination(response: Any) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, Mapping):
-        for key in ("destination", "value", "choice"):
-            if key in response:
-                return _extract_destination(response[key])
-    raise SemanticChoiceError(
-        f"Expected destination string for '{SWEEP_AWAY_NAME}', got {response!r}"
+    return shared_extract_scalar_for_keys(
+        response,
+        "destination",
+        ("value", "choice"),
+        recursive=True,
+        error_template=f"Expected destination string for '{SWEEP_AWAY_NAME}', got {{response!r}}",
     )
 
 
@@ -1150,9 +1106,7 @@ class SweepAwayChoiceHandler:
                 ),
             )
 
-        continuation = dict(effect)
-        continuation["controller"] = controller
-        continuation["source_ref"] = source_ref
+        continuation = shared_bind_continuation_source(effect, controller, source_ref)
         continuation["target_ref"] = target_ref
         continuation["was_attacking"] = True
 
@@ -1297,11 +1251,9 @@ class VigorMortisChoiceHandler:
         target_ref = _resolve_target_ref(effect, item)
         green_spent = _was_green_spent(effect, item)
 
-        cont = dict(effect)
-        cont["controller"] = controller
-        cont["source_ref"] = source_ref
-        if source_object_id:
-            cont["source_object_id"] = source_object_id
+        cont = shared_bind_continuation_source(
+            effect, controller, source_ref, source_object_id=source_object_id,
+        )
         cont["target_ref"] = target_ref
         cont["green_spent"] = green_spent
 
@@ -1317,11 +1269,7 @@ class VigorMortisChoiceHandler:
         effect: Mapping[str, Any],
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller, source_ref = choice_source_binding(effect, item)
-        source_object_id = str(
-            effect.get("source_object_id") or getattr(item, "source_object_id", "") or ""
-        )
-        target_ref = str(effect.get("target_ref") or _resolve_target_ref(effect, item))
+        controller, source_ref, source_object_id, target_ref = shared_choice_source_binding_and_target(effect, item, _resolve_target_ref)
         green_spent = _was_green_spent(effect, item)
         intent = VigorMortisIntent(
             controller=controller,
@@ -1348,33 +1296,54 @@ class AgrusKosAttackPumpChoiceHandler:
     capability_dependencies: tuple[str, ...] = (AGRUS_KOS_CAPABILITY,)
 
     def prepare(
-        self,
-        host_or_query: Any,
-        item: Any,
-        effect: Mapping[str, Any],
+        self, effect: Mapping[str, Any], context: Any, legacy_effect: Mapping[str, Any] | None = None,
     ) -> SemanticChoicePreparation:
-        controller, source_ref = choice_source_binding(effect, item)
-        source_object_id = str(
-            effect.get("source_object_id") or getattr(item, "source_object_id", "") or ""
-        )
-        cont = dict(effect)
-        cont["controller"] = controller
-        cont["source_ref"] = source_ref
-        if source_object_id:
-            cont["source_object_id"] = source_object_id
+        from ..entity_models import StackItem
+        from .context import SemanticChoiceContext
+        from .defaults import round_source
 
+        reason = "resolve_agrus_kos_attack_pump"
+        if legacy_effect is not None and isinstance(context, StackItem):
+            # Historical direct calls commit their one intent in complete().
+            return build_auto_prepare_with_source(legacy_effect, context, reason=reason)
+        if (legacy_effect is not None or not isinstance(context, SemanticChoiceContext)
+                or not isinstance(effect, Mapping)
+                or set(effect) != {"op", "p2_b7_39_version", "player", "controller", "source_ref", "source_object_id"}
+                or effect["op"] != self.operation or type(effect["p2_b7_39_version"]) is not int
+                or effect["p2_b7_39_version"] != self.schema_version):
+            raise SemanticChoiceError("Invalid automatic attack trigger descriptor")
+        actor = context.actor
+        origin = getattr(context.query, "resolution_source", None)
+        if (origin is None or type(actor) is not str or not actor or actor not in context.query.active_seats
+                or actor != context.stack_controller or effect["controller"] != actor or effect["player"] != actor
+                or not context.semantic_program_id or context.card_ref is not None
+                or origin.stack_ref != context.stack_ref or not origin.card_ref or origin.card_ref != context.source_ref
+                or not origin.object_id or origin.object_id != context.source_object_id
+                or effect["source_object_id"] != origin.object_id
+                or origin.logical_object_id != context.source_logical_object_id
+                # The historical binder defaults source_ref to the enclosing stack reference.
+                or effect["source_ref"] not in (origin.card_ref, origin.stack_ref)):
+            raise SemanticChoiceError("Automatic attack trigger lost its controller or source")
+        parent = round_source(context.query, context.stack_ref, actor, context.semantic_program_id)
+        if parent is None or parent.kind not in {"triggered_ability", "triggered_ability_copy"}:
+            raise SemanticChoiceError("Automatic attack trigger requires a resolving ability")
         return automatic_preparation(
-            reason="resolve_agrus_kos_attack_pump",
-            continuation_effect=FrozenMap(cont),
+            reason=reason, continuation_effect=effect,
+            intent=AgrusKosAttackPumpIntent(
+                controller=actor, stack_ref=origin.stack_ref, source_ref=origin.card_ref,
+                source_object_id=origin.object_id, source_logical_object_id=origin.logical_object_id,
+            ),
         )
 
     def complete(
-        self,
-        host_or_query: Any,
-        item: Any,
-        effect: Mapping[str, Any],
-        response: Any,
+        self, continuation: Any, response: Any, query: Any, legacy_response: Any = ...,
     ) -> SemanticChoiceCompletion:
+        from ..entity_models import StackItem
+
+        if (legacy_response is not None or not isinstance(response, StackItem)
+                or not isinstance(query, Mapping) or query.get("op") != self.operation):
+            reject_auto_continue_response("Automatic attack triggers have no interactive completion")
+        item, effect = response, query
         controller, source_ref = choice_source_binding(effect, item)
         source_object_id = str(
             effect.get("source_object_id") or getattr(item, "source_object_id", "") or ""

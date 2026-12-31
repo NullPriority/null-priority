@@ -69,6 +69,12 @@ def fixed_stack_spell_copy_node_capabilities(*, effects, target_schema, mechanic
     if STACK_SPELL_COPY_MECHANIC not in mechanics:
         return ()
     if len(effects) == 2:
+        from ..stack_spell_copy_model import opposing_spell_pair
+
+        pair, schema, required = opposing_spell_pair()
+        if (tuple(effects) == pair and target_schema == schema and type(target_schema["count"]) is int
+                and target_schema["source_exclusion"] is True and mechanics.issuperset(required)):
+            return (STACK_SPELL_COPY_CAPABILITY, "target.revalidate_resolution")
         for controlled in (False, True):
             spec = FixedStackSpellCopySpec(controlled)
             if tuple(effects) == (*spec.effects, *spec.effects) and target_schema == spec.target_schema:

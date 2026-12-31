@@ -38,6 +38,7 @@ from quorune.trigger_batches import begin_pending_trigger_placement
 from quorune.trigger_processing import begin_pending_trigger_batch, enqueue_trigger_batch
 from quorune.turn_history import last_turn_action_count, record_committed_land_play
 from scripts.build_test_database import build_fixture_database
+from tests.engine_card_fixture_support import build_card_instance
 
 
 def _fixture_db(tmp: TemporaryDirectory) -> tuple[CardDatabase, DeckDefinition]:
@@ -84,15 +85,14 @@ def _card(
     owner: str = "A",
     annotations: dict | None = None,
 ) -> CardInstance:
-    return CardInstance(
-        object_id=object_id,
-        ref=object_id,
-        oracle_id=object_id,
-        printed_name="Probe",
-        owner=owner,
-        controller=owner,
+    return build_card_instance(
+        object_id,
+        object_id,
+        object_id,
+        "Probe",
+        owner,
         zone=zone,
-        annotations=dict(annotations or {}),
+        annotations=annotations,
     )
 
 

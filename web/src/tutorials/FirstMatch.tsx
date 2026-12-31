@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { api, type Room } from "../api";
+import { api, errorMessage, type Room } from "../api";
 import { selectedPrint } from "./selectedPrints";
 import { modelId, pairings, starterInput, starters, type Starter } from "./starters";
 import styles from "./tutorial.module.css";
@@ -77,7 +77,7 @@ export default function FirstMatch({ onExit, onHome, permission, onRoom }: First
       try{ localStorage.setItem("np:starter:"+room.room_id,"1"); }catch{ /* fallback art remains available */ }
       onRoom(room, created.invite_code);
     } catch (e) {
-      if (alive.current) setProblem(e instanceof Error ? e.message : "Couldn’t prepare the table. Please try again.");
+      if (alive.current) setProblem(errorMessage(e, "Couldn’t prepare the table. Please try again."));
     } finally {
       window.clearInterval(refresh);
       window.clearInterval(timer);

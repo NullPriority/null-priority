@@ -15,7 +15,8 @@ import unittest
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, Event, GameConfig, PlayerState, StackItem
+from quorune.model import CardInstance, GameConfig, StackItem
+from tests.engine_card_fixture_support import build_card_instance, make_namespace_state
 from quorune.oracle_ir import compile_oracle_card
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
@@ -33,6 +34,7 @@ from quorune.semantic_runtime.combat_triggers_tactical_battle_runtime import (
     total_controlled_creature_power,
 )
 from tests.common import resolve_pinned_card_db
+from fake_runtime_support import ConfigurableEventSink
 
 HILL_GIANT_OID = "342199e0-15b6-4824-83da-25caef2592b3"
 GRIZZLY_BEARS_OID = "14c8f55d-d177-4c25-a931-ebeb9e6062a0"
@@ -42,27 +44,10 @@ RUNECLAW_BEAR_OID = "ec49dfcf-d16d-4621-af4b-4a6f09043221"
 SILVER_KNIGHT_OID = "aa7cd6e6-35a6-4c18-9d66-dc2a95206401"
 
 
-class _DummySink:
-    def __init__(self, state: SimpleNamespace, card_db: CardDatabase | None = None) -> None:
-        self.state = state
-        self.card_db = card_db
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        next_id = len(self.state.events) + 1
-        self.state.events.append(
-            Event(
-                event_id=next_id,
-                revision=next_id,
-                turn_sequence=self.state.turn_sequence,
-                active_player=actor,
-                phase="combat",
-                step="declare_blockers",
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
+class _DummySink(ConfigurableEventSink):
+    _active_player_mode = "actor"
+    _phase = "combat"
+    _step = "declare_blockers"
 
 
 def _make_card(
@@ -79,21 +64,11 @@ def _make_card(
     counters: dict[str, int] | None = None,
     annotations: dict | None = None,
 ) -> CardInstance:
-    card = CardInstance(
-        object_id=object_id,
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=printed_name,
-        marked_damage=marked_damage,
-        annotations=dict(annotations or {}),
-        zone=zone,
-        owner=owner,
-        controller=controller,
+    return build_card_instance(
+        object_id, ref, oracle_id, printed_name, owner,
+        controller=controller, zone=zone, tapped=tapped, marked_damage=marked_damage,
+        counters=counters, annotations=annotations,
     )
-    card.tapped = tapped
-    if counters is not None:
-        card.counters = dict(counters)
-    return card
 
 
 def _make_state(
@@ -102,20 +77,13 @@ def _make_state(
     turn_sequence: int = 1,
     combat: SimpleNamespace | None = None,
 ) -> SimpleNamespace:
-    players = {
-        "P1": PlayerState(seat="P1", name="P1", in_game=True),
-        "P2": PlayerState(seat="P2", name="P2", in_game=True),
-    }
-    players["P1"].life = 40
-    players["P2"].life = 40
-    return SimpleNamespace(
+    return make_namespace_state(
+        seats=("P1", "P2"),
         cards=cards,
-        players=players,
-        events=[],
-        annotations=[],
-        turn_order=["P1", "P2"],
+        lives={"P1": 40, "P2": 40},
         turn_sequence=turn_sequence,
         combat=combat,
+        include_combat=True,
     )
 
 

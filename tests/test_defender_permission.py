@@ -9,7 +9,7 @@ from pathlib import Path
 import tempfile
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup, native_database_teardown
+from native_database_fixture import native_database_teardown
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.record import authoritative_state_hash
 from scripts.build_test_database import build_fixture_database
@@ -26,6 +26,7 @@ from quorune.semantic_runtime.conditional_continuous import ConditionalDefenderP
 from quorune.semantic_runtime.context import SemanticNodeError
 from native_database_fixture import bound_native_database_setup
 from native_database_fixture import finish_bound_native_database
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 class DefenderPermissionCompilerTests(unittest.TestCase):
@@ -169,6 +170,7 @@ class DefenderPermissionCompilerTests(unittest.TestCase):
                     DefenderAttachmentPermissionHandler().validate({**descriptor, "scope": "all_creatures"})
 
 
+@bind_witness_methods(witnesses.BoundEffectProgramRuntimeTests, "session", "add", "ready", "checkpoint", "resolve", "replay")
 class DefenderPermissionRuntimeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -177,12 +179,6 @@ class DefenderPermissionRuntimeTests(unittest.TestCase):
         finish_bound_native_database(cls, path, deck_name='Defender permission witness')
 
     tearDownClass = native_database_teardown()
-    session=witnesses.BoundEffectProgramRuntimeTests.session
-    add=witnesses.BoundEffectProgramRuntimeTests.add
-    ready=witnesses.BoundEffectProgramRuntimeTests.ready
-    checkpoint=witnesses.BoundEffectProgramRuntimeTests.checkpoint
-    resolve=witnesses.BoundEffectProgramRuntimeTests.resolve
-    replay=witnesses.BoundEffectProgramRuntimeTests.replay
 
     def attackers(self,session):
         engine=session.engine;engine.permissions.invalidate_current()

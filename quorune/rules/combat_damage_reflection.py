@@ -4,9 +4,7 @@ from __future__ import annotations
 
 from ..replacement_shield_model import (
     EYE_FOR_AN_EYE_CAPABILITY,
-    EYE_FOR_AN_EYE_KIND,
     MIRROR_STRIKE_CAPABILITY,
-    MIRROR_STRIKE_KIND,
     ResolvedNextSourceDamageReflect,
     ResolvedUnblockedAttackerRedirect,
 )

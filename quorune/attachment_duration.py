@@ -45,7 +45,7 @@ class AttachmentDuration:
 
 
 def validate_attachment_duration(effect: Any, locked: tuple[Any, ...]) -> None:
-    from .continuous_effect_model import (
+    from .continuous_effect_values import (
         ContinuousEffectDuration, ContinuousEffectOrigin, ContinuousObjectIdentity,
     )
     facts = effect.attachment_duration

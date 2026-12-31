@@ -13,6 +13,7 @@ from .reanimation_capability_shapes import (
     fixed_target_reanimation_node_capabilities, ordered_graveyard_reanimation_runtime_dependencies,
     relative_target_reanimation_node_capabilities,
 )
+from .rdup_5_common import is_closed_node_capabilities_program
 
 
 def reanimation_entry_counter_node_capabilities(*,effects,target_schema,mechanic_ids):
@@ -45,8 +46,7 @@ def reanimation_entry_counter_node_capabilities(*,effects,target_schema,mechanic
 
 
 def is_closed_reanimation_entry_counter_program(program):
-    required=reanimation_entry_counter_node_capabilities(effects=program.effects,target_schema=program.target_schema,mechanic_ids=program.coverage)
-    return bool(required) and set(required)<=set(program.capability_dependencies)
+    return is_closed_node_capabilities_program(reanimation_entry_counter_node_capabilities, program)
 
 
 def reanimation_entry_counter_runtime_dependencies(program):

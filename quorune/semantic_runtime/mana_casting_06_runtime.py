@@ -8,24 +8,29 @@ from dataclasses import dataclass
 import re
 from typing import Any, Mapping
 
-from .context import ReadOnlyHandlerContext, SemanticNodeError
+from .context import (
+    ReadOnlyHandlerContext,
+    SemanticNodeError,
+    shared_bind_versioned_actor_source,
+    shared_resolve_state_cards,
+    shared_resolve_state_player,
+)
 from .intents import IntentPlan
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
-from .semantic_runtime_helpers_01 import shared_card_controller_0e92d43a as _card_controller
-from .semantic_runtime_helpers_01 import shared_card_owner_b8fc6491 as _card_owner
-from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_battlefield
-from .semantic_runtime_helpers_01 import shared_resolve_card_db_d6935d21 as _resolve_card_db
-from .semantic_runtime_helpers_02 import shared_lookup_card_record_f7917812 as _lookup_card_record
-from .semantic_runtime_helpers_03 import shared_card_type_line_53d94f30 as _card_type_line
-from .semantic_runtime_helpers_03 import shared_is_land_64c1fcf1 as _is_land
-from .semantic_runtime_helpers_03 import shared_log_event_69e6ee2a as _log_event
-from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
-from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
+from .state_access import resolve_state as _resolve_state
+from .state_access import current_turn_sequence as _current_turn_sequence
+from .card_lookup import card_by_object_id_or_ref as _card_by_object_id_or_ref
+from .state_access import card_controller as _card_controller
+from .state_access import card_owner as _card_owner
+from .state_access import on_battlefield as _on_battlefield
+from .card_type_queries import card_type_line_card_ann_copied_attr as _card_type_line
+from .card_type_queries import is_land_card_or_flag as _is_land
+from .event_logging import log_event_raw_active as _log_event
+from .stack_item_queries import require_current_resolving_item as _require_current_resolving_item
+from .effect_source_binding import shared_bind_actor_source_fields
+from .card_type_queries import is_card_type_or_annotation_flag as shared_is_card_type_or_annotation_flag
+from .zone_target_queries import zone_seat_matching_refs as shared_zone_seat_matching_refs
 
 
 # === p2_b2_15_runtime ===
@@ -652,28 +657,23 @@ def _is_tapped(card: Any) -> bool:
 
 
 def _is_creature(host_or_query: Any, card: Any) -> bool:
+    if card is None:
+        return False
     tl = _card_type_line(host_or_query, card)
     if tl and "creature" in type_parts(tl)[0]:
         return True
-    annotations = getattr(card, "annotations", None)
-    if isinstance(annotations, Mapping):
-        if annotations.get("is_creature") is True:
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        if ann.get("is_creature") is True:
             return True
-        added = annotations.get("added_types")
-        if isinstance(added, (list, tuple, set, frozenset)):
-            if any(str(t).lower() == "creature" for t in added):
-                return True
+        added = ann.get("added_types")
+        if isinstance(added, (list, tuple, set, frozenset)) and any(str(t).strip().lower() == "creature" for t in added):
+            return True
     return False
 
 
 def _is_artifact(host_or_query: Any, card: Any) -> bool:
-    tl = _card_type_line(host_or_query, card)
-    if tl and "artifact" in type_parts(tl)[0]:
-        return True
-    annotations = getattr(card, "annotations", None)
-    if isinstance(annotations, Mapping) and annotations.get("is_artifact") is True:
-        return True
-    return False
+    return shared_is_card_type_or_annotation_flag(host_or_query, card, "artifact", "is_artifact", card_type_line_fn=_card_type_line, type_parts_fn=type_parts)
 
 
 
@@ -681,9 +681,7 @@ def _is_artifact(host_or_query: Any, card: Any) -> bool:
 
 
 def _player_stats_dict(host_or_query: Any, seat: str) -> dict[str, Any] | None:
-    state = _resolve_state(host_or_query)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(seat)
+    state, pstate = shared_resolve_state_player(host_or_query, seat, _resolve_state)
     if pstate is None:
         return None
     stats = getattr(pstate, "stats", None)
@@ -699,8 +697,7 @@ def _player_stats_dict(host_or_query: Any, seat: str) -> dict[str, Any] | None:
 
 def legal_waterbend_helpers(host_or_query: Any, seat: str) -> tuple[str, ...]:
     """Sorted refs of untapped artifacts and creatures controlled by ``seat``."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if not _on_battlefield(card):
@@ -724,9 +721,7 @@ def crashing_wave_recorded_x(
     """Read the waterbend {X} value recorded on PlayerState.stats."""
     if not source_ref:
         return 0
-    state = _resolve_state(host_or_query)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(actor)
+    state, pstate = shared_resolve_state_player(host_or_query, actor, _resolve_state)
     if pstate is None:
         return 0
     stats = getattr(pstate, "stats", None)
@@ -747,21 +742,17 @@ def legal_battlefield_creatures(host_or_query: Any) -> tuple[str, ...]:
     """Sorted refs of all creatures on the battlefield."""
     state = _resolve_state(host_or_query)
     cards = getattr(state, "cards", None) or {}
-    refs: list[str] = []
-    for card in cards.values():
-        if not _on_battlefield(card):
-            continue
-        if _is_creature(host_or_query, card):
-            ref = str(getattr(card, "ref", "") or "")
-            if ref and ref not in refs:
-                refs.append(ref)
-    return tuple(sorted(refs))
+    refs = [
+        str(card.ref)
+        for card in cards.values()
+        if getattr(card, "ref", None) and _on_battlefield(card) and _is_creature(host_or_query, card)
+    ]
+    return tuple(sorted(set(refs)))
 
 
 def legal_tapped_opponent_creatures(host_or_query: Any, seat: str) -> tuple[str, ...]:
     """Sorted refs of tapped creatures on the battlefield controlled by opponents."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if not _on_battlefield(card):
@@ -780,19 +771,14 @@ def legal_tapped_opponent_creatures(host_or_query: Any, seat: str) -> tuple[str,
 
 def legal_controlled_lands(host_or_query: Any, seat: str) -> tuple[str, ...]:
     """Sorted refs of lands on the battlefield controlled by ``seat``."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs: list[str] = []
-    for card in cards.values():
-        if not _on_battlefield(card):
-            continue
-        if _card_controller(card) != seat:
-            continue
-        if _is_land(host_or_query, card):
-            ref = str(getattr(card, "ref", "") or "")
-            if ref and ref not in refs:
-                refs.append(ref)
-    return tuple(sorted(refs))
+    return shared_zone_seat_matching_refs(
+        host_or_query,
+        seat,
+        in_zone_fn=_on_battlefield,
+        seat_fn=_card_controller,
+        predicate_fn=_is_land,
+        sort=True,
+    )
 
 
 def trigger_fatal_fissure_if_died(
@@ -1003,10 +989,7 @@ def bind_p2_b5_54_effect(
     op = str(raw_effect.get("op") or "")
     if op not in P2_B5_54_OPS:
         return None
-    if raw_effect.get("p2_b5_54_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b5_54_version for {op}")
-
-    bound, controller, source_ref = shared_bind_actor_source_fields(host, item, raw_effect)
+    bound, controller, source_ref = shared_bind_versioned_actor_source(host, item, raw_effect, version_key="p2_b5_54_version", op=op, bind_fn=shared_bind_actor_source_fields)
 
     item_ctx = getattr(item, "context", None)
     if isinstance(item_ctx, Mapping):

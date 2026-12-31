@@ -5,6 +5,8 @@ from collections.abc import Mapping
 from ..counter_bound_attack_model import COUNTER_BOUND_ATTACK_CAPABILITY, COUNTER_BOUND_ATTACK_OPERATION
 from ..object_predicate import ObjectQuerySpec
 from ..replacement.immutable import FrozenMap
+from .rdup_5_common import is_closed_typed_program
+from .spell_closure_common import is_unconditional_direct_spell_program
 
 
 KEEP_COUNTER_FIELD = "keep_creature_with_counter"
@@ -50,9 +52,7 @@ def keep_counter_runtime_dependencies(program):
     caps = keep_counter_node_capabilities(
         effects=program.effects, target_schema=program.target_schema, mechanic_ids=program.coverage,
     )
-    if (not caps or (program.event, program.active_zone) != ("resolve", "stack")
-            or not program.ability_id.startswith("spell:") or program.event_condition is not None
-            or program.handlers or program.cost_schema is not None or program.requires_arbiter):
+    if (not caps or not is_unconditional_direct_spell_program(program) or program.requires_arbiter):
         raise ValueError("Counter-marked retention requires its closed untargeted spell")
     return caps
 
@@ -80,8 +80,4 @@ def keep_counter_followups(kept_refs, identities, *, actor, source):
 
 
 def is_closed_keep_counter_program(program):
-    try:
-        required = keep_counter_runtime_dependencies(program)
-    except (TypeError, ValueError):
-        return False
-    return bool(required and set(required) <= set(program.capability_dependencies))
+    return is_closed_typed_program(keep_counter_runtime_dependencies, program)

@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import scenario_protocol_fixture as scenario
-import os
 import unittest
 
 from quorune.carddb import CardDatabase
@@ -16,7 +15,7 @@ from quorune.rules.crew_capability_shapes import (
     self_vehicle_animation_effect,
     self_vehicle_animation_node_capabilities,
 )
-from common import resolve_pinned_card_db
+from common import packet_without_decision_capability, resolve_pinned_card_db
 
 PINNED_DB = resolve_pinned_card_db()
 
@@ -313,8 +312,27 @@ class Batch1F4Tests(unittest.TestCase):
             eq_dmg.bind_damage(redirected, item, eq_dmg.effect()),
             {"op": "damage", "source": "$source", "target": "C", "amount": 2},
         )
-        # Zero equipped creatures -> None.
-        self.assertIsNone(eq_dmg.bind_damage(make_host((unequipped, opp_eq)), item, eq_dmg.effect()))
+        # CR 508.5. The source left combat after an effect reselected C's
+        # planeswalker. Count A's surviving equipped creatures, not the attacker.
+        from quorune.combat_relationship_state import AttackDeclarationAssignment
+
+        detached = make_host((other_eq, opp_eq), combat_target=None)
+        detached.state.players = {"A": object(), "B": object(), "C": object()}
+        edge = AttackDeclarationAssignment("obj-barret", "walker-c", "planeswalker", "C", "walker-log")
+        last = {"attacker": attacker.logical_object_id, **edge.target_context}
+        detached.state.combat.last_attacks = {"obj-barret": last}
+        self.assertEqual(
+            eq_dmg.bind_damage(detached, item, eq_dmg.effect()),
+            {"op": "damage", "source": "$source", "target": "C", "amount": 1},
+        )
+        for row in (None, {**last, "attacker": "new-incarnation"},
+                    {**last, "defending_player": "unknown"}, {**last, "logical_object_id": None}):
+            detached.state.combat.last_attacks = {} if row is None else {"obj-barret": row}
+            with self.assertRaises(ValueError):
+                eq_dmg.bind_damage(detached, item, eq_dmg.effect())
+        # Zero equipped creatures still requires a valid live attack.
+        bare = make_card("obj-barret", "battlefield", "A", ("creature",), lid="log-barret")
+        self.assertIsNone(eq_dmg.bind_damage(make_host((bare, unequipped, opp_eq)), item, eq_dmg.effect()))
         # Departed defender -> None.
         self.assertIsNone(eq_dmg.bind_damage(make_host((barret,), active_seats=("A", "C")), item, eq_dmg.effect()))
         # Tampered transition event_id -> ValueError.
@@ -479,20 +497,27 @@ class Batch1F4Tests(unittest.TestCase):
         self.assertTrue(static.exact)
         self.assertEqual(static.template_id, "global-source-controller-attack-v1")
         trig = next(n for n in ir.faces[0].nodes if n.kind == "triggered_ability")
-        self.assertEqual(trig.template_id, "combat-calligrapher-inkling-attack-trigger-v1")
+        self.assertTrue(trig.exact and trig.lowerable, ir.material_residuals)
+        self.assertEqual(trig.template_id, "fixed-typed-effect-direct-player-attack-v1")
+        self.assertEqual(trig.event, DIRECT_PLAYER_ATTACK_EVENT)
+        self.assertEqual(trig.event_condition, direct_player_attack_condition(addt.VARIANT))
         self.assertEqual(
             set(trig.capability_dependencies),
             {
                 addt.CAPABILITY,
-                "token.creation.combat_calligrapher_inkling_attack",
+                "combat.block.flying",
+                "token.creation.fixed_definition",
+                "trigger.effect.fixed_event",
+                "trigger.event.direct_player_attack",
                 "trigger.event.normalized_public_action",
                 "trigger.placement.apnap",
             },
         )
         self.assertEqual(trig.effects[0]["controller"], "$context.player")
         self.assertTrue(trig.effects[0]["tapped"])
-        self.assertEqual(trig.effects[0]["name"], "Inkling")
+        self.assertEqual(trig.effects[0]["name"], "Inkling Token")
         self.assertEqual(trig.effects[0]["characteristics"]["colors"], ["W", "B"])
+        self.assertEqual(trig.effects[0]["characteristics"]["keywords"], ["Flying"])
 
         # Negative compiler mutations must not match Combat Calligrapher's trigger owner.
         for old, new in (
@@ -578,8 +603,7 @@ class Batch1F4Tests(unittest.TestCase):
         from quorune.attack_reselection import ReselectAttackIntent
         from quorune.rules import attack_reselection_batch as batch
         from quorune.semantic_choices import attack_reselection_batch as choice_mod
-        from quorune.semantic_choices.model import SemanticChoiceContinuation, SemanticChoiceError
-        from quorune.replacement.immutable import FrozenMap
+        from quorune.semantic_choices.model import SemanticChoiceError
 
         record = self.db.lookup("Windshaper Planetar")
         ir = compile_oracle_card(record, capability_registry=self.registry)
@@ -896,7 +920,7 @@ class CombatDamageDestroyTokenTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertEqual([2, 1], [game.engine._numeric_stat(token.object_id, stat)
                                           for stat in ("power", "toughness")])
                 for principal in ("pilot:A", "spectator"):
-                    packet = json.dumps(game.packet(principal, full=True))
+                    packet = json.dumps(packet_without_decision_capability(game.packet(principal, full=True)))
                     for oid in game.state.players["B"].zones["hand"]:
                         self.assertNotIn(game.state.cards[oid].ref, packet)
                 QualifiedPublicHistoryNativeTests.until(

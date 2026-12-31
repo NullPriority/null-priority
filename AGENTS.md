@@ -1,13 +1,18 @@
 ---
-title: "Codex project instructions"
+title: "Agent project instructions"
 status: "current"
 authoritative_source: "repository-wide agent boundaries and navigation"
-verified: "2026-12-22"
+verified: "2026-12-25"
 audience: "coding agents"
 maintenance: "hand-maintained"
 ---
 
-# Codex project instructions
+# Agent project instructions
+
+Before every Windows application launch, restart or cutover, follow the
+[Codex instruction check](docs/operations/local-app.md#codex-deck-and-player-instructions)
+in the actual launcher environment. Verify the deck pilot before declaring the
+release ready. The optional arena harness has a separate operator procedure.
 
 Check the actual worktree, branch, local edits and relevant CI state. Read
 the applicable scoped instructions. Use the [architecture map](ARCHITECTURE.md)
@@ -18,21 +23,17 @@ generated evidence for changing measurements.
 
 ## Code navigation
 
-For code questions, debugging and change impact, start with one bounded
-`spannercg_explore` MCP call when available. Use the [repo ID](spannercg.json)
-`NullPriority/null-priority` and the absolute worktree path as `projectPath`
-when required. Ask one focused question or group related symbols and a
-filename. For a flow, name both endpoints. Start with `maxFiles` of 1–3 and
-widen only for a missing dependency. Skip discovery for a known line, literal
-lookup, log or configuration value.
+Start in the actual worktree. Use `git status --short --branch` and
+`git rev-parse HEAD` to identify the source and local edits. Locate definitions,
+registrations, callers and focused tests with `rg -n` or `git grep -n`.
+Group related symbols, narrow the search by directory and inspect only the
+relevant ranges. Follow aliases, dynamic dispatch, manifests and native
+exports where needed. Use `git show` and scoped diffs to compare revisions.
+Share file locations, source identity, local changes and unresolved questions.
+Recheck changed owners before relying on earlier findings. Use the repository
+impact planner and executable tests to verify behavior.
 
-Use the returned source, paths, callers and dependents directly. Avoid
-rereading unchanged code or dumping entire responses, inventories or logs.
-Keep only relevant excerpts and file locations. Compare the indexed SHA
-with HEAD and check staged, unstaged and untracked files. For changed or
-missing code, read the affected local ranges. Use targeted search for dynamic
-dispatch, excluded files, fixtures and missing callers. A missing edge never
-proves code is unused. If MCP is unavailable, proceed locally.
+For a bounded worked example, see [locating owners and callers](.agents/skills/null-priority-card-family-consolidation/references/ownership.md).
 
 | Work | Start here |
 | --- | --- |
@@ -43,6 +44,40 @@ proves code is unused. If MCP is unavailable, proceed locally.
 | Generators, CI, or certification | [Tooling instructions](scripts/AGENTS.md) |
 | Documentation or claims | [Documentation instructions](docs/AGENTS.md) |
 | Shared work, exact-source finalization, or CI recovery | [Agent development workflow](docs/development/agent-workflow.md) |
+
+## Implementation pattern
+
+For card and rules changes, follow [Implement a card](docs/extension/card-implementation.md).
+For campaign work, record the source identity, existing piece/owner, intended
+route, exact write claims and required evidence in the bounded assignment.
+Apply these implementation principles to every card and rules change:
+
+1. Extend an existing compiler production when the typed runtime already owns
+   the behavior. Compose existing pieces when their contracts cover the clause.
+2. Create a new typed owner only for a demonstrated missing contract. Record
+   why current owners cannot express it; give shared changes one owner before
+   dependent consumers expand. Keep reviewed card-specific overrides narrow.
+   Do not create wave-, priority-, or numbered helper buckets (such as
+   `semantic_runtime_helpers_NN`, `p2_wire_*`, `p2_b*`, or `wNN`); consolidate
+   broad switch-heavy functions into established mechanic-named owners and
+   retire legacy buckets as families consolidate.
+3. Reuse existing fixtures, builders and parameterized witnesses. Do not create
+   per-card helper files, wrappers or copied tests merely to separate workers.
+4. Preserve every assigned ID, face and material clause. Unknown or unfinished
+   behavior remains explicit; a status flag or one working ability cannot close it.
+   Every card follows the single neutral route
+   `explain -> compile -> audit -> card pieces -> mechanic owner -> verify`
+   regardless of provider or queue; `P1`/`P2`/`P3` are strictly work-queue
+   metadata, not implementation categories. Face handlers register through the
+   single neutral `FaceHandler` route in `quorune/compiler/p2_face_registry.py`
+   (the former `card_face_finalization.py` per-card list is retired).
+
+For campaigns, submit exact changed paths/symbols, owner decisions, all card dispositions,
+shared registration intent, affected selectors and unresolved obligations.
+The hub checks actual writes against claims and runs combined verification;
+independent review and the canonical acceptance contract decide completion.
+Use the [code-health guide](docs/development/code-health.md) for competing owners,
+with a bounded external shortlist rather than a new registry or deletion quota.
 
 ## Repository boundaries
 
@@ -67,13 +102,31 @@ proves code is unused. If MCP is unavailable, proceed locally.
   downloaded card data out of Git. Use scoped worktree ownership and inspect
   staged paths before committing.
 
-## Integration checkout and SpannerCG
+## Integration checkout and source selection
 
-Use one persistent checkout as the local graph writer and consolidation point.
+For card campaigns across any host or provider, start with the
+[card throughput skill](.agents/skills/null-priority-card-throughput/SKILL.md)
+and the [card family consolidation skill](.agents/skills/null-priority-card-family-consolidation/SKILL.md).
+The main chat coordinates. Keep the card-implementation route provider-neutral;
+take worker-count and batch-size tuning from the active campaign plan or
+generated status rather than hardcoding counts here. Support roles count
+separately. Confirm ownership and impact against the selected commit,
+working files and the affected test plan.
+
+Resolve the selected delivery branch and its live PR base separately. There
+may be at most one active campaign PR; private task branches share it. A
+merged PR is historical. With no open PR, preserve the selected source and
+prepare locally. The next sole PR requires existing publication authority
+and a resolved source/base. Do not automatically merge or substitute the
+default branch. The general source-selection fallback below is not campaign
+authority. A host that does not discover `.agents/skills` must read this same
+canonical skill explicitly; do not create another provider-specific copy.
+
+Use one persistent checkout as the consolidation point.
 Keep task worktrees separate. The checkout has two modes, detached for tracking
 and on a local branch for consolidation. Use the integration controller when
 installed. Without it, follow the same checks manually. Never move a checkout
-containing local work to make it match a graph or remote.
+containing local work to make it match a remote.
 
 ### Select the source
 
@@ -82,8 +135,9 @@ containing local work to make it match a graph or remote.
   owner or the verified Codex connector bot. Verify repository and author IDs.
   Codex acting under the owner's credentials counts as the owner. Ignore
   forks, labels, names in commit text and branch naming conventions.
-- Prefer an explicit eligible PR pin, then the current eligible PR, then a sole
-  eligible PR. Stop on an invalid pin or multiple ambiguous candidates.
+- Honor an explicit eligible operator pin and stop on an invalid pin. In
+  automatic mode follow the highest-numbered eligible open PR authored by
+  the repository owner. With no owner PR follow the default branch.
   Drafts may be indexed. With no eligible PR, track the default branch.
   Re-evaluate after merge or closure, including squash merges. Never push
   consolidation work to the default branch. A task's explicit target governs
@@ -95,6 +149,9 @@ containing local work to make it match a graph or remote.
   ref. Stop on divergence, a renamed head, dirty files, unrecorded commits,
   an unfinished Git operation or unavailable metadata. Never reset or stash
   another task's work.
+- On an ancestry refusal after merge or closure, inspect the effective installed
+  controller, recorded source, selected target and pin. Use a supported verified
+  target-change transition; do not weaken same-target divergence checks.
 
 ### Consolidate, publish and cut over
 
@@ -112,8 +169,11 @@ containing local work to make it match a graph or remote.
    head and repeat affected checks.
 3. Only with publication authorization, push the exact reviewed checkout to
    that PR's head through the normal hooks. No force pushes or automatic merge.
+   For asynchronous publication, use a dedicated isolated publisher checkout
+   with a pinned candidate SHA and explicit queue states (max 1 in-flight push
+   per branch; see [coordination](.agents/skills/null-priority-card-family-consolidation/references/coordination.md#nonblocking-asynchronous-publication-lane)).
    Confirm GitHub's head SHA and CI status separately. Release the hold only
-   with a clean, confirmed remote match, then refresh the graph. Retain
+   with a clean, confirmed remote match. Retain
    unpublished branches for explicit recovery if the PR closes mid-session.
 4. Cutover requires separate authorization. Build from the verified consolidation
    commit, record release and browser identities, preserve the previous release
@@ -124,14 +184,18 @@ containing local work to make it match a graph or remote.
    hashes and data continuity after switching. Keep a tested rollback path.
    Publication, CI, deployment and merge are separate outcomes.
 
-### Graph freshness
+### Checkpoint and evidence freshness
 
-The watcher updates only the clean detached checkout and local Omni.
-During a hold the graph stays at the last verified revision. The controller
-verifies the loopback backend, repo ID, indexed commit and sample queries.
-Follow the [compiler coverage workflow](docs/development/agent-workflow.md#local-spannercg-census).
-Readers must not reindex, change MCP settings or bypass SCIP guards.
-Use the impact plan and executable tests for verification.
+Record the selected remote head, local candidate commit and tree, and any
+authorized working changes separately. Keep the candidate immutable during
+verification. Assemble successor work in a separate worktree. Recheck the
+merge base, changed paths, affected registrations and fenced inputs before
+reusing findings. Keep one writer for shared outputs.
+
+Use the [generated cache procedure](docs/development/agent-workflow.md#periodic-generated-cache-refresh)
+for required reports. Reuse immutable artifacts only when all declared inputs
+match. Keep generated history and acceptance evidence tied to their original
+sources. Run full finalization at the appropriate gate.
 
 ## Local checks
 

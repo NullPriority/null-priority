@@ -13,7 +13,7 @@ from .continuous_effect_model import (
     decode_turn_expiry,
     validate_turn_expiry,
 )
-from .declaration_fragments import DeclarationRequirementTemplate, DeclarationRestrictionTemplate
+from .declaration_fragments import ATTACK_BLOCK_PROHIBITION, DeclarationRequirementTemplate, DeclarationRestrictionTemplate
 from .defender_permission import DefenderAttackPermission
 from .replacement.immutable import immutable_fingerprint
 from .object_predicate import ObjectQuerySpec
@@ -83,11 +83,6 @@ OPPONENT_BLOCKING_PROHIBITION = DeclarationRestrictionTemplate(
     template_id="temporary-blocking-opponents-prohibition-v1",
     declarations=("block",),
     scope="source_option",
-)
-ATTACK_BLOCK_PROHIBITION = DeclarationRestrictionTemplate(
-    template_id="intrinsic-attack-block-prohibition-v1",
-    declarations=("attack", "block"),
-    scope="self",
 )
 
 

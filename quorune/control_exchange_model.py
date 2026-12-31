@@ -29,6 +29,7 @@ class PermanentControlExchange(StrEnum):
     CONTROLLER_AND_OPPONENT_LAND = "controller_and_opponent_land"
     OWN_ARTIFACT_OR_CREATURE_FOR_SMALL_OPPONENT_CREATURE = "own_artifact_or_creature_for_small_opponent_creature"
     SOURCE_AND_NONLAND = "source_and_nonland"
+    SOURCE_AND_CREATURE = "source_and_creature"
     SHARED_PERMANENT_TYPE = "shared_permanent_type"
     SHARED_ARTIFACT_OR_CREATURE_TYPE = "shared_artifact_or_creature_type"
     ENTRY_SHARED_TYPE = "entry_shared_type"
@@ -57,6 +58,8 @@ class PermanentControlExchange(StrEnum):
             return permanent
         if self is self.SOURCE_AND_NONLAND:
             return {**permanent, "types_none": ["land"]}
+        if self is self.SOURCE_AND_CREATURE:
+            return {**permanent, "types_any": ["creature"]}
         if self is self.OWN_ARTIFACT_OR_CREATURE_FOR_SMALL_OPPONENT_CREATURE:
             return {"groups": [
                 {**permanent, "id": "own_permanent", "types_any": ["artifact", "creature"],
@@ -97,7 +100,7 @@ class PermanentControlExchange(StrEnum):
     def references(self):
         if self is self.ENTRY_SHARED_TYPE:
             return "$event.entry_object", "$target.0"
-        if self is self.SOURCE_AND_NONLAND:
+        if self in (self.SOURCE_AND_NONLAND, self.SOURCE_AND_CREATURE):
             return "$source.zone_object", "$target.0"
         return "$target.0", "$target.1"
 

@@ -11,6 +11,7 @@ from quorune.replacement import (
     ReplacementClass,
     ReplacementEffect,
 )
+from fixture_db_support import attach_fixture_db_deck
 
 
 class _State:
@@ -266,17 +267,18 @@ class InactiveLifeEffectNativeTests(InheritedNativeFixture,unittest.TestCase):
         import json,tempfile
         from pathlib import Path
         from common import ROOT
-        from quorune.carddb import CardDatabase
-        from quorune.deck import DeckDefinition,DeckEntry
-        from quorune.rules.capabilities import load_default_capability_registry
         from scripts.build_test_database import build_fixture_database
         cls.temporary=tempfile.TemporaryDirectory();root=Path(cls.temporary.name)
         base=json.loads((ROOT/'tests/fixtures/bound-effect-program-cards.json').read_text(encoding='utf-8'))
         base['cards']=[r for r in base['cards'] if r['name']=='Generic Bound Plains'];base['rulings']=[]
         path=root/'base.json';path.write_text(json.dumps(base),encoding='utf-8')
         build_fixture_database([path,ROOT/'tests/fixtures/inactive-life-effect-cards.json'],root/'inactive-life.sqlite3')
-        cls.db=CardDatabase(root/'inactive-life.sqlite3');cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Inactive life effect',[DeckEntry('Sliver Hivelord',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Sliver Hivelord'])
+        attach_fixture_db_deck(
+            cls,
+            root / 'inactive-life.sqlite3',
+            'Inactive life effect',
+            commander='Sliver Hivelord',
+        )
 
     def test_paid_campaign_attack_finishes_independent_gain_after_untargeted_defender_concedes_and_replays(self):
         import json

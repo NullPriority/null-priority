@@ -10,6 +10,7 @@ from ..errors import GameRuleError
 from ..life_state import LifeStateError, pay_life_cost
 from ..util import mana_cost_to_vector
 from .rdup_6_common import controlled_battlefield_creatures, validate_unique_ref_selection
+from .spell_closure_common import is_unconditional_direct_spell_program
 
 
 CAPABILITY = "spell.modal.entwine_plunge_into_darkness"
@@ -109,9 +110,8 @@ def program_dependencies(program):
     required = modal_dependencies(program.target_schema)
     if not required and CAPABILITY not in program.capability_dependencies:
         return ()
-    if (not required or program.effects or program.handlers or program.event_condition is not None
-            or (program.event, program.active_zone) != ("resolve", "stack")
-            or not program.ability_id.startswith("spell:")
+    if (not required or program.effects
+            or not is_unconditional_direct_spell_program(program, check_cost_schema=False)
             or not {SAC_GAIN_MECHANIC, PAY_LOOK_MECHANIC, ENTWINE_FIXED_MECHANIC} <= set(program.coverage)
             or not isinstance(program.cost_schema, Mapping) or set(program.cost_schema) != {"entwine"}
             or EntwineModeCost.from_dict(program.cost_schema["entwine"]) != entwine_cost()):

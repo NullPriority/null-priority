@@ -21,38 +21,41 @@ Covers 2 cards:
 
 from __future__ import annotations
 
-from tests import p2_session_fixture as p2_session
+from stack_item_support import push_engine_spell
 
-import copy
+
 from dataclasses import replace
 import json
 from pathlib import Path
-import re
 import unittest
+from unittest.mock import patch
+
+import scenario_protocol_fixture as scenario
+from inherited_composition_fixture import InheritedNativeFixture
+from fixture_db_support import attach_fixture_db_deck
+from native_database_fixture import native_database_teardown
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase, CardRecord
-from quorune.compiler.program_generation import register_generated_programs
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, IdentitySnapshot, StackItem
+from quorune.model import CardInstance, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.projection import ProjectionCursor, StateProjector
 from quorune.rules.capabilities import (
     CapabilityRegistry,
     load_default_capability_registry,
-    read_capability_registry_document,
 )
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_runtime.damage_removal_04_runtime import (
-    GUFF_REWRITES_HISTORY_CAPABILITY,
     GUFF_REWRITES_HISTORY_HANDLER_ID,
     GUFF_REWRITES_HISTORY_NAME,
     GUFF_REWRITES_HISTORY_OP,
     GUFF_REWRITES_HISTORY_ORACLE_ID,
     GUFF_REWRITES_HISTORY_TEMPLATE_ID,
     HARSH_MERCY_CAPABILITY,
+    HARSH_MERCY_EVENT,
     HARSH_MERCY_HANDLER_ID,
     HARSH_MERCY_NAME,
     HARSH_MERCY_OP,
@@ -60,8 +63,11 @@ from quorune.semantic_runtime.damage_removal_04_runtime import (
     HARSH_MERCY_TEMPLATE_ID,
     P2_B3_09_OPS,
 )
-from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
+from tests.capability_registry_support import integrated_registry as _integrated_registry
+from runtime_assertion_support import find_program_key as _shared_find_program_key
+from tests.engine_card_fixture_support import attach_engine_record_card
+from tests.session_fixture_support import build_predicate_promoted_session
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -90,12 +96,6 @@ _DRUDGE_SKELETONS = "c180ed02-07f4-4538-9bea-8c249234a8e2"
 _ELITE_VANGUARD = "b3b9a87d-cb95-435c-90b6-037406cab32e"
 
 
-def _integrated_registry() -> CapabilityRegistry:
-    """Use the integrated registry with its real dependencies and evidence."""
-    from quorune.rules.capabilities import load_default_capability_registry
-    return load_default_capability_registry()
-
-
 def _is_sb69_program(prog) -> bool:
     return any(
         hasattr(eff, "get") and eff.get("op") in P2_B3_09_OPS
@@ -104,61 +104,19 @@ def _is_sb69_program(prog) -> bool:
 
 
 def _build_session(db: CardDatabase, *, seed: int = 69) -> tuple[CommanderSession, CapabilityRegistry]:
-    deck = DeckDefinition(
-        "P2 SB69 Test",
-        [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 40)],
-        ["Isamaru, Hound of Konda"],
-    )
-    decks = {"A": deck, "B": deck, "C": deck, "D": deck}
     default_reg = load_default_capability_registry()
     trusted_reg = _integrated_registry()
 
-    sem = SemanticRegistry()
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
-    register_generated_programs(
+    session = build_predicate_promoted_session(
         db,
-        sem,
         records,
-        trust_level="provisional",
+        deck_name="P2 SB69 Test",
+        seed=seed,
         capability_registry=default_reg,
-        capability_profile="commander_review",
+        promote_predicate=_is_sb69_program,
+        opening_mode="first_action",
     )
-
-    target_keys: set[str] = set()
-    for oid in _TARGET_ORACLE_IDS:
-        for prog in list(sem.programs_for_oracle(oid)):
-            if _is_sb69_program(prog):
-                closure = dict(prog.capability_closure or {})
-                closure["trusted"] = True
-                closure["blockers"] = []
-                sem.put(
-                    replace(
-                        prog,
-                        trust_level="trusted",
-                        requires_arbiter=False,
-                        capability_closure=closure,
-                    )
-                )
-                target_keys.add(prog.key)
-
-    config = GameConfig(seed=seed)
-    engine = CommanderEngine.create(db, decks, first_player="A", config=config, semantics=sem)
-
-    p2_session.trust_program_keys(engine, target_keys)
-    session = CommanderSession._from_opening(db, decks, engine)
-    for _ in range(16):
-        dec = session.state.pending_decision
-        if dec is None or dec.kind == "priority":
-            break
-        principals = session.pending_principals()
-        if not principals:
-            break
-        principal = principals[0]
-        seat = principal.split(":", 1)[1] if ":" in principal else principal
-        actions = dec.payload_by_actor.get(seat, {}).get("legal_actions", [])
-        if not actions:
-            break
-        session.act(principal, {"action_id": actions[0]["action_id"]})
     return session, trusted_reg
 
 
@@ -172,43 +130,26 @@ def _attach_card(
     position: str = "top",
     controller: str | None = None,
 ) -> CardInstance:
-    if not hasattr(engine, "_p2_sb69_seq"):
-        engine._p2_sb69_seq = 0  # type: ignore[attr-defined]
-    engine._p2_sb69_seq += 1  # type: ignore[attr-defined]
-    seq = engine._p2_sb69_seq  # type: ignore[attr-defined]
-    object_id = f"sb69obj{seq:08d}"
-    safe_name = re.sub(r"[^a-z0-9]+", "-", record.name.lower()).strip("-")
-    card_ref = ref or f"{seat}-{safe_name}-{object_id[-6:]}"
-    is_public = zone in {"battlefield", "graveyard", "exile", "command", "stack"}
-    known_to = list(engine.seats) if is_public else [seat]
-    card = CardInstance(
-        initial_identity=IdentitySnapshot.capture(record),
-        object_id=object_id,
-        ref=card_ref,
-        oracle_id=record.oracle_id,
-        printed_name=record.name,
+    return attach_engine_record_card(
+        engine,
+        record,
+        controller or seat,
+        zone,
+        seq_attr="_p2_sb69_seq",
+        id_format="sb69obj{seq:08d}",
+        ref_suffix_mode="id_suffix6",
         owner=seat,
-        controller=controller or seat,
-        zone=zone,
-        zone_timestamp=engine._next_zone_timestamp(),
-        known_to=known_to,
-        revealed_to=list(known_to) if is_public else [],
+        ref=ref,
+        library_to_top=(position != "bottom"),
+        zone_seat_is_controller_on_bf=True,
     )
-    engine.state.cards[card.object_id] = card
-    if zone == "library" and position == "top":
-        engine.state.players[seat].zones[zone].append(card.object_id)
-    elif zone == "library" and position == "bottom":
-        engine.state.players[seat].zones[zone].insert(0, card.object_id)
-    elif zone in engine.state.players[seat].zones:
-        engine.state.players[seat].zones[zone].append(card.object_id)
-    return card
 
 
 def _find_program_key(engine: CommanderEngine, oracle_id: str, op: str) -> str:
-    for prog in engine.semantics.programs_for_oracle(oracle_id):
-        if any(hasattr(e, "get") and e.get("op") == op for e in (prog.effects or ())):
-            return prog.key
-    raise AssertionError(f"No compiled semantic program for {oracle_id} with op={op}")
+    return _shared_find_program_key(
+        engine, oracle_id, op,
+        error_template="No compiled semantic program for {oracle_id} with op={op}",
+    )
 
 
 def _push_spell(
@@ -219,22 +160,16 @@ def _push_spell(
     label: str,
     context: dict | None = None,
 ) -> StackItem:
-    stack_ref = engine._next_ref("S")
-    item = StackItem(
-        stack_id=engine._stable_runtime_id("stack", stack_ref),
-        ref=stack_ref,
-        kind="spell",
+    return push_engine_spell(
+        engine,
         controller=card.owner,
         label=label,
-        source_object_id=card.object_id,
         card_object_id=card.object_id,
+        source_object_id=card.object_id,
         semantic_key=semantic_key,
-        visibility=list(engine.seats),
-        context=dict(context or {}),
+        context=context,
+        close_decision=True,
     )
-    engine.permissions.close_decision()
-    engine.state.stack.append(item)
-    return item
 
 
 class P2Sb69MetadataAndFragmentTests(unittest.TestCase):
@@ -301,10 +236,312 @@ class P2Sb69MetadataAndFragmentTests(unittest.TestCase):
             self.assertIsNone(default_reg.capability(cap["id"]))
 
 
-class P2Sb69HarshMercyE2ETests(unittest.TestCase):
+class P2Sb69HarshMercyE2ETests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.db = CardDatabase(resolve_pinned_card_db())
+        attach_fixture_db_deck(
+            cls, resolve_pinned_card_db(), "Creature type choices",
+            commander="Isamaru, Hound of Konda", land="Plains", land_count=30,
+        )
+
+    tearDownClass = native_database_teardown(temporary_attribute=None)
+
+    def _mercy_game(self, seed):
+        game = self.session(seed)
+        game.state.config.semantic_policy = "trusted_only"
+        spell = self.add(game.engine, HARSH_MERCY_NAME, zone="hand")
+        self.assert_closed(game, spell)
+        return game, spell
+
+    def _choose(self, game, seat, subtype, prior, *, private=None):
+        self.assertEqual("semantic.choice", game.state.pending_decision.kind)
+        self.assertEqual(["pilot:" + seat], game.pending_principals())
+        ctx = game.packet("pilot:" + seat, full=True)["decision"]["ctx"]
+        self.assertEqual(seat, ctx["choosing_player"])
+        self.assertEqual(prior, ctx["chosen_types"])
+        for viewer in ("pilot:A", "pilot:B", "pilot:C", "pilot:D", "spectator"):
+            packet = game.packet(viewer, full=True)
+            if private is not None and viewer != "pilot:D":
+                self.assertNotIn(private.ref, json.dumps(packet))
+                self.assertNotIn(private.object_id, json.dumps(packet))
+            if viewer != "pilot:" + seat:
+                self.assertFalse((packet.get("decision") or {}).get("cap"))
+        command = {"action_id": "choose", "choice": subtype}
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + ("A" if seat != "A" else "B"), command)
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, {**command, "choice": "not-a-type"})
+        scenario.accepted_action(self, game.act, "pilot:" + seat, command)
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, command)
+
+    def test_type_choice_registered_spell(self):
+        from test_controller_creature_keyword_absence import register_card
+
+        record = self.db.by_oracle_id(HARSH_MERCY_ORACLE_ID)
+        self.assertEqual((HARSH_MERCY_NAME, "{2}{W}", "Sorcery"), (record.name, record.mana_cost, record.type_line))
+        self.assertEqual("Each player chooses a creature type. Destroy all creatures that aren't of a type "
+                         "chosen this way. They can't be regenerated.", record.oracle_text)
+        self.assertFalse(self.db.rulings(record))
+        ir = compile_oracle_card(record, capability_registry=self.registry, capability_profile="commander_review")
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        self.assertFalse(ir.material_residuals)
+        face, = ir.faces
+        node, = face.nodes
+        self.assertEqual(HARSH_MERCY_TEMPLATE_ID, node.template_id)
+        self.assertEqual(record.oracle_text, node.text)
+        self.assertEqual((0, len(record.oracle_text), 1), (node.span.start, node.span.end, node.span.line))
+        for wrong in (record.oracle_text.replace("Each player chooses", "Choose"),
+                      record.oracle_text.split(" They can't")[0], record.oracle_text + " Draw a card."):
+            with self.subTest(text=wrong):
+                neighbor = compile_oracle_card(replace(record, oracle_text=wrong),
+                                               capability_registry=self.registry, capability_profile="commander_review")
+                self.assertNotIn(HARSH_MERCY_TEMPLATE_ID, {n.template_id for f in neighbor.faces for n in f.nodes})
+        binding, semantics = register_card(self.db, self.registry, HARSH_MERCY_NAME)
+        self.assertTrue(binding["strict_capability_ready"], binding["blockers"])
+        self.assertEqual("capability_closed", binding["trust_basis"])
+        program, = semantics.programs_for_oracle(HARSH_MERCY_ORACLE_ID)
+        self.assertEqual(("spell:front", "resolve", "stack"), (program.ability_id, program.event, program.active_zone))
+        self.assertIsNone(program.target_schema)
+        self.assertIsNone(program.cost_schema)
+        self.assertFalse(program.handlers)
+        self.assertEqual(("front", "graveyard"), (program.provenance["face_id"], program.destination))
+        self.assertEqual([{"op": HARSH_MERCY_OP, "player": "$controller", "p2_b3_09_version": 1}],
+                         list(program.effects))
+        self.assertLessEqual({HARSH_MERCY_CAPABILITY, "permanent.destroy.fixed_set",
+                              "permanent.destroy.regeneration_prohibition"}, set(program.capability_dependencies))
+
+        # All players still choose with no creatures present. A named type need not exist in play.
+        game, spell = self._mercy_game(6900401)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2, "W": 1})
+        action = self.action(game, "A", spell)
+        self.assertFalse(action.get("target_schema"))
+        assert_rejected_action_preserves_state_hash(
+            self, game, "pilot:A", {"action_id": action["id"], "pay": "auto", "targets": ["B"]},
+        )
+        self.cast_for(game, "A", spell)
+        self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
+        self.assertEqual([], game.state.stack[-1].targets)
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        prior = {}
+        for seat in "ABCD":
+            self._choose(game, seat, "goblin", prior)
+            prior[seat] = "goblin"
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("graveyard", game.state.cards[spell.object_id].zone)
+        event, = [row for row in game.state.events if row.code == HARSH_MERCY_EVENT]
+        self.assertEqual(prior, event.details["chosen_types"])
+        self.assertFalse(event.details["destroyed_refs"])
+        self.replay(game, load=True)
+
+    def test_type_choice_response_and_replay(self):
+        from quorune.record import authoritative_state_hash
+
+        game, spell = self._mercy_game(6900402)
+        flash = self.add(game.engine, "Vedalken Orrery")
+        troll = self.add(game.engine, "Troll Ascetic", seat="B")
+        phase = self.add(game.engine, "Reality Ripple", zone="hand", seat="C")
+        drake = self.add(game.engine, "Wind Drake", seat="C")
+        private = self.add(game.engine, "Memnite", zone="hand", seat="D", ref="mercy-private-hand")
+        soldier = self.add(game.engine, "Elite Vanguard", seat="B")
+        elf = self.add(game.engine, "Llanowar Elves", seat="D")
+        changeling = self.add(game.engine, "Universal Automaton", seat="C")
+        artifact = self.add(game.engine, "Sol Ring")
+        myr = self.add(game.engine, "Darksteel Myr", seat="D")
+        bear = self.add(game.engine, "Grizzly Bears")
+        shield = self.add(game.engine, "Grizzly Bears", seat="B", ref="mercy-shield")
+        shield.counters["shield"] = 1
+        for support in (flash, troll, phase):
+            self.assert_closed(game, support)
+        self.prepare(game, actor="A", active="B", mana={"C": 2, "W": 1})
+        game.state.players["B"].mana_pool.update({"C": 1, "G": 1})
+        game.state.players["C"].mana_pool.update({"C": 1, "U": 1})
+        self.checkpoint(game)
+        self.cast_for(game, "A", spell)
+        self.priority(game, "B")
+        actions = game.packet("pilot:B", full=True)["decision"]["ctx"]["legal"]["actions"]
+        offer, = [row for row in actions if row["id"].startswith(f"activate:{troll.ref}:")]
+        scenario.accepted_action(self, game.act, "pilot:B", {"action_id": offer["id"], "pay": "auto"})
+        self.resolve_top(game)
+        self.assertEqual(1, game.state.cards[troll.object_id].regeneration_shields)
+        self.cast_for(game, "C", phase, [drake.ref])
+        self.resolve_top(game)
+        self.assertTrue(game.state.cards[drake.object_id].phased_out)
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        prior = {}
+        for seat, subtype in (("B", "soldier"), ("C", "soldier"), ("D", "druid")):
+            self.assertEqual("battlefield", game.state.cards[bear.object_id].zone)
+            self._choose(game, seat, subtype, prior, private=private)
+            prior[seat] = subtype
+            if seat == "C":
+                game = self.replay(game, load=True)
+
+        # Omit only the regeneration prohibition on the actual issued destruction set.
+        omitted = self.replay(game, load=True)
+        restored = self.replay(game, load=True)
+
+        def finish(session):
+            self._choose(session, "A", "sliver", prior, private=private)
+            self.assertIsNone(self.resolve(session))
+            return session.state.cards[troll.object_id]
+
+        self.assertEqual("graveyard", finish(game).zone)
+        live_owner = type(omitted.engine).destroy_permanent_set_intent
+        reached = []
+
+        def allow_regeneration(host, intent):
+            reached.append((intent.regeneration_prohibited, tuple(intent.spec.query.excluded_subtypes)))
+            return live_owner(host, replace(intent, regeneration_prohibited=False))
+
+        with patch.object(type(omitted.engine), "destroy_permanent_set_intent", allow_regeneration):
+            survivor = finish(omitted)
+        self.assertEqual([(True, ("druid", "sliver", "soldier"))], reached)
+        self.assertEqual(("battlefield", True, 0), (survivor.zone, survivor.tapped, survivor.regeneration_shields))
+        self.assertEqual("graveyard", omitted.state.cards[bear.object_id].zone)
+        self.assertEqual("graveyard", finish(restored).zone)
+        self.assertEqual(authoritative_state_hash(game.state), authoritative_state_hash(restored.state))
+        for kept in (soldier, elf, changeling, artifact, myr, shield, drake, flash):
+            self.assertEqual("battlefield", restored.state.cards[kept.object_id].zone)
+        self.assertTrue(restored.state.cards[drake.object_id].phased_out)
+        self.assertNotIn("shield", restored.state.cards[shield.object_id].counters)
+        self.assertEqual("graveyard", restored.state.cards[bear.object_id].zone)
+        event, = [row for row in restored.state.events if row.code == HARSH_MERCY_EVENT]
+        self.assertEqual({**prior, "A": "sliver"}, event.details["chosen_types"])
+        self.assertCountEqual([troll.ref, bear.ref, shield.ref, myr.ref], event.details["destroyed_refs"])
+        batch, = [row for row in restored.state.events if row.code == "effect.permanent.destroy_set"]
+        self.assertEqual((4, 2), (batch.details["affected_count"], batch.details["destroyed_count"]))
+        self.assertEqual("A", restored.state.cards[spell.object_id].owner)
+        turn = restored.state.turn_sequence
+        self.until(restored, lambda current: current.state.turn_sequence > turn)
+        self.replay(restored, load=True)
+
+    def test_type_choice_scope_and_withdrawal(self):
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.library_search_control import CONTROL_FIELD
+        from quorune.record import authoritative_state_hash
+        from quorune.rules.closed_effect_program_shapes import direct_resolution_spell_dependencies
+        from quorune.semantic_choices.model import SemanticChoiceError
+        from quorune.semantic_choices.registry import describe_choice_passthrough
+
+        game, spell = self._mercy_game(6900403)
+        program, = game.engine.semantics.programs_for_oracle(spell.oracle_id)
+        effect, = program.effects
+        required = {HARSH_MERCY_CAPABILITY, "permanent.destroy.fixed_set", "permanent.destroy.regeneration_prohibition"}
+        self.assertEqual(required, set(direct_resolution_spell_dependencies(program)))
+        self.assertEqual(("generated_oracle_ir", "spell_resolution", "p2-b3-09", "cr-101-4", "cr-205-3m",
+                          "cr-608-2c", "cr-701-8", "cr-701-19"), tuple(program.coverage))
+
+        def trusted(candidate):
+            return bind_semantic_program_runtime(candidate, capability_registry=self.registry,
+                                                 profile="commander_review")["strict"]
+
+        self.assertTrue(trusted(program))
+        before = authoritative_state_hash(game.state)
+        for cap in sorted(required):
+            with self.subTest(withdrawn=cap):
+                self.assert_shared_capability_required(spell.oracle_id, cap)
+                deps = [key for key in program.capability_dependencies if key != cap]
+                changed = replace(program, capability_dependencies=deps,
+                                  capability_closure=self.registry.closure(deps, profile="commander_review").to_dict())
+                self.assertFalse(trusted(changed))
+        for changes in ({"effects": [dict(effect, p2_b3_09_version=True)]},
+                        {"effects": [dict(effect, p2_b3_09_version=1.0)]},
+                        {"effects": [dict(effect, player="B")]},
+                        {"effects": [dict(effect, _chosen_types=[["A", "elf"]])]},
+                        {"effects": [effect, effect]}, {"target_schema": {"count": 1, "categories": ["player"]}},
+                        {"effects": [dict(effect, op=GUFF_REWRITES_HISTORY_OP)]},
+                        {"provenance": {**program.provenance, "template_id": GUFF_REWRITES_HISTORY_TEMPLATE_ID}},
+                        {"destination": "hand"},
+                        {"event": "activate", "active_zone": "battlefield"}):
+            with self.subTest(mutation=changes):
+                invalid = replace(program, **changes)
+                with self.assertRaises(ValueError):
+                    direct_resolution_spell_dependencies(invalid)
+                self.assertFalse(trusted(invalid))
+
+        # The component registry rejects the substituted choice handler
+        # during construction, before the independent spell proof runs.
+        from quorune.semantic_runtime.context import SemanticNodeError
+
+        forged = [{"handler_id": HARSH_MERCY_HANDLER_ID}]
+        with self.assertRaisesRegex(SemanticNodeError, "Unknown runtime handler ID"):
+            replace(program, handlers=forged)
+        # Also exercise the post-construction guards on a detached program.
+        invalid = replace(program)
+        invalid.handlers = forged
+        with self.assertRaises(ValueError):
+            direct_resolution_spell_dependencies(invalid)
+        self.assertFalse(trusted(invalid))
+        self.assertFalse(program.handlers)
+        self.assertTrue(trusted(program))
+
+        choices = default_semantic_choice_registry()
+        handler = choices.handler_for_operation(HARSH_MERCY_OP)
+        self.assertTrue(handler.requires_round_responder)
+        self.assertEqual({"handler_id": HARSH_MERCY_HANDLER_ID, "operation": HARSH_MERCY_OP, "schema_version": 1,
+                          "capability_dependencies": ["permanent.destroy.fixed_set", "permanent.destroy.regeneration_prohibition"]},
+                         describe_choice_passthrough(handler))
+        self.assertEqual(("p2_b3_09_version", "player", "_caster", "_stack_ref", "_order", "_chosen_types"),
+                         handler.continuation_fields)
+        self.assertEqual(("prompt", "choosing_player", "chosen_types"), handler.projected_fields)
+        self.assertEqual((), handler.private_data)
+        self.assertEqual(("HarshMercyDestroyIntent",), handler.mutation_path)
+        lookup = type(choices).handler_for_operation
+
+        def altered_handler(registry, operation):
+            if operation != HARSH_MERCY_OP:
+                return lookup(registry, operation)
+            if mutation is None:
+                raise SemanticChoiceError("Missing round handler")
+            return replace(handler, **mutation)
+
+        for mutation in (None, {"schema_version": 2}, {"requires_round_responder": False},
+                         {"capability_dependencies": ("permanent.destroy.fixed_set",)}):
+            with self.subTest(handler=mutation):
+                with patch.object(type(choices), "handler_for_operation", altered_handler):
+                    self.assertFalse(trusted(program))
+                    self.assertFalse(trusted(replace(program)))
+                self.assertTrue(trusted(program))
+        self.assertEqual(before, authoritative_state_hash(game.state))
+
+        # A genuine pending continuation cannot change chooser, stack or completed prefix.
+        victim = self.add(game.engine, "Grizzly Bears", seat="C")
+        redirect = self.add(game.engine, "Rest in Peace", seat="D")
+        scenario.prepare_checkpoint(self, game, redirect, mana={"C": 2, "W": 1})
+        self.cast_for(game, "A", spell)
+        pending = self.resolve(game)
+        self.assertEqual("semantic.choice", pending.kind)
+        original = {k: v for k, v in pending.continuation.items() if k != CONTROL_FIELD}
+        owner, saved = choices.decode_continuation(original)
+        query = game.engine._semantic_choice_query(
+            "A", effect=saved.effect, stack_item=game.state.stack[-1],
+        )
+        state = authoritative_state_hash(game.state)
+        for fields in ({"_order": ["B", "A", "C", "D"]}, {"_order": ["A", "A", "C", "D"]},
+                       {"_chosen_types": [["B", "elf"]]}, {"_chosen_types": [["A", "elf"], ["A", "elf"]]},
+                       {"_stack_ref": "old-spell"}, {"_caster": "D"}, {"player": "D"}):
+            with self.subTest(fields=fields), self.assertRaises(SemanticChoiceError):
+                owner.complete(replace(saved, effect={**saved.effect, **fields}), {"choice": "elf"}, query)
+        self.assertEqual(state, authoritative_state_hash(game.state))
+        prior = {}
+        for seat in "ABCD":
+            self._choose(game, seat, "elf", prior)
+            prior[seat] = "elf"
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("exile", game.state.cards[victim.object_id].zone)
+        self.assertEqual("battlefield", game.state.cards[redirect.object_id].zone)
+        self.replay(game, load=True)
+
+        game, spell = self._mercy_game(6900404)
+        counter = self.add(game.engine, "Counterspell", seat="C", zone="hand")
+        untouched = self.add(game.engine, "Grizzly Bears", seat="B")
+        self.prepare(game, mana={"C": 2, "W": 1})
+        game.state.players["C"].mana_pool.update({"U": 2})
+        self.checkpoint(game)
+        self.cast_for(game, "A", spell)
+        self.cast_for(game, "C", counter, [game.state.stack[-1].ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("graveyard", game.state.cards[spell.object_id].zone)
+        self.assertEqual("battlefield", game.state.cards[untouched.object_id].zone)
+        self.assertFalse(any(row.code in {HARSH_MERCY_EVENT, "effect.permanent.destroy_set"} for row in game.state.events))
+        self.replay(game, load=True)
 
     def test_harsh_mercy_destroys_nonchosen_and_ignores_regeneration_p2_sb_69(self) -> None:
         session, _ = _build_session(self.db, seed=101)

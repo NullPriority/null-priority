@@ -9,10 +9,7 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.oracle_ir import compile_oracle_card
 from scripts.build_test_database import build_fixture_database
 import test_provoke_rules as controls
@@ -505,16 +502,14 @@ class QualifiedHexproofTests(unittest.TestCase):
     def test_verified_withdrawals_and_runtime_minimum_stripping_reject(self):
         import json
         from dataclasses import replace
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from capability_evidence_support import build_verified_capability_registry
+        from scripts.update_capability_evidence import discover_tests
         from quorune.card_programs.binding import bind_semantic_program_runtime
         from quorune.rules.capabilities import read_capability_registry_document
         path=ROOT/'quorune/rules/capability-registry.json';baseline=read_capability_registry_document(path)
         declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json');known=set(discover_tests(ROOT).values())
         def verified(raw):
-            registry=CapabilityRegistry(raw);index=build_index(registry_value=raw,declaration_source=declarations,discovered_test_ids=known)
-            registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry));return registry
+            registry = build_verified_capability_registry(raw, declaration_source=declarations, discovered_test_ids=known);return registry
         self.assertEqual('exact',compile_oracle_card(self.db.lookup('Knight of Grace'),capability_registry=verified(baseline),capability_profile='commander_review').status)
         cap='target.protection.hexproof_qualified'
         raw=read_capability_registry_document(path);next(r for r in raw['capabilities'] if r['id']==cap).update(status='blocked',blockers=['withdrawn qualified Hexproof authority'])

@@ -1,5 +1,4 @@
 from __future__ import annotations
-from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -7,6 +6,12 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
+from capability_registry_support import (
+    registry_without_cap,
+    build_cap_entry,
+    upsert_capability_entries_registry,
+)
+from wire_assertion_support import assert_p2_handlers_discovered
 # Constants migrated from retired quorune.compiler.p2_wire_b42 handlers to p2_wire_specs/sb_2.json.
 SHARED_TRAUMA_CAPABILITY = 'spell.join_forces.each_player_pay_mana_mill_total'
 SHARED_TRAUMA_CAPS = ('spell.join_forces.each_player_pay_mana_mill_total', 'zone.mill.fixed')
@@ -15,7 +20,10 @@ SHIELD_BROKER_CAPS = ('continuous.control.fixed_owner_restoration', 'continuous.
 SILKGUARD_CAPABILITY = 'spell.counters_x.modified_auras_equipment_hexproof_eot'
 SILKGUARD_CAPS = ('counter.producer.fixed_permanent_target_set_effect', 'spell.counters_x.modified_auras_equipment_hexproof_eot', 'target.protection.hexproof_permanent')
 SILVERQUILL_LECTURER_CAPABILITY = 'static.spell_grant.controlled_creatures_demonstrate'
-SILVERQUILL_LECTURER_CAPS = ('keyword.demonstrate.intrinsic', 'static.spell_grant.controlled_creatures_demonstrate', 'token.creation.fixed_copy', 'trigger.placement.apnap')
+SILVERQUILL_LECTURER_CAPS = (
+    'keyword.demonstrate.intrinsic', 'stack.copy.cast_event_spell', 'static.spell_grant.controlled_creatures_demonstrate',
+    'trigger.effect.fixed_event', 'trigger.event.normalized_spell_cast', 'trigger.placement.apnap',
+)
 SLIPPERY_BOGBONDER_CAPABILITY = 'trigger.etb.hexproof_counter_move_counters_from_controlled'
 SLIPPERY_BOGBONDER_CAPS = ('counter.producer.chosen_movement', 'counter.producer.fixed_effect', 'trigger.etb.hexproof_counter_move_counters_from_controlled', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
 SOLDIER_MILITARY_PROGRAM_CAPABILITY = 'trigger.begin_combat.modal_commander_both_soldier_token_or_buff'
@@ -23,7 +31,7 @@ SOLDIER_MILITARY_PROGRAM_CAPS = ('choice.modal.commander_cast_both', 'counter.pr
 SPECTACULAR_SHOWDOWN_CAPABILITY = 'spell.overload.double_strike_counter_then_goad_added'
 SPECTACULAR_SHOWDOWN_CAPS = ('casting.alternative_cost.overload_fixed_mana', 'combat.goad.fixed_instruction', 'counter.producer.fixed_effect', 'spell.overload.double_strike_counter_then_goad_added')
 from quorune.oracle_ir import compile_oracle_card, generated_programs
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.p2_b42 import (
     FAMILY_CARDS,
     SOLDIER_MODE_BUFF,
@@ -104,67 +112,35 @@ _WIRED_CAP_SPECS: tuple[tuple[str, str, tuple[str, ...], tuple[str, ...]], ...] 
 
 
 def _registry_with_fragment_caps(*, status: str = "trusted") -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    caps = list(raw["capabilities"])
-    index_by_id = {entry["id"]: idx for idx, entry in enumerate(caps)}
-    for card_name, cap_id, deps, profiles in _WIRED_CAP_SPECS:
-        if cap_id in index_by_id:
-            idx = index_by_id[cap_id]
-            caps[idx] = {**caps[idx], "status": status}
-            continue
-        caps.append(
-            {
-                "id": cap_id,
-                "version": 1,
-                "status": status,
-                "official_rules": ["603.2", "608.2", "613.1"],
-                "supported_profiles": list(profiles),
-                "dependencies": list(deps),
-                "implementation_components": [
-                    "quorune.compiler.p2_wire_b42",
-                    "quorune.rules.p2_b42",
-                ],
-                "applicability": {
-                    "summary": f"Dedicated p2-b42 lowering for {card_name}.",
-                    "inputs": ["oracle text matching canonical p2-b42 clause"],
-                    "outputs": ["exact non-lowerable OracleNode gated on capability closure"],
-                    "exclusions": ["non-matching oracle text or untrusted capability"],
-                },
-                "required_evidence": [
-                    "positive",
-                    "negative",
-                    "interaction",
-                    "multiplayer",
-                    "privacy",
-                    "replay",
-                ],
-                "positive_tests": ["test_p2_wire_b42_all_cards_exact_with_caps"],
-                "negative_tests": ["test_p2_wire_b42_fail_closed_without_caps_or_none"],
-                "interaction_tests": [
-                    "test_p2_wire_b42_preserves_bogbonder_exact_keywords_and_marks_wired_non_lowerable"
-                ],
-                "multiplayer_tests": ["test_p2_wire_b42_ruling_shared_trauma_and_soldier_program"],
-                "privacy_tests": ["test_p2_wire_b42_all_cards_exact_with_caps"],
-                "replay_tests": ["test_p2_wire_b42_all_cards_exact_with_caps"],
-                "blockers": [],
-                "dependency_fail_closed_status": "passed",
-                "dependency_fail_closed_rationale": "Verified by explicit_capabilities_gate in p2_wire_b42.",
-                "implementation_mutation_status": "killed",
-                "implementation_mutation_rationale": "Verified by fail-closed tests without capability.",
-            }
+    entries = [
+        build_cap_entry(
+            cap_id=cap_id,
+            status=status,
+            official_rules=['603.2', '608.2', '613.1'],
+            supported_profiles=profiles,
+            dependencies=deps,
+            implementation_components=['quorune.compiler.p2_wire_b42', 'quorune.rules.p2_b42'],
+            summary=f'Dedicated p2-b42 lowering for {card_name}.',
+            inputs=['oracle text matching canonical p2-b42 clause'],
+            outputs=['exact non-lowerable OracleNode gated on capability closure'],
+            exclusions=['non-matching oracle text or untrusted capability'],
+            positive_tests=['test_p2_wire_b42_all_cards_exact_with_caps'],
+            negative_tests=['test_p2_wire_b42_fail_closed_without_caps_or_none'],
+            interaction_tests=['test_p2_wire_b42_preserves_bogbonder_exact_keywords_and_marks_wired_non_lowerable'],
+            multiplayer_tests=['test_p2_wire_b42_ruling_shared_trauma_and_soldier_program'],
+            privacy_tests=['test_p2_wire_b42_all_cards_exact_with_caps'],
+            replay_tests=['test_p2_wire_b42_all_cards_exact_with_caps'],
+            dependency_fail_closed_rationale='Verified by explicit_capabilities_gate in p2_wire_b42.',
+            implementation_mutation_rationale='Verified by fail-closed tests without capability.',
         )
-    raw["capabilities"] = caps
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
-
-
-def _registry_without_cap(cap_id: str) -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    raw["capabilities"] = [entry for entry in raw["capabilities"] if entry["id"] != cap_id]
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
+        for card_name, cap_id, deps, profiles in _WIRED_CAP_SPECS
+    ]
+    return upsert_capability_entries_registry(
+        entries,
+        registry_path=_DEFAULT_REGISTRY_PATH,
+        update_fields=("status",),
+        owns_document=True,
+    )
 
 
 class P2WireB42CompilerTests(unittest.TestCase):
@@ -176,14 +152,11 @@ class P2WireB42CompilerTests(unittest.TestCase):
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_p2_wire_b42_handlers_discovered(self) -> None:
-        handlers = discover_p2_face_handlers(refresh=True)
-        claimed = {
-            name
-            for handler in handlers
-            if handler.source == "p2_wire_b42"
-            for name in handler.face_names
-        }
-        self.assertEqual(claimed, set(FAMILY_CARDS))
+        assert_p2_handlers_discovered(
+            self, discover_p2_face_handlers, "p2_wire_b42", set(FAMILY_CARDS) - {"Silverquill Lecturer"}
+        )
+        registered = {name for handler in discover_p2_face_handlers() for name in handler.face_names}
+        self.assertFalse(registered.intersection({"Silverquill Lecturer"}))
 
     def test_p2_wire_b42_all_cards_exact_with_caps(self) -> None:
         for card_name in FAMILY_CARDS:
@@ -216,6 +189,22 @@ class P2WireB42CompilerTests(unittest.TestCase):
                     capability_registry=self.reg_with_caps,
                     capability_profile="commander_review",
                 )
+                if cap_id == SILVERQUILL_LECTURER_CAPABILITY:
+                    grant, child = ir.faces[0].nodes
+                    self.assertTrue(grant.exact and grant.lowerable and child.exact and child.lowerable)
+                    self.assertEqual(("static_ability", "battlefield", "spell.cast.demonstrate.grant",
+                                      "battlefield-demonstrate-grant-v1"),
+                                     (grant.kind, grant.active_zone, grant.event, grant.template_id))
+                    self.assertEqual(("granted_triggered_ability", "stack", "spell.cast",
+                                      "demonstrate-intrinsic-cast-v1"),
+                                     (child.kind, child.active_zone, child.event, child.template_id))
+                    self.assertTrue(set(SILVERQUILL_LECTURER_CAPS).issubset(grant.capability_dependencies))
+                    self.assertIn("keyword.demonstrate.intrinsic", child.capability_dependencies)
+                    descriptor, = grant.handlers
+                    self.assertEqual("rule.spell.demonstrate.battlefield-grant.v1", descriptor["handler_id"])
+                    self.assertIs(True, descriptor["requires_complete_card_program"])
+                    self.assertEqual("demonstrate", ir.faces[0].oracle_text[child.span.start:child.span.end])
+                    continue
                 target_node = ir.faces[0].nodes[-1]
                 self.assertTrue(target_node.exact)
                 self.assertFalse(target_node.lowerable)
@@ -226,7 +215,7 @@ class P2WireB42CompilerTests(unittest.TestCase):
         for card_name, cap_id, _, _ in _WIRED_CAP_SPECS:
             record = self.db.lookup(card_name)
             with self.subTest(card=card_name, mode="without_cap"):
-                reg_without = _registry_without_cap(cap_id)
+                reg_without = registry_without_cap(_DEFAULT_REGISTRY_PATH, cap_id)
                 ir = compile_oracle_card(
                     record,
                     capability_registry=reg_without,

@@ -12,14 +12,12 @@ from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.attachment_references import ATTACHMENT_INFORMATION_CAPABILITY, AttachmentReferenceKind, AttachmentReferenceSpec
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.temporary_attack_requirement_model import TEMPORARY_ATTACK_REQUIREMENT_KIND, TEMPORARY_ATTACK_REQUIREMENT_CAPABILITY
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
+from fixture_db_support import attach_fixture_db_deck
 
 
 SINGER = "Shipwreck Singer"
@@ -46,11 +44,12 @@ class QualifiedAttackRequirementResolutionTests(InheritedNativeFixture, unittest
         basic.write_text(json.dumps(base), encoding="utf-8")
         path = folder / "qualified-attack-requirements.sqlite3"
         build_fixture_database([basic, FIXTURES / "qualified-attack-requirement-resolution-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Qualified resolved attack requirements", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+        attach_fixture_db_deck(
+            cls,
+            path,
+            'Qualified resolved attack requirements',
+            commander='Isamaru, Hound of Konda',
+        )
 
     def program(self, name):
         record = self.db.lookup(name, fuzzy=False)

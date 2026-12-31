@@ -1,4 +1,5 @@
 from __future__ import annotations
+from tests.engine_card_fixture_support import bind_witness_methods
 
 """CR 604.3/613.4a: public scalar arithmetic defines current all-zone stats."""
 
@@ -64,13 +65,9 @@ class PublicScalarStatCompilerTests(unittest.TestCase):
             replace(hand, reduction=CharacteristicQuantityReduction.DISTINCT_COLORS)
 
 
+@bind_witness_methods(actions.BoundEffectProgramRuntimeTests, "session", "add", "checkpoint", "resolve", "replay")
 class PublicScalarStatRuntimeTests(unittest.TestCase):
     register_fixture_cards_on_add = True
-    session = actions.BoundEffectProgramRuntimeTests.session
-    add = actions.BoundEffectProgramRuntimeTests.add
-    checkpoint = actions.BoundEffectProgramRuntimeTests.checkpoint
-    resolve = actions.BoundEffectProgramRuntimeTests.resolve
-    replay = actions.BoundEffectProgramRuntimeTests.replay
     prepare = zone_actions.SelfPublicZoneRuntimeTests.prepare
     cast = zone_actions.SelfPublicZoneRuntimeTests.cast
     assert_closed = zone_actions.SelfPublicZoneRuntimeTests.assert_closed

@@ -96,6 +96,24 @@ class InitialDayToggleTests(InheritedNativeFixture, unittest.TestCase):
         self.assertIsNone(self.resolve(game))
         self.replay(game, load=True)
 
+    def test_source_counter_toggle_keeps_existing_profile_eligibility(self):
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from test_controller_creature_keyword_absence import register_card
+
+        record = self.db.lookup(CARD, fuzzy=False)
+        _, semantics = register_card(self.db, self.registry, CARD)
+        program, = (p for p in semantics.programs_for_oracle(record.oracle_id) if p.event == DAY_TOGGLE_EVENT)
+        self.assertIn(DAY_TOGGLE_COUNTER_CAPABILITY, program.capability_dependencies)
+        for profile in ("commander_review", "commander_duel", "traditional"):
+            with self.subTest(profile=profile):
+                compiled = compile_oracle_card(record, capability_registry=self.registry, capability_profile=profile)
+                toggle, = (n for face in compiled.faces for n in face.nodes if n.event == DAY_TOGGLE_EVENT)
+                self.assertTrue(toggle.exact, compiled.material_residuals)
+                closure = self.registry.closure(program.capability_dependencies, profile=profile)
+                rebound = replace(program, capability_closure=closure.to_dict())
+                bound = bind_semantic_program_runtime(rebound, capability_registry=self.registry, profile=profile)
+                self.assertTrue(bound["strict"], bound["blockers"])
+
     def test_printed_entry_and_toggle_require_both_original_authorities(self):
         original = self.db.lookup(CARD, fuzzy=False)
         result = compile_oracle_card(original, capability_registry=self.registry, capability_profile="commander_review")

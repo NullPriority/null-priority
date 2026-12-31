@@ -151,23 +151,37 @@ def mana_plan_abilities(host: Any, seat: str, card: Any, *, card_types=None) -> 
         if 'creature' in card_types:
             blocked_tap=summoning_sickness_prohibits_tap_or_untap_cost(host,card,
                 as_though_haste=host._may_activate_creature_as_haste(seat,card))
+    from .rules.storage_mana import charge_output_admitted
+
     result=[]
     for ability in abilities:
         from .semantic_runtime.activation_restrictions import current_activation_prohibitions
+        if not charge_output_admitted(host, card, ability):
+            continue
+        # An unpayable tap cost rules out this mode, not the entire permanent.
+        # A tapped source can still have a separate sacrifice ability.
+        if blocked_tap and ability.tap_source:
+            continue
         if current_activation_prohibitions(host, card, ability, actor=seat):
             continue
         from .mana_source_counter_payment_model import exact_mana_source_counter_payment
         if exact_mana_source_counter_payment(host.state) and ability.source_counter_removal_cost is not None:
             from .rules.activation.counter_costs import plan_source_counter_removal_payment,SourceCounterActivationCostError
-            if ability.source_counter_removal_cost.schema_version!=1:continue
-            try:plan_source_counter_removal_payment(host,card,ability.source_counter_removal_cost)
-            except SourceCounterActivationCostError:continue
+            if ability.source_counter_removal_cost.schema_version == 1:
+                try:
+                    plan_source_counter_removal_payment(host, card, ability.source_counter_removal_cost)
+                except SourceCounterActivationCostError:
+                    continue
+            else:
+                from .rules.storage_mana import colors
+
+                # Only the fixed-color tap has a zero-removal base mode.
+                # Each larger mode carries its own exact counter payment.
+                if len(colors(ability) or "") != 1:
+                    continue
         if not _mana_plan_cost_is_supported(host,seat,card,ability):
             continue
-        if ability.tap_source:
-            if blocked_tap:
-                continue
-        elif not (ability.sacrifice_source and not any((sum(ability.mana.values()),ability.choices,
+        if not ability.tap_source and not (ability.sacrifice_source and not any((sum(ability.mana.values()),ability.choices,
                 ability.untap_source,ability.discard_source,ability.exile_source,ability.life_payment,
                 ability.energy_payment,ability.random_discard_payment,ability.loyalty_delta is not None,
                 ability.source_counter_removal_cost is not None,ability.fixed_mana_result is not None))):

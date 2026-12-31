@@ -14,6 +14,7 @@ import {clearOf,obstructions} from "./visitPath";
 import type {TableRelic} from "./relicTypes";
 import {useIdleVisit} from "../useIdleVisit";
 import {foxShrine} from "./FoxShrine";
+import { useReducedMotionQuery } from "../../../reducedMotion";
 
 function makeObject(world:World):TableRelic|undefined{
   if(world==="maple")return foxShrine();
@@ -55,7 +56,7 @@ type Props={world:World;layout:BoardLayout;size:Size;perspective:boolean;enabled
 export function RelicStage({world,layout,size,perspective,enabled}:Props){
   const canvas=useThree(state=>state.gl.domElement),invalidate=useThree(state=>state.invalidate);
   const owner=canvas.ownerDocument.defaultView!;
-  const media=useMemo(()=>owner.matchMedia("(prefers-reduced-motion: reduce)"),[owner]);
+  const media=useReducedMotionQuery(owner);
   const item=useMemo(()=>{
     const next=makeObject(world);
     if(!next)return;

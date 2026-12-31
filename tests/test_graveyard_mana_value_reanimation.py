@@ -9,6 +9,7 @@ from quorune.compiler.reanimation_templates import fixed_target_reanimation_mana
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.scalar_effect_amount_model import ScalarEffectAmountSpec, ScalarAmountOrigin
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 LIFE_DEATH = "Life // Death"
@@ -146,9 +147,7 @@ class ReanimationManaValueLossTests(InheritedNativeFixture, unittest.TestCase):
         options = game.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
         apply, = (row for row in options if model.ref in row["id"] and not row["id"].startswith("decline:"))
         command = {"action_id": "choose", "replacement": apply["id"]}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:B", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
         result = scenario.accepted_action(self, game.act, "pilot:A", command)
         entered = game.state.cards[original.object_id]
         self.assertEqual(("battlefield", "B", "A"), (entered.zone, entered.owner, entered.controller))

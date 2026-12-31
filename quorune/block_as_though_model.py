@@ -1,7 +1,7 @@
 """Closed source-owned exceptions used only when declaring blockers."""
 from collections.abc import Mapping
 from dataclasses import dataclass
-import _quorune_rules_native as _native_codecs
+from .native_rules import native as _native_codecs
 
 from .landwalk_permission_model import LandwalkBlockPermission
 

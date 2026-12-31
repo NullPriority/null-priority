@@ -183,6 +183,16 @@ def _empower_jace_candidates(rows):
     return candidates
 
 
+def _validate_empower_source(query, stack_ref, actor, program_id):
+    from .context import round_binding
+    from .model import SemanticChoiceError
+
+    stack, _ = round_binding(query, stack_ref, actor, program_id)
+    if stack is not None and stack.kind in {"spell", "spell_copy"} and (
+            stack.modes != ("mode_1",) or stack.targets):
+        raise SemanticChoiceError("Empower Jace requires the original untargeted draw mode")
+
+
 def prepare_empower_jace(effect, context):
     from ..fixed_token_production import fixed_ordinary_token_name
     from ..replacement.immutable import FrozenMap
@@ -200,6 +210,7 @@ def prepare_empower_jace(effect, context):
         action = empower_jace_instruction(effect, player=actor, source=source, runtime=True)
     except (TypeError, ValueError, KeyError) as exc:
         raise SemanticChoiceError(str(exc)) from exc
+    _validate_empower_source(context.query, context.stack_ref, actor, context.semantic_program_id)
     rows = _empower_jace_rows(context.query, actor)
     if not rows:
         if action.after_creation:
@@ -235,12 +246,11 @@ def complete_empower_jace(continuation, response, query):
     from .public_selection import PublicObjectChoiceHandler
 
     handler = PublicObjectChoiceHandler()
-    origin = query.resolution_source
     if (continuation.handler_id != handler.handler_id or continuation.handler_version != handler.schema_version
-            or continuation.semantic_frame.stack_object != continuation.stack_ref
-            or origin is not None and origin.stack_ref != continuation.stack_ref):
-        raise SemanticChoiceError("Empower Jace requires its original resolving trigger")
+            or continuation.semantic_frame.stack_object != continuation.stack_ref):
+        raise SemanticChoiceError("Empower Jace requires its original resolving spell or trigger")
     actor = continuation.semantic_frame.controller
+    _validate_empower_source(query, continuation.stack_ref, actor, continuation.semantic_frame.semantic_program_id)
     effect = continuation.effect
     source = effect.get("source")
     saved = effect.get(EMPOWER_JACE_CANDIDATES_FIELD)

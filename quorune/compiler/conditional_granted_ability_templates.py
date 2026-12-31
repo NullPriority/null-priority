@@ -17,6 +17,7 @@ from .continuous_templates import (
     fixed_public_state_characteristics_handler,
     fixed_query_keyword_grant_handler,
 )
+from .descriptor_template_common import descriptor_envelope
 
 
 def graveyard_quoted_source_parts(text):
@@ -26,11 +27,84 @@ def graveyard_quoted_source_parts(text):
     return (tail[2:],False) if tail.startswith(', ') else ('As long as '+tail[5:],True)
 
 
+def _equipment_turn_keywords(text: str, *, source_name: str):
+    """Read the turn relative to the granting source, including when the wearer changes control."""
+    equipped = re.fullmatch(
+        r"During your turn, as long as (?P<source>.+?) is equipped, it has "
+        r"(?P<keywords>[A-Za-z]+(?: [A-Za-z]+)? and [A-Za-z]+(?: [A-Za-z]+)?)\.",
+        text, re.I,
+    )
+    if equipped is not None:
+        from ..rules.source_references import SourceReferenceSpec
+
+        subject = equipped["source"]
+        if subject.casefold() != "this creature" and not (source_name and SourceReferenceSpec(source_name).matches(subject)):
+            return None
+        return fixed_public_state_characteristics_handler(
+            f"As long as it's your turn and this creature is equipped, it has {equipped['keywords']}.",
+            source_name=source_name,
+        )
+
+    pair = re.fullmatch(
+        r"Equipped creature has (?P<own>[A-Za-z ]+) during your turn\. Otherwise, it has (?P<other>[A-Za-z ]+)\.",
+        text, re.I,
+    )
+    if pair is None:
+        return None
+    own = fixed_public_state_characteristics_handler(
+        f"During your turn, equipped creature has {pair['own']}.", source_name=source_name,
+    )
+    other = fixed_public_state_characteristics_handler(
+        f"During turns other than yours, equipped creature has {pair['other']}.", source_name=source_name,
+    )
+    if own is None or other is None or own[1]["target"] != other[1]["target"] or own[1]["target"]["kind"] != "attached":
+        return None
+    return ("attached-turn-keywords-v1", (own[1], other[1]), tuple(sorted(set(own[2]) | set(other[2]))))
+
+
+def _land_subtype_self_grants(text: str, *, source_name: str):
+    """Keep each explicit self modifier paired with its own current land subtype."""
+    if not text.startswith("This creature ") or not text.endswith("."):
+        return None
+    clauses = text[len("This creature "):-1].split(", ")
+    if not 3 <= len(clauses) <= 5 or not clauses[-1].startswith("and "):
+        return None
+    clauses[-1] = clauses[-1][len("and "):]
+    handlers = []
+    required = set()
+    seen = set()
+    for clause in clauses:
+        match = re.fullmatch(
+            r"(?:gets [+-][0-9]+/[+-][0-9]+|has [a-z]+(?: [a-z]+)?) as long as you control "
+            r"(?P<land>a Plains|an Island|a Swamp|a Mountain|a Forest)", clause,
+        )
+        if match is None or match["land"] in seen:
+            return None
+        seen.add(match["land"])
+        compiled = fixed_public_state_characteristics_handler(
+            f"This creature {clause}.", source_name=source_name,
+        )
+        if compiled is None or compiled[1]["target"]["kind"] != "source":
+            return None
+        modifier = compiled[1]["modifier"]
+        if not (modifier["power"] or modifier["toughness"] or modifier["add_abilities"]):
+            return None
+        handlers.append(compiled[1])
+        required.update(compiled[2])
+    return "continuous-land-subtype-self-grants-v1", tuple(handlers), tuple(sorted(required))
+
+
 def conditional_typed_keyword_handler(text: str, *, source_name: str):
     """Gate an existing complete keyword modifier without discarding fragments."""
     from .public_state_queries import fixed_public_state_parts
     from .continuous_templates import _TRAILING_REMINDER, _conditional_target, bind_conditional_subject
     from ..continuous_conditions import FixedPublicStateConditionKind
+    if ", and " in text and text.count(" as long as you control ") > 1:
+        if grants := _land_subtype_self_grants(text, source_name=source_name):
+            return grants
+    if text.casefold().startswith(("during your turn, as long as ", "equipped creature has ")):
+        if equipment := _equipment_turn_keywords(_TRAILING_REMINDER.sub('', text.strip()), source_name=source_name):
+            return equipment
     parts = fixed_public_state_parts(text, source_name=source_name)
     if parts is None:
         return None
@@ -122,9 +196,7 @@ def graveyard_static_characteristics_handler(text: str, *, source_name: str):
             return None
         condition = FixedPublicStateConditionSpec(FixedPublicStateConditionKind.QUERY_COUNT_AT_LEAST, amount=1,
             quantity=CharacteristicQuantitySpec(scope=CharacteristicQuantityScope.CONTROLLER_ZONE, query=query[1]), schema_version=2)
-        compiled = ('continuous-public-state-grant-v1', {'handler_id':'continuous.characteristics.fixed-public-state.v1',
-            'schema_version':1, 'event':'characteristics.evaluate', 'source_condition':condition.to_dict(),
-            'target':body[0], 'modifier':body[1]}, ('continuous.characteristics.fixed_public_state', *body[2]))
+        compiled = ('continuous-public-state-grant-v1', descriptor_envelope('continuous.characteristics.fixed-public-state.v1', 'characteristics.evaluate', source_condition=condition.to_dict(), target=body[0], modifier=body[1]), ('continuous.characteristics.fixed_public_state', *body[2]))
     if compiled is None or compiled[1]['target']['kind'] != 'fixed_query':
         return None
     if compiled[1]['modifier']['power'] or compiled[1]['modifier']['toughness']:

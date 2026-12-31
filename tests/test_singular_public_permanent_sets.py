@@ -7,19 +7,19 @@ import unittest
 from unittest import mock
 
 from common import ROOT, packet_without_decision_capability
-from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase, CardRecord
+from inherited_composition_fixture import SelectedCatalogFixture
+from quorune.carddb import CardRecord
 from quorune.card_programs.adapters import compile_best_available_card_program
 from quorune.card_programs.binding import bind_card_program_runtime
 from quorune.semantics import SemanticRegistry
 from quorune.compiler.destruction_templates import mass_destruction_effect_template
 from quorune.compiler.public_tap_state_set_templates import fixed_public_tap_state_set_effect_template
 from quorune.compiler.public_zone_move_templates import public_zone_move_effect_template
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from fixture_db_support import attach_fixture_db_deck
 
 
 class SingularPublicSetCompilerTests(unittest.TestCase):
@@ -111,7 +111,7 @@ class SingularPublicSetCompilerTests(unittest.TestCase):
                 self.assertIsNotNone(mass_destruction_effect_template('Destroy each creature.'))
 
 
-class SingularPublicSetNativeTests(InheritedNativeFixture,unittest.TestCase):
+class SingularPublicSetNativeTests(SelectedCatalogFixture,unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.temporary=tempfile.TemporaryDirectory(); path=Path(cls.temporary.name)/'singular-sets.sqlite3'
@@ -119,9 +119,7 @@ class SingularPublicSetNativeTests(InheritedNativeFixture,unittest.TestCase):
         base['cards']=[row for row in base['cards'] if row['name']=='Generic Bound Plains']; base['rulings']=[]
         basic=Path(cls.temporary.name)/'basic.json'; basic.write_text(json.dumps(base),encoding='utf-8')
         build_fixture_database([basic,ROOT/'tests/fixtures/singular-public-permanent-set-cards.json'],path)
-        cls.db=CardDatabase(path); cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Singular public sets',[DeckEntry('Sliver Hivelord',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Sliver Hivelord'])
+        attach_fixture_db_deck(cls, path, 'Singular public sets', commander='Sliver Hivelord')
 
     def reject(self,session,seat,command):
         before=authoritative_state_hash(session.state)
@@ -206,6 +204,111 @@ class SingularPublicSetNativeTests(InheritedNativeFixture,unittest.TestCase):
         for card in (own,protected,ordinary): self.assertEqual('graveyard',session.state.cards[card.object_id].zone)
         self.assertEqual('battlefield',session.state.cards[indestructible.object_id].zone)
         self.finish(session,private)
+
+    def test_named_dog_and_end_step_untap_keep_distinct_source_and_token_scopes(self):
+        from quorune.affected_permanents import AffectedPermanentSetSpec, PermanentControllerRelation
+        from quorune.object_predicate import ObjectQuerySpec
+
+        self.use_selected_catalog()
+        record = self.db.lookup("Jiang Yanggu, Never Alone", fuzzy=False)
+        self.assertEqual("4ba661d7-1cb8-4fec-bfaa-5f2797235fcf", record.oracle_id)
+        self.assertEqual(("{3}{G}", "Legendary Creature — Human Druid", "2", "2"),
+                         (record.mana_cost, record.type_line, record.power, record.toughness))
+        options = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        ir = compile_oracle_card(record, **options)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        self.assertFalse(ir.material_residuals)
+        entry, end = ir.faces[0].nodes
+        self.assertEqual(("permanent.enter.self", "step.begin"), (entry.event, end.event))
+        for node in (entry, end):
+            self.assertIsNone(node.target_schema)
+            self.assertEqual(node.text, record.oracle_text[node.span.start:node.span.end])
+        self.assertIn("permanent.tap_state.fixed_set", end.capability_dependencies)
+        effect, = end.effects
+        self.assertEqual(("set_public_tap_state", "$source", False),
+                         (effect["op"], effect["source"], effect["tapped"]))
+        self.assertEqual(AffectedPermanentSetSpec(
+            query=ObjectQuerySpec(zones=("battlefield",), token=True),
+            controller_relation=PermanentControllerRelation.ACTOR,
+        ), AffectedPermanentSetSpec.from_dict(effect["set"]))
+        for text in ("Untap all tokens you own.", "Untap up to two tokens you control.",
+                     "Untap all tokens you control, then draw a card."):
+            self.assertIsNone(fixed_public_tap_state_set_effect_template(text))
+        wrong = replace(record, oracle_text=record.oracle_text.replace("When Jiang Yanggu enters", "When Kellan enters"))
+        self.assertNotEqual("exact", compile_oracle_card(wrong, **options).status)
+
+    def test_actual_named_dog_and_noncreature_tokens_untap_only_on_controllers_end_step(self):
+        from quorune.fixed_token_production import TREASURE_TOKEN_CHARACTERISTICS
+
+        self.use_selected_catalog()
+        for departed in (False, True):
+            with self.subTest(source_departed=departed):
+                game = self.session(997050 + departed)
+                engine = game.engine
+                source = self.add(engine, "Jiang Yanggu, Never Alone", zone="hand")
+                ordinary = self.add(engine, "Grizzly Bears")
+                ordinary.tapped = True
+                private = self.add(engine, "Counterspell", seat="C", zone="hand", ref="private-dog-control")
+                tap = self.add(engine, "Blustersquall", seat="B", zone="hand")
+                self.add(engine, "Island", seat="B", ref="first-island")
+                if departed:
+                    bounce = self.add(engine, "Unsummon", seat="B", zone="hand")
+                    self.add(engine, "Island", seat="B", ref="second-island")
+                for seat in "AB":
+                    engine.create_token(seat, name="Treasure Token", tapped=True,
+                                        characteristics=TREASURE_TOKEN_CHARACTERISTICS)
+                treasures = {card.controller: card.object_id for card in game.state.cards.values() if card.is_token}
+                self.assertEqual({"A", "B"}, set(treasures))
+                # Both players control a Treasure originally created by the other player.
+                game.state.cards[treasures["A"]].owner = "B"
+                game.state.cards[treasures["B"]].owner = "A"
+                self.assert_closed(game, source)
+                self.prepare(game, mana={"C": 3, "G": 1})
+                self.checkpoint(game)
+                self.priority(game, "A")
+                offer = self.action(game, "A", source)
+                command = {"action_id": offer["id"], "pay": "auto"}
+                self.reject(game, "D", command)
+                accepted = game.act("pilot:A", command)
+                self.assertTrue(accepted.ok, accepted.summary)
+                self.resolve_top(game)
+                self.assertEqual(1, self.trigger_count(game, source))
+                self.assertFalse(any(c.is_token and c.printed_name == "Mowu" for c in game.state.cards.values()))
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                dog, = (c for c in game.state.cards.values() if c.is_token and c.printed_name == "Mowu")
+                self.assertEqual(("A", "A", "battlefield", False), (dog.owner, dog.controller, dog.zone, dog.tapped))
+                data = game.engine._effective_card_data(dog)
+                self.assertEqual({"G"}, set(data["colors"]))
+                types, subtypes, supertypes = game.engine._type_parts(data["type_line"])
+                self.assertIn("creature", types)
+                self.assertEqual({"dog"}, subtypes)
+                self.assertIn("legendary", supertypes)
+                self.assertEqual((3, 3), tuple(game.engine._numeric_stat(dog.object_id, key)
+                                               for key in ("power", "toughness")))
+                self.until(game, lambda s: self.trigger_count(s, source) > 0)
+                self.assertEqual(("A", "end_step"), (game.state.active_player, game.state.step))
+                self.assertEqual(1, self.trigger_count(game, source))
+                self.assertFalse(game.state.stack[-1].targets)
+                self.assertTrue(game.state.cards[treasures["A"]].tapped)
+                # A token tapped after the trigger is placed must also untap.
+                self.cast_for(game, "B", tap, [dog.ref])
+                self.resolve_top(game)
+                self.assertTrue(game.state.cards[dog.object_id].tapped)
+                if departed:
+                    self.cast_for(game, "B", bounce, [source.ref])
+                    self.resolve_top(game)
+                    self.assertEqual("hand", game.state.cards[source.object_id].zone)
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                for oid in (dog.object_id, treasures["A"]):
+                    self.assertFalse(game.state.cards[oid].tapped)
+                for oid in (ordinary.object_id, treasures["B"]):
+                    self.assertTrue(game.state.cards[oid].tapped)
+                if not departed:
+                    self.until(game, lambda s: s.state.active_player == "B" and s.state.step == "end_step")
+                    self.assertEqual(0, self.trigger_count(game, source))
+                self.finish(game, private)
 
     def test_actual_attack_and_end_step_untap_retain_source_exclusion_and_player_scope(self):
         for attack in (False,True):

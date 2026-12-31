@@ -1,7 +1,6 @@
 """CR 111.3, 201.5a, 301.5 and 702.6a: intrinsic Equipment token programs."""
 import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
-from dataclasses import replace
 import json
 from pathlib import Path
 import tempfile
@@ -108,19 +107,16 @@ class NamedEquipmentCompilerTests(unittest.TestCase):
 
     def test_equipment_and_nested_payment_authority_withdrawal_preserves_unrelated_draw(self):
         from copy import deepcopy
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from scripts.update_capability_evidence import discover_tests
         raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         known=set(discover_tests(ROOT).values())
         for cap,text in (('attachment.equip.fixed_mana',MABEL),('activation.granting_attachment.fixed_payment',ROCK)):
             changed=deepcopy(raw)
             next(r for r in changed['capabilities'] if r['id']==cap).update(status='blocked',blockers=['token owner withdrawn'])
-            registry=CapabilityRegistry(changed)
-            index=build_index(registry_value=changed,declaration_source=declarations,discovered_test_ids=known)
-            registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+            registry = build_verified_capability_registry(changed, declaration_source=declarations, discovered_test_ids=known)
             record=token_record('Generic Equipment Maker',text,111301,type_line='Creature — Mouse Soldier')
             self.assertNotEqual('exact',compile_oracle_card(record,capability_registry=registry,
                 capability_profile='commander_review').status)

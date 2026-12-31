@@ -9,12 +9,10 @@ import unittest
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 import test_damage_death_exile as death_witnesses
-from quorune.carddb import CardDatabase
 from quorune.damage_death_exile_model import DAMAGE_DEATH_EXILE_FIELD, DamageDeathExileScope, ResolvedDamageDeathExile
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from fixture_db_support import attach_fixture_db_deck
 
 
 ORIGINALS = ("Fanged Flames", "Obliterating Bolt", "Flame-Blessed Bolt", "Scorching Dragonfire")
@@ -25,11 +23,13 @@ class DamagePlaneswalkerExileTests(InheritedNativeFixture, unittest.TestCase):
 
     @classmethod
     def use_database(cls, path):
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Planeswalker exile witnesses", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+        attach_fixture_db_deck(
+            cls,
+            path,
+            'Planeswalker exile witnesses',
+            commander='Isamaru, Hound of Konda',
+            land='Plains',
+        )
 
     @classmethod
     def setUpClass(cls):

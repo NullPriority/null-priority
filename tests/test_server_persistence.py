@@ -19,6 +19,7 @@ from quorune import (
 )
 from quorune.record_checkpoint import VerifiedJournalWriter, _atomic_jsonl
 from quorune.review_artifacts import write_review_artifacts
+from session_fixture_support import teardown_prepared_rules_cls
 
 
 class SemanticSnapshotInputsTests(unittest.TestCase):
@@ -700,8 +701,7 @@ class ServerPersistenceTests(unittest.IsolatedAsyncioTestCase):
 
     @classmethod
     def tearDownClass(cls):
-        cls._prepared_rules_by_players.clear()
-        cls.db.close()
+        teardown_prepared_rules_cls(cls)
 
     def make_session(self, seed: int):
         return make_session(

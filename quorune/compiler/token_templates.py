@@ -27,6 +27,7 @@ from ..standard_token_abilities import TOKEN_ABILITY_PROFILE_FIELD
 from .fixed_token_production_templates import (
     extended_fixed_token_creation_effect_template,
 )
+from .descriptor_template_common import descriptor_envelope
 
 
 _ADDITIONAL_DEFINITION = r"(?P<definition>.+?)"
@@ -397,7 +398,8 @@ def _fixed_token_batch_creation_effect_template(
 def _created_token_haste_template(text):
     if "haste until end of turn" not in text.casefold():
         return None
-    from _quorune_rules_native import native_created_token_haste_prefix
+    from ..native_rules import native
+    native_created_token_haste_prefix = native.native_created_token_haste_prefix
 
     parsed = native_created_token_haste_prefix(text)
     if parsed is None:
@@ -416,6 +418,67 @@ def _created_token_haste_template(text):
     if (base.effect["quantity"] == 1) != singular_subject:
         return None
     return FixedTokenCreationTemplate(base.template_id + "-then-haste-v1", effect, base.mechanics)
+
+
+_OPPONENT_POISON_FOR_EACH_TOKEN = re.compile(
+    r"^(?P<body>Create .+?) for each (?P<quantity>poison counters? your opponents have)\.?$",
+    re.IGNORECASE,
+)
+
+
+def _token_noun_for_fixed_sentence(body_sentence: str) -> str | None:
+    predefined_match = _FIXED_PREDEFINED_TOKEN.fullmatch(body_sentence)
+    if predefined_match is not None:
+        tail = body_sentence[predefined_match.end("name"):].lstrip()
+        return tail.split(None, 1)[0].rstrip(".").casefold() if tail else None
+    creature_match = _FIXED_CREATURE_TOKEN.fullmatch(body_sentence)
+    if creature_match is None:
+        return None
+    parts = body_sentence[creature_match.end("card_types"):].lstrip().split(None, 2)
+    if len(parts) < 2 or parts[0].casefold() != "creature":
+        return None
+    return parts[1].rstrip(".").casefold()
+
+
+def _opponent_poison_token_creation_template(
+    text: str,
+) -> FixedTokenCreationTemplate | None:
+    normalized = " ".join(text.split())
+    match = _OPPONENT_POISON_FOR_EACH_TOKEN.fullmatch(normalized)
+    if match is None:
+        return None
+    from .live_modifier_quantities import opponent_poison_counter_quantity
+    from .public_query_effect_amounts import PUBLIC_QUERY_EFFECT_AMOUNT_MECHANIC
+    from ..query_effect_amount_model import PublicQueryAmountError, PublicQueryAmountSpec
+
+    quantity = opponent_poison_counter_quantity(match.group("quantity"), singular=True)
+    if quantity is None:
+        return None
+    body_sentence = f"{match.group('body')}."
+    noun = _token_noun_for_fixed_sentence(body_sentence)
+    if noun is None:
+        return None
+    base = _single_fixed_token_creation_effect_template(body_sentence)
+    if (
+        base is None
+        or base.target_schema is not None
+        or base.effect.get("op") != "create_token"
+        or base.effect.get("controller") != "$controller"
+        or type(base.effect.get("quantity")) is not int
+    ):
+        return None
+    count = base.effect["quantity"]
+    if count < 1 or (count == 1) != (noun == "token"):
+        return None
+    try:
+        amount = PublicQueryAmountSpec(quantity=quantity, coefficient=count)
+    except PublicQueryAmountError:
+        return None
+    return FixedTokenCreationTemplate(
+        template_id="create-fixed-token-opponent-poison-v1",
+        effect={**base.effect, "quantity": amount.to_dict()},
+        mechanics=(PUBLIC_QUERY_EFFECT_AMOUNT_MECHANIC, *base.mechanics),
+    )
 
 
 def fixed_token_creation_effect_template(
@@ -449,9 +512,15 @@ def fixed_token_creation_effect_template(
         fixed_attacking_token_template(line, compile_fixed=_single_fixed_token_creation_effect_template))
     attacking = fixed_attacking_token_template(text, compile_fixed=_single_fixed_token_creation_effect_template)
     choice = fixed_token_choice_template(text, compile_fixed=_single_fixed_token_creation_effect_template)
-    return cleanup or scoped or attacking or choice or _single_fixed_token_creation_effect_template(
-        text
-    ) or _fixed_token_batch_creation_effect_template(text)
+    return (
+        cleanup
+        or scoped
+        or attacking
+        or choice
+        or _opponent_poison_token_creation_template(text)
+        or _single_fixed_token_creation_effect_template(text)
+        or _fixed_token_batch_creation_effect_template(text)
+    )
 
 
 def static_token_quantity_replacement_handler(text: str):
@@ -463,30 +532,35 @@ def static_token_quantity_replacement_handler(text: str):
     creature = (r"If one or more creature tokens would be created under your control, "
                 r"three times that many of those tokens are created instead")
     if re.fullmatch(rf"{creature}\x2e?", text.strip(), re.IGNORECASE):
-        return "fixed-creature-token-quantity-replacement-v1", {
-            "handler_id": CREATURE_TOKEN_TRIPLING_HANDLER, "schema_version": 1, "event": "token.create",
-            "condition": {"event_controller": "source_controller", "created_types": ["creature"]},
-            "multiplier": 3,
-        }, (CREATURE_TOKEN_TRIPLING_CAPABILITY,)
+        return "fixed-creature-token-quantity-replacement-v1", descriptor_envelope(
+            CREATURE_TOKEN_TRIPLING_HANDLER,
+            "token.create",
+            condition={"event_controller": "source_controller", "created_types": ["creature"]},
+            multiplier=3,
+        ), (CREATURE_TOKEN_TRIPLING_CAPABILITY,)
     global_text = r"If one or more tokens would be created, twice that many of those tokens are created instead"
     if re.fullmatch(rf"{global_text}\x2e?", text.strip(), re.IGNORECASE):
         from ..semantic_runtime.token_replacements import GLOBAL_TOKEN_QUANTITY_CAPABILITY, GLOBAL_TOKEN_QUANTITY_HANDLER_ID
 
-        return "fixed-global-token-quantity-replacement-v1", {
-            "handler_id": GLOBAL_TOKEN_QUANTITY_HANDLER_ID, "schema_version": 1, "event": "token.create",
-            "condition": {}, "multiplier": 2,
-        }, (GLOBAL_TOKEN_QUANTITY_CAPABILITY,)
+        return "fixed-global-token-quantity-replacement-v1", descriptor_envelope(
+            GLOBAL_TOKEN_QUANTITY_HANDLER_ID,
+            "token.create",
+            condition={},
+            multiplier=2,
+        ), (GLOBAL_TOKEN_QUANTITY_CAPABILITY,)
     current = r"If one or more tokens would be created under your control, twice that many of those tokens are created instead"
     legacy = r"If an effect would create one or more tokens under your control, it creates twice that many of those tokens instead"
     if re.fullmatch(f"(?:{current}|{legacy})\\.?", text.strip(), re.IGNORECASE) is None:
         return None
-    return 'fixed-token-quantity-replacement-v1', {
-        'handler_id':'replacement.token.quantity.v1','schema_version':1,'event':'token.create',
-        'condition': {
+    return 'fixed-token-quantity-replacement-v1', descriptor_envelope(
+        'replacement.token.quantity.v1',
+        'token.create',
+        condition={
             'event_controller': 'source_controller',
             **({'effect_generated': True} if re.fullmatch(rf"{legacy}\x2e?", text.strip(), re.I) else {}),
-        }, 'multiplier': 2,
-    }, ('token.creation.quantity_replacement',)
+        },
+        multiplier=2,
+    ), ('token.creation.quantity_replacement',)
 
 
 def _fixed_additional_token_definition(text: str) -> Mapping[str, Any] | None:
@@ -536,12 +610,12 @@ def static_creature_token_definition_replacement_handler(text: str):
 
     if "creature" not in type_parts(str(definition["type_line"]))[0]:
         return None
-    return ("controller-creature-token-definition-replacement-v1", {
-        "handler_id": "replacement.token.creature-definition.v1", "schema_version": 1,
-        "event": "token.create",
-        "condition": {"event_controller": "source_controller", "created_types": ["creature"]},
-        "definition": definition,
-    }, ("token.creation.replace_creature_definition",))
+    return ("controller-creature-token-definition-replacement-v1", descriptor_envelope(
+        "replacement.token.creature-definition.v1",
+        "token.create",
+        condition={"event_controller": "source_controller", "created_types": ["creature"]},
+        definition=definition,
+    ), ("token.creation.replace_creature_definition",))
 
 
 def static_predefined_token_set_replacement_handler(text: str):
@@ -555,10 +629,11 @@ def static_predefined_token_set_replacement_handler(text: str):
         PREDEFINED_TOKEN_SET_CAPABILITY, PREDEFINED_TOKEN_SET_HANDLER,
     )
 
-    return ("controller-predefined-artifact-token-set-replacement-v1", {
-        "handler_id": PREDEFINED_TOKEN_SET_HANDLER, "schema_version": 1,
-        "event": "token.create", "event_controller": "source_controller",
-    }, (PREDEFINED_TOKEN_SET_CAPABILITY,))
+    return ("controller-predefined-artifact-token-set-replacement-v1", descriptor_envelope(
+        PREDEFINED_TOKEN_SET_HANDLER,
+        "token.create",
+        event_controller="source_controller",
+    ), (PREDEFINED_TOKEN_SET_CAPABILITY,))
 
 
 def static_token_creation_replacement_handler(text: str):

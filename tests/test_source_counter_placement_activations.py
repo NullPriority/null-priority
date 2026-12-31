@@ -29,6 +29,7 @@ from test_bound_effect_programs import record
 import test_fixed_counter_additional_costs as counter_witnesses
 import test_reflexive_payments as fixture_witnesses
 from native_database_fixture import native_database_teardown
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 ORIGINALS = ("Devoted Druid", "Barrenton Medic", "Cinderhaze Wretch")
@@ -400,9 +401,7 @@ class PageCounterActivationTests(InheritedNativeFixture, unittest.TestCase):
         action = next(r for r in actions if r["id"] == "activate:tome:" + ability)
         self.assertEqual("page", action["cost_summary"]["place_source_counter"]["counter_name"])
         command = {"action_id": action["id"], "pay": "auto"}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:B", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
         accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
         live = game.state.cards[source.object_id]
         self.assertTrue(live.tapped)

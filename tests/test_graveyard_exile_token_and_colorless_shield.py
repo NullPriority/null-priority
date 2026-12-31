@@ -4,15 +4,14 @@ shield (Lithomancer's Focus).
 """
 from __future__ import annotations
 
-from fixture_event_log import append_fallback_state_event
 import json
 from pathlib import Path
 import unittest
 
-from quorune.carddb import CardDatabase, CardRecord
+from quorune.carddb import CardRecord
 from common import minimal_card_record
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
-from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, GameState, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import _CAPABILITY_FIELDS, load_default_capability_registry
@@ -25,16 +24,13 @@ from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_choices.registry import SemanticChoiceRegistry
 from quorune.semantic_runtime.context import SemanticNodeError
 from quorune.semantic_runtime.graveyard_exile_token_and_colorless_shield import (
-    CORPSEWEFT_CAPABILITY,
     CORPSEWEFT_EVENT,
     CORPSEWEFT_OP,
     CORPSEWEFT_ORACLE_ID,
     CORPSEWEFT_STATS_KEY,
     CorpseweftExileTokenIntent,
-    LITHOMANCERS_FOCUS_CAPABILITY,
     LITHOMANCERS_FOCUS_EVENT,
     LITHOMANCERS_FOCUS_OP,
-    LITHOMANCERS_FOCUS_ORACLE_ID,
     LITHOMANCERS_FOCUS_SHIELD_KEY,
     LITHOMANCERS_FOCUS_STATS_KEY,
     LITHOMANCERS_FOCUS_STAT_MOD_KEY,
@@ -48,25 +44,12 @@ from quorune.semantic_runtime.graveyard_exile_token_and_colorless_shield import 
     legal_battlefield_creature_refs,
     legal_graveyard_creature_refs,
 )
-import atexit
-from tempfile import TemporaryDirectory
-from scripts.build_test_database import build_fixture_database
+from session_fixture_support import open_recovery_db as _open_recovery_db
+from runtime_assertion_support import make_basic_state as _make_basic_state
+from stack_item_support import make_stack_item as _build_stack_item
+from tests.engine_card_fixture_support import _build_card_instance, place_card_only
+from fake_runtime_support import FallbackStateEventSink
 
-_RECOVERY_FIXTURE_PATH = Path(__file__).resolve().parent / "fixtures" / "functional02-recovery-cards.json"
-_RECOVERY_TMPDIR: TemporaryDirectory[str] | None = None
-_RECOVERY_DB_PATH: Path | None = None
-
-
-def _open_recovery_db() -> CardDatabase:
-    global _RECOVERY_TMPDIR, _RECOVERY_DB_PATH
-    if _RECOVERY_DB_PATH is None:
-        _RECOVERY_TMPDIR = TemporaryDirectory(ignore_cleanup_errors=True)
-        atexit.register(_RECOVERY_TMPDIR.cleanup)
-        _RECOVERY_DB_PATH = Path(_RECOVERY_TMPDIR.name) / "functional02-recovery.sqlite3"
-        build_fixture_database([_RECOVERY_FIXTURE_PATH], _RECOVERY_DB_PATH)
-    db = CardDatabase(_RECOVERY_DB_PATH)
-    atexit.register(db.close)
-    return db
 
 FRAGMENT_PATH = (
     Path(__file__).resolve().parents[1]
@@ -77,15 +60,7 @@ FRAGMENT_PATH = (
 RULE_INDEX_PATH = Path(__file__).resolve().parents[1] / "rules" / "rule-index.json"
 
 
-class _FakeSink:
-    def __init__(self, state: GameState, card_db: CardDatabase | None = None) -> None:
-        self.state = state
-        self.card_db = card_db
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        append_fallback_state_event(
-            self, actor, code, summary, details, lambda: Event,
-        )
+_FakeSink = FallbackStateEventSink
 
 
 def _make_state(
@@ -93,21 +68,7 @@ def _make_state(
     active_player: str = "p1",
     seed: int = 11,
 ) -> GameState:
-    players = {seat: PlayerState(seat=seat, name=seat, in_game=True) for seat in seats}
-    state = GameState(
-        game_id="test-gy-token-colorless-shield",
-        config=GameConfig(seed=seed),
-        players=players,
-        turn_order=list(seats),
-        cards={},
-        deck_names={seat: f"deck-{seat}" for seat in seats},
-        commander_oracle_ids={seat: [] for seat in seats},
-        current_turn=None,
-        last_normal_turn_player=None,
-    )
-    state.active_player = active_player
-    state.turn_sequence = 1
-    return state
+    return _make_basic_state("test-gy-token-colorless-shield", seats=seats, active_player=active_player, seed=seed)
 
 
 def _add_card(
@@ -127,19 +88,17 @@ def _add_card(
     annotations: dict = {"type_line": type_line}
     if colors is not None:
         annotations["colors"] = list(colors)
-    card = CardInstance(
+    card = _build_card_instance(
         object_id=object_id,
         ref=ref,
-        oracle_id=oracle_id or f"oid-{object_id}",
+        oracle_id=oracle_id or f'oid-{object_id}',
         printed_name=printed_name,
-        marked_damage=0,
-        annotations=annotations,
         zone=zone,
         owner=owner,
         controller=ctrl,
+        annotations=annotations,
     )
-    state.cards[object_id] = card
-    return card
+    return place_card_only(state, card)
 
 
 def _make_stack_item(
@@ -152,14 +111,9 @@ def _make_stack_item(
     context: dict | None = None,
     kind: str = "spell",
 ) -> StackItem:
-    return StackItem(
-        stack_id=stack_id,
-        ref=ref,
-        kind=kind,
-        controller=controller,
-        label=label,
-        targets=targets,
-        context=context or {},
+    return _build_stack_item(
+        stack_id=stack_id, ref=ref, kind=kind, controller=controller,
+        label=label, targets=targets, context=context or {},
     )
 
 

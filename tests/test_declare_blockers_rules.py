@@ -14,6 +14,8 @@ from quorune.record import (
     checkpoint_envelope,
     replay_record,
 )
+from engine_advance_support import keep_all_and_reset_priority
+from session_fixture_support import teardown_prepared_rules_cls
 
 
 class DeclareBlockersRuleTests(unittest.TestCase):
@@ -24,8 +26,7 @@ class DeclareBlockersRuleTests(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
-        cls._prepared_rules_by_players.clear()
-        cls.db.close()
+        teardown_prepared_rules_cls(cls)
 
     def make_session(self, seed: int):
         session = make_session(
@@ -37,11 +38,7 @@ class DeclareBlockersRuleTests(unittest.TestCase):
             auto_pass_empty=False,
             prepared_rules_by_players=getattr(self, "_prepared_rules_by_players", None),
         )
-        keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
+        engine = keep_all_and_reset_priority(session, keep_all_fn=keep_all)
         engine.state.priority_passes = []
         engine.state.phase = "combat"
         engine.state.step = "declare_blockers"

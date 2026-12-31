@@ -3,7 +3,6 @@
 import unittest
 from unittest.mock import patch
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.mana_spend_rules import DRAGON_LIFE_GAIN_MANA_CAPABILITY

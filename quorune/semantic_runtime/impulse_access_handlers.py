@@ -11,7 +11,7 @@ from ..compiler.impulse_access_templates import IMPULSE_ACCESS_CAPABILITY_ID
 from ..defending_player_library_exile import DEFENDING_PLAYER_EXILE_VERSION, validate_defending_player_exile
 from ..impulse_access_model import GRAVEYARD_PRICE_VERSION, graveyard_price_effect
 from ..impulse_access_model import (
-    HIT_CAST_VERSION,
+    GOBLIN_DEATH_CAST_VERSION, validate_goblin_death_cast, HIT_CAST_VERSION,
     IMPULSE_ACCESS_DECLARED_COUNT_VERSION, SHUFFLED_TOP_FREE_PLAY_VERSION, SHUFFLED_TOP_FREE_SPELL_VERSION, ImpulseAccessDuration,
     TOP_FREE_INSTANT_SORCERY_VERSION, impulse_access_count_is_legal,
     IMPULSE_EXILE_SOURCE_POWER_VERSION, validate_impulse_exile_source_power,
@@ -88,6 +88,15 @@ class FixedImpulseAccessHandler:
             except ValueError as exc:
                 raise SemanticNodeError(str(exc)) from exc
             duration = ImpulseAccessDuration.END_OF_TURN
+        elif version == GOBLIN_DEATH_CAST_VERSION:
+            try:
+                validate_goblin_death_cast(
+                    {k: v for k, v in effect.items() if k not in {"reason", "_replacement_selections"}},
+                    actor=context.actor,
+                )
+            except ValueError as exc:
+                raise SemanticNodeError(str(exc)) from exc
+            duration = ImpulseAccessDuration.END_OF_NEXT_TURN
         elif version == HIT_CAST_VERSION:
             if (not impulse_access_count_is_legal(count, version) or effect["player"] != context.actor
                     or effect["duration"] != ImpulseAccessDuration.END_OF_TURN.value):

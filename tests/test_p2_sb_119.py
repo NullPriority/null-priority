@@ -13,7 +13,6 @@ Covers 2 cards:
 
 from __future__ import annotations
 
-import copy
 import json
 from pathlib import Path
 import unittest
@@ -22,13 +21,8 @@ from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, StackItem
-from quorune.rules.capabilities import (
-    CapabilityRegistry,
-    read_capability_registry_document,
-)
+from quorune.model import CardInstance, StackItem
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_choices.model import (
     AutoContinue,
@@ -36,13 +30,11 @@ from quorune.semantic_choices.model import (
     SemanticChoicePreparation,
 )
 from quorune.semantic_runtime.draw_library_09_runtime import (
-    COLLISION_OF_REALMS_CAPABILITY,
     COLLISION_OF_REALMS_EVENT,
     COLLISION_OF_REALMS_NAME,
     COLLISION_OF_REALMS_OP,
     COLLISION_OF_REALMS_ORACLE_ID,
     P2_B3_59_OPS,
-    STITCH_IN_TIME_CAPABILITY,
     STITCH_IN_TIME_EVENT,
     STITCH_IN_TIME_NAME,
     STITCH_IN_TIME_OP,
@@ -52,7 +44,9 @@ from quorune.semantic_runtime.draw_library_09_runtime import (
     bind_p2_b3_59_effect,
     execute_p2_b3_59_intent,
 )
-from quorune.semantics import SemanticRegistry
+from tests.capability_registry_support import integrated_registry as _integrated_registry
+from session_fixture_support import create_uniform_commander_engine
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card, seat_for_zone
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -65,34 +59,21 @@ _ISLAND_ORACLE_ID = "b2c6aa39-2d2a-459c-a555-fb48ba993373"
 _MOUNTAIN_ORACLE_ID = "a3fb7228-e76b-4e96-a40e-20b5fed75685"
 
 
-def _integrated_registry() -> CapabilityRegistry:
-    """Use the integrated registry with its real dependencies and evidence."""
-    from quorune.rules.capabilities import load_default_capability_registry
-    return load_default_capability_registry()
-
-
 def _build_engine(
     db: CardDatabase,
     *,
     seats: tuple[str, ...] = ("A", "B"),
     seed: int = 2,
 ) -> CommanderEngine:
-    deck = DeckDefinition(
-        "P2 SB119 Test",
-        (DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 40)),
-        ("Isamaru, Hound of Konda",),
-    )
-    decks = {seat: deck for seat in seats}
-    engine = CommanderEngine.create(
+    return create_uniform_commander_engine(
         db,
-        decks,
-        first_player=seats[0],
-        config=GameConfig(seed=seed),
+        deck_name="P2 SB119 Test",
+        seats=seats,
+        seed=seed,
+        capability_registry=_integrated_registry(),
+        attach_capabilities=True,
+        ensure_semantics=True,
     )
-    engine.capabilities = _integrated_registry()
-    if engine.semantics is None:
-        engine.semantics = SemanticRegistry()
-    return engine
 
 
 def _put_card_in_zone(
@@ -109,28 +90,24 @@ def _put_card_in_zone(
     power: str | None = None,
     toughness: str | None = None,
 ) -> CardInstance:
-    ctrl = controller or owner
-    oid = f"obj_{ref}"
-    card = CardInstance(
-        object_id=oid,
+    ann = {
+        "type_line": type_line, "is_token": is_token,
+        **({"power": power} if power is not None else {}),
+        **({"toughness": toughness} if toughness is not None else {}),
+    }
+    target = getattr(engine, "state", engine)
+    card = _build_card_instance(
+        object_id=f"obj_{ref}",
         ref=ref,
         oracle_id=oracle_id,
         printed_name=name,
         owner=owner,
-        controller=ctrl,
+        controller=controller,
         zone=zone,
         is_token=is_token,
-        annotations={
-            "type_line": type_line,
-            "is_token": is_token,
-            **({"power": power} if power is not None else {}),
-            **({"toughness": toughness} if toughness is not None else {}),
-        },
+        annotations=ann,
     )
-    engine.state.cards[oid] = card
-    target_seat = ctrl if zone == "battlefield" else owner
-    engine.state.players[target_seat].zones[zone].append(oid)
-    return card
+    return place_zone_card(target, card, seat=seat_for_zone(card.owner, card.controller, card.zone, "bf_controller"), strict=True)
 
 
 class TestP2SB119(unittest.TestCase):

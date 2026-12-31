@@ -12,6 +12,7 @@ from .match_outcome_restrictions import (
     MATCH_OUTCOME_RESTRICTION_CAPABILITY, MATCH_OUTCOME_RESTRICTION_TEMPLATE,
     MatchOutcomeRestrictionKind, MatchOutcomeRestrictionSpec, match_outcome_restriction_runtime_dependencies,
 )
+from .rdup_5_common import is_closed_native_program
 
 
 CAPABILITY = "continuous.resolution.granted_angel_match_outcome"
@@ -93,11 +94,7 @@ def granted_match_protection_program_dependencies(program):
 
 
 def is_closed_granted_match_protection(program):
-    try:
-        required = granted_match_protection_program_dependencies(program)
-    except (TypeError, ValueError, KeyError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_native_program(granted_match_protection_program_dependencies, program)
 
 
 def validate_granted_match_protection(host, spec, source, recipient, actor):

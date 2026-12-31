@@ -24,6 +24,7 @@ def project_choice_stack(host, source) -> tuple[ChoiceStackView, ...]:
             library_shuffle=admitted_opponent_shuffle_scope(host, item),
             owner_discover=admitted_owner_discover(host, item),
             kind=item.kind,
+            x_value=item.x_value,
             copy_prohibited=protected,
             announced_copy_scope=active_copy_scope(host, item, protected=protected),
             resolving_graveyard_original=(

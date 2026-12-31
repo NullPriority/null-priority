@@ -23,7 +23,10 @@ from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
 from ..rules.random_selection import flip_fixed_coin
-from .context import card_has_semantic_capability, SemanticNodeError
+from .context import card_has_semantic_capability, SemanticNodeError, shared_require_version_flag
+from .effect_source_binding import bind_item_controller_first_actor_source as shared_bind_item_controller_first_actor_source
+from .draw_replacements import draw_cards_batch
+from types import SimpleNamespace
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -87,7 +90,7 @@ def _card_by_ref(sink: Any, ref: str | None) -> Any | None:
     )
 
 
-from .semantic_runtime_helpers_01 import shared_card_type_line_80ceb73c as _card_type_line
+from .card_type_queries import card_type_line_eff_ann_card_db as _card_type_line
 
 
 def _is_on_battlefield(card: Any) -> bool:
@@ -205,11 +208,8 @@ def _emit_event(
     if callable(log_fn):
         log_fn(actor, code, summary, dict(details))
         return
-    state = getattr(sink, "state", None)
-    events = getattr(state, "events", None)
+    events = getattr(getattr(sink, "state", None), "events", None)
     if isinstance(events, list):
-        from types import SimpleNamespace
-
         events.append(
             SimpleNamespace(
                 actor=actor,
@@ -230,7 +230,6 @@ def _move_card_safely(
     reason: str = "",
 ) -> Any:
     """Move ``card`` using the canonical engine/owner API when available."""
-    move_fn = getattr(sink, "move_card", None)
     if destination == "exile" and exiling_controller is not None:
         zto = getattr(sink, "_zone_transition_owner", None)
         if zto is not None and callable(getattr(zto, "move_card", None)):
@@ -241,27 +240,26 @@ def _move_card_safely(
                 exiling_controller=exiling_controller,
                 reason=reason,
             )
+    move_fn = getattr(sink, "move_card", None)
     if callable(move_fn):
         kwargs: dict[str, Any] = {"reason": reason}
         if controller is not None:
             kwargs["controller"] = controller
         return move_fn(card.object_id, destination, **kwargs)
-
-    # Fallback for minimal stub sinks in unit tests.
-    old_ctrl = getattr(card, "controller", None) or getattr(card, "owner", None)
-    old_zone = getattr(card, "zone", None)
-    if old_ctrl in sink.state.players and old_zone in sink.state.players[old_ctrl].zones:
-        zlist = sink.state.players[old_ctrl].zones[old_zone]
-        if card.object_id in zlist:
-            zlist.remove(card.object_id)
-    new_ctrl = controller if controller is not None else getattr(card, "owner", old_ctrl)
-    if destination == "battlefield":
-        card.controller = new_ctrl
-        target_player = new_ctrl
-    else:
-        target_player = getattr(card, "owner", new_ctrl)
-    card.zone = destination
-    sink.state.players[target_player].zones.setdefault(destination, []).append(card.object_id)
+    state = getattr(sink, "state", None)
+    if state is not None:
+        old_ctrl = getattr(card, "controller", None) or getattr(card, "owner", None)
+        old_zone = getattr(card, "zone", None)
+        if old_ctrl in state.players and old_zone in state.players[old_ctrl].zones:
+            zlist = state.players[old_ctrl].zones[old_zone]
+            if card.object_id in zlist:
+                zlist.remove(card.object_id)
+        new_ctrl = controller if controller is not None else getattr(card, "owner", old_ctrl)
+        target_player = new_ctrl if destination == "battlefield" else getattr(card, "owner", new_ctrl)
+        if destination == "battlefield":
+            card.controller = new_ctrl
+        card.zone = destination
+        state.players[target_player].zones.setdefault(destination, []).append(card.object_id)
     return card
 
 
@@ -330,24 +328,7 @@ def _deal_opponent_damage(
 
 
 def _draw_cards(sink: Any, actor: str, count: int) -> int:
-    if count <= 0:
-        return 0
-    player = sink.state.players.get(actor)
-    if player is None:
-        return 0
-    drawn = 0
-    for _ in range(count):
-        lib = player.zones.get("library")
-        if not lib:
-            break
-        top_oid = lib[0]
-        card = sink.state.cards.get(top_oid)
-        if card is None:
-            lib.pop(0)
-            continue
-        _move_card_safely(sink, card, "hand", controller=actor, reason=FIERY_GAMBIT_NAME)
-        drawn += 1
-    return drawn
+    return len(draw_cards_batch(sink, actor, count, reason=FIERY_GAMBIT_NAME))
 
 
 # ---------------------------------------------------------------------------
@@ -698,17 +679,10 @@ def bind_p2_b3_53_effect(
     op = raw_effect.get("op")
     if op not in P2_B3_53_OPS:
         return None
-    if raw_effect.get("p2_b3_53_version") != 1:
-        raise SemanticNodeError(f"Invalid p2_b3_53_version for op {op!r}")
+    shared_require_version_flag(raw_effect, "p2_b3_53_version", op, prefix="Invalid", op_label="op ", repr_op=True)
 
     bound = dict(raw_effect)
-    actor = getattr(item, "controller", None) or bound.get("_actor")
-    if isinstance(actor, str) and actor:
-        bound["_actor"] = actor
-
-    source_ref = getattr(item, "source_ref", None) or getattr(item, "ref", None)
-    if isinstance(source_ref, str) and source_ref and not bound.get("_source_ref"):
-        bound["_source_ref"] = source_ref
+    shared_bind_item_controller_first_actor_source(item, bound)
 
     if op == FIERY_GAMBIT_OP:
         targets = getattr(item, "targets", None) or ()

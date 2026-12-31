@@ -20,9 +20,10 @@ from dataclasses import dataclass
 import random
 from typing import Any, Mapping
 
-from ..characteristic_evaluation import type_parts
-from .context import SemanticNodeError
-from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
+from .card_value_helpers import top_library_refs as _shared_top_library_refs
+from .context import SemanticNodeError, shared_resolve_state_player
+from .effect_source_binding import bind_controller_source_object_fields as _bind_source_object_fields
+from .zone_target_queries import resolve_target_ref_from_effect_or_item as shared_resolve_target_ref_from_effect_or_item
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -61,31 +62,39 @@ P2_B7_30_OPS: frozenset[str] = frozenset(
 # Generic helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 
 
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_6554e55c as _current_turn_sequence
+from .state_access import current_turn_sequence_direct as _current_turn_sequence
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_f4d5c2a5 as _ensure_stats_list
+from .state_mutators import ensure_stats_list as _ensure_stats_list
 
 
-from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
+from .event_logging import log_sink_event as _log_event
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_e07b1332 as _card_by_ref
+from .card_lookup import card_by_key_or_ref_str as _card_by_ref
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_oid_687b2761 as _card_by_oid
+from .card_lookup import card_by_oid as _card_by_oid
 
 
-from .semantic_runtime_helpers_01 import shared_card_type_line_09ca151d as _card_type_line
 
 
-from .semantic_runtime_helpers_02 import shared_is_creature_card_7d799f5b as _is_creature_card
+from ..characteristic_evaluation import type_parts
+from .card_type_queries import card_type_line_ann_db_oid as _card_type_line
 
 
-from .semantic_runtime_helpers_01 import shared_resolve_x_value_0c7b331e as _resolve_x_value
+def _is_creature_card(host_or_query: Any, card: Any) -> bool:
+    tl = _card_type_line(host_or_query, card)
+    if not tl:
+        return False
+    types, _subtypes, _supertypes = type_parts(tl)
+    return "creature" in types
+
+
+from .query_effect_amounts import resolve_x_value as _resolve_x_value
 
 
 def _resolve_mode(effect: Mapping[str, Any], item: Any) -> str:
@@ -121,44 +130,36 @@ def _resolve_mode(effect: Mapping[str, Any], item: Any) -> str:
 
 
 def _resolve_target_ref(effect: Mapping[str, Any], item: Any) -> str:
-    for key in ("target_ref", "target_spell_ref", "target"):
-        raw = effect.get(key)
-        if isinstance(raw, str) and raw.strip():
-            return raw.strip()
-    targets = effect.get("targets")
-    if isinstance(targets, (list, tuple)) and targets:
-        first = targets[0]
-        if isinstance(first, str) and first.strip():
-            return first.strip()
-        if isinstance(first, Mapping):
-            for key in ("ref", "target_ref", "stack_ref", "object_id"):
-                val = first.get(key)
-                if isinstance(val, str) and val.strip():
-                    return val.strip()
-    context = getattr(item, "context", None)
-    if isinstance(context, Mapping):
-        for key in ("target_ref", "target_spell_ref", "target"):
-            raw = context.get(key)
-            if isinstance(raw, str) and raw.strip():
-                return raw.strip()
-        ctx_targets = context.get("targets")
-        if isinstance(ctx_targets, (list, tuple)) and ctx_targets:
-            first = ctx_targets[0]
-            if isinstance(first, str) and first.strip():
-                return first.strip()
-    return ""
+    return shared_resolve_target_ref_from_effect_or_item(
+        effect, item,
+        top_keys=("target_ref", "target_spell_ref", "target"),
+        target_map_keys=("ref", "target_ref", "stack_ref", "object_id"),
+    )
 
 
-from .semantic_runtime_helpers_02 import shared_top_library_refs_d623cc8d as _top_library_refs
+def _top_library_refs(host_or_query: Any, controller: str, count: int) -> tuple[str, ...]:
+    return _shared_top_library_refs(host_or_query, controller, count)
 
 
-from .semantic_runtime_helpers_02 import shared_find_stack_item_b31b7cc6 as _find_stack_item
+def _find_stack_item(host_or_query: Any, target_ref: str) -> tuple[int, Any] | tuple[None, None]:
+    if not target_ref:
+        return None, None
+    state = _resolve_state(host_or_query)
+    stack = getattr(state, "stack", None)
+    if not isinstance(stack, list):
+        return None, None
+    for idx, entry in enumerate(stack):
+        ref = str(getattr(entry, "ref", "") or "")
+        sid = str(getattr(entry, "stack_id", "") or "")
+        if ref == target_ref or sid == target_ref:
+            return idx, entry
+    return None, None
 
 
-from .semantic_runtime_helpers_02 import shared_is_spell_stack_item_f321c337 as _is_spell_stack_item
+from .stack_item_queries import is_spell_stack_item as _is_spell_stack_item
 
 
-from .semantic_runtime_helpers_03 import shared_is_uncounterable_7e8d8301 as _is_uncounterable
+from .stack_item_queries import is_uncounterable as _is_uncounterable
 
 
 def _can_pay_generic_mana(host_or_query: Any, seat: str, amount: int) -> bool:
@@ -174,19 +175,41 @@ def _can_pay_generic_mana(host_or_query: Any, seat: str, amount: int) -> bool:
     return spendable_total(pool) >= amount
 
 
-from .semantic_runtime_helpers_02 import shared_spend_generic_mana_e0f61c0e as _spend_generic_mana
+def _spend_generic_mana(sink: Any, seat: str, amount: int, *, context: str) -> bool:
+    if amount <= 0:
+        return True
+    state = _resolve_state(sink)
+    player = (getattr(state, "players", None) or {}).get(seat)
+    if player is None:
+        return False
+    from ..mana_provenance import ManaProvenanceError, spend_mana
+    from ..util import normalize_mana_bundle, pay_mana_from_pool, spendable_total
+
+    pool = normalize_mana_bundle(getattr(player, "mana_pool", None) or {})
+    if spendable_total(pool) < amount:
+        return False
+    remaining, spent = pay_mana_from_pool(pool, {"GENERIC": amount})
+    try:
+        spend_mana(
+            player,
+            spent,
+            snow_payment=None,
+            restriction_allows=lambda _origin, _ctx: True,
+            spend_context=context,
+        )
+    except ManaProvenanceError:
+        player.mana_pool = remaining
+    return True
 
 
-from .semantic_runtime_helpers_02 import shared_move_card_to_zone_6f84c6d5 as _move_card_to_zone
+from .card_movement import move_card_to_zone_with_owner as _move_card_to_zone
 
 
-from .semantic_runtime_helpers_03 import shared_counter_stack_entry_f0e15e04 as _counter_stack_entry
+from .card_movement import counter_stack_entry as _counter_stack_entry
 
 
 def _count_named_in_graveyard(host_or_query: Any, controller: str, card_name: str) -> int:
-    state = _resolve_state(host_or_query)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(controller)
+    state, pstate = shared_resolve_state_player(host_or_query, controller, _resolve_state)
     if pstate is None:
         return 0
     zones = getattr(pstate, "zones", None) or {}
@@ -257,9 +280,7 @@ def _execute_thassas_intervention_look(
     sink: Any,
     intent: ThassasInterventionLookIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(intent.controller)
+    state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
     if pstate is None:
         raise SemanticNodeError(f"Unknown controller seat '{intent.controller}'")
 
@@ -354,9 +375,7 @@ def _execute_thassas_intervention_counter(
     sink: Any,
     intent: ThassasInterventionCounterIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(intent.controller)
+    state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
     if pstate is None:
         raise SemanticNodeError(f"Unknown controller seat '{intent.controller}'")
 
@@ -443,9 +462,7 @@ def _execute_growth_cycle_pump(
     sink: Any,
     intent: GrowthCyclePumpIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(intent.controller)
+    state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
     if pstate is None:
         raise SemanticNodeError(f"Unknown controller seat '{intent.controller}'")
 

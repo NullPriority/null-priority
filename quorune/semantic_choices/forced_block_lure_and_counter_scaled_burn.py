@@ -33,19 +33,16 @@ from .model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    choice_source_binding,
+    intent_completion,
+    shared_continuation_phase_controller_source,
 )
-from .model import automatic_preparation, intent_completion
-from .semantic_choice_helpers_01 import (
+from .response_extraction import (
     shared_extract_single_ref_da9b516e as _extract_single_ref,
     shared_extract_str_01e289f5 as _extract_str,
+    shared_optional_int as _optional_int,
 )
-from .model import choice_source_binding
-
-
-def _optional_int(value: Any) -> int | None:
-    if isinstance(value, int) and not isinstance(value, bool):
-        return value
-    return None
 
 
 # ---------------------------------------------------------------------------
@@ -70,6 +67,91 @@ class AvalancheTuskerChoiceHandler:
         "CR 608.2b",
     )
     capability_dependencies: tuple[str, ...] = (AVALANCHE_TUSKER_CAPABILITY,)
+
+    def _prepare_defending_player(
+        self,
+        opponents: tuple[str, ...],
+        *,
+        controller: str,
+        source_ref: str,
+        turn_sequence: int | None,
+        combat_id: str,
+    ) -> SemanticChoicePreparation:
+        continuation = {
+            "op": AVALANCHE_TUSKER_OP,
+            "phase": "choose_defending_player",
+            "controller": controller,
+            "source_ref": source_ref,
+            "legal_opponents": opponents,
+            "turn_sequence": turn_sequence,
+            "combat_id": combat_id,
+        }
+        request = SemanticChoiceRequest(
+            prompt=(
+                f"{AVALANCHE_TUSKER_NAME}: Choose the defending player "
+                "for this attack trigger."
+            ),
+            choice=ScalarChoice(
+                field_name="defending_player",
+                legal_values=opponents,
+                nonempty=True,
+            ),
+            public_context=FrozenMap(
+                {
+                    "controller": controller,
+                    "source_ref": source_ref,
+                    "phase": "choose_defending_player",
+                }
+            ),
+        )
+        return SemanticChoicePreparation(
+            request=request,
+            continuation_effect=FrozenMap(continuation),
+        )
+
+    def _prepare_target_creature(
+        self,
+        legal_refs: tuple[str, ...],
+        *,
+        controller: str,
+        source_ref: str,
+        defending_player: str,
+        turn_sequence: int | None,
+        combat_id: str,
+    ) -> SemanticChoicePreparation:
+        continuation = {
+            "op": AVALANCHE_TUSKER_OP,
+            "phase": "choose_target_creature",
+            "controller": controller,
+            "source_ref": source_ref,
+            "defending_player": defending_player,
+            "legal_refs": legal_refs,
+            "turn_sequence": turn_sequence,
+            "combat_id": combat_id,
+        }
+        request = SemanticChoiceRequest(
+            prompt=(
+                f"{AVALANCHE_TUSKER_NAME}: Choose target creature "
+                f"{defending_player} controls to block it this combat if able."
+            ),
+            choice=ObjectChoice(
+                field_name="target_creature_ref",
+                legal_refs=legal_refs,
+                zones=("battlefield",),
+            ),
+            public_context=FrozenMap(
+                {
+                    "controller": controller,
+                    "source_ref": source_ref,
+                    "defending_player": defending_player,
+                    "phase": "choose_target_creature",
+                }
+            ),
+        )
+        return SemanticChoicePreparation(
+            request=request,
+            continuation_effect=FrozenMap(continuation),
+        )
 
     def prepare(
         self,
@@ -120,36 +202,12 @@ class AvalancheTuskerChoiceHandler:
             if len(opponents) == 1:
                 defending_player = opponents[0]
             else:
-                continuation = {
-                    "op": AVALANCHE_TUSKER_OP,
-                    "phase": "choose_defending_player",
-                    "controller": controller,
-                    "source_ref": source_ref,
-                    "legal_opponents": opponents,
-                    "turn_sequence": turn_sequence,
-                    "combat_id": combat_id,
-                }
-                request = SemanticChoiceRequest(
-                    prompt=(
-                        f"{AVALANCHE_TUSKER_NAME}: Choose the defending player "
-                        "for this attack trigger."
-                    ),
-                    choice=ScalarChoice(
-                        field_name="defending_player",
-                        legal_values=opponents,
-                        nonempty=True,
-                    ),
-                    public_context=FrozenMap(
-                        {
-                            "controller": controller,
-                            "source_ref": source_ref,
-                            "phase": "choose_defending_player",
-                        }
-                    ),
-                )
-                return SemanticChoicePreparation(
-                    request=request,
-                    continuation_effect=FrozenMap(continuation),
+                return self._prepare_defending_player(
+                    opponents,
+                    controller=controller,
+                    source_ref=source_ref,
+                    turn_sequence=turn_sequence,
+                    combat_id=combat_id,
                 )
 
         # Step 2: if target is already bound, validate legality for resolution.
@@ -210,39 +268,13 @@ class AvalancheTuskerChoiceHandler:
                     combat_id=combat_id,
                 ),
             )
-
-        continuation = {
-            "op": AVALANCHE_TUSKER_OP,
-            "phase": "choose_target_creature",
-            "controller": controller,
-            "source_ref": source_ref,
-            "defending_player": defending_player,
-            "legal_refs": legal_refs,
-            "turn_sequence": turn_sequence,
-            "combat_id": combat_id,
-        }
-        request = SemanticChoiceRequest(
-            prompt=(
-                f"{AVALANCHE_TUSKER_NAME}: Choose target creature "
-                f"{defending_player} controls to block it this combat if able."
-            ),
-            choice=ObjectChoice(
-                field_name="target_creature_ref",
-                legal_refs=legal_refs,
-                zones=("battlefield",),
-            ),
-            public_context=FrozenMap(
-                {
-                    "controller": controller,
-                    "source_ref": source_ref,
-                    "defending_player": defending_player,
-                    "phase": "choose_target_creature",
-                }
-            ),
-        )
-        return SemanticChoicePreparation(
-            request=request,
-            continuation_effect=FrozenMap(continuation),
+        return self._prepare_target_creature(
+            legal_refs,
+            controller=controller,
+            source_ref=source_ref,
+            defending_player=defending_player,
+            turn_sequence=turn_sequence,
+            combat_id=combat_id,
         )
 
     def complete(
@@ -252,9 +284,7 @@ class AvalancheTuskerChoiceHandler:
         continuation_effect: Mapping[str, Any],
         response: Any,
     ) -> SemanticChoiceCompletion:
-        phase = str(continuation_effect.get("phase") or "")
-        controller = str(continuation_effect.get("controller") or "")
-        source_ref = str(continuation_effect.get("source_ref") or "")
+        phase, controller, source_ref = shared_continuation_phase_controller_source(continuation_effect)
         turn_sequence = _optional_int(continuation_effect.get("turn_sequence"))
         combat_id = str(continuation_effect.get("combat_id") or "")
 

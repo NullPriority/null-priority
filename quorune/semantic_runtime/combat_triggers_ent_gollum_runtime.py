@@ -19,10 +19,17 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any, Mapping
+from functools import partial
+from .op_guarded_effect_binder import make_op_guarded_effect_binder
 
 from ..characteristic_evaluation import type_parts
 from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError
+from .card_type_queries import (
+    card_record_for as shared_card_record_for,
+    card_type_line_ordered as shared_card_type_line_ordered,
+)
+from ..object_query import is_battlefield_creature
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -68,55 +75,36 @@ P2_B6_31_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 
 
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
+from .state_access import current_turn_sequence_strict as _current_turn_sequence
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
+from .effect_source_binding import (
+    require_controller_and_bind_source as shared_require_controller_and_bind_source,
+)
 
 
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_2de45d10 as _card_by_object_id_or_ref
+from .card_lookup import card_by_key_or_ref as _card_by_object_id_or_ref
+from ..target_predicates import (
+    legal_opponent_creatures as _shared_legal_opponent_creatures,
+    legal_own_creature_refs as _shared_legal_own_creature_refs,
+)
 
 
 def _card_record_for(host_or_query: Any, card: Any) -> Any | None:
-    card_db = getattr(host_or_query, "card_db", None)
-    if card_db is None:
-        return None
-    oracle_id = getattr(card, "oracle_id", None)
-    if oracle_id and hasattr(card_db, "by_oracle_id"):
-        try:
-            rec = card_db.by_oracle_id(oracle_id)
-            if rec is not None:
-                return rec
-        except Exception:
-            pass
-    return None
+    return shared_card_record_for(host_or_query, card, by_oid_mode="hasattr", lookup_mode="none")
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    annotations = getattr(card, "annotations", None)
-    if isinstance(annotations, Mapping):
-        override = annotations.get("type_line")
-        if isinstance(override, str) and override:
-            return override
-    rec = _card_record_for(host_or_query, card)
-    if rec is not None:
-        tl = getattr(rec, "type_line", None)
-        if isinstance(tl, str) and tl:
-            return tl
-    return ""
+    return shared_card_type_line_ordered(host_or_query, card, steps=("ann", "rec"), record_for_fn=_card_record_for, require_strip=False)
 
 
 def _is_battlefield_creature(host_or_query: Any, card: Any) -> bool:
-    if getattr(card, "zone", None) != "battlefield":
-        return False
-    tl = _card_type_line(host_or_query, card)
-    if not tl:
-        return False
-    types, _, _ = type_parts(tl)
-    return "creature" in types
+    return is_battlefield_creature(
+        host_or_query, card, card_data_fn=lambda h, c: {"type_line": _card_type_line(h, c)}
+    )
 
 
 def _is_land_card(host_or_query: Any, card: Any) -> bool:
@@ -171,39 +159,26 @@ def _creature_power(host_or_query: Any, card: Any, turn_sequence: int) -> int:
 
 
 def _ensure_stats_list(pstate: Any, key: str) -> list[dict[str, Any]]:
-    stats = getattr(pstate, "stats", None)
-    if not isinstance(stats, dict):
-        stats = {}
-        pstate.stats = stats
-    bucket = stats.get(key)
-    if not isinstance(bucket, list):
-        bucket = []
-        stats[key] = bucket
-    return bucket
+    from ..effect_runtime.state_and_permissions import ensure_stats_list
+
+    return ensure_stats_list(pstate, key)
 
 
-from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
+from .event_logging import log_sink_event as _log_event
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 
 def _move_card_to_zone(sink: Any, card: Any, zone: str, controller: str) -> None:
-    mover = getattr(sink, "move_card", None)
-    if callable(mover):
-        mover(card.object_id, zone, controller=controller)
+    if card is None:
         return
-    state = _resolve_state(sink)
-    players = getattr(state, "players", {}) or {}
-    old_zone = getattr(card, "zone", None)
-    old_owner = getattr(card, "owner", None)
-    if old_zone and old_owner in players:
-        old_list = players[old_owner].zones.get(old_zone)
-        if isinstance(old_list, list) and card.object_id in old_list:
-            old_list.remove(card.object_id)
-    if controller in players:
-        dst_list = players[controller].zones.setdefault(zone, [])
-        if card.object_id not in dst_list:
-            dst_list.append(card.object_id)
-    card.zone = zone
-    card.controller = controller
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return
+    dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(oid, zone, controller=controller or None),
+    )
 
 
 def _remove_card_from_combat(sink: Any, card: Any, reason: str) -> bool:
@@ -246,29 +221,19 @@ def _remove_card_from_combat(sink: Any, card: Any, reason: str) -> bool:
 
 
 def legal_controlled_creatures(host_or_query: Any, controller: str) -> tuple[str, ...]:
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs = [
-        str(card.ref)
-        for card in cards.values()
-        if getattr(card, "controller", None) == controller
-        and _is_battlefield_creature(host_or_query, card)
-        and getattr(card, "ref", None)
-    ]
-    return tuple(sorted(set(refs)))
+    return _shared_legal_own_creature_refs(
+        host_or_query,
+        controller,
+        is_legal_bf_creature_fn=_is_battlefield_creature,
+    )
 
 
 def legal_opponent_creatures(host_or_query: Any, controller: str) -> tuple[str, ...]:
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs = [
-        str(card.ref)
-        for card in cards.values()
-        if getattr(card, "controller", None) != controller
-        and _is_battlefield_creature(host_or_query, card)
-        and getattr(card, "ref", None)
-    ]
-    return tuple(sorted(set(refs)))
+    return _shared_legal_opponent_creatures(
+        host_or_query,
+        controller,
+        is_legal_bf_creature_fn=_is_battlefield_creature,
+    )
 
 
 def top_two_library_refs(host_or_query: Any, controller: str) -> tuple[str, ...]:
@@ -622,24 +587,7 @@ def execute_p2_b6_31_intent(sink: Any, intent: Any) -> tuple[str, dict[str, Any]
 # Stack effect binding
 # ---------------------------------------------------------------------------
 
-def bind_p2_b6_31_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in P2_B6_31_OPS:
-        return None
-    controller = str(raw_effect.get("controller") or getattr(item, "controller", "") or "")
-    if not controller:
-        raise SemanticNodeError(f"Missing controller for {op}")
-    source_ref = str(
-        raw_effect.get("source_ref")
-        or getattr(item, "source_object_id", "")
-        or getattr(item, "ref", "")
-        or ""
-    )
-    bound = dict(raw_effect)
-    bound["controller"] = controller
-    bound["source_ref"] = source_ref
-    return bound
+bind_p2_b6_31_effect = make_op_guarded_effect_binder(
+    P2_B6_31_OPS,
+    partial(shared_require_controller_and_bind_source, error_cls=SemanticNodeError),
+)

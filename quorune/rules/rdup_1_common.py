@@ -29,6 +29,8 @@ class GatedNodeSpec:
     blocked_reason: str
     event_condition: dict[str, Any] | None = None
     target_schema: dict[str, Any] | None = None
+    runtime_coverage: tuple[str, ...] = ()
+    preserve_fields: frozenset[str] = frozenset()
 
 
 def card_has_oracle_id(host: Any, card: Any, oracle_id: str) -> bool:
@@ -110,6 +112,7 @@ def compile_gated_faces(
     """Lower matching ``OracleFaceIR`` nodes under strict capability gating."""
     from ..compiler.dependency_gate import explicit_capabilities_gate
     from ..compiler.ir_model import OracleFaceIR, OracleNode, SourceSpan, append_residual
+    from ..compiler.p2_wire_helpers import VALID_PRESERVE_FIELDS
 
     updated = []
     for face in faces:
@@ -149,25 +152,75 @@ def compile_gated_faces(
                     blockers=gate.blockers,
                 ),
             ) if gate.blockers else ()
+            preserve = spec.preserve_fields
+            unknown_preserve = preserve - VALID_PRESERVE_FIELDS
+            if unknown_preserve:
+                raise ValueError(
+                    f"Unknown preserve_fields entries: {sorted(unknown_preserve)!r}"
+                )
+
+            def _pick_mapping(field: str, _orig: Any = orig, _spec: GatedNodeSpec = spec, _preserve: frozenset[str] = preserve) -> dict[str, Any] | None:
+                val = getattr(_spec, field, None)
+                if val is not None:
+                    return dict(val)
+                if field in _preserve:
+                    existing = getattr(_orig, field)
+                    return dict(existing) if existing is not None else None
+                return None
+
+            mechanics = (
+                spec.mechanics
+                if spec.mechanics or "mechanics" not in preserve
+                else orig.mechanics
+            )
+            runtime_coverage = (
+                spec.runtime_coverage
+                if spec.runtime_coverage or "runtime_coverage" not in preserve
+                else orig.runtime_coverage
+            )
+            if (
+                spec.effects
+                and (not spec.lowerable or spec.kind == "spell_effect")
+                and "requires_effect_lowering" not in runtime_coverage
+            ):
+                runtime_coverage = (*runtime_coverage, "requires_effect_lowering")
+            handlers = (
+                tuple(dict(h) for h in orig.handlers)
+                if "handlers" in preserve
+                else ()
+            )
+            linked_static_paragraph = (
+                orig.linked_static_paragraph
+                if "linked_static_paragraph" in preserve
+                else None
+            )
+            kind = orig.kind if "kind" in preserve else spec.kind
+            active_zone = orig.active_zone if "active_zone" in preserve else spec.active_zone
+            event = orig.event if "event" in preserve and spec.event is None else spec.event
             nodes[spec.index] = OracleNode(
                 node_id=orig.node_id,
-                kind=spec.kind,
+                kind=kind,
                 text=text,
                 span=span,
-                active_zone=spec.active_zone,
-                event=spec.event,
-                event_condition=spec.event_condition,
-                target_schema=spec.target_schema,
+                active_zone=active_zone,
+                event=event,
+                cost=_pick_mapping("cost"),
+                event_condition=_pick_mapping("event_condition"),
+                target_schema=_pick_mapping("target_schema"),
+                trigger_limit=_pick_mapping("trigger_limit"),
+                handlers=handlers,
                 lowerable=spec.lowerable,
                 exact=not blocked,
                 template_id=spec.template_id,
                 effects=spec.effects,
-                mechanics=spec.mechanics,
+                runtime_coverage=runtime_coverage,
+                mechanics=mechanics,
                 residual_ids=blocked,
                 capability_dependencies=gate.capabilities,
                 capability_closure=closure.reachable if closure else (),
                 capability_profile=closure.profile if closure else None,
                 capability_fingerprint=closure.fingerprint if closure else None,
+                linked_static_paragraph=linked_static_paragraph,
             )
         updated.append(
             OracleFaceIR(

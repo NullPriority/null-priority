@@ -26,6 +26,7 @@ from quorune.zone_transitions import ZoneTransitionOwner
 from quorune.zone_trigger_events import ZoneChangeOccurrence, ZoneTriggerEventError
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
+from capability_registry_support import extend_registry_with_templates
 
 
 CARD = "Hero of Bretagard"
@@ -33,13 +34,11 @@ PROFILE = "commander_review"
 
 
 def _extended_registry(base_registry: CapabilityRegistry) -> CapabilityRegistry:
-    raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
-    template = next(e for e in raw["capabilities"] if e["id"] == "trigger.event.owned_library_graveyard_exile_batch")
-    raw["capabilities"] = [e for e in raw["capabilities"] if e["id"] != CAPABILITY]
-    raw["capabilities"].append(dict(template, id=CAPABILITY, status="trusted"))
-    extended = CapabilityRegistry(raw)
-    extended.mark_evidence_verified(base_registry.evidence_fingerprint)
-    return extended
+    return extend_registry_with_templates(
+        ROOT / "quorune/rules/capability-registry.json",
+        [(CAPABILITY, "trigger.event.owned_library_graveyard_exile_batch", {"status": "trusted"})],
+        evidence_fingerprint=base_registry.evidence_fingerprint,
+    )
 
 
 class HeroOfBretagardTests(InheritedNativeFixture, unittest.TestCase):

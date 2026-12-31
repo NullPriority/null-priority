@@ -6,7 +6,6 @@ import json
 import unittest
 from unittest.mock import patch
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
@@ -20,9 +19,9 @@ from quorune.permanent_event_state_model import (
     countered_creature_combat_damage_condition,
     creature_token_combat_damage_condition,
 )
-from quorune.record import authoritative_state_hash
 from quorune.rules.damage_snapshots import source_snapshot
 from test_controller_creature_keyword_absence import register_card
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class CounteredCreatureCombatDrawTests(InheritedNativeFixture, unittest.TestCase):
@@ -305,9 +304,7 @@ class CounteredCreatureCombatDrawTests(InheritedNativeFixture, unittest.TestCase
         decision = self.resolve(game)
         self.assertEqual(("semantic.choice", ["A"]), (decision.kind, decision.actors))
         command = {"action_id": "choose", "choice": "draw"}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:C", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:C", command)
         game = self.replay(game, load=True)
         hand_count = len(game.state.players["A"].zones["hand"])
         result = scenario.accepted_action(self, game.act, "pilot:A", command)

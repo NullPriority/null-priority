@@ -12,7 +12,7 @@ from ..rules.great_unclean_one import (
     opponents_with_less_life,
     validate_token_effect,
 )
-from .model import AutoContinue, SemanticChoiceError, SemanticChoicePreparation
+from .model import SemanticChoiceError
 from .model import automatic_preparation
 
 

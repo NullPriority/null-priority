@@ -9,10 +9,15 @@ from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
 from ..replacement import ReplacementClass, ReplacementEffect, SetField
-from .context import ReadOnlyHandlerContext, SemanticNodeError
+from .context import ReadOnlyHandlerContext, SemanticNodeError, shared_require_version_flag
 from .intents import IntentPlan, WinGameIntent
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import shared_card_by_ref_974c62ad as _card_by_ref
+from .card_lookup import card_by_ref_strict as _card_by_ref
+from .effect_source_binding import bind_item_controller_first_actor_source as shared_bind_item_controller_first_actor_source
+from .card_type_queries import card_type_line_ordered as shared_card_type_line_ordered
+from .draw_replacements import draw_cards_batch
+from .event_logging import emit_log_event
+from ..characteristic_evaluation import shared_is_historic_type_line
 
 
 # === p2_b2_36_runtime ===
@@ -74,12 +79,7 @@ P2_B2_36_OPS: frozenset[str] = frozenset({
 
 def is_historic_type_line(type_line: str) -> bool:
     """Return True if type line is historic: Legendary, Artifact, or Saga (CR 700.6)."""
-    types, subtypes, supertypes = type_parts(str(type_line or ""))
-    return (
-        "legendary" in {s.casefold() for s in supertypes}
-        or "artifact" in {t.casefold() for t in types}
-        or "saga" in {s.casefold() for s in subtypes}
-    )
+    return shared_is_historic_type_line(str(type_line or ""), type_parts_fn=type_parts)
 
 
 def is_historic_land_type_line(type_line: str) -> bool:
@@ -146,16 +146,7 @@ class GallifreyUpkeepPutIntent:
     reason: str
 
     def __post_init__(self) -> None:
-        if any(
-            type(v) is not str or not v
-            for v in (
-                self.actor,
-                self.stack_ref,
-                self.card_ref,
-                self.expected_logical_object_id,
-                self.reason,
-            )
-        ):
+        if any(type(v) is not str or not v for v in (self.actor, self.stack_ref, self.card_ref, self.expected_logical_object_id, self.reason)):
             raise SemanticNodeError("Gallifrey Stands put intent requires nonempty identities")
 
 
@@ -756,17 +747,14 @@ def execute_p2_b2_36_intent(sink: Any, intent: Any) -> tuple[str, Any]:
     raise TypeError(f"Unsupported p2_b2_36 intent {type(intent).__name__}")
 
 
-def bind_p2_b2_36_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op == GALLIFREY_PUT_OP:
-        return bind_gallifrey_upkeep_put(host, item, raw_effect)
-    if op == GALLIFREY_WIN_OP:
-        return bind_gallifrey_win_check(host, item, raw_effect)
-    return None
+from .op_guarded_effect_binder import make_op_dispatch_binder
+
+bind_p2_b2_36_effect = make_op_dispatch_binder(
+    {
+        GALLIFREY_PUT_OP: bind_gallifrey_upkeep_put,
+        GALLIFREY_WIN_OP: bind_gallifrey_win_check,
+    }
+)
 
 
 # === p2_b3_60_runtime ===
@@ -812,23 +800,17 @@ P2_B3_60_OPS: frozenset[str] = frozenset(
 
 
 def _card_type_line(host: Any, card: Any) -> str:
-    eff = getattr(host, "_effective_card_data", None)
-    if callable(eff):
-        data = eff(card)
-        if isinstance(data, Mapping):
-            tl = data.get("type_line")
-            if isinstance(tl, str) and tl:
-                return tl
-    tl = getattr(card, "type_line", "")
-    return tl if isinstance(tl, str) else ""
+    return shared_card_type_line_ordered(host, card, steps=("eff", "card"), eff_catch=False, require_strip=False)
 
 
 def _card_types_and_subtypes(host: Any, card: Any) -> tuple[set[str], set[str]]:
+    if card is None:
+        return set(), set()
     tl = _card_type_line(host, card)
     if not tl:
         return set(), set()
-    types, subtypes, _ = type_parts(tl)
-    return {t.lower() for t in types}, {s.lower() for s in subtypes}
+    t_p, s_p, _ = type_parts(tl)
+    return {t.lower() for t in t_p}, {st.lower() for st in s_p}
 
 
 def _battlefield_cards(host: Any) -> list[Any]:
@@ -877,58 +859,39 @@ def _emit_event(
     changed_objects: list[str] | None = None,
     changed_players: list[str] | None = None,
 ) -> None:
-    log_fn = getattr(sink, "_log", None)
-    if callable(log_fn):
-        kwargs: dict[str, Any] = {}
-        if changed_objects is not None:
-            kwargs["changed_objects"] = changed_objects
-        if changed_players is not None:
-            kwargs["changed_players"] = changed_players
-        try:
-            log_fn(actor, code, summary, dict(details), **kwargs)
-        except TypeError:
-            log_fn(actor, code, summary, dict(details))
+    emit_log_event(
+        sink,
+        code,
+        summary,
+        details,
+        actor=actor,
+        changed_objects=changed_objects,
+        changed_players=changed_players,
+        omit_none_changed=True,
+        fallback_on_type_error=True,
+    )
 
 
 def _opponent_seats(host: Any, actor: str, *, exclude: str | None = None) -> list[str]:
     state = host.state
-    turn_order = getattr(state, "turn_order", None) or tuple(state.players.keys())
-    opponents: list[str] = []
-    for seat in turn_order:
-        if seat == actor or seat == exclude:
+    if state is None:
+        return []
+    players = getattr(state, "players", None) or {}
+    raw_order = tuple(str(s) for s in (getattr(state, "turn_order", None) or players.keys()) if str(s))
+    candidates = list(dict.fromkeys((*raw_order, *(str(k) for k in players.keys()))))
+    out: list[str] = []
+    for seat in candidates:
+        pstate = players.get(seat) if seat and seat != actor and seat != exclude else None
+        if pstate is None:
             continue
-        player = state.players.get(seat)
-        if player is None:
+        if getattr(pstate, "lost", False) or getattr(pstate, "has_lost", False):
             continue
-        if getattr(player, "lost", False) or getattr(player, "has_lost", False):
-            continue
-        opponents.append(seat)
-    return opponents
+        out.append(seat)
+    return out
 
 
 def _draw_cards(sink: Any, player_seat: str, count: int) -> int:
-    if count <= 0:
-        return 0
-    draw_fn = getattr(sink, "draw_cards", None)
-    if callable(draw_fn):
-        try:
-            draw_fn(player_seat, count)
-            return count
-        except Exception:
-            pass
-    player = sink.state.players.get(player_seat)
-    if player is None:
-        return 0
-    drawn = 0
-    library = player.zones.get("library", [])
-    hand = player.zones.get("hand", [])
-    for _ in range(count):
-        if not library:
-            break
-        oid = library.pop(0)
-        hand.append(oid)
-        drawn += 1
-    return drawn
+    return len(draw_cards_batch(sink, player_seat, count))
 
 
 def _deal_damage_to_player(
@@ -1295,17 +1258,10 @@ def bind_p2_b3_60_effect(
     op = raw_effect.get("op")
     if op not in P2_B3_60_OPS:
         return None
-    if raw_effect.get("p2_b3_60_version") != 1:
-        raise SemanticNodeError(f"Invalid p2_b3_60_version for op {op!r}")
+    shared_require_version_flag(raw_effect, "p2_b3_60_version", op, prefix="Invalid", op_label="op ", repr_op=True)
 
     bound = dict(raw_effect)
-    actor = getattr(item, "controller", None) or bound.get("_actor")
-    if isinstance(actor, str) and actor:
-        bound["_actor"] = actor
-
-    source_ref = getattr(item, "source_ref", None) or getattr(item, "ref", None)
-    if isinstance(source_ref, str) and source_ref and not bound.get("_source_ref"):
-        bound["_source_ref"] = source_ref
+    shared_bind_item_controller_first_actor_source(item, bound)
 
     if op == KOSEI_COMBAT_DAMAGE_OP:
         details = getattr(item, "event_details", None) or getattr(item, "details", None)

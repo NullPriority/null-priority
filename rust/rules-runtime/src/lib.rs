@@ -1,5 +1,6 @@
 #[cfg(feature = "python")]
 mod activated_companion;
+pub mod affected_permanents;
 #[cfg(feature = "python")]
 mod attacker_cadet;
 pub mod battlefield;
@@ -21,7 +22,6 @@ mod cast_origin_conditions;
 pub mod chosen_name_land_grant;
 #[cfg(feature = "python")]
 mod chosen_type_result_grammar;
-#[cfg(feature = "python")]
 mod color_deficiency_destruction;
 #[cfg(feature = "python")]
 mod combat_enchantment_copy;
@@ -228,6 +228,8 @@ pub mod mana_solver;
 mod mixed_stack_counter_target;
 mod monarch_upkeep_tokens;
 pub mod named_counter_activation_x;
+#[cfg(any(feature = "python", test))]
+mod navigator_search;
 mod noncombat_opponent_damage_draw;
 pub mod object_query;
 pub mod observer_interest;
@@ -524,6 +526,10 @@ mod python_static_presence;
 
 #[cfg(feature = "python")]
 mod python_canonical_wire;
+#[cfg(feature = "python")]
+mod python_deck;
+#[cfg(feature = "python")]
+mod python_evidence;
 
 #[cfg(feature = "python")]
 mod python_cost_choice_wire;
@@ -573,6 +579,7 @@ fn native_counter_slots(total: u32, shares: Vec<u32>, live: Vec<bool>) -> Option
 #[pymodule]
 fn _quorune_rules_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     use exiled_power::exiled_power_by_controller;
+    module.add_function(wrap_pyfunction!(navigator_search::python::rank, module)?)?;
     module.add_function(wrap_pyfunction!(exiled_power_by_controller, module)?)?;
     module.add_function(wrap_pyfunction!(native_paid_counter_price, module)?)?;
     module.add_function(wrap_pyfunction!(native_counter_slots, module)?)?;
@@ -1305,7 +1312,7 @@ fn _quorune_rules_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
         python_canonical_wire::pack_cached_sealed_journal_prefix,
         module
     )?)?;
-    module.add("OBJECT_QUERY_ABI", 7)?;
+    module.add("OBJECT_QUERY_ABI", 8)?;
     module.add("OBSERVER_INTEREST_ABI", 1)?;
     module.add("PROJECTION_DELTA_ABI", 1)?;
     module.add(
@@ -1327,12 +1334,22 @@ fn _quorune_rules_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add("CAPABILITY_CLOSURE_ABI", 1)?;
     module.add_class::<capability_closure::CapabilityGraph>()?;
     module.add_class::<capability_closure::CapabilitySourceManifest>()?;
-    generated_intent_dispatch::install(module)?;
-    module.add("PUBLIC_POWER_TOTALS_ABI", 2)?;
     module.add_function(wrap_pyfunction!(
-        python_power_aggregate::public_power_totals,
+        python_evidence::packed_evidence_rows,
         module
     )?)?;
+    module.add_function(wrap_pyfunction!(
+        python_deck::commander_inventory_legal,
+        module
+    )?)?;
+    #[cfg(windows)]
+    module.add_function(wrap_pyfunction!(
+        python_deck::face_source_stamps_match,
+        module
+    )?)?;
+    generated_intent_dispatch::install(module)?;
+    module.add("PUBLIC_POWER_TOTALS_ABI", 3)?;
+    module.add_function(wrap_pyfunction!(python::public_power_totals, module)?)?;
     module.add_function(wrap_pyfunction!(
         python_power_aggregate::greatest_power_positions,
         module
@@ -1342,9 +1359,23 @@ fn _quorune_rules_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
         module
     )?)?;
     module.add_function(wrap_pyfunction!(
+        python::public_characteristic_reduce,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        python::greatest_mana_value_positions,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(python::public_seat_count_compare, module)?)?;
+    module.add_function(wrap_pyfunction!(python::public_seat_counts, module)?)?;
+    module.add_function(wrap_pyfunction!(
         python::count_characteristic_matches,
         module
     )?)?;
+    module.add_function(wrap_pyfunction!(python::object_query_positions, module)?)?;
+    module.add("AFFECTED_PERMANENTS_ABI", 1)?;
+    module.add_function(wrap_pyfunction!(python::select_affected_positions, module)?)?;
+    module.add_function(wrap_pyfunction!(python::object_query_count, module)?)?;
     module.add_function(wrap_pyfunction!(
         python_projection_delta::diff_projection,
         module
@@ -1587,6 +1618,186 @@ mod python {
                 })
             })
             .count()
+    }
+
+    #[pyfunction]
+    #[pyo3(signature = (rows, row_type, plan=None, frozen_map_type=None))]
+    pub fn public_power_totals<'py>(
+        rows: &Bound<'py, PyAny>,
+        row_type: &Bound<'py, PyType>,
+        plan: Option<PyRef<'_, ObjectQueryPlan>>,
+        frozen_map_type: Option<&Bound<'py, PyType>>,
+    ) -> Option<(i64, usize)> {
+        crate::python_power_aggregate::public_power_totals_from_rows(
+            rows,
+            row_type,
+            plan.as_ref().map(|p| &p.0),
+            frozen_map_type,
+        )
+    }
+
+    #[pyfunction]
+    #[pyo3(signature = (rows, row_type, plan, stat, reduction, min_value=None, frozen_map_type=None))]
+    #[allow(clippy::too_many_arguments)]
+    pub fn public_characteristic_reduce<'py>(
+        rows: &Bound<'py, PyAny>,
+        row_type: &Bound<'py, PyType>,
+        plan: PyRef<'_, ObjectQueryPlan>,
+        stat: u8,
+        reduction: u8,
+        min_value: Option<i64>,
+        frozen_map_type: Option<&Bound<'py, PyType>>,
+    ) -> Option<i64> {
+        crate::python_power_aggregate::public_characteristic_reduce_from_rows(
+            rows,
+            row_type,
+            &plan.0,
+            stat,
+            reduction,
+            min_value,
+            frozen_map_type,
+        )
+    }
+
+    #[pyfunction]
+    #[pyo3(signature = (rows, row_type, plan, frozen_map_type=None))]
+    pub fn greatest_mana_value_positions<'py>(
+        rows: &Bound<'py, PyAny>,
+        row_type: &Bound<'py, PyType>,
+        plan: PyRef<'_, ObjectQueryPlan>,
+        frozen_map_type: Option<&Bound<'py, PyType>>,
+    ) -> Option<Vec<usize>> {
+        crate::python_power_aggregate::greatest_mana_value_positions_from_rows(
+            rows,
+            row_type,
+            &plan.0,
+            frozen_map_type,
+        )
+    }
+
+    #[pyfunction]
+    #[pyo3(signature = (rows, row_type, plan, controller, active_seats, cmp_mode, frozen_map_type=None))]
+    #[allow(clippy::too_many_arguments)]
+    pub fn public_seat_count_compare<'py>(
+        rows: &Bound<'py, PyAny>,
+        row_type: &Bound<'py, PyType>,
+        plan: PyRef<'_, ObjectQueryPlan>,
+        controller: &str,
+        active_seats: &Bound<'py, PyTuple>,
+        cmp_mode: u8,
+        frozen_map_type: Option<&Bound<'py, PyType>>,
+    ) -> Option<usize> {
+        crate::python_power_aggregate::public_seat_count_compare_from_rows(
+            rows,
+            row_type,
+            &plan.0,
+            controller,
+            active_seats,
+            cmp_mode,
+            frozen_map_type,
+        )
+    }
+
+    #[pyfunction]
+    #[pyo3(signature = (rows, row_type, plan, seats, frozen_map_type=None))]
+    pub fn public_seat_counts<'py>(
+        rows: &Bound<'py, PyAny>,
+        row_type: &Bound<'py, PyType>,
+        plan: PyRef<'_, ObjectQueryPlan>,
+        seats: &Bound<'py, PyTuple>,
+        frozen_map_type: Option<&Bound<'py, PyType>>,
+    ) -> Option<Vec<usize>> {
+        crate::python_power_aggregate::public_seat_counts_from_rows(
+            rows,
+            row_type,
+            &plan.0,
+            seats,
+            frozen_map_type,
+        )
+    }
+
+    #[pyfunction]
+    #[pyo3(signature = (rows, row_type, query, frozen_map_type=None))]
+    pub fn object_query_positions<'py>(
+        rows: &Bound<'py, PyTuple>,
+        row_type: &Bound<'py, PyType>,
+        query: PyRef<'_, ObjectQueryPlan>,
+        frozen_map_type: Option<&Bound<'py, PyType>>,
+    ) -> Option<Vec<usize>> {
+        object_query::query_positions_from_rows(rows, row_type, &query.0, frozen_map_type)
+    }
+
+    #[pyfunction]
+    #[pyo3(signature = (
+        rows,
+        row_type,
+        plan,
+        actor,
+        active_seats,
+        apnap_order,
+        controller_relation,
+        target_controller,
+        exclude_source,
+        source_ref,
+        mana_value_filter,
+        missing_color,
+        random_survivor,
+        reached_seats,
+        frozen_map_type=None,
+    ))]
+    #[allow(clippy::too_many_arguments)]
+    pub fn select_affected_positions<'py>(
+        py: Python<'py>,
+        rows: &Bound<'py, PyTuple>,
+        row_type: &Bound<'py, PyType>,
+        plan: PyRef<'_, ObjectQueryPlan>,
+        actor: &str,
+        active_seats: &Bound<'py, PyTuple>,
+        apnap_order: &Bound<'py, PyTuple>,
+        controller_relation: u8,
+        target_controller: Option<&str>,
+        exclude_source: bool,
+        source_ref: Option<&str>,
+        mana_value_filter: Option<(u8, u64)>,
+        missing_color: bool,
+        random_survivor: Option<&str>,
+        reached_seats: Option<&Bound<'py, PyTuple>>,
+        frozen_map_type: Option<&Bound<'py, PyType>>,
+    ) -> PyResult<Option<Vec<usize>>> {
+        crate::affected_permanents::select_affected_positions_from_rows(
+            py,
+            rows,
+            row_type,
+            &plan.0,
+            actor,
+            active_seats,
+            apnap_order,
+            controller_relation,
+            target_controller,
+            exclude_source,
+            source_ref,
+            mana_value_filter,
+            missing_color,
+            random_survivor,
+            reached_seats,
+            frozen_map_type,
+        )
+    }
+
+    #[pyfunction]
+    #[pyo3(signature = (rows, row_type, plans, frozen_map_type=None))]
+    pub fn object_query_count<'py>(
+        rows: &Bound<'py, PyTuple>,
+        row_type: &Bound<'py, PyType>,
+        plans: &Bound<'py, PyTuple>,
+        frozen_map_type: Option<&Bound<'py, PyType>>,
+    ) -> Option<usize> {
+        let mut refs = Vec::with_capacity(plans.len());
+        for item in plans.iter() {
+            refs.push(item.extract::<PyRef<'_, ObjectQueryPlan>>().ok()?);
+        }
+        let queries: Vec<&StaticQuery> = refs.iter().map(|plan| &plan.0).collect();
+        object_query::query_count_from_rows(rows, row_type, &queries, frozen_map_type)
     }
 
     #[pyfunction]

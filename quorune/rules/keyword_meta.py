@@ -10,7 +10,7 @@ from __future__ import annotations
   keyword variant and variable parameter rather than collapsing to base names.
 """
 
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 import re
 from typing import Any

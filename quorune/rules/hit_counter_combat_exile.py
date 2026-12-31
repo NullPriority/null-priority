@@ -8,6 +8,8 @@ import re
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..errors import GameRuleError
 from ..replacement.immutable import FrozenMap, thaw_value
+from .condition_schema_common import combat_player_damage_condition
+from .dependency_validators import has_plain_battlefield_event
 from .effect_shape_walkers import nested_effects
 from .event_outcome_shapes import PLAYER_LOSS_CAPABILITY
 from .source_references import SourceReferenceSpec
@@ -39,13 +41,7 @@ DEPENDENCIES = (
 def event_condition() -> dict:
     from ..compiler.fixed_public_event_trigger_bindings import source_damage_incarnation_condition
 
-    return {
-        "all": [
-            {"field": "target_kind", "op": "eq", "value": "player"},
-            {"field": "combat", "op": "truthy", "value": True},
-            source_damage_incarnation_condition(),
-        ],
-    }
+    return combat_player_damage_condition(source_damage_incarnation_condition())
 
 
 def instruction() -> dict:
@@ -96,14 +92,10 @@ def program_dependencies(program) -> tuple[str, ...]:
     if not any(FIELD in effect for effect in nested_effects((program.effects, program.handlers))):
         return ()
     if (
-        (program.event, program.active_zone) != (EVENT, "battlefield")
-        or FrozenMap(program.event_condition or {}) != FrozenMap(event_condition())
+        not has_plain_battlefield_event(program, EVENT, event_condition())
         or not isinstance(program.target_schema, Mapping)
         or type(program.target_schema.get("count")) is not int
         or thaw_value(FrozenMap(program.target_schema)) != TARGET_SCHEMA
-        or program.cost_schema is not None
-        or program.handlers
-        or program.trigger_limit is not None
         or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage
         or len(program.effects) != 1
     ):
@@ -113,7 +105,7 @@ def program_dependencies(program) -> tuple[str, ...]:
 
 
 def apply_hit_counter_combat_exile(host, effect: Mapping, *, actor: str, operation: str, reason: str):
-    from ..continuous_effect_state import ResolutionEffectSource
+    from .scope_store_common import resolving_stack_item
     from ..counter_placement import (
         CounterPlacementError, CounterPlacementRequest,
         commit_prepared_counter_placements, prepare_counter_placements,
@@ -123,8 +115,7 @@ def apply_hit_counter_combat_exile(host, effect: Mapping, *, actor: str, operati
     del operation
     clean = {k: v for k, v in effect.items() if k not in ("_runtime_source", "reason", "_replacement_selections")}
     try:
-        source_meta = ResolutionEffectSource.from_effect(effect)
-        item = next((entry for entry in host.state.stack if entry.ref == source_meta.stack_ref), None)
+        source_meta, item = resolving_stack_item(host, effect)
         program = host.semantics.get(item.semantic_key) if item is not None else None
         if (
             item is None

@@ -33,7 +33,8 @@ def strip_inline_reminder_and_granted_text(line: str) -> str:
 
         preserve_token_declaration |= matches_combat_prevention_draw_grant(effect_text)
     if colon and "legendary card" in effect_text.casefold():
-        from _quorune_rules_native import native_legendary_graveyard_play_text
+        from .native_rules import native
+        native_legendary_graveyard_play_text = native.native_legendary_graveyard_play_text
 
         cost = line.partition(":")[0]
         preserve_token_declaration |= native_legendary_graveyard_play_text(

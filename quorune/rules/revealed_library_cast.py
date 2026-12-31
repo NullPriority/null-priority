@@ -169,3 +169,41 @@ def energy_library_look_program_dependencies(program):
             or activated_ability_cost(ability) != thaw_value(program.cost_schema)):
         raise ValueError("The private top six cast requires the exact tap and six-energy price")
     return ENERGY_LOOK_DEPENDENCIES
+
+
+ODD_CAST_VERSION = 4
+ODD_CAST_CAPABILITY = "library.reveal.cast_odd_or_draw"
+ODD_CAST_CONDITION = FrozenMap({"field": "card", "op": "eq", "value": "$source.ref"})
+ODD_CAST_DEPENDENCIES = (
+    ODD_CAST_CAPABILITY, "trigger.effect.fixed_event", "trigger.event.normalized_public_action",
+    "trigger.placement.apnap", "zone.draw.library_to_hand",
+)
+# No event-time card facts. The resolving controller and stack reference live
+# on RippleResolutionState, so the saved source needs only a closed discriminator.
+ODD_CAST_SOURCE = "source_attack_odd_or_draw"
+
+
+def uses_odd_library_cast(effect):
+    return isinstance(effect, Mapping) and effect.get(MANA_VALUE_CAST_FIELD) == ODD_CAST_VERSION
+
+
+def odd_library_cast_instruction(*, actor="$controller"):
+    return {"op": "choose_objects", "player": actor, MANA_VALUE_CAST_FIELD: ODD_CAST_VERSION}
+
+
+def decode_odd_library_cast(effect, *, actor):
+    if (type(actor) is not str or not actor or not isinstance(effect, Mapping)
+            or type(effect.get(MANA_VALUE_CAST_FIELD)) is not int
+            or FrozenMap(effect) != FrozenMap(odd_library_cast_instruction(actor=actor))):
+        raise ValueError("The odd reveal requires its exact resolving-controller instruction")
+    return ODD_CAST_SOURCE
+
+
+def odd_library_cast_program_dependencies(program):
+    if (len(program.effects) != 1 or program.target_schema is not None or program.cost_schema is not None
+            or program.event != "creature.attacks" or program.active_zone != "battlefield"
+            or FrozenMap(program.event_condition or {}) != ODD_CAST_CONDITION
+            or program.handlers or program.trigger_limit is not None):
+        raise ValueError("The odd reveal requires one untargeted source attack trigger")
+    decode_odd_library_cast(program.effects[0], actor="$controller")
+    return ODD_CAST_DEPENDENCIES

@@ -8,8 +8,10 @@ from ..rules.attached_role_batch import (
 )
 from ..replacement.immutable import FrozenMap
 from ..semantic_runtime.domain_intent import DomainEffectIntent
-from .model import (AutoContinue, OrderingChoice, SemanticChoiceCompletion, SemanticChoiceError,
-                    SemanticChoicePreparation, SemanticChoiceRequest)
+from .model import (
+    OrderingChoice,
+    SemanticChoiceError,
+)
 from .model import automatic_preparation, intent_completion, requested_preparation
 
 

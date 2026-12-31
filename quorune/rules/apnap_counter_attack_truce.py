@@ -13,6 +13,7 @@ from ..replacement.immutable import FrozenMap
 from .cumulative_object_upkeep import CONTROLLER_UPKEEP
 from .effect_shape_walkers import nested_effects
 from .next_turn_attack_restrictions import apply_until_protected_turn_attack_restrictions
+from .rdup_5_common import is_closed_typed_program
 
 
 FIELD = "apnap_counter_attack_truce_version"
@@ -71,11 +72,7 @@ def counter_attack_truce_program_dependencies(program):
 
 
 def is_closed_counter_attack_truce_program(program):
-    try:
-        required = counter_attack_truce_program_dependencies(program)
-    except (TypeError, ValueError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_typed_program(counter_attack_truce_program_dependencies, program)
 
 
 def require_resolving_counter_attack_truce(host, stack_ref):

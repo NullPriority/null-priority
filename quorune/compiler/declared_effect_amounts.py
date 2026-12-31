@@ -105,6 +105,8 @@ def _result_slot(operation: str, path: tuple[str, ...], *, cast_event_counter_ta
         operation == "choose_creature_type" and path == (CHOSEN_CREATURE_TYPE_MODIFIER_FIELD, "amount")
     ) or (
         cast_event_counter_targets and operation == "place_counters_on_targets" and path == ("amount",)
+    ) or (
+        operation == "adjust_time_counters" and path == ("amount",)
     )
 
 
@@ -174,6 +176,12 @@ def declared_effect_amount_template(
         controlled = controlled_creature_damage_template(normalized, source_name=source_name)
         if controlled is not None:
             return controlled
+        if normalized.casefold().startswith("exile x target creature cards from your graveyard."):
+            from .graveyard_exile_token_templates import graveyard_exile_token_template
+
+            copy_set = graveyard_exile_token_template(normalized, cast_x_available=True)
+            if copy_set is not None:
+                return copy_set
         from .announced_target_sets import announced_target_set_effect_template
         from .announced_damage_templates import scaled_announced_target_damage_template
         target_set = (scaled_announced_target_damage_template(normalized, source_name=source_name)
@@ -346,7 +354,8 @@ def _announced_x_spell_compiler(fallback):
     from .announced_x_token_threshold import announced_x_token_threshold_template
 
     def compile_announced_x(text, **context):
-        from _quorune_rules_native import native_announced_radiation_stat_projection
+        from ..native_rules import native as _native_rules_mod
+        native_announced_radiation_stat_projection = _native_rules_mod.native_announced_radiation_stat_projection
 
         if projection := native_announced_radiation_stat_projection(text):
             return fallback(projection, **context)
@@ -378,7 +387,8 @@ def _announced_x_spell_compiler(fallback):
 
 
 def _cast_locked_draw_life_compiler(fallback):
-    from _quorune_rules_native import parse_cast_locked_draw_life
+    from ..native_rules import native as _native_rules_mod
+    parse_cast_locked_draw_life = _native_rules_mod.parse_cast_locked_draw_life
 
     from ..cast_event_amounts import CAST_LOCKED_MECHANICS, CAST_LOCKED_TEMPLATE, cast_locked_draw_life_effects
     from .public_characteristic_aggregates import public_characteristic_aggregate
@@ -412,7 +422,8 @@ def _printed_inset_x(record, face_name, oracle_text):
         return False
     from .oracle_source_text import without_parenthetical_reminder
 
-    from _quorune_rules_native import native_announced_inset_text
+    from ..native_rules import native as _native_rules_mod
+    native_announced_inset_text = _native_rules_mod.native_announced_inset_text
 
     return native_announced_inset_text(without_parenthetical_reminder(oracle_text).strip(), re)
 
@@ -463,24 +474,10 @@ def _library_spell_compiler(record, is_spell, oracle_text, compile_effect):
     return None
 
 
-def declared_spell_effect_compiler(record: Any, *, is_spell: bool, oracle_text: str,
-                                   compile_effect: Callable[..., Any], face_name: str | None = None) -> Callable[..., Any]:
-    """Compile the effect with the declarations available during casting."""
-    library_compiler = _library_spell_compiler(record, is_spell, oracle_text, compile_effect)
-    if library_compiler is not None:
-        return library_compiler
-
-    _, symbols = mana_cost_to_vector(record.mana_cost)
-    if is_spell and record.faces and _printed_inset_x(record, face_name, oracle_text):
-        return _announced_x_spell_compiler(partial(compile_effect, cast_x_available=True, forbid_public_x=True))
-    available = bool(is_spell and not record.faces and 'X' in symbols
-        and all(symbol=='X' or re.fullmatch(r'[WUBRG]/[WUBRG]',symbol) for symbol in symbols))
-    if (is_spell and not record.faces and len(symbols) == 2 and symbols[0] == "X"
-            and re.fullmatch(r"[WUBRG]/P", symbols[1])
-            and oracle_text.endswith(f"{record.name} deals X damage to each creature with flying.")):
-        available = True
-    if not available and 'X' not in symbols and is_spell and not record.faces and re.search(r'\bX\b',oracle_text,re.I):
-        available=_additional_price_declares_x(oracle_text)
+def _declared_x_spell_compiler(
+    record: Any, *, available: bool, symbols: Sequence[str], oracle_text: str,
+    compile_effect: Callable[..., Any], face_name: str | None,
+) -> Callable[..., Any] | None:
     from .cast_x_search_templates import cast_x_zone_search_template
     from .announced_permanent_reveal_templates import announced_permanent_reveal_template
 
@@ -531,12 +528,13 @@ def declared_spell_effect_compiler(record: Any, *, is_spell: bool, oracle_text: 
             return cast_x_zone_search_template(text, cast_x_available=True) or compile_effect(text, **context)
 
         return compile_zone_search
+    return None
 
-    selected = partial(compile_effect,
-        cast_x_available=available and re.search(r"\bX (?:is|can't|cannot)\b",oracle_text,re.I) is None,
-        forbid_public_x=available,
-        kicked_self_replacement_available=bool(is_spell and not record.faces),
-        bargain_available=bool(is_spell and _bargain_declaration_available(record, oracle_text)))
+
+def _apply_declared_spell_wrappers(
+    selected: Callable[..., Any], *, record: Any, is_spell: bool, available: bool,
+    symbols: Sequence[str], face_name: str | None,
+) -> Callable[..., Any]:
     if available and symbols.count("X") == 1:
         from .legendary_sorcery_damage import legendary_sorcery_damage_compiler
 
@@ -572,14 +570,20 @@ def declared_spell_effect_compiler(record: Any, *, is_spell: bool, oracle_text: 
         if 'X' not in symbols:
             selected = _cast_locked_draw_life_compiler(selected)
     if is_spell:
+        from .corrupted_opponent_check_templates import corrupted_opponent_check_spell_compiler
+        from .dual_opponent_offering_templates import dual_opponent_offering_spell_compiler
         from .legendary_sorcery_damage import legendary_sorcery_reanimate_destroy_compiler
         from .ordered_graveyard_reanimation_templates import compile_ordered_graveyard_reanimation
+        selected = dual_opponent_offering_spell_compiler(selected)
+        selected = corrupted_opponent_check_spell_compiler(selected)
         selected = legendary_sorcery_reanimate_destroy_compiler(selected, record=record)
         selected = partial(compile_ordered_graveyard_reanimation, fallback=selected)
-    from .spell_self_exile import terminal_spell_move_effect_compiler
-    matched_face = any(face.get('name') == face_name and re.search(r'\b(?:Instant|Sorcery)\b',str(face.get('type_line',''))) for face in record.faces)
-    terminal = terminal_spell_move_effect_compiler(selected,source_name=face_name or record.name,oracle_text=oracle_text,
-        ordinary_spell=bool(is_spell and (not record.faces or matched_face)))
+    return selected
+
+
+def _terminal_spell_effect_compiler(
+    terminal: Callable[..., Any], *, record: Any, is_spell: bool, available: bool, oracle_text: str,
+) -> Callable[..., Any]:
     from ..rules.planar_vote import template as planar_template
     if is_spell and not record.faces and record.type_line == "Sorcery":
         planar = planar_template(oracle_text, record.mana_cost or "")
@@ -589,6 +593,16 @@ def declared_spell_effect_compiler(record: Any, *, is_spell: bool, oracle_text: 
                     return planar
                 return terminal(text, **context)
             return compile_planar_vote
+    from .corrupted_opponent_check_templates import corrupted_opponent_check_template
+    if is_spell and not record.faces and (corrupted := corrupted_opponent_check_template(oracle_text, source_is_permanent=False)) is not None:
+        pinned_corrupted = " ".join(oracle_text.split()).casefold()
+
+        def compile_corrupted_reanimate(text, **context):
+            if " ".join(text.split()).casefold() == pinned_corrupted:
+                return corrupted
+            return terminal(text, **context)
+
+        return compile_corrupted_reanimate
     from .fame_fortune import fame_fortune_template
     if is_spell and not record.faces and (fame_fortune := fame_fortune_template(oracle_text)) is not None:
         pinned = " ".join(oracle_text.split()).casefold()
@@ -626,6 +640,50 @@ def declared_spell_effect_compiler(record: Any, *, is_spell: bool, oracle_text: 
         return allocation or terminal(text, **context)
 
     return compile_spell_effect
+
+
+def declared_spell_effect_compiler(record: Any, *, is_spell: bool, oracle_text: str,
+                                   compile_effect: Callable[..., Any], face_name: str | None = None) -> Callable[..., Any]:
+    """Compile the effect with the declarations available during casting."""
+    library_compiler = _library_spell_compiler(record, is_spell, oracle_text, compile_effect)
+    if library_compiler is not None:
+        return library_compiler
+
+    _, symbols = mana_cost_to_vector(record.mana_cost)
+    if is_spell and record.faces and _printed_inset_x(record, face_name, oracle_text):
+        return _announced_x_spell_compiler(partial(compile_effect, cast_x_available=True, forbid_public_x=True))
+    available = bool(is_spell and not record.faces and 'X' in symbols
+        and all(symbol=='X' or re.fullmatch(r'[WUBRG]/[WUBRG]',symbol) for symbol in symbols))
+    if (is_spell and not record.faces and len(symbols) == 2 and symbols[0] == "X"
+            and re.fullmatch(r"[WUBRG]/P", symbols[1])
+            and oracle_text.endswith(f"{record.name} deals X damage to each creature with flying.")):
+        available = True
+    if not available and 'X' not in symbols and is_spell and not record.faces and re.search(r'\bX\b',oracle_text,re.I):
+        available=_additional_price_declares_x(oracle_text)
+
+    declared_x_compiler = _declared_x_spell_compiler(
+        record, available=available, symbols=symbols, oracle_text=oracle_text,
+        compile_effect=compile_effect, face_name=face_name,
+    )
+    if declared_x_compiler is not None:
+        return declared_x_compiler
+
+    selected = partial(compile_effect,
+        cast_x_available=available and re.search(r"\bX (?:is|can't|cannot)\b",oracle_text,re.I) is None,
+        forbid_public_x=available,
+        kicked_self_replacement_available=bool(is_spell and not record.faces),
+        bargain_available=bool(is_spell and _bargain_declaration_available(record, oracle_text)))
+    selected = _apply_declared_spell_wrappers(
+        selected, record=record, is_spell=is_spell, available=available,
+        symbols=symbols, face_name=face_name,
+    )
+    from .spell_self_exile import terminal_spell_move_effect_compiler
+    matched_face = any(face.get('name') == face_name and re.search(r'\b(?:Instant|Sorcery)\b',str(face.get('type_line',''))) for face in record.faces)
+    terminal = terminal_spell_move_effect_compiler(selected,source_name=face_name or record.name,oracle_text=oracle_text,
+        ordinary_spell=bool(is_spell and (not record.faces or matched_face)))
+    return _terminal_spell_effect_compiler(
+        terminal, record=record, is_spell=is_spell, available=available, oracle_text=oracle_text,
+    )
 
 
 def scope_declared_card_faces(faces: Sequence[Any]) -> tuple[Any, ...]:
@@ -740,7 +798,8 @@ def is_closed_declared_amount_program(program: Any, *, required_dependencies: Se
     from ..cast_event_amounts import CAST_LOCKED_TEMPLATE
 
     if program.provenance.get("template_id") == CAST_LOCKED_TEMPLATE:
-        from _quorune_rules_native import cast_locked_promotion_native
+        from ..native_rules import native as _native_rules_mod
+        cast_locked_promotion_native = _native_rules_mod.cast_locked_promotion_native
 
         from ..rules.casting.spell_context import cast_locked_program_dependencies
 
@@ -865,6 +924,14 @@ def declared_amount_shape_context(
             nested = effect.get("effects")
             if (isinstance(nested, (list, tuple)) and len(nested) == 1
                     and isinstance(nested[0], Mapping) and nested[0].get("op") == "search"):
+                return {**effect, "effects": [project_instruction(nested[0])]}
+        if (effect.get("op") == "offer_optional_mana_payment"
+                and set(effect) == {"op", "player", "cost", "effects"}
+                and effect.get("player") == "$controller"):
+            nested = effect.get("effects")
+            if (isinstance(nested, (list, tuple)) and len(nested) == 1
+                    and isinstance(nested[0], Mapping)
+                    and nested[0].get("op") == "modify_all_matching_permanents_until_end_of_turn"):
                 return {**effect, "effects": [project_instruction(nested[0])]}
         if (contains_public_query_effect_amount(effect) and not contains_declared_effect_amount(effect)):
             if not {CLOSED_EFFECT_PROGRAM_MECHANIC, PUBLIC_QUERY_EFFECT_AMOUNT_MECHANIC} <= mechanics:

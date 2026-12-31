@@ -20,6 +20,7 @@ from typing import Any, Literal
 from ..errors import GameRuleError
 from ..replacement.immutable import FrozenMap
 from .rdup_1_common import GatedNodeSpec, compile_gated_faces
+from .spell_closure_common import is_unconditional_direct_spell_program
 
 OverrideScope = Literal["attack", "block"]
 
@@ -327,10 +328,8 @@ def runtime_dependencies(program):
     provenance = program.provenance
     components = provenance.get("components") or ()
     spans = provenance.get("source_spans") or ()
-    if ((program.event, program.active_zone) != ("resolve", "stack")
-            or not program.ability_id.startswith("spell:")
-            or program.target_schema is not None or program.handlers or program.cost_schema is not None
-            or program.event_condition is not None or program.trigger_limit is not None
+    if (not is_unconditional_direct_spell_program(program)
+            or program.target_schema is not None or program.trigger_limit is not None
             or MECHANIC not in program.coverage or len(program.effects) != 2
             or len(components) != 2 or len(spans) != 2):
         raise ValueError("Combat declaration control requires both original untargeted spell instructions")

@@ -149,11 +149,16 @@ class MovePublicZoneSetHandler:
                     else PublicZoneMoveSetSpec.from_dict(raw))
         except (PublicZoneMoveError, KeyError, TypeError) as exc:
             raise SemanticNodeError(str(exc)) from exc
-        from ..public_zone_moves import TARGET_PLAYER_GRAVEYARD_EXILE_VERSION
+        from ..public_zone_moves import TARGET_PLAYER_GRAVEYARD_EXILE_VERSION, TARGET_PLAYER_COMMANDER_RETURN_VERSION
 
         actor = context.actor
         if isinstance(spec, PublicZoneMoveSetSpec) and spec.seat_relation is PublicZoneSeatRelation.TARGET_PLAYER:
             context.query.require_active_seat(str(spec.target_seat or ""))
+            if spec.schema_version == TARGET_PLAYER_COMMANDER_RETURN_VERSION:
+                if not effect.get("source") or set(effect) - {"op", "source", "set", "reason"}:
+                    raise SemanticNodeError("Direct command return requires the complete unmodified player set")
+                # Only this instruction belongs to the targeted player. Subsequent draws retain the spell actor.
+                actor = spec.target_seat
             if spec.schema_version == TARGET_PLAYER_GRAVEYARD_EXILE_VERSION:
                 if "followup" in effect or "_aura_target_refs" in effect:
                     raise SemanticNodeError("Target-player exile requires one unlinked graveyard set")

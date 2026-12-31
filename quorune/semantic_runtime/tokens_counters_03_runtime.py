@@ -5,25 +5,49 @@ Bundles: p2_b1_18_runtime, p2_b4_30_runtime
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Mapping
 import re
 from typing import Any, Mapping, Sequence
 
 from ..replacement.immutable import FrozenMap, thaw_value
-from .context import ReadOnlyHandlerContext, SemanticNodeError
+from .context import (
+    ReadOnlyHandlerContext,
+    SemanticNodeError,
+    shared_bind_item_controller,
+    shared_require_version_flag,
+    shared_resolve_state_player,
+)
+from .effect_source_binding import bind_raw_actor_source_ref as shared_bind_raw_actor_source_ref
 from .intents import IntentPlan
-from ..characteristic_evaluation import type_parts
-from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
-from .semantic_runtime_helpers_02 import shared_card_by_ref_ed11a9b8 as _card_by_ref
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_f35c3c72 as _card_by_object_id_or_ref
-from .semantic_runtime_helpers_02 import shared_on_battlefield_19a2d8a1 as _on_battlefield
-from .semantic_runtime_helpers_02 import shared_card_controller_62e1619e as _card_controller
-from .semantic_runtime_helpers_03 import shared_log_event_b0ad1a91 as _log_event
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_8efb1da7 as _ensure_stats_list
-from .semantic_runtime_helpers_02 import shared_ensure_counters_dict_f50d16b0 as _ensure_counters_dict
-from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
+from ..characteristic_evaluation import effective_type_line, type_parts
+from .state_access import resolve_state as _resolve_state
+from .state_access import current_turn_sequence as _current_turn_sequence
+from .card_lookup import card_by_ref_state_strict as _card_by_ref
+from .card_lookup import card_by_object_id_or_ref_strict as _card_by_object_id_or_ref
+from .state_access import is_battlefield_permanent as _on_battlefield
+from .state_access import card_controller as _card_controller
+from .event_logging import log_event_main1_callable as _log_event
+def _ensure_stats_list(player_state: Any, key: str) -> list[dict[str, Any]]:
+    stats = getattr(player_state, "stats", None)
+    if not isinstance(stats, dict):
+        stats = dict(stats or {})
+        player_state.stats = stats
+    entries = stats.get(key)
+    if not isinstance(entries, list):
+        entries = list(entries or ())
+        stats[key] = entries
+    return entries
+
+
+def _ensure_counters_dict(card: Any) -> dict[str, int]:
+    counters = getattr(card, "counters", None)
+    if not isinstance(counters, dict):
+        counters = dict(counters or {})
+        card.counters = counters
+    return counters
+
+
+from .stack_item_queries import require_current_resolving_item as _require_current_resolving_item
+from .card_type_queries import card_has_type_via_parts as shared_card_has_type_via_parts
 
 
 # === p2_b1_18_runtime ===
@@ -133,9 +157,7 @@ def bind_printlifter_ooze_token(host: Any, item: Any, raw_effect: Mapping[str, A
         raise ValueError("Printlifter Ooze trigger requires a resolving triggered ability")
     if item.context.get("event") != "permanent.turned_face_up":
         raise ValueError("Printlifter Ooze trigger requires a permanent.turned_face_up occurrence")
-    bound = dict(raw_effect)
-    bound["_controller"] = item.controller
-    return bound
+    return shared_bind_item_controller(raw_effect, item)
 
 
 # ---------------------------------------------------------------------------
@@ -482,18 +504,11 @@ def _effective_data(host_or_query: Any, card: Any) -> Mapping[str, Any]:
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
     data = _effective_data(host_or_query, card)
-    tl = data.get("type_line")
-    if isinstance(tl, str) and tl.strip():
-        return tl
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        tl = ann.get("type_line")
+    if isinstance(data, Mapping):
+        tl = data.get("type_line")
         if isinstance(tl, str) and tl.strip():
             return tl
-    tl = getattr(card, "type_line", None)
-    if isinstance(tl, str) and tl.strip():
-        return tl
-    return ""
+    return effective_type_line(host_or_query, card)
 
 
 def _card_oracle_text(host_or_query: Any, card: Any) -> str:
@@ -513,16 +528,17 @@ def _card_oracle_text(host_or_query: Any, card: Any) -> str:
 
 
 def _card_keywords(host_or_query: Any, card: Any) -> tuple[str, ...]:
+    if card is None:
+        return ()
     out: list[str] = []
-    data = _effective_data(host_or_query, card)
-    kws = data.get("keywords")
-    if isinstance(kws, (list, tuple, set, frozenset)):
-        out.extend(str(k) for k in kws if k)
+    raw_eff = _effective_data(host_or_query, card).get("keywords")
+    if isinstance(raw_eff, (list, tuple, set, frozenset)):
+        out.extend(str(k) for k in raw_eff if k)
     ann = getattr(card, "annotations", None)
     if isinstance(ann, Mapping):
-        ann_kws = ann.get("keywords")
-        if isinstance(ann_kws, (list, tuple, set, frozenset)):
-            out.extend(str(k) for k in ann_kws if k)
+        raw_ann = ann.get("keywords")
+        if isinstance(raw_ann, (list, tuple, set, frozenset)):
+            out.extend(str(k) for k in raw_ann if k)
     return tuple(out)
 
 
@@ -532,31 +548,35 @@ def _card_mana_value(host_or_query: Any, card: Any) -> int:
     CR 202.3e / Tayam ruling 41807: X in a mana cost is 0 everywhere except
     on the stack.
     """
+    if card is None:
+        return 0
+
+    def _coerce(raw: Any) -> int | None:
+        if raw is None or isinstance(raw, bool):
+            return None
+        try:
+            return max(0, int(raw))
+        except (TypeError, ValueError):
+            return None
+
     ann = getattr(card, "annotations", None)
     if isinstance(ann, Mapping):
-        if "mana_value" in ann and ann["mana_value"] is not None:
-            try:
-                return max(0, int(ann["mana_value"]))
-            except (TypeError, ValueError):
-                pass
-        mc = ann.get("mana_cost")
-        if isinstance(mc, str) and mc.strip():
-            return _mana_value_from_cost(mc)
-
-    data = _effective_data(host_or_query, card)
-    mc = data.get("mana_cost")
-    if isinstance(mc, str) and mc.strip():
-        return _mana_value_from_cost(mc)
-    mv = data.get("mana_value")
-    if mv is not None:
-        try:
-            return max(0, int(mv))
-        except (TypeError, ValueError):
-            pass
-
-    card_mc = getattr(card, "mana_cost", None)
-    if isinstance(card_mc, str) and card_mc.strip():
-        return _mana_value_from_cost(card_mc)
+        val = _coerce(ann.get("mana_value"))
+        if val is not None:
+            return val
+        acost = ann.get("mana_cost")
+        if isinstance(acost, str) and acost.strip():
+            return max(0, int(_mana_value_from_cost(acost)))
+    eff = _effective_data(host_or_query, card)
+    ecost = eff.get("mana_cost")
+    if isinstance(ecost, str) and ecost.strip():
+        return max(0, int(_mana_value_from_cost(ecost)))
+    val = _coerce(eff.get("mana_value"))
+    if val is not None:
+        return val
+    ccost = getattr(card, "mana_cost", None)
+    if isinstance(ccost, str) and ccost.strip():
+        return max(0, int(_mana_value_from_cost(ccost)))
     return 0
 
 
@@ -580,12 +600,12 @@ def _mana_value_from_cost(mana_cost: str) -> int:
     return total
 
 
+from .card_type_queries import is_creature_card_checked
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
+
+
 def _is_creature(host_or_query: Any, card: Any) -> bool:
-    tl = _card_type_line(host_or_query, card)
-    if not tl:
-        return False
-    types, _subtypes, _supertypes = type_parts(tl)
-    return "creature" in types
+    return is_creature_card_checked(host_or_query, card, type_line_fn=_card_type_line, type_parts_fn=type_parts)
 
 
 def _is_permanent_card(host_or_query: Any, card: Any) -> bool:
@@ -597,11 +617,7 @@ def _is_permanent_card(host_or_query: Any, card: Any) -> bool:
 
 
 def _is_planeswalker(host_or_query: Any, card: Any) -> bool:
-    tl = _card_type_line(host_or_query, card)
-    if not tl:
-        return False
-    types, _subtypes, _supertypes = type_parts(tl)
-    return "planeswalker" in types
+    return shared_card_has_type_via_parts(host_or_query, card, "planeswalker", card_type_line_fn=_card_type_line, type_parts_fn=type_parts)
 
 
 def _is_battle(host_or_query: Any, card: Any) -> bool:
@@ -633,33 +649,16 @@ def _move_card_to_zone(
     *,
     controller: str | None = None,
 ) -> None:
-    move_fn = getattr(sink, "move_card", None)
-    if callable(move_fn):
-        if controller is not None:
-            move_fn(card.object_id, destination, controller=controller)
-        else:
-            move_fn(card.object_id, destination)
+    if card is None:
         return
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    old_zone = getattr(card, "zone", None)
-    old_ctrl = _card_controller(card)
-    if old_zone and old_ctrl in players:
-        src_list = (getattr(players[old_ctrl], "zones", None) or {}).get(old_zone)
-        if isinstance(src_list, list) and card.object_id in src_list:
-            src_list.remove(card.object_id)
-    target_ctrl = controller if controller is not None else str(getattr(card, "owner", None) or old_ctrl)
-    if target_ctrl in players:
-        dst_zones = getattr(players[target_ctrl], "zones", None)
-        if isinstance(dst_zones, dict):
-            dst_list = dst_zones.setdefault(destination, [])
-            if card.object_id not in dst_list:
-                dst_list.append(card.object_id)
-    card.zone = destination
-    if destination == "battlefield" and controller is not None:
-        card.controller = controller
-    else:
-        card.controller = getattr(card, "owner", target_ctrl)
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return
+    dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(oid, destination, controller=controller or None),
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -773,9 +772,7 @@ def eligible_tayam_graveyard_cards(
     controller: str,
 ) -> tuple[Any, ...]:
     """Return permanent cards with mana value <= 3 in ``controller``'s graveyard."""
-    state = _resolve_state(host_or_query)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(controller)
+    state, pstate = shared_resolve_state_player(host_or_query, controller, _resolve_state)
     gy_ids: list[str] = []
     if pstate is not None:
         zones = getattr(pstate, "zones", None) or {}
@@ -808,9 +805,7 @@ def eligible_tayam_graveyard_cards(
 
 
 def _mill_cards(sink: Any, controller: str, count: int) -> tuple[str, ...]:
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(controller)
+    state, pstate = shared_resolve_state_player(sink, controller, _resolve_state)
     if pstate is None or count <= 0:
         return ()
     zones = getattr(pstate, "zones", None) or {}
@@ -852,9 +847,7 @@ def count_cycling_cards_in_graveyard(
     controller: str,
 ) -> int:
     """Count cards with a cycling ability in ``controller``'s graveyard."""
-    state = _resolve_state(host_or_query)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(controller)
+    state, pstate = shared_resolve_state_player(host_or_query, controller, _resolve_state)
     count = 0
     if pstate is not None:
         gy = (getattr(pstate, "zones", None) or {}).get("graveyard")
@@ -974,47 +967,33 @@ P2_B4_30_INTENT_TYPES: tuple[type, ...] = (
 # Stack effect binding
 # ---------------------------------------------------------------------------
 
-def bind_p2_b4_30_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in P2_B4_30_OPS:
-        return None
-    if raw_effect.get("p2_b4_30_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b4_30_version for {op}")
+from .op_guarded_effect_binder import ContextField, OpBindRule, make_declarative_op_effect_binder
 
-    actor = str(
-        raw_effect.get("_actor")
-        or getattr(item, "controller", None)
-        or ""
-    )
-    source_ref = str(
-        raw_effect.get("_source_ref")
-        or getattr(item, "source_object_id", None)
-        or getattr(item, "ref", None)
-        or ""
-    )
-    bound = dict(raw_effect)
-    bound["_actor"] = actor
-    bound["_source_ref"] = source_ref
-    ctx = getattr(item, "context", None) or {}
 
-    if op == TAYAM_ETB_OP:
-        if "entering_ref" not in bound and "entering_ref" in ctx:
-            bound["entering_ref"] = str(ctx["entering_ref"])
-    elif op == TAYAM_ACTIVATE_OP:
-        if "counter_removals" not in bound and "counter_removals" in ctx:
-            bound["counter_removals"] = ctx["counter_removals"]
-        if "return_ref" not in bound and "return_ref" in ctx:
-            bound["return_ref"] = str(ctx["return_ref"])
-        if "phase" not in bound and "phase" in ctx:
-            bound["phase"] = str(ctx["phase"])
-    elif op == ZENITH_FLARE_OP:
-        if "target_ref" not in bound and "target_ref" in ctx:
-            bound["target_ref"] = str(ctx["target_ref"])
-    return bound
+def _bind_p2_b4_30_base(host: Any, item: Any, raw_effect: Mapping[str, Any], op: Any) -> dict[str, Any]:
+    shared_require_version_flag(raw_effect, "p2_b4_30_version", op)
+    return shared_bind_raw_actor_source_ref(item, raw_effect)
+
+
+bind_p2_b4_30_effect = make_declarative_op_effect_binder(
+    P2_B4_30_OPS,
+    _bind_p2_b4_30_base,
+    rules={
+        TAYAM_ETB_OP: OpBindRule(
+            context_fields=(ContextField("entering_ref", coerce=str),),
+        ),
+        TAYAM_ACTIVATE_OP: OpBindRule(
+            copy_context_keys=("counter_removals",),
+            context_fields=(
+                ContextField("return_ref", coerce=str),
+                ContextField("phase", coerce=str),
+            ),
+        ),
+        ZENITH_FLARE_OP: OpBindRule(
+            context_fields=(ContextField("target_ref", coerce=str),),
+        ),
+    },
+)
 
 
 # ---------------------------------------------------------------------------

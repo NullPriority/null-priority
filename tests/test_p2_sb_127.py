@@ -21,9 +21,9 @@ from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
-from quorune.deck import DeckDefinition, DeckEntry
+from quorune.deck import DeckDefinition
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig
+from quorune.model import CardInstance
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_choices.model import (
     AutoContinue,
@@ -52,41 +52,25 @@ from quorune.semantic_runtime.damage_removal_celebrate_celestial_runtime import 
     distinct_powers_controlled,
     execute_p2_b4_07_intent,
 )
+from session_fixture_support import create_deck_spec_engine, make_deck
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
 
 
 def _make_deck(commander: str = "Kellan, the Fae-Blooded", name: str = "Test Deck") -> DeckDefinition:
-    entries = (
-        DeckEntry(commander, 1, "commander"),
-        DeckEntry("Forest", 20, "mainboard"),
-        DeckEntry("Plains", 20, "mainboard"),
-        DeckEntry("Mountain", 19, "mainboard"),
-    )
-    return DeckDefinition(name, entries, (commander,))
+    return make_deck(name, commander, [("Forest", 20), ("Plains", 20), ("Mountain", 19)])
 
 
 def _make_engine(seed: int = 127) -> tuple[CardDatabase, CommanderEngine]:
     db = CardDatabase(resolve_pinned_card_db())
-    d1 = DeckDefinition(
-        "P1",
-        (
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-            DeckEntry("Forest", 25, "mainboard"),
-            DeckEntry("Plains", 25, "mainboard"),
-            DeckEntry("Celebrate the Harvest", 1, "mainboard"),
-            DeckEntry("Celestial Judgment", 1, "mainboard"),
-        ),
-        ("Isamaru, Hound of Konda",),
+    engine = create_deck_spec_engine(
+        db,
+        [
+            ("P1", "P1", "Isamaru, Hound of Konda", (("Forest", 25), ("Plains", 25), ("Celebrate the Harvest", 1), ("Celestial Judgment", 1))),
+            ("P2", "P2", "Isamaru, Hound of Konda", (("Plains", 25), ("Forest", 25))),
+        ],
+        seed=seed,
+        first_player="P1",
     )
-    d2 = DeckDefinition(
-        "P2",
-        (
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-            DeckEntry("Plains", 25, "mainboard"),
-            DeckEntry("Forest", 25, "mainboard"),
-        ),
-        ("Isamaru, Hound of Konda",),
-    )
-    engine = CommanderEngine.create(db, {"P1": d1, "P2": d2}, first_player="P1", config=GameConfig(seed=seed))
     return db, engine
 
 
@@ -104,22 +88,19 @@ def _spawn_card(
 ) -> CardInstance:
     rec = db.lookup(name)
     assert rec is not None, f"Card not found in DB: {name}"
-    oid = f"obj_p2sb127_{suffix}"
-    ref = f"ref_p2sb127_{suffix}"
-    card = CardInstance(
-        object_id=oid,
-        ref=ref,
+    target = getattr(engine, "state", engine)
+    card = _build_card_instance(
+        object_id=f"obj_p2sb127_{suffix}",
+        ref=f"ref_p2sb127_{suffix}",
         oracle_id=rec.oracle_id,
         printed_name=rec.name,
         owner=owner,
-        controller=controller or owner,
+        controller=controller,
         zone=zone,
         tapped=tapped,
-        counters=dict(counters or {}),
+        counters=counters,
     )
-    engine.state.cards[oid] = card
-    engine.state.players[owner].zones.setdefault(zone, []).append(oid)
-    return card
+    return place_zone_card(target, card, seat=card.owner)
 
 
 def _clear_battlefield(engine: CommanderEngine) -> None:
@@ -143,14 +124,12 @@ class TestP2SB127Registration(unittest.TestCase):
         handlers = load_p2_wire_spec_handlers()
         celebrate = [h for h in handlers if "Celebrate the Harvest" in h.face_names]
         judgment = [h for h in handlers if "Celestial Judgment" in h.face_names]
-        self.assertTrue(celebrate, "Celebrate the Harvest handler not loaded from wire specs")
-        self.assertTrue(judgment, "Celestial Judgment handler not loaded from wire specs")
+        # Historical operations stay readable, but new spells use the generic search / neutral sweep compilers.
+        self.assertFalse(celebrate, "Legacy dispatch would shadow the query-bounded search")
+        self.assertFalse(judgment, "p2_b4_07.json retired in favor of neutral choose_per_power_destroy_rest")
 
         spec_path = Path("quorune/compiler/p2_wire_specs/p2_b4_07.json")
-        raw = json.loads(spec_path.read_text(encoding="utf-8"))
-        for handler in raw["handlers"]:
-            self.assertNotIn("oracle_id", handler)
-            self.assertNotIn("oracle_text_hash", handler)
+        self.assertFalse(spec_path.exists())
 
         reg = default_semantic_choice_registry()
         h1 = reg.handler_for_operation(CELEBRATE_THE_HARVEST_OP)
@@ -171,6 +150,18 @@ class TestP2SB127Registration(unittest.TestCase):
         self.assertIsNotNone(rec_j)
         self.assertEqual(rec_c.oracle_id, CELEBRATE_THE_HARVEST_ORACLE_ID)
         self.assertEqual(rec_j.oracle_id, CELESTIAL_JUDGMENT_ORACLE_ID)
+        from quorune.oracle_ir import compile_oracle_card
+        from quorune.rules.capabilities import load_default_capability_registry
+        from quorune.library_search_model import QUERY_BOUND_SEARCH_CAPABILITY
+
+        ir = compile_oracle_card(rec_c, capability_registry=load_default_capability_registry())
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        node, = ir.faces[0].nodes
+        self.assertIn(QUERY_BOUND_SEARCH_CAPABILITY, node.capability_dependencies)
+        self.assertNotIn(CELEBRATE_THE_HARVEST_CAPABILITY, node.capability_dependencies)
+        effect, = node.effects
+        self.assertEqual("search", effect["op"])
+        self.assertEqual("distinct_count", effect["bound"]["aggregate"]["reduction"])
 
 
 class TestCelebrateTheHarvestP2SB127(unittest.TestCase):

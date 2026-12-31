@@ -3,7 +3,7 @@ from __future__ import annotations
 """Immutable, unbound consequence of one CR 603.12 fixed action."""
 
 from dataclasses import dataclass
-from typing import Any, Mapping
+from typing import Mapping
 
 from .creature_power_damage_model import (
     CREATURE_POWER_DAMAGE_OPERATION, OCCURRENCE_POWER_DAMAGE_LKI,

@@ -19,10 +19,11 @@ SELF_CAST_RESTRICTION_EVENT = 'cast.restriction'
 
 
 def _current_public_cast_condition(condition):
-    from ..public_history_query_model import opponent_life_loss_including_departed_query
+    from ..public_history_query_model import controller_spell_color_query, opponent_life_loss_including_departed_query
 
     if (condition.kind is FixedPublicStateConditionKind.HISTORY_COUNT_AT_LEAST
-            and condition.amount == 1 and condition.history_query == opponent_life_loss_including_departed_query()):
+            and condition.amount == 1
+            and condition.history_query in (opponent_life_loss_including_departed_query(), controller_spell_color_query("G"))):
         return condition
     if (condition.terms or condition.counter_name is not None or condition.predicate is not None
             or condition.history_query is not None or condition.aggregate is not None):

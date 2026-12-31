@@ -842,6 +842,53 @@
       "type_line": "Sorcery"
     },
     {
+      "cmc": 4.0,
+      "color_identity": [
+        "R"
+      ],
+      "colors": [
+        "R"
+      ],
+      "defense": null,
+      "keywords": [],
+      "layout": "normal",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "legal",
+        "paupercommander": "legal",
+        "penny": "legal",
+        "pioneer": "legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "legal",
+        "tlr": "not_legal",
+        "vintage": "legal"
+      },
+      "loyalty": null,
+      "mana_cost": "{3}{R}",
+      "name": "Radiating Lightning",
+      "oracle_id": "9794f397-dd86-4cfe-a431-5f8d8c6b68ea",
+      "oracle_text": "Radiating Lightning deals 3 damage to target player and 1 damage to each creature that player controls.",
+      "power": null,
+      "produced_mana": [],
+      "released_at": "2018-07-13",
+      "toughness": null,
+      "type_line": "Instant"
+    },
+    {
       "cmc": 1.0,
       "color_identity": [
         "R"
@@ -1552,6 +1599,12 @@
       "comment": "Despite the similarities between horsemanship and flying, horsemanship doesn’t interact with flying or reach.",
       "oracle_id": "7dc5d729-0553-46fb-aff7-2f0d9573837b",
       "published_at": "2009-10-01",
+      "source": "wotc"
+    },
+    {
+      "comment": "Radiating Lightning targets only the player. Creatures that player controls with hexproof will be dealt damage.",
+      "oracle_id": "9794f397-dd86-4cfe-a431-5f8d8c6b68ea",
+      "published_at": "2018-04-27",
       "source": "wotc"
     },
     {

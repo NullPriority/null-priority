@@ -9,6 +9,7 @@ from ..object_predicate import ObjectQuerySpec
 from ..rules.source_references import SourceReferenceSpec
 from .continuous_templates import attached_fixed_characteristics_handler
 from .defender_permission_templates import static_defender_permission_handler
+from .descriptor_template_common import descriptor_envelope
 
 _RESULT=r'assigns? combat damage equal to (?:its|their) toughness rather than (?:its|their) power'
 
@@ -39,7 +40,11 @@ def static_toughness_assignment_handler(text: str, *, source_name: str):
     if scope is None:return None
     rule=ToughnessAssignmentSpec(scope=scope,predicate=ObjectQuerySpec(zones=('battlefield',),types_all=('creature',),keywords_all=keywords),
         toughness_greater_than_power=greater,during_controller_turn=during)
-    descriptor={'handler_id':TOUGHNESS_ASSIGNMENT_HANDLER,'schema_version':1,'event':'characteristics.evaluate','fragment':ability_fragment_to_dict(rule)}
+    descriptor=descriptor_envelope(
+        TOUGHNESS_ASSIGNMENT_HANDLER,
+        'characteristics.evaluate',
+        fragment=ability_fragment_to_dict(rule),
+    )
     if prefix is None:return 'static-toughness-assignment-v1',descriptor,(TOUGHNESS_ASSIGNMENT_CAPABILITY,)
     return 'static-toughness-assignment-composition-v1', (prefix[1],descriptor),tuple(sorted({TOUGHNESS_ASSIGNMENT_CAPABILITY,*prefix[2]}))
 

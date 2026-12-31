@@ -1,17 +1,17 @@
 from __future__ import annotations
 
 import copy
-import os
 from pathlib import Path
 import unittest
 
 from common import load_assets, make_session, register_current_fixture_programs, set_fixture_turn, resolve_pinned_card_db
 from common import minimal_card_record
-from quorune.carddb import CardDatabase, CardRecord
+from quorune.carddb import CardDatabase
 from quorune.combat_evasion import CombatantEvasionCharacteristics, combat_evasion_verdict
 from quorune.commander_cast_counts import command_zone_tax, physical_cast_count, record_commander_cast
 from quorune.errors import GameRuleError
 from quorune.model import CardInstance, GameState
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.copied_flip_faces import current_flipped_status
@@ -164,22 +164,21 @@ def _place_card(
 ) -> CardInstance:
     _ensure_engine_test_registry(engine)
     object_id = f"obj:{ref}"
-    card = CardInstance(
+    card = _build_card_instance(
         object_id=object_id,
         ref=ref,
         oracle_id=oracle_id,
         printed_name=name,
+        zone=zone,
         owner=seat,
         controller=seat,
-        zone=zone,
-        is_commander=is_commander,
+        annotations=annotations,
         tapped=tapped,
+        is_commander=is_commander,
         entered_battlefield_turn_sequence=entered_turn,
         zone_timestamp=engine._next_zone_timestamp(),
-        annotations=dict(annotations or {}),
     )
-    engine.state.cards[object_id] = card
-    engine.state.players[seat].zones[zone].append(object_id)
+    card = place_zone_card(engine.state, card, seat=card.owner, strict=True)
 
     engine._p2_test_records[oracle_id] = minimal_card_record(
         oracle_id=oracle_id,

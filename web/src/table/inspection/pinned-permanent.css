@@ -7,20 +7,39 @@
   overscroll-behavior: contain;
   --meridian-rules-scale: 1;
 }
-.permanent-inspection .card-inspector-panel > header { padding-right: 34px; }
-.permanent-inspection .dismiss-permanent {
-  position: absolute;
-  top: 6px;
-  right: 6px;
-  width: 28px;
-  height: 28px;
-  min-height: 0;
-  padding: 0;
-  border-radius: 50%;
-  background: #172e31;
-  color: #ffedc9;
-  border: 1px solid #73878a;
-  font: 20px/1 system-ui;
+.permanent-inspection .card-inspector-panel > header:has(.permanent-pin) {
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px 12px;
+}
+.permanent-inspection .permanent-pin {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 9px;
+  font: 500 13px/1.4 system-ui, sans-serif;
+  color: #b6c9c7;
+}
+.permanent-inspection .permanent-pin button {
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
+  min-height: 28px;
+  padding: 4px 9px;
+  border: 1px solid #9d8150;
+  border-radius: 7px;
+  background: #352e1d;
+  color: #ffdc95;
+  font: 650 13px/1.25 system-ui, sans-serif;
+  text-transform: none;
+  letter-spacing: normal;
+}
+.permanent-inspection .permanent-pin button:is(:hover, :focus-visible) { background: #514120; }
+.permanent-pin kbd { font: inherit; color: #fff2d9; }
+.permanent-pin .pin-relation { flex-basis: 100%; color: #98dece; overflow-wrap: anywhere; }
+@media (hover: none) {
+  .permanent-pin .pin-tip { display: none; }
+  .permanent-inspection .permanent-pin button { min-height: 40px; }
 }
 .game-shell .permanent-inspection .inspector-text :is(.merged-rules, .inline-activation, .card-inspector-conditions),
 .game-shell .permanent-inspection .inspector-text {

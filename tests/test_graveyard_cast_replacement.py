@@ -11,15 +11,14 @@ from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
 from quorune.cast_origin_replacement import GRAVEYARD_CAST_REPLACEMENT_VERSION
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.flashback import FLASHBACK_CAST_OPTION_ID
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
+from fixture_db_support import attach_fixture_db_deck
 
 
 ORIGINALS = ("Increasing Ambition", "Increasing Devotion", "Increasing Savagery")
@@ -266,11 +265,7 @@ class OriginGuardNativeTests(InheritedNativeFixture, unittest.TestCase):
         fixture.write_text(json.dumps({**base, "cards": [*base["cards"][:2], *additions], "rulings": []}), encoding="utf-8")
         database = directory / "origin-guard.sqlite3"
         build_fixture_database([fixture], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Original exile-sensitive shield", [DeckEntry(commander, 1, "commander"),
-                                   DeckEntry("Generic Bound Plains", 30)], [commander])
+        attach_fixture_db_deck(cls, database, 'Original exile-sensitive shield')
 
     def test_current_cast_origin_protects_permanents_and_only_the_qualifying_player(self):
         from test_fixed_zone_cast_lifecycles import advance_fixture_turn

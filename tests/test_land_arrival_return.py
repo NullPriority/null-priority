@@ -7,10 +7,10 @@ import unittest
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
 from quorune.rules.graveyard_self_return import GRAVEYARD_SELF_RETURN_CAPABILITY
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown, finish_bound_native_database
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 SOURCE = "Centaur Vinecrasher"
 
@@ -55,9 +55,7 @@ class LandArrivalReturnTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertEqual(("semantic.choice", ["A"]), (decision.kind, decision.actors))
                 game = self.replay(game, load=True)
                 command = {"action_id":"choose", "pay":pay}
-                before = authoritative_state_hash(game.state)
-                self.assertFalse(game.act("pilot:B", command).ok)
-                self.assertEqual(before, authoritative_state_hash(game.state))
+                assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
                 self.assertTrue(game.act("pilot:A", command).ok)
                 self.assertIsNone(self.resolve(game))
                 self.assertEqual("hand" if pay else "graveyard", game.state.cards[source.object_id].zone)

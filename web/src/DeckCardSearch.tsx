@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { api, type CatalogDeckCard, type DeckBoard } from "./api";
+import { api, errorMessage, type CatalogDeckCard, type DeckBoard } from "./api";
 import { useArtworkPreload } from "./cardArtworkPreload";
 import { cardImageUrl } from "./CardSurface";
 import { CardSearchField, CardSearchFields } from "./CardSearchFields";
@@ -43,7 +43,7 @@ export function DeckCardSearch(props: PickerProps) {
       void queries.load(query, () => api.searchDeckCards(query).then(({ cards }) => cards)).then((cards) => {
         if (current) setSearch({ query, cards });
       }).catch((caught) => {
-        if (current) setSearch({ query, error: caught instanceof Error ? caught.message : "Card search is unavailable." });
+        if (current) setSearch({ query, error: errorMessage(caught, "Card search is unavailable.") });
       });
     }, 55);
     return () => { current = false; window.clearTimeout(timer); };

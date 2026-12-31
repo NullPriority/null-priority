@@ -6,6 +6,7 @@ from ..replacement.immutable import FrozenMap
 from ..target_controller_information import TARGET_CONTROLLER_INFORMATION_CAPABILITY, target_controller_reference
 from .committed_quantity_followups import fixed_followup_capabilities
 from .effect_shape_walkers import nested_effects
+from .spell_closure_common import is_unconditional_direct_spell_program
 
 
 DESTROY_CONTROLLED_ARTIFACT_TOKEN_CAPABILITY = "resolution.effect_program.destroy_controlled_artifact_tokens"
@@ -96,9 +97,8 @@ def controlled_artifact_token_program_dependencies(program):
     required = controlled_artifact_token_node_capabilities(
         effects=program.effects, target_schema=program.target_schema, cost_schema=program.cost_schema,
     )
-    if (not required or marked != tuple(program.effects[1:]) or program.handlers or program.event_condition is not None
-            or (program.event, program.active_zone) != ("resolve", "stack")
-            or not program.ability_id.startswith("spell:")):
+    if (not required or marked != tuple(program.effects[1:])
+            or not is_unconditional_direct_spell_program(program, check_cost_schema=False)):
         raise ValueError("Controlled-artifact tokens require the original direct destruction spell and target")
     return required
 

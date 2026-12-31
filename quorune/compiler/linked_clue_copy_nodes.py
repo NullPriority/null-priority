@@ -39,11 +39,7 @@ def _compile_face_pair(face, *, material_line_for, capability_registry, capabili
     )
     if gate.blockers or gate.closure is None:
         return face
-    closure = gate.closure
-    fields = {
-        "capability_dependencies": gate.capabilities, "capability_closure": closure.reachable,
-        "capability_profile": closure.profile, "capability_fingerprint": closure.fingerprint,
-    }
+    fields = gate.node_capabilities(closure_is_not_none=True)
     updated = {
         attack.node_id: replace(attack, effects=linked_clue_attack_effects(), **fields),
         sacrifice.node_id: replace(

@@ -153,6 +153,19 @@ A request with the same principal and command ID and different content returns
 an idempotency conflict. The original receipt remains available and the actor
 can process the next command.
 
+The server checks idle tables every 30 seconds. Open rooms use the last
+seat or setup change in `rooms.updated_at`, separately from the short
+presence lease. Server-side deck checks and game preparation keep a
+participating player's room active. Spectator visits and polling do not.
+Lobby closure and game admission serialize in the store's write transaction.
+
+The game index advances its activity time on revision or lifecycle changes.
+A reload of the same revision and status preserves it. Before an automatic
+pause, the actor rechecks the active game, revision, timestamp and policy
+version. New activity, a rewind, a release handoff or an administrative
+freeze prevents a stale pause. A cold pause runs before restoring pilots.
+The normal administrative stop and resume path preserves pending choices.
+
 The actor measures an uninterrupted server-ready window for an authenticated
 browser player's accepted action. It enqueues a sample after the durable
 command commit. A separate worker writes account-bound timing rows to SQLite
@@ -164,12 +177,22 @@ carry their ordinary fields.
 A deck review shares one validated capability snapshot between loading semantic
 packs and checking card readiness. Each fresh review creates its own semantic
 registry. Each card report shares its parsed printed activations across
-material and activation diagnostics. Later checks and submissions of the same
-saved revision can reuse
-its review for the authenticated owner. Each request checks structure and
-format legality and reuses the review only when the full deck, active
-catalog, profile, capabilities, evidence, and semantic packs match. Each
-submission also checks room authorization and persists the submitted deck.
+material and activation diagnostics. The server keeps a bounded, in-memory
+record of clean Commander construction and legality checks. Its key includes
+the owner and the resolved saved or shared revision. A private import uses
+an owner-scoped digest until it has a revision. Authored demo lists use their
+exact public definitions. Each request still resolves the source and rights.
+Concurrent checks of the same revision share the result only when the whole
+ordered definition, catalog, engine version, format, validator, capabilities,
+evidence and semantic packs agree. Preview acknowledgements, invalid decks
+and uncommitted catalog writes cannot grant approval.
+
+Start checks the immutable submitted ID against its room, full definition,
+live rules and prepared roster. Only a current positive approval with a
+matching trusted card report can skip both checks. A missing entry, process
+restart, changed input or eviction falls back to the ordinary checks.
+Retained-snapshot starts validate against both catalogs. Each submission
+still checks room authorization and persists the submitted deck.
 
 Deck checks retain a bounded set of compiled Oracle groups in memory, keyed
 by the saved deck versions. A background worker combines them for the exact
@@ -182,6 +205,17 @@ the SQLite write transaction. The transaction checks the roster again and saves
 the initial Game Record before returning the game to the browser.
 
 ## Identity and command boundary
+
+A browser guest starts with a 365-day session. On same-origin browser startup,
+the server renews an active unlinked guest with at most 364 days left. This
+includes guests still within an earlier seven-day term. The store rechecks
+the primary credential inside the write transaction and extends its expiry
+without rotating the token. The response synchronizes the current tab and
+matching remembered and legacy cookies. Other tabs keep their own credentials.
+Linked sessions and guests created without a tab start with seven days.
+
+The web build flag `VITE_GUEST_RETURN=1` enables a notice after a guest restore.
+It is off by default. Renewal works independently of the notice.
 
 Guest bearer tokens are random HttpOnly cookie values; SQLite retains hashes.
 A per-tab selector binds distinct top-level tabs without putting the bearer in
@@ -247,6 +281,37 @@ hashed game packet and sends it only for visible, face-up battlefield tokens.
 The image route tries the matching pinned variant first, then the existing
 name fallback. Equal variants share the same image request and cache entry.
 
+When players submit their lists, the server warms 976-pixel originals for
+every ready seat, including linked tokens, emblems and available variants.
+Standard public demo lists can start warming during review. Clients queue
+only authorized URLs at their renderer's width. Browser artwork and map
+preparation do not grant permission to see a card. In-flight jobs transfer
+from a lobby only to its matching guest and game. Visible cards take priority
+over speculative downloads. The cache stores compressed previews and bounds
+the recently decoded originals separately.
+
+For a seated tabletop client, the lobby can also warm other seats' original
+prints as encrypted binary packs. The browser requests these in the
+background. Each submission shares the server's existing 976-pixel preview
+work, including linked tokens and emblems. The server reads the render files
+once, encrypts each independently with AES-GCM and shuffles the records using
+system randomness. It rounds each record to 16 KiB and the whole transfer to
+8 MiB for small lists, 24 MiB for typical lists and further 8 MiB steps for
+larger lists. This obscures exact sizes, though the total still reveals a
+coarse size range. No slot count limits deck admission.
+
+The room keeps a bounded set of temporary packs. The frozen game roster,
+source seat and exact deck contents restrict which pack can open. Only a
+currently visible face in the recipient's live projection can supply an
+opening. A visible copy of a card from another seat grants no access to the
+corresponding private submission. A client can retain information it has
+already seen. Hiding a card again provides no signal about that card's next
+draw. The browser retains compressed bytes as a Blob and decrypts just the
+visible record, with ordinary authorized artwork as fallback. Neither Start
+nor the rules wait for a pack. Live sealed delivery is optional. Delayed
+spectators, saved replays, nonparticipating clients and unsupported runtimes
+continue to use ordinary artwork.
+
 The managed-data service builds a pending Scryfall SQLite snapshot beside the
 active database and activates it only at a safe startup boundary. A game pins
 its card metadata hash; lazy recovery opens the matching retained snapshot.
@@ -263,7 +328,11 @@ database.
 
 The control-plane store owns role definitions and their grants. Each grant
 is system-wide or applies to one match. A match-scoped grant contributes only
-permissions marked for match scope. The configured bootstrap identity must
+permissions marked for match scope. The implicit Basic role applies to all
+non-revoked human accounts. Its independent player permissions govern pause,
+resume and rewind proposals within a match. A separate singleton stores
+these defaults so a legacy role named Basic keeps only its explicit grants.
+The configured bootstrap identity must
 be active, linked to Discord, and classified as a player. Ordinary users
 retain the actions allowed by account ownership, lobby membership, and seat
 capabilities. Administrative grants govern additional actions.
@@ -272,7 +341,18 @@ Match moderation checks the caller's current credential and scope when the
 serialized actor handles the request. It can return lifecycle status without
 adding the user to the room or to a private state projection. Abandoning an
 active or paused game commits its aborted status and retains the record.
-Verified win, loss, and draw totals count completed games.
+Verified win, loss, and draw totals count completed games. Tutorial exits
+use the same serialized abandonment path after a live owner and recipe
+check. A normal disconnect or practice-room exit keeps its usual behavior.
+
+The admin directory reads seats from durable room assignments. The separate
+dashboard board view captures only the spectator projection. Loaded matches
+use the actor mailbox. Cold matches require a compatible verified checkpoint
+under the load and record locks and use a detached session. Neither path
+joins the game or enables player actions. Snapshot identifiers allow an
+unchanged reply before projection. The optional local operator uses the same
+read and lifecycle owners with separate credential checks and bounded audit
+records. The operator has no guest credential or human role grants.
 
 Session revocation invalidates all active credentials and pending account-link
 attempts. Account deletion removes account-owned settings, social data, private
@@ -282,6 +362,155 @@ replay follow their own retention boundary.
 
 See [local configuration](../operations/local-app.md#configure-administration-and-codex)
 and [browser administration](../product/browser.md#account-and-match-administration).
+
+## Commander Campaign ownership
+
+[CampaignService](../../server/campaign_service.py) loads chapter content
+once per runtime and uses one local lock per guest with an in-flight command.
+The authenticated save and revision are checked again in the immediate
+SQLite transaction after validation. Two browsers cannot both buy an item
+against the same version. Exiting a browser leaves a committed encounter
+intact. Settlement requires its authoritative completed match and applies
+each reward, flag, change in gold and progression update atomically.
+
+[The startup boundary](../../server/campaign_match.py) uses the same
+`RoomRulesWarmup`, `ServerRuntime.start_game` and `GameActor` as a
+multiplayer match. Preparation work runs outside the event loop. The
+private review key includes the campaign and the ordered deck definition,
+including the name. The normal database pin, metadata, capability evidence,
+roster and program fingerprints still limit reuse. A miss performs a fresh
+review. The exact locked deck is never rebuilt from a newer shop inventory.
+A private solo-room association prevents public discovery and rematch.
+The local system seat is excluded from practice scripts and provider seats.
+
+Terminal index writes record the result key with the durable game ID and
+revision. Reconciliation consumes that key once. If an interrupted launch
+has no game, a new room can carry the same frozen specification. A
+recoverable game reloads its Game Record. A technical restart requires
+confirmation and retains the two decks, seed and contract. An acknowledged
+result cannot take that path. Live progression and earlier archived saves
+remain owned by the guest identity after linking.
+
+See [the HTTP contract](../reference/protocol.md#commander-campaign)
+and [the chapter decision](../adr/0183-commander-campaign.md).
+
+## Local AI seats
+
+The [controller decision](../adr/0182-local-commander-pilot.md) keeps the
+policy outside the game actor. A local seat uses the existing system
+participant and room roster. Each seat gets a distinct non-login identity.
+The stable administration label groups seats by difficulty. It confers no
+access to other seats. `_read_codex_seats` excludes local and personal
+seats. Creation and reload attach one `server.local_ai` coroutine to the
+game. Each principal has a separate projection cursor, cancellation signal,
+pilot and private memory. A worker thread gets a detached projected packet
+with the capability removed. It returns one offered action and choice map.
+The actor rechecks the authenticated principal, current grant, revision,
+room generation and request identity before consuming the command.
+
+`SeatHistory` joins incremental definitions, public activity and current
+objects in a versioned `Position`. Replace the history independently of
+`Scorer.score(position, candidate)`. Replace the bounded form solvers
+independently of execution by preserving the offered field names, completion
+checks and budget contract. The server owns validation and cancellation.
+The default utility scorer needs no model files, subprocess, external
+endpoint or deck preparation plan.
+
+The shared policy reads attached mana production from typed trigger and
+ability descriptors. It favors the controller who will benefit and separates
+harmful restrictions. A friendly spell already targeting a friendly permanent
+is not evidence of a threat. The policy considers opposing targets and
+combat before spending a short-lived protective trick.
+
+The local difficulty is stored with the local seat and restored on reload.
+`LocalPilot(difficulty=1)` starts with basic development. Standard (2)
+adds card and resource values. Tactical (3) considers relationships such as
+target allegiance, damage thresholds, protection and two-spell finishes.
+Strategist (4) estimates consequences down the visible stack, compares
+small combat declarations and uses `TurnPlanner` to compare up to three
+independent casts from the best
+twelve completed cast candidates. The width is configurable. The estimate
+checks shared sources, costs, duplicate removal targets and projected mana.
+It treats a mana source as a single unit, so flexible, restricted and
+multi-mana sources can mislead it. Only the first choice is submitted.
+The next decision always starts from the new projection. Defender estimates
+assume a single block per creature and do not predict concealed tricks.
+
+Navigator (5) uses `NextPilot`. The trusted runner reads only the
+authenticated pilot’s own submitted list through the existing starting-list
+reader, once per game and seat. `profiled_enricher` summarizes mana curve,
+role counts and relationships between typed effects and triggers. Only
+detached numeric aggregates reach the policy. The profile is ignored when
+the decision actor differs from the principal. There is no read from a
+live library or an opponent’s roster. Publicly visible cards and the
+pilot’s own disclosed cards have extra certified effect parameters such as
+X scaling, costs, keywords and trigger conditions.
+
+The duel policy evaluates the change a play can make over passing.
+It checks the beneficiary of a mana Aura, the recipients of an opposing
+effect, pending protection and combat trades. Protection can save even a
+land under threat, while an attack against a player alone gives a shield
+no defensive value. The scorer preserves independent reasons to play a
+multi-effect card, such as a useful combat boost. The same typed assessment
+is available to every skill level. The pilot has no access to hidden
+opponent choices.
+
+The pilot reserves an offered pass and constructs an initial completion
+for each offer it examines. Navigator can then narrow the offered domain
+and run the original form solver again for other modes, targets, divisions
+of damage and additional payments. It compares only complete answers.
+`TurnGoals` weighs the deck and the available partners. A selected
+nonland destined for hand can earn a temporary bonus for up to two table
+rotations. A missing card, expired plan, control change or competing
+emergency can make the intention irrelevant. A public color designation
+can reconstruct a source after reconnect. The controller remembers it only
+for the current incarnation. An issued pass before blockers is a single
+pass if the activation menu could matter after blocks.
+
+`SequenceSearch` considers compatible casts and equipment activations.
+During an empty-stack main phase it can compare up to eight paid lines.
+`Resources` matches colored costs and excludes consumed and tapped sources.
+`Horizon` estimates attack exposure, a payable reply and a future partner
+using at most one known land drop. The score can reward a trigger only
+after its source enters. A short-lived intention records an enabler and
+a partner through the next rotation. In duels a bounded damage estimate checks
+visible blockers, cast triggers, haste and the mana sources that must
+tap to pay. It can also hold a response to a visible commander with haste.
+The next grant replaces the prior action. The estimate can be wrong about automatic payments, especially
+multi-mana, conditional and restricted sources.
+
+When generic payment would put a later colored payment at risk, a
+candidate can use one granted reversible mana ability on a basic land
+with a fixed output and no side effect. The server still handles actual
+payment. A separate event estimate matches controlled creatures, sacrifice
+costs, fixed-price graveyard returns and visible triggers. The estimate
+looks at up to four returns and never submits an automatic sequence.
+
+Combat estimates track dead blockers, poison and commander damage.
+They weigh an independent return attack more heavily than the risk of
+two opponents attacking in succession. The latter uses the relative order
+of the projected players and assumes a normal rotation. Extra turns,
+control changes and unexpected responses can invalidate the estimate.
+
+With two live seats, fixed coefficients fitted to public self-play
+snapshots adjust estimated board values. Larger tables use hand-written
+weights for pressure and threat assignment. Both estimates rank offers.
+Neither authorizes a move or establishes calibrated odds against humans.
+Unknown interactions use the generic choice handlers.
+
+Cost, modal, targeting and declaration constraints are explored lazily. Defaults are 150 ms and 4,096 expansion checks per
+decision. The limits are cooperative. Sorting a large menu, projection,
+rules execution, storage and network transport are separate costs. A rejected elective play is remembered only for that turn and its
+particular price, payment, source and mana availability. The
+server uses a five-second worker watchdog shared across scoring and at
+most one fresh retry. Worker scheduling and enrichment have a separate
+30-second deadline per attempt. Time waiting for the actor to project
+the current grant or commit an action does not consume the decision
+budget. A timeout still pauses the seat and discards its old controller.
+Stop, handoff or a changed decision invalidates the outstanding response. Local AI declines its own optional loop shortcuts
+and passes the intervention ballot for another certified shortcut.
+The normal public action stream reports play. Diagnostic reason strings
+contain no private card names.
 
 ## Optional Codex seats
 
@@ -500,7 +729,23 @@ invite picker. It is set for Codex seat identities and managed otherwise
 by the configured linked account operator. It grants no game authority.
 Friendship records keep a pending request or an accepted relationship between
 two accounts. Only participants see the relationship. Available friends sort
-first in the invite picker under the same presence and privacy checks.
+first in the invite picker. Existing game presence suffices for ordinary
+invites. Confirmed, linked friends may receive invitations while away from
+the app only when a recent Discord status says Online and the recipient has
+not opted out. Only eligible verified recipient IDs enter the temporary
+presence cache. A dropped connection invalidates the cache. No activity
+history is kept. The room owner checks the same friendship and credential
+after the guild membership lookup and reads presence again when creating
+the invitation. A later status change does not end a valid invitation.
+A friend removal or availability opt-out still revokes Discord-only invites.
+The private Discord notification
+queue uses the bot cooldown and a durable single thread creation reservation.
+Every notification route checks the linked recipient, private parent access
+and the relevant in-game record. A global mute cancels queued sends. The
+worker stores the bot-created thread identity and deadline independently
+of queue membership. It archives the original thread on resolution, invalidation
+or expiry, without modifying the application record. No route posts a notice
+to the parent or a DM. See [delivery and cleanup](../operations/discord-invites.md).
 
 Open public lobbies allow an authenticated player to claim a vacant
 seat in a transaction. A signed-in visible tab checks its private invitation
@@ -563,8 +808,8 @@ artwork revision selection.
   rendered at observation time. Actor hydration runs separately from the public
   warm-up response. The host and seated players use the current actor. A
   verified terminal release is recorded against the exact finished revision.
-- A recorded seated player or the room owner can resume a browser-resumable
-  administrative pause. The host controls stopping. Resume rotates saved
+- By default, the host or an active player can stop play. Any recorded seat
+  or the host can resume a browser-resumable pause. Resume rotates saved
   Codex chat bindings before scheduling the pending decision. Rules, fidelity,
   corruption, abort, and completion boundaries remain fail-closed.
 - Loss of authenticated game access terminates the stream instead of creating

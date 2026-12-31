@@ -6,9 +6,8 @@ import unittest
 from pathlib import Path
 from typing import Any
 
-from quorune.carddb import CardDatabase
 from quorune.oracle_ir import compile_oracle_card
-from quorune.model import CardInstance, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, GameState, StackItem
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry
 from quorune.semantic_choices.model import SemanticChoiceError
@@ -35,25 +34,10 @@ from quorune.semantic_runtime.upkeep_discard_and_cant_block_ping import (
     cant_block_refs_for_turn,
     execute_upkeep_discard_and_cant_block_ping_intent,
 )
-import atexit
-from tempfile import TemporaryDirectory
-from scripts.build_test_database import build_fixture_database
-
-_RECOVERY_FIXTURE_PATH = Path(__file__).resolve().parent / "fixtures" / "functional02-recovery-cards.json"
-_RECOVERY_TMPDIR: TemporaryDirectory[str] | None = None
-_RECOVERY_DB_PATH: Path | None = None
-
-
-def _open_recovery_db() -> CardDatabase:
-    global _RECOVERY_TMPDIR, _RECOVERY_DB_PATH
-    if _RECOVERY_DB_PATH is None:
-        _RECOVERY_TMPDIR = TemporaryDirectory(ignore_cleanup_errors=True)
-        atexit.register(_RECOVERY_TMPDIR.cleanup)
-        _RECOVERY_DB_PATH = Path(_RECOVERY_TMPDIR.name) / "functional02-recovery.sqlite3"
-        build_fixture_database([_RECOVERY_FIXTURE_PATH], _RECOVERY_DB_PATH)
-    db = CardDatabase(_RECOVERY_DB_PATH)
-    atexit.register(db.close)
-    return db
+from session_fixture_support import open_recovery_db as _open_recovery_db
+from stack_item_support import make_stack_item
+from capability_registry_support import registry_appending_fragment
+from runtime_assertion_support import make_basic_state
 
 
 class _FakeHost:
@@ -74,21 +58,7 @@ class _FakeHost:
 
 
 def _make_state(seats: tuple[str, ...] = ("p1", "p2", "p3"), *, life: int = 40, turn_number: int = 1) -> GameState:
-    players = {seat: PlayerState(seat=seat, name=seat, in_game=True, life=life) for seat in seats}
-    state = GameState(
-        game_id="test-upkeep-discard-gambit",
-        config=GameConfig(),
-        players=players,
-        turn_order=list(seats),
-        cards={},
-        deck_names={seat: f"deck-{seat}" for seat in seats},
-        commander_oracle_ids={seat: [] for seat in seats},
-        current_turn=None,
-        last_normal_turn_player=None,
-    )
-    state.active_player = seats[0]
-    state.turn_sequence = turn_number
-    return state
+    return make_basic_state('test-upkeep-discard-gambit', seats=seats, active_player=seats[0], seed=None, turn_sequence=turn_number, life=life)
 
 
 def _add_card(
@@ -126,7 +96,7 @@ def _add_card(
 
 
 def _make_stack_item(ref: str, controller: str, *, kind: str = "triggered_ability", targets: tuple[str, ...] = (), context: dict[str, Any] | None = None) -> StackItem:
-    return StackItem(
+    return make_stack_item(
         stack_id=f"stack-{ref}",
         ref=ref,
         kind=kind,
@@ -140,17 +110,8 @@ def _make_stack_item(ref: str, controller: str, *, kind: str = "triggered_abilit
 
 
 def _cloned_registry_with_fragment() -> CapabilityRegistry:
-    from quorune.rules.capabilities import DEFAULT_CAPABILITY_REGISTRY, read_capability_registry_document
-    raw = read_capability_registry_document(DEFAULT_CAPABILITY_REGISTRY)
     frag_path = Path(__file__).resolve().parents[1] / "local" / "cap-fragments" / "upkeep_discard_and_cant_block_ping.json"
-    if frag_path.exists():
-        frag = json.loads(frag_path.read_text(encoding="utf-8"))
-        existing = {c["id"] for c in raw["capabilities"]}
-        for entry in frag["capabilities"]:
-            if entry["id"] not in existing:
-                raw["capabilities"].append(entry)
-                existing.add(entry["id"])
-    return CapabilityRegistry(raw)
+    return registry_appending_fragment(frag_path, skip_missing_fragment=True, verify_evidence=False)
 
 
 class UpkeepDiscardAndCantBlockPingTests(unittest.TestCase):
@@ -170,8 +131,61 @@ class UpkeepDiscardAndCantBlockPingTests(unittest.TestCase):
 
         gambit = db.lookup(SPARKMAGES_GAMBIT_NAME)
         self.assertEqual(gambit.oracle_id, SPARKMAGES_GAMBIT_ORACLE_ID)
-        gambit_compiled = compile_oracle_card(gambit, capability_registry=reg)
-        self.assertTrue(any(SPARKMAGES_GAMBIT_CAPABILITY in (n.capability_dependencies or ()) for n in gambit_compiled.faces[0].nodes))
+        from dataclasses import replace
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.compiler.oracle_source_text import without_parenthetical_reminder
+        from quorune.compiler.p2_face_registry import dispatch_face_handlers
+        from quorune.fixed_damage_role_model import FIXED_DAMAGE_ROLE_CAPABILITY
+        from quorune.oracle_ir import _material_residual_node, generated_programs
+        from quorune.rules.capabilities import load_default_capability_registry
+
+        registry = load_default_capability_registry()
+        options = {"capability_registry": registry, "capability_profile": "commander_review"}
+        compiled = compile_oracle_card(gambit, **options)
+        self.assertEqual("exact", compiled.status, compiled.material_residuals)
+        self.assertEqual((), compiled.material_residuals)
+        face, = compiled.faces
+        node, = face.nodes
+        self.assertEqual(("spell_ability", "damage-fixed-creature-group-cant-block-v1"),
+                         (node.kind, node.template_id))
+        self.assertEqual(gambit.oracle_text, node.text)
+        self.assertEqual(["damage_fixed_set", "grant_declaration_restriction_until_end_of_turn"],
+                         [effect["op"] for effect in node.effects])
+        self.assertNotIn(SPARKMAGES_GAMBIT_CAPABILITY, node.capability_dependencies)
+        self.assertNotIn("requires_effect_lowering", node.runtime_coverage)
+        self.assertEqual((face,), dispatch_face_handlers(
+            (face,), material_line_for=without_parenthetical_reminder, **options,
+        ))
+
+        program, = generated_programs(db, gambit, trust_level="trusted", **options)
+        binding = {"capability_registry": registry, "profile": "commander_review"}
+        bound = bind_semantic_program_runtime(program, **binding)
+        self.assertTrue(bound["strict"], bound)
+        for owner in (FIXED_DAMAGE_ROLE_CAPABILITY, "continuous.resolution.declaration_rules_until_end_of_turn"):
+            self.assertIn(owner, node.capability_dependencies)
+            self.assertIn(owner, bound["required_registered_capabilities"])
+            deps = tuple(cap for cap in program.capability_dependencies if cap != owner)
+            stripped = replace(program, capability_dependencies=deps,
+                               capability_closure=registry.closure(deps, profile="commander_review").to_dict())
+            denied = bind_semantic_program_runtime(stripped, **binding)
+            self.assertFalse(denied["strict"], denied)
+            self.assertIn("capability:undeclared_runtime_dependency:" + owner, denied["blockers"])
+
+        # Exercise the historical registration only on an unmatched spell row.
+        residuals = []
+        unmatched = _material_residual_node(
+            node_id=node.node_id, line=gambit.oracle_text, span=node.span, permanent=False, residuals=residuals,
+        )
+        unresolved = replace(face, nodes=(unmatched,), residuals=tuple(residuals))
+        self.assertFalse(unresolved.exact)
+        legacy, = dispatch_face_handlers(
+            (unresolved,), material_line_for=without_parenthetical_reminder,
+            capability_registry=reg, capability_profile="traditional",
+        )
+        self.assertTrue(any(SPARKMAGES_GAMBIT_CAPABILITY in (n.capability_dependencies or ()) for n in legacy.nodes))
+        fallback, = legacy.nodes
+        self.assertEqual(SPARKMAGES_GAMBIT_OP, fallback.effects[0]["op"])
+        self.assertIn("requires_effect_lowering", fallback.runtime_coverage)
 
     def test_creeping_dread_multiplayer_apnap_simultaneous_discard_and_life_loss(self) -> None:
         state = _make_state(("p1", "p2", "p3"), life=40)

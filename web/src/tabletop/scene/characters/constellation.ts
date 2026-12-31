@@ -1,5 +1,5 @@
 import { brass, gold, ink, metal, satin, type Sculpt, shine, sides, silver, type V } from "./sculpt";
-import { crown,earBlade,eye,nose } from "./features";
+import { crown, eye, nose } from "./features";
 
 export function moth(head:Sculpt,body:Sculpt){
   const plum="#471f5f", velvet="#321840", mauve=satin("#a784cc"),pink=shine("#ffa9c0",.54);

@@ -3,7 +3,7 @@ from __future__ import annotations
 import scenario_protocol_fixture as scenario
 import unittest
 
-from common import keep_all, load_assets, make_session
+from common import load_assets
 from quorune.combat_evasion import (
     CombatantEvasionCharacteristics,
     CombatEvasionRuleError,
@@ -13,10 +13,10 @@ from quorune.model import CombatState
 from quorune.record import (
     authoritative_state_hash,
     checkpoint_envelope,
-    replay_record,
 )
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from stack_item_support import make_rules_fixture_session
 
 
 def _combatant(
@@ -236,25 +236,10 @@ class CombatEvasionIntegrationTests(unittest.TestCase):
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def make_session(self, seed: int):
-        session = make_session(
-            self.db,
-            self.mishra,
-            self.zimone,
-            players=4,
-            seed=seed,
-            auto_pass_empty=False,
+        return make_rules_fixture_session(
+            self.db, self.mishra, self.zimone, players=4, seed=seed,
+            priority_player=None, clear_passes=True, clear_logs=True, combat_step="declare_blockers",
         )
-        keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        engine.state.phase = "combat"
-        engine.state.step = "declare_blockers"
-        session.commands.clear()
-        session.decisions.clear()
-        return session
 
     @staticmethod
     def creature(

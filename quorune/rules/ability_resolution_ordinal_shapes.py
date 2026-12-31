@@ -4,6 +4,7 @@ from collections.abc import Mapping
 
 from ..ability_resolution_ordinal import (
     FIRST_ARTIFACT_ENTRY_COUNTER_CAPABILITY, SECOND_LAND_ENTRY_REVEAL_CAPABILITY,
+    FIRST_LAND_ENTRY_REVEAL_CAPABILITY, is_first_ability_reveal, validate_first_ability_reveal,
     is_first_ability_counter, is_second_ability_draw, is_second_ability_reveal,
     is_second_ability_scry_replacement, is_third_ability_result, ordinal_controller_creatures,
     is_second_ability_counter_replacement, validate_second_ability_counter_replacement,
@@ -123,6 +124,53 @@ def first_ability_counter_runtime_dependencies(program):
         raise ValueError("The first-resolution counter requires its mandatory life gain and original source result")
     return (*required, "counter.producer.fixed_event_trigger",
             "trigger.event.normalized_zone_change", "trigger.placement.apnap")
+
+
+def first_ability_reveal_node_capabilities(*, effects, target_schema, mechanic_ids):
+    from ..reveal_until_library_selection_model import reveal_until_selection_payload_dependencies
+
+    if len(effects) != 2 or target_schema is not None:
+        return ()
+    draw = effects[0]
+    if (not isinstance(draw, Mapping) or type(draw.get("count")) is not int
+            or draw.get("private") is not True
+            or draw != {"op": "draw", "player": "$controller", "count": 1, "private": True}):
+        return ()
+    try:
+        children = validate_first_ability_reveal(effects[1])
+        partition = reveal_until_selection_payload_dependencies(children[0])
+        components = _ordinal_component_capabilities(effects, target_schema, mechanic_ids, children)
+    except (KeyError, TypeError, ValueError):
+        return ()
+    if ("zone.draw.library_to_hand" not in components or "library.select.battlefield_controller" not in partition
+            or not set(partition).issubset(components)):
+        return ()
+    return tuple(sorted({*components, FIRST_LAND_ENTRY_REVEAL_CAPABILITY}))
+
+
+def first_ability_reveal_runtime_dependencies(program):
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from .effect_shape_walkers import nested_effects
+
+    if (FIRST_LAND_ENTRY_REVEAL_CAPABILITY not in program.capability_dependencies
+            and not any(is_first_ability_reveal(effect) for effect in nested_effects(
+                (program.effects, program.handlers, program.target_schema),
+            ))):
+        return ()
+    if ((program.event, program.active_zone) != ("land.enter", "battlefield")
+            or program.event_condition != CONTROLLED_LAND_ENTRY or not program.ability_id.startswith("trigger:")
+            or program.cost_schema is not None or program.trigger_limit is not None or program.handlers
+            or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage
+            or "intervening_condition" in program.coverage or program.provenance.get("granted_only")):
+        raise ValueError("First-resolution creature reveal requires the original controlled land entry")
+    required = first_ability_reveal_node_capabilities(
+        effects=program.effects, target_schema=program.target_schema, mechanic_ids=program.coverage,
+    )
+    if not required:
+        raise ValueError("Landfall requires a private draw before its first-resolution creature reveal")
+    if "library.reveal.announced_permanent_set" in (program.capability_closure or {}).get("reachable", ()):
+        raise ValueError("An announced X reveal cannot authorize a first-resolution creature partition")
+    return (*required, "trigger.effect.fixed_event", "trigger.event.normalized_zone_change", "trigger.placement.apnap")
 
 
 def second_ability_reveal_node_capabilities(*, effects, target_schema, mechanic_ids):

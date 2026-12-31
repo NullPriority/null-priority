@@ -4,13 +4,11 @@ from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
-from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
 
-from common import reset_rules_fixture_session
-from common import ROOT, keep_all, make_session, load_fixture_decks
+from common import ROOT, load_fixture_decks
 from quorune.carddb import CardDatabase
 from quorune.compiler.counter_placement_templates import (
     fixed_counter_placement_effect_template,
@@ -23,7 +21,6 @@ from quorune.projection import StateProjector
 from quorune.record import (
     authoritative_state_hash,
     checkpoint_envelope,
-    replay_record,
 )
 from quorune.rules.capabilities import (
     CapabilityRegistry,
@@ -33,24 +30,18 @@ from quorune.rules.capabilities import (
 from quorune.semantics import SemanticProgram
 from quorune.targets import TargetGroup
 from quorune.turn_history import roll_turn_history
-from scripts.build_test_database import build_fixture_database
+from fixture_db_support import build_fixture_card_database
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from stack_item_support import make_rules_fixture_session
+from engine_advance_support import reset_session_checkpoint_and_logs, set_phase_step
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
 
 
 def focused_card_database(directory: str) -> CardDatabase:
-    database = Path(directory) / "counter-target-predicates.sqlite3"
-    build_fixture_database(
-        [
-            ROOT / "tests" / "fixtures" / "scryfall-exact-lists.json",
-            ROOT / "tests" / "fixtures" / "counter-replacement-cards.json",
-        ],
-        database,
-    )
-    return CardDatabase(database)
+    return build_fixture_card_database(directory, "counter-target-predicates.sqlite3", ('scryfall-exact-lists.json', 'counter-replacement-cards.json'))
 
 
 class CounterTargetPredicateCompilerTests(unittest.TestCase):
@@ -400,16 +391,9 @@ class CounterTargetPredicateRuntimeTests(unittest.TestCase):
     tearDownClass = native_database_teardown()
 
     def session(self, seed: int):
-        session = make_session(
-            self.db,
-            self.mishra,
-            self.zimone,
-            players=4,
-            seed=seed,
-            auto_pass_empty=False,
+        return make_rules_fixture_session(
+            self.db, self.mishra, self.zimone, players=4, seed=seed, reset_mode="base",
         )
-        keep_all(session)
-        return reset_rules_fixture_session(session)
 
     def add_permanent(
         self,
@@ -753,9 +737,7 @@ class CounterTargetPredicateRuntimeTests(unittest.TestCase):
                 context={"trigger_target_selection_pending": True},
             )
         )
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
         self.assertTrue(engine._begin_pending_trigger_target_selection())
         projector = StateProjector(self.db, engine.state)
         projected = projector._decision("pilot:A")
@@ -781,9 +763,7 @@ class CounterTargetPredicateRuntimeTests(unittest.TestCase):
         self.assertTrue(
             all(object_id not in projected_json for object_id in hidden)
         )
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         before = authoritative_state_hash(engine.state)
         rejected = scenario.rejected_action_without_message(self, session.act,

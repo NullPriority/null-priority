@@ -12,17 +12,16 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.evidence import validate_capability_evidence_index
 from quorune.rules.evidence_storage import read_evidence_document
 from scripts.update_capability_evidence import build_index, discover_tests
 from quorune.rules import entry_type_return
 from quorune.rules.landfall_plains_return import CAPABILITY, LAND_CONDITION, landfall_return_schema
 from scripts.build_test_database import build_fixture_database
+from fixture_db_support import attach_fixture_db_deck
 
 
 class LandfallPlainsReturnTests(InheritedNativeFixture, unittest.TestCase):
@@ -298,11 +297,7 @@ class LandEntryDamageManaNativeTests(InheritedNativeFixture, unittest.TestCase):
         fixture.write_text(json.dumps({**base,'cards':[*base['cards'][:2],*rows],'rulings':[]}),encoding='utf-8')
         path = folder / 'original-land-damage-and-mana.sqlite3'
         build_fixture_database([fixture],path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = 'Generic Bound Commander'
-        cls.deck = DeckDefinition('Original continuous land observation after damage',
-                                  [DeckEntry(commander,1,'commander'),DeckEntry('Generic Bound Plains',30)],[commander])
+        attach_fixture_db_deck(cls, path, 'Original continuous land observation after damage')
 
     def test_exact_order_and_withdrawn_scope_keep_whole_trigger_closed(self):
         from quorune.rules.landfall_plains_return import LANDFALL_DAMAGE_MANA_CAPABILITY

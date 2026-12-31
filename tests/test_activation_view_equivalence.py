@@ -167,10 +167,7 @@ class ActivationViewEquivalenceTests(unittest.TestCase):
     def test_public_activation_permission_is_closed_and_required(self):
         from quorune.oracle_ir import compile_oracle_card
         from quorune.rules.activation.restriction_requirements import activation_restriction_runtime_dependencies
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from capability_evidence_support import build_verified_capability_registry
 
         session = self.session(855010)
         source = self.add(session.engine, "Endbringer's Revel", seat="B")
@@ -191,11 +188,7 @@ class ActivationViewEquivalenceTests(unittest.TestCase):
         raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == PUBLIC_ACTIVATION_CAPABILITY).update(
             status="blocked", blockers=["Withdrawn for the independent permission witness"])
-        registry = CapabilityRegistry(raw)
-        index = build_index(registry_value=raw,
-            declaration_source=read_evidence_document(ROOT / "platform/capability-evidence-declarations.json"),
-            discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+        registry = build_verified_capability_registry(raw)
         self.assertNotEqual("exact", compile_oracle_card(self.db.lookup(source.printed_name), capability_registry=registry).status)
         self.assertEqual("exact", compile_oracle_card(self.db.lookup("Jade Mage"), capability_registry=registry).status)
 

@@ -1,8 +1,12 @@
-"""One intervening draw for an opponent's grouped attack on a defender."""
+"""Draw and Aura results from declarations against a specific defender."""
 
 from collections.abc import Mapping
 
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+from ..attack_batch_model import (
+    ATTACHED_PLAYER_ATTACK_VARIANT, DIRECT_PLAYER_ATTACK_CAPABILITY, DIRECT_PLAYER_ATTACK_EVENT,
+    direct_player_attack_condition,
+)
 from ..attack_transition_model import AttackRecipientKind
 from ..native_rules import native
 from ..replacement.immutable import FrozenMap
@@ -21,6 +25,77 @@ DEFENDED_ATTACK_DRAW_VARIANT = "opponent_group_attack_controller_or_their_planes
 _COUNT_LEAF = FrozenMap({"field": DEFENDED_ATTACK_DRAW_FIELD, "op": "gte", "value": 2})
 _DRAW = FrozenMap({"op": "draw", "player": "$controller", "count": 1, "private": True})
 _COUNTED_KINDS = {AttackRecipientKind.PLAYER, AttackRecipientKind.PLANESWALKER}
+
+
+ENCHANTED_ATTACK_TEMPLATE = "controller-attacks-enchanted-player-life-and-draw-v1"
+ENCHANTED_ATTACK_CAPABILITY = "trigger.attack.enchanted_opponent_lose_life_draw_gain_life"
+ATTACKER_AURA_TEMPLATE = "attacked-controller-optional-attach-aura-to-attacker-v1"
+ATTACKER_AURA_CAPABILITY = "trigger.attack.attacked_player_optional_reattach_aura"
+_DIRECT_DEPENDENCIES = (DIRECT_PLAYER_ATTACK_CAPABILITY, "trigger.effect.fixed_event",
+                        "trigger.event.normalized_public_action", "trigger.placement.apnap",
+                        "attachment.reference.current_or_lki")
+
+
+def attacker_aura_attachment():
+    return {"op": "attach", "attachment_kind": "aura", "source": "$source.zone_object", "target": "$context.player"}
+
+
+def attack_aura_result(template):
+    """Use the declared player pair even if the attachment subsequently changes."""
+    if template == ENCHANTED_ATTACK_TEMPLATE:
+        condition = {"all": [
+            direct_player_attack_condition("controller_attacks_player"),
+            direct_player_attack_condition(ATTACHED_PLAYER_ATTACK_VARIANT),
+        ]}
+        effects = (
+            {"op": "lose_life", "player": "$context.defender", "amount": 2},
+            dict(_DRAW),
+            {"op": "life", "player": "$controller", "delta": 2},
+        )
+        required = (*_DIRECT_DEPENDENCIES, ENCHANTED_ATTACK_CAPABILITY, "resolution.event_player.fixed_result",
+                    "resolution.effect_sequence.fixed_clauses", "life.change.effect", "zone.draw.library_to_hand")
+    elif template == ATTACKER_AURA_TEMPLATE:
+        condition = direct_player_attack_condition("opponent_attacks_controller")
+        effects = ({"op": "offer_optional_effect", "player": "$controller", "effects": [attacker_aura_attachment()]},)
+        required = (*_DIRECT_DEPENDENCIES, ATTACKER_AURA_CAPABILITY, "effect.choice.optional_fixed",
+                    "attachment.action.fixed_source", "attachment.aura.typed_restriction")
+    else:
+        raise ValueError("Unknown attack Aura result")
+    return condition, effects, required
+
+
+def attack_aura_dependencies(program):
+    template = getattr(program, "provenance", {}).get("template_id")
+    deps = getattr(program, "capability_dependencies", ())
+    if template not in (ENCHANTED_ATTACK_TEMPLATE, ATTACKER_AURA_TEMPLATE):
+        if ENCHANTED_ATTACK_CAPABILITY in deps or ATTACKER_AURA_CAPABILITY in deps:
+            raise ValueError("Attack Aura result lost its direct attack template")
+        if getattr(program, "event", None) == DIRECT_PLAYER_ATTACK_EVENT:
+            from .effect_shape_walkers import nested_effects
+
+            if any(effect.get("op") == "attach" and effect.get("target") == "$context.player"
+                   for effect in nested_effects(program.effects)):
+                raise ValueError("An attacker attachment requires the original Aura declaration")
+        return ()
+    condition, effects, required = attack_aura_result(template)
+    if ({"intervening_condition", "one_or_more_event_batch"}.intersection(program.coverage)
+            or not native.native_closed_turn_result(
+                program, ("trigger:", DIRECT_PLAYER_ATTACK_EVENT, "battlefield"),
+                (effects, None, condition), (CURRENT_ABILITY_FRAGMENT_COVERAGE,), template,
+            )):
+        raise ValueError("Attack Aura requires its exact declared players, original source and ordered result")
+    if template == ENCHANTED_ATTACK_TEMPLATE:
+        loss, draw, gain = program.effects
+        if (type(loss["amount"]) is not int or type(gain["delta"]) is not int
+                or type(draw["count"]) is not int or draw["private"] is not True):
+            raise ValueError("Enchanted player attack requires two fixed life changes and one private draw")
+    return required
+
+
+def is_closed_attack_aura(program):
+    from .rdup_5_common import is_closed_native_program
+
+    return is_closed_native_program(attack_aura_dependencies, program)
 
 
 def defended_attack_draw_condition():

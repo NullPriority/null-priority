@@ -3,7 +3,7 @@
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict, PyList};
 
-use crate::python_scalar_bridge::{Value, attr, call, dict_copy, get, map, string, truth, tuple};
+use crate::python_scalar_bridge::{Value, attr, call, dict_copy, get, string, truth, tuple};
 
 const OWNER: &str = "quorune.compiler.event_player_choice_templates";
 const MOVEMENT: &str = "quorune.compiler.affected_player_sacrifice_templates";

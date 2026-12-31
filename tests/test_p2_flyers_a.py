@@ -1,7 +1,6 @@
 """Tests for the ``p2-flyers-a`` shared-mechanic family."""
 from __future__ import annotations
 
-import os
 import unittest
 
 from quorune.carddb import CardDatabase

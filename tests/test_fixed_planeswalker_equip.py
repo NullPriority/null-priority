@@ -23,9 +23,7 @@ from quorune.rules.attachment_actions import (
     PLANESWALKER_EQUIP_SEMANTIC_KEY,
     fixed_equip_ability_spec,
 )
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
-from quorune.rules.evidence import validate_capability_evidence_index
-from quorune.rules.evidence_storage import read_evidence_document
+from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 
 
@@ -251,19 +249,13 @@ class PlaneswalkerEquipTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertNotEqual("exact", self.compile_source(text=text).status)
 
     def test_withdrawn_verified_equip_authority_blocks_the_original(self):
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from capability_evidence_support import build_verified_capability_registry
 
         raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == PLANESWALKER_EQUIP_CAPABILITY).update(
             status="blocked", blockers=["Equip planeswalker authority withdrawn"]
         )
-        registry = CapabilityRegistry(raw)
-        index = build_index(
-            registry_value=raw,
-            declaration_source=read_evidence_document(ROOT / "platform/capability-evidence-declarations.json"),
-            discovered_test_ids=set(discover_tests(ROOT).values()),
-        )
-        registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+        registry = build_verified_capability_registry(raw)
         result = self.compile_source(registry=registry)
         self.assertNotEqual("exact", result.status)
         self.assertEqual(["Equip planeswalker {1}"], [row.text for row in result.material_residuals])

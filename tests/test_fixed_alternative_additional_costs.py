@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from common import ROOT, keep_all, make_session, load_fixture_decks
+from common import ROOT, load_fixture_decks
 from common import minimal_card_record
 from scripts.build_test_database import build_fixture_database
 from quorune.carddb import CardDatabase, CardRecord
@@ -37,15 +37,16 @@ from quorune.rules.casting_additional_costs import AdditionalCostError
 from quorune.session import CommanderSession
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from capability_registry_support import load_trusted_registry
+from stack_item_support import make_rules_fixture_session
+from engine_advance_support import reset_session_checkpoint_and_logs
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
 
 
 def trusted_registry() -> CapabilityRegistry:
-    registry = CapabilityRegistry.from_path(REGISTRY_PATH)
-    registry.mark_evidence_verified("0" * 64)
-    return registry
+    return load_trusted_registry(registry_path=REGISTRY_PATH, owns_document=True)
 
 
 def fixture_card(text: str) -> CardRecord:
@@ -248,27 +249,10 @@ class FixedAlternativeAdditionalCostRuntimeTests(unittest.TestCase):
     tearDownClass = native_database_teardown()
 
     def session(self, seed: int, *, players: int = 2):
-        session = make_session(
-            self.db,
-            self.zimone,
-            self.mishra,
-            players=players,
-            seed=seed,
-            auto_pass_empty=False,
+        return make_rules_fixture_session(
+            self.db, self.zimone, self.mishra, players=players, seed=seed,
+            priority_player="A", precombat_main=True, clear_passes=True, clear_logs=True,
         )
-        keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
-        engine.state.stack.clear()
-        engine.state.priority_player = "A"
-        engine.state.priority_passes = []
-        session.commands.clear()
-        session.decisions.clear()
-        return session
 
     @staticmethod
     def card(engine, owner: str, name: str):
@@ -433,9 +417,7 @@ class FixedAlternativeAdditionalCostRuntimeTests(unittest.TestCase):
             session, clause, mana={"B": 1, "C": 1}
         )
         self.issue_priority(session)
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         result = scenario.accepted_action(self, session.act, "pilot:A", {"a": "cast", "card": spell.ref})
         self.assertEqual(37, engine.state.players["A"].life)
         self.assertEqual("stack", spell.zone)
@@ -538,9 +520,7 @@ class FixedAlternativeAdditionalCostRuntimeTests(unittest.TestCase):
         )
         option = self.cast_action(engine, spell)["cost_options"][0]
         self.issue_priority(session)
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {

@@ -1,7 +1,6 @@
 """Pinned Hinata/Thaumaturge rulings count distinct objects, not occurrences."""
 from quorune.rules.capabilities import read_capability_registry_document
 
-from dataclasses import replace
 from itertools import combinations
 import json
 from pathlib import Path
@@ -131,10 +130,9 @@ class DistinctTargetCostCompilerTests(unittest.TestCase):
 
     def test_missing_distinct_or_base_capability_fails_closed_with_unrelated_control(self):
         from copy import deepcopy
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from scripts.update_capability_evidence import discover_tests
         raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         discovered=set(discover_tests(ROOT).values())
@@ -142,9 +140,7 @@ class DistinctTargetCostCompilerTests(unittest.TestCase):
         for omitted in (DISTINCT_TARGET_COST_CAPABILITY,'casting.cost.targeted_fixed_generic','variant.monarch.designate'):
             value=deepcopy(raw)
             next(row for row in value['capabilities'] if row['id']==omitted).update(status='blocked',blockers=['distinct target owner omitted'])
-            registry=CapabilityRegistry(value)
-            index=build_index(registry_value=value,declaration_source=declarations,discovered_test_ids=discovered)
-            registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+            registry = build_verified_capability_registry(value, declaration_source=declarations, discovered_test_ids=discovered)
             self.assertEqual(omitted=='variant.monarch.designate',compile_oracle_card(record,capability_registry=registry).status=='exact',omitted)
 
 

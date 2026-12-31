@@ -60,7 +60,7 @@ _ANOTHER_GRAVEYARD_EXILE = re.compile(
 )
 _COUNTED_OTHER_GRAVEYARD_EXILE = re.compile(
     r"^exile (?P<count>two|three|four|five|six|seven|eight|nine|ten|[2-9]|10) other "
-    r"(?P<quality>[A-Za-z][A-Za-z -]* cards?) from your graveyard$",
+    r"(?P<quality>cards|[A-Za-z][A-Za-z -]* cards?) from your graveyard$",
     re.IGNORECASE,
 )
 _COUNTED_OTHER_ARTIFACT_OR_CREATURE_SACRIFICE = re.compile(
@@ -71,7 +71,7 @@ _COUNTED_OTHER_ARTIFACT_OR_CREATURE_SACRIFICE = re.compile(
 
 
 def _activation_cost_clause(
-    cost_text: str,
+    cost_text: str, *, ability: ActivatedAbility | None = None,
 ) -> tuple[str, bool]:
     """Normalize activation-only ownership and source-exclusion grammar."""
 
@@ -85,6 +85,14 @@ def _activation_cost_clause(
         return f"Sacrifice {counted_other['count']} {counted_other['quality']}", True
     counted_exile = _COUNTED_OTHER_GRAVEYARD_EXILE.fullmatch(clause)
     if counted_exile is not None:
+        if counted_exile["quality"].casefold() == "cards":
+            # The unqualified pool excludes the activating graveyard object.
+            # Do not infer that origin from generic exile costs on other abilities.
+            from ..self_zone_move import compile_self_zone_move
+
+            move = compile_self_zone_move(ability) if ability is not None else None
+            if move is None or move.origin != "graveyard":
+                return clause, False
         return f"Exile {counted_exile['count']} {counted_exile['quality']} from your graveyard", True
     another_exile = _ANOTHER_GRAVEYARD_EXILE.fullmatch(clause)
     if another_exile is not None:
@@ -99,7 +107,7 @@ def _activation_cost_clause(
     return f"Sacrifice {article} {quality}", True
 
 
-def _zone_change_descriptor(cost_text: str) -> dict[str, object] | None:
+def _zone_change_descriptor(cost_text: str, *, ability: ActivatedAbility | None = None) -> dict[str, object] | None:
     pair = re.fullmatch(
         r"Sacrifice (?:another creature or (?:an (artifact|enchantment)|a (Treasure)|(token|Vehicle))"
         r"|an (artifact) or another creature)",
@@ -110,7 +118,7 @@ def _zone_change_descriptor(cost_text: str) -> dict[str, object] | None:
         return {"operation": SACRIFICE_ONE_COST, "count": 1, "another": False,
                 "predicate": controlled_permanent_predicate().to_dict(),
                 "predicate_union": another_creature_or(quality.casefold()).to_dict()}
-    cost_clause, another = _activation_cost_clause(cost_text)
+    cost_clause, another = _activation_cost_clause(cost_text, ability=ability)
     if cost_clause.casefold().startswith("exile "):
         from ..native_rules import native
         from ..creature_subtypes import canonical_creature_subtype
@@ -268,12 +276,12 @@ def fixed_activated_zone_change_cost(
         descriptors = tuple(
             descriptor
             for clause in ability.cost_text.split(",")
-            if (descriptor := _zone_change_descriptor(clause)) is not None
+            if (descriptor := _zone_change_descriptor(clause, ability=ability)) is not None
         )
         descriptor = descriptors[0] if len(descriptors) == 1 else None
     else:
         descriptor = (
-            _zone_change_descriptor(ability.uncompiled_costs[0])
+            _zone_change_descriptor(ability.uncompiled_costs[0], ability=ability)
             if len(ability.uncompiled_costs) == 1
             else None
         )

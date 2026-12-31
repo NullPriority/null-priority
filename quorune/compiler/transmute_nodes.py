@@ -4,7 +4,7 @@ from ..semantic_runtime.activated_abilities import activated_ability_catalog_des
 from ..transmute import TRANSMUTE_CAPABILITY, fixed_transmute_ability, transmute_search_effect
 from .activated_costs import activated_ability_cost
 from .dependency_gate import explicit_capability_gate
-from .ir_model import OracleNode, append_residual
+from .ir_model import OracleNode
 
 
 def fixed_transmute_keyword_node(*, node_id, line, material_line, span, mechanics,

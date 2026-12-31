@@ -336,6 +336,253 @@
         "tlr": "legal",
         "vintage": "legal"
       }
+    },
+    {
+      "oracle_id": "22a33139-a730-4792-9dd5-2c0f99f96855",
+      "name": "Vitu-Ghazi Inspector",
+      "mana_cost": "{1}{G}",
+      "cmc": 2.0,
+      "type_line": "Creature \u2014 Elf Detective",
+      "oracle_text": "As an additional cost to cast this spell, you may collect evidence 6. (Exile cards with total mana value 6 or greater from your graveyard.)\nReach\nWhen this creature enters, if evidence was collected, put a +1/+1 counter on target creature and you gain 2 life.",
+      "power": "1",
+      "toughness": "3",
+      "loyalty": null,
+      "defense": null,
+      "colors": [
+        "G"
+      ],
+      "color_identity": [
+        "G"
+      ],
+      "keywords": [
+        "Collect evidence",
+        "Reach"
+      ],
+      "produced_mana": [],
+      "layout": "normal",
+      "released_at": "2024-02-09",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "legal",
+        "paupercommander": "legal",
+        "penny": "not_legal",
+        "pioneer": "legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "legal",
+        "standardbrawl": "legal",
+        "timeless": "legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      }
+    },
+    {
+      "oracle_id": "5e238e67-00f2-4656-bf69-0115e47321a5",
+      "name": "Crimestopper Sprite",
+      "mana_cost": "{2}{U}",
+      "cmc": 3.0,
+      "type_line": "Creature \u2014 Faerie Detective",
+      "oracle_text": "As an additional cost to cast this spell, you may collect evidence 6. (Exile cards with total mana value 6 or greater from your graveyard.)\nFlying\nWhen this creature enters, tap target creature. If evidence was collected, put a stun counter on it. (If a permanent with a stun counter would become untapped, remove one from it instead.)",
+      "power": "2",
+      "toughness": "2",
+      "loyalty": null,
+      "defense": null,
+      "colors": [
+        "U"
+      ],
+      "color_identity": [
+        "U"
+      ],
+      "keywords": [
+        "Flying",
+        "Collect evidence"
+      ],
+      "produced_mana": [],
+      "layout": "normal",
+      "released_at": "2024-02-09",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "legal",
+        "paupercommander": "legal",
+        "penny": "legal",
+        "pioneer": "legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "legal",
+        "standardbrawl": "legal",
+        "timeless": "legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      }
+    },
+    {
+      "oracle_id": "85ac3efc-5e19-4661-b52f-116f57e39581",
+      "name": "Behind the Mask",
+      "mana_cost": "{U}",
+      "cmc": 1.0,
+      "type_line": "Instant",
+      "oracle_text": "As an additional cost to cast this spell, you may collect evidence 6. (Exile cards with total mana value 6 or greater from your graveyard.)\nUntil end of turn, target artifact or creature becomes an artifact creature with base power and toughness 4/3. If evidence was collected, it has base power and toughness 1/1 until end of turn instead.",
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "defense": null,
+      "colors": [
+        "U"
+      ],
+      "color_identity": [
+        "U"
+      ],
+      "keywords": [
+        "Collect evidence"
+      ],
+      "produced_mana": [],
+      "layout": "normal",
+      "released_at": "2024-02-09",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "legal",
+        "paupercommander": "legal",
+        "penny": "legal",
+        "pioneer": "legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "legal",
+        "standardbrawl": "legal",
+        "timeless": "legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      }
+    },
+    {
+      "oracle_id": "96480e86-70a8-401d-abf8-a7d509311b73",
+      "name": "Extract a Confession",
+      "mana_cost": "{1}{B}",
+      "cmc": 2.0,
+      "type_line": "Sorcery",
+      "oracle_text": "As an additional cost to cast this spell, you may collect evidence 6. (Exile cards with total mana value 6 or greater from your graveyard.)\nEach opponent sacrifices a creature of their choice. If evidence was collected, instead each opponent sacrifices a creature with the greatest power among creatures they control.",
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "defense": null,
+      "colors": [
+        "B"
+      ],
+      "color_identity": [
+        "B"
+      ],
+      "keywords": [
+        "Collect evidence"
+      ],
+      "produced_mana": [],
+      "layout": "normal",
+      "released_at": "2024-02-09",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "legal",
+        "paupercommander": "legal",
+        "penny": "not_legal",
+        "pioneer": "legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "legal",
+        "standardbrawl": "legal",
+        "timeless": "legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      }
+    },
+    {
+      "oracle_id": "ec7d550b-9e13-4249-89c7-6ad43f71ea11",
+      "name": "Analyze the Pollen",
+      "mana_cost": "{G}",
+      "cmc": 1.0,
+      "type_line": "Sorcery",
+      "oracle_text": "As an additional cost to cast this spell, you may collect evidence 8. (Exile cards with total mana value 8 or greater from your graveyard.)\nSearch your library for a basic land card. If evidence was collected, instead search your library for a creature or land card. Reveal that card, put it into your hand, then shuffle.",
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "defense": null,
+      "colors": [
+        "G"
+      ],
+      "color_identity": [
+        "G"
+      ],
+      "keywords": [
+        "Collect evidence"
+      ],
+      "produced_mana": [],
+      "layout": "normal",
+      "released_at": "2024-02-09",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "legal",
+        "pioneer": "legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "legal",
+        "standardbrawl": "legal",
+        "timeless": "legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      }
     }
   ],
   "rulings": [
@@ -440,6 +687,108 @@
       "published_at": "2021-06-18",
       "source": "wotc",
       "comment": "Tokens still die while Dauthi Voidwalker is on the battlefield."
+    },
+    {
+      "oracle_id": "22a33139-a730-4792-9dd5-2c0f99f96855",
+      "published_at": "2024-02-02",
+      "source": "wotc",
+      "comment": "If you can't exile enough cards to meet or exceed the required mana value, you can't choose to collect evidence at all."
+    },
+    {
+      "oracle_id": "22a33139-a730-4792-9dd5-2c0f99f96855",
+      "published_at": "2024-02-02",
+      "source": "wotc",
+      "comment": "Once you've announced that you're casting a spell, players can't take actions until you've finished doing so. Notably, opponents can't try to remove cards from your graveyard to stop you from collecting evidence."
+    },
+    {
+      "oracle_id": "22a33139-a730-4792-9dd5-2c0f99f96855",
+      "published_at": "2024-02-02",
+      "source": "wotc",
+      "comment": "If the target creature is an illegal target as Vitu-Ghazi Inspector's triggered ability tries to resolve, it won't resolve and none of its effects will happen. You won't gain life."
+    },
+    {
+      "oracle_id": "5e238e67-00f2-4656-bf69-0115e47321a5",
+      "published_at": "2024-02-02",
+      "source": "wotc",
+      "comment": "You may target a creature that is already tapped with Crimestopper Sprite's last ability. If the target creature is already tapped as the ability resolves and evidence was collected, you will still put a stun counter on it."
+    },
+    {
+      "oracle_id": "5e238e67-00f2-4656-bf69-0115e47321a5",
+      "published_at": "2024-02-02",
+      "source": "wotc",
+      "comment": "If you can't exile enough cards to meet or exceed the required mana value, you can't choose to collect evidence at all."
+    },
+    {
+      "oracle_id": "5e238e67-00f2-4656-bf69-0115e47321a5",
+      "published_at": "2024-02-02",
+      "source": "wotc",
+      "comment": "Once you've announced that you're casting a spell, players can't take actions until you've finished doing so. Notably, opponents can't try to remove cards from your graveyard to stop you from collecting evidence."
+    },
+    {
+      "oracle_id": "85ac3efc-5e19-4661-b52f-116f57e39581",
+      "published_at": "2024-02-02",
+      "source": "wotc",
+      "comment": "If Behind the Mask causes a Vehicle to become an artifact creature, it doesn't count as \"crewing\" that Vehicle for any ability that would trigger off of a Vehicle becoming crewed."
+    },
+    {
+      "oracle_id": "85ac3efc-5e19-4661-b52f-116f57e39581",
+      "published_at": "2024-02-02",
+      "source": "wotc",
+      "comment": "Once you've announced that you're casting a spell, players can't take actions until you've finished doing so. Notably, opponents can't try to remove cards from your graveyard to stop you from collecting evidence."
+    },
+    {
+      "oracle_id": "85ac3efc-5e19-4661-b52f-116f57e39581",
+      "published_at": "2024-02-02",
+      "source": "wotc",
+      "comment": "Behind the Mask will overwrite any previous effects that set a creature or Vehicle's power and toughness to specific numbers. Effects that otherwise modify its power and toughness will still apply no matter when they took effect. The same is true for +1/+1 counters."
+    },
+    {
+      "oracle_id": "85ac3efc-5e19-4661-b52f-116f57e39581",
+      "published_at": "2024-02-02",
+      "source": "wotc",
+      "comment": "If you can't exile enough cards to meet or exceed the required mana value, you can't choose to collect evidence at all."
+    },
+    {
+      "oracle_id": "96480e86-70a8-401d-abf8-a7d509311b73",
+      "published_at": "2024-02-02",
+      "source": "wotc",
+      "comment": "If evidence was collected and an opponent has multiple creatures tied for the greatest power, that player chooses which one to sacrifice."
+    },
+    {
+      "oracle_id": "96480e86-70a8-401d-abf8-a7d509311b73",
+      "published_at": "2024-02-02",
+      "source": "wotc",
+      "comment": "Once you've announced that you're casting a spell, players can't take actions until you've finished doing so. Notably, opponents can't try to remove cards from your graveyard to stop you from collecting evidence."
+    },
+    {
+      "oracle_id": "96480e86-70a8-401d-abf8-a7d509311b73",
+      "published_at": "2024-02-02",
+      "source": "wotc",
+      "comment": "Starting with the next opponent in turn order (or, if you cast Extract a Confession on an opponent's turn, starting with the opponent whose turn it is) and proceeding in turn order, each opponent chooses a creature they control to sacrifice. Then those creatures are sacrificed at the same time."
+    },
+    {
+      "oracle_id": "96480e86-70a8-401d-abf8-a7d509311b73",
+      "published_at": "2024-02-02",
+      "source": "wotc",
+      "comment": "If you can't exile enough cards to meet or exceed the required mana value, you can't choose to collect evidence at all."
+    },
+    {
+      "oracle_id": "ec7d550b-9e13-4249-89c7-6ad43f71ea11",
+      "published_at": "2024-02-02",
+      "source": "wotc",
+      "comment": "The collect evidence ability of Analyze the Pollen allows you to find a nonbasic land card."
+    },
+    {
+      "oracle_id": "ec7d550b-9e13-4249-89c7-6ad43f71ea11",
+      "published_at": "2024-02-02",
+      "source": "wotc",
+      "comment": "If you can't exile enough cards to meet or exceed the required mana value, you can't choose to collect evidence at all."
+    },
+    {
+      "oracle_id": "ec7d550b-9e13-4249-89c7-6ad43f71ea11",
+      "published_at": "2024-02-02",
+      "source": "wotc",
+      "comment": "Once you've announced that you're casting a spell, players can't take actions until you've finished doing so. Notably, opponents can't try to remove cards from your graveyard to stop you from collecting evidence."
     }
   ]
 }

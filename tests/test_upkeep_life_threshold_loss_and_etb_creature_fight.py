@@ -5,7 +5,6 @@ from dataclasses import dataclass, field
 from typing import Any
 import unittest
 
-from quorune.characteristic_evaluation import type_parts
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_choices.registry import SemanticChoiceRegistry
 from quorune.semantic_choices.upkeep_life_threshold_loss_and_etb_creature_fight import (
@@ -14,32 +13,17 @@ from quorune.semantic_choices.upkeep_life_threshold_loss_and_etb_creature_fight 
     VampireLaceratorChoiceHandler,
 )
 from quorune.semantic_runtime.upkeep_life_threshold_loss_and_etb_creature_fight import (
-    GRUUL_RAGEBEAST_CAPABILITY,
     GRUUL_RAGEBEAST_OP,
     GruulRagebeastFightIntent,
     UPKEEP_LIFE_THRESHOLD_LOSS_AND_ETB_CREATURE_FIGHT_INTENT_TYPES,
     UPKEEP_LIFE_THRESHOLD_LOSS_AND_ETB_CREATURE_FIGHT_OPS,
-    VAMPIRE_LACERATOR_CAPABILITY,
     VAMPIRE_LACERATOR_OP,
     VampireLaceratorUpkeepIntent,
     bind_upkeep_life_threshold_loss_and_etb_creature_fight_effect,
     execute_upkeep_life_threshold_loss_and_etb_creature_fight_intent,
 )
-
-
-@dataclass
-class _StubPlayer:
-    life: int = 20
-    lost: bool = False
-    stats: dict[str, Any] = field(default_factory=dict)
-    zones: dict[str, list[str]] = field(
-        default_factory=lambda: {
-            "hand": [],
-            "graveyard": [],
-            "exile": [],
-            "library": [],
-        }
-    )
+from stub_state_support import StubPlayer as _StubPlayer
+from fake_query_host_support import RecordingCardHost
 
 
 @dataclass
@@ -69,7 +53,7 @@ class _StubItem:
     context: dict[str, Any] = field(default_factory=dict)
 
 
-class _StubHost:
+class _StubHost(RecordingCardHost):
     def __init__(
         self,
         players: dict[str, _StubPlayer],
@@ -79,22 +63,10 @@ class _StubHost:
         self.players = players
         self.cards = cards or {}
         self.turn_sequence = turn_sequence
-        self.events: list[tuple[Any, ...]] = []
-        self.state = self
+        super().__init__(self, log_attr="events")
 
     def _log(self, *args: Any, **kwargs: Any) -> None:
         self.events.append((args, kwargs))
-
-    def _effective_card_data(self, card: _StubCard) -> dict[str, Any]:
-        return {
-            "name": card.name,
-            "type_line": card.type_line,
-            "power": card.power,
-            "toughness": card.toughness,
-        }
-
-    def _type_parts(self, type_line: str) -> tuple[Any, Any, Any]:
-        return type_parts(type_line)
 
 
 class VampireLaceratorTests(unittest.TestCase):

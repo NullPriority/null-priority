@@ -17,21 +17,12 @@ from quorune.rules.capabilities import load_default_capability_registry
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown, finish_bound_native_database
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
+@bind_witness_methods(controls.CompoundDamageRuntimeTests, "session", "add", "prepare", "checkpoint", "resolve", "replay", "binding", "actions", "action", "cast", "private_replay")
 class AnnouncedTargetCardinalityRuntimeTests(unittest.TestCase):
     register_fixture_cards_on_add = True
-    session = controls.CompoundDamageRuntimeTests.session
-    add = controls.CompoundDamageRuntimeTests.add
-    prepare = controls.CompoundDamageRuntimeTests.prepare
-    checkpoint = controls.CompoundDamageRuntimeTests.checkpoint
-    resolve = controls.CompoundDamageRuntimeTests.resolve
-    replay = controls.CompoundDamageRuntimeTests.replay
-    binding = controls.CompoundDamageRuntimeTests.binding
-    actions = controls.CompoundDamageRuntimeTests.actions
-    action = controls.CompoundDamageRuntimeTests.action
-    cast = controls.CompoundDamageRuntimeTests.cast
-    private_replay = controls.CompoundDamageRuntimeTests.private_replay
 
     @classmethod
     def setUpClass(cls):
@@ -96,7 +87,7 @@ class AnnouncedTargetCardinalityRuntimeTests(unittest.TestCase):
         from test_declared_effect_amounts import generic_spell
 
         source = self.add(session.engine, 'Divergent Equation', zone='hand')
-        self.assertFalse(self.binding(session, source)['strict_capability_ready'])
+        self.assertTrue(self.binding(session, source)['strict_capability_ready'])
         linked = generic_spell(
             'Tap X target creatures. Draw a card for each creature tapped this way.',
             mana_cost='{X}{U}',

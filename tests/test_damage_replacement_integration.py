@@ -3,20 +3,17 @@ from __future__ import annotations
 import scenario_protocol_fixture as scenario
 import json
 from pathlib import Path
-import random
 import tempfile
 import unittest
 
-from common import ROOT, keep_all, make_session
+from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from scripts.build_test_database import build_fixture_database
 from quorune.carddb import CardDatabase
 from quorune.damage import (
     commit_prepared_damage_batch,
     damage_proposal,
-    DamageEvent,
     DamageError,
-    DamageRecipientSnapshot,
     prepare_damage_batch,
 )
 from quorune.mana_mode_effects import apply_mana_mode_effects
@@ -27,16 +24,8 @@ from quorune.record import (
     checkpoint_envelope,
     replay_record,
 )
-from quorune.replacement_effects import (
-    ReplacementChoiceRequired,
-    resolve_replacements,
-)
 from quorune.semantic_runtime import (
-    DamageQuantityReplacementHandler,
-    DamageReplacementSourceContext,
-    FixedDamagePreventionHandler,
     SemanticNodeError,
-    default_damage_replacement_registry,
 )
 from quorune.semantics import SemanticProgram
 from quorune.session import CommanderSession
@@ -44,11 +33,13 @@ from quorune.session import CommanderSession
 
 from damage_replacement_support import (
     DamageReplacementPipelineBase,
-    damage_condition,
-    prevention_descriptor,
-    quantity_descriptor,
 )
 from common import assert_saved_fixture_replay
+from engine_advance_support import (
+    enter_main_grant_and_reset_checkpoint,
+    enter_precombat_main_priority,
+)
+from fixture_db_support import attach_fixture_db_deck
 
 
 class RedOrArtifactBonusShapeTests(unittest.TestCase):
@@ -783,14 +774,7 @@ class DamageReplacementIntegrationTests(DamageReplacementPipelineBase):
                 visibility=["A", "B"],
             )
         )
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
-        engine._grant_priority("A")
-        engine._issue_priority("A")
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        enter_main_grant_and_reset_checkpoint(session, 'A', checkpoint_fn=checkpoint_envelope)
 
         for principal in ("pilot:A", "pilot:B"):
             result = scenario.accepted_action(self, session.act, principal, {"action_id": "pass"})
@@ -866,11 +850,7 @@ class DamageReplacementIntegrationTests(DamageReplacementPipelineBase):
                 visibility=["A", "B"],
             )
         )
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
-        engine._grant_priority("A")
-        engine._issue_priority("A")
+        enter_precombat_main_priority(engine, 'A')
         life_before = engine.state.players["B"].life
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
@@ -1045,8 +1025,6 @@ class NamedSourceDamageModifierNativeTests(InheritedNativeFixture, unittest.Test
 
     @classmethod
     def setUpClass(cls):
-        from quorune.deck import DeckDefinition, DeckEntry
-        from quorune.rules.capabilities import load_default_capability_registry
         from test_damage_replacement_model import NamedSourceDamageModifierShapeTests
 
         cls.temporary = tempfile.TemporaryDirectory()
@@ -1065,11 +1043,7 @@ class NamedSourceDamageModifierNativeTests(InheritedNativeFixture, unittest.Test
         fixture.write_text(json.dumps({**base, 'cards': [*base['cards'][:2], *rows], 'rulings': []}), encoding='utf-8')
         path = folder / 'original-source-counter-damage.sqlite3'
         build_fixture_database([fixture], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = 'Generic Bound Commander'
-        cls.deck = DeckDefinition('Original source-held damage counters', [DeckEntry(commander, 1, 'commander'),
-                                  DeckEntry('Generic Bound Plains', 30)], [commander])
+        attach_fixture_db_deck(cls, path, 'Original source-held damage counters')
 
     def _ping(self, game, seat, dealer, target):
         self.priority(game, seat)

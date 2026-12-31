@@ -1,6 +1,8 @@
 """Existing scheduled trigger and reanimation using the live life history target gate."""
 
-from _quorune_rules_native import native_life_gained_reanimation_body, native_mandatory_life_gained_reanimation_body
+from ..native_rules import native
+native_life_gained_reanimation_body = native.native_life_gained_reanimation_body
+native_mandatory_life_gained_reanimation_body = native.native_mandatory_life_gained_reanimation_body
 
 from ..controller_creature_keyword_absence import is_controller_end_step_schedule
 from ..replacement.immutable import FrozenMap

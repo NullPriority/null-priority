@@ -171,10 +171,10 @@ class ActivatedPlayerProtectionTests(InheritedNativeFixture, unittest.TestCase):
 
     def test_withdrawn_protection_authority_rejects_the_whole_card(self):
         import json
-        from quorune.rules.capabilities import CapabilityRegistry, DEFAULT_CAPABILITY_REGISTRY
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
+        from quorune.rules.capabilities import DEFAULT_CAPABILITY_REGISTRY
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from scripts.update_capability_evidence import discover_tests
 
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         test_ids = set(discover_tests(ROOT).values())
@@ -183,9 +183,7 @@ class ActivatedPlayerProtectionTests(InheritedNativeFixture, unittest.TestCase):
             raw = read_capability_registry_document(DEFAULT_CAPABILITY_REGISTRY)
             row = next(row for row in raw["capabilities"] if row["id"] == dependency)
             row.update(status="blocked", blockers=["Test-only withdrawal"])
-            registry = CapabilityRegistry(raw)
-            index = build_index(registry_value=raw, declaration_source=declarations, discovered_test_ids=test_ids)
-            registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+            registry = build_verified_capability_registry(raw, declaration_source=declarations, discovered_test_ids=test_ids)
             ir = compile_oracle_card(card, capability_registry=registry, capability_profile=PROFILE)
             with self.subTest(dependency=dependency):
                 self.assertNotEqual("exact", ir.status)

@@ -15,6 +15,7 @@ from .fixed_numbers import FIXED_COUNT_PATTERN, fixed_number
 from .ir_model import OracleNode, OracleResidual, SourceSpan
 from .oracle_source_text import material_source_lines
 from .static_runtime_nodes import runtime_handler_node
+from .descriptor_template_common import descriptor_envelope
 
 
 DECK_COPY_LIMIT_PREFIX = "a deck can have "
@@ -47,12 +48,11 @@ def printed_deck_copy_limit_node(
         spec = DeckCopyLimitSpec(record.name, maximum)
     except ValueError:
         return None
-    descriptor = {
-        "handler_id": DECK_COPY_LIMIT_HANDLER_ID,
-        "schema_version": 1,
-        "event": DECK_COPY_LIMIT_EVENT,
-        "fragment": ability_fragment_to_dict(spec),
-    }
+    descriptor = descriptor_envelope(
+        DECK_COPY_LIMIT_HANDLER_ID,
+        DECK_COPY_LIMIT_EVENT,
+        fragment=ability_fragment_to_dict(spec),
+    )
     return runtime_handler_node(
         node_id=node_id, line=line, span=span,
         compiled=(DECK_COPY_LIMIT_TEMPLATE, descriptor, DECK_COPY_LIMIT_CAPABILITY),

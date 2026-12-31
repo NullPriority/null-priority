@@ -103,7 +103,7 @@ class RuntimeOwnerAlignmentTests(InheritedNativeFixture, unittest.TestCase):
             self.assertIsNone(_composed_target_schema((single, invalid)))
 
     def test_overload_overlay_requires_the_complete_current_strict_pair(self):
-        from quorune.card_programs.overload_view_equivalence import shadowed_reviewed_overload_keys
+        from quorune.card_programs.reviewed_view_equivalence import shadowed_reviewed_overload_keys
         card = self.db.lookup('Vandalblast', fuzzy=False)
         generated = self.program('Vandalblast').abilities
         reviewed = SemanticRegistry().programs_for_oracle(card.oracle_id)

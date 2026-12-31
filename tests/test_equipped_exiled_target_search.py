@@ -18,15 +18,13 @@ from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.exiled_target_library_search import EXILED_TARGET_SEARCH_CAPABILITY, exiled_target_search_effects
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
-from quorune.rules.evidence import validate_capability_evidence_index
-from quorune.rules.evidence_storage import read_evidence_document
+from quorune.rules.capabilities import load_default_capability_registry
 from quorune import zone_transitions
 from quorune.zone_transitions import ZoneTransitionOwner
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 import test_mutate_cast_native as mutate_fixtures
+from runtime_assertion_support import assert_pilot_action_result
 
 
 ORIGINAL = "Sword of Hearth and Home"
@@ -66,11 +64,7 @@ class EquippedExiledTargetSearchTests(InheritedNativeFixture, unittest.TestCase)
         return int(game.state.players["A"].stats.get("shuffle_count", 0))
 
     def submit(self, game, seat, command, *, valid=True):
-        before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + seat, command)
-        self.assertEqual(valid, result.ok, result.summary)
-        if not valid:
-            self.assertEqual(before, authoritative_state_hash(game.state))
+        return assert_pilot_action_result(self, game, seat, command, expected_ok=valid)
 
     def assert_private(self, game, *cards):
         for seat in "BCD":
@@ -395,16 +389,13 @@ class EquippedExiledTargetSearchTests(InheritedNativeFixture, unittest.TestCase)
                 replace(record, oracle_text=text), capability_registry=self.registry, capability_profile="commander_review",
             ).status)
 
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from capability_evidence_support import build_verified_capability_registry
 
         raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == EXILED_TARGET_SEARCH_CAPABILITY).update(
             status="blocked", blockers=["Combined entry authority withdrawn"],
         )
-        registry = CapabilityRegistry(raw)
-        index = build_index(registry_value=raw, declaration_source=read_evidence_document(
-            ROOT / "platform/capability-evidence-declarations.json"), discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+        registry = build_verified_capability_registry(raw)
         self.assertNotEqual("exact", compile_oracle_card(
             record, capability_registry=registry, capability_profile="commander_review",
         ).status)

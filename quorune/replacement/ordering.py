@@ -14,7 +14,6 @@ from .model import (
     ReplaceableEvent,
     ReplacementBatchChoice,
     ReplacementBatchProgress,
-    ReplacementChoice,
     ReplacementEffect,
     ReplacementEffectError,
     ReplacementEventBatch,
@@ -212,8 +211,10 @@ def _available_entry_counter_transfers(batch, effects):
 
 def _available_batch_effects(batch, effects):
     from .chosen_basic_land_entry import available_basic_land_payments
+    from ..rules.entry_basic_land_sacrifice import available_entry_sacrifices
 
     eligible = available_basic_land_payments(batch, _available_entry_counter_transfers(batch, effects))
+    eligible = available_entry_sacrifices(batch, eligible)
     if not batch.journal:
         return eligible
     eligible = exclusive_damage_scope_effects(batch.journal, eligible)
@@ -264,6 +265,7 @@ def next_batch_replacement_choice(
 ) -> ReplacementBatchChoice | None:
     _validate_simultaneous_nested_moves(batch.events)
     from .chosen_basic_land_entry import pending_basic_land_payment
+    from ..rules.entry_basic_land_sacrifice import competing_entry_sacrifices
     from .tribute import pending_tribute_entry_choice
     all_effects = canonical_effects(effects)
     available_effects = _available_batch_effects(batch, all_effects)
@@ -328,7 +330,9 @@ def next_batch_replacement_choice(
         sum(any(isinstance(operation, operation_type) for effect_id in value[3].choice.options
                 for operation in by_id[effect_id].operations) for value in same_chooser) > 1
         for operation_type in (DevourEntryOperation, ENTRY_COUNTER_TRANSFER_OPERATIONS)
-    )
+    ) or (len(same_chooser) > 1 and competing_entry_sacrifices(
+        (value[3].choice for value in same_chooser), by_id,
+    ))
     if shared_entry_order:
         event_order_options = tuple(sorted({value[1] for value in same_chooser}))
     if pending_basic_land_payment(pending.choice.event):

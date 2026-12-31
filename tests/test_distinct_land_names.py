@@ -11,20 +11,19 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
 from quorune.characteristic_fragments import (
     CharacteristicFragmentError, CharacteristicQuantityScope, DISTINCT_PUBLIC_NAMES_CAPABILITY,
     characteristic_quantity_capabilities,
 )
 from quorune.compiler.query_characteristic_templates import query_characteristic_value
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.distinct_public_names import distinct_public_name_count
 from quorune.rules.evidence import validate_capability_evidence_index
 from quorune.rules.evidence_storage import read_evidence_document
 from scripts.build_test_database import build_fixture_database
 from scripts.update_capability_evidence import build_index, discover_tests
+from fixture_db_support import attach_fixture_db_deck
 
 
 class DistinctLandNamesTests(InheritedNativeFixture, unittest.TestCase):
@@ -37,11 +36,13 @@ class DistinctLandNamesTests(InheritedNativeFixture, unittest.TestCase):
 
     @classmethod
     def use_database(cls, path):
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Land name witnesses", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+        attach_fixture_db_deck(
+            cls,
+            path,
+            'Land name witnesses',
+            commander='Isamaru, Hound of Konda',
+            land='Plains',
+        )
 
     def play_land(self, game, land, seat="A"):
         self.priority(game, seat)

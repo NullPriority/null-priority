@@ -3,6 +3,7 @@
 from collections.abc import Mapping
 from dataclasses import dataclass
 
+from .. import concealed_linked_cast_model as concealed
 from ..discover_model import DiscoverCastIntent, ExileCastProgress, discover_options_fingerprint
 from ..hideaway_model import HIDEAWAY_PLAY_CAPABILITY, HIDEAWAY_PLAY_OPERATION, validate_hideaway_play_effect
 from ..replacement.immutable import FrozenMap
@@ -20,7 +21,12 @@ _CONTINUATION_FIELDS = frozenset({"_qualified", "_stack_ref", "_options_fingerpr
 def hideaway_offer_instruction(effect, *, actor, stack_ref=None):
     ordinary = {key: value for key, value in effect.items() if key not in _CONTINUATION_FIELDS}
     try:
-        validate_hideaway_play_effect(ordinary, player=actor)
+        if effect.get("op") == concealed.OFFER:
+            concealed.validate_offer(ordinary, actor=actor)
+            if "_qualified" in effect and "_stack_ref" not in effect:
+                raise ValueError("A single linked cast cannot restart its offer")
+        else:
+            validate_hideaway_play_effect(ordinary, player=actor)
     except (TypeError, ValueError) as exc:
         raise SemanticChoiceError(str(exc)) from exc
     if ("_qualified" in effect and effect["_qualified"] is not True
@@ -66,7 +72,8 @@ class HideawayPlayChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_hideaway_linked_play",)
 
     def prepare(self, effect, context):
-        if context.actor != context.stack_controller or "_stack_ref" in effect:
+        if (effect.get("op") != self.operation or context.actor != context.stack_controller
+                or "_stack_ref" in effect):
             raise SemanticChoiceError("The resolving Hideaway controller owns its play offer")
         ordinary = hideaway_offer_instruction(effect, actor=context.actor)
         options = tuple(context.query.authorized_cast_options())
@@ -76,7 +83,9 @@ class HideawayPlayChoiceHandler:
                 reason="There is no current legal Hideaway play.",
             )
         return requested_preparation(
-            prompt=("Cast a linked spell for free, or decline the remaining cards."
+            prompt=("Cast one linked Hero or noncreature spell without paying its mana cost, or decline."
+                    if self.operation == concealed.OFFER else
+                    "Cast a linked spell for free, or decline the remaining cards."
                     if "spell_pair" in ordinary else
                     "Play a linked Hideaway card without paying its mana cost, or decline."),
             choice=CastOrDeclineChoice(options, selection="play"),
@@ -91,6 +100,8 @@ class HideawayPlayChoiceHandler:
 
     def complete(self, continuation, response, query):
         saved = continuation.effect
+        if saved.get("op") != self.operation:
+            raise SemanticChoiceError("The linked play operation changed")
         actor = saved.get("player")
         ordinary = hideaway_offer_instruction(saved, actor=actor, stack_ref=continuation.stack_ref)
         options = tuple(query.authorized_cast_options())
@@ -104,6 +115,8 @@ class HideawayPlayChoiceHandler:
         if card is None or not card.known_to_actor or card.token:
             raise SemanticChoiceError("The chosen Hideaway card is no longer available")
         identity = LibrarySelectionObjectIdentity(card.object_id, card.logical_object_id, card.ref)
+        if self.operation == concealed.OFFER and chosen.get("kind") == "land":
+            raise SemanticChoiceError("A linked spell cannot be a land play")
         if chosen.get("kind") == "land":
             intent = _land_play_intent(actor, continuation.stack_ref, identity, chosen, submission)
         else:
@@ -115,5 +128,20 @@ class HideawayPlayChoiceHandler:
             )
         return intent_completion(
             intent=intent,
-            prepend_effects=(FrozenMap({**ordinary, "_qualified": True}),),
+            prepend_effects=() if self.operation == concealed.OFFER else (FrozenMap({**ordinary, "_qualified": True}),),
         )
+
+
+@dataclass(frozen=True, slots=True)
+class ConcealedSpellChoiceHandler(HideawayPlayChoiceHandler):
+    operation: str = concealed.OFFER
+    handler_id: str = "choice.library.concealed-linked-spell.v1"
+    rule_references: tuple[str, ...] = ("118.9", "406.3", "601.2", "608.2g")
+    capability_dependencies: tuple[str, ...] = concealed.REQUIRED
+    continuation_fields: tuple[str, ...] = (
+        "schema_version", "player", "ability_pair", "subtype_or_noncreature", "payment",
+        "_qualified", "_stack_ref", "_options_fingerprint",
+    )
+    mutation_path: tuple[str, ...] = ("DiscoverCastIntent",)
+    replay_fixture: str = "concealed-linked-spell"
+    test_modules: tuple[str, ...] = ("tests.test_linked_graveyard_exile_play", "tests.test_draw_exile_play")

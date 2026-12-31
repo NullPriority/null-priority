@@ -20,6 +20,8 @@ def source_attack_declaration_results(binding, body, *, card_name):
         return threshold, True
     if attack_mana := (source_attack_turn_retained_mana_result(binding, body) or player_attack_combat_mana_result(binding, body)):
         return attack_mana, False
+    if bonus := _paid_combat_bonus(binding, body):
+        return bonus, True
     from ..replacement.immutable import thaw_value
     from ..rules.attack_token_count_damage import ATTACK_CONDITION
 
@@ -33,6 +35,31 @@ def source_attack_declaration_results(binding, body, *, card_name):
     if ordered_damage := _attack_token_count_damage(body):
         return ordered_damage, True
     return None
+
+
+def _paid_combat_bonus(binding, body):
+    if (binding.active_zone != "battlefield" or body != binding.body
+            or binding.variant not in {"source_attacks", "combat on your turn"}
+            or not re.fullmatch(
+                r"You may pay \{E\}\. If you do, another target (?:attacking creature|creature you control) "
+                r"gets \+1/\+0 and gains (?:menace|haste) until end of turn\.", body, re.I,
+            )):
+        return None
+    from ..rules.target_characteristic_sets import combat_bonus_trigger
+    from .fixed_effect_payment_templates import fixed_effect_payment_template
+    from .fixed_target_effect_sequences import fixed_target_characteristics_effect_template
+    from .target_characteristic_sets import target_characteristic_set_result
+
+    def paid_result(text):
+        template = fixed_target_characteristics_effect_template(text, extended=True)
+        compiled = target_characteristic_set_result(template, "one")
+        if compiled and combat_bonus_trigger(compiled[1][0], compiled[2]) == (
+            binding.event.value, binding.event_condition,
+        ):
+            return compiled
+        return None, (), None, ()
+
+    return fixed_effect_payment_template(body, compile_effect=paid_result, source_is_permanent=True)
 
 
 def _energy_attack_boost(binding, body):
@@ -54,7 +81,8 @@ def _energy_attack_boost(binding, body):
 
 
 def _source_attack_treasure_damage(body, *, card_name):
-    from _quorune_rules_native import native_attack_treasure_damage_result
+    from ..native_rules import native
+    native_attack_treasure_damage_result = native.native_attack_treasure_damage_result
 
     normalized = native_attack_treasure_damage_result(body)
     if normalized is None:

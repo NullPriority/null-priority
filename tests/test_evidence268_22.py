@@ -11,6 +11,7 @@ from quorune.forecast_model import FORECAST_REVEAL_FIELD
 from quorune.record import authoritative_state_hash
 from scripts.build_test_database import build_fixture_database
 from test_recovered265_02 import fixture
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class KeywordBoundaries(unittest.TestCase):
@@ -113,9 +114,7 @@ class KeywordBoundaries(unittest.TestCase):
                             self.assertIsNone(game.packet("pilot:" + seat, full=True)["decision"])
                         game = f.replay(game, load=True)
                         command = {"action_id": "choose", "choice": source.ref}
-                        before = authoritative_state_hash(game.state)
-                        self.assertFalse(game.act("pilot:C", command).ok)
-                        self.assertEqual(before, authoritative_state_hash(game.state))
+                        assert_rejected_action_preserves_state_hash(self, game, "pilot:C", command)
                         result = game.act("pilot:B", command)
                         self.assertTrue(result.ok, result.summary)
                         self.assertEqual("hand", game.state.cards[source.object_id].zone)
@@ -263,9 +262,7 @@ class ForecastBoundary(ForecastFixture, unittest.TestCase):
             self.tap_for_mana(game, mana)
         action = self.forecast_actions(game, source)[0]["id"]
         game.engine.move_card(source.object_id, "graveyard", log=False, semantic_events=False)
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:A", {"action_id": action, "pay": "auto"}).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:A", {"action_id": action, "pay": "auto"})
         self.assertNotIn(FORECAST_REVEAL_FIELD, game.state.cards[source.object_id].annotations)
         self.assertFalse(game.state.stack)
 
@@ -302,9 +299,7 @@ class ForecastBoundary(ForecastFixture, unittest.TestCase):
             packet = str(game.packet("pilot:" + seat, full=True))
             self.assertIn(source.ref, packet)
             self.assertNotIn(other.ref, packet)
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:A", {"action_id": action, "pay": "auto"}).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:A", {"action_id": action, "pay": "auto"})
         self.until(game, lambda s: s.state.step == "draw")
         self.assertNotIn(FORECAST_REVEAL_FIELD, game.state.cards[source.object_id].annotations)
         self.replay(game, load=True)

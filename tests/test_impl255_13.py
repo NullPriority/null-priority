@@ -2,7 +2,6 @@
 
 import unittest
 
-from common import ROOT
 from quorune.cast_cost_modifiers import PublicCastCostModifierV2Spec
 from quorune.compiler.cast_cost_modifier_templates import static_fixed_spell_cost_reduction_handler
 from quorune.rules.public_value_costs import public_value_cost_dependencies

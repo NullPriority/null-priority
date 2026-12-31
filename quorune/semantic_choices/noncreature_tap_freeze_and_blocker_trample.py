@@ -30,27 +30,21 @@ from .model import (
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
+    automatic_preparation,
+    choice_source_binding,
+    intent_completion,
+    requested_preparation,
 )
-from .model import automatic_preparation, intent_completion, requested_preparation
-from .semantic_choice_helpers_01 import (
+from .response_extraction import (
+    shared_extract_normalized_scalar_from_mapping_or_attr,
     shared_extract_single_ref_da9b516e as _extract_single_ref,
 )
-from .model import choice_source_binding
 
 
 def _extract_scalar_value(response: Any, field_name: str) -> str:
-    if isinstance(response, Mapping):
-        val = response.get(field_name)
-        if val is None and "value" in response:
-            val = response.get("value")
-        return str(val).strip().lower() if val is not None else ""
-    if hasattr(response, "values") and isinstance(getattr(response, "values"), Mapping):
-        val = getattr(response, "values").get(field_name)
-        return str(val).strip().lower() if val is not None else ""
-    if hasattr(response, field_name):
-        val = getattr(response, field_name)
-        return str(val).strip().lower() if val is not None else ""
-    return ""
+    return shared_extract_normalized_scalar_from_mapping_or_attr(
+        response, field_name, check_values_attr=True,
+    )
 
 
 # ---------------------------------------------------------------------------

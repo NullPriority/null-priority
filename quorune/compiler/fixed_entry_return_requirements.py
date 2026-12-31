@@ -331,17 +331,65 @@ def fixed_entry_return_requirement_spec(
     return _return_choice_spec(match)
 
 
+ARTIFACT_RETURN_VERSION_FIELD = "return_artifact_counter_version"
+ARTIFACT_RETURN_TEMPLATE = "entry-return-other-counter-if-artifact-v1"
+ARTIFACT_RETURN_MECHANICS = ("return-to-owner-hand", "cr-115-targets", "cr-122-counters")
+_ARTIFACT_RETURN_BODY = re.compile(
+    r"return up to one other target artifact or creature you control to its owner['\u2019]s hand\. "
+    r"If it was an artifact, put a \+1/\+1 counter on (?P<recipient>.+?)\.",
+    re.IGNORECASE,
+)
+
+
+def _artifact_return_matches(body: str, card_name: str | None) -> bool:
+    from ..rules.source_references import SourceReferenceSpec
+
+    match = _ARTIFACT_RETURN_BODY.fullmatch(body)
+    return bool(match and card_name and SourceReferenceSpec(card_name).matches(match["recipient"]))
+
+
+def artifact_return_entry_body(material_line: str, *, card_name: str | None) -> str | None:
+    """Bind both CR 201.5 references before selecting the source-entry event."""
+    from ..rules.source_references import SourceReferenceSpec
+
+    normalized = " ".join(material_line.split())
+    if not card_name or "if it was an artifact," not in normalized.casefold():
+        return None
+    match = re.fullmatch(r"When (.+?) enters, (.+)", normalized, re.IGNORECASE)
+    if not match or not SourceReferenceSpec(card_name).matches(match[1]):
+        return None
+    return match[2] if _artifact_return_matches(match[2], card_name) else None
+
+
+def artifact_return_result() -> tuple[dict[str, Any], dict[str, Any]]:
+    """One optional target at placement, never an APNAP payment at resolution."""
+    return (
+        {"op": "bounce", "card": "$target.0", ARTIFACT_RETURN_VERSION_FIELD: 1},
+        {
+            "zones": ["battlefield"],
+            "categories": ["permanent"],
+            "types_any": ["artifact", "creature"],
+            "controller_relation": "you",
+            "source_exclusion": True,
+            "up_to": 1,
+        },
+    )
+
+
 def fixed_entry_return_effect_template(
-    text: str,
+    text: str, *, card_name: str | None = None,
 ) -> tuple[
     str | None,
     tuple[dict[str, Any], ...],
-    None,
+    dict[str, Any] | None,
     tuple[str, ...],
 ]:
     """Lower the body of one already-bound fixed entry-return trigger."""
 
     normalized = " ".join(text.strip().split())
+    if _artifact_return_matches(normalized, card_name):
+        effect, schema = artifact_return_result()
+        return ARTIFACT_RETURN_TEMPLATE, (effect,), schema, ARTIFACT_RETURN_MECHANICS
     if _SELF_RETURN_BODY.fullmatch(normalized) is not None:
         return FixedEntryReturnRequirementSpec(
             count=1,
@@ -358,6 +406,11 @@ def fixed_entry_return_effect_template(
 
 
 __all__ = [
+    "ARTIFACT_RETURN_MECHANICS",
+    "ARTIFACT_RETURN_TEMPLATE",
+    "ARTIFACT_RETURN_VERSION_FIELD",
+    "artifact_return_entry_body",
+    "artifact_return_result",
     "FIXED_ENTRY_RETURN_CAPABILITY",
     "FIXED_ENTRY_RETURN_MECHANIC",
     "FixedEntryReturnRequirementSpec",

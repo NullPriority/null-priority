@@ -13,7 +13,6 @@ from unittest.mock import patch
 from common import ROOT
 from quorune.activation_cost_choice import CostChoice
 from quorune.compiler.activated_tap_costs import fixed_tap_activation_cost_choice
-from quorune.rules.activation_costs import FixedTapActivationCost
 from quorune.carddb import CardDatabase
 from quorune.card_programs.adapters import compile_best_available_card_program
 from quorune.card_programs.binding import bind_card_program_runtime, bind_semantic_program_runtime

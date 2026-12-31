@@ -4,7 +4,6 @@ from __future__ import annotations
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
-import os
 from pathlib import Path
 import unittest
 
@@ -35,30 +34,16 @@ from quorune.rules.p2_sa_65 import (
     resolve_infested_thrinax_death_trigger,
 )
 from common import resolve_pinned_card_db
-from capability_registry_fixture import (
-    promote_fragment_capabilities,
-)
+from capability_registry_support import registry_with_fragment_caps_from_path
 
 PINNED_DB = resolve_pinned_card_db()
 FRAGMENT_PATH = (Path(__file__).resolve().parent / "fixtures" / "cap-fragments" / "P2_wire_sa_65_capabilities.json")
 PROFILE = "commander_review"
 
 
-def _load_raw_registry() -> dict:
-    return read_capability_registry_document(Path("quorune/rules/capability-registry.json"))
-
-
-def _registry_with_fragment_caps(base: CapabilityRegistry) -> CapabilityRegistry:
-    return promote_fragment_capabilities(
-        base, _load_raw_registry(),
-        json.loads(FRAGMENT_PATH.read_text(encoding="utf-8")),
-        registry_type=CapabilityRegistry,
-    )
-
-
 def _registry_without(base: CapabilityRegistry, *cap_ids: str) -> CapabilityRegistry:
     removed = set(cap_ids)
-    raw = _load_raw_registry()
+    raw = read_capability_registry_document(Path("quorune/rules/capability-registry.json"))
     caps = raw["capabilities"]
     if isinstance(caps, dict):
         for cap_id in removed:
@@ -72,7 +57,7 @@ def _registry_without(base: CapabilityRegistry, *cap_ids: str) -> CapabilityRegi
 
 def _registry_untrusted(base: CapabilityRegistry, *cap_ids: str) -> CapabilityRegistry:
     targets = set(cap_ids)
-    raw = _load_raw_registry()
+    raw = read_capability_registry_document(Path("quorune/rules/capability-registry.json"))
     caps = raw["capabilities"]
     items = caps.values() if isinstance(caps, dict) else caps
     for entry in items:
@@ -88,7 +73,7 @@ class P2WireSa65Tests(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.db = CardDatabase(PINNED_DB)
         cls.base_reg = load_default_capability_registry()
-        cls.reg_with_caps = _registry_with_fragment_caps(cls.base_reg)
+        cls.reg_with_caps = registry_with_fragment_caps_from_path(cls.base_reg, read_capability_registry_document(Path("quorune/rules/capability-registry.json")), FRAGMENT_PATH)
 
     def _assert_exact_and_fail_closed(
         self,

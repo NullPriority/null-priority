@@ -18,6 +18,7 @@ from quorune.rules.combat_window import combat_condition, record_first_combat_st
 from quorune.turn_history import record_begun_combat_phase, reset_turn_history
 from quorune.turn_history_model import TurnHistory
 from quorune.unblocked_attacker_model import CURRENT_UNBLOCKED_ATTACKER_EVENT_VERSION
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class CombatWindowTests(unittest.TestCase):
@@ -208,9 +209,7 @@ class CombatWindowCommandTests(InheritedNativeFixture, unittest.TestCase):
         current = {row["id"]: row for row in self._actions(game, "C")}
         self.assertNotIn(action, current)
         self.assertEqual([attacker.ref], current["cast:" + curtain.ref]["target_schema"]["legal_refs"])
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:C", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:C", command)
         replayed = self.replay(game, load=True)
         self.assertEqual([e.to_dict() for e in game.state.events], [e.to_dict() for e in replayed.state.events])
         for seat in "ABCD":

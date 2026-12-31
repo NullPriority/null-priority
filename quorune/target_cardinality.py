@@ -122,10 +122,38 @@ def link_announced_public_bounds(schema: Mapping[str, Any], parameter: Mapping[s
     return result
 
 
+def _bind_grouped_any_number_schema(schema: Mapping[str, Any], maximum: int) -> dict[str, Any]:
+    """Bind per-group ``any_number`` ``count_parameter`` entries to concrete ``up_to`` bounds."""
+    raw_groups = schema.get("groups")
+    if not isinstance(raw_groups, (list, tuple)):
+        return deepcopy(dict(schema))
+    result = deepcopy(dict(schema))
+    bound_groups: list[Any] = []
+    for raw_group in raw_groups:
+        if not isinstance(raw_group, Mapping) or "count_parameter" not in raw_group:
+            bound_groups.append(deepcopy(raw_group))
+            continue
+        group = deepcopy(dict(raw_group))
+        if set(group).intersection({"count", "min", "max", "minimum", "maximum", "up_to", "groups", "modes"}):
+            raise TargetCardinalityError("Grouped any-number target count cannot mix fixed or modal bounds")
+        spec = AnnouncedTargetCardinality.from_dict(group.pop("count_parameter"))
+        if spec.parameter != "any_number" or spec.selection != "up_to" or spec.schema_version != 2:
+            raise TargetCardinalityError("Grouped target count_parameter requires any_number up_to v2")
+        _, max_bound = spec.bounds(maximum)
+        group["up_to"] = max_bound
+        bound_groups.append(group)
+    result["groups"] = bound_groups
+    return result
+
+
 def bind_any_number_target_schema(schema: Mapping[str, Any], maximum: int) -> dict[str, Any]:
     """Use the authoritative finite object universe, without choosing targets."""
     parameter = schema.get("count_parameter")
     if parameter is None:
+        if isinstance(schema.get("groups"), (list, tuple)) and any(
+            isinstance(g, Mapping) and "count_parameter" in g for g in schema["groups"]
+        ):
+            return _bind_grouped_any_number_schema(schema, maximum)
         return deepcopy(dict(schema))
     spec = AnnouncedTargetCardinality.from_dict(parameter)
     if spec.parameter != "any_number":

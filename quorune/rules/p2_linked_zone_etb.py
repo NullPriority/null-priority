@@ -58,6 +58,7 @@ from ..source_continuity import SourceContinuitySnapshot
 from ..token_creation import create_tokens
 from ..zone_transitions import ZoneTransitionOwner
 from ..zone_trigger_events import ZoneTransitionKind
+from .condition_schema_common import opponent_player_target_schema
 from .p2_host_helpers import (
     find_card_by_ref as _find_card_by_ref,
     require_seat as _require_seat,
@@ -633,12 +634,7 @@ class DemandingDragonEtbResult:
 
 
 def demanding_dragon_target_schema() -> dict[str, Any]:
-    return {
-        "zones": ["player"],
-        "categories": ["player"],
-        "player_relation": "opponent",
-        "count": 1,
-    }
+    return opponent_player_target_schema()
 
 
 def _controlled_creatures(host: Any, seat: str) -> tuple[Any, ...]:

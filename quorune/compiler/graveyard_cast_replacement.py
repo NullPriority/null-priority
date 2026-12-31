@@ -5,7 +5,7 @@ from __future__ import annotations
 from copy import deepcopy
 from functools import partial
 
-import _quorune_rules_native as _native
+from ..native_rules import native as _native
 
 from ..cast_origin_replacement import (
     BONUS_EXILE_REF, CAST_ORIGIN_BY_VERSION, CAST_ORIGIN_REFERENCE, EXILE_CAST_ADDITIVE_PREVENTION_VERSION,
@@ -25,6 +25,7 @@ from ..resolution_conditions import RESOLUTION_CONDITION_MECHANIC, RESOLUTION_CO
 from . import regex_working_set as re
 from .fixed_numbers import FIXED_COUNT_PATTERN, fixed_number
 from .library_search_templates import fixed_counted_library_search_effect_template
+from .procedure_variants import _regex_compile
 
 
 MAIN_PHASE_CAST_TEMPLATE = "fixed-main-phase-cast-replacement-v1"
@@ -34,12 +35,7 @@ MAIN_PHASE_CAST_UNTAP_TEMPLATE = "fixed-main-phase-cast-target-untap-v1"
 MAIN_PHASE_CAST_DISCARD_TEMPLATE = "fixed-main-phase-cast-target-discard-v1"
 
 
-def _regex_compile(pattern, flags):
-    return re.compile(pattern, flags)
-
-
-def _regex_escape(text):
-    return re.escape(text)
+from .regex_working_set import escape as _regex_escape
 
 
 def _creature_cohort_addendum_template(default_text, tail):

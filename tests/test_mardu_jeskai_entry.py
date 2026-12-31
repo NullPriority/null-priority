@@ -12,16 +12,14 @@ from inherited_composition_fixture import InheritedNativeFixture
 from test_controller_creature_keyword_absence import register_card
 from test_qualified_zone_event_queries import query_record
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
 from quorune.continuous_effect_model import Layer
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.entry_designations import ENTRY_MARDU_JESKAI_CAPABILITY
 from quorune.fixed_token_production import CREATED_TOKEN_HASTE_LIFELINK_CAPABILITY
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.faction_trigger_model import FACTION_ATTACK_MULTIPLIER_CAPABILITY, FACTION_UPKEEP_TOKEN_CAPABILITY
 from scripts.build_test_database import build_fixture_database
+from fixture_db_support import attach_fixture_db_deck
 
 
 CARD = "Windcrag Siege"
@@ -39,12 +37,12 @@ class MarduJeskaiEntryTests(InheritedNativeFixture, unittest.TestCase):
             "mardu-jeskai-entry-cards.json", "qualified-attack-cards.json", "cast-target-copy-cards.json",
             "fixed-extra-turn-cards.json", "activation-result-views-cards.json", "bound-effect-program-cards.json",
         )], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Faction entry branches", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+        attach_fixture_db_deck(
+            cls,
+            path,
+            'Faction entry branches',
+            commander='Isamaru, Hound of Konda',
+        )
 
     def test_exact_choice_branch_symbols_and_independent_runtime_authorities(self):
         printed = self.db.lookup(CARD, fuzzy=False)

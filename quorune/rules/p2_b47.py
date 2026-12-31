@@ -40,12 +40,12 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping, Sequence
 from copy import deepcopy
 from dataclasses import dataclass
-import hashlib
-import random
 from typing import Any
 
 from ..errors import GameRuleError
-from .p2_common import apnap_order, non_empty_str, state_replay_hash
+from .dependency_validators import is_creature_mapping
+from .p2_common import apnap_order, non_empty_str, state_replay_hash, token_spec
+from .p2_library_ops import shuffle_in_place_seeded
 
 FAMILY_ID = "p2-b47"
 
@@ -77,16 +77,9 @@ ALL_CAPABILITIES: tuple[str, ...] = (
     WOLFCALLERS_HOWL_CAPABILITY,
 )
 
-WOLFCALLERS_HOWL_TOKEN_DEFINITION: dict[str, Any] = {
-    "name": "Wolf",
-    "characteristics": {
-        "type_line": "Token Creature — Wolf",
-        "power": "2",
-        "toughness": "2",
-        "colors": ["G"],
-        "keywords": [],
-    },
-}
+WOLFCALLERS_HOWL_TOKEN_DEFINITION: dict[str, Any] = token_spec(
+    "Wolf", "Token Creature — Wolf", "2", "2", ["G"], []
+)
 
 WEATHERED_SENTINELS_BASE_STATS: dict[str, Any] = {
     "name": "Weathered Sentinels",
@@ -152,13 +145,7 @@ def _is_enchantment(card: Mapping[str, Any]) -> bool:
 
 
 def _is_creature(card: Mapping[str, Any]) -> bool:
-    if card.get("is_creature") is True:
-        return True
-    type_line = str(card.get("type_line", "")).casefold()
-    if "creature" in type_line:
-        return True
-    types = {str(t).casefold() for t in card.get("types", ())}
-    return "creature" in types
+    return is_creature_mapping(card, types_before_type_line=False, strip_types=False)
 
 
 def _is_instant_or_sorcery(card: Mapping[str, Any]) -> bool:
@@ -186,12 +173,6 @@ def _effective_mana_value(card: Mapping[str, Any], *, x_as_zero: bool = True) ->
     if type(mv_alt) is bool or not isinstance(mv_alt, (int, float)) or mv_alt < 0:
         raise GameRuleError(f"invalid cmc for card {card.get('id')!r}")
     return int(mv_alt)
-
-
-def _deterministic_shuffle(cards: list[dict[str, Any]], seed: int, seat: str) -> None:
-    digest = hashlib.sha256(f"{seed}:{seat}".encode("utf-8")).digest()
-    rng = random.Random(int.from_bytes(digest[:8], "big"))
-    rng.shuffle(cards)
 
 
 def _search_and_put_basic_lands(
@@ -255,7 +236,7 @@ def _search_and_put_basic_lands(
 
     # All searches conclude before any player shuffles; then APNAP shuffles.
     for seat in searched_seats:
-        _deterministic_shuffle(new_libs[seat], rng_seed, seat)
+        shuffle_in_place_seeded(new_libs[seat], seed_material=f"{rng_seed}:{seat}", digest_bytes=8)
 
     return new_libs, found, tuple(search_order_taken), tuple(searched_seats)
 

@@ -40,13 +40,14 @@ from .model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    intent_completion,
+    legal_refs_choice_context,
+    shared_require_version_actor_source_turn_seq,
 )
-from .model import automatic_preparation, intent_completion
 
 
-from .semantic_choice_helpers_01 import shared_extract_first_stripped_ref as _extract_single_ref
-from .model import legal_refs_choice_context
-from .model import require_choice_version
+from .response_extraction import shared_extract_first_stripped_ref as _extract_single_ref
 
 
 # ---------------------------------------------------------------------------
@@ -100,11 +101,7 @@ class RayOfCommandChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        require_choice_version(effect, 'p2_b4_60_version',
-                               'Unsupported p2_b4_60_version for Ray of Command')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_require_version_actor_source_turn_seq(effect, context, 'p2_b4_60_version', 'Unsupported p2_b4_60_version for Ray of Command', _current_turn_sequence)
         legal_refs = legal_ray_of_command_targets(context, actor)
 
         if "target_ref" in effect and effect.get("target_ref"):
@@ -184,11 +181,7 @@ class RayOfCommandChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        require_choice_version(effect, 'p2_b4_60_version',
-                               'Unsupported p2_b4_60_version for Ray of Command')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_require_version_actor_source_turn_seq(effect, context, 'p2_b4_60_version', 'Unsupported p2_b4_60_version for Ray of Command', _current_turn_sequence)
         legal_refs = legal_ray_of_command_targets(context, actor)
 
         target_ref = ""
@@ -254,11 +247,7 @@ class RuhanOfTheFomoriChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        require_choice_version(effect, 'p2_b4_60_version',
-                               'Unsupported p2_b4_60_version for Ruhan of the Fomori')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_require_version_actor_source_turn_seq(effect, context, 'p2_b4_60_version', 'Unsupported p2_b4_60_version for Ruhan of the Fomori', _current_turn_sequence)
         source_card = _card_by_ref(context, source_ref) if source_ref else None
         source_oid = (
             str(getattr(source_card, "object_id", "") or "")
@@ -315,11 +304,7 @@ class RuhanOfTheFomoriChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        require_choice_version(effect, 'p2_b4_60_version',
-                               'Unsupported p2_b4_60_version for Ruhan of the Fomori')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_require_version_actor_source_turn_seq(effect, context, 'p2_b4_60_version', 'Unsupported p2_b4_60_version for Ruhan of the Fomori', _current_turn_sequence)
         source_card = _card_by_ref(context, source_ref) if source_ref else None
         source_oid = (
             str(getattr(source_card, "object_id", "") or "")

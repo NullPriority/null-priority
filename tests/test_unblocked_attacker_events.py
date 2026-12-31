@@ -55,14 +55,10 @@ class UnblockedAttackerCompilerTests(unittest.TestCase):
             self.assertTrue(compile_fixture(text).material_residuals)
 
     def test_verified_unblocked_event_withdrawal_preserves_ordinary_attack(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from capability_evidence_support import build_verified_capability_registry
         raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(c for c in raw['capabilities'] if c['id']=='trigger.event.unblocked_attacker').update(status='blocked',blockers=['post-declaration event withdrawn'])
-        registry=CapabilityRegistry(raw);index=build_index(registry_value=raw,declaration_source=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json'),discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+        registry = build_verified_capability_registry(raw)
         self.assertNotEqual('exact',compile_oracle_card(record("Whenever this creature attacks and isn't blocked, draw a card.",'Creature — Human'),capability_registry=registry).status)
         self.assertEqual('exact',compile_oracle_card(record('Whenever this creature attacks, draw a card.','Creature — Human'),capability_registry=registry).status)
 
@@ -231,11 +227,10 @@ class UnblockedDefenderPoisonCompilerTests(unittest.TestCase):
         ))
 
     def test_genuinely_withdrawn_poison_or_counter_owner_preserves_unblocked_draw(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
         from quorune.unblocked_attacker_model import UNBLOCKED_DEFENDER_POISON_CAPABILITY
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from scripts.update_capability_evidence import discover_tests
 
         raw=read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations=read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
@@ -252,10 +247,7 @@ class UnblockedDefenderPoisonCompilerTests(unittest.TestCase):
                 next(row for row in blocked["capabilities"] if row["id"]==capability).update(
                     status="blocked",blockers=["Test removal of the actual operation owner"],
                 )
-                registry=CapabilityRegistry(blocked)
-                index=build_index(registry_value=blocked,declaration_source=declarations,
-                                  discovered_test_ids=discovered)
-                registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+                registry = build_verified_capability_registry(blocked, declaration_source=declarations, discovered_test_ids=discovered)
                 self.assertNotEqual("exact",compile_oracle_card(poison,capability_registry=registry,
                                       capability_profile=profile).status)
                 self.assertEqual("exact",compile_oracle_card(draw,capability_registry=registry,

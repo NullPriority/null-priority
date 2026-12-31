@@ -117,12 +117,11 @@ from pathlib import Path
 import tempfile
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup, bound_native_database_setup
+from native_database_fixture import bound_native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.card_programs.binding import bind_semantic_program_runtime
 from scripts.build_test_database import build_fixture_database
 import test_turn_life_loss_recovery as recovery
 
@@ -351,17 +350,14 @@ class CurrentLifeAmountNativeTests(InheritedNativeFixture,unittest.TestCase):
         self.assertIn('B',observed)
 
     def test_genuinely_verified_current_life_withdrawal_blocks_all_originals_but_keeps_fixed_tokens(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index,discover_tests
         from test_bound_effect_programs import record
         from quorune.current_life_effect_amount_model import CURRENT_LIFE_AMOUNT_CAPABILITY as CAP
         raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(r for r in raw['capabilities'] if r['id']==CAP).update(status='blocked',blockers=['Current controller life amount withdrawn'])
         declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
-        registry=CapabilityRegistry(raw);index=build_index(registry_value=raw,declaration_source=declarations,discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+        registry = build_verified_capability_registry(raw, declaration_source=declarations)
         for name in ORIGINALS:self.assertNotEqual('exact',compile_oracle_card(self.db.lookup(name),capability_registry=registry,capability_profile='commander_review').status)
         for text in ('Create two 1/1 white Pegasus creature tokens with flying.','You gain 3 life.'):
             self.assertEqual('exact',compile_oracle_card(record(text,'Sorcery'),capability_registry=registry,capability_profile='commander_review').status)

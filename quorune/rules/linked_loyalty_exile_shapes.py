@@ -19,6 +19,7 @@ from .linked_loyalty_exile_model import (
 from ..replacement.immutable import FrozenMap, thaw_value
 from .effect_shape_walkers import contains_nested_key
 from .targeted_opponent_library_top import OPPONENT_TOP_EXILE_TARGET
+from .rdup_5_common import is_closed_native_program
 
 
 _RESULT_CAPABILITIES = {
@@ -239,8 +240,4 @@ def has_plain_loyalty_catalog(program, *, require_semantic_key=False):
 
 
 def is_closed_linked_loyalty_activation_program(program):
-    try:
-        required = linked_loyalty_exile_runtime_dependencies(program)
-    except (TypeError, ValueError, KeyError):
-        return False
-    return bool(required) and set(required).issubset(program.capability_dependencies)
+    return is_closed_native_program(linked_loyalty_exile_runtime_dependencies, program)

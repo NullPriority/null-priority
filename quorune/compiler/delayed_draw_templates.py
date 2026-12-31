@@ -7,7 +7,8 @@ import json
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Mapping
-from _quorune_rules_native import native_same_turn_draw_text
+from ..native_rules import native
+native_same_turn_draw_text = native.native_same_turn_draw_text
 from . import regex_working_set as re
 from ..turn_creature_cast_draw_model import turn_creature_cast_draw_effect
 

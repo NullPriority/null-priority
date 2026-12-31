@@ -1,6 +1,5 @@
 """Compile Hero of Bretagard's compound hand-or-controlled-battlefield exile batch trigger."""
 
-from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..rules.hero_exile_batch import (
     DEPENDENCIES,
     EVENT,
@@ -9,8 +8,7 @@ from ..rules.hero_exile_batch import (
     effect,
     event_condition,
 )
-from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleNode, append_residual
+from .gated_node import build_gated_triggered_node
 
 
 _TEXT = (
@@ -24,35 +22,19 @@ def hero_exile_batch_node(*, node_id, line, material_line, span, capability_regi
     normalized = " ".join(material_line.replace("’", "'").casefold().split())
     if normalized != _TEXT:
         return None
-    gate = explicit_capabilities_gate(
-        DEPENDENCIES,
+    return build_gated_triggered_node(
+        node_id=node_id,
+        line=line,
+        span=span,
+        dependencies=DEPENDENCIES,
         capability_registry=capability_registry,
         capability_profile=capability_profile,
-    )
-    blocked = (
-        gate.blocked_residuals(
-            residuals,
-            text=line,
-            span=span,
-            reason="Hero exile-batch trigger requires hand and controlled-battlefield exile attribution",
-        )
-    )
-    closure = gate.closure
-    return OracleNode(
-        node_id=node_id,
-        kind="triggered_ability",
-        text=line,
-        span=span,
-        active_zone="battlefield",
+        residuals=residuals,
         event=EVENT,
-        event_condition=event_condition(),
-        effects=(effect(),),
-        target_schema=None,
-        lowerable=True,
-        exact=not blocked,
+        reason="Hero exile-batch trigger requires hand and controlled-battlefield exile attribution",
         template_id=TEMPLATE,
-        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+        effects=(effect(),),
+        event_condition=event_condition(),
+        target_schema=None,
         mechanics=("cr-603-handling-triggered-abilities", "cr-122-counters", MECHANIC),
-        residual_ids=blocked,
-        **gate.node_capabilities(),
     )

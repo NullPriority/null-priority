@@ -10,7 +10,8 @@ import hashlib
 import re
 from typing import Any, Mapping, Protocol, Sequence
 
-from _quorune_rules_native import native_hybrid_warp_price
+from .native_rules import native
+native_hybrid_warp_price = native.native_hybrid_warp_price
 
 from .ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from .additional_cost_vocabulary import (

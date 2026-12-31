@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from ...activation_usage import ActivationLimit, ActivationUsageError, activation_usage_verdict, commit_activation_usage
 from ...errors import GameRuleError
+from ...life_state import LifeStateError, pay_life_cost
 from ...paid_activation_card_types import has_bounded_sacrifice
 from ..action_proposals import thaw_json
 
@@ -31,6 +32,61 @@ def _record_usage(host, source, ability, maximum, incarnation):
             )
     except ActivationUsageError as exc:
         raise GameRuleError(str(exc)) from exc
+
+
+def capture_activation_mana_lots(host, proposal, ability, capture_treasure: bool):
+    """Snapshot mana origins before payment for undo and Treasure spending."""
+
+    capture_lots = (
+        (
+            ability.mana_ability
+            and getattr(host.state, "mana_undo_version", None) == 2
+            and (sum(ability.mana.values()) or ability.mana_cost_options)
+        )
+        or capture_treasure
+    )
+    lots_before = ()
+    if capture_lots:
+        from ...mana_provenance import mana_origin_lots
+        from ...printed_mana_cost_model import records_mana_origins
+
+        if records_mana_origins(host.state):
+            lots_before = mana_origin_lots(host.state.players[proposal.seat])
+    return capture_lots, lots_before
+
+
+def activation_life_payment_amount(ability, details, mana_option) -> int:
+    """Use the same locked cost for payment and the activation journal."""
+    from .fractional_life_cost import activation_life_payment_from_proposal
+
+    quoted = activation_life_payment_from_proposal(ability, details)
+    return quoted + (mana_option.life_payment if mana_option is not None else 0)
+
+
+def commit_activation_life_payment(host, proposal, source, ability, mana_option) -> None:
+    """Pay the quoted life cost at the resource step of the activation transaction."""
+    from .model import ActivationProposalError
+
+    amount = activation_life_payment_amount(ability, proposal.details, mana_option)
+    if not amount:
+        return
+    if not ability.mana_ability:
+        from ..cast_activation_life_prohibition import cast_activate_life_payment_prohibited
+
+        if cast_activate_life_payment_prohibited(host, proposal.seat):
+            raise ActivationProposalError(
+                "Players can't pay life to activate abilities that aren't mana abilities",
+                status="unpayable",
+                reason="life_payment_prohibited",
+            )
+    try:
+        pay_life_cost(host, proposal.seat, amount, source_ref=source.ref)
+    except LifeStateError as exc:
+        raise ActivationProposalError(
+            "Cannot pay more life than the player has",
+            status="unpayable",
+            reason="life_cost_unpayable",
+        ) from exc
 
 
 def commit_activation_payments(host, proposal, source, ability, response, mana_option):
@@ -157,3 +213,42 @@ def announce_targeted_activation(host,proposal,source,ability,response,attachmen
             }, source_ref=source.ref, summary="The activating card was revealed from hand.")
     host.state.stack.append(frame)
     return frame
+
+
+def activation_payment_context(host, paid_objects, special_cost_context):
+    """Finalize paid-object facts without replacing announced source information."""
+    from ...replacement.immutable import thaw_value
+    from .model import ActivationProposalError
+
+    if special_cost_context is not None:
+        from ..paid_artifact_library_search import validate_paid_artifact_search_payment
+        from .paid_mana_value_damage import validate_paid_damage_mana_value_payment
+
+        validate_paid_artifact_search_payment(paid_objects, special_cost_context)
+        from .paid_characteristic_price import PAID_ENCHANTMENT_MANA_VALUE_CONTEXT
+
+        if (special_cost_context[0] == PAID_ENCHANTMENT_MANA_VALUE_CONTEXT
+                and list(paid_objects) != [special_cost_context[1]["paid_object_id"]]):
+            raise ActivationProposalError("The paid enchantment did not match the captured mana value")
+        validate_paid_damage_mana_value_payment(paid_objects, special_cost_context)
+    from copy import deepcopy
+
+    snapshots = [deepcopy(host._target_snapshot(host.state.cards[object_id].ref)) for object_id in paid_objects]
+    return {
+        "cost_objects": [
+            host.state.cards[object_id].ref for object_id in paid_objects
+        ],
+        "cost_object_snapshots": snapshots,
+        **(
+            {
+                special_cost_context[0]: deepcopy(thaw_value(special_cost_context[1]))
+            }
+            if special_cost_context is not None
+            else {}
+        ),
+        "cost_mana_value_plus_one": (
+            float(snapshots[0].get("mana_value", 0)) + 1
+            if len(snapshots) == 1
+            else None
+        ),
+    }

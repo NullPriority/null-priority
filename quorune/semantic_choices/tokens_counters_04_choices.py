@@ -33,12 +33,19 @@ from ..semantic_runtime.tokens_counters_14_runtime import (
     ShaunAttackCopySynthIntent,
 )
 from .model import (
+    DecisionMapChoice,
     ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    intent_completion,
+    reject_auto_continue_response,
+    requested_preparation,
+    shared_selected_max_one,
+    shared_unpack_continuation_player_candidates,
 )
 from ..semantic_runtime.tokens_counters_gylwain_retether_runtime import (
     GYLWAIN_ETB_DEPS,
@@ -55,10 +62,7 @@ from ..semantic_runtime.tokens_counters_gylwain_retether_runtime import (
     is_creature_type_line,
     retether_aura_candidates,
 )
-from .model import (
-    DecisionMapChoice,
-)
-from .model import automatic_preparation, intent_completion, requested_preparation
+from .context import shared_is_targetable_by_9f2f4d26 as _row_is_targetable_by
 from ..semantic_runtime.tokens_counters_16_runtime import (
     CONTRACTUAL_SAFEGUARD_ADDENDUM_CAPABILITY,
     CONTRACTUAL_SAFEGUARD_ADDENDUM_HANDLER_ID,
@@ -91,15 +95,6 @@ def _row_subtypes(row: Any) -> set[str]:
 
 def _row_supertypes(row: Any) -> set[str]:
     return {str(s).casefold() for s in row.supertypes}
-
-
-def _row_is_targetable_by(row: Any, actor: str) -> bool:
-    keywords = {str(k).casefold() for k in row.keywords}
-    if "shroud" in keywords:
-        return False
-    if "hexproof" in keywords and row.controller != actor:
-        return False
-    return True
 
 
 def _legal_shaun_targets(query: Any, actor: str, source_object_id: str) -> FrozenMap:
@@ -181,14 +176,10 @@ class ShaunAttackCopyChoiceHandler:
         response: Mapping[str, Any],
         query: Any,
     ) -> SemanticChoiceCompletion:
-        effect = continuation.effect
-        player = effect.get("player")
-        candidates = effect.get("_candidates")
+        effect, player, candidates = shared_unpack_continuation_player_candidates(continuation)
         if type(player) is not str or player not in query.active_seats or not isinstance(candidates, Mapping):
             raise SemanticChoiceError("Shaun attack copy continuation is invalid")
-        selected = response.get("cards", ())
-        if not isinstance(selected, (list, tuple)) or len(selected) > 1:
-            raise SemanticChoiceError("Choose at most one attacking legendary creature")
+        selected = shared_selected_max_one(response, "Choose at most one attacking legendary creature")
         if not selected:
             return SemanticChoiceCompletion()
         ref = selected[0]
@@ -502,9 +493,7 @@ class MotherlodeReflexiveTargetChoiceHandler:
         response: Mapping[str, Any],
         query: Any,
     ) -> SemanticChoiceCompletion:
-        effect = continuation.effect
-        player = effect.get("player")
-        candidates = effect.get("_candidates")
+        effect, player, candidates = shared_unpack_continuation_player_candidates(continuation)
         if type(player) is not str or player not in query.active_seats or not isinstance(candidates, Mapping):
             raise SemanticChoiceError("Motherlode reflexive target continuation is invalid")
         selected = response.get("cards", ())
@@ -600,14 +589,10 @@ class AdmiralBrassReanimateChoiceHandler:
         response: Mapping[str, Any],
         query: Any,
     ) -> SemanticChoiceCompletion:
-        effect = continuation.effect
-        player = effect.get("player")
-        candidates = effect.get("_candidates")
+        effect, player, candidates = shared_unpack_continuation_player_candidates(continuation)
         if type(player) is not str or player not in query.active_seats or not isinstance(candidates, Mapping):
             raise SemanticChoiceError("Admiral Brass continuation is invalid")
-        selected = response.get("cards", ())
-        if not isinstance(selected, (list, tuple)) or len(selected) > 1:
-            raise SemanticChoiceError("Choose at most one Pirate creature card from your graveyard")
+        selected = shared_selected_max_one(response, "Choose at most one Pirate creature card from your graveyard")
         if not selected:
             return SemanticChoiceCompletion()
         ref = selected[0]
@@ -1337,13 +1322,8 @@ class CrypticPursuitDiesChoiceHandler:
             reason=f"{CRYPTIC_PURSUIT_NAME}: checking whether died face-down card is an instant or sorcery.",
         )
 
-    def complete(
-        self,
-        continuation: Mapping[str, Any],
-        response: Any,
-        query: Any,
-    ) -> SemanticChoiceCompletion:
-        raise SemanticChoiceError("Cryptic Pursuit dies trigger auto-continues and expects no response")
+    def complete(self, continuation: Mapping[str, Any], response: Any, query: Any) -> SemanticChoiceCompletion:
+        reject_auto_continue_response("Cryptic Pursuit dies trigger auto-continues and expects no response")
 
 
 P2_B3_43_CHOICE_HANDLERS = (

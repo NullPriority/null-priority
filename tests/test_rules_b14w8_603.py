@@ -23,6 +23,7 @@ from quorune.semantics import SemanticProgram
 from quorune.zone_trigger_events import ZoneTransitionKind, normalized_zone_trigger_events
 from tests.test_zone_trigger_events import occurrence
 from native_database_fixture import native_database_teardown
+from card_setup_support import make_default_test_session
 
 
 class B14w8ZoneTriggerModelTests(unittest.TestCase):
@@ -107,11 +108,14 @@ class B14w8LiveZoneTriggerTests(unittest.TestCase):
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def make_engine(self, seed: int):
-        session = make_session(self.db, self.mishra, self.zimone, players=2, seed=seed)
-        keep_all(session)
+        session = make_default_test_session(
+            self,
+            make_session_fn=make_session,
+            players=2,
+            seed=seed,
+            keep_all_fn=keep_all,
+        )
         engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
         engine.state.priority_player = "A"
         engine.state.stack.clear()
         return session, engine

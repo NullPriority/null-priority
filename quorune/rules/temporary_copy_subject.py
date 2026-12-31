@@ -5,10 +5,11 @@ from enum import StrEnum
 
 from ..continuous_effect_model import ContinuousObjectIdentity
 from ..errors import GameRuleError
-from ..replacement.immutable import thaw_value
+from ..replacement.immutable import FrozenMap, thaw_value
 from ..target_cardinality import ANY_NUMBER_TARGET_CAPABILITY, AnnouncedTargetCardinality
 from ..util import stable_json
-from .temporary_self_copy import TEMPORARY_SELF_COPY_OPERATION
+from .temporary_self_copy import TEMPORARY_SELF_COPY_CAPABILITY, TEMPORARY_SELF_COPY_OPERATION
+from .rdup_5_common import is_closed_typed_program
 
 
 TEMPORARY_COPY_SUBJECT_OPERATION = "choose_temporary_copy_subject"
@@ -70,6 +71,8 @@ def decode_temporary_copy_subject_effect(effect, *, actor=None):
 
 
 def temporary_copy_subject_node_capabilities(*, effects, target_schema, mechanic_ids):
+    if len(effects) == 1 and target_schema is None and _is_revealed_top_copy(effects[0]):
+        return REVEALED_TOP_COPY_DEPENDENCIES
     if len(effects) != 1 or "cr-115-targets" not in mechanic_ids:
         return ()
     try:
@@ -82,6 +85,10 @@ def temporary_copy_subject_node_capabilities(*, effects, target_schema, mechanic
 def temporary_copy_subject_runtime_dependencies(program):
     from .linked_clue_copy import linked_clue_copy_runtime_dependencies
 
+    if (REVEALED_TOP_COPY_CAPABILITY in program.capability_dependencies
+            or any(effect.get("op") == REVEALED_TOP_COPY_OPERATION or REVEALED_TOP_COPY_COMMIT_VERSION in effect
+                   for effect in program.effects)):
+        return _revealed_top_program_dependencies(program)
     if linked := linked_clue_copy_runtime_dependencies(program):
         return linked
     if not any(effect.get("op") == TEMPORARY_COPY_SUBJECT_OPERATION for effect in program.effects):
@@ -95,11 +102,7 @@ def temporary_copy_subject_runtime_dependencies(program):
 
 
 def is_closed_temporary_copy_subject_program(program):
-    try:
-        required = temporary_copy_subject_runtime_dependencies(program)
-    except (TypeError, ValueError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_typed_program(temporary_copy_subject_runtime_dependencies, program)
 
 
 def copy_subject_object_reference(row):
@@ -150,3 +153,104 @@ def prepare_temporary_copy_subject_commit(host, effect, actor):
     if "creature" not in types or ("legendary" in supertypes and not scope.multiple_receivers):
         raise GameRuleError("The chosen copy subject is no longer eligible")
     return subject.ref, recipients, single_face_copy_values(host._copyable_characteristics(subject))
+
+
+REVEALED_TOP_COPY_OPERATION = "offer_revealed_top_copy"
+REVEALED_TOP_COPY_CAPABILITY = "trigger.combat_begin.reveal_top_copy_until_eot_with_flying"
+REVEALED_TOP_COPY_MECHANIC = "temporary-revealed-top-creature-copy"
+REVEALED_TOP_COPY_COMMIT_VERSION = "revealed_top_copy_commit_version"
+REVEALED_TOP_COPY_DEPENDENCIES = (
+    REVEALED_TOP_COPY_CAPABILITY, "combat.block.flying", "copy.card.retained_snapshot",
+    "trigger.event.normalized_public_action", "trigger.placement.apnap", "effect.choice.optional_fixed",
+    TEMPORARY_SELF_COPY_CAPABILITY, "trigger.effect.fixed_event",
+)
+
+
+def revealed_top_copy_effect():
+    return {
+        "op": REVEALED_TOP_COPY_OPERATION, "schema_version": 1, "player": "$controller",
+        "receiver": "$source.zone_object", "model": "revealed_library_top_creature",
+        "duration": "until_end_of_turn", "add_keyword": "Flying",
+    }
+
+
+def revealed_top_copy_condition_matches(condition):
+    return thaw_value(condition) == {"all": [{"field": "step", "op": "eq", "value": "beginning_combat"}]}
+
+
+def _is_revealed_top_copy(effect):
+    return (isinstance(effect, Mapping) and type(effect.get("schema_version")) is int
+            and effect.get("op") == REVEALED_TOP_COPY_OPERATION and thaw_value(effect) == revealed_top_copy_effect())
+
+
+def _revealed_top_program_dependencies(program):
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+
+    if (program.requires_arbiter or program.destination is not None
+            or (program.event, program.active_zone) != ("step.begin", "battlefield")
+            or not revealed_top_copy_condition_matches(program.event_condition)
+            or program.target_schema is not None or program.cost_schema is not None
+            or program.handlers or program.trigger_limit is not None
+            or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage
+            or len(program.effects) != 1 or not _is_revealed_top_copy(program.effects[0])):
+        raise ValueError("A revealed library model requires the complete untargeted combat trigger")
+    return REVEALED_TOP_COPY_DEPENDENCIES
+
+
+def _copy_parent(host, item, actor):
+    program = host.semantics.get(item.semantic_key)
+    if (program is None or not host.semantic_program_is_current_trusted(program)
+            or not set(_revealed_top_program_dependencies(program)) <= set(program.capability_dependencies)
+            or item.kind not in {"triggered_ability", "triggered_ability_copy"}
+            or (item.context.get("event"), item.context.get("step")) != ("step.begin", "beginning_combat")
+            or item.controller != actor or item.targets or item.modes
+            or not host.state.stack or host.state.stack[-1].ref != item.ref):
+        raise ValueError("Missing trusted beginning-of-combat trigger")
+    identity = ContinuousObjectIdentity(item.source_object_id, item.context.get("source_logical_object_id"))
+    return {"player": actor, "stack": item.ref, "program": item.semantic_key, "receiver": identity.to_dict()}
+
+
+def bind_revealed_top_copy(host, item, raw_effect, effect):
+    parent = _copy_parent(host, item, item.controller)
+    receiver = host.state.cards.get(item.source_object_id)
+    candidates = {None}
+    if receiver is not None and receiver.logical_object_id == parent["receiver"]["logical_object_id"]:
+        candidates.add(receiver.ref)
+    if (not _is_revealed_top_copy(raw_effect) or effect.get("receiver") not in candidates
+            or type(effect.get("schema_version")) is not int
+            or thaw_value(effect) != {**revealed_top_copy_effect(), "player": item.controller,
+                                      "receiver": effect.get("receiver")}):
+        raise ValueError("The reveal lost its original source or controller")
+    return {"op": REVEALED_TOP_COPY_OPERATION, **parent}
+
+
+def revealed_top_copy_commit(parent, top):
+    return FrozenMap({"op": TEMPORARY_SELF_COPY_OPERATION, REVEALED_TOP_COPY_COMMIT_VERSION: 1,
+                      "parent": parent, "top": copy_subject_object_reference(top)})
+
+
+def prepare_revealed_top_copy_commit(host, effect, actor):
+    """Reauthenticate the live parent and top before any public disclosure."""
+    from ..semantic_runtime import RevealLibraryCardsIntent
+    from .temporary_self_copy import revealed_creature_copy_values
+
+    library = host.state.players[actor].zones["library"]
+    if not host.state.stack or not library:
+        raise ValueError("Missing reveal occurrence or library top")
+    item = host.state.stack[-1]
+    parent = _copy_parent(host, item, actor)
+    top = host.state.cards[library[-1]]
+    actual = {k: v for k, v in effect.items() if k not in {"reason", "_runtime_source"}}
+    if (type(effect.get(REVEALED_TOP_COPY_COMMIT_VERSION)) is not int
+            or FrozenMap(actual) != revealed_top_copy_commit(parent, top)
+            or top.owner != actor or top.zone != "library"):
+        raise ValueError("The top reveal does not match its original receipt")
+    receiver = host.state.cards.get(item.source_object_id)
+    available = (receiver is not None and receiver.zone == "battlefield" and not receiver.phased_out
+                 and receiver.logical_object_id == parent["receiver"]["logical_object_id"])
+    values = revealed_creature_copy_values(host, top) if available else None
+    host.reveal_library_cards_intent(RevealLibraryCardsIntent(
+        actor, actor, actor, (top.ref,), "Reveal the top card at beginning of combat",
+        public=True, announce_public_top=True,
+    ))
+    return top.ref, (receiver,) if values is not None else (), values

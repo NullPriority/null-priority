@@ -22,14 +22,21 @@ from ..semantic_runtime.mana_casting_sixth_toymaker_runtime import (
     ToymakersTrapResolveGuessIntent,
     ToymakersTrapSecretChosenIntent,
 )
-from .model import prepare_choice_request
 from .model import (
+    ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    intent_completion,
+    prepare_choice_request,
+    requested_preparation,
+    shared_actor_source_fallback,
+    shared_bind_continuation_source,
 )
+from .response_extraction import shared_extract_flat_mapping_str, shared_extract_int_answer
 from ..semantic_runtime.mana_casting_cryptek_epistolary_runtime import (
     CRYPTEK_ACTIVATE_OP,
     CRYPTEK_DEPS,
@@ -41,9 +48,6 @@ from ..semantic_runtime.mana_casting_cryptek_epistolary_runtime import (
     EPISTOLARY_LIBRARIAN_DEPS,
     EPISTOLARY_LIBRARIAN_NAME,
     EpistolaryLibrarianFreeCastIntent,
-)
-from .model import (
-    ObjectChoice,
 )
 from ..semantic_runtime.mana_casting_turtle_desperate_runtime import (
     DESPERATE_PLEA_ADDITIONAL_COST_CAPABILITY,
@@ -72,15 +76,6 @@ from ..semantic_runtime.mana_casting_turtle_desperate_runtime import (
     legal_desperate_plea_modes,
     legal_graveyard_creature_refs,
 )
-from .model import (
-    ObjectChoice,
-    ScalarChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
-)
-from .model import automatic_preparation, intent_completion, requested_preparation
 from ..semantic_runtime.mana_casting_experimental_pollywog_runtime import (
     EXPERIMENTAL_OVERLOAD_CAPABILITY,
     EXPERIMENTAL_OVERLOAD_HANDLER_ID,
@@ -109,21 +104,11 @@ from ..semantic_runtime.mana_casting_experimental_pollywog_runtime import (
 
 # === p2_b3_02_choices ===
 def _extract_int_answer(response: Mapping[str, Any], field_name: str) -> int:
-    raw = response.get(field_name)
-    if raw is None and "value" in response:
-        raw = response["value"]
-    if isinstance(raw, bool) or not isinstance(raw, int):
-        raise SemanticChoiceError(f"Expected integer for {field_name!r}, got {raw!r}")
-    return raw
+    return shared_extract_int_answer(response, field_name, value_fallback_if_none=True)
 
 
 def _extract_str_answer(response: Mapping[str, Any], field_name: str) -> str:
-    raw = response.get(field_name)
-    if raw is None and "value" in response:
-        raw = response["value"]
-    if not isinstance(raw, str) or not raw:
-        raise SemanticChoiceError(f"Expected non-empty string for {field_name!r}, got {raw!r}")
-    return raw
+    return shared_extract_flat_mapping_str(response, field_name, ("value",))
 
 
 @dataclass(frozen=True, slots=True)
@@ -651,8 +636,7 @@ class TurtleDuckChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_47_version for {TURTLE_DUCK_NAME}"
             )
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         base_power = int(effect.get("base_power", TURTLE_DUCK_BASE_POWER))
         keyword = str(effect.get("keyword") or TURTLE_DUCK_KEYWORD)
         turn_seq = int(effect.get("turn_sequence", _current_turn_sequence(context)))
@@ -686,8 +670,7 @@ class TurtleDuckChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         base_power = int(effect.get("base_power", TURTLE_DUCK_BASE_POWER))
         keyword = str(effect.get("keyword") or TURTLE_DUCK_KEYWORD)
         turn_seq = int(effect.get("turn_sequence", _current_turn_sequence(context)))
@@ -727,8 +710,7 @@ class DesperatePleaAdditionalCostChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_47_version for {DESPERATE_PLEA_NAME}"
             )
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         turn_seq = int(effect.get("turn_sequence", _current_turn_sequence(context)))
         raw_sac = effect.get("legal_sacrifice_refs")
         if raw_sac is not None:
@@ -789,8 +771,7 @@ class DesperatePleaAdditionalCostChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_47_version for {DESPERATE_PLEA_NAME}"
             )
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         turn_seq = int(effect.get("turn_sequence", _current_turn_sequence(context)))
         raw_sac = effect.get("legal_sacrifice_refs")
         if raw_sac is not None:
@@ -849,8 +830,7 @@ class DesperatePleaChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_47_version for {DESPERATE_PLEA_NAME}"
             )
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         turn_seq = int(effect.get("turn_sequence", _current_turn_sequence(context)))
 
         rider = desperate_plea_sacrifice_record(context, actor, source_ref)
@@ -933,8 +913,7 @@ class DesperatePleaChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_47_version for {DESPERATE_PLEA_NAME}"
             )
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         turn_seq = int(effect.get("turn_sequence", _current_turn_sequence(context)))
 
         rider = desperate_plea_sacrifice_record(context, actor, source_ref)
@@ -1014,30 +993,18 @@ P2_B5_47_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 
 # === p2_b7_19_choices ===
-from .semantic_choice_helpers_01 import shared_extract_single_ref_values as _extract_single_ref
+from .response_extraction import (
+    shared_extract_optional_ref_strict_for_keys,
+    shared_extract_single_ref_values as _extract_single_ref,
+)
 from .model import capability_choice_context
 from .model import choice_source_binding
 
 
 def _extract_optional_ref(response: Any, field_name: str) -> str | None:
-    if response is None:
-        return None
-    if isinstance(response, str):
-        cleaned = response.strip()
-        return cleaned if cleaned else None
-    if isinstance(response, (list, tuple)):
-        if len(response) == 0:
-            return None
-        if len(response) == 1 and isinstance(response[0], str):
-            cleaned = response[0].strip()
-            return cleaned if cleaned else None
-    if isinstance(response, Mapping):
-        for key in (field_name, "selected_refs", "refs", "values", "value", "choice"):
-            if key in response:
-                return _extract_optional_ref(response[key], field_name)
-        return None
-    raise SemanticChoiceError(
-        f"Expected optional object ref for '{field_name}', got {response!r}"
+    return shared_extract_optional_ref_strict_for_keys(
+        response, field_name, ('selected_refs', 'refs', 'values', 'value', 'choice'), strip=True,
+        return_empty_on_miss=True,
     )
 
 
@@ -1082,9 +1049,7 @@ class ExperimentalOverloadChoiceHandler:
                 intent=intent,
             )
 
-        continuation = dict(effect)
-        continuation["controller"] = controller
-        continuation["source_ref"] = source_ref
+        continuation = shared_bind_continuation_source(effect, controller, source_ref)
         continuation["source_object_id"] = source_oid
         request = SemanticChoiceRequest(
             prompt=(
@@ -1258,9 +1223,7 @@ class PollywogSymbioteLootChoiceHandler:
                 reason="pollywog_intervening_if_not_met",
                 intent=intent,
             )
-        continuation = dict(effect)
-        continuation["controller"] = controller
-        continuation["source_ref"] = source_ref
+        continuation = shared_bind_continuation_source(effect, controller, source_ref)
         continuation["spell_ref"] = spell_ref
         request = SemanticChoiceRequest(
             prompt=f"{POLLYWOG_SYMBIOTE_NAME}: Draw a card, then discard a card.",

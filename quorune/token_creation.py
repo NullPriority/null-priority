@@ -1131,6 +1131,8 @@ def _commit_token_specs(
             entry = prepared_entries[object_id]
             from .entry_results import commit_prepared_entry_identity_results
             commit_prepared_entry_identity_results(entry,host.state.cards[object_id],error_type=TokenCreationError,host=host)
+            from .semantic_runtime.entry_designations import commit_linked_entry_life
+            commit_linked_entry_life(host, entry, host.state.cards[object_id])
             commit_entry_designations(host, host.state.cards[object_id], color=entry.entry_chosen_color,
                                       creature_type=entry.entry_chosen_creature_type, card_name=entry.entry_chosen_card_name,
                                       basic_land_type=entry.entry_chosen_basic_land_type,
@@ -1353,11 +1355,9 @@ def _commit_resolved_token_specs(
     if accepted_groups is not None:
         resolved_specs, groups = _detach_creation_groups(resolved_specs)
         accepted_groups.extend(groups)
-    if resolved.specs and not resolved_specs:
+    if not resolved_specs:
         return []
-    creation_timestamp = (
-        host.state.timestamp_sequence + 1 if resolved_specs else 0
-    )
+    creation_timestamp = host.state.timestamp_sequence + 1
     plans = _prepare_token_objects(
         host,
         controller,

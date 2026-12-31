@@ -76,18 +76,15 @@ class CasualtyModelCompilerTests(unittest.TestCase):
         self.assertNotEqual('exact', compile_oracle_card(replace(record, type_line='Creature — Wizard', power='2', toughness='2'), capability_registry=load_default_capability_registry()).status)
 
     def test_casualty_verified_capability_withdrawal_rejects_source_and_keeps_plain_draw(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from scripts.update_capability_evidence import discover_tests
         raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         discovered = set(discover_tests(ROOT).values());decl = read_evidence_document(ROOT / 'platform/capability-evidence-declarations.json')
         record = replace(query_record('Casualty 2\nDraw a card.'), type_line='Sorcery', keywords=('Casualty',))
         for capability in (CASUALTY_CAPABILITY, POWER_SACRIFICE_CAPABILITY, 'stack.copy.fixed_instant_or_sorcery'):
             changed = deepcopy(raw)
             next(r for r in changed['capabilities'] if r['id'] == capability).update(status='blocked', blockers=['Casualty authority withdrawn'])
-            registry = CapabilityRegistry(changed)
-            index = build_index(registry_value=changed, declaration_source=decl, discovered_test_ids=discovered)
-            registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+            registry = build_verified_capability_registry(changed, declaration_source=decl, discovered_test_ids=discovered)
             self.assertNotEqual('exact', compile_oracle_card(record, capability_registry=registry).status)
             self.assertEqual('exact', compile_oracle_card(replace(record, oracle_text='Draw a card.', keywords=()), capability_registry=registry).status)

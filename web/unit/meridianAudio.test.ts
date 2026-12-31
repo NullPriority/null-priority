@@ -336,7 +336,7 @@ test("cards, spell styles and combat use brief contacts without swept noise", ()
   } as unknown as Instruments;
   const point = {pan: 0, delay: 400};
   const cues: Cue[] = [{bus: "combat", amount: 10, firstStrike: true, from: -.5, ...point}];
-  for (const action of ["tap", "untap", "draw", "mill", "transfer", "land", "enter"] as const) {
+  for (const action of ["tap", "untap", "draw", "mill", "transfer", "leave", "land", "enter"] as const) {
     cues.push({bus: "cards", action, weight: 2, ...point});
   }
   for (const skin of ["arc", "flame", "gold", "grove", "stone", "ice", "void", "star"] as const) {
@@ -344,7 +344,11 @@ test("cards, spell styles and combat use brief contacts without swept noise", ()
       cues.push({bus: "spells", family, skin, ...point});
     }
   }
-  for (const cue of cues) sound(rack, cue, 0, 12);
+  for (const cue of cues) {
+    const before = textures;
+    sound(rack, cue, 0, 12);
+    if (cue.bus === "cards") assert.ok(textures > before, cue.action);
+  }
   assert.ok(textures > 0);
 });
 test("priority, drawing, taps, speech and stale rows cannot trigger music", () => {
@@ -358,13 +362,25 @@ test("priority, drawing, taps, speech and stale rows cannot trigger music", () =
   assert.equal(musicalSignal([], true)?.kind, "turn");
   assert.equal(musicalSignal(listen(frame(1), frame(2, [damage])), true)?.kind, "strike");
 });
+test("each confirmed trigger in a combined attack gets its own synchronized hit sound", () => {
+  const data = JSON.parse(readFileSync(new URL("../../server/animation_cases.json", import.meta.url), "utf8"));
+  const { before, after } = data.cases.find((row: Row) => row.id === "raid-bombardment").variants.coalesced;
+  const a = frame(1), b = frame(2);
+  a.board = { scope: "table", view: before };
+  b.board = { scope: "table", view: after };
+  const sounds = listen(a, b).filter(cue => cue.bus === "spells" && cue.family === "damage");
+  assert.equal(sounds.length, 2);
+  assert.deepEqual(sounds.map(cue => cue.contact), ["effect:22-S2", "effect:22-S2/1"]);
+  assert.equal(sounds[1].delay - sounds[0].delay, 160);
+});
+
 test("an unattributed hit only uses the public recipient and the local style choice", () => {
   const next = frame(2, [damage, damage]);
   next.effects = { damage: "ice" };
   const cues = listen(frame(1, [], [actor]), next);
   assert.deepEqual(cues, [
-    { bus: "spells", family: "damage", skin: "ice", weight: 4, delay: 74, pan: 0 },
-    { bus: "voices", figure: "fox", word: "hurt", delay: 123, pan: 0 },
+    { bus: "spells", family: "damage", skin: "ice", weight: 4, delay: 142, pan: 0, contact: "effect:2-damage" },
+    { bus: "voices", figure: "fox", word: "hurt", delay: 191, pan: 0, contact: "effect:2-damage" },
   ]);
 });
 test("no replay from private, old, stale, disconnected, foreign or discontinuous projections", () => {
@@ -736,6 +752,24 @@ test("arrival shares only the opening download unless the first section is short
   warmIntro({ ...song, parts: [44100, 44100] });
   assert.equal(requests.length, 2);
   assert.equal(requests[1], "/assets/score/grove/1234567890123456/1.mp3");
+});
+
+test("changing maps or choosing quiet drops obsolete intro downloads", (t) => {
+  const signals: AbortSignal[] = [];
+  t.mock.method(globalThis, "fetch", async (_url: string, options: RequestInit) => {
+    signals.push(options.signal!);
+    return new Response("sample");
+  });
+  const song = { world: "forge" as const, title: "Test", release: "0234567890123456", tempo: 90,
+    lead: 4410, sampleRate: 44100, parts: [17 * 44100, 17 * 44100] };
+  warmIntro(song);
+  warmIntro({ ...song, world: "tide" });
+  assert.deepEqual(signals.map(signal => signal.aborted), [true, false]);
+  warmIntro();
+  assert.equal(signals[1].aborted, true);
+  warmIntro(song);
+  assert.equal(signals.length, 3);
+  warmIntro();
 });
 
 test("every table has a dedicated local instrumental with a complete loop", () => {

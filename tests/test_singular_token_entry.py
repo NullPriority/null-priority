@@ -1,6 +1,5 @@
 """CR 603.2c: singular token entry does not coalesce a simultaneous batch."""
 from quorune.rules.capabilities import read_capability_registry_document
-from copy import deepcopy
 from dataclasses import replace
 import json
 import unittest
@@ -41,15 +40,10 @@ class SingularTokenEntryTests(unittest.TestCase):
             self.assertNotEqual('exact', compile_oracle_card(query_record(text), capability_registry=registry).status, text)
 
     def test_singular_token_entry_verified_zone_owner_withdrawal_preserves_unrelated_draw(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from capability_evidence_support import build_verified_capability_registry
         raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         next(row for row in raw['capabilities'] if row['id'] == 'trigger.event.normalized_zone_change').update(status='blocked', blockers=['token entry occurrence authority withdrawn'])
-        registry = CapabilityRegistry(raw)
-        index = build_index(registry_value=raw, declaration_source=read_evidence_document(ROOT / 'platform/capability-evidence-declarations.json'), discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+        registry = build_verified_capability_registry(raw)
         self.assertNotEqual('exact', compile_oracle_card(query_record('Whenever a token you control enters, draw a card.'), capability_registry=registry).status)
         self.assertEqual('exact', compile_oracle_card(replace(query_record('Draw a card.'), type_line='Sorcery'), capability_registry=registry).status)
 

@@ -9,6 +9,7 @@ from ..object_predicate import ObjectQuerySpec
 from ..replacement.immutable import FrozenMap
 from ..util import mana_cost_to_vector
 from ..creature_subtypes import canonical_creature_subtype
+from .descriptor_template_common import descriptor_envelope
 
 
 _TURN_LIMITED_ALTERNATIVES = {
@@ -26,7 +27,8 @@ def turn_limited_global_alternative_cost_handler(text):
     prefix = "once each turn, you may pay {0} rather than pay the mana cost for "
     scope = _TURN_LIMITED_ALTERNATIVES.get(material.removeprefix(prefix)) if material.startswith(prefix) else None
     if material.startswith("once during "):
-        from _quorune_rules_native import own_turn_life_price_scope
+        from ..native_rules import native
+        own_turn_life_price_scope = native.own_turn_life_price_scope
 
         if life_scope := own_turn_life_price_scope(material):
             scope = TurnLimitedAlternativeScope(life_scope)
@@ -35,10 +37,12 @@ def turn_limited_global_alternative_cost_handler(text):
     origin, predicate = scope.selection()
     mana, _ = mana_cost_to_vector("{0}")
     spec = GlobalAlternativeCostSpec(FrozenMap(mana), predicate, origin, True, scope)
-    return ("turn-limited-battlefield-alternative-cost-v1", {
-        "handler_id": GLOBAL_ALTERNATIVE_HANDLER, "schema_version": 1, "event": GLOBAL_ALTERNATIVE_EVENT,
-        "requires_complete_card_program": True, "grant": spec.to_dict(),
-    }, TURN_LIMITED_ALTERNATIVE_CAPABILITY)
+    return ("turn-limited-battlefield-alternative-cost-v1", descriptor_envelope(
+        GLOBAL_ALTERNATIVE_HANDLER,
+        GLOBAL_ALTERNATIVE_EVENT,
+        requires_complete_card_program=True,
+        grant=spec.to_dict(),
+    ), TURN_LIMITED_ALTERNATIVE_CAPABILITY)
 
 
 def fixed_global_alternative_cost_handler(text):
@@ -67,5 +71,9 @@ def fixed_global_alternative_cost_handler(text):
             predicate=ObjectQuerySpec(subtypes_all=(subtype,))
     else:return None
     spec=GlobalAlternativeCostSpec(FrozenMap(mana),predicate,origin,without)
-    return ('fixed-battlefield-alternative-cost-v1',{'handler_id':GLOBAL_ALTERNATIVE_HANDLER,'schema_version':1,
-        'event':GLOBAL_ALTERNATIVE_EVENT,'requires_complete_card_program':True,'grant':spec.to_dict()},GLOBAL_ALTERNATIVE_CAPABILITY)
+    return ('fixed-battlefield-alternative-cost-v1',descriptor_envelope(
+        GLOBAL_ALTERNATIVE_HANDLER,
+        GLOBAL_ALTERNATIVE_EVENT,
+        requires_complete_card_program=True,
+        grant=spec.to_dict(),
+    ),GLOBAL_ALTERNATIVE_CAPABILITY)

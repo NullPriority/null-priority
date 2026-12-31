@@ -30,6 +30,7 @@ from quorune.rules.banding import prepare_attack_bands
 from quorune.rules.different_name_graveyard_return import different_from
 from quorune.rules.face_characteristic_values import current_face_mana_value
 from quorune.type_subtype_vocabulary import CARD_SUPERTYPES, correlated_subtypes
+from tests.engine_card_fixture_support import build_card_instance
 
 
 def _card(
@@ -44,17 +45,17 @@ def _card(
     annotations: dict | None = None,
     temporary_keywords: list[str] | None = None,
 ) -> CardInstance:
-    return CardInstance(
-        object_id=object_id,
-        ref=ref or object_id,
-        oracle_id=object_id,
-        printed_name=name,
-        owner=owner,
-        controller=owner if controller is None else controller,
+    return build_card_instance(
+        object_id,
+        ref or object_id,
+        object_id,
+        name,
+        owner,
+        controller=controller,
         zone=zone,
-        counters=dict(counters or {}),
-        annotations=dict(annotations or {}),
-        temporary_keywords=list(temporary_keywords or []),
+        counters=counters or {},
+        annotations=annotations,
+        temporary_keywords=temporary_keywords or [],
     )
 
 

@@ -7,20 +7,22 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
+from .context import SemanticNodeError, shared_resolve_state_cards, shared_resolve_state_player
+from .state_access import resolve_state as _resolve_state
+from .state_access import current_turn_sequence_strict as _current_turn_sequence
+from .card_lookup import card_by_ref as _card_by_ref
+from .card_type_queries import card_record_for_oid_hasattr as _card_record_for
+from .card_type_queries import card_type_line_card_ann_rec_oid_hasattr as _card_type_line
+from .card_type_queries import card_types_with_added as _card_types
+from .op_guarded_effect_binder import make_op_guarded_effect_binder
+from .state_mutators import ensure_stats_list as _ensure_stats_list
+from .event_logging import log_event_main1_strict as _log_event
+from .card_type_queries import card_types_and_subtypes_with_added as _card_types_and_subtypes
+from .zone_move_intent import remove_from_all_player_zones as _remove_from_all_zones
+from .direct_target_fields import extract_target_ref as _extract_target_ref
+from .effect_source_binding import bind_controller_source_fields as _bind_source_fields
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 from ..characteristic_evaluation import type_parts
-from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
-from .semantic_runtime_helpers_01 import shared_card_record_for_1d70c5ca as _card_record_for
-from .semantic_runtime_helpers_02 import shared_card_type_line_e0a3a392 as _card_type_line
-from .semantic_runtime_helpers_03 import shared_card_types_f2200280 as _card_types
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_789c30e6 as _ensure_stats_list
-from .semantic_runtime_helpers_03 import shared_log_event_1bf4bccd as _log_event
-from .semantic_runtime_helpers_03 import shared_card_types_and_subtypes_4639e64a as _card_types_and_subtypes
-from .semantic_runtime_helpers_01 import shared_remove_from_all_zones_d4d1c28f as _remove_from_all_zones
-from .semantic_runtime_helpers_01 import shared_extract_target_ref_8673c423 as _extract_target_ref
-from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 
 
 # === p2_b7_01_runtime ===
@@ -75,18 +77,23 @@ P2_B7_01_OPS: frozenset[str] = frozenset(
 
 
 def _card_subtypes(host_or_query: Any, card: Any) -> frozenset[str]:
-    found: set[str] = set()
     tl = _card_type_line(host_or_query, card)
+    seen: set[str] = set()
     if tl:
-        _, subtypes, _ = type_parts(tl)
-        found.update(st.lower() for st in subtypes)
+        for st in type_parts(tl)[1]:
+            val = str(st).lower()
+            if val:
+                seen.add(val)
     ann = getattr(card, "annotations", None)
     if isinstance(ann, Mapping):
         for key in ("added_subtypes", "subtypes"):
-            extra = ann.get(key)
-            if isinstance(extra, (list, tuple, set, frozenset)):
-                found.update(str(st).strip().lower() for st in extra if str(st).strip())
-    return frozenset(found)
+            raw = ann.get(key)
+            if isinstance(raw, (list, tuple, set, frozenset)):
+                for st in raw:
+                    val = str(st).strip().lower()
+                    if val:
+                        seen.add(val)
+    return frozenset(seen)
 
 
 def _is_citizen(host_or_query: Any, card: Any) -> bool:
@@ -106,15 +113,15 @@ def _is_citizen(host_or_query: Any, card: Any) -> bool:
 def _card_mana_value(host_or_query: Any, card: Any) -> int | float:
     ann = getattr(card, "annotations", None)
     if isinstance(ann, Mapping) and "mana_value" in ann:
-        raw_mv = ann["mana_value"]
-        if isinstance(raw_mv, (int, float)) and not isinstance(raw_mv, bool):
-            fval = float(raw_mv)
+        val = ann.get("mana_value")
+        if isinstance(val, (int, float)) and not isinstance(val, bool):
+            fval = float(val)
             return int(fval) if fval.is_integer() else round(fval, 4)
     rec = _card_record_for(host_or_query, card)
     if rec is not None:
-        raw_mv = getattr(rec, "mana_value", None)
-        if isinstance(raw_mv, (int, float)) and not isinstance(raw_mv, bool):
-            fval = float(raw_mv)
+        val = getattr(rec, "mana_value", None)
+        if isinstance(val, (int, float)) and not isinstance(val, bool):
+            fval = float(val)
             return int(fval) if fval.is_integer() else round(fval, 4)
     return 0
 
@@ -130,27 +137,20 @@ def _move_card_zone(
     *,
     owner_seat: str,
 ) -> None:
-    if callable(getattr(sink, "active_seats", None)):
-        from ..zone_transitions import ZoneTransitionOwner
-
-        ZoneTransitionOwner(sink).move_card(str(card.object_id), destination)
+    if card is None:
         return
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    old_zone = str(getattr(card, "zone", "") or "")
-    old_owner = str(getattr(card, "owner", owner_seat) or owner_seat)
-    old_pstate = players.get(old_owner)
-    oid = str(card.object_id)
-    if old_pstate is not None and old_zone:
-        src_list = getattr(old_pstate, "zones", {}).get(old_zone)
-        if isinstance(src_list, list) and oid in src_list:
-            src_list.remove(oid)
-    dst_pstate = players.get(old_owner)
-    if dst_pstate is not None:
-        dst_list = dst_pstate.zones.setdefault(destination, [])
-        if oid not in dst_list:
-            dst_list.append(oid)
-    card.zone = destination
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return
+    dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
+            object_id=oid,
+            destination=destination,
+            tapped=False if destination != "battlefield" else None,
+        ),
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -160,13 +160,16 @@ def _move_card_zone(
 def legal_hand_cards(host_or_query: Any, controller: str) -> tuple[str, ...]:
     state = _resolve_state(host_or_query)
     cards = getattr(state, "cards", None) or {}
-    refs = [
-        str(card.ref)
-        for card in cards.values()
-        if getattr(card, "ref", None)
-        and getattr(card, "zone", None) == "hand"
-        and str(getattr(card, "owner", getattr(card, "controller", "")) or "") == controller
-    ]
+    refs: list[str] = []
+    for card in cards.values():
+        if getattr(card, "zone", None) != "hand":
+            continue
+        owner = str(getattr(card, "owner", getattr(card, "controller", "")) or "")
+        if owner != controller:
+            continue
+        ref = str(getattr(card, "ref", "") or "")
+        if ref:
+            refs.append(ref)
     return tuple(sorted(set(refs)))
 
 
@@ -174,8 +177,7 @@ def distinct_graveyard_mana_values(
     host_or_query: Any,
     controller: str,
 ) -> tuple[int | float, ...]:
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     mvs: set[int | float] = set()
     for card in cards.values():
         if getattr(card, "zone", None) != "graveyard":
@@ -191,8 +193,7 @@ def controlled_battlefield_creatures(
     host_or_query: Any,
     controller: str,
 ) -> tuple[Any, ...]:
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     found = [
         card
         for card in cards.values()
@@ -247,9 +248,7 @@ def _execute_tainted_indulgence_draw(
     sink: Any,
     intent: TaintedIndulgenceDrawIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(intent.controller)
+    state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
     cards = getattr(state, "cards", None) or {}
 
     drawn_refs: list[str] = []
@@ -295,9 +294,7 @@ def _execute_tainted_indulgence_discard(
     sink: Any,
     intent: TaintedIndulgenceDiscardIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(intent.controller)
+    state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
     card = _card_by_ref(sink, intent.discard_ref)
     distinct_mvs = distinct_graveyard_mana_values(sink, intent.controller)
 
@@ -336,9 +333,7 @@ def _execute_take_to_the_streets(
     sink: Any,
     intent: TakeToTheStreetsIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(intent.controller)
+    state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
     turn_seq = int(intent.turn_sequence or _current_turn_sequence(state))
 
     creatures = controlled_battlefield_creatures(sink, intent.controller)
@@ -431,16 +426,7 @@ def execute_p2_b7_01_intent(sink: Any, intent: Any) -> tuple[str, dict[str, Any]
 # Stack effect binding
 # ---------------------------------------------------------------------------
 
-def bind_p2_b7_01_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in P2_B7_01_OPS:
-        return None
-    controller, source_ref, bound = _bind_source_fields(item, raw_effect, op)
-    return bound
+bind_p2_b7_01_effect = make_op_guarded_effect_binder(P2_B7_01_OPS, _bind_source_fields)
 
 
 # === p2_b7_35_runtime ===
@@ -592,14 +578,11 @@ def _extract_target_player(item: Any, effect: Mapping[str, Any]) -> str:
 
 
 def _extract_x_value(item: Any, effect: Mapping[str, Any]) -> int:
-    for key in ("x_value", "x", "amount"):
-        if key in effect and effect.get(key) is not None:
-            return _extract_nonneg_int(effect.get(key), 0)
-    item_ctx = getattr(item, "context", None)
-    if isinstance(item_ctx, Mapping):
-        for key in ("x_value", "x", "amount"):
-            if key in item_ctx and item_ctx.get(key) is not None:
-                return _extract_nonneg_int(item_ctx.get(key), 0)
+    for mapping in (effect, getattr(item, "context", None)):
+        if isinstance(mapping, Mapping):
+            for key in ("x_value", "x", "amount"):
+                if key in mapping and mapping.get(key) is not None:
+                    return _extract_nonneg_int(mapping.get(key), 0)
     return 0
 
 
@@ -611,8 +594,7 @@ def is_demonfire_hellbent(host_or_query: Any, controller: str) -> bool:
     """Return True iff ``controller`` has no cards in hand (hellbent, CR 207.2c)."""
     if not controller:
         return False
-    state = _resolve_state(host_or_query)
-    pstate = (getattr(state, "players", None) or {}).get(controller)
+    state, pstate = shared_resolve_state_player(host_or_query, controller, _resolve_state)
     if pstate is None:
         return False
     zones = getattr(pstate, "zones", None) or {}
@@ -780,8 +762,7 @@ def count_attacking_creatures_controlled_by(
         return max(0, int(explicit_count))
     if not controller:
         return 0
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     attacking_ids: set[str] = set()
     for card in cards.values():
         if str(getattr(card, "controller", "") or "") != controller:

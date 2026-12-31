@@ -6,19 +6,18 @@ import json
 import unittest
 from unittest.mock import patch
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.oracle_ir import compile_oracle_card
 from quorune.query_effect_amount_model import CastXAmountSpec
-from quorune.record import authoritative_state_hash
 from quorune.rules.committed_mill_cards import (
     MILL_COMBAT_CREATURE_CAPABILITY, MillOneCreatureToHand, optional_combat_creature_mill_effect,
     MILL_TOWN_LAND_CAPABILITY, MillOneLandToHandWithTownLife,
 )
 from quorune.rules.milled_creature_tokens import MILLED_CREATURE_TOKEN_CAPABILITY, MilledCreatureTokens
 from test_controller_creature_keyword_absence import register_card
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 PROFILE = "commander_review"
@@ -76,9 +75,7 @@ class CommittedMilledCreatureTokenTests(InheritedNativeFixture, unittest.TestCas
             self.assertEqual((2, 2), tuple(game.engine._numeric_stat(token.object_id, kind) for kind in ("power", "toughness")))
 
     def reject(self, game, seat, command):
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:" + seat, command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, command)
 
     def goyf_combat(self, seed, *, shield=0, library="mixed", replacement=False, response=False):
         from test_damage_prevention_shields import DamagePreventionShieldTests

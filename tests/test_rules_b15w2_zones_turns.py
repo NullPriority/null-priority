@@ -7,14 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from common import reset_rules_fixture_session_with_empty_stack
-from common import (
-    add_fixture_permanent,
-    find_fixture_card,
-    keep_all,
-    load_assets,
-    make_session,
-)
+from common import add_fixture_permanent, assert_saved_fixture_replay, find_fixture_card, load_assets
 from quorune.attachments import attach_objects
 from quorune.continuous_effect_model import ContinuousEffectDuration
 from quorune.continuous_effect_state import (
@@ -31,6 +24,7 @@ from quorune.record import (
 )
 from quorune.turn_skip_model import TurnBoundary, TurnSkipSpec
 from native_database_fixture import native_database_teardown
+from stack_item_support import make_rules_fixture_session
 
 
 class B15w2ZonesTurnsRulesTests(unittest.TestCase):
@@ -43,16 +37,9 @@ class B15w2ZonesTurnsRulesTests(unittest.TestCase):
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def _make_session(self, seed: int, *, players: int = 4):
-        session = make_session(
-            self.db,
-            self.mishra,
-            self.zimone,
-            players=players,
-            seed=seed,
-            auto_pass_empty=False,
+        return make_rules_fixture_session(
+            self.db, self.mishra, self.zimone, players=players, seed=seed, reset_mode="empty_stack",
         )
-        keep_all(session)
-        return reset_rules_fixture_session_with_empty_stack(session)
 
     def _put_spell(self, engine, owner: str, name: str, *, ref: str) -> StackItem:
         card = find_fixture_card(engine, owner, name)
@@ -81,11 +68,7 @@ class B15w2ZonesTurnsRulesTests(unittest.TestCase):
         return item
 
     def _assert_replay_ok(self, session, label: str, *, min_commands: int = 1):
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / label
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, label)
         self.assertGreaterEqual(replay["commands"], min_commands)
 
     def _boundary_boost(self, engine, card, duration, delta=(2, 2)):

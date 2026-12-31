@@ -9,6 +9,7 @@ from ..semantic_runtime.conditional_color_grants import (
     CONDITIONAL_COLOR_GRANT_HANDLER, CONDITIONAL_COLOR_GRANT_CAPABILITY, validate_color_grant_condition,
 )
 from .public_state_queries import fixed_public_state_parts
+from .descriptor_template_common import descriptor_envelope
 
 
 _COLOR_KEYWORDS = frozenset({"vigilance", "hexproof", "lifelink", "first strike", "trample"})
@@ -66,8 +67,11 @@ def conditional_color_grant_shell(text, *, source_name):
     if compiled is None or compiled[0]['kind'] != 'source':
         return None
     target, modifier, capabilities = compiled
-    return 'conditional-self-color-grant-v1', {
-        'handler_id': CONDITIONAL_COLOR_GRANT_HANDLER, 'schema_version': 1, 'event': 'characteristics.evaluate',
-        'source_condition': condition.to_dict(), 'target': dict(target), 'modifier': dict(modifier),
-        'set_colors': [{'white':'W', 'blue':'U', 'black':'B', 'red':'R', 'green':'G'}[match['color'].casefold()]],
-    }, tuple(sorted({*capabilities, CONDITIONAL_COLOR_GRANT_CAPABILITY}))
+    return 'conditional-self-color-grant-v1', descriptor_envelope(
+        CONDITIONAL_COLOR_GRANT_HANDLER,
+        'characteristics.evaluate',
+        source_condition=condition.to_dict(),
+        target=dict(target),
+        modifier=dict(modifier),
+        set_colors=[{'white':'W', 'blue':'U', 'black':'B', 'red':'R', 'green':'G'}[match['color'].casefold()]],
+    ), tuple(sorted({*capabilities, CONDITIONAL_COLOR_GRANT_CAPABILITY}))

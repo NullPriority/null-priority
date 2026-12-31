@@ -1,5 +1,6 @@
 """Reuse the live public declaration-query owner for a fixed power limit."""
-from _quorune_rules_native import native_small_creatures_cannot_block
+from ..native_rules import native
+native_small_creatures_cannot_block = native.native_small_creatures_cannot_block
 from ..affected_permanents import AffectedPermanentSetSpec
 from ..object_predicate import ObjectQuerySpec
 from ..target_numeric import TargetNumericCharacteristic,TargetNumericComparison,TargetNumericCharacteristicSpec

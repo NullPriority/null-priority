@@ -2,16 +2,12 @@ import {bambooPhase,bambooStrike} from "./bambooClock";
 import { Group, Vector3 } from "three";
 import { Sculpt, brass, enamel, gold, ink, satin, shine, type V } from "../characters/sculpt";
 import type { LivingSet } from "./livingTypes";
+import { ease } from "./ease.ts";
 
 const { sin, cos, PI } = Math;
 const cane = satin("#80984a"), husk = satin("#435e36"), cut = "#dfc77e";
 const water = shine("#83e6d5", .46);
 const flat: V = [PI / 2, 0, 0];
-
-function ease(x: number) {
-  const u = Math.max(0, Math.min(1, x));
-  return u * u * (3 - 2 * u);
-}
 
 // Two dry gardens end at the river. Only the scoop projects over the water.
 function garden(frame: Sculpt) {

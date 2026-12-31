@@ -10,10 +10,7 @@ import tempfile
 from unittest.mock import patch
 
 from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 import test_paid_graveyard_casts as controls
 import test_provoke_rules as combat_controls
@@ -408,18 +405,13 @@ class ReceiverQueryUnionRuntimeTests(unittest.TestCase):
 
     def test_canonically_verified_union_withdrawal_blocks_all_originals(self):
         from copy import deepcopy
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.oracle_ir import compile_oracle_card
         raw = read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         declarations = read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         value = deepcopy(raw)
         next(c for c in value['capabilities'] if c['id'] == RECEIVER_UNION_CAPABILITY).update(status='blocked', blockers=['withdrawn receiver union'])
-        registry = CapabilityRegistry(value)
-        index = build_index(registry_value=value, declaration_source=declarations,
-            discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+        registry = build_verified_capability_registry(value, declaration_source=declarations)
         for name in NAMES:
             ir = compile_oracle_card(self.db.lookup(name), capability_registry=registry, capability_profile='commander_review')
             self.assertNotEqual('exact', ir.status, name)

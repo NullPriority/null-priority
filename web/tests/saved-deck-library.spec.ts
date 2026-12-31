@@ -1,6 +1,8 @@
 import { expect, test } from "@playwright/test";
 
 test("@browser-lifecycle Games and Decks load their lists independently", async ({ page }) => {
+  let startedCompatibility: () => void = () => {};
+  const checking = new Promise<void>(resolve => { startedCompatibility = resolve; });
   let finishCompatibility: () => void = () => {};
   let finishFollows: () => void = () => {};
   const verify = new Promise<void>((resolve) => { finishCompatibility = resolve; });
@@ -18,8 +20,9 @@ test("@browser-lifecycle Games and Decks load their lists independently", async 
       await route.fulfill({ json: { games: recent } });
       return;
     }
+    startedCompatibility();
     await verify;
-    await route.fulfill({ json: { games: [recent[0], { ...recent[1], open_block: "game_rules_build_required" }] } });
+    await route.fulfill({ json: { games: [{ ...recent[0], open_block: "game_rules_build_required" }, recent[1]] } });
   });
   await page.route("**/api/v1/me/deck-follows", async (route) => {
     await follows;
@@ -31,18 +34,19 @@ test("@browser-lifecycle Games and Decks load their lists independently", async 
     await page.getByTestId("display-name").fill("Home loading reviewer");
     await page.getByTestId("create-guest").click();
     const history = page.getByRole("region", { name: "Recent games", exact: true });
-    await expect(history.getByText("Commander duel", { exact: true })).toBeVisible();
-    await expect(history.getByText("Checking replay availability…")).toBeVisible();
-    await expect(history.getByRole("button", { name: "Open game" })).toHaveCount(0);
-
+    await checking;
+    const resume = page.getByRole("region", { name: "Resume a game" });
+    await expect(history).toHaveCount(0);
+    await expect(resume).toHaveCount(0);
     finishCompatibility();
-    await expect(history.getByRole("button", { name: "Open game" })).toHaveCount(1);
-    await expect(history.getByText(/original rules build/i)).toBeVisible();
-    await expect(history.getByText("Checking replay availability…")).toHaveCount(0);
+    await expect(resume.getByRole("button", { name: "Resume game" })).toBeEnabled();
+    await expect(resume).toContainText("Commander pod");
+    await expect(resume).not.toContainText("Commander duel");
+    await expect(history).toHaveCount(0);
     await page.getByRole("link", { name: "Decks", exact: true }).click();
     const library = page.getByRole("complementary", { name: "Your decks", exact: true });
     await expect(library.getByRole("link", { name: /Deck ready first/ })).toBeEnabled();
-    await expect(history).toHaveCount(0);
+    await expect(resume).toHaveCount(0);
   } finally {
     finishCompatibility();
     finishFollows();
@@ -152,12 +156,29 @@ test("@browser-lifecycle restores the exact saved deck row after reload and keep
   await expect(rows.getByRole("button", { name: /Updated printing/ })).toHaveAttribute("aria-pressed", "true");
   await expect(editor.getByLabel("Quantity", { exact: true })).toHaveValue("3");
 
-  guestId = "9".repeat(32);
-  await page.reload();
-  await expect(rows.getByRole("button", { name: /First printing/ }).filter({ hasText: "Fixture Lantern" }))
-    .toHaveAttribute("aria-pressed", "true");
+  async function switchOwner(next: string) {
+    const previousKey = "quorune:deck-selection:v1:" + guestId + ":" + deckId;
+    guestId = next;
+    await page.reload();
+    // An authenticated account switch drops both the private route and the
+    // previous selection. Open the same fixture ID as the new owner explicitly.
+    await expect(page.getByRole("link", { name: "Decks", exact: true })).toBeVisible();
+    expect(await page.evaluate(key => ({
+      owner: sessionStorage.getItem("np:active-profile"),
+      selection: sessionStorage.getItem(key),
+      hash: location.hash,
+    }), previousKey)).toEqual({ owner: next, selection: null, hash: "" });
+    await expect(editor).toHaveCount(0);
+    await page.goto(deckUrl);
+    await expect(rows.getByRole("button", { name: /First printing/ }).filter({ hasText: "Fixture Lantern" }))
+      .toHaveAttribute("aria-pressed", "true");
+    await expect(rows.getByRole("button", { name: /Updated printing/ })).toHaveAttribute("aria-pressed", "false");
+  }
 
-  guestId = "8".repeat(32);
+  await switchOwner("9".repeat(32));
+  await switchOwner("8".repeat(32));
+  await rows.getByRole("button", { name: /Updated printing/ }).click();
+  await expect(editor.getByLabel("Quantity", { exact: true })).toHaveValue("3");
   entries = [...entries, { ...selected, tags: ["Ambiguous printing"] }];
   await page.reload();
   await expect(editor.getByLabel("Quantity", { exact: true })).toHaveValue("1");

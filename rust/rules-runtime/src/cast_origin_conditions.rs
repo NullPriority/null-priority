@@ -13,6 +13,16 @@ const CONTROLLED_COPY: &str = "copy target instant or sorcery spell you control.
 const DOUBLE_COPY: &str =
     "copy that spell twice instead. you may choose new targets for the copies.";
 const ORIGIN_CLAUSE: &str = r"If this spell was cast from (?P<origin>a graveyard|exile), ";
+const NONHAND_TAKE_ALL: &str = concat!(
+    " If this spell was cast from anywhere other than your hand, ",
+    "put each of those cards into your hand instead.",
+);
+const PRIVATE_ONE: &str = concat!(
+    "Look at the top three cards of your library. Put one of those cards into your hand ",
+    "and the rest on the bottom of your library in any order.",
+);
+const PRIVATE_ALL: &str =
+    "Look at the top three cards of your library. Put each of those cards into your hand.";
 const MAIN_PHASE_CLAUSE: &str = r"(?:Addendum — )?If you cast this spell during your main phase, ";
 
 type Object<'py> = Bound<'py, PyAny>;
@@ -398,6 +408,32 @@ fn graveyard_compiler<'py>(
     compiler: &Object<'py>,
 ) -> PyResult<Option<Object<'py>>> {
     let text = text.call_method0("strip")?;
+    if text
+        .cast::<PyString>()?
+        .to_str()?
+        .strip_suffix(NONHAND_TAKE_ALL)
+        == Some(PRIVATE_ONE)
+    {
+        let Some(normal) = Compiled::compile(compiler, PRIVATE_ONE)? else {
+            return Ok(None);
+        };
+        let Some(other) = Compiled::compile(compiler, PRIVATE_ALL)? else {
+            return Ok(None);
+        };
+        if !normal.target.is_none() || !normal.same_scope(&other)? {
+            return Ok(None);
+        }
+        let version = host
+            .get("CastOriginCondition")?
+            .getattr("nonhand_selection_version")?;
+        return origin_instruction(
+            host,
+            &version,
+            &normal,
+            &other,
+            "nonhand-cast-private-selection-v1",
+        );
+    }
     let Some(marker) = host.pattern(ORIGIN_CLAUSE, &text, "search")? else {
         return Ok(None);
     };
@@ -1207,7 +1243,13 @@ fn validate_origin_cast_wire<'py>(
         }
         let usual = clean(&host, &normal[0])?;
         let first = clean(&host, &alternate[0])?;
-        if copy {
+        if origin.eq("nonhand")? {
+            if !equal_tuple(&ids, &["fixed-library-selection"])? {
+                return Err(branch_error());
+            }
+            host.get("validate_nonhand_selection")?
+                .call1((&usual, &first, &actor))?;
+        } else if copy {
             validate_stack_copies(&usual, &alternate, bound)?;
         } else if reanimation {
             let args = wire!(host.py(),"bound"=>bound);
@@ -1257,6 +1299,13 @@ fn actual_origin_cast<'py>(
         return Err(fail(
             "Cast origin condition requires the actual spell's committed origin",
         ));
+    }
+    if expected.eq("nonhand")? {
+        return match origin.extract::<String>()?.as_str() {
+            "hand" => Ok(false),
+            "graveyard" | "exile" | "library" | "command" | "outside" => Ok(true),
+            _ => Err(fail("Unsupported spell cast origin")),
+        };
     }
     origin.eq(expected)
 }

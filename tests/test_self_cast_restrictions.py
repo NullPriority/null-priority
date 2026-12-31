@@ -1,6 +1,7 @@
 from __future__ import annotations
 import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
+from tests.engine_card_fixture_support import bind_witness_methods
 
 """CR113.6e/601.2e: intrinsic cast conditions precede payment and cast facts."""
 
@@ -12,6 +13,10 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT
+from inherited_composition_fixture import SelectedCatalogFixture
+from quorune.public_history_query_model import (
+    PUBLIC_HISTORY_QUERY_CAPABILITY, PublicHistoryQuerySpec, controller_spell_color_query, public_history_query_value,
+)
 from quorune.carddb import CardDatabase
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.compiled_cast_timing import compiled_self_cast_restriction_reason
@@ -31,24 +36,16 @@ from scripts.build_test_database import build_fixture_database
 import test_compound_damage_recipients as controls
 import test_temporary_keyword_removal as turn_controls
 from native_database_fixture import native_database_teardown, finish_bound_native_database
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 CREATURES = ('Illusory Angel', 'Hewed Stone Retainers', 'Skyshroud Condor')
 NAMES = (*CREATURES, 'Blizzard')
 
 
+@bind_witness_methods(controls.CompoundDamageRuntimeTests, "session", "add", "prepare", "checkpoint", "cast", "resolve", "replay", "binding", "actions", "private_replay")
 class SelfCastRestrictionTests(unittest.TestCase):
     register_fixture_cards_on_add = True
-    session = controls.CompoundDamageRuntimeTests.session
-    add = controls.CompoundDamageRuntimeTests.add
-    prepare = controls.CompoundDamageRuntimeTests.prepare
-    checkpoint = controls.CompoundDamageRuntimeTests.checkpoint
-    cast = controls.CompoundDamageRuntimeTests.cast
-    resolve = controls.CompoundDamageRuntimeTests.resolve
-    replay = controls.CompoundDamageRuntimeTests.replay
-    binding = controls.CompoundDamageRuntimeTests.binding
-    actions = controls.CompoundDamageRuntimeTests.actions
-    private_replay = controls.CompoundDamageRuntimeTests.private_replay
     advance = turn_controls.TemporaryKeywordRemovalRuntimeTests.advance
 
     @classmethod
@@ -108,9 +105,7 @@ class SelfCastRestrictionTests(unittest.TestCase):
         session, source, private = self.combat_game('Take the Bait', 'B', 'combat', defer_priority=True)
         session.state.players['A'].mana_pool.update({'R': 1, 'W': 1, 'C': 2})
         self.start_combat_priority(session)
-        before = authoritative_state_hash(session.state)
-        self.assertFalse(session.act('pilot:C', {'action_id': 'cast:' + source.ref, 'pay': 'auto'}).ok)
-        self.assertEqual(before, authoritative_state_hash(session.state))
+        assert_rejected_action_preserves_state_hash(self, session, 'pilot:C', {'action_id': 'cast:' + source.ref, 'pay': 'auto'})
         self.assertTrue(self.offered(session, source))
         self.cast(session, 'A', source, [])
         session = self.replay(session, load=True)
@@ -144,9 +139,7 @@ class SelfCastRestrictionTests(unittest.TestCase):
         session, source, private = self.combat_game('Mandate of Peace', 'B', 'combat', defer_priority=True)
         session.state.players['A'].mana_pool.update({'W': 1, 'C': 1})
         self.start_combat_priority(session)
-        before = authoritative_state_hash(session.state)
-        self.assertFalse(session.act('pilot:C', {'action_id': 'cast:' + source.ref, 'pay': 'auto'}).ok)
-        self.assertEqual(before, authoritative_state_hash(session.state))
+        assert_rejected_action_preserves_state_hash(self, session, 'pilot:C', {'action_id': 'cast:' + source.ref, 'pay': 'auto'})
         self.cast(session, 'A', source, [])
         self.assertFalse(active_temporary_cast_restrictions(session.engine, 'B'))
         session = self.replay(session, load=True)
@@ -246,9 +239,7 @@ class SelfCastRestrictionTests(unittest.TestCase):
                 command = {"action_id": "cast:" + spell.ref, "pay": "auto", "targets": [target.ref]}
                 if multiple:
                     command.update(x=2, targets=[target.ref, second.ref])
-                before = authoritative_state_hash(session.state)
-                self.assertFalse(session.act("pilot:A", {**command, "targets": [second.ref]}).ok)
-                self.assertEqual(before, authoritative_state_hash(session.state))
+                assert_rejected_action_preserves_state_hash(self, session, "pilot:A", {**command, "targets": [second.ref]})
                 result = scenario.accepted_action(self, session.act, "pilot:A", command)
                 session = self.replay(session, load=True)
                 choice = self.resolve(session)
@@ -301,10 +292,8 @@ class SelfCastRestrictionTests(unittest.TestCase):
 
     def test_combat_rollback_replay(self):
         session, source, private = self.combat_game('Other Combat', 'B', 'combat')
-        before = authoritative_state_hash(session.state)
-        self.assertFalse(session.act('pilot:D', {'action_id': 'cast:' + source.ref,
-            'targets': ['B'], 'pay': 'auto'}).ok)
-        self.assertEqual(before, authoritative_state_hash(session.state))
+        assert_rejected_action_preserves_state_hash(self, session, 'pilot:D', {'action_id': 'cast:' + source.ref,
+            'targets': ['B'], 'pay': 'auto'})
         self.cast(session, 'A', source, ['B'])
         session = self.replay(session, load=True)
         self.assertIsNone(self.resolve(session))
@@ -365,16 +354,12 @@ class SelfCastRestrictionTests(unittest.TestCase):
         scenario.prepare_checkpoint(self, session, mana={'R': 2, 'U': 4, 'C': 8})
         self.assertFalse(self.offered(session, source))
         command = {'action_id': 'cast:' + source.ref, 'pay': 'auto'}
-        before = authoritative_state_hash(session.state)
-        self.assertFalse(session.act('pilot:A', command).ok)
-        self.assertEqual(before, authoritative_state_hash(session.state))
+        assert_rejected_action_preserves_state_hash(self, session, 'pilot:A', command)
         self.cast(session, 'A', bolt, ['B'])
         self.assertIsNone(self.resolve(session))
         self.assertEqual(37, session.state.players['B'].life)
         self.assertTrue(self.offered(session, source))
-        before = authoritative_state_hash(session.state)
-        self.assertFalse(session.act('pilot:D', command).ok)
-        self.assertEqual(before, authoritative_state_hash(session.state))
+        assert_rejected_action_preserves_state_hash(self, session, 'pilot:D', command)
         result = scenario.accepted_action(self, session.act, 'pilot:A', command)
         session = self.replay(session, load=True)
         self.assertIsNone(self.resolve(session))
@@ -436,9 +421,7 @@ class SelfCastRestrictionTests(unittest.TestCase):
                 self.assertEqual('graveyard', session.state.cards[annex.object_id].zone)
                 if stale:
                     self.assertFalse(self.offered(session, source))
-                    before = authoritative_state_hash(session.state)
-                    self.assertFalse(session.act('pilot:A', command).ok)
-                    self.assertEqual(before, authoritative_state_hash(session.state))
+                    assert_rejected_action_preserves_state_hash(self, session, 'pilot:A', command)
                     self.assertEqual('hand', session.state.cards[source.object_id].zone)
                 else:
                     self.assertEqual('battlefield', session.state.cards[source.object_id].zone)
@@ -595,7 +578,12 @@ class SelfCastRestrictionTests(unittest.TestCase):
         for field, value in (('schema_version', True), ('event', 'cast.permission'), ('future', 1)):
             with self.subTest(field=field), self.assertRaises((ValueError, TypeError)):
                 handler.validate({**descriptor, field: value})
-        for text in ("Cast this spell only if you've cast another green spell this turn.",
+        green = "Cast this spell only if you've cast another green spell this turn."
+        prior = self.db.lookup('Hewed Stone Retainers')
+        self.assertEqual("exact", compile_oracle_card(
+            replace(prior, oracle_text=green), capability_registry=self.registry,
+            capability_profile='commander_review').status)
+        for text in (green.replace("green", "blue"), green.replace("this turn", "last turn"),
                 'Cast this spell only if you control a snow creature.',
                 'Cast this spell only if you reveal a card.',
                 'Cast this spell only if you control a snow land and have gained life this turn.'):
@@ -616,3 +604,174 @@ class SelfCastRestrictionTests(unittest.TestCase):
                 programs = session.engine.semantics.programs_for_oracle(source.oracle_id)
                 self.assertTrue(any(program.event == 'cast.restriction' and program.handlers
                     for program in programs))
+
+
+@bind_witness_methods(SelfCastRestrictionTests, "actions", "offered", "private_replay", "advance")
+class PriorSpellColorTests(SelectedCatalogFixture, unittest.TestCase):
+    name = "Talara's Battalion"
+
+    def setUp(self):
+        self.use_selected_catalog()
+
+    def world(self, seed):
+        game = self.session(seed)
+        source = self.add(game.engine, self.name, zone="hand")
+        self.assertEqual("08c7a6f5-7e25-4f8d-9e4a-aec7248e45fa", source.oracle_id)
+        self.assert_closed(game, source)
+        game.state.config.semantic_policy = "trusted_only"
+        secret = self.add(game.engine, "Forest", seat="C", zone="hand", ref="prior-color-private")
+        return game, source, secret
+
+    def denied(self, game, source):
+        self.priority(game, "A")
+        self.assertEqual("self_cast_condition", compiled_self_cast_restriction_reason(
+            game.engine, "A", game.state.cards[source.object_id]))
+        self.assertFalse(self.offered(game, source))
+        assert_rejected_action_preserves_state_hash(
+            self, game, "pilot:A", {"action_id": "cast:" + source.ref, "pay": "auto"})
+
+    def test_complete_restriction_requires_precise_controller_history_authority(self):
+        from quorune.replacement.immutable import thaw_value
+
+        game, source, _ = self.world(740309)
+        card = self.db.lookup(self.name, fuzzy=False)
+        self.assertEqual((), tuple(self.db.rulings(card)))
+        ir = compile_oracle_card(card, capability_registry=self.registry, capability_profile="commander_review")
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        program, = [p for p in game.engine.semantics.programs_for_oracle(source.oracle_id)
+                    if p.event == "cast.restriction"]
+        descriptor, = thaw_value(program.handlers)
+        condition = descriptor["source_condition"]
+        self.assertEqual(("history_count_at_least", 1), (condition["kind"], condition["amount"]))
+        self.assertEqual(controller_spell_color_query("G").to_dict(), condition["history_query"])
+        for changed in ({"amount": 0}, {"kind": "history_count_at_most"},
+                        {"history_query": controller_spell_color_query("R").to_dict()}):
+            with self.subTest(changed=changed), self.assertRaises(SemanticNodeError):
+                SelfCastRestrictionHandler().validate({**descriptor, "source_condition": {**condition, **changed}})
+        self.assertIn(PUBLIC_HISTORY_QUERY_CAPABILITY, program.capability_dependencies)
+        retained = tuple(cap for cap in program.capability_dependencies if cap != PUBLIC_HISTORY_QUERY_CAPABILITY)
+        closure = self.registry.closure(retained, profile="commander_review").to_dict()
+        stripped = replace(program, capability_dependencies=retained, capability_closure=closure,
+                           provenance={**program.provenance, "capability_closure_fingerprint": closure["fingerprint"]})
+        bound = bind_semantic_program_runtime(stripped, capability_registry=self.registry, profile="commander_review")
+        self.assertFalse(bound["strict"])
+        self.assertIn("capability:undeclared_runtime_dependency:" + PUBLIC_HISTORY_QUERY_CAPABILITY, bound["blockers"])
+
+    def test_controller_color_count_is_sealed_and_old_queries_keep_their_wire_shape(self):
+        from types import SimpleNamespace
+        from quorune.turn_history_model import TurnHistory, TurnHistoryEvent
+
+        green = controller_spell_color_query("G")
+        self.assertEqual(green, PublicHistoryQuerySpec.from_dict(green.to_dict()))
+        ordinary = PublicHistoryQuerySpec("spell_cast")
+        self.assertNotIn("spell_color", ordinary.to_dict())
+        for changes in ({"schema_version": 1}, {"spell_color": "green"}, {"spell_color": None},
+                        {"relation": "opponents"}, {"event": "creature_died"}, {"types_any": ["creature"]}):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                PublicHistoryQuerySpec.from_dict({**green.to_dict(), **changes})
+        event = TurnHistoryEvent("spell_cast", actor="A", object_incarnation="first", spell_colors=("W", "G"))
+        unknown = replace(event, object_incarnation="unknown", spell_colors=None)
+        state = SimpleNamespace(turn_sequence=3, players={"A": SimpleNamespace(in_game=True)})
+        for history, expected in (
+            (TurnHistory(turn_sequence=3, events=[unknown]), None),
+            (TurnHistory(turn_sequence=3, spell_color_history_version=1, events=[event, unknown]), None),
+            (TurnHistory(turn_sequence=2, spell_color_history_version=1, events=[event]), None),
+            (TurnHistory(turn_sequence=3, spell_color_history_version=1, events=[event]), 1),
+            (TurnHistory(turn_sequence=3, spell_color_history_version=1,
+                         events=[replace(event, spell_colors=())]), 0),
+        ):
+            state.turn_history = history
+            self.assertEqual(expected, public_history_query_value(state, "A", green))
+
+    def test_paid_cast_after_green_or_multicolor_spell_and_denial_before_payment(self):
+        for index, (name, mana) in enumerate((("Grizzly Bears", {"C": 2, "G": 2}),
+                                              ("Watchwolf", {"W": 1, "G": 2, "C": 1}))):
+            with self.subTest(prior=name):
+                game, source, secret = self.world(740310 + index)
+                prior = self.add(game.engine, name, zone="hand")
+                scenario.prepare_checkpoint(self, game, prior, mana=mana)
+                self.denied(game, source)
+                self.cast_for(game, "A", prior, reserve={"G": 1, "C": 1})
+                self.assertIsNone(compiled_self_cast_restriction_reason(game.engine, "A", source))
+                self.assertFalse(self.offered(game, source))  # Still a creature spell without flash.
+                self.assertIsNone(self.resolve(game))
+                self.assertTrue(self.offered(game, source))
+                command = {"action_id": "cast:" + source.ref, "pay": "manual", "payment": {"G": 1, "C": 1}}
+                assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
+                assert_rejected_action_preserves_state_hash(self, game, "pilot:A", {**command, "payment": {"G": 1}})
+                scenario.accepted_action(self, game.act, "pilot:A", command)
+                self.assertFalse(any(game.state.players["A"].mana_pool.values()))
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                current = game.state.cards[source.object_id]
+                self.assertEqual("battlefield", current.zone)
+                self.assertIn("trample", game.engine._combat_keywords(current))
+                self.private_replay(game, secret)
+
+    def test_opponents_green_spell_and_own_green_copy_do_not_unlock_casting(self):
+        game, source, secret = self.world(740312)
+        original = self.add(game.engine, "Giant Growth", seat="B", zone="hand")
+        target = self.add(game.engine, "Grizzly Bears", seat="B")
+        copier = self.add(game.engine, "Reverberate", zone="hand")
+        self.add(game.engine, "Vedalken Orrery")
+        game.state.players["B"].mana_pool.update(G=1)
+        scenario.prepare_checkpoint(self, game, mana={"R": 2, "G": 1, "C": 1})
+        self.cast_for(game, "B", original, [target.ref])
+        self.denied(game, source)
+        self.cast_for(game, "A", copier, [game.state.stack[-1].ref])
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose"})
+        copy, = [item for item in game.state.stack if item.kind == "spell_copy"]
+        self.assertEqual("A", copy.controller)
+        self.assertEqual({"G"}, game.engine._source_colors_for_ref(copy.ref))
+        self.denied(game, source)
+        self.assertIsNone(self.resolve(game))
+        self.denied(game, source)
+        self.private_replay(game, secret)
+
+    def test_countered_green_cast_counts_until_the_turn_changes(self):
+        game, source, secret = self.world(740313)
+        prior = self.add(game.engine, "Grizzly Bears", zone="hand")
+        response = self.add(game.engine, "Counterspell", seat="B", zone="hand")
+        self.add(game.engine, "Vedalken Orrery")
+        self.add(game.engine, "Forest")
+        self.add(game.engine, "Plains")
+        game.state.players["B"].mana_pool.update(U=2)
+        scenario.prepare_checkpoint(self, game, mana={"G": 2, "C": 2})
+        self.cast_for(game, "A", prior)
+        self.cast_for(game, "B", response, [game.state.stack[-1].ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("graveyard", game.state.cards[prior.object_id].zone)
+        self.assertTrue(self.offered(game, source))
+        turn = game.state.turn_sequence
+        self.advance(game, lambda current: current.state.turn_sequence > turn
+                     and current.state.pending_decision is not None and current.state.pending_decision.kind == "priority")
+        self.denied(game, source)
+        self.private_replay(game, secret)
+
+    def test_trample_requires_lethal_to_the_blocker_before_player_damage(self):
+        game = self.session(740314)
+        source = self.add(game.engine, self.name)
+        source.acquired_control_turn_count = -1
+        blocker = self.add(game.engine, "Grizzly Bears", seat="B")
+        secret = self.add(game.engine, "Forest", seat="C", zone="hand")
+        scenario.prepare_checkpoint(self, game, source, blocker)
+        self.attack(game, [(source, "B")])
+        self.until(game, lambda s: s.state.pending_decision is not None
+                   and s.state.pending_decision.kind == "combat.blockers")
+        scenario.accepted_action(self, game.act, "pilot:B",
+                                 {"action_id": "block", "blocks": {blocker.ref: source.ref}})
+        self.until(game, lambda s: s.state.phase == "postcombat_main"
+                   or s.state.pending_decision is not None and s.state.pending_decision.kind == "combat.damage")
+        if game.state.phase != "postcombat_main":
+            assignments = [{"source": source.ref, "target": blocker.ref, "amount": 1},
+                           {"source": source.ref, "target": "B", "amount": 3}]
+            command = {"a": "dmg", "assignments": assignments}
+            assert_rejected_action_preserves_state_hash(self, game, "pilot:A", command)
+            assignments[0]["amount"] = assignments[1]["amount"] = 2
+            scenario.accepted_action(self, game.act, "pilot:A", command)
+            self.until(game, lambda s: s.state.phase == "postcombat_main")
+        self.assertEqual("graveyard", game.state.cards[blocker.object_id].zone)
+        self.assertEqual(2, game.state.cards[source.object_id].marked_damage)
+        self.assertEqual(38, game.state.players["B"].life)
+        self.private_replay(game, secret)

@@ -17,8 +17,7 @@ def _inspected_hand(query, owner):
     return tuple(sorted(query.objects(zones=("hand",), owner=owner), key=lambda row: row.ref))
 
 
-def _hand_identities(rows):
-    return tuple((row.ref, row.logical_object_id) for row in rows)
+from .response_ref_lists import ref_and_logical_identities as _hand_identities
 
 
 def _land_fallback(spec, actor):

@@ -1,5 +1,5 @@
 [agents]
 enabled = true
-max_concurrent_threads_per_session = 4
-default_subagent_model = "gpt-5.6-sol"
-default_subagent_reasoning_effort = "low"
+# The throughput skill resolves live model families and sets each role explicitly.
+# Keep host concurrency limits in the runtime's supported configuration; admit
+# workers from measured resources and queued work, not a stale repository cap.

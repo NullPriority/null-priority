@@ -1,8 +1,52 @@
 {
   "schema_version": 1,
   "fixture_kind": "public_exact-list_card_data",
-  "source": "Pinned Oracle card and rulings for Accumulate Wisdom",
+  "source": "Pinned Oracle cards and rulings for private library selection",
   "cards": [
+    {
+      "oracle_id": "b23c1f40-291d-43b3-971d-97ded8b367cb",
+      "name": "See the Truth",
+      "mana_cost": "{1}{U}",
+      "cmc": 2.0,
+      "type_line": "Sorcery",
+      "oracle_text": "Look at the top three cards of your library. Put one of those cards into your hand and the rest on the bottom of your library in any order. If this spell was cast from anywhere other than your hand, put each of those cards into your hand instead.",
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "defense": null,
+      "colors": ["U"],
+      "color_identity": ["U"],
+      "keywords": [],
+      "produced_mana": [],
+      "layout": "normal",
+      "released_at": "2020-07-03",
+      "faces": [],
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "legal",
+        "pioneer": "legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      }
+    },
     {
       "oracle_id": "a63eb744-71c4-447d-9372-c3a734f022c5",
       "name": "Accumulate Wisdom",
@@ -52,5 +96,18 @@
       }
     }
   ],
-  "rulings": []
+  "rulings": [
+    {
+      "oracle_id": "b23c1f40-291d-43b3-971d-97ded8b367cb",
+      "published_at": "2020-06-23",
+      "source": "wotc",
+      "comment": "See the Truth doesn't give you permission to cast it from a zone other than your hand. You'll need to find another way to do so."
+    },
+    {
+      "oracle_id": "b23c1f40-291d-43b3-971d-97ded8b367cb",
+      "published_at": "2020-06-23",
+      "source": "wotc",
+      "comment": "If an effect copies See the Truth while it's on the stack, the copy wasn't cast at all, so you only get one of the cards it has you look at."
+    }
+  ]
 }

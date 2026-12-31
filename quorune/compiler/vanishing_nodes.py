@@ -9,7 +9,7 @@ from ..continuous_conditions import (
 )
 from ..rules.capabilities import CapabilityRegistry
 from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleNode, OracleResidual, SourceSpan, append_residual
+from .ir_model import OracleNode, OracleResidual, SourceSpan
 
 
 VANISHING_CAPABILITY = "counter.lifecycle.vanishing"

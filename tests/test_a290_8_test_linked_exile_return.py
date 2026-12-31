@@ -1,6 +1,5 @@
 from __future__ import annotations
 import unittest
-import common
 import test_linked_exile_return as fixtures
 from quorune.linked_exile_return import return_linked_exiled_objects
 from quorune.linked_exile_return_model import LinkedExileReturnSpec

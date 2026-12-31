@@ -23,6 +23,7 @@ from quorune.rules.activation.commander_identity_life import (
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.session import CommanderSession
 from scripts.build_test_database import build_fixture_database
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 CARD = "War Room"
@@ -192,9 +193,7 @@ class TomeOfLegendsTests(InheritedNativeFixture, unittest.TestCase):
         result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
 
     def reject(self, game, seat, **command):
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:" + seat, command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, command)
 
     def live(self, game, card):
         return game.state.cards[card.object_id]

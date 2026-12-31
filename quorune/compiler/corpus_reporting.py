@@ -36,13 +36,26 @@ class _OracleCoverageCollector:
         self.total_faces = self.total_residuals = 0
         self.target_effect_assurance = TargetEffectCorpusCollector() if capability_registry is not None else None
 
-    def observe(self, record, ir):
-        target_effect_assurance = self.target_effect_assurance
+    def observe(self, record, ir, *, also=None):
+        """Fan out one independent source check to compatible ordered census views."""
+        if also is not None and (
+            also is self or also.capability_registry is not self.capability_registry
+            or also.capability_profile != self.capability_profile
+            or (also.target_effect_assurance is None) != (self.target_effect_assurance is None)
+        ):
+            raise ValueError("Shared Oracle coverage requires distinct scopes with the same authority")
+        if self.target_effect_assurance is not None:
+            self.target_effect_assurance.observe(
+                record, ir, also=also.target_effect_assurance if also is not None else None,
+            )
+        self._observe_counts(record, ir)
+        if also is not None:
+            also._observe_counts(record, ir)
+
+    def _observe_counts(self, record, ir):
         statuses, templates, residual_kinds = self.statuses, self.templates, self.residual_kinds
         examples = self.examples
         residual_limit, include_residual_text = self.residual_limit, self.include_residual_text
-        if target_effect_assurance is not None:
-            target_effect_assurance.observe(record, ir)
         statuses[ir.status] += 1
         self.total_faces += len(ir.faces)
         for face in ir.faces:

@@ -2,6 +2,7 @@
 
 from contextlib import asynccontextmanager
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -16,6 +17,8 @@ from quorune import CardDatabase, CommanderSession, GameConfig, GameManager, Gam
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash, replay_record
 from scripts.build_test_database import build_fixture_database
+from server.account_identities import issue_linked_session
+from server.account_routes import register_account_routes
 from server.request_auth import COOKIE_NAME, CSRF_COOKIE_NAME, PrivateResponseHeaders
 from server.spectator_admission import initialize_spectator_admission
 from server.store import ServerStore
@@ -248,6 +251,54 @@ class TableEmoteTests(unittest.TestCase):
         self.assertIn((game, host[0], "A", False), seen)
         self.assertIn((game, delayed[0], None, True), seen)
 
+    def test_keeper_requires_the_linked_owner_even_after_selection(self):
+        owner, copy, guest = (self.guest() for _ in range(3))
+        game = "e" * 32
+        self.game(game, owner, other_seats=(copy, guest, self.guest()))
+        url = self.path(game)
+        self.store.admin_guest_id = owner[0]
+        app = self.app()
+        register_account_routes(app, SimpleNamespace(
+            secure_cookies=False, discord_oauth=None, google_oidc=None, apple_oidc=None, email_auth=None,
+        ))
+        with TestClient(app) as client:
+            def eligible(player):
+                response = client.get("/api/v1/me", headers=self.auth(player))
+                self.assertEqual(200, response.status_code)
+                return response.json()["guest"].get("can_use_keeper", False)
+
+            def equip(player, figure="keeper"):
+                return client.post(url, headers=self.auth(player), json={"figure": figure}).status_code
+
+            def visible():
+                return client.get(url, headers=self.auth(guest)).json().get("figures", {})
+
+            self.assertFalse(eligible(owner))
+            self.assertEqual(403, equip(owner))  # Configured but unlinked.
+            with self.store._connection(write=True) as db:
+                for index, (player, _) in enumerate((owner, copy), start=1):
+                    db.execute("INSERT INTO guest_discord_identities(provider_id, guest_id) VALUES (?, ?)",
+                               (str(index) * 18, player))
+                now = datetime.now(timezone.utc)
+                owner = owner[0], issue_linked_session(db, now, owner[0], None)
+                copy = copy[0], issue_linked_session(db, now, copy[0], None)
+                db.execute("UPDATE guest_sessions SET display_name='Renamed' WHERE guest_id=?", (owner[0],))
+            self.assertTrue(eligible(owner))
+            self.assertFalse(eligible(copy))
+            self.assertFalse(eligible(guest))
+            self.assertEqual(201, equip(copy, "elf"))
+            self.assertEqual(403, equip(copy))
+            self.assertEqual(403, equip(guest))
+            self.assertEqual(201, equip(owner))
+            self.assertEqual({"A": "keeper", "B": "elf"}, visible())
+            with self.store._connection(write=True) as db:
+                db.execute("DELETE FROM guest_discord_identities WHERE guest_id=?", (owner[0],))
+            self.assertFalse(eligible(owner))
+            self.assertEqual({"B": "elf"}, visible())
+            self.assertEqual(403, equip(owner))
+            self.store.admin_guest_id = None
+            self.assertEqual(403, equip(copy))
+
     def test_private_roster_and_public_gestures_are_seat_scoped(self):
         host, second, observer = (self.guest() for _ in range(3))
         game = "7" * 32
@@ -258,7 +309,7 @@ class TableEmoteTests(unittest.TestCase):
                 self.assertEqual(422, client.post(url, headers=self.auth(host), json=invalid).status_code)
             self.assertEqual(403, client.post(url, headers=self.auth(observer), json={"figure": "ram"}).status_code)
             self.assertEqual(403, client.post(url, headers=self.auth(observer), json={"preset": "taunt"}).status_code)
-            for figure in ("keeper", "rook", "golem", "goblin", "elf", "hart", "moth", "drake", "ram", "owl", "lynx", "fox", "sprout", "orrery"):
+            for figure in ("rook", "golem", "goblin", "elf", "hart", "moth", "drake", "ram", "owl", "lynx", "fox", "sprout", "orrery"):
                 result = client.post(url, headers=self.auth(host), json={"figure": figure})
                 self.assertEqual(201, result.status_code, result.text)
                 self.assertEqual({"figure": figure}, result.json())

@@ -4,12 +4,20 @@ import argparse
 import ast
 from collections import OrderedDict
 import hashlib
-import json
 from pathlib import Path
 import sys
 from threading import Lock
 from typing import Any, Mapping
 
+
+if __package__:
+    from .tooling_io import read_json
+else:
+    import sys as _sys
+    _scripts_dir = str(Path(__file__).resolve().parent)
+    if _scripts_dir not in _sys.path:
+        _sys.path.insert(0, _scripts_dir)
+    from tooling_io import read_json
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -26,7 +34,7 @@ from quorune.rules.evidence import (
     capability_evidence_fingerprint,
     validate_capability_evidence_index,
 )
-from quorune.util import stable_json
+from quorune.util import stable_json_sha256 as _hash
 from quorune.rules.evidence_storage import (
     read_evidence_document,
     render_evidence_shards,
@@ -407,10 +415,6 @@ class EvidenceGenerationError(ValueError):
     pass
 
 
-def _hash(value: Any) -> str:
-    return hashlib.sha256(stable_json(value).encode("utf-8")).hexdigest()
-
-
 _TEST_ID_CACHE_LIMIT = 16384
 _TEST_ID_CACHE: OrderedDict[tuple[str, bytes], tuple[tuple[str, str], ...]] = OrderedDict()
 _TEST_ID_CACHE_LOCK = Lock()
@@ -533,7 +537,7 @@ def build_index(
         raise EvidenceGenerationError("declarations must be a list")
     known_rules = {
         row["rule_id"]
-        for row in json.loads(RULE_INDEX_PATH.read_text(encoding="utf-8"))[
+        for row in read_json(RULE_INDEX_PATH)[
             "rules"
         ]
     }

@@ -1,5 +1,5 @@
 import { type FormEvent, useEffect, useState } from "react";
-import { api, type Friendship, type ProfileActivity, type ProfileCommunity, type ProfileSummary } from "./api";
+import { api, errorMessage, type Friendship, type ProfileActivity, type ProfileCommunity, type ProfileSummary } from "./api";
 import { ProfileActivityView } from "./ProfileActivity";
 import "./profile-workflow.css";
 import { SystemAccountsPanel } from "./SystemAccountsPanel";
@@ -69,14 +69,14 @@ export function PrivateProfileCommunity() {
     setPending("friend");
     setProblem("");
     try {
-      const { friendship: next } = await (accept ? api.acceptFriend(friendship.id) : api.removeFriend(friendship.id));
+      const { friendship: next } = await (accept ? api.acceptFriend(friendship.id) : api.removeFriend(friendship.id, friendship.status));
       setCommunity((current) => current && {
         ...current,
         friends: current.friends?.flatMap((friend) => friend.id === friendship.id
           ? (next ? [{ ...friend, ...next }] : []) : [friend]),
       });
     } catch (caught) {
-      setProblem(caught instanceof Error ? caught.message : "Could not update this friendship.");
+      setProblem(errorMessage(caught, "Could not update this friendship."));
     } finally {
       setPending(undefined);
     }
@@ -222,10 +222,10 @@ export function PublicPlayerProfile({ id }: { id: string }) {
     try {
       const current = data.profile.friendship;
       const { friendship } = await (!current ? api.requestFriend(id)
-        : accept ? api.acceptFriend(current.id) : api.removeFriend(current.id));
+        : accept ? api.acceptFriend(current.id) : api.removeFriend(current.id, current.status));
       setData((prior) => prior?.profile.id === id ? { ...prior, profile: { ...prior.profile, friendship } } : prior);
     } catch (caught) {
-      setProblem(caught instanceof Error ? caught.message : "Could not update this friendship.");
+      setProblem(errorMessage(caught, "Could not update this friendship."));
     } finally {
       setSaving(false);
     }

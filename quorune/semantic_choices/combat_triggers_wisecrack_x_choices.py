@@ -35,29 +35,14 @@ from .model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    intent_completion,
+    legal_refs_choice_context,
+    shared_actor_source_fallback,
 )
-from .model import automatic_preparation, intent_completion
-from .model import legal_refs_choice_context
 
 
-def _extract_single_ref(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, (list, tuple)) and len(response) == 1 and isinstance(response[0], str):
-        return response[0]
-    if isinstance(response, Mapping):
-        for key in (
-            field_name,
-            "target_ref",
-            "object_ref",
-            "selected_ref",
-            "selected_refs",
-            "target_refs",
-            "refs",
-        ):
-            if key in response:
-                return _extract_single_ref(response[key], field_name)
-    raise SemanticChoiceError(f"Unsupported single-ref response: {type(response).__name__}")
+from .response_extraction import shared_extract_single_ref_object_selected as _extract_single_ref
 
 
 # ---------------------------------------------------------------------------
@@ -87,8 +72,7 @@ class WisecrackChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_35_version for {WISECRACK_NAME}"
             )
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         turn_seq = int(effect.get("turn_sequence", _current_turn_sequence(context)))
         legal = tuple(
             effect.get("legal_creature_refs")
@@ -148,8 +132,7 @@ class WisecrackChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_35_version for {WISECRACK_NAME}"
             )
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         turn_seq = int(effect.get("turn_sequence", _current_turn_sequence(context)))
         legal = set(
             effect.get("legal_creature_refs")
@@ -199,8 +182,7 @@ class X23DeadlyWeaponChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_35_version for {X23_DEADLY_WEAPON_NAME}"
             )
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         entering_ref = str(effect.get("entering_ref") or "")
         turn_seq = int(effect.get("turn_sequence", _current_turn_sequence(context)))
 
@@ -226,8 +208,7 @@ class X23DeadlyWeaponChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_35_version for {X23_DEADLY_WEAPON_NAME}"
             )
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         entering_ref = str(effect.get("entering_ref") or "")
         turn_seq = int(effect.get("turn_sequence", _current_turn_sequence(context)))
 

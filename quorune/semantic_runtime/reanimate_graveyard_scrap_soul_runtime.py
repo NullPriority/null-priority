@@ -22,7 +22,8 @@ import re
 from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
-from .context import SemanticNodeError
+from ..rules.p2_common import mana_value_from_cost
+from .context import SemanticNodeError, shared_bind_controller_source
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -74,25 +75,64 @@ _MANA_SYMBOL_RE = re.compile(r"\{([^}]+)\}")
 # Generic helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 
 
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
+from .state_access import current_turn_sequence_strict as _current_turn_sequence
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_f4d5c2a5 as _ensure_stats_list
+from .state_mutators import ensure_stats_list as _ensure_stats_list
 
 
-from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
+from .event_logging import log_sink_event as _log_event
 
 
-from .semantic_runtime_helpers_01 import shared_card_db_b94565c3 as _card_db
 
 
-from .semantic_runtime_helpers_02 import shared_card_record_b23eec89 as _card_record
+def _card_db(host_or_query: Any) -> Any | None:
+    card_db = getattr(host_or_query, "card_db", None)
+    if card_db is None:
+        engine = getattr(host_or_query, "engine", None)
+        card_db = getattr(engine, "card_db", None)
+    return card_db
 
 
-from .semantic_runtime_helpers_03 import shared_card_type_line_0bb50f46 as _card_type_line
+def _card_record(host_or_query: Any, card: Any) -> Any | None:
+    db = _card_db(host_or_query)
+    if db is None:
+        return None
+    oracle_id = getattr(card, "oracle_id", None)
+    if oracle_id:
+        lookup_oid = getattr(db, "by_oracle_id", None)
+        if callable(lookup_oid):
+            try:
+                rec = lookup_oid(oracle_id)
+                if rec is not None:
+                    return rec
+            except Exception:
+                pass
+    name = getattr(card, "printed_name", None) or getattr(card, "name", None)
+    if name:
+        lookup_name = getattr(db, "lookup", None)
+        if callable(lookup_name):
+            try:
+                return lookup_name(name)
+            except Exception:
+                pass
+    return None
+
+def _card_type_line(host_or_query: Any, card: Any) -> str:
+    rec = _card_record(host_or_query, card)
+    if rec is not None:
+        tl = getattr(rec, "type_line", None)
+        if isinstance(tl, str) and tl:
+            return tl
+    tl = getattr(card, "type_line", None)
+    if isinstance(tl, str) and tl:
+        return tl
+    return ""
+
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 
 def _card_types(host_or_query: Any, card: Any) -> tuple[set[str], set[str], set[str]]:
@@ -116,22 +156,7 @@ def _is_creature_or_planeswalker(host_or_query: Any, card: Any) -> bool:
 
 
 def _mana_value_from_cost(mana_cost: str | None) -> int:
-    if not mana_cost:
-        return 0
-    total = 0
-    for symbol in _MANA_SYMBOL_RE.findall(mana_cost):
-        sym = symbol.strip().upper()
-        if not sym or sym in ("X", "Y", "Z"):
-            continue
-        if sym.isdigit():
-            total += int(sym)
-        elif "/" in sym:
-            parts = sym.split("/")
-            nums = [int(p) for p in parts if p.isdigit()]
-            total += max(nums) if nums else 1
-        else:
-            total += 1
-    return total
+    return mana_value_from_cost(mana_cost)
 
 
 def _card_mana_value(host_or_query: Any, card: Any) -> int:
@@ -153,10 +178,18 @@ def _card_mana_value(host_or_query: Any, card: Any) -> int:
     return 0
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_cbfd3851 as _card_by_ref
+from .card_lookup import card_by_ref_str as _card_by_ref
 
 
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_3c16009b as _card_by_object_id
+from .state_access import resolve_state as shared_resolve_state_87928090
+
+def _card_by_object_id(host_or_query: Any, object_id: str) -> Any | None:
+    if not object_id:
+        return None
+    state = shared_resolve_state_87928090(host_or_query)
+    cards = getattr(state, "cards", None) or {}
+    return cards.get(object_id)
+
 
 
 def _move_card(
@@ -167,53 +200,23 @@ def _move_card(
     controller: str | None = None,
     exiling_controller: str | None = None,
 ) -> None:
-    """Move a card using ZoneTransitionOwner when available, else sink/state fallback."""
-    if callable(getattr(sink, "active_seats", None)):
-        from ..zone_transitions import ZoneTransitionOwner
-
-        owner = ZoneTransitionOwner(sink)
-        kwargs: dict[str, Any] = {}
-        if controller is not None and destination == "battlefield":
-            kwargs["controller"] = controller
-        if exiling_controller is not None and destination == "exile":
-            kwargs["exiling_controller"] = exiling_controller
-        owner.move_card(object_id, destination, **kwargs)
-        return
-
-    move_fn = getattr(sink, "move_card", None)
-    if callable(move_fn):
-        kwargs = {}
-        if controller is not None and destination == "battlefield":
-            kwargs["controller"] = controller
-        move_fn(object_id, destination, **kwargs)
-        return
-
+    """Move a card via ``dispatch_zone_move``."""
     state = _resolve_state(sink)
     card = state.cards.get(object_id)
     if card is None:
         raise SemanticNodeError(f"Card {object_id!r} not found in state")
-    old_zone = card.zone
-    old_owner = card.owner
-    old_controller = card.controller
-    # Remove from old zone list
-    for seat in (old_controller, old_owner):
-        pstate = state.players.get(seat)
-        if pstate is not None and old_zone in pstate.zones:
-            zlist = pstate.zones[old_zone]
-            if object_id in zlist:
-                zlist.remove(object_id)
-                break
-    # Place into destination zone
-    target_seat = controller if (destination == "battlefield" and controller) else old_owner
-    dest_pstate = state.players[target_seat]
-    dest_list = dest_pstate.zones.setdefault(destination, [])
-    if object_id not in dest_list:
-        dest_list.append(object_id)
-    card.zone = destination
-    if destination == "battlefield":
-        card.controller = target_seat
-    elif destination in ("graveyard", "hand", "exile"):
-        card.controller = old_owner
+    if not object_id:
+        return
+    dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
+            object_id,
+            destination,
+            controller=(controller or None) if destination == "battlefield" else None,
+            exiling_controller=(exiling_controller or None) if destination == "exile" else None,
+        ),
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -560,8 +563,6 @@ def bind_p2_b6_60_effect(
         or getattr(item, "source_object_id", "")
         or ""
     )
-    bound = dict(raw_effect)
-    bound["controller"] = controller
-    bound["source_ref"] = source_ref
+    bound = shared_bind_controller_source(raw_effect, controller, source_ref)
     bound["source_object_id"] = source_object_id
     return bound

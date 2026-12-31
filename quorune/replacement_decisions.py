@@ -275,6 +275,8 @@ def _quantity_followup_plan(plan: IntentPlan) -> bool:
     from .rules.token_mill_repeat import TokenMillRepeatIntent
     from .source_sacrifice_model import FixedSourceSacrificeIntent
     from .rules.library_bottom_results import LibraryBottomResultIntent
+    from .rules.graveyard_return_subtype_draw import ReturnGraveyardCardSubtypeDrawIntent
+    from .rules.subtype_gy_return_power_life import ReturnGraveyardCardSubtypePowerLifeIntent
     from .semantic_runtime.graveyard_card_result_intent import GraveyardCardCounterLifeIntent
     from .semantic_runtime.graveyard_exile_branch_intent import GraveyardExileBranchIntent
     from .semantic_runtime.graveyard_exile_token_intent import GraveyardExileTokenIntent
@@ -296,6 +298,7 @@ def _quantity_followup_plan(plan: IntentPlan) -> bool:
     from .rules.committed_mill_cards import uses_town_mill_hand_move
     from .rules.hand_entry_followup import uses_committed_hand_entry_life
     from .rules.reanimation_toughness_life import uses_returned_toughness_life
+    from .rules.keyword_counter_choice import uses_reanimation_keyword_counter_choice
     from .rules.reanimation_followup import CONDITIONAL_ELF_WARRIORS_VERSION, QUALITY_VERSION, REANIMATE_OPERATION
     from .phasing_model import uses_counted_creature_phase_hold
     from .public_zone_moves import FixedMixedZoneExileSpec, MixedZoneExileScope
@@ -315,6 +318,7 @@ def _quantity_followup_plan(plan: IntentPlan) -> bool:
             and OPTIONAL_DEATH_EXILE_FIELD in intent.effect)
         or isinstance(intent, DomainEffectIntent) and uses_committed_hand_entry_life(intent.effect)
         or isinstance(intent, DomainEffectIntent) and uses_returned_toughness_life(intent.effect)
+        or isinstance(intent, DomainEffectIntent) and uses_reanimation_keyword_counter_choice(intent.effect)
         or (isinstance(intent, DomainEffectIntent) and intent.operation == REANIMATE_OPERATION
             and "due_combat_departure_v1" in intent.effect)
         or (isinstance(intent, DomainEffectIntent) and intent.operation == REANIMATE_OPERATION
@@ -323,14 +327,20 @@ def _quantity_followup_plan(plan: IntentPlan) -> bool:
         or isinstance(intent, (EntryCountersIntent, TokenMillRepeatIntent, LibraryBottomResultIntent, EarthbendIntent, GraveyardCardCounterLifeIntent, GraveyardExileBranchIntent,
             GraveyardExileTokenIntent, GraveyardExileTypeOutcomeIntent, TargetedGraveyardExileOutcomeIntent,
             CommittedTargetExileIntent, ExileDistributedCopyIntent, ReturnedCreatureCounterIntent))
+        or isinstance(intent, ReturnGraveyardCardSubtypeDrawIntent)
+        or isinstance(intent, ReturnGraveyardCardSubtypePowerLifeIntent)
         or isinstance(intent, RandomGraveyardReturnIntent) and intent.selection.exile_for_cast
         or isinstance(intent, GraveyardRecyclingIntent) and intent.recycling.gain_life_for_nonlands
         or isinstance(intent, DistributedTokenCreationIntent) and (
             intent.reward_treasure_creators or bool(intent.exiled_power))
-        or isinstance(intent, FixedSourceSacrificeIntent) and intent.cast_participant is not None
+        or isinstance(intent, FixedSourceSacrificeIntent) and (
+            intent.cast_participant is not None or intent.create_spirits or intent.free_subset
+        )
         or isinstance(intent, ImpulseAccessIntent) and intent.schema_version in REPLACEMENT_RESUMABLE_IMPULSE_VERSIONS
         or isinstance(intent, DealFixedDamageSetIntent) and intent.gain_life_from_dealt
         or isinstance(intent, RemoveCountersIntent) and (intent.gain_life_from_removed or intent.mana_from_removed_charge)
+        or (isinstance(intent, DomainEffectIntent) and intent.operation == "bounce"
+            and "return_artifact_counter_version" in intent.effect)
         or isinstance(intent, ReturnPermanentToOwnerHandIntent) and (intent.draw_if_previously_controlled or intent.offer_plains_search)
         or (isinstance(intent, MovePublicZoneSetIntent) and isinstance(intent.spec, FixedMixedZoneExileSpec)
             and intent.spec.scope is MixedZoneExileScope.CONTROLLER_HAND_DRAW_AND_PLAY)
@@ -650,14 +660,21 @@ def _resume_mana_replacement(
     try:
         _validate_mana_payment_frame(host, restored.thaw_priority_frame())
         response = restored.thaw_priority_response()
-        if WHOLE_ZONE_COST_FRAME_FIELD in response and all(event.kind == "zone.change" for event in restored.batch.events):
+        from .semantic_runtime.graveyard_exile import direct_token_event_id, direct_token_is_pending
+
+        token_id = direct_token_event_id(restored.batch) if direct_token_is_pending(restored.batch) else None
+        if WHOLE_ZONE_COST_FRAME_FIELD in response and (
+            token_id or all(event.kind == "zone.change" for event in restored.batch.events)
+        ):
             frame = WholeZoneCostFrame.from_dict(response[WHOLE_ZONE_COST_FRAME_FIELD])
             response[WHOLE_ZONE_COST_FRAME_FIELD] = frame.append_selection(selection).to_dict()
             resume_mana_choice_capable_priority_action(
                 host, seat=restored.priority_seat, action=restored.priority_action, response=response,
             )
             return
-        if restored.priority_action == "combat_block_payment" and restored.resume_kind == "priority_action_cost":
+        if token_id:
+            event_id = token_id
+        elif restored.priority_action == "combat_block_payment" and restored.resume_kind == "priority_action_cost":
             from .rules.opponent_block_control import block_payment_mana_event_id
 
             pending = next_batch_replacement_choice(restored.batch, restored.effects)
@@ -679,7 +696,7 @@ def _resume_mana_replacement(
             )
     except ReplacementEffectError as exc:
         raise error_type(str(exc)) from exc
-    if restored.priority_action == 'activate' and len(restored.batch.events) > 1:
+    if not token_id and restored.priority_action == 'activate' and len(restored.batch.events) > 1:
         pending = next_batch_replacement_choice(restored.batch, restored.effects)
         if pending is None or pending.event_order_options or type(selection) is not str:
             raise error_type('Counted activation replacement choice disappeared')
@@ -773,11 +790,21 @@ def _resume_semantic_replacement(
             "Replacement continuation stack object no longer exists"
         )
     host._validate_semantic_frame(restored.thaw_semantic_frame(), item)
+    from .effect_runtime.cast_spell_suspend import bind_suspension_counter_choice
+
+    current_effect = restored.thaw_effect()
+    from .semantic_choices.manifest import resume_shuffled_pile
+
+    if resume_shuffled_pile(host, item, restored, current_effect, selection):
+        return
     try:
-        validate_counter_event_subjects(host, restored.batch.events)
+        replay = bind_suspension_counter_choice(host, item, current_effect, selection, restored.batch.events)
+        if replay is None:
+            validate_counter_event_subjects(host, restored.batch.events)
+        else:
+            selection = replay
     except CounterPlacementError as exc:
         raise error_type(str(exc)) from exc
-    current_effect = restored.thaw_effect()
     life_answers = current_effect.pop("_life_answers", None)
     from .rules.library_bottom_results import library_bottom_input_snapshot
 
@@ -823,6 +850,14 @@ def _resume_semantic_replacement(
 def _scope_replayed_event_choice(host, restored, pending, selection):
     from .rules.repeated_apnap_payment import is_payment_round
 
+    if restored.resume_kind == "semantic":
+        from .rules.cast_spell_suspend import EXTERNAL_VERSIONS, FIELD
+
+        effect = restored.thaw_effect()
+        if (effect.get("op") == "exile" and type(effect.get(FIELD)) is int
+                and effect[FIELD] in EXTERNAL_VERSIONS):
+            fields = {"effect_id": selection} if isinstance(selection, str) else dict(selection)
+            return {**fields, "event_id": fields.get("event_id", pending.event_id)}
     if restored.resume_kind == "semantic" and is_payment_round(restored.thaw_effect()):
         fields = {"effect_id": selection} if isinstance(selection, str) else dict(selection)
         return {**fields, "event_id": fields.get("event_id", pending.event_id)}
@@ -845,6 +880,25 @@ def _scope_replayed_event_choice(host, restored, pending, selection):
     return selection
 
 
+def _validate_entry_resume(
+    host: ReplacementDecisionHost,
+    batch: ReplacementEventBatch,
+    effects: tuple[ReplacementEffect, ...],
+    selection: str | Mapping[str, Any],
+    *,
+    error_type: type[Exception],
+) -> None:
+    from .zone_devour import validate_devour_resume
+    from .entry_results import validate_pending_amplify_reveals
+    from .rules.graveyard_entry_copy import validate_graveyard_copy_resume
+    validate_devour_resume(host, batch, effects, selection, error_type=error_type)
+    validate_graveyard_copy_resume(host, batch, effects, selection, error_type=error_type)
+    from .rules.linked_graveyard_entry import validate_linked_graveyard_resume
+
+    validate_linked_graveyard_resume(host, batch, effects, selection, error_type=error_type)
+    validate_pending_amplify_reveals(host, batch, effects, selection, error_type=error_type)
+
+
 def complete_replacement_order_choice(
     host: ReplacementDecisionHost,
     decision: Any,
@@ -863,6 +917,11 @@ def complete_replacement_order_choice(
         restored = ReplacementContinuation.from_dict(continuation)
     except ReplacementEffectError as exc:
         raise error_type(str(exc)) from exc
+    from .rules.entry_return_capability_shapes import ARTIFACT_RETURN_VERSION_FIELD
+
+    if (restored.effect is not None and ARTIFACT_RETURN_VERSION_FIELD in restored.effect
+            and set(response) - {"action", "label", "choice_schema", "replacement", "replacement_event"}):
+        raise error_type("The return replacement accepts only the offered destination choice")
     if restored.damage_proposal_ids and getattr(host.state, DAMAGE_PREVENTION_RESULT_VERSION_FIELD, None) != 1:
         raise error_type("The damage replacement record is missing its execution version")
     batch = restored.batch
@@ -885,21 +944,16 @@ def complete_replacement_order_choice(
     )
     selection = _bind_entry_card_name_choice(host, effects, response, selection, error_type=error_type)
     selection = _scope_replayed_event_choice(host, restored, pending, selection)
+    from .semantic_runtime.graveyard_exile import scope_direct_token_selection
+
+    selection = scope_direct_token_selection(batch, selection)
     from .semantic_runtime.zone_life_followup import zone_life_is_pending
 
     if zone_life_is_pending(batch):
         if type(selection) is not str or len(batch.events) != 1:
             raise error_type("A selected zone life result requires one scoped replacement choice")
         selection = {"effect_id": selection, "event_id": batch.events[0].event_id}
-    from .zone_devour import validate_devour_resume
-    from .entry_results import validate_pending_amplify_reveals
-    from .rules.graveyard_entry_copy import validate_graveyard_copy_resume
-    validate_devour_resume(host,batch,effects,selection,error_type=error_type)
-    validate_graveyard_copy_resume(host,batch,effects,selection,error_type=error_type)
-    from .rules.linked_graveyard_entry import validate_linked_graveyard_resume
-
-    validate_linked_graveyard_resume(host, batch, effects, selection, error_type=error_type)
-    validate_pending_amplify_reveals(host, batch, effects, selection, error_type=error_type)
+    _validate_entry_resume(host, batch, effects, selection, error_type=error_type)
     if restored.resume_kind=='opening_hand_entry':
         from .opening_hand import resume_opening_hand_replacement
         resume_opening_hand_replacement(host,restored,selection)

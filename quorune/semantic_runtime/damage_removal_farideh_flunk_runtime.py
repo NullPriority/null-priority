@@ -20,7 +20,7 @@ from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
 from ..rules.p2_common import apnap_order
-from .context import SemanticNodeError
+from .context import SemanticNodeError, shared_bind_controller_source, shared_resolve_state_cards
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -54,25 +54,65 @@ P2_B7_11_OPS: frozenset[str] = frozenset(
 # Generic helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 
 
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
+from .state_access import current_turn_sequence_strict as _current_turn_sequence
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_f4d5c2a5 as _ensure_stats_list
+from .state_mutators import ensure_stats_list as _ensure_stats_list
 
 
-from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
+from .event_logging import log_sink_event as _log_event
 
 
-from .semantic_runtime_helpers_01 import shared_card_db_b94565c3 as _card_db
 
 
-from .semantic_runtime_helpers_02 import shared_card_record_b23eec89 as _card_record
 
 
-from .semantic_runtime_helpers_03 import shared_card_type_line_0bb50f46 as _card_type_line
+def _card_db(host_or_query: Any) -> Any | None:
+    card_db = getattr(host_or_query, "card_db", None)
+    if card_db is None:
+        engine = getattr(host_or_query, "engine", None)
+        card_db = getattr(engine, "card_db", None)
+    return card_db
+
+
+def _card_record_b23eec89(host_or_query: Any, card: Any) -> Any | None:
+    db = _card_db(host_or_query)
+    if db is None:
+        return None
+    oracle_id = getattr(card, "oracle_id", None)
+    if oracle_id:
+        lookup_oid = getattr(db, "by_oracle_id", None)
+        if callable(lookup_oid):
+            try:
+                rec = lookup_oid(oracle_id)
+                if rec is not None:
+                    return rec
+            except Exception:
+                pass
+    name = getattr(card, "printed_name", None) or getattr(card, "name", None)
+    if name:
+        lookup_name = getattr(db, "lookup", None)
+        if callable(lookup_name):
+            try:
+                return lookup_name(name)
+            except Exception:
+                pass
+    return None
+
+def _card_type_line(host_or_query: Any, card: Any) -> str:
+    rec = _card_record_b23eec89(host_or_query, card)
+    if rec is not None:
+        tl = getattr(rec, "type_line", None)
+        if isinstance(tl, str) and tl:
+            return tl
+    tl = getattr(card, "type_line", None)
+    if isinstance(tl, str) and tl:
+        return tl
+    return ""
+
 
 
 def _card_types(host_or_query: Any, card: Any) -> tuple[frozenset[str], frozenset[str], frozenset[str]]:
@@ -84,10 +124,7 @@ def _card_types(host_or_query: Any, card: Any) -> tuple[frozenset[str], frozense
 
 
 def _is_creature(host_or_query: Any, card: Any) -> bool:
-    if card is None:
-        return False
-    types, _subtypes, _supertypes = _card_types(host_or_query, card)
-    return "creature" in types
+    return card is not None and "creature" in _card_types(host_or_query, card)[0]
 
 
 def _is_planeswalker(host_or_query: Any, card: Any) -> bool:
@@ -138,7 +175,7 @@ def _active_seats_in_apnap(state: Any, active_seat: str) -> tuple[str, ...]:
     return tuple(result)
 
 
-from .semantic_runtime_helpers_01 import shared_apply_damage_to_planeswalker_4ef69fda as _apply_damage_to_planeswalker
+from ..counter_state import remove_planeswalker_loyalty_unprevented as _apply_damage_to_planeswalker
 
 
 def _roll_d20(sink: Any, *, source_ref: str, controller: str) -> int:
@@ -202,8 +239,7 @@ def _roll_d20(sink: Any, *, source_ref: str, controller: str) -> int:
 
 def legal_faridehs_fireball_target_refs(host_or_query: Any) -> tuple[str, ...]:
     """Return sorted refs of all creatures and planeswalkers on the battlefield."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if getattr(card, "zone", None) != "battlefield":
@@ -217,8 +253,7 @@ def legal_faridehs_fireball_target_refs(host_or_query: Any) -> tuple[str, ...]:
 
 def legal_flunk_target_refs(host_or_query: Any) -> tuple[str, ...]:
     """Return sorted refs of all creatures on the battlefield."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if getattr(card, "zone", None) != "battlefield":
@@ -491,8 +526,6 @@ def bind_p2_b7_11_effect(
         or getattr(item, "source_object_id", "")
         or ""
     )
-    bound = dict(raw_effect)
-    bound["controller"] = controller
-    bound["source_ref"] = source_ref
+    bound = shared_bind_controller_source(raw_effect, controller, source_ref)
     bound["source_object_id"] = source_object_id
     return bound

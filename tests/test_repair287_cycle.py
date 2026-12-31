@@ -1,7 +1,6 @@
 import unittest
 from unittest.mock import patch
 
-from common import ROOT
 from tests import test_ordinary_cycling as ordinary
 from quorune.compiler.keyword_templates import keyword_mechanics
 from quorune.rules.activation import commit

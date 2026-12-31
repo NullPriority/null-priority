@@ -18,7 +18,7 @@ from .context import SemanticChoiceContext, SemanticChoiceQuery, SnapshotSemanti
 from .library_and_hand import prepare_private_library_partition
 from .scry import private_partition_rows
 from .model import (
-    AutoContinue, ScalarChoice, SemanticChoiceRequest,
+    ScalarChoice,
     LibraryPartitionChoice,
     SemanticChoiceCompletion,
     SemanticChoiceContinuation,

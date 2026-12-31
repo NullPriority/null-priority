@@ -6,19 +6,17 @@ import json,tempfile,unittest
 from unittest.mock import patch
 
 from common import ROOT
-from quorune.carddb import CardDatabase
 from quorune.characteristic_query_boundary_model import (
     BATTLEFIELD_FRONT_FACE_VERSION, characteristic_query_boundary_version,
 )
 from quorune.continuous_effect_model import Layer
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.model import GameConfig,GameState
 from quorune.record import authoritative_state_hash
 from quorune.record_state_provenance import format_state_versions,validate_state_versions
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 import test_bound_static_declarations as controls
 from native_database_fixture import native_database_teardown
+from fixture_db_support import attach_fixture_db_deck
 
 
 class CompletedCharacteristicQueryOwnerTests(unittest.TestCase):
@@ -93,9 +91,12 @@ class CompletedCharacteristicQueryNativeTests(unittest.TestCase):
             ROOT/'tests/fixtures/bound-static-declaration-cards.json',
             ROOT/'tests/fixtures/static-action-permission-cards.json',
             ROOT/'tests/fixtures/static-characteristic-setting-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Completed characteristic queries',[DeckEntry('Isamaru, Hound of Konda',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Isamaru, Hound of Konda'])
+        attach_fixture_db_deck(
+            cls,
+            path,
+            'Completed characteristic queries',
+            commander='Isamaru, Hound of Konda',
+        )
 
     tearDownClass = native_database_teardown()
 

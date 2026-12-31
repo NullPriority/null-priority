@@ -1,15 +1,63 @@
-"""Optional pay-life-equal-to-entrant's-power for that many +1/+1 counters (Madame Null)."""
+"""Typed entry life payments and power-based entry counter triggers."""
 
 from __future__ import annotations
 
 from collections.abc import Mapping
 import re
 
-from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..errors import GameRuleError
 from ..object_query import exact_numeric_characteristic
 from ..replacement.immutable import FrozenMap, thaw_value
-from .effect_shape_walkers import nested_effects
+from .dependency_validators import validate_effect_field_trigger_program
+
+
+LINKED_CAPABILITY = "artifact.etb_pay_any_life_linked_token_factory"
+LINKED_DEPENDENCIES = (LINKED_CAPABILITY, "life.change.effect", "token.creation.fixed_definition")
+LINKED_ENTRY_HANDLER_ID = "replacement.zone.entry-linked-life.v1"
+LINKED_LIFE_FIELD = "linked_entry_life"
+
+
+def linked_entry_handler() -> dict:
+    return {"handler_id": LINKED_ENTRY_HANDLER_ID, "schema_version": 1, "event": "zone.change"}
+
+
+def linked_token_effect() -> dict:
+    return {"op": "create_token", "controller": "$controller", "quantity": 1, LINKED_LIFE_FIELD: 1}
+
+
+def linked_program_dependencies(program) -> tuple[str, ...]:
+    """Admit only the as-entry writer or the untargeted, paid tap reader."""
+    from .dependency_validators import activation_matches_program, require_original_battlefield_activation
+    from .effect_shape_walkers import nested_effects
+    from ..util import stable_json
+
+    writer = any(row.get("handler_id") == LINKED_ENTRY_HANDLER_ID for row in program.handlers)
+    reader = any(LINKED_LIFE_FIELD in row for row in nested_effects(program.effects))
+    if not (writer or reader or LINKED_CAPABILITY in program.capability_dependencies):
+        return ()
+    error = "Linked life requires a single as-entry payment or its original paid tap activation"
+    if (writer == reader or program.target_schema is not None
+            or program.event_condition is not None or program.trigger_limit is not None):
+        raise ValueError(error)
+    if writer:
+        if ((program.active_zone, program.event) != ("all", "zone.change")
+                or program.cost_schema is not None or program.effects
+                or stable_json(thaw_value(program.handlers)) != stable_json([linked_entry_handler()])):
+            raise ValueError(error)
+    else:
+        ability = require_original_battlefield_activation(program, error)
+        from ..abilities import ActivatedAbility
+
+        expected = ActivatedAbility(
+            ability_id="ab2", line_index=1, oracle_line=ability.oracle_line, effect_text=ability.effect_text,
+            cost_text="{4}, {T}", tap_source=True, zones=("battlefield",),
+            mana={"B": 0, "C": 0, "G": 0, "GENERIC": 4, "R": 0, "U": 0, "W": 0},
+            builtin_semantic_key=program.key,
+        )
+        if (ability != expected or not activation_matches_program(program, ability)
+                or stable_json(thaw_value(program.effects)) != stable_json([linked_token_effect()])):
+            raise ValueError(error)
+    return LINKED_DEPENDENCIES
 
 
 OPERATION = "lose_life"
@@ -72,29 +120,26 @@ def matches_clause(text: str) -> bool:
 
 
 def program_dependencies(program) -> tuple[str, ...]:
-    if not any(FIELD in effect for effect in nested_effects((program.effects, program.handlers))):
+    deps = validate_effect_field_trigger_program(
+        program,
+        field=FIELD,
+        event=EVENT,
+        event_condition=EVENT_CONDITION,
+        expected_effects=(instruction(),),
+        dependencies=DEPENDENCIES,
+        error_message="Entry pay-life-equal-power counters requires its exact creature-entry trigger",
+    )
+    if not deps:
         return ()
-    if (
-        (program.event, program.active_zone) != (EVENT, "battlefield")
-        or FrozenMap(program.event_condition or {}) != FrozenMap(EVENT_CONDITION)
-        or program.target_schema is not None
-        or program.cost_schema is not None
-        or program.handlers
-        or program.trigger_limit is not None
-        or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage
-        or len(program.effects) != 1
-        or thaw_value(FrozenMap(program.effects[0])) != instruction()
-    ):
-        raise ValueError("Entry pay-life-equal-power counters requires its exact creature-entry trigger")
     try:
         validate_child(program.effects[0]["effects"][0])
     except (KeyError, IndexError, TypeError, ValueError) as exc:
         raise ValueError("Entry pay-life-equal-power counters child is malformed") from exc
-    return DEPENDENCIES
+    return deps
 
 
 def apply_entry_pay_life_counters(host, effect: Mapping, *, actor: str, operation: str, reason: str):
-    from ..continuous_effect_state import ResolutionEffectSource
+    from .scope_store_common import resolving_stack_item
     from ..counter_placement import CounterPlacementRequest, place_counters
     from ..life_state import LifeStateError, commit_life_payments, prepare_life_payment
 
@@ -102,8 +147,7 @@ def apply_entry_pay_life_counters(host, effect: Mapping, *, actor: str, operatio
     clean = {k: v for k, v in effect.items() if k not in ("_runtime_source", "reason", "_replacement_selections")}
     try:
         validate_child(clean)
-        source_meta = ResolutionEffectSource.from_effect(effect)
-        item = next((entry for entry in host.state.stack if entry.ref == source_meta.stack_ref), None)
+        source_meta, item = resolving_stack_item(host, effect)
         program = host.semantics.get(item.semantic_key) if item is not None else None
         if (
             item is None

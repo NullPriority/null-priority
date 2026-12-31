@@ -1,6 +1,7 @@
 """Lower the exact named-source attack and counted Saga counter result."""
 
-from _quorune_rules_native import native_saga_lore_reward_text
+from ..native_rules import native
+native_saga_lore_reward_text = native.native_saga_lore_reward_text
 
 from ..replacement.immutable import FrozenMap
 from ..rules.saga_lore_reward import TEMPLATE, saga_lore_reward_choice, source_attack_condition

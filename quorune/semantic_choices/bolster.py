@@ -7,6 +7,7 @@ from typing import Any, Mapping
 
 from ..object_query import ObjectQueryResult
 from ..replacement.immutable import FrozenMap
+from ..rules.distinct_public_names import distinct_public_name_count
 from ..semantic_runtime import PlaceCountersIntent, RecordChoiceIntent
 from .context import SemanticChoiceContext, SemanticChoiceQuery
 from .model import (
@@ -17,9 +18,11 @@ from .model import (
     SemanticChoicePreparation,
 )
 from .model import automatic_preparation, requested_preparation
+from .public_selection import shared_controlled_creature_rows
 
 
 _EFFECT_FIELDS = {"op", "player", "amount"}
+_DIFFERENTLY_NAMED_ARTIFACT_TOKENS_AMOUNT = "differently_named_artifact_tokens"
 _CONTINUATION_FIELDS = {
     *_EFFECT_FIELDS,
     "_actor",
@@ -28,42 +31,77 @@ _CONTINUATION_FIELDS = {
     "_source_ref",
     "_stack_label",
 }
+_DYNAMIC_CONTINUATION_FIELDS = {
+    *_CONTINUATION_FIELDS,
+    "_amount_source",
+}
 _COUNTER_NAME = "+1/+1"
 
 
-def _validated_effect(effect: Mapping[str, Any]) -> tuple[str, int]:
+def _validated_effect(effect: Mapping[str, Any]) -> tuple[str, int | None, str | None]:
     if set(effect) != _EFFECT_FIELDS:
         raise SemanticChoiceError("Bolster effect fields are malformed")
     player = effect.get("player")
     amount = effect.get("amount")
-    if (
-        effect.get("op") != "fixed_bolster"
-        or type(player) is not str
-        or not player
-        or type(amount) is not int
-        or amount <= 0
-    ):
+    if effect.get("op") != "fixed_bolster" or type(player) is not str or not player:
         raise SemanticChoiceError("Bolster effect values are malformed")
-    return player, amount
+    if amount == _DIFFERENTLY_NAMED_ARTIFACT_TOKENS_AMOUNT:
+        return player, None, _DIFFERENTLY_NAMED_ARTIFACT_TOKENS_AMOUNT
+    if type(amount) is not int or amount <= 0:
+        raise SemanticChoiceError("Bolster effect values are malformed")
+    return player, amount, None
+
+
+def _validated_continuation_effect(effect: Mapping[str, Any]) -> tuple[str, int]:
+    fields = set(effect)
+    if fields == _CONTINUATION_FIELDS:
+        player, amount, _ = _validated_effect(
+            {
+                "op": effect.get("op"),
+                "player": effect.get("player"),
+                "amount": effect.get("amount"),
+            }
+        )
+        assert amount is not None
+        return player, amount
+    if fields == _DYNAMIC_CONTINUATION_FIELDS:
+        player = effect.get("player")
+        amount = effect.get("amount")
+        if (
+            effect.get("op") != "fixed_bolster"
+            or effect.get("_amount_source") != _DIFFERENTLY_NAMED_ARTIFACT_TOKENS_AMOUNT
+            or type(player) is not str
+            or not player
+            or type(amount) is not int
+            or amount < 0
+        ):
+            raise SemanticChoiceError("Bolster continuation values are malformed")
+        return player, amount
+    raise SemanticChoiceError("Bolster continuation fields are malformed")
+
+
+def _distinct_artifact_token_count(
+    query: SemanticChoiceQuery,
+    player: str,
+) -> int:
+    return distinct_public_name_count(
+        row.public_rules_names
+        for row in query.objects(zones=("battlefield",), controller=player)
+        if (
+            row.controller == player
+            and row.token
+            and not row.phased_out
+            and not row.face_down
+            and "artifact" in row.types
+        )
+    )
 
 
 def _controlled_creatures(
     query: SemanticChoiceQuery,
     player: str,
 ) -> tuple[ObjectQueryResult, ...]:
-    creatures = tuple(
-        sorted(
-            (
-                row
-                for row in query.objects(
-                    zones=("battlefield",),
-                    controller=player,
-                )
-                if "creature" in row.types
-            ),
-            key=lambda row: row.ref,
-        )
-    )
+    creatures = shared_controlled_creature_rows(query, player)
     for row in creatures:
         if type(row.effective_toughness) is not int:
             raise SemanticChoiceError(
@@ -118,6 +156,7 @@ class FixedBolsterChoiceHandler:
     continuation_fields: tuple[str, ...] = (
         "player",
         "amount",
+        "_amount_source",
         "_actor",
         "_controlled_creatures",
         "_legal_refs",
@@ -142,26 +181,33 @@ class FixedBolsterChoiceHandler:
         effect: Mapping[str, Any],
         context: SemanticChoiceContext,
     ) -> SemanticChoicePreparation:
-        player, amount = _validated_effect(effect)
+        player, fixed_amount, amount_source = _validated_effect(effect)
         if player != context.actor:
             raise SemanticChoiceError(
                 "Bolster must be performed by the resolving controller"
             )
-        creatures = _controlled_creatures(context.query, player)
-        continuation = FrozenMap(
-            {
-                "op": self.operation,
-                "player": player,
-                "amount": amount,
-                "_actor": context.actor,
-                "_controlled_creatures": _creature_snapshot(creatures),
-                "_legal_refs": tuple(
-                    row.ref for row in _least_toughness_creatures(creatures)
-                ),
-                "_source_ref": context.source_ref,
-                "_stack_label": context.stack_label,
-            }
+        amount = (
+            _distinct_artifact_token_count(context.query, player)
+            if amount_source == _DIFFERENTLY_NAMED_ARTIFACT_TOKENS_AMOUNT
+            else fixed_amount
         )
+        assert amount is not None
+        creatures = _controlled_creatures(context.query, player)
+        continuation_data: dict[str, Any] = {
+            "op": self.operation,
+            "player": player,
+            "amount": amount,
+            "_actor": context.actor,
+            "_controlled_creatures": _creature_snapshot(creatures),
+            "_legal_refs": tuple(
+                row.ref for row in _least_toughness_creatures(creatures)
+            ),
+            "_source_ref": context.source_ref,
+            "_stack_label": context.stack_label,
+        }
+        if amount_source is not None:
+            continuation_data["_amount_source"] = amount_source
+        continuation = FrozenMap(continuation_data)
         if not creatures:
             return automatic_preparation(
                 continuation_effect=continuation,
@@ -202,15 +248,7 @@ class FixedBolsterChoiceHandler:
         query: SemanticChoiceQuery,
     ) -> SemanticChoiceCompletion:
         effect = continuation.effect
-        if set(effect) != _CONTINUATION_FIELDS:
-            raise SemanticChoiceError("Bolster continuation fields are malformed")
-        player, amount = _validated_effect(
-            {
-                "op": effect.get("op"),
-                "player": effect.get("player"),
-                "amount": effect.get("amount"),
-            }
-        )
+        player, amount = _validated_continuation_effect(effect)
         if player != effect.get("_actor"):
             raise SemanticChoiceError("Bolster continuation actor changed")
         raw_selected = response.get("objects", response.get("cards"))
@@ -246,6 +284,20 @@ class FixedBolsterChoiceHandler:
         label = effect.get("_stack_label")
         if type(label) is not str or not label:
             raise SemanticChoiceError("Bolster stack label is malformed")
+        record_intent = RecordChoiceIntent(
+            actor=player,
+            event_code="keyword_action.bolster.chosen",
+            message=f"{player} chose {selected[0]} for Bolster.",
+            details=FrozenMap(
+                {
+                    "stack": continuation.stack_ref,
+                    "object": selected[0],
+                    "amount": amount,
+                }
+            ),
+        )
+        if amount == 0:
+            return SemanticChoiceCompletion(intents=(record_intent,))
         return SemanticChoiceCompletion(
             intents=(
                 PlaceCountersIntent(
@@ -256,18 +308,7 @@ class FixedBolsterChoiceHandler:
                     reason=label,
                     source_ref=source_ref,
                 ),
-                RecordChoiceIntent(
-                    actor=player,
-                    event_code="keyword_action.bolster.chosen",
-                    message=f"{player} chose {selected[0]} for Bolster.",
-                    details=FrozenMap(
-                        {
-                            "stack": continuation.stack_ref,
-                            "object": selected[0],
-                            "amount": amount,
-                        }
-                    ),
-                ),
+                record_intent,
             )
         )
 

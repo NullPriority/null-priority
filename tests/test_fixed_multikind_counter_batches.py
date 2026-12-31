@@ -4,7 +4,6 @@ from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
-from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -24,7 +23,6 @@ from quorune.projection import StateProjector
 from quorune.record import (
     authoritative_state_hash,
     checkpoint_envelope,
-    replay_record,
 )
 from quorune.replacement_effects import (
     ReplacementContinuation,
@@ -52,24 +50,18 @@ from quorune.semantic_choices.intent_replacement import (
 )
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantics import SemanticProgram
-from scripts.build_test_database import build_fixture_database
+from fixture_db_support import build_fixture_card_database
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from card_setup_support import make_battlefield_card_instance
+from engine_advance_support import enter_main_grant_and_reset_checkpoint
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
 
 
 def focused_card_database(directory: str) -> CardDatabase:
-    database = Path(directory) / "fixed-multikind-counters.sqlite3"
-    build_fixture_database(
-        [
-            ROOT / "tests" / "fixtures" / "scryfall-exact-lists.json",
-            ROOT / "tests" / "fixtures" / "counter-replacement-cards.json",
-        ],
-        database,
-    )
-    return CardDatabase(database)
+    return build_fixture_card_database(directory, "fixed-multikind-counters.sqlite3", ('scryfall-exact-lists.json', 'counter-replacement-cards.json'))
 
 
 class FixedCounterBatchCompilerTests(unittest.TestCase):
@@ -387,17 +379,8 @@ class FixedCounterBatchRuntimeTests(unittest.TestCase):
         from common import register_current_fixture_programs
         register_current_fixture_programs(self.db, engine.semantics, (record,),
                                           profile=engine.state.config.review_profile)
-        card = CardInstance(
-            object_id=f"fixture:{ref}",
-            ref=ref,
-            oracle_id=record.oracle_id,
-            printed_name=record.name,
-            owner=seat,
-            controller=seat,
-            zone="battlefield",
-            zone_timestamp=engine.state.event_sequence + 1,
-            known_to=list(engine.seats),
-            revealed_to=list(engine.seats),
+        card = make_battlefield_card_instance(
+            engine, record, seat, ref, card_cls=CardInstance
         )
         engine.state.cards[card.object_id] = card
         engine.state.players[seat].zones["battlefield"].append(card.object_id)
@@ -650,14 +633,7 @@ class FixedCounterBatchRuntimeTests(unittest.TestCase):
             players=4, seed=12260904
         )
         engine = session.engine
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
-        engine._grant_priority("A")
-        engine._issue_priority("A")
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        enter_main_grant_and_reset_checkpoint(session, 'A', checkpoint_fn=checkpoint_envelope)
 
         for seat in engine.seats:
             result = scenario.accepted_action(self, session.act, f"pilot:{seat}", {"action_id": "pass"})

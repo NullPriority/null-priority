@@ -35,6 +35,7 @@ from scripts.build_test_database import build_fixture_database
 from test_granted_skulk import record
 import test_paid_entry_copy as paid_actions
 from native_database_fixture import native_database_teardown, finish_bound_native_database
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 FIXTURE = ROOT / 'tests/fixtures/multikicker-entry-counter-cards.json'
@@ -205,9 +206,7 @@ class MultikickerRuntimeTests(unittest.TestCase):
             if a.get('card') == card.ref and a['id'].startswith('cast:'))
         option = next(o for o in row['cost_options'] if ('+multikicker:' in o['id']) == (count > 0))
         command = {'action_id': row['id'], 'cost_option': option['id'], 'pay': 'auto', 'multikicker_count': count}
-        before = authoritative_state_hash(session.state)
-        self.assertFalse(session.act('pilot:B', command).ok)
-        self.assertEqual(before, authoritative_state_hash(session.state))
+        assert_rejected_action_preserves_state_hash(self, session, 'pilot:B', command)
         result = scenario.accepted_action(self, session.act, 'pilot:A', command)
         return command, option
 
@@ -273,9 +272,7 @@ class MultikickerRuntimeTests(unittest.TestCase):
         options = session.packet('pilot:A', full=True)['decision']['ctx']['options']
         selected = next(row['id'] for row in options if scales.ref in row['id'])
         command = {'action_id': 'choose', 'choices': {'replacement': selected}}
-        before = authoritative_state_hash(session.state)
-        self.assertFalse(session.act('pilot:B', command).ok)
-        self.assertEqual(before, authoritative_state_hash(session.state))
+        assert_rejected_action_preserves_state_hash(self, session, 'pilot:B', command)
         self.assertTrue(session.act('pilot:A', command).ok)
         self.resolve(session)
         self.assertEqual(6, session.state.cards[card.object_id].counters['+1/+1'])

@@ -1,0 +1,251 @@
+.guest-return-slot:empty { display: none; }
+.guest-return {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .75rem 1.25rem;
+  margin-block: .75rem;
+  padding: 1rem;
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line-strong);
+  border-radius: 1rem;
+}
+.guest-return p { flex: 1 1 24rem; margin: 0; overflow-wrap: anywhere; }
+.guest-return > div { display: flex; flex-wrap: wrap; gap: .5rem; }
+.guest-return button { white-space: normal; }
+
+.account-panel {
+  --gutter: clamp(1rem, 2.5vw, 1.75rem);
+  width: min(61rem, calc(100vw - 1.5rem));
+  max-width: none;
+  max-height: calc(100dvh - 2rem);
+  margin: auto;
+  padding: 0;
+  overflow: hidden;
+  overscroll-behavior: contain;
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line-strong);
+  border-radius: 1rem;
+  box-shadow: 0 1.5rem 5rem #0009;
+  overflow-wrap: anywhere;
+}
+
+.account-panel::backdrop { background: rgb(3 10 14 / 77%); }
+.account-panel[open], .account-summary, .account-options, .account-email, .account-warning {
+  display: grid;
+  gap: .7rem;
+  min-width: 0;
+}
+.account-panel[open] { grid-template-rows: auto minmax(0, 1fr) auto; gap: 0; }
+.account-panel:has(.account-warning) { max-width: 31rem; }
+.account-warning-actions {
+  border-block-start: 1px solid var(--border, #47606a);
+  padding-block-start: .8rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .65rem;
+}
+.account-warning-actions .account-exit { color: #ffbcab; }
+.account-panel :is(.account-warning, .account-columns) {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 1rem var(--gutter);
+  scroll-padding: 1rem;
+}
+.account-columns {
+  display: grid;
+  align-items: start;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.13fr);
+  gap: var(--gutter);
+}
+.account-columns > :last-child { padding-left: var(--gutter); border-left: 1px solid var(--line); }
+.account-columns .account-options { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; }
+.account-columns .account-options > * { min-width: 0; padding: .5rem .65rem; font-size: .875rem; }
+.account-columns .account-options button:disabled { opacity: 1; color: var(--muted); font-weight: 500; border-color: var(--line); }
+.account-columns .account-linked { flex-wrap: wrap; gap: .25rem; }
+.account-panel header, .account-actions, .account-linked, .account-panel footer {
+  display: flex;
+  align-items: center;
+  gap: .8rem;
+  justify-content: space-between;
+}
+.account-panel header {
+  padding: .8rem var(--gutter);
+  border-bottom: 1px solid var(--line);
+  background: linear-gradient(115deg, var(--surface-soft), var(--surface));
+}
+.account-panel header > div { flex: 1; min-width: 0; }
+.account-panel .account-edit { flex: none; }
+.account-panel :is(h2, h3, p), .entry-form .account-email h3 { margin: 0; }
+.account-panel h2 { font-size: clamp(1.5rem, 4vw, 1.85rem); }
+.account-panel h2:focus { outline: none; }
+.account-panel h3, .entry-form .account-email h3 { font-size: 1.12rem; }
+.account-panel p, .account-email p { color: var(--muted); font-size: .9rem; line-height: 1.45; }
+.account-panel .account-eyebrow {
+  color: var(--accent);
+  font-size: .8rem;
+  font-weight: 650;
+  margin-bottom: .35rem;
+}
+.account-panel button.account-close {
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  padding: .25rem;
+  font-size: 1.45rem;
+  line-height: 1;
+}
+.account-methods, .account-email label { display: grid; gap: .65rem; }
+.account-methods .account-options > button, .account-email button, .account-panel button {
+  min-height: 2.75rem;
+  letter-spacing: normal;
+  text-transform: none;
+  line-height: 1.3;
+  font-size: .95rem;
+  white-space: normal;
+}
+.account-methods .account-options > button { margin-top: 0; }
+.account-panel .account-options > button, .account-linked {
+  min-height: 3rem;
+  padding: .7rem .85rem;
+  border-radius: .65rem;
+  text-align: left;
+  justify-content: flex-start;
+}
+.account-linked {
+  justify-content: space-between;
+  background: color-mix(in srgb, var(--accent) 7%, transparent);
+  border: 1px solid var(--line);
+  font-size: .95rem;
+}
+.account-linked span { font-size: .85rem; color: var(--accent); text-align: right; }
+.account-email { gap: .9rem; }
+.account-email input { width: 100%; min-width: 0; font-size: 1rem; }
+.account-actions { flex-wrap: wrap; gap: .3rem; }
+.account-panel footer { padding: .7rem var(--gutter); border-top: 1px solid var(--line); background: var(--surface-raised); }
+.account-panel footer p { max-width: 65ch; font-size: .83rem; }
+.account-panel .account-exit { flex: none; }
+.account-warning strong { color: var(--ink); }
+.account-panel [role="alert"], .entry-form .account-email [role="alert"], .entry-form .account-problem {
+  padding: .8rem;
+  border-inline-start: .2rem solid #ecaa85;
+  background: #823e292e;
+  color: #ffe1cd;
+}
+.welcome-shell .entry-form .account-methods:not(:has(.account-options)) h2 { font-size: 1.2rem; }
+.welcome-shell .entry-form .account-options { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.welcome-shell .entry-form .account-options > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+.account-discord { gap: .45rem; }
+.account-discord h3:not(:first-child) { border-top: 1px solid var(--line); padding-top: .75rem; }
+.account-discord label, .account-audio label {
+  align-items: center;
+  min-height: 2.75rem;
+  gap: .75rem;
+  font-size: .9rem;
+  font-weight: 600;
+  letter-spacing: normal;
+  text-transform: none;
+  color: var(--ink);
+}
+.account-discord label {
+  grid-template-columns: 1fr auto;
+  cursor: pointer;
+  padding: .45rem .75rem;
+  background: var(--surface-raised);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+.account-discord label:hover { border-color: var(--line-strong); }
+.account-discord input {
+  grid-area: 1 / 2;
+  appearance: none;
+  display: grid;
+  align-items: center;
+  width: 2.5rem;
+  height: 1.4rem;
+  margin: 0;
+  padding: .15rem;
+  border-radius: 2rem;
+  cursor: inherit;
+}
+.account-discord input::before {
+  content: "";
+  width: 1rem;
+  height: 1rem;
+  background: var(--muted);
+  border-radius: 50%;
+}
+.account-discord input:checked { background: var(--accent); border-color: var(--accent); }
+.account-discord input:checked::before { justify-self: end; background: var(--accent-ink); }
+.account-discord label:has(:disabled) { opacity: .6; cursor: not-allowed; }
+.account-panel :is(input, summary):focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.account-panel .account-status { border-left: 2px solid var(--accent); padding-left: .65rem; }
+.account-discord summary, .account-audio summary {
+  color: var(--accent);
+  cursor: pointer;
+  font-size: .9rem;
+  padding-block: .75rem;
+  min-height: 2.75rem;
+}
+.account-audio { min-width: 0; }
+.account-audio h3, .account-audio > div { display: flex; align-items: center; justify-content: space-between; gap: .65rem; }
+.account-audio h3 span { font-size: .8rem; font-weight: 500; color: var(--muted); }
+.account-audio > div { margin-top: .5rem; }
+.account-audio label {
+  flex: 1;
+  min-width: 0;
+  grid-template-columns: 6em minmax(0, 1fr) 4.5ch;
+  font-variant-numeric: tabular-nums;
+}
+.account-audio input {
+  min-width: 0;
+  min-height: 2.75rem;
+  padding: 0;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+.account-audio button {
+  display: grid;
+  place-items: center;
+  min-width: 2.75rem;
+  padding: .4rem;
+  color: var(--accent);
+  background: var(--surface-raised);
+  border-color: var(--line-strong);
+}
+.account-audio details button { padding-inline: .85rem; margin-top: .5rem; }
+.account-channels {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 1.25rem;
+}
+.account-channels label { grid-template-columns: 1fr auto; gap: 0; }
+.account-channels input { grid-area: 2 / 1 / 3 / -1; }
+@media (forced-colors: active) {
+  .account-discord input { appearance: auto; }
+  .account-discord input::before { content: none; }
+}
+@media (max-width: 49rem), (max-height: 34rem) {
+  .account-panel[open] { display: block; overflow-y: auto; scroll-padding-top: 7rem; max-height: calc(100dvh - 1rem); }
+  .account-panel :is(.account-warning, .account-columns) { overflow: visible; }
+  .account-panel header { position: sticky; top: 0; z-index: 1; padding-block: .6rem; gap: .5rem; }
+  .account-panel h2 { font-size: 1.3rem; }
+  .account-panel .account-edit { padding-inline: .6rem; font-size: .85rem; }
+  .account-panel .account-eyebrow { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+  .account-panel .account-columns { padding-block: 1rem; }
+}
+@media (max-width: 49rem) {
+  .account-panel { width: min(34rem, calc(100vw - 1rem)); }
+  .account-columns { grid-template-columns: minmax(0, 1fr); }
+  .account-columns > :last-child { padding: 1rem 0 0; border-left: none; border-top: 1px solid var(--line); }
+}
+@media (max-width: 460px) {
+  .account-panel footer { align-items: stretch; flex-direction: column; }
+  .account-audio label { gap: .45rem; }
+  .account-columns .account-options > * { padding-inline: .45rem; font-size: .8rem; }
+  .welcome-shell .entry-form .account-options { grid-template-columns: minmax(0, 1fr); }
+}

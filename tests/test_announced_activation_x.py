@@ -14,9 +14,7 @@ from common import ROOT
 from quorune.abilities import ActivatedAbility, parse_activated_abilities, reduced_requirements
 from quorune.activation_x import ANNOUNCED_ACTIVATION_X_CAPABILITY, chosen_activation_x
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
 from quorune.compiler.activation_x_costs import announced_x_activation_cost
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
@@ -25,9 +23,119 @@ from scripts.build_test_database import build_fixture_database
 from test_granted_skulk import record
 import test_scalar_mill_wording as controls
 from native_database_fixture import native_database_teardown, finish_bound_native_database
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class AnnouncedActivationXCompilerTests(unittest.TestCase):
+    def test_selected_artifact_tap_x_exact_source_and_strict_registration(self):
+        from common import resolve_pinned_card_db
+        from quorune.activation_x import ARTIFACT_TAP_X_CAPABILITY
+        from quorune.carddb import CardDatabase
+        from quorune.card_programs import bind_card_program_runtime
+        from quorune.card_programs.adapters import compile_best_available_card_program
+        from quorune.semantics import SemanticRegistry
+
+        registry = load_default_capability_registry()
+        with CardDatabase(resolve_pinned_card_db()) as db:
+            card = db.by_oracle_id("2c0de95f-4269-439c-a1bc-faa11348b185")
+            self.assertEqual("Relentless March — {X}, {T}, Tap X untapped artifacts you control: "
+                             "Target opponent loses X life.", card.oracle_text)
+            ir = compile_oracle_card(card, capability_registry=registry, capability_profile="commander_review")
+            self.assertEqual("exact", ir.status, ir.material_residuals)
+            node, = ir.faces[0].nodes
+            self.assertEqual(1, node.cost["announced_x_symbols"])
+            self.assertTrue(node.cost["tap_source"])
+            self.assertEqual("tap_announced_artifacts", node.cost["choices"][0]["k"])
+            self.assertLessEqual({ARTIFACT_TAP_X_CAPABILITY, ANNOUNCED_ACTIVATION_X_CAPABILITY},
+                                 set(node.capability_dependencies))
+            program = compile_best_available_card_program(
+                db, card, semantic_registry=SemanticRegistry(), capability_registry=registry,
+                capability_profile="commander_review",
+            )
+            report = bind_card_program_runtime(program, capability_registry=registry, profile="commander_review")
+            self.assertTrue(report["strict_capability_ready"], report)
+            binding, = report["ability_bindings"]
+            self.assertTrue(binding["strict"])
+            self.assertFalse(binding["unregistered_legacy_operations"])
+
+    def test_selected_artifact_tap_x_rejects_price_schema_and_result_mutants(self):
+        text = "{X}, {T}, Tap X untapped artifacts you control: Target opponent loses X life."
+        raw, = parse_activated_abilities(card_name="Test", oracle_text=text, keywords=())
+        typed = announced_x_activation_cost(raw)
+        self.assertTrue(typed.compiled_cost)
+        self.assertEqual(typed, ActivatedAbility.from_dict(typed.to_dict()))
+        choice, = typed.choices
+        for changes in ({"another": False}, {"count": True}, {"count": 1}, {"card_type": "creature"},
+                        {"zone": "graveyard"}, {"count_parameter": "x"}):
+            with self.subTest(choice=changes), self.assertRaises(ValueError):
+                replace(choice, **changes)
+        for changes in ({"tap_source": False}, {"announced_x_symbols": 2}, {"choices": ()},
+                        {"effect_text": "Each opponent loses X life."}, {"sorcery_speed": True}):
+            with self.subTest(ability=changes), self.assertRaises(ValueError):
+                replace(typed, **changes)
+        registry = load_default_capability_registry()
+        for changed in (text.replace("untapped", "tapped"), text.replace("opponent", "player"),
+                        text.replace("artifacts", "creatures"), text.replace("{X}", "{X}{X}")):
+            with self.subTest(unsupported=changed):
+                ir = compile_oracle_card(record(changed, "Artifact Creature"),
+                                         capability_registry=registry, capability_profile="commander_review")
+                self.assertTrue(ir.material_residuals)
+        from common import resolve_pinned_card_db
+        from quorune.carddb import CardDatabase
+
+        with CardDatabase(resolve_pinned_card_db()) as db:
+            card = db.by_oracle_id("2c0de95f-4269-439c-a1bc-faa11348b185")
+            self._verified_artifact_tap_withdrawals(card, registry)
+
+    def _verified_artifact_tap_withdrawals(self, card, registry):
+        from copy import deepcopy
+        from capability_evidence_support import build_verified_capability_registry
+        from quorune.activation_x import ARTIFACT_TAP_X_CAPABILITY
+        from quorune.rules.evidence_storage import read_evidence_document
+        from scripts.update_capability_evidence import discover_tests
+
+        profile = "commander_review"
+        authorities = {ANNOUNCED_ACTIVATION_X_CAPABILITY, "activation.selected_tap.fixed",
+                       "quantity_expression.declared_effect_amount", "target.revalidate_resolution"}
+        owner = registry.capability(ARTIFACT_TAP_X_CAPABILITY)
+        self.assertEqual(authorities, set(owner["dependencies"]))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
+        declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
+        tests = set(discover_tests(ROOT).values())
+
+        def compile_card(current):
+            return compile_oracle_card(card, capability_registry=current, capability_profile=profile)
+
+        original = compile_card(registry)
+        self.assertEqual("exact", original.status, original.material_residuals)
+        control = registry.closure([ARTIFACT_TAP_X_CAPABILITY], profile=profile)
+        self.assertTrue(control.trusted)
+        observed = {}
+        for missing in sorted(authorities | {ARTIFACT_TAP_X_CAPABILITY}):
+            value = deepcopy(raw)
+            next(row for row in value["capabilities"] if row["id"] == missing).update(
+                status="blocked", blockers=["Withdrawn announced artifact tap authority"])
+            withdrawn = build_verified_capability_registry(
+                value, declaration_source=declarations, discovered_test_ids=tests,
+            )
+            self.assertTrue(withdrawn.evidence_fingerprint)
+            closure = withdrawn.closure([ARTIFACT_TAP_X_CAPABILITY], profile=profile)
+            marker = "status:" + missing + ":blocked"
+            self.assertFalse(closure.trusted)
+            self.assertIn(marker, closure.blockers)
+            self.assertNotIn("evidence_index:unverified", closure.blockers)
+            denied = compile_card(withdrawn)
+            reasons = [b for residual in denied.material_residuals for b in residual.blockers]
+            self.assertNotEqual("exact", denied.status)
+            self.assertTrue(any(marker in b for b in reasons), (missing, reasons))
+            self.assertFalse(any("evidence_index:unverified" in b for b in reasons), reasons)
+            observed[missing] = dict(registry=withdrawn.fingerprint, evidence=withdrawn.evidence_fingerprint,
+                                     closure=closure.fingerprint, reason=marker, residuals=len(denied.material_residuals))
+        self.assertEqual(control.fingerprint,
+                         registry.closure([ARTIFACT_TAP_X_CAPABILITY], profile=profile).fingerprint)
+        self.assertEqual(original.semantic_hash, compile_card(registry).semantic_hash)
+        return observed
+
     def test_corpus_assurance_requires_the_printed_cost_and_activation_x_authority(self):
         from quorune.compiler.target_effect_corpus_assurance import TargetEffectCorpusCollector, TargetEffectAssuranceError
         registry = load_default_capability_registry()
@@ -115,7 +223,11 @@ class AnnouncedActivationXRuntimeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'activation-X.sqlite3'
-        build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/announced-x-activation-cards.json'],path)
+        fixtures = ROOT / "tests/fixtures"
+        build_fixture_database([fixtures / filename for filename in (
+            "bound-effect-program-cards.json", "announced-x-activation-cards.json",
+            "p2-support-catalog.json", "activation-view-equivalence-cards.json",
+        )], path)
         finish_bound_native_database(cls, path, deck_name='Activation X', land_count=20)
 
     tearDownClass = native_database_teardown(temporary_attribute='temp')
@@ -128,6 +240,308 @@ class AnnouncedActivationXRuntimeTests(unittest.TestCase):
         for viewer in 'ABD':self.assertNotIn(private.ref,json.dumps(session.packet('pilot:'+viewer,full=True)))
         self.assertIn(private.ref,json.dumps(session.packet('pilot:C',full=True)))
         return self.replay(session,load=True)
+
+    def test_artifact_tap_x_zero_and_priority_timing(self):
+        for i, state in enumerate(("ready", "sick", "tapped")):
+            with self.subTest(state=state):
+                game = self.session(71304200 + i)
+                source = self.add(game.engine, "Necron Overlord")
+                source.acquired_control_turn_count = game.state.players["A"].turns_begun if state == "sick" else -1
+                source.tapped = state == "tapped"
+                self.prepare(game, actor="A", active="B")
+                self.checkpoint(game)
+                actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+                offered = [a for a in actions if a["id"].startswith("activate:" + source.ref + ":")]
+                command = {"action_id": "activate:" + source.ref + ":ab1", "targets": ["B"], "x": 0,
+                           "cost_objects": [], "pay": "auto"}
+                if state != "ready":
+                    self.assertFalse(offered)
+                    assert_rejected_action_preserves_state_hash(self, game, "pilot:A", command)
+                    continue
+                action, = offered
+                self.assertEqual(0, action["choice_schema"]["x"]["maximum"])
+                command["action_id"] = action["id"]
+                assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
+                for targets in ([], ["A"], ["B", "C"]):
+                    assert_rejected_action_preserves_state_hash(self, game, "pilot:A", {**command, "targets": targets})
+                scenario.accepted_action(self, game.act, "pilot:A", command)
+                self.assertEqual([0], [item.x_value for item in game.state.stack])
+                self.assertTrue(game.state.cards[source.object_id].tapped)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(40, game.state.players["B"].life)
+                self.replay(game, load=True)
+
+    def test_artifact_tap_x_issued_cost_target_and_private_replay(self):
+        from quorune.activation_x import announced_artifact_tap_dependencies
+        from quorune.mana_provenance import add_mana
+
+        game = self.session(71304210)
+        source = self.add(game.engine, "Necron Overlord")
+        source.acquired_control_turn_count = -1
+        body = self.add(game.engine, "Generic Bound Mentor")
+        body.acquired_control_turn_count = game.state.players["A"].turns_begun
+        tool = self.add(game.engine, "Panacea")
+        private = self.add(game.engine, "Generic Bound Growth", seat="C", zone="hand")
+        add_mana(game.state.players["A"], {"C": 2}, restriction="x_cost_only")
+        self.prepare(game, mana={"U": 1})
+        self.checkpoint(game)
+        self.assertTrue(self.binding(game, source)["strict_capability_ready"])
+        program, = (row for row in game.engine.semantics.programs_for_oracle(source.oracle_id, event="activate")
+                    if row.effects)
+        self.assertTrue(announced_artifact_tap_dependencies(program))
+        descriptor, = program.handlers
+        for change, reason in (
+            ({"mana": {**program.cost_schema["mana"], "GENERIC": 1}}, "no fixed mana"),
+            ({"mana": {**program.cost_schema["mana"], "B": 1}}, "no fixed mana"),
+            ({"choices": []}, "price marker"),
+            ({"announced_x_symbols": None}, "price marker"),
+        ):
+            with self.subTest(coordinated=change):
+                # Simulate coordinated drift after initial descriptor validation.
+                # The binder must reject it even if both mutable views agree.
+                mutant = replace(program, cost_schema={**program.cost_schema, **change})
+                mutant.handlers = [{**descriptor, "ability": {**descriptor["ability"], **change}}]
+                with self.assertRaisesRegex(ValueError, reason):
+                    announced_artifact_tap_dependencies(mutant)
+                rejected = bind_semantic_program_runtime(mutant, capability_registry=self.registry,
+                                                         profile="commander_review")
+                self.assertFalse(rejected["strict"], rejected)
+                self.assertTrue(any("runtime_announced_artifact_tap:invalid:" in b for b in rejected["blockers"]),
+                                rejected)
+        for mutant in (
+            replace(program, cost_schema={k: v for k, v in program.cost_schema.items()
+                                          if k != "announced_x_symbols"}),
+            replace(program, cost_schema={**program.cost_schema, "choices": []}),
+            replace(program, cost_schema={**program.cost_schema, "tap_source": False}),
+            replace(program, effects=({"op": "lose_life", "player": "$controller", "amount": 1},)),
+            replace(program, target_schema={**program.target_schema, "player_relation": "any"}),
+        ):
+            bound = bind_semantic_program_runtime(mutant, capability_registry=self.registry, profile="commander_review")
+            self.assertFalse(bound["strict"], bound)
+        action = self.action(game, source)
+        field = action["choice_schema"]["cost_objects"]
+        self.assertEqual(("tap", "x", 0, 2), (field["payment"], field["count_from"], field["minimum"], field["maximum"]))
+        self.assertEqual({body.ref, tool.ref}, set(field["legal_refs"]))
+        scenario.accepted_action(self, game.act, "pilot:A", {
+            "action_id": action["id"], "x": 2, "cost_objects": [tool.ref, body.ref], "targets": ["D"], "pay": "auto",
+        })
+        self.assertEqual(1, sum(game.state.players["A"].mana_pool.values()))
+        self.assertEqual([2], [item.x_value for item in game.state.stack])
+        self.assertEqual(40, game.state.players["D"].life)
+        for card in (source, body, tool):
+            self.assertTrue(game.state.cards[card.object_id].tapped)
+            self.assertEqual("battlefield", game.state.cards[card.object_id].zone)
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual([40, 40, 40, 38], [game.state.players[seat].life for seat in "ABCD"])
+        self.private_replay(game, private)
+
+        self._artifact_tap_commit_omission()
+
+    def _artifact_tap_commit_omission(self):
+        from quorune.rules import activation_costs
+
+        commit = activation_costs.commit_fixed_tap_cost
+        seen = []
+
+        def omit_second(host, plan, *, tap_source=False):
+            # Feed the real mutation owner a well-formed but incomplete plan.
+            self.assertTrue(tap_source)
+            self.assertEqual(2, plan.cost.count)
+            self.assertEqual(2, len(plan.selected))
+            seen.append(plan.selected[-1].object_ref)
+            shorter = replace(plan, cost=replace(plan.cost, count=1), selected=plan.selected[:1])
+            return commit(host, shorter, tap_source=tap_source)
+
+        def observe():
+            game = self.session(71304215)
+            source = self.add(game.engine, "Necron Overlord")
+            source.acquired_control_turn_count = -1
+            first = self.add(game.engine, "Panacea", ref="tool-first")
+            second = self.add(game.engine, "Sands of Delirium", ref="tool-second")
+            self.prepare(game, mana={"C": 2})
+            self.checkpoint(game)
+            action = self.action(game, source)
+            result = game.act("pilot:A", {"action_id": action["id"], "targets": ["D"], "x": 2,
+                                          "cost_objects": [first.ref, second.ref], "pay": "auto"})
+            self.assertTrue(result.ok, result.summary)
+            self.assertEqual([2], [item.x_value for item in game.state.stack])
+            self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
+            self.assertEqual(40, game.state.players["D"].life)
+            self.assertIsNone(self.resolve(game))
+            self.assertEqual(38, game.state.players["D"].life)
+            return tuple(game.state.cards[c.object_id].tapped for c in (source, first, second))
+
+        expected = (True, True, True)
+        before = observe()
+        self.assertEqual(expected, before)
+        with patch.object(activation_costs, "commit_fixed_tap_cost", omit_second):
+            omitted = observe()
+        self.assertEqual(["tool-second"], seen)
+        self.assertEqual((True, True, False), omitted)
+        with self.assertRaises(AssertionError):
+            self.assertEqual(expected, omitted)
+        self.assertIs(activation_costs.commit_fixed_tap_cost, commit)
+        restored = observe()
+        self.assertEqual(expected, restored)
+        return dict(before=before, omitted=omitted, restored=restored, interceptions=len(seen))
+
+    def test_artifact_tap_x_rejects_stale_double_payment_and_rolls_back(self):
+        self._assert_artifact_tap_offer_budget()
+        game = self.session(71304211)
+        source = self.add(game.engine, "Necron Overlord")
+        source.acquired_control_turn_count = -1
+        ring = self.add(game.engine, "Sol Ring")
+        tool = self.add(game.engine, "Panacea")
+        tapped = self.add(game.engine, "Whetwheel")
+        tapped.tapped = True
+        enemy = self.add(game.engine, "Sands of Delirium", seat="B")
+        bear = self.add(game.engine, "Grizzly Bears")
+        self.prepare(game)
+        self.checkpoint(game)
+        action = self.action(game, source)
+        self.assertEqual([tool.ref], action["choice_schema"]["cost_objects"]["legal_refs"])
+        self.assertEqual([tool.ref], action["cost_summary"]["choose_cost"][0]["legal_refs"])
+        self.assertEqual(1, action["choice_schema"]["x"]["maximum"])
+        self.assertEqual(1, action["choice_schema"]["cost_objects"]["maximum"])
+        command = {"action_id": action["id"], "targets": ["C"], "x": 1, "cost_objects": [tool.ref], "pay": "auto"}
+        invalid = [{"cost_objects": [bad]} for bad in (source.ref, ring.ref, tapped.ref, enemy.ref, bear.ref, "stale")]
+        invalid.extend({"x": value} for value in (None, -1, True, "1", 1.5, 0, 2))
+        invalid.extend([{"x": 2, "cost_objects": [tool.ref, tool.ref]}, {"pay_mana": False},
+                        {"check_summoning_sickness": False}, {"cost_cards": [tool.ref]}])
+        for change in invalid:
+            with self.subTest(change=change):
+                assert_rejected_action_preserves_state_hash(self, game, "pilot:A", {**command, **change})
+        scenario.accepted_action(self, game.act, "pilot:A", command)
+        self.assertTrue(all(game.state.cards[c.object_id].tapped for c in (source, ring, tool)))
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(39, game.state.players["C"].life)
+        self.replay(game, load=True)
+
+        # Either Ring can be selected while the other pays mana. Selecting
+        # both would leave no payer, even though X=2 has a valid selection.
+        joint = self.session(71304213)
+        leader = self.add(joint.engine, "Necron Overlord")
+        leader.acquired_control_turn_count = -1
+        first = self.add(joint.engine, "Sol Ring", ref="ring-first")
+        second = self.add(joint.engine, "Sol Ring", ref="ring-second")
+        spare = self.add(joint.engine, "Panacea")
+        self.prepare(joint)
+        self.checkpoint(joint)
+        offer = self.action(joint, leader)
+        self.assertEqual({first.ref, second.ref, spare.ref}, set(offer["choice_schema"]["cost_objects"]["legal_refs"]))
+        self.assertEqual(2, offer["choice_schema"]["x"]["maximum"])
+        paired = {"action_id": offer["id"], "targets": ["D"], "x": 2, "pay": "auto"}
+        assert_rejected_action_preserves_state_hash(
+            self, joint, "pilot:A", {**paired, "cost_objects": [first.ref, second.ref]},
+        )
+        scenario.accepted_action(self, joint.act, "pilot:A", {**paired, "cost_objects": [first.ref, spare.ref]})
+        self.assertTrue(all(joint.state.cards[c.object_id].tapped for c in (leader, first, second, spare)))
+        self.assertIsNone(self.resolve(joint))
+        self.assertEqual(38, joint.state.players["D"].life)
+
+        from quorune.rules.activation.commit import commit_activation
+        from quorune.rules.activation.model import ActivationProposalError, ActivationProposalRequest
+        from quorune.rules.activation.proposal import build_activation_proposal
+
+        stale = self.session(71304212)
+        leader = self.add(stale.engine, "Necron Overlord")
+        leader.acquired_control_turn_count = -1
+        chosen = self.add(stale.engine, "Panacea")
+        self.prepare(stale, mana={"C": 1})
+        submission = {"source": leader.ref, "ability": "ab1", "pay": "auto", "x": 1,
+                      "cost_objects": [chosen.ref], "targets": ["B"]}
+        request = ActivationProposalRequest.from_submission("A", submission)
+        plan = build_activation_proposal(stale.engine, request, record_optimization=False)
+        chosen.tapped = True
+        before = authoritative_state_hash(stale.state)
+        with self.assertRaises(ActivationProposalError):
+            commit_activation(stale.engine, plan, submission)
+        self.assertEqual(before, authoritative_state_hash(stale.state))
+
+    def _assert_artifact_tap_offer_budget(self):
+        from quorune import cost_payments
+        from quorune.mana import ManaMode, ManaSource
+        from quorune.rules.activation import announced_artifact_payment as payment
+
+        game = self.session(71304214)
+        engine = game.engine
+        source = self.add(engine, "Necron Overlord")
+        source.acquired_control_turn_count = -1
+        self.prepare(game)
+        ability, = (a for a in engine._activated_abilities(source) if a.chooses_activation_x)
+        colors = "WUBRGC"
+        alternatives = [
+            tuple(ManaMode({color: 1}) for bit, color in enumerate(colors) if mask & (1 << bit))
+            for mask in range(1, 31)
+        ]
+        treasure = tuple(ManaMode({c: 1}, side_effects=({"op": "sacrifice_source"},)) for c in colors)
+        mixed = [(), (ManaMode({"C": 1}),), (ManaMode({"R": 3}),), (ManaMode({"G": 3}),)]
+        for modes, pool, maximum in (
+            (alternatives, 0, 15),
+            ([treasure] * 1000 + [()] * 500, 0, 750),
+            (mixed, 2, 3),
+        ):
+            with self.subTest(candidates=len(modes)):
+                refs = [f"artifact-{i}" for i in range(len(modes))]
+                sources = [ManaSource(ref, ref, "Mana source", choices)
+                           for ref, choices in zip(refs, modes, strict=True) if choices]
+                game.state.players["A"].mana_pool["C"] = pool
+                # Bound work structurally. An accidental subset search must fail
+                # on its first scalar probe instead of exhausting a large board.
+                with (patch.object(engine, "available_mana_sources", return_value=sources) as discover,
+                      patch.object(engine, "_target_snapshot", side_effect=lambda ref: {"object_id": ref}),
+                      patch.object(payment, "activation_requirements", wraps=payment.activation_requirements) as price,
+                      patch.object(cost_payments, "cost_affordability_quote",
+                                   return_value=self.fail) as quote):
+                    legal, ceiling = payment.artifact_tap_x_offer(engine, "A", source, ability, refs, ("B",))
+                self.assertEqual(refs, legal)
+                self.assertEqual(maximum, ceiling)
+                self.assertLessEqual(price.call_count, 1 + len(refs).bit_length())
+                self.assertLessEqual(discover.call_count, 1)
+                self.assertLessEqual(quote.call_count, 1)
+
+        # Force the planner route, where only one candidate can fund a
+        # two-mana price while the others remain free for selected taps.
+        payers = [ManaSource(str(i), str(i), "Mana source", (ManaMode({"C": n}),))
+                  for i, n in enumerate((1, 1, 2))]
+        game.state.players["A"].mana_pool["C"] = 0
+        with patch.object(engine, "available_mana_sources", return_value=payers):
+            pay = cost_payments.cost_affordability_quote(engine, "A", spend_context=None)
+            ids = frozenset(p.object_id for p in payers)
+            self.assertTrue(pay({"GENERIC": 2}, source_budget=(ids, 1)))
+            self.assertFalse(pay({"GENERIC": 3}, source_budget=(ids, 1)))
+            self.assertTrue(pay({"GENERIC": 3}, source_budget=(ids, 2)))
+            self.assertFalse(pay({"GENERIC": 1}, source_budget=(ids, 0)))
+
+    def test_artifact_tap_x_resolves_independently_and_rechecks_opponent(self):
+        for i, remove_source in enumerate((True, False)):
+            with self.subTest(remove_source=remove_source):
+                game = self.session(71304220 + i)
+                source = self.add(game.engine, "Necron Overlord")
+                source.acquired_control_turn_count = -1
+                tool = self.add(game.engine, "Panacea")
+                removal = self.add(game.engine, "Disenchant", zone="hand")
+                self.prepare(game, mana={"C": 2, "W": 1})
+                self.checkpoint(game)
+                scenario.accepted_action(self, game.act, "pilot:A", {
+                    "action_id": self.action(game, source)["id"], "x": 1, "cost_objects": [tool.ref],
+                    "targets": ["C"], "pay": "auto",
+                })
+                if remove_source:
+                    self.cast(game, "A", removal, [source.ref])
+                else:
+                    self.until(game, lambda s: s.state.pending_decision.kind == "priority"
+                               and s.pending_principals() == ["pilot:C"])
+                    scenario.accepted_action(self, game.act, "pilot:C",
+                                             {"action_id": "concede", "choices": {"confirm_concede": True}})
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual("graveyard" if remove_source else "battlefield", game.state.cards[source.object_id].zone)
+                self.assertTrue(game.state.cards[tool.object_id].tapped)
+                self.assertEqual(39 if remove_source else 40, game.state.players["C"].life)
+                self.assertEqual([40] * 3, [game.state.players[seat].life for seat in "ABD"])
+                self.replay(game, load=True)
 
     def test_unknown_body_and_partial_sibling_cannot_expose_paid_x_activation(self):
         for index,name in enumerate(('Generic Unknown X','Generic Partial X','Ent-Draught Basin')):
@@ -577,9 +991,7 @@ class HybridAnnouncedSacrificeRuntimeTests(unittest.TestCase):
                 if row["id"].startswith("activate:" + source.ref + ":")]
 
     def reject(self, session, principal, response):
-        before = authoritative_state_hash(session.state)
-        result = scenario.rejected_action(self, session.act, "pilot:" + principal, response)
-        self.assertEqual(before, authoritative_state_hash(session.state))
+        assert_rejected_action_preserves_state_hash(self, session, "pilot:" + principal, response)
 
     def test_original_hybrid_announced_sacrifice_executes_both_arms_and_replays(self):
         for seed, x, mana, color, expected in (

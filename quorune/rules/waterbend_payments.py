@@ -7,7 +7,8 @@ from ..object_query import ObjectQueryResult, object_query_result
 
 
 def can_tap_for_waterbend(row: ObjectQueryResult, actor: str) -> bool:
-    from _quorune_rules_native import native_ward_waterbend_can_tap
+    from ..native_rules import native
+    native_ward_waterbend_can_tap = native.native_ward_waterbend_can_tap
     return native_ward_waterbend_can_tap(
         row.controller == actor, row.zone == "battlefield", row.tapped, row.phased_out,
         "artifact" in row.types, "creature" in row.types,

@@ -11,7 +11,6 @@ from ..carddb import CardRecord
 from ..enchant_spec import SimpleEnchantSpec
 from .direct_target import direct_permanent_target_spec
 from .generated_program_identity import generated_ability_id
-from .ir_model import OracleNode
 
 ROLE_TOKEN_CAPABILITY = 'token.creation.predefined_role'
 ROLE_TOKEN_MECHANIC = 'predefined-role-token'
@@ -27,7 +26,7 @@ ROLE_DEFINITIONS = {
 }
 _CREATION = re.compile(
     r'Create a (?P<role>Cursed|Monster|Royal|Sorcerer|Virtuous|Wicked|Young Hero) Role token '
-    r'attached to (?P<subject>(?:up to one )?(?:another )?target creature(?: you control| an opponent controls)?|it)\.', re.I)
+    r'attached to (?P<subject>(?:up to one )?(?:another |other )?target creature(?: you control| an opponent controls)?|it)\.', re.I)
 
 
 def role_creation_parts(text: str):
@@ -39,7 +38,12 @@ def role_creation_parts(text: str):
     if subject.casefold() == 'it':
         return role, '$source.zone_object', None
     optional = subject.casefold().startswith('up to one ')
-    direct = direct_permanent_target_spec(subject.removeprefix('up to one '))
+    target_subject = subject[len('up to one '):] if optional else subject
+    if target_subject.casefold().startswith('other target '):
+        if not optional:
+            return None
+        target_subject = 'another ' + target_subject[len('other '):]
+    direct = direct_permanent_target_spec(target_subject)
     if direct is None:
         return None
     schema = direct.to_target_schema()
@@ -141,7 +145,9 @@ def role_token_nodes(*, record, face_id, node_id, line, material_line, span, sou
     match = re.search(r'Create a (?:Cursed|Monster|Royal|Sorcerer|Virtuous|Wicked|Young Hero) Role token attached to [^.]+\.', material_line, re.I)
     if match is None:
         return None
-    from _quorune_rules_native import native_shared_target_monster_role, native_shared_target_royal_role
+    from ..native_rules import native
+    native_shared_target_monster_role = native.native_shared_target_monster_role
+    native_shared_target_royal_role = native.native_shared_target_royal_role
     from ..rules.role_token_shapes import SHARED_MONSTER_TARGET_TEMPLATE, SHARED_ROYAL_TARGET_TEMPLATE
 
     shared_target = None
@@ -155,6 +161,29 @@ def role_token_nodes(*, record, face_id, node_id, line, material_line, span, sou
     if parsed is None:
         return None
     role, target_ref, target_schema = parsed
+    prefix = ()
+    first = material_line[:match.start()].rstrip()
+    if ("sorcery" in printed_card_types and match.end() == len(material_line)
+            and match[0].casefold() == "create a wicked role token attached to up to one target creature you control."
+            and first.casefold() in {"destroy target creature or enchantment.", "target opponent discards two cards."}):
+        from .typed_token_ability_nodes import _spell_outer_node
+
+        # Each printed target is independent. The spell composer scopes both references,
+        # including the optional recipient, and keeps the Role children on their own span.
+        if not line.startswith(material_line):
+            return None
+        required = _spell_outer_node(
+            node_id=f"{node_id}:before-role", line=first, shell=first,
+            span=replace(span, end=span.start + len(first)), source_name=source_name,
+            effect_template=effect_template, trusted_mechanics=trusted_mechanics,
+            capability_registry=capability_registry, capability_profile=capability_profile,
+        )
+        if required is None or required.target_schema is None:
+            return None
+        prefix = (required,)
+        line = line[match.start():]
+        span = replace(span, start=span.start + match.start())
+        material_line = match[0]
     compiled = role_definition_children(role=role, record=record, face_id=face_id, node_id=node_id,
         line=line, span=span, capability_registry=capability_registry, capability_profile=capability_profile)
     if compiled is None:
@@ -212,4 +241,4 @@ def role_token_nodes(*, record, face_id, node_id, line, material_line, span, sou
             return None
         result.append(replace(node, capability_dependencies=deps, capability_closure=bound.reachable,
             capability_profile=bound.profile, capability_fingerprint=bound.fingerprint))
-    return (*result, *children)
+    return (*prefix, *result, *children)

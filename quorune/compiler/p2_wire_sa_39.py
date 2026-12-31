@@ -22,21 +22,19 @@ from ..rules.p2_sa_39 import (
     compile_leonardo_faces,
     compile_mole_module_faces,
 )
-from .p2_face_registry import P2FaceHandler
+from .p2_face_registry import register_face_handler
 
-P2_FACE_HANDLERS = (
-    P2FaceHandler(
-        face_names=frozenset({LEONARDO_NAME}),
-        compile_fn=compile_leonardo_faces,
-        source="p2_wire_sa_39",
-        required_capabilities=LEONARDO_DEPENDENCIES,
-    ),
-    P2FaceHandler(
-        face_names=frozenset({MOLE_MODULE_NAME}),
-        compile_fn=compile_mole_module_faces,
-        source="p2_wire_sa_39",
-        required_capabilities=MOLE_MODULE_DEPENDENCIES,
-    ),
+register_face_handler(
+    frozenset({LEONARDO_NAME}),
+    compile_leonardo_faces,
+    source="p2_wire_sa_39",
+    required_capabilities=LEONARDO_DEPENDENCIES,
+)
+register_face_handler(
+    frozenset({MOLE_MODULE_NAME}),
+    compile_mole_module_faces,
+    source="p2_wire_sa_39",
+    required_capabilities=MOLE_MODULE_DEPENDENCIES,
 )
 
-__all__ = ["P2_FACE_HANDLERS"]
+__all__ = []

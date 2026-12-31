@@ -1,7 +1,6 @@
 """Compiler wiring and Scryfall-rulings tests for ``quorune.compiler.p2_wire_pw_loyalty``."""
 
 from __future__ import annotations
-from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 import os
@@ -10,6 +9,10 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
+from capability_registry_support import (
+    registry_excluding_caps,
+    promote_fragment_entries_trusted_registry,
+)
 # Inlined from declarative spec p2_wire_specs/sb_4.json
 _WIRED_CARD_NAMES = ('Jace, Architect of Thought', 'Gideon Jura', 'Nahiri, the Harbinger', 'Nissa, Steward of Elements', 'Ral Zarek', 'Ugin, the Ineffable', 'Ajani, Strength of the Pride')
 _WIRED_CAPABILITY_IDS = ('trigger.delayed.until_next_turn_opponent_attack_shrink', 'library.select.reveal_top_three_opponent_two_piles', 'library.search.each_player_nonland_exile_free_cast', 'combat.requirement.target_opponent_attack_planeswalker_next_turn', 'permanent.exile.enchantment_or_tapped_artifact_or_creature', 'library.search.artifact_or_creature_entry_haste_delayed_return', 'library.look.top_land_or_loyalty_bounded_creature_entry', 'permanent.animate.up_to_two_lands_untap_5_5_flying_haste_eot', 'permanent.tap_then_untap_distinct_pair', 'turn.extra.uncalled_five_coin_flips', 'zone.exile.face_down_top_linked_spirit_departure_return', 'permanent.exile.life_threshold_self_and_opponent_artifacts_creatures')
@@ -33,63 +36,22 @@ def _load_db() -> CardDatabase:
 
 
 def _registry_with_fragment_caps_trusted() -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    caps = list(raw.get("capabilities", []))
-    by_id = {entry["id"]: idx for idx, entry in enumerate(caps)}
-
-    fragment = json.loads(_FRAGMENT_PATH.read_text(encoding="utf-8"))
-    for entry in fragment["capabilities"]:
-        tests = list(entry.get("tests", []))
-        short_tests = [t.rsplit(".", 1)[-1] for t in tests]
-        pos_tests = [t for t in short_tests if "all_eight_cards_exact" in t or "rulings" in t] or short_tests[:1]
-        neg_tests = [t for t in short_tests if "fail_closed" in t] or short_tests[:1]
-        promoted = {
-            "applicability": {
-                "summary": f"Wired p2-pw-loyalty capability {entry['id']}",
-                "inputs": ["Exact planeswalker loyalty activation and canonical game state"],
-                "outputs": ["Deterministic state mutation or exact compiler-wired OracleNode"],
-                "exclusions": ["Unwired planeswalker abilities outside p2-pw-loyalty"],
-            },
-            "blockers": [],
-            "dependencies": list(entry.get("dependencies", [])),
-            "dependency_fail_closed_rationale": "Fails closed via explicit_capabilities_gate when capability is missing or untrusted.",
-            "dependency_fail_closed_status": "passed",
-            "id": entry["id"],
-            "implementation_components": list(entry.get("implementation_components", [])),
-            "implementation_mutation_rationale": "Removing the capability or mutating required_capabilities blocks exact compilation.",
-            "implementation_mutation_status": "killed",
-            "interaction_tests": short_tests,
-            "multiplayer_tests": short_tests,
-            "negative_tests": neg_tests,
-            "official_rules": list(entry.get("official_rules", [])),
-            "positive_tests": pos_tests,
-            "privacy_tests": short_tests,
-            "replay_tests": short_tests,
-            "required_evidence": ["positive", "negative", "interaction", "replay", "multiplayer", "privacy"],
-            "status": "trusted",
-            "supported_profiles": list(entry.get("supported_profiles", ["traditional", "commander_duel", "commander_review"])),
-            "version": entry.get("version", 1),
-        }
-        if entry["id"] in by_id:
-            caps[by_id[entry["id"]]] = promoted
-        else:
-            caps.append(promoted)
-
-    default_reg = load_default_capability_registry()
-    raw["capabilities"] = caps
-    reg = CapabilityRegistry(raw)
-    reg.mark_evidence_verified(default_reg.evidence_fingerprint)
-    return reg
+    return promote_fragment_entries_trusted_registry(
+        _FRAGMENT_PATH,
+        registry_path=_DEFAULT_REGISTRY_PATH,
+        summary_prefix='Wired p2-pw-loyalty capability',
+        inputs=['Exact planeswalker loyalty activation and canonical game state'],
+        outputs=['Deterministic state mutation or exact compiler-wired OracleNode'],
+        exclusions=['Unwired planeswalker abilities outside p2-pw-loyalty'],
+        positive_tokens=['all_eight_cards_exact', 'rulings'],
+        negative_tokens=['fail_closed'],
+        dependency_fail_closed_rationale='Fails closed via explicit_capabilities_gate when capability is missing or untrusted.',
+        implementation_mutation_rationale='Removing the capability or mutating required_capabilities blocks exact compilation.',
+    )
 
 
 def _registry_without_fragment_caps() -> CapabilityRegistry:
-    default_reg = load_default_capability_registry()
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    excluded = set(_WIRED_CAPABILITY_IDS)
-    raw["capabilities"] = [entry for entry in raw.get("capabilities", []) if entry.get("id") not in excluded]
-    reg = CapabilityRegistry(raw)
-    reg.mark_evidence_verified(default_reg.evidence_fingerprint)
-    return reg
+    return registry_excluding_caps(*_WIRED_CAPABILITY_IDS, registry_path=_DEFAULT_REGISTRY_PATH, use_default_fingerprint=True)
 
 
 class _MiniHost:

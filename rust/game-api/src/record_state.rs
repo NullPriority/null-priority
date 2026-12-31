@@ -2,6 +2,7 @@
 
 mod history;
 
+use crate::checkpoint_io::invalid;
 use crate::{decision::CheckpointCapability, record_layout::RECORD_SCHEMA_VERSION};
 use history::{
     OPPORTUNITIES, OpportunityHistory, OpportunityInput, OpportunityPrefix, authoritative_hash,
@@ -160,6 +161,7 @@ impl VerifiedCheckpoint {
             previous: self,
             edits: BTreeMap::new(),
             additions: Vec::new(),
+            last_step_skip: None,
         }
     }
 }
@@ -168,6 +170,9 @@ pub struct CheckpointDraft<'a> {
     previous: &'a VerifiedCheckpoint,
     edits: BTreeMap<String, Option<Box<RawValue>>>,
     additions: Vec<Box<RawValue>>,
+    // The event journal is external to checkpoint state. Keep the cursor for
+    // consecutive proposals in this draft only, never as a new v3 wire field.
+    pub(crate) last_step_skip: Option<(u64, u64)>,
 }
 
 pub struct EncodedCheckpoint {
@@ -396,8 +401,4 @@ fn state_member<T: serde::de::DeserializeOwned>(
         .get(name)
         .and_then(|value| serde_json::from_str(value.get()).ok())
         .ok_or_else(|| invalid("Checkpoint is missing a typed state identity"))
-}
-
-fn invalid(message: &'static str) -> io::Error {
-    io::Error::new(io::ErrorKind::InvalidData, message)
 }

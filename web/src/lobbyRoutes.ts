@@ -1,14 +1,20 @@
 export const PUBLIC_GALLERY_PATH = "/artwork/templates/";
 export const ARTWORK_GALLERY_PATH = "#/artwork/templates";
 
-export type AdministrationSection = "accounts" | "roles" | "permissions" | "matches" | "artwork" | "performance" | "dashboard" | "analytics" | "tokens";
+export type AdministrationSection = "accounts" | "roles" | "permissions" | "matches" | "artwork" | "performance"
+  | "dashboard" | "analytics" | "tokens" | "animations" | "configuration";
 
 export type LobbyRoute =
   | { kind: "lobby" }
   | { kind: "gallery" }
   | { kind: "invite"; code: string }
+  | { kind: "invitation"; id: string }
+  | { kind: "friend-request"; id: string }
+  | { kind: "inbox" }
   | { kind: "public" }
   | { kind: "ai-games" }
+  | { kind: "local-ai"; difficulty?: 5; duel?: true }
+  | { kind: "campaign" }
   | { kind: "practice" }
   | { kind: "tutorials"; course?: "gameplay" | "board" | "editor" | "match" }
   | { kind: "administration"; section?: AdministrationSection; profile?: string }
@@ -49,6 +55,11 @@ export type LobbyNavigationGuard = (leave: (replaceFragment?: string) => void) =
 const INVITE_CODE = /^[A-Za-z0-9_-]{20,64}$/;
 
 export function parseLobbyRoute(hash: string): LobbyRoute {
+  if (hash === "#/inbox") return { kind: "inbox" };
+  const friend = /^#\/friend-requests\/([a-f0-9]{32})$/.exec(hash);
+  if (friend) return { kind: "friend-request", id: friend[1] };
+  const invitation = /^#\/invitations\/([a-f0-9]{32})$/.exec(hash);
+  if (invitation) return { kind: "invitation", id: invitation[1] };
   const code = hash.startsWith("#/invite/") ? hash.slice("#/invite/".length) : "";
   if (INVITE_CODE.test(code)) return { kind: "invite", code };
   const watch = /^#\/watch\/([0-9a-f]{32})$/.exec(hash);
@@ -56,6 +67,10 @@ export function parseLobbyRoute(hash: string): LobbyRoute {
   if (hash === ARTWORK_GALLERY_PATH) return { kind: "gallery" };
   if (hash === "#/public") return { kind: "public" };
   if (hash === "#/games/ai") return { kind: "ai-games" };
+  if (hash === "#/campaign") return { kind: "campaign" };
+  if (hash === "#/duel") return { kind: "local-ai", duel: true, difficulty: 5 };
+  if (hash === "#/local-ai") return { kind: "local-ai" };
+  if (hash === "#/local-ai/navigator") return { kind: "local-ai", difficulty: 5 };
   if (hash === "#/practice") return { kind: "practice" };
   if (hash === "#/tutorials") return { kind: "tutorials" };
   for (const course of ["gameplay", "board", "editor", "match"] as const) {
@@ -64,7 +79,7 @@ export function parseLobbyRoute(hash: string): LobbyRoute {
   const account = /^#\/admin\/accounts\/([0-9a-f]{32})$/.exec(hash);
   if (account) return { kind: "administration", section: "accounts", profile: account[1] };
   if (hash === "#/admin") return { kind: "administration" };
-  const administration = /^#\/admin\/(accounts|roles|permissions|matches|artwork|performance|dashboard|analytics|tokens)$/.exec(hash);
+  const administration = /^#\/admin\/(accounts|roles|permissions|matches|artwork|performance|dashboard|analytics|tokens|animations|configuration)$/.exec(hash);
   if (administration) return { kind: "administration", section: administration[1] as AdministrationSection };
   const replay = /^#\/replay\/([0-9a-f]{32})\/((?:(?:turn|stack)-[0-9]{1,12}|bookmark-[0-9a-f]{32}))$/.exec(hash);
   if (replay) return { kind: "replay-chapter", gameId: replay[1], chapterId: replay[2] };

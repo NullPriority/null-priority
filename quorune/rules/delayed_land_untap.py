@@ -5,6 +5,7 @@ from collections.abc import Mapping
 from ..replacement.immutable import thaw_value
 from ..target_source import TARGETING_SOURCE_CONTEXT, TargetingSourceBinding
 from ..untargeted_untap_model import FixedLandUntapChoiceSpec, UNTARGETED_UNTAP_CAPABILITY
+from .rdup_4_common import is_closed_redirection_program
 
 
 CAPABILITY = "trigger.delayed.fixed_land_untap"
@@ -90,11 +91,7 @@ def delayed_land_untap_runtime_dependencies(program):
 
 
 def is_closed_delayed_land_untap_program(program):
-    try:
-        required = delayed_land_untap_runtime_dependencies(program)
-    except ValueError:
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_redirection_program(program, delayed_land_untap_runtime_dependencies)
 
 
 def bind_next_end_step_land_untap(effect, *, actor):

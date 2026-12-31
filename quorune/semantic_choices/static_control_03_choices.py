@@ -8,6 +8,22 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from ..replacement.immutable import FrozenMap
+from .model import (
+    ObjectChoice,
+    ScalarChoice,
+    SemanticChoiceCompletion,
+    SemanticChoiceError,
+    SemanticChoicePreparation,
+    SemanticChoiceRequest,
+    automatic_preparation,
+    intent_completion,
+    requested_preparation,
+    require_choice_version,
+    shared_require_continuation_player_and_candidates,
+    shared_require_version_actor_source_turn_seq,
+    shared_selected_max_one,
+    shared_validate_version_and_actor,
+)
 from ..semantic_runtime.static_control_05_runtime import (
     MED_KIT_ACTIVATE_HANDLER_ID,
     MED_KIT_ACTIVATE_OP,
@@ -23,14 +39,6 @@ from ..semantic_runtime.static_control_05_runtime import (
     THREE_DOG_NAME,
     THREE_DOG_RUNTIME_DEPS,
     ThreeDogPayAndQueueReflexiveIntent,
-)
-from .model import (
-    ObjectChoice,
-    ScalarChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
 from ..semantic_runtime.static_control_11_runtime import (
     KRARKS_THUMB_CAPABILITY,
@@ -50,14 +58,6 @@ from ..semantic_runtime.static_control_11_runtime import (
     sample_coins_with_krarks_thumb,
     snapshot_creature_characteristics,
 )
-from .model import (
-    ScalarChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
-)
-from .model import automatic_preparation, intent_completion, requested_preparation
 from ..semantic_runtime.static_control_02_runtime import (
     RESTORATIVE_CAPABILITY,
     RESTORATIVE_HANDLER_ID,
@@ -76,7 +76,6 @@ from ..semantic_runtime.static_control_02_runtime import (
     legal_team_up_attacker_targets,
     legal_team_up_defender_targets,
 )
-from .model import require_choice_version
 
 
 # === p2_b2_02_choices ===
@@ -303,14 +302,11 @@ class ThreeDogAttackChoiceHandler:
         response: Mapping[str, Any],
         query: Any,
     ) -> SemanticChoiceCompletion:
-        effect = continuation.effect
-        player = effect.get("player")
-        candidates = effect.get("_aura_candidates")
-        if type(player) is not str or player not in query.active_seats or not isinstance(candidates, Mapping):
-            raise SemanticChoiceError("Three Dog attack continuation is invalid")
-        selected = response.get("cards", ())
-        if not isinstance(selected, (list, tuple)) or len(selected) > 1:
-            raise SemanticChoiceError("Choose at most one Aura attached to Three Dog")
+        effect, player, candidates = shared_require_continuation_player_and_candidates(
+            continuation, query, candidates_key="_aura_candidates",
+            error_message="Three Dog attack continuation is invalid",
+        )
+        selected = shared_selected_max_one(response, "Choose at most one Aura attached to Three Dog")
         if not selected:
             return SemanticChoiceCompletion()
         aura_ref = selected[0]
@@ -391,11 +387,7 @@ class KrarksThumbFlipReplacementChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_116",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b3_56_version") != 1:
-            raise SemanticChoiceError("Krark's Thumb effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Krark's Thumb requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b3_56_version", "Krark's Thumb effect version is invalid", "Krark's Thumb requires a valid actor")
         source_ref = effect.get("_source_ref")
         if type(source_ref) is not str or not source_ref:
             raise SemanticChoiceError("Krark's Thumb requires a valid source_ref")
@@ -763,59 +755,14 @@ P2_B3_56_CHOICE_HANDLERS = (
 
 
 # === p2_b5_23_choices ===
-def _extract_single_value(response: Any, field_name: str) -> str:
-    if response is None:
-        return ""
-    if isinstance(response, str):
-        return response.strip()
-    if isinstance(response, (list, tuple)):
-        for item in response:
-            val = _extract_single_value(item, field_name)
-            if val:
-                return val
-        return ""
-    if isinstance(response, Mapping):
-        if response.get("decline") is True or response.get("skip") is True:
-            return ""
-        for key in (field_name, "target_ref", "selected_ref", "chosen_ref", "ref"):
-            if key in response:
-                return _extract_single_value(response[key], field_name)
-        for key in ("target_refs", "selected_refs", "chosen_refs", "refs"):
-            if key in response:
-                return _extract_single_value(response[key], field_name)
-        return ""
-    raise SemanticChoiceError(
-        f"Unsupported choice response: {type(response).__name__}"
-    )
+from .response_extraction import shared_extract_first_stripped_ref_decline_first as _extract_single_value
+from .response_ref_lists import shared_extract_coerced_ref_tuple_for_keys
 
 
 def _extract_ref_tuple(response: Any, field_name: str) -> tuple[str, ...]:
-    if response is None:
-        return ()
-    if isinstance(response, str):
-        text = response.strip()
-        return (text,) if text else ()
-    if isinstance(response, (list, tuple)):
-        out: list[str] = []
-        for item in response:
-            if item:
-                val = str(item).strip()
-                if val and val not in out:
-                    out.append(val)
-        return tuple(out)
-    if isinstance(response, Mapping):
-        for key in (
-            field_name,
-            "target_refs",
-            "selected_refs",
-            "chosen_refs",
-            "refs",
-        ):
-            if key in response:
-                return _extract_ref_tuple(response[key], field_name)
-        return ()
-    raise SemanticChoiceError(
-        f"Unsupported choice response: {type(response).__name__}"
+    return shared_extract_coerced_ref_tuple_for_keys(
+        response, field_name, ('target_refs', 'selected_refs', 'chosen_refs', 'refs'), strip=True, dedup=True,
+        skip_falsy=True,
     )
 
 
@@ -871,16 +818,146 @@ class RestorativeTechniqueChoiceHandler:
     replay_fixture: str = "restorative_technique_ramp_and_counter"
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_203",)
 
+    def _prepare_player_step(
+        self,
+        actor: str,
+        source_ref: str,
+        legal_players: tuple[str, ...],
+        turn_seq: int | None,
+    ) -> SemanticChoicePreparation:
+        if not legal_players:
+            intent = RestorativeTechniqueIntent(
+                actor=actor,
+                source_ref=source_ref,
+                target_player="",
+                target_creature_ref="",
+                chosen_land_ref="",
+                fail_to_find=True,
+                turn_sequence=turn_seq,
+            )
+            return automatic_preparation(
+                continuation_effect=None,
+                intent=intent,
+                reason="no_legal_players",
+            )
+        choice = ScalarChoice(
+            field_name="target_player",
+            legal_values=legal_players,
+            nonempty=True,
+        )
+        request = SemanticChoiceRequest(
+            prompt=f"Choose target player for {RESTORATIVE_NAME}.",
+            choice=choice,
+            public_context=FrozenMap(
+                {
+                    "card_name": RESTORATIVE_NAME,
+                    "source_ref": source_ref,
+                    "controller": actor,
+                    "legal_players": legal_players,
+                }
+            ),
+        )
+        return SemanticChoicePreparation(
+            request=request,
+            continuation_effect=FrozenMap(
+                {
+                    "op": RESTORATIVE_OP,
+                    "p2_b5_23_version": 1,
+                    "_actor": actor,
+                    "_source_ref": source_ref,
+                }
+            ),
+        )
+
+    def _prepare_creature_step(
+        self,
+        actor: str,
+        source_ref: str,
+        target_player: str,
+        legal_creatures: tuple[str, ...],
+    ) -> SemanticChoicePreparation:
+        choice = ObjectChoice(
+            field_name="target_creature_ref",
+            legal_refs=legal_creatures,
+            zones=("battlefield",),
+            minimum=0,
+        )
+        request = SemanticChoiceRequest(
+            prompt=f"Choose up to one target creature for {RESTORATIVE_NAME} (+1/+1 counter).",
+            choice=choice,
+            public_context=FrozenMap(
+                {
+                    "card_name": RESTORATIVE_NAME,
+                    "source_ref": source_ref,
+                    "controller": actor,
+                    "target_player": target_player,
+                    "legal_creatures": legal_creatures,
+                }
+            ),
+        )
+        return SemanticChoicePreparation(
+            request=request,
+            continuation_effect=FrozenMap(
+                {
+                    "op": RESTORATIVE_OP,
+                    "p2_b5_23_version": 1,
+                    "_actor": actor,
+                    "_source_ref": source_ref,
+                    "target_player": target_player,
+                    "_creature_step_done": True,
+                }
+            ),
+        )
+
+    def _prepare_search_step(
+        self,
+        actor: str,
+        source_ref: str,
+        target_player: str,
+        target_creature_ref: str,
+        legal_lands: tuple[str, ...],
+    ) -> SemanticChoicePreparation:
+        choice = ObjectChoice(
+            field_name="chosen_land_ref",
+            legal_refs=legal_lands,
+            zones=("library",),
+            minimum=0,
+        )
+        request = SemanticChoiceRequest(
+            prompt=f"{target_player} may choose a basic land card for {RESTORATIVE_NAME}.",
+            choice=choice,
+            public_context=FrozenMap(
+                {
+                    "card_name": RESTORATIVE_NAME,
+                    "source_ref": source_ref,
+                    "controller": actor,
+                    "target_player": target_player,
+                    "legal_lands": legal_lands,
+                }
+            ),
+        )
+        return SemanticChoicePreparation(
+            request=request,
+            continuation_effect=FrozenMap(
+                {
+                    "op": RESTORATIVE_OP,
+                    "p2_b5_23_version": 1,
+                    "_actor": actor,
+                    "_source_ref": source_ref,
+                    "target_player": target_player,
+                    "target_creature_ref": target_creature_ref,
+                    "_creature_step_done": True,
+                    "_search_done": True,
+                }
+            ),
+        )
+
     def prepare(
         self,
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        require_choice_version(effect, 'p2_b5_23_version',
-                               'Unsupported p2_b5_23_version for Restorative Technique')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_require_version_actor_source_turn_seq(effect, context, 'p2_b5_23_version', 'Unsupported p2_b5_23_version for Restorative Technique', _current_turn_sequence)
 
         target_player = str(effect.get("target_player") or "")
         target_creature_ref = str(effect.get("target_creature_ref") or "")
@@ -895,49 +972,7 @@ class RestorativeTechniqueChoiceHandler:
 
         legal_players = legal_restorative_player_targets(context, actor)
         if not target_player:
-            if not legal_players:
-                intent = RestorativeTechniqueIntent(
-                    actor=actor,
-                    source_ref=source_ref,
-                    target_player="",
-                    target_creature_ref="",
-                    chosen_land_ref="",
-                    fail_to_find=True,
-                    turn_sequence=turn_seq,
-                )
-                return automatic_preparation(
-                    continuation_effect=None,
-                    intent=intent,
-                    reason="no_legal_players",
-                )
-            choice = ScalarChoice(
-                field_name="target_player",
-                legal_values=legal_players,
-                nonempty=True,
-            )
-            request = SemanticChoiceRequest(
-                prompt=f"Choose target player for {RESTORATIVE_NAME}.",
-                choice=choice,
-                public_context=FrozenMap(
-                    {
-                        "card_name": RESTORATIVE_NAME,
-                        "source_ref": source_ref,
-                        "controller": actor,
-                        "legal_players": legal_players,
-                    }
-                ),
-            )
-            return SemanticChoicePreparation(
-                request=request,
-                continuation_effect=FrozenMap(
-                    {
-                        "op": RESTORATIVE_OP,
-                        "p2_b5_23_version": 1,
-                        "_actor": actor,
-                        "_source_ref": source_ref,
-                    }
-                ),
-            )
+            return self._prepare_player_step(actor, source_ref, legal_players, turn_seq)
 
         if target_player not in legal_players:
             raise SemanticChoiceError(
@@ -949,38 +984,7 @@ class RestorativeTechniqueChoiceHandler:
             if not legal_creatures:
                 creature_step_done = True
             else:
-                choice = ObjectChoice(
-                    field_name="target_creature_ref",
-                    legal_refs=legal_creatures,
-                    zones=("battlefield",),
-                    minimum=0,
-                )
-                request = SemanticChoiceRequest(
-                    prompt=f"Choose up to one target creature for {RESTORATIVE_NAME} (+1/+1 counter).",
-                    choice=choice,
-                    public_context=FrozenMap(
-                        {
-                            "card_name": RESTORATIVE_NAME,
-                            "source_ref": source_ref,
-                            "controller": actor,
-                            "target_player": target_player,
-                            "legal_creatures": legal_creatures,
-                        }
-                    ),
-                )
-                return SemanticChoicePreparation(
-                    request=request,
-                    continuation_effect=FrozenMap(
-                        {
-                            "op": RESTORATIVE_OP,
-                            "p2_b5_23_version": 1,
-                            "_actor": actor,
-                            "_source_ref": source_ref,
-                            "target_player": target_player,
-                            "_creature_step_done": True,
-                        }
-                    ),
-                )
+                return self._prepare_creature_step(actor, source_ref, target_player, legal_creatures)
 
         if target_creature_ref and target_creature_ref not in legal_creatures:
             raise SemanticChoiceError(
@@ -995,39 +999,8 @@ class RestorativeTechniqueChoiceHandler:
                 fail_to_find = True
                 search_done = True
             else:
-                choice = ObjectChoice(
-                    field_name="chosen_land_ref",
-                    legal_refs=legal_lands,
-                    zones=("library",),
-                    minimum=0,
-                )
-                request = SemanticChoiceRequest(
-                    prompt=f"{target_player} may choose a basic land card for {RESTORATIVE_NAME}.",
-                    choice=choice,
-                    public_context=FrozenMap(
-                        {
-                            "card_name": RESTORATIVE_NAME,
-                            "source_ref": source_ref,
-                            "controller": actor,
-                            "target_player": target_player,
-                            "legal_lands": legal_lands,
-                        }
-                    ),
-                )
-                return SemanticChoicePreparation(
-                    request=request,
-                    continuation_effect=FrozenMap(
-                        {
-                            "op": RESTORATIVE_OP,
-                            "p2_b5_23_version": 1,
-                            "_actor": actor,
-                            "_source_ref": source_ref,
-                            "target_player": target_player,
-                            "target_creature_ref": target_creature_ref,
-                            "_creature_step_done": True,
-                            "_search_done": True,
-                        }
-                    ),
+                return self._prepare_search_step(
+                    actor, source_ref, target_player, target_creature_ref, legal_lands
                 )
 
         if chosen_land_ref and chosen_land_ref not in legal_lands:
@@ -1056,11 +1029,7 @@ class RestorativeTechniqueChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        require_choice_version(effect, 'p2_b5_23_version',
-                               'Unsupported p2_b5_23_version for Restorative Technique')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_require_version_actor_source_turn_seq(effect, context, 'p2_b5_23_version', 'Unsupported p2_b5_23_version for Restorative Technique', _current_turn_sequence)
 
         target_player = str(effect.get("target_player") or "")
         target_creature_ref = str(effect.get("target_creature_ref") or "")
@@ -1176,11 +1145,7 @@ class TerrificTeamUpChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        require_choice_version(effect, 'p2_b5_23_version',
-                               'Unsupported p2_b5_23_version for Terrific Team-Up')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_require_version_actor_source_turn_seq(effect, context, 'p2_b5_23_version', 'Unsupported p2_b5_23_version for Terrific Team-Up', _current_turn_sequence)
 
         legal_attackers = legal_team_up_attacker_targets(context, actor)
         legal_defenders = legal_team_up_defender_targets(context, actor)
@@ -1314,11 +1279,7 @@ class TerrificTeamUpChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        require_choice_version(effect, 'p2_b5_23_version',
-                               'Unsupported p2_b5_23_version for Terrific Team-Up')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_require_version_actor_source_turn_seq(effect, context, 'p2_b5_23_version', 'Unsupported p2_b5_23_version for Terrific Team-Up', _current_turn_sequence)
 
         legal_attackers = legal_team_up_attacker_targets(context, actor)
         legal_defenders = legal_team_up_defender_targets(context, actor)

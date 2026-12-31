@@ -16,7 +16,7 @@ from quorune.activation_mana_cost import fixed_complex_activation_mana_options
 from quorune.fixed_effect_payment import FixedEffectPaymentSpec, fixed_payment_payload_dependencies
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.hybrid_resolution_payment import HYBRID_RESOLUTION_PAYMENT_CAPABILITY
 from native_database_fixture import native_database_teardown
 
@@ -55,18 +55,12 @@ class HybridResolutionPaymentCompilerTests(unittest.TestCase):
                 FixedEffectPaymentSpec.from_dict({**spec.to_dict(), **change})
 
     def test_withdrawing_optional_payment_authority_leaves_hybrid_cost_residual(self):
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from capability_evidence_support import build_verified_capability_registry
 
         raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         row = next(row for row in raw["capabilities"] if row["id"] == "effect.choice.optional_fixed_mana_payment")
         row.update(status="blocked", blockers=["withdrawn for the dependency witness"])
-        registry = CapabilityRegistry(raw)
-        declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
-        evidence = build_index(registry_value=raw, declaration_source=declarations,
-            discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(evidence, registry=registry))
+        registry = build_verified_capability_registry(raw)
         self.assertNotEqual("exact", compile_oracle_card(record(TEXT, "Creature — Human"), capability_registry=registry).status)
         plain = "Whenever this creature attacks, draw a card."
         self.assertEqual("exact", compile_oracle_card(record(plain, "Creature — Human"), capability_registry=registry).status)

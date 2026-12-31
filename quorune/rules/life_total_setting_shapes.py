@@ -35,6 +35,15 @@ def life_total_setting_capabilities(*,effects,target_schema,mechanic_ids):
     except (KeyError, TypeError, ValueError):
         return ()
     if value.kind == DOUBLE_TARGET_LIFE_KIND:
+        controller_double = {
+            "op": "set_life_total", "schema_version": 1, "player": "$controller",
+            "value": LifeTotalValueSpec(DOUBLE_TARGET_LIFE_KIND).to_dict(),
+        }
+        if (target_schema is None and type(effect.get("schema_version")) is int
+                and isinstance(effect.get("value"), Mapping)
+                and type(effect["value"].get("schema_version")) is int
+                and FrozenMap(effect) == FrozenMap(controller_double)):
+            return (LIFE_TOTAL_SETTING_CAPABILITY, "life.change.effect")
         if "cr-115-targets" not in mechanic_ids or not is_target_life_doubling(effect, target_schema):
             return ()
         return (LIFE_TOTAL_SETTING_CAPABILITY, "life.change.effect", "target.revalidate_resolution")

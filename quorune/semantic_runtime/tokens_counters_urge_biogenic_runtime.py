@@ -32,7 +32,12 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
-from .context import SemanticNodeError
+from .card_type_queries import card_type_line_ordered
+from .context import SemanticNodeError, shared_require_version_flag
+from .effect_source_binding import (
+    bind_item_controller_first_actor_source as shared_bind_item_controller_first_actor_source,
+)
+from ..rules.p2_host_helpers import lookup_card_by_ref
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -85,23 +90,31 @@ P2_B4_06_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_card_by_ref_ffdf602a as _card_by_ref
+def _card_by_ref(host: Any, ref: str | None) -> Any | None:
+    return lookup_card_by_ref(host, ref, unwrap_state=True, require_mapping=True)
 
 
-from .semantic_runtime_helpers_01 import shared_card_type_line_0336cdd9 as _card_type_line
+def _card_type_line(host: Any, card: Any) -> str:
+    return card_type_line_ordered(
+        host, card, steps=("eff", "ann", "card", "db"), eff_catch=True,
+        db_attrs=("db",), db_lookups=("by_oracle_id",), db_oid_mode="direct",
+        require_str=True, require_strip=True,
+    )
 
 
-from .semantic_runtime_helpers_01 import shared_is_on_battlefield_73fef024 as _is_on_battlefield
+def _is_on_battlefield(card: Any) -> bool:
+    return (
+        card is not None
+        and getattr(card, "zone", None) == "battlefield"
+        and not bool(getattr(card, "phased_out", False))
+    )
 
 
 def is_creature_card(host: Any, card: Any) -> bool:
     if card is None:
         return False
     tl = _card_type_line(host, card)
-    if not tl:
-        return False
-    types, _, _ = type_parts(tl)
-    return "creature" in types
+    return bool(tl) and "creature" in type_parts(tl)[0]
 
 
 def is_vampire_creature_card(host: Any, card: Any) -> bool:
@@ -188,7 +201,7 @@ def _record_annotation(sink: Any, entry: dict[str, Any]) -> None:
         annotations.append(dict(entry))
 
 
-from .semantic_runtime_helpers_01 import shared_emit_log_fbd20abb as _emit_log
+from .event_logging import log_sink_event as _emit_log
 
 
 def _resolution_source(sink: Any, source_ref: str | None) -> Any:
@@ -452,17 +465,10 @@ def bind_p2_b4_06_effect(
     op = raw_effect.get("op")
     if op not in P2_B4_06_OPS:
         return None
-    if raw_effect.get("p2_b4_06_version") != 1:
-        raise SemanticNodeError(f"Invalid p2_b4_06_version for op {op!r}")
+    shared_require_version_flag(raw_effect, "p2_b4_06_version", op, prefix="Invalid", op_label="op ", repr_op=True)
 
     bound = dict(raw_effect)
-    actor = getattr(item, "controller", None) or bound.get("_actor")
-    if isinstance(actor, str) and actor:
-        bound["_actor"] = actor
-
-    source_ref = getattr(item, "source_ref", None) or getattr(item, "ref", None)
-    if isinstance(source_ref, str) and source_ref and not bound.get("_source_ref"):
-        bound["_source_ref"] = source_ref
+    shared_bind_item_controller_first_actor_source(item, bound)
 
     targets = getattr(item, "targets", None)
     if targets:

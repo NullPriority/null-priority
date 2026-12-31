@@ -1,13 +1,86 @@
 """Result-bound discard preparation followed by ordinary drawing."""
 from dataclasses import dataclass
 from ..discard_result_model import (DISCARD_GRAVEYARD_ORDER_FIELD, DISCARD_RESULT_CAPABILITY, DISCARD_RESULT_OPERATION,
+    DISCARD_TYPES_VERSION, DISCARD_TYPES_OFFER, DISCARD_TYPES_SELECTED, DiscardTypeSpirits,
     EVENT_PLAYER_DISCARD_RESULT_VERSION, DiscardWholeHandsResultIntent, IntentResultPlayerDraws, ReducedDiscardResultDraws,
     SELECTED_LAND_DISCARD_RESULT_VERSION, SELECTED_LAND_DISCARD_FIELD, SelectedLandDiscardCounterDraws,
     event_discard_player_departed, is_ordered_group_discard, is_ordered_opponents_discard,
     ordered_group_discard_players, validate_discard_draw)
 from ..replacement.immutable import FrozenMap
-from .model import AutoContinue, ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError, SemanticChoicePreparation, SemanticChoiceRequest
+from .model import ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError
 from .model import automatic_preparation, requested_preparation
+
+
+def _discard_type_choice(members, count):
+    required = min(count, len(members))
+    return ObjectChoice(
+        "cards", tuple(sorted(row["ref"] for row in members)), zones=("hand",),
+        minimum=required, maximum=required, visibility="actor_private", owner_relation="actor",
+    )
+
+
+def _prepare_discard_types(effect, context):
+    from .library_and_hand import _private_cards
+
+    actor = context.actor
+    hands = context.query.discard_hand_inputs
+    if (actor != context.stack_controller or not hands or set(hands) != {actor}
+            or DISCARD_TYPES_OFFER in effect):
+        raise SemanticChoiceError("Discarded types require the resolving controller's resulting hand")
+    members = hands[actor]
+    if DISCARD_TYPES_SELECTED in effect:
+        if tuple(effect[DISCARD_TYPES_SELECTED]) != members:
+            raise SemanticChoiceError("The retained discard selection changed")
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            intent=DiscardWholeHandsResultIntent(
+                actor, (actor,), hands, context.stack_label, require_graveyard_order=True, selected_types=True,
+                discard_effect_origin=context.query.discard_effect_origin,
+            ),
+            player_draws_from_result=DiscardTypeSpirits(0, "own"),
+            reason="Create Spirits for the distinct card types actually discarded",
+        )
+    if not members or not effect["count"]:
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect), reason="No cards to discard",
+        )
+    rows = sorted(context.query.objects(zones=("hand",), owner=actor), key=lambda row: row.ref)
+    if {row.ref for row in rows} != {member["ref"] for member in members}:
+        raise SemanticChoiceError("The offered hand differs from the authoritative discard membership")
+    return requested_preparation(
+        prompt=effect["prompt"],
+        choice=_discard_type_choice(members, effect["count"]),
+        public_context=FrozenMap({
+            "operation": effect["op"], "stack": context.stack_ref, "cards": _private_cards(rows),
+        }),
+        continuation_effect=FrozenMap({**effect, DISCARD_TYPES_OFFER: members}),
+    )
+
+
+def _complete_discard_types(continuation, response, query):
+    effect = dict(continuation.effect)
+    actor = continuation.semantic_frame.controller
+    try:
+        validate_discard_draw(effect)
+        offered = effect.pop(DISCARD_TYPES_OFFER)
+        origin = query.discard_effect_origin
+        if (actor != effect["actor"] or origin is None or origin.controller != actor
+                or origin.stack_ref != continuation.stack_ref or origin.kind not in {"spell", "spell_copy"}
+                or FrozenMap({actor: offered}) != query.discard_hand_inputs):
+            raise ValueError("Discard source or hand changed")
+        choice = _discard_type_choice(offered, effect["count"])
+        selected = response.get("cards")
+        if (set(response) - {"cards", "action", "action_id", "choice_schema"}
+                or response.get("action", "choose") != "choose"
+                or not isinstance(selected, (tuple, list)) or len(selected) != choice.minimum
+                or any(type(ref) is not str or ref not in choice.legal_refs for ref in selected)
+                or len(set(selected)) != len(selected)
+                or "choice_schema" in response and FrozenMap(response["choice_schema"]) != FrozenMap(choice.choice_schema())):
+            raise ValueError("Choose exactly the offered number of different hand cards")
+        members = tuple(row for row in offered if row["ref"] in selected)
+    except (KeyError, ValueError, TypeError) as exc:
+        raise SemanticChoiceError(str(exc)) from exc
+    return SemanticChoiceCompletion(repeat_effect=FrozenMap({**effect, DISCARD_TYPES_SELECTED: members}))
 
 
 @dataclass(frozen=True, slots=True)
@@ -33,6 +106,8 @@ class DiscardResultDrawHandler:
             validate_discard_draw(effect)
             if effect['actor'] != context.actor:
                 raise ValueError('Discard-result controller changed')
+            if effect["schema_version"] == DISCARD_TYPES_VERSION:
+                return _prepare_discard_types(effect, context)
             if event_discard_player_departed(effect, seats=context.query.seats, active_seats=context.query.active_seats):
                 return automatic_preparation(
                     continuation_effect=FrozenMap(effect),
@@ -124,6 +199,8 @@ class DiscardResultDrawHandler:
             from .discard_graveyard_order import complete_discard_graveyard_order
 
             return complete_discard_graveyard_order(continuation, response, query)
+        if continuation.effect.get("schema_version") == DISCARD_TYPES_VERSION:
+            return _complete_discard_types(continuation, response, query)
         if (continuation.effect.get('schema_version') == SELECTED_LAND_DISCARD_RESULT_VERSION
                 and SELECTED_LAND_DISCARD_FIELD not in continuation.effect):
             return self._complete_land_selection(continuation, response, query)

@@ -46,7 +46,7 @@ export function planZoneCues(previous: BoardMotion, next: BoardMotion, ownSeat: 
       && Number.isSafeInteger(evidence.count) && evidence.count > 0 && evidence.count <= 64) {
       const entry = draws.get(seat) ?? { count: 0, refs: [] };
       entry.count += evidence.count;
-      if (seat === ownSeat && evidence.count === 1 && typeof evidence.ref === "string") entry.refs.push(evidence.ref);
+      if (seat === ownSeat && next.view.principal === "pilot:" + seat && evidence.count === 1 && typeof evidence.ref === "string") entry.refs.push(evidence.ref);
       draws.set(seat, entry);
     }
     if (evidence.kind === "land" && event.c === "land.play" && typeof evidence.ref === "string") {

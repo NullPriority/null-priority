@@ -84,6 +84,38 @@ def _targeted_bargain_result(effect, condition):
     return condition, tuple(children)
 
 
+def bargain_announced_damage(effect):
+    """Validate the two symbolic amounts or their bound, single-source results."""
+    from .bargain_model import BARGAIN_INSTANCE
+    from .query_effect_amount_model import CastXAmountSpec
+    from .resolution_conditions import _announced_replacement_damage_amount
+
+    if effect.get("condition") != DeclaredCastCostCondition(DeclaredCastCostKind.BARGAIN, BARGAIN_INSTANCE).to_dict():
+        return False
+    values = []
+    for prefix in ("otherwise_", ""):
+        children = effect[prefix + "effects"]
+        mechanics = effect[prefix + "mechanic_ids"]
+        if (not isinstance(children, (list, tuple)) or len(children) != 1 or not isinstance(children[0], Mapping)
+                or not isinstance(mechanics, (list, tuple)) or len(mechanics) != 3
+                or any(type(key) is not str for key in mechanics)
+                or set(mechanics) != {"declared-effect-amount", "cr-120-damage", "cr-115-targets"}):
+            return False
+        values.append(children[0])
+    normal, doubled = values
+    if effect["cast_fact"] == "$context.declared_cast_costs":
+        for child, expected in zip(values, (CastXAmountSpec(), CastXAmountSpec(coefficient=2, schema_version=2))):
+            if (set(child) != {"op", "source", "target", "amount"} or child["op"] != "damage"
+                    or child["source"] != "$source" or child["target"] != "$target.0"
+                    or not isinstance(child["amount"], Mapping)
+                    or CastXAmountSpec.from_dict(child["amount"]) != expected):
+                return False
+        return True
+    x = _announced_replacement_damage_amount([normal], effect["otherwise_mechanic_ids"])
+    return (type(x) is int and type(doubled.get("amount")) is int
+            and doubled == {**normal, "amount": 2 * x})
+
+
 def validate_declared_cost_instruction(effect):
     from .resolution_conditions import RESOLUTION_CONDITION_OPERATION, cast_fact_result_is_fixed
     fields = {'op', 'schema_version', 'player', 'condition', 'cast_fact', 'effects', 'mechanic_ids', 'otherwise_effects', 'otherwise_mechanic_ids'}
@@ -103,6 +135,8 @@ def validate_declared_cost_instruction(effect):
         raise ValueError('Declared-cost resolution lost its sealed facts')
     if targeted:
         return _targeted_bargain_result(effect, condition)
+    if bargain_announced_damage(effect):
+        return condition, tuple(effect['effects'])
     for values, ids in ((effect['effects'], effect['mechanic_ids']), (effect['otherwise_effects'], effect['otherwise_mechanic_ids'])):
         if (not isinstance(values, (list, tuple)) or not 1 <= len(values) <= 8 or not isinstance(ids, (list, tuple)) or not ids
                 or any(not isinstance(v, Mapping) or v.get('op') == RESOLUTION_CONDITION_OPERATION for v in values)

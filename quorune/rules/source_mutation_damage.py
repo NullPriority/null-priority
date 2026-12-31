@@ -8,6 +8,7 @@ from ..scalar_effect_amount_model import (
     SOURCE_MUTATION_COUNT_CAPABILITY, SOURCE_MUTATION_COUNT_VERSION,
     ScalarAmountOrigin, ScalarEffectAmountSpec,
 )
+from .damage_capability_shapes import damageable_target_schema
 
 TEMPLATE = "fixed-source-mutation-count-damage-v1"
 _TAP_COST = {
@@ -20,8 +21,7 @@ _TAP_COST = {
 
 
 def source_mutation_damage_target():
-    return {"zones": ["player", "battlefield"], "categories": ["player", "permanent"],
-            "predicate": "damageable", "count": 1}
+    return damageable_target_schema()
 
 
 def source_mutation_damage_effect():

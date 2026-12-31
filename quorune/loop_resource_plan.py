@@ -6,7 +6,7 @@ This planner does not authorize or commit a shortcut. Before a caller can use
 it, the shortcut compiler must prove event and physical-instance closure.
 """
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from typing import Any
 
 from .characteristic_read_frames import characteristic_read_frame

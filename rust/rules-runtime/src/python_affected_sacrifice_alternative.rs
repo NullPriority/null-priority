@@ -2,10 +2,10 @@
 
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
-use pyo3::types::{PyBool, PyDict, PyList, PyString};
+use pyo3::types::{PyBool, PyList, PyString};
 
 use crate::python_scalar_bridge::{
-    Value, attr, call, dict_copy, exact_fields, exact_int, fields, get, map, string, truth, tuple,
+    Value, attr, call, exact_fields, exact_int, fields, get, map, string, truth, tuple,
 };
 
 const MARK: &str = "affected_player_sacrifice_alternative";

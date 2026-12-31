@@ -280,6 +280,36 @@ def _begin_attack_event_discovery(engine, event, trigger_batch):
     return sources, (*declaration_refs, *append_entry_next_attack_untap(engine, event, trigger_batch))
 
 
+def _declared_attacker_contexts(engine, members):
+    """Capture conditional attack facts while each declared incarnation is still present."""
+    from .rules.qualified_attacks import (
+        NO_OTHER_DINOSAUR_CAPABILITY, NO_OTHER_DINOSAUR_FIELD,
+        attack_characteristic_context, controlled_dinosaur_ids,
+    )
+    from .saddle import is_saddled
+
+    characteristic_contexts = {}
+    observe_dinosaurs = any(
+        NO_OTHER_DINOSAUR_CAPABILITY in program.capability_dependencies
+        for program in engine.semantics.programs_for_event("creature.attacks")
+    )
+    dinosaur_ids = {}
+    saddled_attackers = set()
+    for member, _recipient in members:
+        card = engine.state.cards.get(member.object_id)
+        if card is None or (card.ref, card.logical_object_id) != (member.reference, member.logical_object_id):
+            raise AttackTransitionError("A declared attacker changed incarnation during capture")
+        characteristic_contexts[member.object_id] = attack_characteristic_context(engine, card)
+        if observe_dinosaurs:
+            if card.controller not in dinosaur_ids:
+                dinosaur_ids[card.controller] = controlled_dinosaur_ids(engine, card.controller)
+            if not dinosaur_ids[card.controller].difference((card.object_id,)):
+                characteristic_contexts[member.object_id][NO_OTHER_DINOSAUR_FIELD] = True
+        if is_saddled(card):
+            saddled_attackers.add(member.object_id)
+    return characteristic_contexts, saddled_attackers
+
+
 def attack_transition_stack_items(engine: Any) -> tuple[Any, ...]:
     """Seal the attack declaration and return its represented stack items."""
 
@@ -288,35 +318,20 @@ def attack_transition_stack_items(engine: Any) -> tuple[Any, ...]:
         event = build_attack_transition(query)
         if event is None:
             return ()
-        from .rules.attack_batches import declared_attack_groups, direct_player_attack_facts, seal_attack_declaration
-        from .rules.qualified_attacks import attack_characteristic_context
-        from .saddle import SADDLED_ATTACK_FIELD, is_saddled
+        from .rules.attack_batches import declared_attack_groups, seal_attack_declaration
+        from .saddle import SADDLED_ATTACK_FIELD
 
         groups = declared_attack_groups(event)
         members = tuple(groups.members())
-        characteristic_contexts = {}
-        from .rules.qualified_attacks import (
-            NO_OTHER_DINOSAUR_CAPABILITY, NO_OTHER_DINOSAUR_FIELD, controlled_dinosaur_ids,
-        )
+        monarch = engine.state.monarch
+        from .rules.attack_batches import attacks_current_monarch
+        from .rules.monarch_capability_shapes import EQUIPMENT_MONARCH_CAPABILITY, MONARCH_ATTACK_FIELD
 
-        observe_dinosaurs = any(
-            NO_OTHER_DINOSAUR_CAPABILITY in program.capability_dependencies
+        observe_monarch = any(
+            EQUIPMENT_MONARCH_CAPABILITY in program.capability_dependencies
             for program in engine.semantics.programs_for_event("creature.attacks")
         )
-        dinosaur_ids = {}
-        saddled_attackers = set()
-        for member, _recipient in members:
-            card = engine.state.cards.get(member.object_id)
-            if card is None or (card.ref, card.logical_object_id) != (member.reference, member.logical_object_id):
-                raise AttackTransitionError("A declared attacker changed incarnation during capture")
-            characteristic_contexts[member.object_id] = attack_characteristic_context(engine, card)
-            if observe_dinosaurs:
-                if card.controller not in dinosaur_ids:
-                    dinosaur_ids[card.controller] = controlled_dinosaur_ids(engine, card.controller)
-                if not dinosaur_ids[card.controller].difference((card.object_id,)):
-                    characteristic_contexts[member.object_id][NO_OTHER_DINOSAUR_FIELD] = True
-            if is_saddled(card):
-                saddled_attackers.add(member.object_id)
+        characteristic_contexts, saddled_attackers = _declared_attacker_contexts(engine, members)
         occurrences = derive_attack_keyword_trigger_occurrences(event)
         mentor_occurrences = derive_mentor_trigger_occurrences(event)
         counter_occurrences = derive_attack_counter_trigger_occurrences(
@@ -324,6 +339,9 @@ def attack_transition_stack_items(engine: Any) -> tuple[Any, ...]:
             query.player_life_snapshot(),
         )
         stack_items = []
+        from .rules.delayed_counter_shapes import collect_monarch_attacks
+
+        collect_monarch_attacks(engine, event, members, monarch, stack_items)
         for occurrence in occurrences:
             ref = engine._next_ref("S")
             stack_items.append(
@@ -357,11 +375,14 @@ def attack_transition_stack_items(engine: Any) -> tuple[Any, ...]:
         semantic_trigger_refs: list[str] = []
         from .ring_triggers import ring_attack_stack_items
         stack_items.extend(ring_attack_stack_items(engine, event))
-        from .attack_batch_model import ATTACK_BATCH_CONTEXT, DIRECT_PLAYER_ATTACK_EVENT
+        from .attack_batch_model import ATTACK_BATCH_CONTEXT
         from .qualified_attack_model import ATTACK_RECIPIENT_KIND_FIELD
         declaration_context = ({ATTACK_BATCH_CONTEXT:seal_attack_declaration(groups, characteristic_contexts)}
             if any(characteristic_contexts.values()) else {})
+        from .rules.eminence_event_sources import command_attack_sources
+
         semantic_sources, declaration_refs = _begin_attack_event_discovery(engine, event, stack_items)
+        declared_sources = (*semantic_sources, *command_attack_sources(engine))
         semantic_trigger_refs.extend(declaration_refs)
         # Discovery may change the live battlefield. The completed declaration
         # still identifies each original attacker and its original recipient.
@@ -381,22 +402,20 @@ def attack_transition_stack_items(engine: Any) -> tuple[Any, ...]:
                         "attacker_count": len(groups.assignments),
                         "attack_transition": event.to_dict(),
                         **({SADDLED_ATTACK_FIELD: True} if source.object_id in saddled_attackers else {}),
+                        **({MONARCH_ATTACK_FIELD: True}
+                           if observe_monarch and attacks_current_monarch(recipient, monarch) else {}),
                         **characteristic_contexts[source.object_id],
                         **declaration_context,
                         **({ATTACK_RECIPIENT_KIND_FIELD: recipient.kind.value} if declaration_context else {}),
                     },
-                    sources=semantic_sources,
+                    sources=declared_sources,
                     trigger_batch=stack_items,
                 )
             )
         from .rules.attacking_opponent_library_exile import dispatch_player_or_walker_attacked
 
         semantic_trigger_refs.extend(dispatch_player_or_walker_attacked(engine, event, semantic_sources, stack_items))
-        if engine.semantics.programs_for_event(DIRECT_PLAYER_ATTACK_EVENT):
-            for facts in direct_player_attack_facts(groups, getattr(engine.state, "initiative", None)):
-                semantic_trigger_refs.extend(engine._dispatch_semantic_event(
-                    DIRECT_PLAYER_ATTACK_EVENT, facts, sources=semantic_sources, trigger_batch=stack_items,
-                ))
+        _dispatch_direct_player_attacks(engine, groups, semantic_sources, stack_items, semantic_trigger_refs)
         from .rules.attack_trigger_copy import append_attack_trigger_observers
 
         append_attack_trigger_observers(engine, event, stack_items, semantic_sources)
@@ -569,3 +588,47 @@ __all__ = [
     "commit_engine_attack_declaration",
     "prepare_attack_keyword_trigger_resolution",
 ]
+
+
+def _dispatch_direct_player_attacks(engine, groups, semantic_sources, stack_items, semantic_trigger_refs):
+    from .attack_batch_model import DIRECT_PLAYER_ATTACK_EVENT
+    from .rules.attack_batches import direct_player_attack_facts
+
+    if direct_programs := engine.semantics.programs_for_event(DIRECT_PLAYER_ATTACK_EVENT):
+        from .rules.opponent_attack_treasure_trigger import (
+            is_opponent_attack_treasure_program,
+            qualifying_attacking_players,
+        )
+        from .team import TeamLedger
+
+        has_opp_treasure = any(is_opponent_attack_treasure_program(program) for program in direct_programs)
+        only_opp_treasure = has_opp_treasure and all(
+            is_opponent_attack_treasure_program(program) for program in direct_programs
+        )
+        ledger = TeamLedger.read(engine.state) if has_opp_treasure else None
+        qualifying_by_controller = (
+            {
+                ctrl: frozenset(qualifying_attacking_players(groups, controller=ctrl, team_ledger=ledger))
+                for ctrl in {getattr(src, "controller", None) for src in semantic_sources}
+                if type(ctrl) is str and ctrl
+            }
+            if ledger is not None
+            else {}
+        )
+        for facts in direct_player_attack_facts(groups, getattr(engine.state, "initiative", None)):
+            attacker = facts.get("player")
+            defender = facts.get("defender")
+            if only_opp_treasure and ledger is not None:
+                scoped_sources = tuple(
+                    src
+                    for src in semantic_sources
+                    if attacker in qualifying_by_controller.get(getattr(src, "controller", None), ())
+                    and ledger.are_opponents(getattr(src, "controller", None), defender)
+                )
+                if not scoped_sources:
+                    continue
+            else:
+                scoped_sources = semantic_sources
+            semantic_trigger_refs.extend(engine._dispatch_semantic_event(
+                DIRECT_PLAYER_ATTACK_EVENT, facts, sources=scoped_sources, trigger_batch=stack_items,
+            ))

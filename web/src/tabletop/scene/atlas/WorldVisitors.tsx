@@ -8,6 +8,7 @@ import {clearOf,distance,edgeVisit,follow,obstructions,scenery,visitPath,type Pa
 import {companion,sculptVisitor} from "./visitorForms";
 import {makeStage,StageMeshes} from "./WorldMoment";
 import {ease} from "./motionMath";
+import { useReducedMotionQuery } from "../../../reducedMotion";
 
 // Bank within the available channel once, before the flight starts.
 // Individual frames never switch between a curved path and its chord.
@@ -55,7 +56,7 @@ export function WorldVisitors({size,world,layout,motion,gaze,perspective,explori
   const owner=canvas.ownerDocument.defaultView!;
   const active=useRef<Flight|undefined>(undefined);
   const previous=useRef<BoardMotion|undefined>(undefined);
-  const media=useMemo(()=>owner.matchMedia("(prefers-reduced-motion: reduce)"),[owner]);
+  const media=useReducedMotionQuery(owner);
   const delayed=useRef<number|undefined>(undefined);
   // Gameplay owns the central play surface. The perimeter keeps its own
   // clock, including while a new card receives a stack reference.

@@ -12,7 +12,7 @@ from quorune.counter_removal import (
     plan_counter_removals,
 )
 from quorune.model import CardInstance, StackItem
-from quorune.record import checkpoint_envelope, replay_record
+from quorune.record import checkpoint_envelope
 from quorune.semantics import SemanticProgram
 from quorune.state_based_actions import StateBasedActionBatch
 from quorune.state_based_execution import (
@@ -23,6 +23,7 @@ from quorune.state_based_execution import (
 from quorune.tap_state import TapStateError, untap_permanent
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from engine_advance_support import enter_main_grant_and_reset_checkpoint, keep_all_and_clear_pending
 
 
 class CounterRemovalTransactionTests(unittest.TestCase):
@@ -435,10 +436,7 @@ class StateBasedCounterRemovalTests(unittest.TestCase):
             players=4,
             seed=7045105,
         )
-        keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
+        engine = keep_all_and_clear_pending(session, keep_all_fn=keep_all)
         card = self.counter_token(
             engine,
             "A",
@@ -471,14 +469,7 @@ class StateBasedCounterRemovalTests(unittest.TestCase):
                 visibility=["A", "B", "C", "D"],
             )
         )
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
-        engine._grant_priority("A")
-        engine._issue_priority("A")
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        enter_main_grant_and_reset_checkpoint(session, 'A', checkpoint_fn=checkpoint_envelope)
 
         for principal in ("pilot:A", "pilot:B", "pilot:C", "pilot:D"):
             result = session.act(

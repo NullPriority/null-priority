@@ -14,14 +14,31 @@ from typing import Any, Mapping, Sequence
 from ..characteristic_evaluation import type_parts
 from ..rules.p2_common import apnap_order
 from ..rules.random_selection import flip_fixed_coin
-from .context import card_has_semantic_capability, SemanticNodeError
-from .semantic_runtime_helpers_01 import shared_card_by_ref_974c62ad as _card_by_ref
-from .semantic_runtime_helpers_01 import shared_is_on_battlefield_73fef024 as _is_on_battlefield
-from .semantic_runtime_helpers_01 import shared_card_type_line_0336cdd9 as _card_type_line
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_1e099dcd as _ensure_stats_list
-from .semantic_runtime_helpers_02 import shared_card_by_object_id_or_ref_8f7d3371 as _card_by_object_id_or_ref
+from .context import card_has_semantic_capability, SemanticNodeError, shared_require_version_flag
+from .card_lookup import card_by_ref_strict as _card_by_ref
+from .state_access import resolve_state as _resolve_state
+from .state_access import current_turn_sequence as _current_turn_sequence
+from .state_mutators import ensure_stats_list as _ensure_stats_list
+from .card_lookup import card_by_object_id_or_ref as _card_by_object_id_or_ref
+from .effect_source_binding import (
+    bind_item_controller_first_actor_source as shared_bind_item_controller_first_actor_source,
+)
+from .event_logging import log_event_dict_fallback
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
+from ..rules.p2_host_helpers import filtered_active_seats
+from .card_type_queries import card_type_line_ordered
+
+
+def _is_on_battlefield(card: Any) -> bool:
+    return (
+        card is not None
+        and getattr(card, "zone", None) == "battlefield"
+        and not bool(getattr(card, "phased_out", False))
+    )
+
+
+def _card_type_line(host: Any, card: Any) -> str:
+    return card_type_line_ordered(host, card, steps=("eff", "ann", "card", "db"), eff_catch=True, db_attrs=("db",), db_lookups=("by_oracle_id",), db_oid_mode="direct", require_str=True, require_strip=True)
 
 
 # === p2_b3_55_runtime ===
@@ -116,14 +133,7 @@ def _seed_for_sink(sink: Any) -> Any:
 
 
 def _active_seats(sink: Any) -> tuple[str, ...]:
-    state = sink.state
-    seats = getattr(sink, "active_seats", None)
-    if seats:
-        return tuple(str(s) for s in seats)
-    players = getattr(state, "players", {})
-    if isinstance(players, Mapping):
-        return tuple(str(s) for s in players.keys())
-    return tuple(str(s) for s in players)
+    return filtered_active_seats(sink, resolve_state_fn=lambda s: s.state, direct_if_not_none=False, allow_non_mapping_players=True)
 
 
 def _turn_sequence(sink: Any) -> int:
@@ -143,15 +153,15 @@ def _is_damageable_permanent(host: Any, card: Any) -> bool:
 def legal_any_target_refs(host: Any) -> tuple[str, ...]:
     """Return legal refs for 'any target': active player seats plus battlefield
     creatures, planeswalkers, and battles."""
-    refs: list[str] = []
-    for seat in _active_seats(host):
-        refs.append(seat)
+    refs: list[str] = list(_active_seats(host))
     state = getattr(host, "state", None)
-    cards = getattr(state, "cards", {})
-    if isinstance(cards, Mapping):
-        for card in cards.values():
-            if _is_damageable_permanent(host, card) and isinstance(card.ref, str) and card.ref:
-                refs.append(card.ref)
+    raw_cards = getattr(state, "cards", {}) if state is not None else {}
+    cards = raw_cards.values() if isinstance(raw_cards, Mapping) else ()
+    for card in cards:
+        if _is_damageable_permanent(host, card):
+            ref = getattr(card, "ref", "")
+            if isinstance(ref, str) and ref:
+                refs.append(ref)
     return tuple(refs)
 
 
@@ -338,36 +348,24 @@ def _deal_single_damage(
 def _sacrifice_permanent(sink: Any, actor: str, card: Any, reason: str) -> bool:
     if not _is_on_battlefield(card):
         return False
-    move_fn = getattr(sink, "move_card", None)
-    if callable(move_fn):
-        move_fn(
+    outcome = dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
             card.object_id,
             "graveyard",
-            controller=getattr(card, "owner", actor),
-            reason=reason,
-        )
-        return True
-    old_zone = card.zone
-    card.zone = "graveyard"
-    owner = getattr(card, "owner", actor)
-    players = getattr(sink.state, "players", {})
-    if isinstance(players, Mapping) and owner in players:
-        p = players[owner]
-        zones = getattr(p, "zones", None)
-        if isinstance(zones, Mapping):
-            bf = zones.get(old_zone)
-            if isinstance(bf, list) and card.object_id in bf:
-                bf.remove(card.object_id)
-            gy = zones.get("graveyard")
-            if isinstance(gy, list) and card.object_id not in gy:
-                gy.append(card.object_id)
-    _record_log(
-        sink,
-        actor,
-        "permanent.sacrificed",
-        f"{actor} sacrificed {card.printed_name}.",
-        {"player": actor, "card_ref": card.ref, "reason": reason},
+            controller=str(getattr(card, "owner", actor) or "") or None,
+            reason=reason or "",
+        ),
     )
+    if outcome.backend == "minimal_state":
+        _record_log(
+            sink,
+            actor,
+            "permanent.sacrificed",
+            f"{actor} sacrificed {card.printed_name}.",
+            {"player": actor, "card_ref": card.ref, "reason": reason},
+        )
     return True
 
 
@@ -810,17 +808,10 @@ def bind_p2_b3_55_effect(
     op = raw_effect.get("op")
     if op not in P2_B3_55_OPS:
         return None
-    if raw_effect.get("p2_b3_55_version") != 1:
-        raise SemanticNodeError(f"Invalid p2_b3_55_version for op {op!r}")
+    shared_require_version_flag(raw_effect, "p2_b3_55_version", op, prefix="Invalid", op_label="op ", repr_op=True)
 
     bound = dict(raw_effect)
-    actor = getattr(item, "controller", None) or bound.get("_actor")
-    if isinstance(actor, str) and actor:
-        bound["_actor"] = actor
-
-    source_ref = getattr(item, "source_ref", None) or getattr(item, "ref", None)
-    if isinstance(source_ref, str) and source_ref and not bound.get("_source_ref"):
-        bound["_source_ref"] = source_ref
+    actor = shared_bind_item_controller_first_actor_source(item, bound)
 
     details = getattr(item, "event_details", None) or getattr(item, "details", None)
     if op == IMPULSIVE_MANEUVERS_OP and isinstance(details, Mapping):
@@ -896,21 +887,7 @@ def _log_event(
     message: str,
     details: dict[str, Any],
 ) -> None:
-    log_fn = getattr(sink, "log_event", None)
-    if callable(log_fn):
-        log_fn(event_kind, message, actor=actor, **details)
-        return
-    state = _resolve_state(sink)
-    events = getattr(state, "events", None)
-    if isinstance(events, list):
-        events.append(
-            {
-                "kind": event_kind,
-                "actor": actor,
-                "message": message,
-                "details": dict(details),
-            }
-        )
+    log_event_dict_fallback(sink, actor, event_kind, message, details, log_method="log_event")
 
 
 def _in_game_seats(host_or_query: Any) -> tuple[str, ...]:

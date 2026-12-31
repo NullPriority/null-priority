@@ -1,9 +1,7 @@
 """Compile a qualified creature cast into a Discover using its committed mana value."""
 
 from . import regex_working_set as re
-from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleNode, append_residual
-from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+from .gated_node import build_gated_triggered_node
 from ..rules.discover_capability_shapes import (
     cast_creature_discover_capabilities, cast_creature_discover_condition, cast_creature_discover_effect,
     cast_creature_discover_mechanics,
@@ -22,20 +20,13 @@ def cast_creature_discover_node(*, node_id, line, material_line, span,
     match = _CAST_DISCOVER.fullmatch(material_line)
     if match is None:
         return None
-    gate = explicit_capabilities_gate(
-        cast_creature_discover_capabilities(),
-        capability_registry=capability_registry,
-        capability_profile=capability_profile,
-    )
-    blocked = gate.blocked_residuals(
-        residuals, text=line, span=span,
+    return build_gated_triggered_node(
+        node_id=node_id, line=line, span=span, dependencies=cast_creature_discover_capabilities(),
+        capability_registry=capability_registry, capability_profile=capability_profile,
+        residuals=residuals, event="spell.cast",
         reason="Power-qualified Discover requires the committed creature spell and mana value",
-    )
-    closure = gate.closure
-    return OracleNode(
-        node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield", event="spell.cast",
-        event_condition=cast_creature_discover_condition(int(match["minimum"])), lowerable=True, exact=not blocked,
-        template_id="controller-creature-spell-power-discover-v1", effects=(cast_creature_discover_effect(),),
-        mechanics=cast_creature_discover_mechanics(), runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
-        residual_ids=blocked, **gate.node_capabilities(),
+        template_id="controller-creature-spell-power-discover-v1",
+        effects=(cast_creature_discover_effect(),),
+        event_condition=cast_creature_discover_condition(int(match["minimum"])),
+        mechanics=cast_creature_discover_mechanics(),
     )

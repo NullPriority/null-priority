@@ -1,5 +1,7 @@
 """Compiled starting-deck facts and exact activated-permanent companion role."""
-from _quorune_rules_native import native_activated_companion_body, native_activated_companion_deck_valid
+from ..native_rules import native
+native_activated_companion_body = native.native_activated_companion_body
+native_activated_companion_deck_valid = native.native_activated_companion_deck_valid
 from ..characteristic_evaluation import type_parts
 from ..intrinsic_land_abilities import intrinsic_land_mana_abilities
 from ..semantic_runtime.activated_abilities import activated_abilities_from_descriptors

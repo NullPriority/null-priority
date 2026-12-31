@@ -3,6 +3,7 @@
 import scenario_protocol_fixture as scenario
 import unittest
 
+from engine_advance_support import resolve_top_stack_item
 import test_fixed_counter_keyword_activations as counters
 import test_fixed_keyword_event_effects as exploit
 import test_prowess_rules as prowess
@@ -102,9 +103,9 @@ class KeywordResolutionTests(unittest.TestCase):
                         return tuple(engine._numeric_stat(body.object_id, key) for key in ("power", "toughness"))
 
                     self.assertEqual((1, 2), stats())
-                    f.resolve_top(engine)
+                    resolve_top_stack_item(engine)
                     self.assertEqual((2, 3), stats())
-                    f.resolve_top(engine)
+                    resolve_top_stack_item(engine)
                     self.assertEqual("battlefield", spell.zone)
                     self.assertEqual((2, 3), stats())
                     engine._finish_cleanup()

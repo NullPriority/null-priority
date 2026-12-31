@@ -4,7 +4,7 @@ from dataclasses import dataclass
 
 from ..replacement.immutable import FrozenMap
 from ..rules.targeted_attack_die_copy import ROLL_CAPABILITY, ROLL_OPERATION, rolled_copy_effects
-from .model import AutoContinue, SemanticChoiceError, SemanticChoicePreparation
+from .model import AutoContinue, SemanticChoiceError
 from .model import automatic_preparation
 
 

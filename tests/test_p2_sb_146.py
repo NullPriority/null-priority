@@ -13,6 +13,8 @@ from types import SimpleNamespace
 import unittest
 
 from quorune.model import CardInstance, Event, PlayerState, StackItem
+from tests.engine_card_fixture_support import build_card_instance
+from tests.fake_query_host_support import EventLogHost
 from quorune.semantic_choices.defaults import _selection_and_replacement_handlers
 from quorune.semantic_choices.damage_removal_07_choices import (
     ChanneledForceAdditionalCostChoiceHandler,
@@ -64,36 +66,16 @@ def _make_card(
     loyalty: str | None = None,
     counters: dict[str, int] | None = None,
 ) -> CardInstance:
-    ann: dict[str, object] = {}
-    if type_line:
-        ann["type_line"] = type_line
-    if mana_cost:
-        ann["mana_cost"] = mana_cost
-    if oracle_text:
-        ann["oracle_text"] = oracle_text
-    if power is not None:
-        ann["power"] = power
-    if toughness is not None:
-        ann["toughness"] = toughness
-    if loyalty is not None:
-        ann["loyalty"] = loyalty
-    card = CardInstance(
-        object_id=object_id,
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=printed_name,
-        marked_damage=0,
-        annotations=ann,
-        zone=zone,
-        owner=owner,
-        controller=controller or owner,
+    ann: dict[str, object] = {"oracle_text": oracle_text} if oracle_text else {}
+    return build_card_instance(
+        object_id, ref, oracle_id, printed_name, owner,
+        controller=controller, zone=zone, counters=counters, annotations=ann,
+        type_line=type_line or None, mana_cost=mana_cost or None,
+        power=power, toughness=toughness, loyalty=loyalty,
     )
-    if counters is not None:
-        card.counters = dict(counters)
-    return card
 
 
-class _MiniHost:
+class _MiniHost(EventLogHost):
     def __init__(self, turn_sequence: int = 1) -> None:
         self.players: dict[str, PlayerState] = {
             "p1": PlayerState(seat="p1", name="Player 1", life=40, in_game=True),
@@ -103,35 +85,19 @@ class _MiniHost:
         self.events: list[Event] = []
         self.annotations: list[dict[str, object]] = []
         self.turn_sequence = turn_sequence
-        self.state = self
+        super().__init__(
+            self,
+            revision_mode="count",
+            actor_as_active_player=True,
+            phase_override="main",
+            step_override="main_1",
+        )
 
     def add_card(self, card: CardInstance) -> CardInstance:
         self.cards[card.object_id] = card
         owner_state = self.players[card.owner]
         owner_state.zones.setdefault(card.zone, []).append(card.object_id)
         return card
-
-    def _log(
-        self,
-        actor: str,
-        code: str,
-        summary: str,
-        details: dict[str, object],
-    ) -> None:
-        self.events.append(
-            Event(
-                event_id=len(self.events) + 1,
-                revision=len(self.events) + 1,
-                turn_sequence=self.turn_sequence,
-                active_player=actor,
-                phase="main",
-                step="main_1",
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
 
     def _effective_card_data(self, card: CardInstance) -> dict[str, object]:
         ann = card.annotations if isinstance(card.annotations, dict) else {}

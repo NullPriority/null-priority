@@ -16,10 +16,28 @@ from ..impulse_access_model import ImpulseAccessDuration
 from .fixed_numbers import FIXED_COUNT_PATTERN, fixed_number
 from ..rules.controller_private_top_exile_model import (
     CONTROLLER_PRIVATE_TOP_EXILE_MECHANIC, ControllerPrivateTopExile,
+    EACH_PRIVATE_TOP_MECHANIC, EachLibraryTopFreePlay,
 )
 from ..creature_subtypes import canonical_creature_subtype
 from .declared_effect_amounts import declared_effect_amount_template
 from .scalar_effect_amounts import scalar_effect_amount_template
+
+
+def distinct_land_prefix_activation(ability, text, *, public_timing):
+    body = (
+        "Target opponent exiles the top X cards of their library, where X is the number of differently "
+        "named lands you control. You may cast an instant or sorcery spell from among them without "
+        "paying its mana cost. Then that player puts the rest on the bottom of their library in a random order."
+    )
+    if public_timing is not None or " ".join(text.split()).casefold() != body.casefold():
+        return None
+    from ..fixed_top_exile import DISTINCT_LANDS_MECHANIC, distinct_lands_prefix
+    from ..rules.discover_capability_shapes import distinct_land_activation_price
+
+    if not distinct_land_activation_price(ability):
+        return None
+    return ("opponent-distinct-land-prefix-one-spell-v1", (distinct_lands_prefix(),),
+            thaw_value(QUALIFIED_SCAN_TARGET), (DISTINCT_LANDS_MECHANIC, "cr-115-targets"))
 
 
 _DISCOVER_TREASURE_DIFFERENCE = re.compile(
@@ -174,6 +192,12 @@ _CONTROLLER_PRIVATE_TOP_PLAY = re.compile(
 
 
 def controller_private_top_play_template(text):
+    if " ".join(text.split()) == (
+        "Look at the top card of each player's library, then exile those cards face down. "
+        "You may play them without paying their mana costs for as long as they remain exiled."
+    ):
+        return ("each-library-top-private-free-play-v1", (EachLibraryTopFreePlay().instruction(),),
+                None, (EACH_PRIVATE_TOP_MECHANIC,))
     match = _CONTROLLER_PRIVATE_TOP_PLAY.fullmatch(" ".join(text.split()))
     subtype = canonical_creature_subtype(match["subtype"]) if match else None
     if subtype is None:

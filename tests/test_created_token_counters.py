@@ -8,12 +8,10 @@ from copy import deepcopy
 import json,os,tempfile,unittest
 from unittest.mock import patch
 from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 import test_token_article_composition as controls
+from tests.engine_card_fixture_support import bind_witness_methods
 from quorune.rules.evidence_storage import read_evidence_document
 from native_database_fixture import native_database_teardown, finish_bound_native_database
 
@@ -498,14 +496,11 @@ class CreatedTokenCounterTests(unittest.TestCase):
         self.assertNotEqual('exact',ir.status)
 
     def test_verified_withdrawal_and_fresh_omitted_counter_step_reject(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from capability_evidence_support import build_verified_capability_registry
         baseline=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json');decl=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         for capability in (CAP,'token.creation.fixed_definition','counter.producer.fixed_effect'):
             raw=deepcopy(baseline);next(c for c in raw['capabilities'] if c['id']==capability).update(status='blocked',blockers=['withdrawn creation/counter binding'],dependency_fail_closed_status='not_run')
-            registry=CapabilityRegistry(raw);index=build_index(registry_value=raw,declaration_source=decl,discovered_test_ids=set(discover_tests(ROOT).values()))
-            registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+            registry = build_verified_capability_registry(raw, declaration_source=decl)
             ir=compile_oracle_card(self.db.lookup('Fractal Summoning'),capability_registry=registry,capability_profile='commander_review');blockers=[b for r in ir.material_residuals for b in r.blockers]
             self.assertTrue(any('status:'+capability+':blocked' in b for b in blockers),blockers);self.assertFalse(any('evidence_index:unverified' in b for b in blockers))
         from quorune.semantic_choices.created_token_counters import CreatedTokenCounterHandler
@@ -517,3 +512,239 @@ class CreatedTokenCounterTests(unittest.TestCase):
         method='test_real_fractal_summoning_pays_announced_x_and_puts_counters_after_entry'
         with patch.object(CreatedTokenCounterHandler,'prepare',omit):
             with self.assertRaises(AssertionError):getattr(type(self)(method),method)()
+
+
+@bind_witness_methods(
+    controls.TokenArticleCompositionTests,
+    "session", "add", "prepare", "checkpoint", "priority", "resolve",
+    "binding", "reject", "settle", "replay", "advance",
+)
+class DistinctArtifactTokenCounterTests(unittest.TestCase):
+    register_fixture_cards_on_add = True
+
+    def ready(self, game, mana):
+        game.state.players["A"].land_plays_remaining = 1
+        scenario.prepare_checkpoint(self, game, mana=mana)
+
+    def cast(self, game, source, targets=(), *, seat="A"):
+        self.priority(game, seat)
+        actions = game.packet("pilot:" + seat, full=True)["decision"]["ctx"]["legal"]["actions"]
+        row = next(action for action in actions if action.get("card") == source.ref)
+        self.assertTrue(self.binding(game, source)["strict_capability_ready"])
+        command = {"action_id": row["id"], "targets": list(targets), "pay": "auto"}
+        self.reject(game, command, "pilot:D")
+        scenario.accepted_action(self, game.act, "pilot:" + seat, command)
+
+    def setUp(self):
+        from common import resolve_pinned_card_db
+        from quorune.carddb import CardDatabase
+        from quorune.deck import DeckDefinition, DeckEntry
+        from quorune.rules.capabilities import load_default_capability_registry
+
+        self.db = self.enterContext(CardDatabase(resolve_pinned_card_db()))
+        self.assertTrue(self.db.path.samefile(resolve_pinned_card_db()))
+        self.registry = load_default_capability_registry()
+        commander = "Isamaru, Hound of Konda"
+        self.deck = DeckDefinition("Token counters", [
+            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
+        ], [commander])
+
+    def test_distinct_names_require_real_creation_and_reject_a_supplied_count(self):
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.created_token_counter_model import (
+            COUNTER_CREATED, created_token_counter_payload_dependencies, validate_created_token_counter,
+        )
+        from test_controller_creature_keyword_absence import register_card_record
+
+        card = self.db.lookup("Gimbal, Gremlin Prodigy", fuzzy=False)
+        self.assertEqual("e7441404-71ff-449e-812b-18cd52eabb98", card.oracle_id)
+        self.assertEqual(2, len(self.db.rulings(card)))
+        profile = "commander_review"
+        ir = compile_oracle_card(card, capability_registry=self.registry, capability_profile=profile)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        grant, trigger = ir.faces[0].nodes
+        self.assertEqual("Artifact creatures you control have trample.", grant.text)
+        self.assertEqual(card.oracle_text.splitlines()[1], card.oracle_text[trigger.span.start:trigger.span.end])
+        effect, = trigger.effects
+        self.assertEqual("Gremlin Token", effect["token"]["name"])
+        self.assertIsNone(trigger.target_schema)
+        for amount in (1, False, {"kind": "count"}):
+            with self.assertRaises(ValueError):
+                validate_created_token_counter({**effect, "amount": amount})
+        with self.assertRaises(ValueError):
+            created_token_counter_payload_dependencies({
+                "op": COUNTER_CREATED, "schema_version": effect["schema_version"],
+                "controller": "$controller", "source": "$source", "cards": ["chosen"], "amount": 0,
+            })
+        binding, semantics = register_card_record(self.db, self.registry, card)
+        self.assertTrue(binding["strict_capability_ready"], binding["blockers"])
+        self.assertEqual(2, len(binding["ability_bindings"]))
+        dependency = "quantity_expression.distinct_public_names"
+        program, = [p for p in semantics.programs_for_oracle(card.oracle_id) if dependency in p.capability_dependencies]
+        deps = tuple(key for key in program.capability_dependencies if key != dependency)
+        stripped = replace(program, capability_dependencies=deps,
+                           capability_closure=self.registry.closure(deps, profile=profile).to_dict())
+        denied = bind_semantic_program_runtime(stripped, capability_registry=self.registry, profile=profile)
+        self.assertFalse(denied["strict"])
+        self.assertIn("capability:undeclared_runtime_dependency:" + dependency, denied["blockers"])
+
+    def test_token_snapshot_keeps_current_names_and_omits_private_or_inactive_objects(self):
+        from types import SimpleNamespace
+        from quorune.object_query import object_query_result
+        from quorune.semantic_choices.context import SnapshotSemanticChoiceQuery
+        from quorune.semantic_choices.created_token_counters import CreatedTokenCounterHandler
+        from quorune.semantic_choices.model import SemanticChoiceError
+        from quorune.created_token_counter_model import COUNTER_CREATED, DISTINCT_ARTIFACT_TOKEN_COUNTER_VERSION
+
+        def row(ref, name, extra=(), *, known=True, supplied=(), **changes):
+            values = dict(object_id=ref, logical_object_id=ref, ref=ref, zone="battlefield",
+                          printed_name="Original", owner="A", controller="A", is_token=True,
+                          phased_out=False, face_down=False, tapped=False, counters={}, annotations={},
+                          attacking=None, blocking=None, monstrous_value=None, renowned=False)
+            card = SimpleNamespace(**{**values, **changes})
+            effective = {"name": name, "additional_rules_names": extra}
+            return object_query_result(card, effective, type_parts=(("artifact",), (), ()),
+                                       known_to_actor=known, attached_to_ref=None, public_rules_names=supplied)
+
+        current = row("new", "Gremlin Token")
+        overlap = row("changed", "Other", ("Gremlin Token",))
+        self.assertEqual(("Other", "Gremlin Token"), overlap.public_rules_names)
+        self.assertEqual(("Existing",), row("given", "Primary", supplied=("Existing",)).public_rules_names)
+        for options in ({"face_down": True}, {"phased_out": True}, {"zone": "hand"}, {"zone": "library"},
+                        {"known": False}, {"is_token": False}):
+            self.assertEqual((), row("hidden", "Secret", **options).public_rules_names)
+        rows = (current, overlap, row("copy", "Gremlin Token"), row("unnamed", ""),
+                row("map", "Map Token"), row("opponent", "Enemy", controller="B"))
+        context = SimpleNamespace(
+            actor="A", source_ref="source", stack_label="Post-creation counters",
+            query=SnapshotSemanticChoiceQuery(("A", "B"), ("A", "B"), object_rows=rows),
+        )
+        child = {"op": COUNTER_CREATED, "schema_version": DISTINCT_ARTIFACT_TOKEN_COUNTER_VERSION,
+                 "controller": "A", "source": "source", "cards": ["new"], "amount": 0}
+        handler = CreatedTokenCounterHandler(COUNTER_CREATED, "choice.token.counter-created-results.v1")
+        placement, = handler.prepare(child, context).preparation_intents
+        self.assertEqual((("new",), 2), (placement.object_refs, placement.amount))
+        for mutation in ({"source": "other"}, {"controller": "B"}, {"cards": ["new", "new"]}, {"amount": 2}):
+            with self.assertRaises(SemanticChoiceError):
+                handler.prepare({**child, **mutation}, context)
+
+    def game(self, seed):
+        game = self.session(seed)
+        self.assertIs(self.db, game.engine.card_db)
+        game.state.config.semantic_policy = "trusted_only"
+        source = self.add(game.engine, "Gimbal, Gremlin Prodigy", zone="hand")
+        self.assertEqual("e7441404-71ff-449e-812b-18cd52eabb98", source.oracle_id)
+        self.assertTrue(self.binding(game, source)["strict_capability_ready"])
+        return game, source
+
+    @staticmethod
+    def gremlins(game):
+        return [c for c in game.state.cards.values() if c.is_token and c.zone == "battlefield"
+                and c.printed_name == "Gremlin Token" and c.controller == "A"]
+
+    def cast_to_end_step(self, game, source):
+        self.ready(game, {"C": 2, "G": 1, "U": 1, "R": 1})
+        for principal in ("pilot:B", "spectator"):
+            self.assertNotIn(source.ref, json.dumps(game.packet(principal, full=True)))
+        self.cast(game, source)
+        self.assertIsNone(self.settle(game))
+        self.assertFalse(any(game.state.players["A"].mana_pool.values()))
+        self.advance(game, lambda s: s.state.step == "end_step")
+        trigger, = game.state.stack
+        self.assertEqual(source.object_id, trigger.source_object_id)
+        self.assertEqual("A", trigger.controller)
+        self.assertFalse(self.gremlins(game))
+        restored = self.replay(game, load=True)
+        self.assertIs(restored.engine.card_db, self.db)
+        return restored
+
+    def test_first_gremlin_counts_itself_and_trample_tracks_current_controller_and_source(self):
+        game, source = self.game(808261)
+        body = self.add(game.engine, "Memnite", ref="own-body")
+        foreign = self.add(game.engine, "Memnite", seat="B", ref="foreign-body")
+        bear = self.add(game.engine, "Grizzly Bears")
+        bounce = self.add(game.engine, "Unsummon", zone="hand", seat="B")
+        self.add(game.engine, "Island", seat="B")
+        game = self.cast_to_end_step(game, source)
+        self.assertIsNone(self.settle(game))
+        token, = self.gremlins(game)
+        self.assertEqual(1, token.counters.get("+1/+1"))
+        self.assertEqual((1, 1), tuple(game.engine._numeric_stat(token.object_id, stat)
+                                      for stat in ("power", "toughness")))
+        self.assertEqual({"artifact", "creature"}, set(game.engine._effective_type_parts(token)[0]))
+        self.assertIn("gremlin", game.engine._effective_type_parts(token)[1])
+        self.assertEqual({"R"}, set(game.engine._effective_card_data(token)["colors"]))
+        for card in (body, token):
+            self.assertIn("trample", game.engine._combat_keywords(game.state.cards[card.object_id]))
+        for card in (bear, foreign, source):
+            self.assertNotIn("trample", game.engine._combat_keywords(game.state.cards[card.object_id]))
+        self.advance(game, lambda s: s.state.active_player == "B" and s.state.step == "end_step")
+        self.assertFalse(game.state.stack)
+        self.assertEqual(1, len(self.gremlins(game)))
+        self.cast(game, bounce, [source.ref], seat="B")
+        self.assertIsNone(self.settle(game))
+        for card in (body, token):
+            self.assertNotIn("trample", game.engine._combat_keywords(game.state.cards[card.object_id]))
+        self.replay(game, load=True)
+
+    def test_copies_entering_in_response_and_doubled_creation_count_each_name_once(self):
+        game, source = self.game(808262)
+        self.add(game.engine, "Parallel Lives")
+        body = self.add(game.engine, "Memnite")
+        copy = self.add(game.engine, "Cackling Counterpart", zone="hand")
+        for i in range(3):
+            self.add(game.engine, "Island", ref=f"untapped-island-{i}")
+        for seat, name, types in (("B", "Enemy", "Artifact Creature"), ("A", "Scout", "Creature")):
+            game.engine.create_token(seat, name=name, characteristics={
+                "type_line": f"Token {types} — Scout", "power": "1", "toughness": "1",
+            }, reason="Different token populations")
+        game = self.cast_to_end_step(game, source)
+        self.cast(game, copy, [body.ref])
+        self.assertIsNone(self.settle(game))
+        copies = [c for c in game.state.cards.values() if c.zone == "battlefield" and c.is_token
+                  and game.engine._effective_card_data(c).get("name") == "Memnite"]
+        self.assertEqual(2, len(copies))
+        tokens = self.gremlins(game)
+        self.assertEqual(2, len(tokens))
+        self.assertEqual([2, 2], [c.counters.get("+1/+1") for c in tokens])
+        self.assertTrue(all(not c.counters for c in copies))
+        self.replay(game, load=True)
+
+    def test_granted_trample_requires_lethal_and_departing_source_leaves_end_trigger(self):
+        game, source = self.game(808263)
+        ref, = game.engine.create_token("A", name="Golem Token", characteristics={
+            "type_line": "Token Artifact Creature — Golem", "power": "3", "toughness": "3",
+        }, reason="Prior turn artifact")
+        body = game.engine._resolve_object("A", ref)
+        body.acquired_control_turn_count = -1
+        blocker = self.add(game.engine, "Grizzly Bears", seat="B")
+        bounce = self.add(game.engine, "Unsummon", zone="hand", seat="B")
+        self.add(game.engine, "Island", seat="B")
+        self.ready(game, {"C": 2, "G": 1, "U": 1, "R": 1})
+        self.cast(game, source)
+        self.assertIsNone(self.settle(game))
+        self.advance(game, lambda s: s.state.pending_decision.kind == "combat.attackers")
+        scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "attack", "atk": {ref: "B"}})
+        self.advance(game, lambda s: s.state.pending_decision.kind == "combat.blockers")
+        scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "block", "blocks": {blocker.ref: ref}})
+        self.advance(game, lambda s: s.state.pending_decision.kind == "combat.damage")
+
+        def assignment(lethal):
+            return {"action_id": "assign_damage", "assignments": [
+                {"source": ref, "target": blocker.ref, "amount": lethal},
+                {"source": ref, "target": "B", "amount": 3 - lethal},
+            ]}
+
+        self.reject(game, assignment(1))
+        scenario.accepted_action(self, game.act, "pilot:A", assignment(2))
+        self.assertEqual(39, game.state.players["B"].life)
+        self.advance(game, lambda s: s.state.step == "end_step")
+        self.assertEqual(source.object_id, game.state.stack[-1].source_object_id)
+        self.cast(game, bounce, [source.ref], seat="B")
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.settle(game))
+        self.assertEqual("hand", game.state.cards[source.object_id].zone)
+        gremlin, = self.gremlins(game)
+        self.assertEqual(2, gremlin.counters.get("+1/+1"))
+        self.assertNotIn("trample", game.engine._combat_keywords(gremlin))
+        self.replay(game, load=True)

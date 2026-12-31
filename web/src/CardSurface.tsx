@@ -23,97 +23,22 @@ import { ManaText, spokenMana } from "./ManaText";
 import { CardDesignations, cardDesignations, heldDrawLabel, maskedOrder, PrintedSides } from "./CardDesignations";
 import { battlefieldAbilities, BattlefieldAbilityBadges, CardConditions, effectiveCardKeywords, InspectionRules, InspectorCardBadges, printedKeywordBaseline } from "./CardConditions";
 import { ArtworkCardFace } from "./ArtworkCardFace";
+import { OpeningTable } from "./gameSession/TableOpening";
 import { useMatchArtwork, useMatchPreview, useOriginalArtworkWarmup } from "./MatchArtwork";
 import { useArtworkPreload } from "./cardArtworkPreload";
-import type { ArtworkPreviewWidth } from "./artworkPreview";
 import { artworkCropStyle } from "./artwork-frame";
+import {
+  asList,
+  asRecord,
+  cardImageUrl,
+  cardName,
+  currentStats,
+  printingLabel,
+  visibleCardImageUrl,
+} from "./cardSurface/cardSurfaceArtwork.ts";
 import { actionTitle, cardActionCost, isCardDropAction } from "./tablePresentation";
 
-
-export function asRecord(value: JsonValue | undefined): Record<string, JsonValue> {
-  return value && !Array.isArray(value) && typeof value === "object" ? value : {};
-}
-
-export function asList(value: JsonValue | undefined): JsonValue[] {
-  return Array.isArray(value) ? value : [];
-}
-
-export function cardName(value: JsonValue): string {
-  const card = asRecord(value);
-  const name = card.n ?? card.name ?? card.label;
-  if (name === "?") return card.foretold ? "Foretold card" : "Face-down card";
-  return String(name ?? "Unknown card");
-}
-
-const languageNames = new Intl.DisplayNames(["en"], { type: "language", fallback: "none" });
-const printingLanguages: Record<string, string> = {
-  zhs: "Simplified Chinese", zht: "Traditional Chinese", ph: "Phyrexian",
-};
-
-function printingLanguage(language: JsonValue): string {
-  if (typeof language !== "string" || !/^[a-z]{2,3}$/i.test(language)) return "";
-  const key = language.toLowerCase();
-  return printingLanguages[key] ?? languageNames.of(key) ?? "";
-}
-
-export function printingLabel(value: JsonValue): string {
-  const printing = asRecord(asRecord(value).printing);
-  const edition = String(printing.set_code ?? "").toUpperCase();
-  const finishes: Record<string, string> = { foil: "Foil", nonfoil: "Nonfoil", etched: "Etched foil" };
-  const finish = String(printing.finish ?? "");
-  return [
-    edition && printing.collector_number ? `${edition} #${printing.collector_number}` : edition,
-    printingLanguage(printing.language),
-    finishes[finish.toLowerCase()] ?? finish,
-  ].filter(Boolean).join(" · ");
-}
-
-export function cardImageUrl(value: JsonValue, size: string, face = Number(asRecord(value).face ?? 0),
-    { allowDefault = true, tokenArt, preview = false, previewWidth }: {
-      allowDefault?: boolean;
-      tokenArt?: ProjectedView["tokenArt"];
-      preview?: boolean;
-      previewWidth?: ArtworkPreviewWidth;
-    } = {}): string | undefined {
-  const card = asRecord(value);
-  if (card.tok === 1 && card.fd) return undefined;
-  const existingCid = typeof card.cid === "string" ? card.cid : "";
-  // Generated tokens have a synthetic identifier even when the creating
-  // object carries printing coordinates. Only a real print can use those.
-  const tokenName = card.tok === 1 && !card.fd && (!card.printing || !/^[0-9a-fA-F-]{8,36}$/.test(existingCid))
-    && typeof card.n === "string" && card.n !== "?" ? card.n : undefined;
-  const cid = tokenName && !/^[0-9a-fA-F-]{8,36}$/.test(existingCid) ? "token" : existingCid;
-  if (!cid || card.n === "?") return undefined;
-  const fullSourcePreview = previewWidth === 976 && size === "png";
-  const variant = preview && size !== "art_crop" && !fullSourcePreview ? "normal" : size;
-  const query = new URLSearchParams({ size: variant, face: String(face) });
-  if (preview) {
-    query.set("preview", "true");
-    if (previewWidth === 976) query.set("preview_width", String(previewWidth));
-  }
-  if (tokenName) {
-    query.set("token_name", tokenName);
-    const art = typeof card.id === "string" ? tokenArt?.[card.id] : undefined;
-    if (art && /^[0-9a-f]{24}$/.test(art)) query.set("token_art", art);
-  }
-  const printing = asRecord(cid === "token" ? undefined : card.printing);
-  // Use the same coordinates as the displayed printing when the import
-  // supplies both coordinates and a potentially stale provider UUID.
-  if (typeof printing.set_code === "string" && typeof printing.collector_number === "string") {
-    query.set("edition", printing.set_code);
-    query.set("collector", printing.collector_number);
-    if (typeof printing.language === "string") query.set("language", printing.language);
-  } else if (typeof printing.scryfall_id === "string") query.set("printing", printing.scryfall_id);
-  if (allowDefault && (query.has("edition") || query.has("printing"))) query.set("fallback", "true");
-  return `/api/v1/cards/${cid}/image?${query}`;
-}
-
-export function visibleCardImageUrl(value: JsonValue | undefined, size: string, view: Pick<ProjectedView, "tokenArt">,
-  previewWidth?: ArtworkPreviewWidth) {
-  const projected = asRecord(value);
-  return value && !projected.fd && projected.n !== "?"
-    ? cardImageUrl(value, size, undefined, { tokenArt: view.tokenArt, preview: true, previewWidth }) : undefined;
-}
+export { asList, asRecord, cardImageUrl, cardName, printingLabel, visibleCardImageUrl };
 
 export function useCardArtworkWarmup(view: ProjectedView) {
   const warmOriginal = useOriginalArtworkWarmup();
@@ -121,18 +46,55 @@ export function useCardArtworkWarmup(view: ProjectedView) {
     ? visibleCardImageUrl(card, size, view) : undefined;
 }
 
-export function CardArtworkThumbnail({ value, size = "small", view, preloadSeat, absolute = false, className, previewWidth }: {
-  value: JsonValue; size?: string; view?: Pick<ProjectedView, "tokenArt">; preloadSeat?: string; absolute?: boolean; className?: string; previewWidth?:488|976;
+// The deck upload warms the ordinary 488px preview. Keep that useful print
+// visible while the full-size face downloads and if the larger variant fails.
+// Mount this only for an authorized original, keyed by the complete print URL.
+function HandPrint({ standard, detail, className }: { standard: string; detail: string; className?: string }) {
+  const opening = useContext(OpeningTable);
+  const [sharp, setSharp] = useState(false);
+  const [detailFailed, setDetailFailed] = useState(false);
+  const [standardFailed, setStandardFailed] = useState(false);
+  const [retried, setRetried] = useState(false);
+  useEffect(() => {
+    if (!standardFailed || !detailFailed || retried) return;
+    const timer = window.setTimeout(() => {
+      setRetried(true);
+      setStandardFailed(false);
+    }, 1500);
+    return () => window.clearTimeout(timer);
+  }, [standardFailed, detailFailed, retried]);
+  return <>
+    {standardFailed && detailFailed && !retried && <span hidden data-print-pending="" />}
+    {(!opening || detailFailed) && !sharp && !standardFailed && <img src={standard} alt="" className={className} loading="eager"
+      draggable={false} onError={() => setStandardFailed(true)} />}
+    {!detailFailed && <img src={detail} alt="" className={className} loading="eager" decoding="async"
+      fetchPriority={opening ? "high" : "low"} style={sharp ? undefined : { visibility: "hidden" }} draggable={false}
+      onLoad={event => setSharp(event.currentTarget.naturalWidth > 0)} onError={() => setDetailFailed(true)} />}
+  </>;
+}
+
+export function CardArtworkThumbnail({ value, size = "small", view, preloadSeat, absolute = false, className, previewWidth, handPrint }: {
+  value: JsonValue; size?: string; view?: Pick<ProjectedView, "tokenArt" | "localPrints">; preloadSeat?: string; absolute?: boolean; className?: string; previewWidth?:488|976;
+  handPrint?: boolean;
 }) {
-  const [failed, setFailed] = useState<string>();
+  const [failed, setFailed] = useState<string[]>([]);
   const face = Number(asRecord(value).face ?? 0);
   const { artwork, pending } = useMatchArtwork(value, face, preloadSeat,previewWidth);
   const preview = useMatchPreview();
-  const original = () => cardImageUrl(value, size, face, { tokenArt: view?.tokenArt, preview, previewWidth });
-  const src = pending ? undefined : artwork && artwork.src !== failed ? artwork.src : original();
-  return src && src !== failed ? <img key={artwork?.asset ?? src} src={absolute && src.startsWith("/") ? new URL(src, window.location.origin).href : src}
-    alt="" className={className} loading={artwork && previewWidth === 976 ? "eager" : "lazy"} decoding={artwork ? "sync" : undefined}
-    draggable={false} onError={() => setFailed(src)} /> : null;
+  if (pending) return handPrint ? <span hidden data-print-pending="" /> : null;
+  const approved = artwork && !failed.includes(artwork.asset) ? artwork : undefined;
+  const local = preview && view?.localPrints && visibleCardImageUrl(value, size, view, previewWidth);
+  const src = approved?.src ?? (local && !failed.includes(local) ? local :
+    cardImageUrl(value, size, face, { tokenArt: view?.tokenArt, preview, previewWidth }));
+  if (!src || failed.includes(src)) return null;
+  if (handPrint && !approved && preview && previewWidth === 976) {
+    const standard = visibleCardImageUrl(value, "normal", view ?? {});
+    if (standard && standard !== src) return <HandPrint key={src} standard={standard} detail={src} className={className} />;
+  }
+  const key = approved?.asset ?? src;
+  return <img key={key} src={absolute && src.startsWith("/") ? new URL(src, window.location.origin).href : src}
+    alt="" className={className} loading={handPrint || (approved && previewWidth === 976) ? "eager" : "lazy"} decoding={approved ? "sync" : undefined}
+    draggable={false} onError={() => setFailed(previous => [...previous, key])} />;
 }
 
 export function GameCardImageWarmup({ view, includeBoard = true }: { view: ProjectedView; includeBoard?: boolean }) {
@@ -147,12 +109,6 @@ export function GameCardImageWarmup({ view, includeBoard = true }: { view: Proje
     ...asList(view.state.stack).filter(warmOriginal).slice(0, 8)]
     .map((card) => visibleCardImageUrl(card, "normal", view)));
   return null;
-}
-
-function currentStats(card: Record<string, JsonValue>, definition: Record<string, JsonValue> = {}) {
-  const power = card.p ?? (card.fd ? undefined : definition.p);
-  const toughness = card.q ?? (card.fd ? undefined : definition.q);
-  return power != null && toughness != null ? `${power}/${toughness}` : "";
 }
 
 export function CombatCardFace({ value, view, statsId, assigned = 0 }: {
@@ -607,7 +563,7 @@ export function CardInspector({
   onExpand?: () => void;
   expanded?: boolean;
   previewOnly?: boolean;
-  pinnedPreview?: boolean;
+  pinnedPreview?: ReactNode;
   imageSize?: "large" | "normal";
   boardPrint?: boolean;
   artworkWidth?: 488 | 976;
@@ -697,6 +653,7 @@ export function CardInspector({
       data-testid={pinnedPreview ? "pinned-permanent" : previewOnly ? "hover-card-preview" : expanded ? "card-inspector-expanded" : "card-inspector"}>
       <header>
         <div className="inspector-heading"><strong>{name}</strong>{mana && <ManaText text={mana} className="mana-cost" />}</div>
+        {pinnedPreview}
         {onExpand && (!showCurrentKeywords || !showArt) && <button type="button" className="link-button" onClick={onExpand}>{showCurrentKeywords ? "View card" : "Enlarge"}</button>}
       </header>
       {showArt && <div className="inspector-art" aria-busy={artworkPending || undefined}

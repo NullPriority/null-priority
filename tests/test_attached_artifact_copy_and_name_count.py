@@ -5,7 +5,6 @@ import json
 import unittest
 from unittest.mock import patch
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.attachment_references import SourceAttachmentSnapshot
@@ -143,7 +142,7 @@ class AttachedArtifactCopyAndNameCountTests(InheritedNativeFixture, unittest.Tes
             result = bind_semantic_program_runtime(mutated, capability_registry=self.registry, profile="commander_review")
             self.assertFalse(result["strict"], result)
         record = self.db.lookup(aura.printed_name)
-        mutation = "quorune.compiler.trigger_result_templates._artifact_copy_upkeep_win_result"
+        mutation = "quorune.compiler.bound_trigger_result_templates._artifact_copy_upkeep_win_result"
         with patch(mutation, return_value=None):
             self.assertTrue(compile_oracle_card(record, capability_registry=self.registry).material_residuals)
 

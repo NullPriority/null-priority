@@ -1,5 +1,7 @@
 from __future__ import annotations
+from quorune.carddb import CardDatabase
 from quorune.rules.capabilities import read_capability_registry_document
+from fixture_db_support import attach_fixture_db_deck
 
 """Pinned CR 610.3 contracts, typed admission, and actual conditional exile actions."""
 
@@ -13,7 +15,10 @@ from quorune.continuous_effect_model import ContinuousObjectIdentity
 from quorune.linked_exile_return_model import ExiledObjectIdentity
 from quorune.compiler.conditional_exile_templates import conditional_source_exile_template
 from quorune.model import CardInstance
-from native_database_fixture import native_database_teardown
+from inherited_composition_fixture import SelectedCatalogFixture
+from native_database_fixture import bound_native_database_setup, native_database_teardown
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
+from scenario_protocol_fixture import accepted_action, prepare_checkpoint
 
 
 def exiled_card(object_id='held', ref='HELD', owner='B'):
@@ -159,7 +164,6 @@ class ConditionalExileCompilerRecognitionTests(unittest.TestCase):
             self.assertEqual(2,ir.faces[0].nodes[0].effects[0]['spec']['schema_version'])
 
     def test_conditional_exile_dependency_and_producer_mutations_fail_closed(self):
-        from pathlib import Path
         from common import ROOT
         from unittest.mock import patch
         from quorune.rules.capabilities import CapabilityRegistry,load_default_capability_registry
@@ -745,6 +749,219 @@ class ConditionalExileZoneBoundaryTests(unittest.TestCase):
         finally:Actions.tearDownClass()
 
 
+class ConditionalExileEliminationTests(SelectedCatalogFixture, unittest.TestCase):
+    """CR 510.2, 704.5a, 800.4a, 610.3 and 117.5. Finish the return before priority."""
+
+    # The synthetic Aura control uses the class database. Both Riot cases
+    # select the active compact or pinned catalog on their own test instance.
+    setUpClass = bound_native_database_setup(
+        filename="elimination-return.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "same-name-conditional-exile-cards.json",
+            "conditional-exile-cards.json",
+            "controller-turn-player-and-source-hexproof-cards.json",
+        ),
+        deck_name="Conditional return during combat",
+    )
+
+    def prior_hold(self, game, name):
+        from quorune.zone_transitions import ZoneTransitionOwner
+
+        # C exiled A's permanent before the start of A's current turn.
+        source = self.add(game.engine, "Deputy of Detention", seat="C")
+        held = self.add(game.engine, name, zone="exile")
+        ZoneTransitionOwner(game.engine).remember_conditional_exile(ConditionalExileBinding(
+            "until-departure", ContinuousObjectIdentity(source.object_id, source.logical_object_id),
+            (ExiledObjectIdentity(held.object_id, held.ref, held.logical_object_id),),
+        ))
+        return source, held
+
+    def test_lethal_trample_suspends_for_returning_riot_then_stacks_one_trigger(self):
+        from unittest.mock import patch
+        from quorune.entry_keyword_grants import EntryKeywordGrantError
+        from quorune.errors import StateInvariantError
+        from quorune.record import authoritative_state_hash
+        from quorune.rules.controlled_subtype_damage_batch import TRAMPLE_EVENT
+
+        self.use_selected_catalog()
+        game = self.session(39801)
+        game.state.config.semantic_policy = "trusted_only"
+        game.state.players["C"].life = 7
+        private = [self.add(game.engine, "Island", seat=seat, zone="hand", ref=f"private-land-{seat}")
+                   for seat in "CD"]
+        attacker = self.add(game.engine, "Quartzwood Crasher")
+        attacker.acquired_control_turn_count = -1
+        attacker.counters["+1/+1"] = 2
+        blocker = self.add(game.engine, "Siren Stormtamer", seat="C")
+        source, held = self.prior_hold(game, "Gruul Spellbreaker")
+        prepare_checkpoint(self, game, attacker, blocker, source, held)
+        self.attack(game, [(attacker, "C")])
+        self.until(game, lambda g: g.state.pending_decision.kind == "combat.blockers")
+        accepted_action(self, game.act, "pilot:C", {"action_id": "block", "blocks": {blocker.ref: attacker.ref}})
+        self.until(game, lambda g: g.state.pending_decision.kind == "combat.damage")
+        assignments = [
+            {"source": attacker.ref, "target": blocker.ref, "amount": 1},
+            {"source": attacker.ref, "target": "C", "amount": 7},
+        ]
+        damage = {"action_id": "assign_damage", "assignments": assignments}
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:C", damage)
+        accepted_action(self, game.act, "pilot:A", damage)
+
+        def assert_single_damage_and_loss(state):
+            self.assertEqual(["C"], state.eliminated_players)
+            self.assertFalse(state.players["C"].in_game)
+            self.assertEqual(0, state.departed_life["C"])
+            self.assertNotIn("C", state.combat.defending_players)
+            self.assertEqual("outside", state.cards[source.object_id].zone)
+            self.assertEqual("outside", state.cards[blocker.object_id].zone)
+            self.assertEqual(1, state.cards[attacker.object_id].marked_damage)
+            events = [e for e in state.events if e.code in {"combat.damage", "player.eliminated"}]
+            self.assertEqual(["combat.damage", "player.eliminated"], [e.code for e in events])
+            self.assertCountEqual(assignments + [{"source": blocker.ref, "target": attacker.ref, "amount": 1}],
+                                  events[0].details["assignments"])
+
+        def assert_private(session):
+            for viewer in ("pilot:A", "pilot:B", "spectator"):
+                packet = json.dumps(session.packet(viewer, full=True))
+                for card in private:
+                    self.assertNotIn(card.ref, packet)
+
+        assert_single_damage_and_loss(game.state)
+        assert_private(game)
+        decision = game.state.pending_decision
+        self.assertEqual(("replacement.order", ["A"]), (decision.kind, decision.actors))
+        self.assertEqual("conditional_return", decision.continuation["replacement_resume_kind"])
+        self.assertEqual("exile", game.state.cards[held.object_id].zone)
+        self.assertIsNone(game.state.priority_player)
+        self.assertFalse(game.state.stack)
+        pending, = [item for batch in game.state.pending_trigger_batches for item in batch.items]
+        self.assertEqual((attacker.object_id, TRAMPLE_EVENT, "C", 7),
+                         (pending.source_object_id, pending.normalized_event_id,
+                          pending.event_facts["target"], pending.event_facts["amount"]))
+        offered = json.dumps(game.packet("pilot:A", full=True)["decision"])
+        self.assertNotIn(held.object_id, offered)
+        self.assertNotIn("conditional_bindings", offered)
+        for principal in ("pilot:B", "pilot:C", "pilot:D", "spectator"):
+            self.assertIsNone(game.packet(principal, full=True)["decision"])
+        for haste in (False, True):
+            with self.subTest(haste=haste):
+                resumed = self.replay(game, load=True)
+                options = resumed.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
+                self.assertEqual(2, len(options))
+                choice, = [row["id"] for row in options if row["id"].startswith("decline:") == haste]
+                command = {"action_id": "choose", "replacement": choice}
+                assert_rejected_action_preserves_state_hash(self, resumed, "pilot:B", command)
+                assert_rejected_action_preserves_state_hash(self, resumed, "pilot:A", damage)
+                assert_rejected_action_preserves_state_hash(self, resumed, "pilot:A",
+                                                            {**command, "replacement": "invalid"})
+                if haste:
+                    before = authoritative_state_hash(resumed.state)
+                    with patch("quorune.entry_keyword_grants.commit_entry_keyword_grants",
+                               side_effect=EntryKeywordGrantError("interrupted return")):
+                        with self.assertRaisesRegex(StateInvariantError, "interrupted return"):
+                            resumed.act("pilot:A", command)
+                    self.assertEqual(before, authoritative_state_hash(resumed.state))
+                accepted_action(self, resumed.act, "pilot:A", command)
+                self.assertEqual(("priority", ["A"]), (resumed.state.pending_decision.kind,
+                                                        resumed.state.pending_decision.actors))
+                self.assertEqual("combat_damage", resumed.state.step)
+                returned = resumed.state.cards[held.object_id]
+                self.assertEqual(("battlefield", "A", 1), (returned.zone, returned.controller,
+                                                           returned.zone_change_counter))
+                self.assertEqual(0 if haste else 1, returned.counters.get("+1/+1", 0))
+                self.assertEqual(haste, "haste" in resumed.engine._combat_keywords(returned))
+                trigger, = resumed.state.stack
+                self.assertEqual(pending.occurrence_id, trigger.stack_id)
+                self.assertFalse(resumed.state.pending_trigger_batches)
+                self.assertEqual((attacker.object_id, TRAMPLE_EVENT, "C", 7),
+                                 (trigger.source_object_id, trigger.context["event"],
+                                  trigger.context["target"], trigger.context["amount"]))
+                assert_rejected_action_preserves_state_hash(self, resumed, "pilot:A", command)
+                self.assertIsNone(self.resolve(resumed))
+                token, = [c for c in resumed.state.cards.values() if c.is_token and c.zone == "battlefield"]
+                self.assertEqual(("A", "Dinosaur Beast Token"), (token.controller, token.printed_name))
+                self.assertIn("trample", resumed.engine._combat_keywords(token))
+                self.assertEqual([7, 7], [resumed.engine._numeric_stat(token.object_id, stat)
+                                          for stat in ("power", "toughness")])
+                assert_single_damage_and_loss(resumed.state)
+                assert_private(self.replay(resumed, load=True))
+
+    def test_riot_finishes_before_another_players_commander_zone_choice(self):
+        # CR 704.3, 903.9a. Losing C and destroying B's commander happen
+        # together. The commander did not occupy a graveyard until that pass.
+        self.use_selected_catalog()
+        game = self.session(39805)
+        game.state.config.semantic_policy = "trusted_only"
+        game.state.players["C"].life = 2
+        source, held = self.prior_hold(game, "Gruul Spellbreaker")
+        commander_id, = game.state.players["B"].zones["command"]
+        game.engine.move_card(commander_id, "battlefield", controller="B", log=False)
+        for index in range(3):
+            self.add(game.engine, "Mountain", ref=f"fallout-land-{index}")
+        spell = self.add(game.engine, "Volcanic Fallout", zone="hand")
+        prepare_checkpoint(self, game, source, held, spell)
+        self.cast_for(game, "A", spell)
+        riot = self.resolve(game)
+        self.assertEqual(("replacement.order", ["A"]), (riot.kind, riot.actors))
+        self.assertEqual(["C"], game.state.eliminated_players)
+        self.assertEqual("graveyard", game.state.cards[commander_id].zone)
+        self.assertEqual("exile", game.state.cards[held.object_id].zone)
+        self.assertIsNone(game.packet("pilot:B", full=True)["decision"])
+        move = {"action_id": "command"}
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B", move)
+        game = self.replay(game, load=True)
+        options = game.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
+        counter, = [row["id"] for row in options if not row["id"].startswith("decline:")]
+        choice = {"action_id": "choose", "replacement": counter}
+        accepted_action(self, game.act, "pilot:A", choice)
+        decision = game.state.pending_decision
+        self.assertEqual(("state.commander_zone", ["B"]), (decision.kind, decision.actors))
+        returned = game.state.cards[held.object_id]
+        self.assertEqual(("battlefield", 1, 0), (returned.zone, returned.counters["+1/+1"], returned.marked_damage))
+        self.assertIsNone(game.packet("pilot:A", full=True)["decision"])
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:A", choice)
+        game = self.replay(game, load=True)
+        accepted_action(self, game.act, "pilot:B", move)
+        self.assertEqual("command", game.state.cards[commander_id].zone)
+        self.assertEqual(("priority", ["A"]), (game.state.pending_decision.kind, game.state.pending_decision.actors))
+        self.assertEqual([38, 38, 38], [game.state.players[seat].life for seat in "ABD"])
+        self.assertEqual(1, sum(e.code == "player.eliminated" for e in game.state.events))
+        self.assertEqual(1, sum(e.code == "state.commander_zone" for e in game.state.events))
+        self.replay(game, load=True)
+
+    def test_returning_aura_waits_for_monarch_transfer_and_only_after_lethal_damage(self):
+        self.assertIs(self.db, type(self).db)
+        for life in (3, 2):
+            with self.subTest(life=life):
+                game = self.session(39801 + life)
+                game.state.players["C"].life = life
+                game.state.monarch = "C"
+                source, held = self.prior_hold(game, "Generic Conditional Aura")
+                recipient = self.add(game.engine, "Grizzly Bears")
+                self.add(game.engine, "Mountain")
+                shock = self.add(game.engine, "Shock", zone="hand")
+                prepare_checkpoint(self, game, source, shock)
+                self.cast_for(game, "A", shock, ["C"])
+                decision = self.resolve(game)
+                self.assertEqual("exile", game.state.cards[held.object_id].zone)
+                if life == 3:
+                    self.assertIsNone(decision)
+                    self.assertEqual("battlefield", game.state.cards[source.object_id].zone)
+                    self.assertEqual(("C", 1), (game.state.monarch, game.state.players["C"].life))
+                else:
+                    self.assertEqual(("aura.entry", ["A"]), (decision.kind, decision.actors))
+                    self.assertEqual(("A", ["C"]), (game.state.monarch, game.state.eliminated_players))
+                    self.assertEqual("outside", game.state.cards[source.object_id].zone)
+                    game = self.replay(game, load=True)
+                    assert_rejected_action_preserves_state_hash(
+                        self, game, "pilot:A", {"action_id": "choose", "aura_target": source.ref})
+                    accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "aura_target": recipient.ref})
+                    self.assertEqual(recipient.object_id, game.state.cards[held.object_id].attached_to)
+                    self.assertEqual(1, sum(e.code == "monarch.change" for e in game.state.events))
+                self.replay(game, load=True)
+
+
 class ConditionalExileOriginalActionTests(unittest.TestCase):
     def test_actual_exile_departure_does_not_return_retired_held_object_when_source_leaves(self):
         session=self.session(6100351);engine=session.engine
@@ -814,17 +1031,14 @@ class ConditionalExileOriginalActionTests(unittest.TestCase):
         import tempfile
         from common import ROOT
         from scripts.build_test_database import build_fixture_database
-        from quorune.carddb import CardDatabase
-        from quorune.deck import DeckDefinition,DeckEntry
         from quorune.rules.capabilities import load_default_capability_registry
         from quorune.linked_exile_return_model import CONDITIONAL_EXILE_CAPABILITY
         if not load_default_capability_registry().closure((CONDITIONAL_EXILE_CAPABILITY,),profile='commander_review').trusted:
             raise unittest.SkipTest('Conditional gameplay admission waits for complete parent-continuation evidence')
         cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'original-exile.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/conditional-exile-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Generic original conditional deck',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        cls.db = CardDatabase(path)
+        attach_fixture_db_deck(cls, path, 'Generic original conditional deck', db=cls.db)
 
     tearDownClass = native_database_teardown()
 

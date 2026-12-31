@@ -1,5 +1,7 @@
 import type { JsonValue } from "../../generated/protocol";
 import type { ProjectedView } from "../../protocol";
+import { printedStats } from "./statReadout.ts";
+import { dungeonVisit } from "../../dungeonVisit.ts";
 import type { attachedBattlefieldCards } from "../../PlayerBoard";
 import type { HandZoneOffer } from "../../handZoneOffers";
 import type { meridianGroupMana } from "../groupMana";
@@ -43,7 +45,7 @@ function sameSelection(previous: SceneSelection, next: SceneSelection) {
 
 // A session owns this selector. Hovering changes the inspection, while a
 // new projection, visible seat, group split or action gate changes the scene.
-export function createSceneSeatSelector() {
+export function createSceneSeatSelector(localAiSeats: readonly string[] = []) {
   let last: { input: SceneSelection; seats: SceneSeat[] } | undefined;
   return (...input: SceneSelection) => {
     if (last && sameSelection(last.input, input)) return last.seats;
@@ -58,10 +60,18 @@ export function createSceneSeatSelector() {
       const offer = actions.zoneOffers.get(ref);
       return offer ? offer.actions.length > 0 : playable.has(ref);
     };
-    const seats = selectSceneSeats(view, displayed, pending, attachments, groups, canPlay, groupMana.signature);
+    const seats = selectSceneSeats(view, displayed, pending, attachments, groups, canPlay, groupMana.signature, localAiSeats);
     last = { input, seats };
     return seats;
   };
+}
+
+export function sceneCommanderDamage(value: JsonValue | undefined) {
+  return list(value).map((value, index) => {
+    const damage = record(value);
+    return { ref: String(damage.cid ?? index), name: String(damage.n ?? "Commander"),
+      seat: String(damage.owner ?? ""), amount: Number(damage.amount ?? 0) };
+  }).filter(damage => damage.amount > 0);
 }
 
 function selectSceneSeats(
@@ -69,6 +79,7 @@ function selectSceneSeats(
   attachments: ReturnType<typeof attachedBattlefieldCards>, groups: ReadonlyMap<string, RelatedCardGroup> | undefined,
   canPlay: (ref: string) => boolean = () => false,
   manaSignature: (ref: string) => string = () => "",
+  localAiSeats: readonly string[] = [],
 ): SceneSeat[] {
   const turn = record(view.state.turn);
   const individual = new Set(pending);
@@ -148,7 +159,7 @@ function selectSceneSeats(
       gy: { count: Number(row.gy_n ?? graveyard.length), representative: sceneCard(graveyard.at(-1)), playable: zoneHasAction(graveyard) },
     };
     return {
-      id, name: typeof row.name === "string" ? row.name : "Seat " + id,
+      id, name: localAiSeats.includes(id) ? "Local AI " + id : typeof row.name === "string" ? row.name : "Seat " + id,
       life: Number(row.life ?? 0), hand: Number(row.hand_n ?? 0), accent: palette[id] ?? "#edc88b",
       // Deliberately separate the visible subset from the anonymous count.
       knownHandCount: list(row.known_hand).length || undefined,
@@ -163,11 +174,8 @@ function selectSceneSeats(
       counterSummary: playerCounters.map(({kind, amount}) =>
         `${amount} ${kind} ${amount === 1 ? "counter" : "counters"}`).join(", "),
       active: turn.active === id, priority: turn.priority === id, lanes, zones,
-      damage: list(row.cmd_dmg).map((value, index) => {
-        const damage = record(value);
-        return { ref: String(damage.cid ?? index), name: String(damage.n ?? "Commander"),
-          seat: String(damage.owner ?? ""), amount: Number(damage.amount ?? 0) };
-      }).filter(damage => damage.amount > 0),
+      dungeon: dungeonVisit(row),
+      damage: sceneCommanderDamage(row.cmd_dmg),
     };
   });
 
@@ -187,6 +195,7 @@ function selectSceneSeats(
     const defense = typeof row.protect==="string" && typeof counters.defense==="number" ? counters.defense : undefined;
     const faceDown = Boolean(row.fd || row.n === "?");
     return {
+      baseStats: printedStats(value, view), token: Boolean(row.tok && !faceDown),
       id: row.id, tapped: Boolean(row.tap), faceDown, playable: canPlay(row.id),
       name: faceDown ? "Face-down card" : String(row.n ?? "Card"),
       art: visibleCardImageUrl(value, "png", view, 976),

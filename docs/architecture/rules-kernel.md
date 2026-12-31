@@ -4725,6 +4725,14 @@ simultaneous entry batch. An earlier selected Spree mode completes its search,
 actual destination change, and shuffle before the game reads the public
 graveyard for this choice.
 
+For the entry trigger that mills three first, the resolving controller may
+choose any number of artifact creature cards with combined mana value at
+most six. The choice includes cards already in that player's graveyard and
+cards that arrived during the mill. Each card must have both types. X in a
+graveyard card's mana cost counts as zero. The server rechecks the selected
+incarnations and their combined mana value before returning them together.
+The player may select no cards.
+
 ## Defending-player graveyard return
 
 The attack occurrence retains its original defending player and controller.

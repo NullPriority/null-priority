@@ -16,7 +16,6 @@ def tribute_keyword_node(*,node_id,line,material_line,span,capability_registry,c
     gate=explicit_capability_gate(TRIBUTE_CAPABILITY,capability_registry=capability_registry,capability_profile=capability_profile)
     ids=() if not gate.blockers else (append_residual(residuals,kind='dependency_contract',text=line,span=span,
         reason='Tribute entry decisions require their owned capability',blockers=gate.blockers),)
-    closure=gate.closure
     return OracleNode(node_id=node_id,kind='keyword_ability',text=line,span=span,active_zone='all',event='zone.change',
         lowerable=True,exact=not ids,template_id='tribute-entry-choice-v1',handlers=(spec.descriptor(),),
         mechanics=('tribute',),residual_ids=ids,**gate.node_capabilities(),)
@@ -35,7 +34,6 @@ def tribute_unpaid_entry_node(*,node_id,line,material_line,span,card_name,effect
         capability_registry=capability_registry,capability_profile=capability_profile,explicit_capabilities=(TRIBUTE_CAPABILITY,))
     ids=() if not gate.blockers else (append_residual(residuals,kind='dependency_contract',text=line,span=span,
         reason='Unpaid Tribute requires sealed entry facts and closed result owners',blockers=gate.blockers),)
-    closure=gate.closure
     return OracleNode(node_id=node_id,kind='triggered_ability',text=line,span=span,active_zone='battlefield',
         event='permanent.enter.self',event_condition={'field':TRIBUTE_UNPAID_FIELD,'op':'contains_any','value':['tribute']},
         lowerable=True,exact=not ids,template_id='tribute-unpaid-entry-v1',effects=effects,target_schema=schema,

@@ -44,17 +44,20 @@ from ..semantic_runtime.bounce_exile_murdock_pick_runtime import (
     legal_legal_justice_targets,
     legal_street_justice_targets,
 )
+from .handler_mixins import NoOpCompleteEffectHandlerMixin, TeamworkKeywordCastTimeHandlerMixin
 from .model import (
     ObjectChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    intent_completion,
+    shared_actor_source_fallback,
 )
-from .model import automatic_preparation, intent_completion
 
 
-from .semantic_choice_helpers_01 import shared_extract_teamwork_fields_30ac214a as _extract_teamwork_fields
+from .payments import shared_extract_teamwork_fields_30ac214a as _extract_teamwork_fields
 
 
 # ---------------------------------------------------------------------------
@@ -62,7 +65,7 @@ from .semantic_choice_helpers_01 import shared_extract_teamwork_fields_30ac214a 
 # ---------------------------------------------------------------------------
 
 @dataclass(frozen=True, slots=True)
-class MurdocksCrusadeKeywordChoiceHandler:
+class MurdocksCrusadeKeywordChoiceHandler(TeamworkKeywordCastTimeHandlerMixin):
     operation: str = MURDOCKS_CRUSADE_KEYWORD_OP
     handler_id: str = MURDOCKS_CRUSADE_KEYWORD_HANDLER_ID
     schema_version: int = 1
@@ -72,19 +75,7 @@ class MurdocksCrusadeKeywordChoiceHandler:
     continuation_fields: tuple[str, ...] = ()
     replay_fixture: str = "murdocks_crusade_keyword"
 
-    def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        return automatic_preparation(
-            continuation_effect=None,
-            reason="teamwork_keyword_cast_time_cost",
-        )
 
-    def complete(
-        self,
-        effect: Mapping[str, Any],
-        response: Any,
-        context: Any,
-    ) -> SemanticChoiceCompletion:
-        return SemanticChoiceCompletion()
 
 
 # ---------------------------------------------------------------------------
@@ -117,8 +108,7 @@ class MurdocksCrusadeChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_30_version for {MURDOCKS_CRUSADE_NAME}"
             )
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         turn_seq = int(effect.get("turn_sequence", _current_turn_sequence(context)))
         threshold, used_teamwork, teamwork_refs, already_paid = _extract_teamwork_fields(
             effect, MURDOCKS_CRUSADE_THRESHOLD
@@ -202,8 +192,7 @@ class MurdocksCrusadeChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_30_version for {MURDOCKS_CRUSADE_NAME}"
             )
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         turn_seq = int(effect.get("turn_sequence", _current_turn_sequence(context)))
         threshold, used_teamwork, teamwork_refs, already_paid = _extract_teamwork_fields(
             effect, MURDOCKS_CRUSADE_THRESHOLD
@@ -281,7 +270,7 @@ class MurdocksCrusadeChoiceHandler:
 # ---------------------------------------------------------------------------
 
 @dataclass(frozen=True, slots=True)
-class PickUpThePaceTriggerChoiceHandler:
+class PickUpThePaceTriggerChoiceHandler(NoOpCompleteEffectHandlerMixin):
     operation: str = PICK_UP_THE_PACE_TRIGGER_OP
     handler_id: str = PICK_UP_THE_PACE_TRIGGER_HANDLER_ID
     schema_version: int = 1
@@ -299,8 +288,7 @@ class PickUpThePaceTriggerChoiceHandler:
     replay_fixture: str = "pick_up_the_pace_trigger"
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         attacker_ref = str(effect.get("attacker_ref") or "")
         turn_seq = int(effect.get("turn_sequence", _current_turn_sequence(context)))
         intent = PickUpThePaceTriggerIntent(
@@ -315,17 +303,10 @@ class PickUpThePaceTriggerChoiceHandler:
             reason="pick_up_the_pace_exile_top_card",
         )
 
-    def complete(
-        self,
-        effect: Mapping[str, Any],
-        response: Any,
-        context: Any,
-    ) -> SemanticChoiceCompletion:
-        return SemanticChoiceCompletion()
 
 
 @dataclass(frozen=True, slots=True)
-class PickUpThePacePlayChoiceHandler:
+class PickUpThePacePlayChoiceHandler(NoOpCompleteEffectHandlerMixin):
     operation: str = PICK_UP_THE_PACE_PLAY_OP
     handler_id: str = PICK_UP_THE_PACE_PLAY_HANDLER_ID
     schema_version: int = 1
@@ -343,8 +324,7 @@ class PickUpThePacePlayChoiceHandler:
     replay_fixture: str = "pick_up_the_pace_play_permission"
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         target_ref = str(effect.get("target_ref") or "")
         turn_seq = int(effect.get("turn_sequence", _current_turn_sequence(context)))
         intent = PickUpThePacePlayPermissionIntent(
@@ -359,13 +339,6 @@ class PickUpThePacePlayChoiceHandler:
             reason="pick_up_the_pace_play_permission_check",
         )
 
-    def complete(
-        self,
-        effect: Mapping[str, Any],
-        response: Any,
-        context: Any,
-    ) -> SemanticChoiceCompletion:
-        return SemanticChoiceCompletion()
 
 
 P2_B5_30_CHOICE_HANDLERS = (

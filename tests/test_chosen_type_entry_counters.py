@@ -28,6 +28,7 @@ from quorune.semantic_runtime.entry_designations import CountedCreatureTypeEntry
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 from native_database_fixture import finish_bound_native_database
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 BANNER = "Banner of Kinship"
@@ -125,9 +126,7 @@ class ChosenTypeEntryCounterTests(InheritedNativeFixture, unittest.TestCase):
         return game.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
 
     def _reject(self, game, actor, command):
-        before = authoritative_state_hash(game.state)
-        result = scenario.rejected_action(self, game.act, "pilot:" + actor, command)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + actor, command)
 
     def _choose(self, game, replacement, **response):
         command = {"action_id": "choose", "replacement": replacement, **response}
@@ -245,20 +244,15 @@ class ChosenTypeEntryCounterTests(InheritedNativeFixture, unittest.TestCase):
             self.assertFalse(report["strict_capability_ready"], report)
 
     def test_genuine_entry_counter_withdrawal_preserves_the_exact_door_anthem_and_plain_designation(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
 
         raw = deepcopy(read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json"))
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         next(row for row in raw["capabilities"] if row["id"] == CAPABILITY).update(
             status="blocked", blockers=["Scoped counted designation authority withdrawal"],
         )
-        registry = CapabilityRegistry(raw)
-        index = build_index(registry_value=raw, declaration_source=declarations,
-                            discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+        registry = build_verified_capability_registry(raw, declaration_source=declarations)
         closure = registry.closure((CAPABILITY,), profile=PROFILE)
         self.assertIn("status:" + CAPABILITY + ":blocked", closure.blockers)
         self.assertFalse(any("unverified" in blocker for blocker in closure.blockers))

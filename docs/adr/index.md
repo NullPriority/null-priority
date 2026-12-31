@@ -196,3 +196,5 @@ deployment modes, or architecture review thresholds.
 - [ADR 0179 — playtest integration owner ceilings](0179-bound-playtest-integration-owners.md)
 - [ADR 0180 — Commander format readiness integration owner ceilings](0180-bound-commander-format-readiness-owners.md)
 - [ADR 0181 — reconciled v1480 throughput, interaction-ui, and integration owner ceilings](0181-bound-reconciled-v1480-interaction-ui-owners.md)
+- [ADR 0182 — Rank complete seat-visible Commander decisions locally](0182-local-commander-pilot.md)
+- [ADR 0183 — Freeze Commander Campaign encounters and settle each result once](0183-commander-campaign.md)

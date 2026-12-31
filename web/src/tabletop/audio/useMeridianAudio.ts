@@ -1,4 +1,6 @@
+import { previewListener, type PreviewSound } from "../scene/animationPreview";
 import { acquireAudio, releaseAudio } from "./output";
+import { reducedMotionQuery } from "../../reducedMotion";
 import { useEffect, useRef, type RefObject } from "react";
 import type { World } from "../scene/worlds";
 import type { BoardMotion } from "../motion/planCues";
@@ -31,6 +33,21 @@ type Input = Omit<Hearing, "board" | "observation"> & {
   observation?: SeatAvatarObservation;
 };
 
+function oneShots(before: BoardMotion, after: BoardMotion, now: number) {
+  const sounds: Extract<PreviewSound, {sample: string}>[] = [];
+  if (consecutiveMotion(before, after) &&
+    (after.view.receivedAt === undefined || now - after.view.receivedAt <= 400)) {
+    const events = recentPublicEvents(before, after);
+    if (events.some(e => e.c === "mana.produce" || e.c === "mana.ability")) {
+      sounds.push({ bus: "cards", sample: "mana" });
+    }
+    const declared = events.find(e => (e.c === "combat.attack" || e.c === "combat.block") &&
+      Array.isArray(e.cards) && e.cards.length > 0);
+    if (declared) sounds.push({ bus: "combat", sample: declared.c === "combat.block" ? "block" : "ability" });
+  }
+  return sounds;
+}
+
 function listen(field: HTMLElement | null) {
   let context: AudioContext | undefined, rack: Instruments | undefined;
   let prior: Hearing | undefined;
@@ -48,7 +65,7 @@ function listen(field: HTMLElement | null) {
     activeVolley?.cancel();
     activeVolley = undefined;
   }
-  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
+  const reduced = reducedMotionQuery(window);
 
   const contacts = contactQueue(field, cue => {
     if (!rack || !online || !pageActive || context?.state !== "running" || !getMix()[cue.bus]) return;
@@ -124,7 +141,7 @@ function listen(field: HTMLElement | null) {
     }
   }
   function unlock(event: Event) {
-    if (!event.isTrusted || !(event.target instanceof Element) || !event.target.closest(".game-shell")) return;
+    if (!event.isTrusted || !(event.target instanceof Element) || !event.target.closest(".game-shell, [data-animation-audio]")) return;
     if (event instanceof KeyboardEvent && (event.repeat || event.metaKey || event.ctrlKey || event.altKey)) return;
     if (consent && context?.state === "running") return;
     consent = true;
@@ -183,8 +200,21 @@ function listen(field: HTMLElement | null) {
       if (!board || !observation || !live) { endVolley(); prior = undefined; return; }
       const old = prior;
       prior = { ...input, board, observation, animated: input.animated && !reduced.matches,
+        motionEnabled: (input.motionEnabled ?? input.animated) && !reduced.matches,
         contacts: input.contacts && combatContactEnabled && combatHitCuesEnabled };
-      if (!old || !rack || context?.state !== "running" || !pageActive) return;
+      if (!old) return;
+      const preview = previewListener(field);
+      const next = prior;
+      const describe = (now: number) => planAudio(old, document.hidden
+        ? { ...next, animated: false, motionEnabled: false, contacts: false } : next, now);
+      if (!rack || context?.state !== "running" || !pageActive) {
+        if (preview && old.board.scope === board.scope &&
+          (old.board.view !== board.view || old.observation.emotes !== observation.emotes)) {
+          const now = performance.now();
+          preview([...describe(now), ...oneShots(old.board, board, now)]);
+        }
+        return;
+      }
       const plan = input.volley;
       // An approved loop can advance hundreds of revisions, followed by
       // another packet at the same revision. Its public clock is explicit.
@@ -208,19 +238,12 @@ function listen(field: HTMLElement | null) {
       const now = performance.now(), mix = getMix();
       // A hidden tab does not draw impacts. Use normal event timing there
       // rather than waiting for a WebGL contact that cannot be presented.
-      const cues = planAudio(old, document.hidden ? { ...prior, animated: false, contacts: false } : prior, now);
+      const cues = describe(now);
+      const samples = oneShots(old.board, board, now);
+      if (preview) preview([...cues, ...samples]);
       const at = context.currentTime + .009;
-      if (old.board.view !== board.view && consecutiveMotion(old.board, board) &&
-        (board.view.receivedAt === undefined || now - board.view.receivedAt <= 400)) {
-        const events = recentPublicEvents(old.board, board);
-        if (mix.cards && events.some(e => e.c === "mana.produce" || e.c === "mana.ability")) {
-          rack.recorded("cards", at, "mana", .32, 0);
-        }
-        if (mix.combat) {
-          const declaration = events.find(e => (e.c === "combat.attack" || e.c === "combat.block") &&
-            Array.isArray(e.cards) && e.cards.length > 0);
-          if (declaration) rack.recorded("combat", at, declaration.c === "combat.block" ? "block" : "ability", .32, 0);
-        }
+      for (const sample of samples) {
+        if (mix[sample.bus]) rack.recorded(sample.bus, at, sample.sample, .32, 0);
       }
       const playing = recording;
       if (playing && mix.music && consecutiveMotion(old.board, board)

@@ -10,22 +10,37 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import (
-    shared_card_controller_0e92d43a as _card_controller,
-    shared_card_owner_b8fc6491 as _card_owner,
-    shared_effective_card_data_08a00de1 as _effective_card_data,
-    shared_ensure_stats_list_789c30e6 as _ensure_stats_list,
-    shared_log_event_94dfe0c7 as _log_event,
-    shared_remove_from_all_zones_d4d1c28f as _remove_from_all_zones,
-    shared_resolve_state_87928090 as _resolve_state,
+from .event_logging import log_sink_event as _log_event
+from .state_access import (
+    card_controller as _card_controller,
+    card_owner as _card_owner,
+    resolve_state as _resolve_state,
 )
-from .semantic_runtime_helpers_02 import (
-    shared_card_by_ref_fb1de3e9 as _card_by_ref,
-    shared_card_type_line_e0a3a392 as _card_type_line,
-    shared_next_token_object_id_02d20422 as _next_token_object_id,
-)
+from .state_mutators import ensure_stats_list as _ensure_stats_list
+from ..characteristic_evaluation import type_parts
+
+
+def _card_ref(card: Any) -> str:
+    return str(getattr(card, "ref", "") or getattr(card, "object_id", "") or "")
+
+
+def _effective_card_data(host_or_query: Any, card: Any) -> dict[str, Any]:
+    from .card_value_helpers import effective_card_data_with_mana
+
+    return effective_card_data_with_mana(host_or_query, card)
+
+from .zone_move_intent import remove_from_all_player_zones as _remove_from_all_zones
+from .card_type_queries import card_type_line_card_ann_rec_oid_hasattr as _card_type_line
+from .card_lookup import card_by_ref as _card_by_ref
+
+
+def _next_token_object_id(state: Any, prefix: str) -> str:
+    cards = getattr(state, "cards", None) or {}
+    idx = 1
+    while f"{prefix}_{idx}" in cards:
+        idx += 1
+    return f"{prefix}_{idx}"
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -121,11 +136,7 @@ EXILE_GY_POWER_BURN_AND_DEATH_SLIME_TOKEN_INTENT_TYPES: tuple[type[Any], ...] = 
 # ---------------------------------------------------------------------------
 
 
-from .semantic_runtime_helpers_01 import shared_state_cards_list_tuple as _iter_state_cards
-
-
-def _card_ref(card: Any) -> str:
-    return str(getattr(card, "ref", "") or getattr(card, "object_id", "") or "")
+from .state_access import state_cards_list as _iter_state_cards
 
 
 def _card_object_id(card: Any) -> str:
@@ -144,28 +155,29 @@ def _is_in_graveyard(card: Any) -> bool:
     return str(getattr(card, "zone", "") or "").casefold() == "graveyard"
 
 
-from .semantic_runtime_helpers_01 import shared_current_turn_sequence_or_none as _current_turn_sequence
+def _current_turn_sequence(host_or_query: Any, fallback: Any = None) -> int | None:
+    from ..effect_runtime.state_and_permissions import (
+        current_turn_sequence as _shared_current_turn_sequence,
+    )
+    from .state_access import resolve_state as _resolve_state
+
+    return _shared_current_turn_sequence(
+        host_or_query,
+        fallback,
+        resolve_state_fn=_resolve_state,
+        attrs=("turn_sequence",),
+        default=None,
+    )
 
 
-def _player_state(host_or_query: Any, seat: str) -> Any:
-    state = _resolve_state(host_or_query)
-    if state is None or not seat:
-        return None
-    players = getattr(state, "players", None)
-    if isinstance(players, Mapping):
-        return players.get(seat)
-    return None
+from .state_access import player_state as _player_state
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 
 def _zone_list(pstate: Any, zone_name: str) -> list[Any] | None:
-    if pstate is None:
-        return None
-    zones = getattr(pstate, "zones", None)
-    if isinstance(zones, Mapping):
-        target = zones.get(zone_name)
-        if isinstance(target, list):
-            return target
-    return None
+    from ..effect_runtime.state_and_permissions import zone_list
+
+    return zone_list(pstate, zone_name, mapping_ok=True)
 
 
 def _ensure_card_annotations(card: Any) -> dict[str, Any]:
@@ -200,18 +212,28 @@ def _effective_type_line(host_or_query: Any, card: Any) -> str:
         tl = getattr(eff, "type_line", None)
         if tl is None and isinstance(eff, Mapping):
             tl = eff.get("type_line")
+        if isinstance(tl, str) and tl:
+            return tl
         if tl:
             return str(tl)
     tl = _card_type_line(host_or_query, card)
     if tl:
         return str(tl)
-    return str(getattr(card, "type_line", "") or "")
+    tl = getattr(card, "type_line", None)
+    if isinstance(tl, str) and tl:
+        return tl
+    if tl:
+        return str(tl)
+    return ""
 
 
 def _is_creature_card(host_or_query: Any, card: Any) -> bool:
     if card is None:
         return False
-    types, _, _ = type_parts(_effective_type_line(host_or_query, card))
+    tl = _effective_type_line(host_or_query, card)
+    if not tl:
+        return False
+    types, _, _ = type_parts(tl)
     return "creature" in types
 
 
@@ -271,22 +293,18 @@ def _optional_int(raw: Any) -> int | None:
 
 
 def _move_card_to_exile(host_or_query: Any, card: Any) -> None:
-    """Remove a card from all zones by string object_id/ref and place it in
-    its owner's exile zone.
-    """
-    state = _resolve_state(host_or_query)
-    owner = str(_card_owner(card) or _card_controller(card) or "")
-    obj_id = _card_object_id(card)
-    if state is not None and obj_id:
-        _remove_from_all_zones(state, obj_id)
-    if hasattr(card, "zone"):
-        card.zone = "exile"
-    if owner and hasattr(card, "controller"):
-        card.controller = owner
-    owner_pstate = _player_state(host_or_query, owner)
-    exile_zone = _zone_list(owner_pstate, "exile")
-    if exile_zone is not None and obj_id and obj_id not in exile_zone:
-        exile_zone.append(obj_id)
+    """Move a card to its owner's exile zone via ``dispatch_zone_move``."""
+    if card is None:
+        return
+    oid = _card_object_id(card)
+    if not oid:
+        return
+    owner_seat = str(_card_owner(card) or _card_controller(card) or "")
+    dispatch_zone_move(
+        host_or_query,
+        card,
+        ZoneMoveRequest(oid, "exile", controller=owner_seat or None),
+    )
 
 
 def _create_token_instance(

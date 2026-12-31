@@ -21,6 +21,12 @@ from test_qualified_zone_event_queries import query_record
 import test_bound_effect_programs as witnesses
 import test_counter_placement_events as counter_witnesses
 from native_database_fixture import native_database_teardown
+from engine_advance_support import (
+    clear_engine_priority,
+    reset_to_combat_step,
+    set_phase_step,
+)
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 class BlockCapacityCompilerTests(unittest.TestCase):
@@ -110,6 +116,7 @@ class BlockCapacityCompilerTests(unittest.TestCase):
         self.assertEqual(1,sum(o.kind is CombatKeywordTriggerKind.BUSHIDO for o in occurrences))
 
 
+@bind_witness_methods(witnesses.BoundEffectProgramRuntimeTests, "session", "add", "ready", "checkpoint", "replay")
 class BlockCapacityRuntimeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -117,16 +124,10 @@ class BlockCapacityRuntimeTests(unittest.TestCase):
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/block-capacity-cards.json'],path)
         native_fixture.finish_bound_native_database(cls, path, deck_name='Block capacity')
     tearDownClass = native_database_teardown()
-    session=witnesses.BoundEffectProgramRuntimeTests.session
-    add=witnesses.BoundEffectProgramRuntimeTests.add
-    ready=witnesses.BoundEffectProgramRuntimeTests.ready
-    checkpoint=witnesses.BoundEffectProgramRuntimeTests.checkpoint
-    replay=witnesses.BoundEffectProgramRuntimeTests.replay
     resolve=counter_witnesses.CounterPlacementEventRuntimeTests.resolve
 
     def prepare_blocks(self,s,attackers):
-        e=s.engine;e.permissions.invalidate_current();e.state.pending_decision=None;e.state.priority_player=None;e.state.priority_passes=[]
-        e.state.started=True;e.state.active_player='A';e.state.phase='combat';e.state.step='declare_blockers'
+        e = reset_to_combat_step(s.engine, 'declare_blockers')
         e.state.phase_index=TURN_STEPS.index(('combat','declare_blockers'))
         for card in attackers:card.attacking='B'
         e.state.combat=CombatState(attackers_declared=True,attackers={card.object_id:'B' for card in attackers},defending_players=['B'])
@@ -237,8 +238,8 @@ class BlockCapacityRuntimeTests(unittest.TestCase):
             result=s.act('pilot:A',{'action_id':action['id'],'targets':[body.ref],'pay':'auto'});self.assertTrue(result.ok,result.summary);self.resolve(s)
         self.assertEqual(3,current_block_capacity(e,body,eligible_attackers=3))
         # Start a new replay checkpoint at a manually constructed combat boundary.
-        e.permissions.invalidate_current();e.state.pending_decision=None;e.state.priority_player=None;e.state.priority_passes=[]
-        e.state.active_player='B';e.state.phase='combat';e.state.step='declare_blockers'
+        clear_engine_priority(e, clear_passes=True)
+        set_phase_step(e, 'B', 'combat', 'declare_blockers')
         e.state.phase_index=TURN_STEPS.index(('combat','declare_blockers'))
         for card in attackers:card.attacking='A'
         e.state.combat=CombatState(attackers_declared=True,attackers={c.object_id:'A' for c in attackers},defending_players=['A'])
@@ -349,6 +350,7 @@ class BlockCapacityRuntimeTests(unittest.TestCase):
         self.replay(s,load=True)
 
 
+@bind_witness_methods(witnesses.BoundEffectProgramRuntimeTests, "session", "add", "checkpoint", "replay")
 class TemporaryBlockCapacityRuntimeTests(unittest.TestCase):
     register_fixture_cards_on_add = True
 
@@ -362,10 +364,6 @@ class TemporaryBlockCapacityRuntimeTests(unittest.TestCase):
     def tearDownClass(cls):
         BlockCapacityRuntimeTests.tearDownClass.__func__(cls)
 
-    session = witnesses.BoundEffectProgramRuntimeTests.session
-    add = witnesses.BoundEffectProgramRuntimeTests.add
-    checkpoint = witnesses.BoundEffectProgramRuntimeTests.checkpoint
-    replay = witnesses.BoundEffectProgramRuntimeTests.replay
     resolve = counter_witnesses.CounterPlacementEventRuntimeTests.resolve
 
     def assert_closed_capacity_original(self, name):
@@ -398,14 +396,9 @@ class TemporaryBlockCapacityRuntimeTests(unittest.TestCase):
         attackers = [self.add(engine, 'Generic Bound Body', ref='capacity-attacker-' + str(index))
             for index in range(4)]
         private = self.add(engine, 'Generic Bound Body', seat='C', zone='hand', ref='capacity-private-hand')
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
+        clear_engine_priority(engine, clear_passes=True)
         engine.state.started = True
-        engine.state.active_player = 'A'
-        engine.state.phase = 'combat'
-        engine.state.step = 'declare_attackers'
+        set_phase_step(engine, 'A', 'combat', 'declare_attackers')
         engine.state.phase_index = TURN_STEPS.index(('combat', 'declare_attackers'))
         engine.state.players['B'].mana_pool['W'] = 2
         for attacker in attackers:
@@ -671,14 +664,10 @@ class TemporaryBlockCapacityCompilerTests(unittest.TestCase):
             self.assertNotEqual('exact', compile_oracle_card(card, capability_registry=self.registry).status)
 
 
+@bind_witness_methods(witnesses.BoundEffectProgramRuntimeTests, "session", "add", "checkpoint", "replay", "resolve")
 class RequiredBlockingCapacityTests(unittest.TestCase):
     register_fixture_cards_on_add = True
     source_name = 'Required Blocking Test Instant'
-    session = witnesses.BoundEffectProgramRuntimeTests.session
-    add = witnesses.BoundEffectProgramRuntimeTests.add
-    checkpoint = witnesses.BoundEffectProgramRuntimeTests.checkpoint
-    replay = witnesses.BoundEffectProgramRuntimeTests.replay
-    resolve = witnesses.BoundEffectProgramRuntimeTests.resolve
     assert_closed_capacity_original = TemporaryBlockCapacityRuntimeTests.assert_closed_capacity_original
 
     @classmethod

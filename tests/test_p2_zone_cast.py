@@ -16,6 +16,7 @@ from quorune.cast_lifecycles import (
     was_foretold,
 )
 from quorune.model import CardInstance, StackItem
+from tests.engine_card_fixture_support import build_card_instance
 from quorune.rules.p2_zone_cast import (
     FLAMERUSH_RIDER_DASH_LINE,
     FLAMERUSH_RIDER_NAME,
@@ -25,12 +26,8 @@ from quorune.rules.p2_zone_cast import (
     P2_ZONE_CAST_CARDS,
     P2_ZONE_CAST_FAMILY,
     P2ZoneCastError,
-    PHTHISIS_NAME,
-    PHTHISIS_SUSPEND_LINE,
     TRANSPOSE_NAME,
-    TRANSPOSE_REBOUND_LINE,
     TRANSPOSE_WIZARD_TOKEN_SPEC,
-    ULTIMATE_MAGIC_METEOR_FORETELL_LINE,
     ULTIMATE_MAGIC_METEOR_NAME,
     FlamerushCopyTokenSpec,
     PhthisisResolutionResult,
@@ -106,15 +103,8 @@ def _make_card(
     oracle_id: str = "31cc5d9d-9384-4a9b-ba7f-6a4edbcb7a35",
     zcc: int = 1,
 ) -> CardInstance:
-    return CardInstance(
-        object_id=object_id,
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=printed_name,
-        owner=owner,
-        controller=controller or owner,
-        zone=zone,
-        zone_change_counter=zcc,
+    return build_card_instance(
+        object_id, ref, oracle_id, printed_name, owner, controller=controller, zone=zone, zone_change_counter=zcc,
     )
 
 

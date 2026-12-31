@@ -1,5 +1,6 @@
 from __future__ import annotations
 from quorune.rules.capabilities import read_capability_registry_document
+from tests.engine_card_fixture_support import bind_witness_methods
 
 """CR 702.118: printed and granted Skulk use the holder's current power."""
 
@@ -63,13 +64,9 @@ class GrantedSkulkCompilerTests(unittest.TestCase):
         self.assertTrue(ir.material_residuals)
 
 
+@bind_witness_methods(actions.BoundEffectProgramRuntimeTests, "session", "add", "checkpoint", "resolve", "replay")
 class GrantedSkulkRuntimeTests(unittest.TestCase):
     register_fixture_cards_on_add = True
-    session = actions.BoundEffectProgramRuntimeTests.session
-    add = actions.BoundEffectProgramRuntimeTests.add
-    checkpoint = actions.BoundEffectProgramRuntimeTests.checkpoint
-    resolve = actions.BoundEffectProgramRuntimeTests.resolve
-    replay = actions.BoundEffectProgramRuntimeTests.replay
 
     @classmethod
     def setUpClass(cls):

@@ -9,8 +9,8 @@ from ..rules.lazav_dimir_mastermind import (
     event_condition,
 )
 from . import regex_working_set as re
-from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleFaceIR, OracleNode, SourceSpan, append_residual
+from .gated_node import build_gated_triggered_node
+from .ir_model import OracleFaceIR, SourceSpan
 
 
 _TRIGGER_RE = re.compile(
@@ -41,38 +41,26 @@ def compile_lazav_dimir_mastermind_faces(
         span = SourceSpan(nodes[1].span.start, nodes[1].span.end, nodes[1].span.line)
         text = face.oracle_text[span.start:span.end]
         residuals = [r for r in face.residuals if r.residual_id in nodes[0].residual_ids]
-        gate = explicit_capabilities_gate(
-            DEPENDENCIES,
+        copy_node = build_gated_triggered_node(
+            node_id=f"{face.face_id}:n2",
+            line=text,
+            span=span,
+            dependencies=DEPENDENCIES,
             capability_registry=capability_registry,
             capability_profile=capability_profile,
-        )
-        blocked = gate.blocked_residuals(
-            residuals,
-            text=text,
-            span=span,
-            reason="Lazav, Dimir Mastermind requires optional graveyard-creature self-copy authority with CR 707.9 exceptions.",
-        )
-        closure = gate.closure
-        copy_node = OracleNode(
-            node_id=f"{face.face_id}:n2",
-            kind="triggered_ability",
-            text=text,
-            span=span,
-            active_zone="battlefield",
+            residuals=residuals,
             event="card.enter_graveyard",
-            event_condition=event_condition(),
-            lowerable=True,
-            exact=not blocked,
+            reason="Lazav, Dimir Mastermind requires optional graveyard-creature self-copy authority with CR 707.9 exceptions.",
             template_id="lazav-dimir-mastermind-graveyard-copy-v1",
             effects=(effect_spec(),),
+            event_condition=event_condition(),
             mechanics=(
                 MECHANIC,
                 "cr-603-handling-triggered-abilities",
                 "cr-707-2-copyable-values",
                 "cr-707-9-copy-exceptions",
             ),
-            residual_ids=blocked,
-            **gate.node_capabilities(),
+            runtime_coverage=(),
         )
         updated.append(
             OracleFaceIR(

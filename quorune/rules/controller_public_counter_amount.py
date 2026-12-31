@@ -1,6 +1,6 @@
 """Connect native attack-owned public counter quantities to current game facts."""
 
-import _quorune_rules_native as _native
+from ..native_rules import native as _native
 
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..attack_transition_model import AttackTransitionEvent

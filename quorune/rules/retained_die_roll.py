@@ -18,6 +18,8 @@ REPLACEMENT_CAPABILITY = "random.die.controller_extra_ignore_lowest"
 TRIGGER_CAPABILITY = "trigger.event.controller_retained_dice"
 REPLACEMENT_EVENT = "random.dice.replace"
 RETAINED_EVENT = "random.dice.retained"
+ROLL_EVENT = "random.dice.rolled"
+TOKEN_TEMPLATE = "controller-retained-dice-fixed-creature-token-v1"
 HANDLER = "replacement.random.controller-extra-ignore-lowest.v1"
 TRIGGER_TEMPLATE = "controller-retained-dice-source-counter-v1"
 CLASS_DICE_TARGET_TEMPLATE = "class-retained-dice-controlled-target-menace-v1"
@@ -62,14 +64,48 @@ def class_dice_target_dependencies():
             *FIXED_CHARACTERISTIC_KEYWORD_CAPABILITIES["Menace"])
 
 
-def retained_dice_runtime_dependencies(program):
-    if program.event != RETAINED_EVENT and TRIGGER_CAPABILITY not in program.capability_dependencies:
+def retained_token_dependencies(effects, target_schema, mechanics):
+    """One fixed creature definition per roll instruction, including nonnumeric rolls."""
+    from ..keyword_capability_model import FIXED_KEYWORD_CAPABILITIES
+    from ..replacement.immutable import thaw_value
+    from .token_creation_capability_shapes import fixed_token_creation_node_capabilities
+
+    if target_schema is not None or len(effects) != 1 or not isinstance(effects[0], Mapping):
         return ()
-    if (program.event != RETAINED_EVENT or program.active_zone != "battlefield" or program.handlers
+    effect = thaw_value(effects[0])
+    if (effect.get("op") != "create_token" or effect.get("controller") != "$controller"
+            or type(effect.get("quantity")) is not int or not isinstance(effect.get("characteristics"), Mapping)
+            or "Creature" not in str(effect["characteristics"].get("type_line", "")).split()):
+        return ()
+    required = fixed_token_creation_node_capabilities(
+        effects=(effect,), target_schema=None, mechanic_ids=set(mechanics) - {CURRENT_ABILITY_FRAGMENT_COVERAGE},
+    )
+    if not required:
+        return ()
+    keywords = effect["characteristics"].get("keywords", ())
+    if any(keyword not in FIXED_KEYWORD_CAPABILITIES for keyword in keywords):
+        return ()
+    intrinsic = (cap for keyword in keywords for cap in FIXED_KEYWORD_CAPABILITIES[keyword])
+    return tuple(dict.fromkeys((TRIGGER_CAPABILITY, "trigger.placement.apnap", *required, *intrinsic)))
+
+
+def retained_dice_runtime_dependencies(program):
+    token = program.provenance.get("template_id") == TOKEN_TEMPLATE
+    if not token and program.event != RETAINED_EVENT and TRIGGER_CAPABILITY not in program.capability_dependencies:
+        return ()
+    # CR 706.6–7: the published roll excludes ignored dice and includes planar symbols.
+    # Numeric retention may be published separately for each kind in one instruction.
+    if (program.event != (ROLL_EVENT if token else RETAINED_EVENT)
+            or program.active_zone != "battlefield" or program.handlers
             or program.cost_schema is not None or program.trigger_limit is not None
             or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage
             or FrozenMap(program.event_condition or {}) != FrozenMap(source_counter_condition())):
         raise ValueError("The retained dice trigger requires its exact controller and battlefield authority")
+    if token:
+        required = retained_token_dependencies(program.effects, program.target_schema, program.coverage)
+        if not required:
+            raise ValueError("The roll instruction requires a fixed controller creature token")
+        return required
     if (program.target_schema is None and len(program.effects) == 1
             and FrozenMap(program.effects[0]) == FrozenMap(source_counter_effect())
             and type(program.effects[0]["amount"]) is int):

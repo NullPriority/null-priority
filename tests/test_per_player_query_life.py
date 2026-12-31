@@ -109,7 +109,7 @@ class PerPlayerQueryLifeRuntimeTests(unittest.TestCase):
     def test_life_owner_prepares_one_heterogeneous_canonical_batch_and_zero_prepares_none(self):
         from unittest.mock import Mock
         import quorune.effect_runtime.life_effects as owner
-        from quorune.effect_runtime.fractional_life import apply_life_loss
+        from quorune.effect_runtime.life_effects import apply_life_loss
         host=Row(active_seats=['A','B','C','D'],_log=Mock())
         bound=Bound('A',Relation.ALL,(LifeChange('A',-1),LifeChange('B',-4)))
         effect={'op':'lose_life','scope':'all_active_players','amount':bound.to_dict()}
@@ -126,7 +126,7 @@ class PerPlayerQueryLifeRuntimeTests(unittest.TestCase):
     def test_existing_half_quantity_keeps_its_rounding_and_uniform_scope_router(self):
         from unittest.mock import Mock
         from quorune.fractional_quantity_model import HalfQuantitySpec
-        from quorune.effect_runtime.fractional_life import apply_life_loss
+        from quorune.effect_runtime.life_effects import apply_life_loss
         import quorune.effect_runtime.life_effects as owner
         host=Row(active_seats=['A','B'],state=Row(players={'A':Row(life=41),'B':Row(life=40)}),_log=Mock())
         effect={'op':'lose_life','scope':'all_active_players','amount':HalfQuantitySpec('up').to_dict()}
@@ -216,8 +216,19 @@ class PerPlayerQueryLifeCompilerTests(unittest.TestCase):
         self.assertEqual(expected, Spec.from_dict(effect['amount']))
         self.assertEqual(expected.to_dict(), effect['amount'])
         self.assertEqual('lose_life_each_opponent', effect['op'])
+        your_end_step = compile_text(text.replace('each end step', 'your end step'))
+        self.assertEqual('exact', your_end_step.status)
+        self.assertEqual(
+            'fixed-typed-effect-step-trigger-v1',
+            your_end_step.faces[0].nodes[0].template_id,
+        )
+        self.assertEqual(
+            {'all': [{'field': 'player', 'op': 'eq', 'value': '$source.controller'},
+                     {'field': 'step', 'op': 'eq', 'value': 'end_step'}]},
+            your_end_step.faces[0].nodes[0].event_condition,
+        )
         for oracle in (
-            text.replace('each end step', 'your end step'), text.replace('this turn', 'last turn'),
+            text.replace('this turn', 'last turn'),
             text.replace('each opponent', 'each player'), text.replace('they lost', 'you lost'),
             text.replace('each opponent', 'target opponent'), text.replace('each opponent', 'if you control a creature, each opponent'),
             text.replace(' (Damage causes loss of life.)', ' You draw a card.'),
@@ -466,17 +477,15 @@ class PerPlayerQueryLifeNativeTests(InheritedNativeFixture,unittest.TestCase):
 
     def test_genuinely_verified_quantity_or_life_owner_withdrawal_preserves_unrelated_draw(self):
         from copy import deepcopy
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from scripts.update_capability_evidence import discover_tests
         from test_bound_effect_programs import record
         original=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json');known=set(discover_tests(ROOT).values())
         for cap in (CAP,'quantity_expression.public_query_effect_amount','life.change.effect'):
             raw=deepcopy(original);next(r for r in raw['capabilities'] if r['id']==cap).update(status='blocked',blockers=['Public life quantity authority withdrawn'])
-            registry=CapabilityRegistry(raw);index=build_index(registry_value=raw,declaration_source=declarations,discovered_test_ids=known)
-            registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+            registry = build_verified_capability_registry(raw, declaration_source=declarations, discovered_test_ids=known)
             for name in ORIGINALS:self.assertNotEqual('exact',compile_oracle_card(self.db.lookup(name),capability_registry=registry,capability_profile='commander_review').status,name)
             self.assertEqual('exact',compile_oracle_card(record('Draw a card.'),capability_registry=registry,capability_profile='commander_review').status)
             if cap!='life.change.effect':

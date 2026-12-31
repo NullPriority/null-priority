@@ -6,14 +6,13 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.ability_fragments import (
     CURRENT_ABILITY_FRAGMENT_COVERAGE, ability_fragment_from_dict, ability_fragment_to_dict,
 )
 from quorune.card_programs.binding import bind_card_program_runtime, bind_semantic_program_runtime
-from quorune.carddb import CardDatabase, CardRecord
+from quorune.carddb import CardRecord
 from quorune.death_return import DeathReturnSpec
 from quorune.event_counter_reference import (
     DAMAGE_DEALER_PERMANENT, DAMAGE_DEALER_PERMANENT_CONTEXT,

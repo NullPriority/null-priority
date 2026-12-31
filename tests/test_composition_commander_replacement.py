@@ -6,12 +6,13 @@ import unittest
 from common import ROOT
 import test_composition_commander_departure as departures
 from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
+from quorune.deck import DeckDefinition, DeckEntry
 from quorune.permanent_composition import MergePosition
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
+from fixture_db_support import attach_fixture_db_deck
 
 
 class CommanderComponentReplacementModelTests(unittest.TestCase):
@@ -86,10 +87,12 @@ class CompositionCommanderReplacementTests(unittest.TestCase):
             ROOT/'tests/fixtures/announced-x-activation-cards.json',
             ROOT/'tests/fixtures/composition-commander-cards.json',
             ROOT/'tests/fixtures/composition-commander-replacement-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Physical commander replacement',[
-            DeckEntry('Isamaru, Hound of Konda',1,'commander'),DeckEntry('Generic Bound Plains',30)],
-            ['Isamaru, Hound of Konda'])
+        attach_fixture_db_deck(
+            cls,
+            path,
+            'Physical commander replacement',
+            commander='Isamaru, Hound of Konda',
+        )
 
     tearDownClass = native_database_teardown()
 

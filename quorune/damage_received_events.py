@@ -33,6 +33,27 @@ def received_damage_occurrences(events, *, event_id: str):
     )
 
 
+def _previously_damaged_permanents(host):
+    """Read the journal before CR 120.4b discovery records this simultaneous batch."""
+    from .rules.received_damage_events import first_received_damage_condition
+    from .replacement.immutable import thaw_value
+
+    lookup = getattr(getattr(host, "semantics", None), "programs_for_event", None)
+    if not callable(lookup) or not any(
+        thaw_value(program.event_condition) == first_received_damage_condition()
+        for program in lookup(RECEIVED_DAMAGE_EVENT)
+    ):
+        return None
+    state = host.state
+    history = state.turn_history
+    if history is None or history.schema_version != 1 or history.turn_sequence != state.turn_sequence:
+        raise ValueError("First damage requires the current turn's committed history")
+    return frozenset(
+        event.target_object_incarnation for event in history.events
+        if event.kind == "permanent_damaged" and event.amount > 0
+    )
+
+
 def dispatch_received_damage_events(host, result, *, sources, source_zones, trigger_batch):
     from .trigger_processing import collect_controlled_combat_token_triggers
 
@@ -44,8 +65,13 @@ def dispatch_received_damage_events(host, result, *, sources, source_zones, trig
     # CR 120.10 uses all finalized hits against this incarnation. Neither a
     # combat subset nor a later read of the damaged card has the right facts.
     excess = {(row.object_id, row.logical_object_id): row.amount for row in result.excess}
+    from .rules.received_damage_events import FIRST_DAMAGE_FIELD
+
+    previous = _previously_damaged_permanents(host)
     for occurrence in received_damage_occurrences(result.events, event_id=result.event_batch_id):
         context = occurrence.semantic_context()
+        if previous is not None and occurrence.target_kind == "permanent":
+            context[FIRST_DAMAGE_FIELD] = occurrence.target_logical_object_id not in previous
         amount = excess.get((occurrence.target_object_id, occurrence.target_logical_object_id))
         if amount:
             context["excess_amount"] = amount

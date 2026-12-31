@@ -161,11 +161,32 @@ def _copied_token_identity(
         copy_snapshot=token_copy_snapshot(host, original))
 
 
+def _resolve_oracle_token_reference(host, name, characteristics):
+    from .card_programs.validation import oracle_reference_token_record
+    from .fixed_token_production import PRINTED_TOKEN_REFERENCE, require_oracle_token_activations
+
+    if not PRINTED_TOKEN_REFERENCE.matches(name, characteristics):
+        raise TokenCreationError("Expected an exact Oracle token reference without literal overrides")
+    try:
+        child = oracle_reference_token_record(host.card_db)
+        if _token_catalog_record(host, name, {}) != child:
+            raise TokenCreationError("The bare-name resolution differs from the admitted reference")
+        require_oracle_token_activations(
+            host.semantics.programs_for_oracle(child.oracle_id), host.semantic_program_is_current_trusted,
+        )
+    except FixedTokenProductionError as exc:
+        raise TokenCreationError(str(exc)) from exc
+    return child.name, {}
+
+
 def _ordinary_token_inputs(
     host: TokenIdentityHost, name: str, characteristics: Mapping[str, Any] | None,
 ) -> tuple[str, dict[str, Any]]:
     """Use the same typed definitions as the fixed-token compiler for bare subtypes."""
     from .standard_token_abilities import standard_token_characteristics
+    from .fixed_token_production import ORACLE_TOKEN_REFERENCE
+    if ORACLE_TOKEN_REFERENCE in (characteristics or {}):
+        return _resolve_oracle_token_reference(host, name, characteristics)
 
     # A color override or keyword rider modifies the predefined definition. An explicit
     # typed body (including a literal name) owns its own characteristics.
@@ -234,7 +255,11 @@ def _new_token_definition(
     characteristics: Mapping[str, Any],
 ) -> tuple[str | None, str, dict[str, Any]]:
     """Share source-owned identity and historical lookup between preview and entry."""
-    if characteristics and set(characteristics) - {"keywords", "colors"}:
+    from .fixed_token_production import ORACLE_TOKEN_REFERENCE
+
+    if ORACLE_TOKEN_REFERENCE in (characteristics or {}):
+        name, values = _resolve_oracle_token_reference(host, name, characteristics)
+    elif characteristics and set(characteristics) - {"keywords", "colors"}:
         values = dict(characteristics)
     else:
         name, values = _ordinary_token_inputs(host, name, characteristics)
@@ -331,3 +356,60 @@ def _preview_token_for_preflight(
         ),
         sealed_oracle_id,
     )
+
+
+def next_token_object_id_from_len(state: Any, prefix: str) -> str:
+    """Return the next unused ``{prefix}_{seq}`` id starting at ``len(state.cards) + 1``."""
+    cards = getattr(state, "cards", None) or {}
+    seq = len(cards) + 1
+    while f"{prefix}_{seq}" in cards:
+        seq += 1
+    return f"{prefix}_{seq}"
+
+
+def create_clue_token_instance(
+    state: Any,
+    controller: str,
+    *,
+    oid_prefix: str,
+    ref_prefix: str,
+    oracle_id: str,
+    type_line: str,
+    extra_annotations: Mapping[str, Any],
+    set_is_token_attr: bool = False,
+) -> str:
+    """Create a Clue token ``CardInstance`` directly in ``state.cards`` and controller's battlefield."""
+    cards = getattr(state, "cards", None)
+    if not isinstance(cards, dict):
+        return ""
+    pstate = (getattr(state, "players", None) or {}).get(controller)
+    if pstate is None and not set_is_token_attr:
+        return ""
+    seq = len(cards) + 1
+    while f"{oid_prefix}{seq}" in cards:
+        seq += 1
+    oid = f"{oid_prefix}{seq}"
+    ref = f"{ref_prefix}{seq}"
+    annotations: dict[str, Any] = {"is_token": True, "type_line": type_line}
+    annotations.update(extra_annotations)
+    token = CardInstance(
+        object_id=oid,
+        ref=ref,
+        oracle_id=oracle_id,
+        printed_name="Clue",
+        marked_damage=0,
+        annotations=annotations,
+        zone="battlefield",
+        owner=controller,
+        controller=controller,
+    )
+    if set_is_token_attr and hasattr(token, "is_token"):
+        try:
+            token.is_token = True
+        except Exception:
+            pass
+    cards[oid] = token
+    if pstate is not None:
+        pstate.zones.setdefault("battlefield", []).append(oid)
+    return ref
+

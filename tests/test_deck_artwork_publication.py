@@ -48,6 +48,45 @@ def _png(color: bytes, width: int = 1, height: int = 1) -> bytes:
 
 
 class MatchTokenArtworkTests(unittest.TestCase):
+    def test_cancelled_room_warmup_keeps_its_worker_catalog_open_until_the_scan_finishes(self):
+        from common import resolve_pinned_card_db
+
+        async def scenario():
+            started, release, finished = Event(), Event(), Event()
+            result = []
+            with CardDatabase(resolve_pinned_card_db()) as runtime_catalog:
+                def scan(catalog, deck):
+                    connection = catalog.connection
+                    started.set()
+                    try:
+                        if not release.wait(timeout=5):
+                            raise TimeoutError("The shutdown test did not release the lookup")
+                        result.append(connection.execute("SELECT 1").fetchone()[0])
+                        return []
+                    finally:
+                        finished.set()
+
+                images = SimpleNamespace(prefetch=AsyncMock())
+                warmer = RoomArtworkWarmup(None, None, catalog=runtime_catalog, images=images)
+                deck = DeckDefinition("Warmup", [], [])
+                with patch("server.room_artwork_warmup.deck_images", side_effect=scan):
+                    warm = asyncio.create_task(warmer.warm_prints("room", deck))
+                    try:
+                        self.assertTrue(await asyncio.to_thread(started.wait, 5))
+                        warm.cancel()
+                        await asyncio.sleep(0)
+                        warm.cancel()
+                        with self.assertRaises(asyncio.CancelledError):
+                            await warm
+                        runtime_catalog.close()
+                    finally:
+                        release.set()
+                        self.assertTrue(await asyncio.to_thread(finished.wait, 5))
+                images.prefetch.assert_not_awaited()
+            self.assertEqual([1], result)
+
+        asyncio.run(scenario())
+
     def test_preload_matches_the_public_generated_token_request_only_for_its_owner(self):
         from server.match_artwork_routes import _preload
         from server.match_artwork_tokens import catalog_token_art_key
@@ -58,8 +97,8 @@ class MatchTokenArtworkTests(unittest.TestCase):
         runtime, store = Mock(), Mock()
         store.preload_faces.return_value = []
         deck = SimpleNamespace(owner="owner", deck_id="deck")
-        runtime.store.saved_deck.return_value.entries = [SimpleNamespace(board="tokens", printing=None)]
-        with patch("server.match_artwork_routes.resolve_saved_deck_card", return_value=catalog):
+        runtime.store.saved_deck.return_value.entries = [DeckEntry("Shark", board="tokens")]
+        with patch("server.deck_image_preload.resolve_saved_deck_card", return_value=catalog):
             def originals(owner):
                 return json.loads(_preload(runtime, store, owner, {"D":deck}, {}).body)["originals"]
             self.assertEqual(originals("visitor"), [])
@@ -805,7 +844,7 @@ class GalleryArtworkReviewTests(unittest.TestCase):
         manager, key = store.create_guest("Template manager")
         with store._connection(write=True) as db:
             db.execute("INSERT INTO access_roles VALUES (?, ?, ?)", (
-                "a" * 32, "Template management", '["artwork.manage_templates"]',
+                "a" * 32, "Template management", '["artwork.manage_templates", "deck.codex_artwork"]',
             ))
             db.execute("INSERT INTO access_grants (guest_id, role_id) VALUES (?, ?)",
                        (manager["guest_id"], "a" * 32))

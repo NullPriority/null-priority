@@ -16,6 +16,7 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
+from fake_runtime_support import FakeLogsSink
 from quorune.carddb import CardDatabase
 from tests.common import resolve_pinned_card_db
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
@@ -108,22 +109,19 @@ def _find_seed_for_squees_revenge(
     raise AssertionError(f"Could not find seed for want_results={want_results}")
 
 
-class _FakeSink:
+class _FakeSink(FakeLogsSink):
     def __init__(self, *, seed: int = 1, players: tuple[str, ...] = ("Alice", "Bob")) -> None:
         self.config = GameConfig(seed=seed)
-        self.state = SimpleNamespace(
+        state = SimpleNamespace(
             players={p: SimpleNamespace(lost=False, eliminated=False) for p in players},
             cards={},
             annotations=[],
             turn_sequence=1,
             active_player=players[0],
         )
-        self.logs: list[tuple[str, str, str, dict]] = []
+        super().__init__(state)
         self.control_changes: list[tuple[str, str, str]] = []
         self.draws: list[tuple[str, int]] = []
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        self.logs.append((actor, code, summary, dict(details)))
 
     def change_control(self, object_id: str, new_controller: str, *, reason: str = "") -> None:
         card = self.state.cards[object_id]

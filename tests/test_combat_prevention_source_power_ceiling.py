@@ -4,13 +4,12 @@ import scenario_protocol_fixture as scenario
 import json
 import unittest
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.compiler.fixed_all_damage_prevention import fixed_all_damage_prevention_specs
 from quorune.damage_modifier_state import DamageModifierError, DamagePreventionScope
-from quorune.record import authoritative_state_hash
 from test_controller_creature_keyword_absence import register_card
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 ORIGINALS = ("Vine Snare", "Fog of War")
@@ -138,9 +137,7 @@ class CombatPreventionSourcePowerCeilingTests(InheritedNativeFixture, unittest.T
         options = game.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
         choice = next(option for option in options if "multiply life gained" in option["label"])
         command = {"action_id": "choose", "replacement": choice["id"]}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:B", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
         self.assertNotIn(private.ref, json.dumps(game.packet("pilot:A", full=True)))
         game = self.replay(game, load=True)
         result = scenario.accepted_action(self, game.act, "pilot:A", command)

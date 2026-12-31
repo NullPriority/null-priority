@@ -20,14 +20,21 @@ from ..semantic_runtime.tokens_counters_02_runtime import (
     VAULT_87_NAME,
     Vault87Ch2Intent,
 )
-from .model import prepare_choice_request
 from .model import (
     ObjectChoice,
+    ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    intent_completion,
+    prepare_choice_request,
+    requested_preparation,
+    shared_extract_single_candidate_card_ref,
+    shared_require_continuation_player_and_candidates,
 )
+from .context import shared_resolve_typed_candidate_row
 from ..semantic_runtime.tokens_counters_adventure_defend_runtime import (
     ADVENTURE_AWAITS_CAPABILITY,
     ADVENTURE_AWAITS_HANDLER_ID,
@@ -48,10 +55,6 @@ from ..semantic_runtime.tokens_counters_adventure_defend_runtime import (
     legal_own_creatures,
     top_library_cards,
 )
-from .model import (
-    ScalarChoice,
-)
-from .model import automatic_preparation, intent_completion, requested_preparation
 from ..semantic_runtime.tokens_counters_12_runtime import (
     BILL_FERNY_CAPABILITY,
     BILL_FERNY_HANDLER_ID,
@@ -65,7 +68,6 @@ from ..semantic_runtime.tokens_counters_12_runtime import (
     BILL_FERNY_OPPONENT_OP,
     FAIRGROUNDS_TRUMPETER_CAPABILITY,
     FAIRGROUNDS_TRUMPETER_HANDLER_ID,
-    FAIRGROUNDS_TRUMPETER_NAME,
     FAIRGROUNDS_TRUMPETER_OP,
     BillFernyIntent,
     FairgroundsTrumpeterIntent,
@@ -94,8 +96,8 @@ from ..semantic_runtime.tokens_counters_15_runtime import (
     legal_controlled_planeswalkers_with_loyalty,
     legal_light_up_the_night_targets,
     legal_searing_blood_targets,
-    total_available_loyalty_counters,
 )
+from .response_extraction import shared_extract_optional_single_ref_recursive
 
 
 # === p2_b2_32_choices ===
@@ -112,13 +114,9 @@ def _eligible_vault_87_ch2_targets(query: Any, controller: str) -> FrozenMap:
     return FrozenMap(rows)
 
 
-def _eligible_concoct_candidates(query: Any, player: str) -> FrozenMap:
-    rows: dict[str, str] = {}
-    for row in query.objects(zones=("graveyard",), owner=player):
-        types = {str(t).casefold() for t in row.types}
-        if "creature" in types:
-            rows[row.ref] = row.logical_object_id
-    return FrozenMap(rows)
+from .context import shared_eligible_graveyard_creature_candidates as _eligible_concoct_candidates
+from .response_extraction import shared_extract_scalar_for_keys, shared_extract_single_for_keys
+from .response_ref_lists import shared_extract_strict_ref_tuple_for_keys
 
 
 @dataclass(frozen=True, slots=True)
@@ -183,22 +181,14 @@ class Vault87Ch2ChoiceHandler:
         response: Mapping[str, Any],
         query: Any,
     ) -> SemanticChoiceCompletion:
-        effect = continuation.effect
-        player = effect.get("player")
-        candidates = effect.get("_candidates")
-        if (
-            type(player) is not str
-            or player not in query.active_seats
-            or not isinstance(candidates, Mapping)
-        ):
-            raise SemanticChoiceError("Vault 87 chapter II continuation is invalid")
-        selected = response.get("cards", ())
-        if not isinstance(selected, (list, tuple)) or len(selected) != 1:
-            raise SemanticChoiceError("Choose exactly one creature you control")
-        ref = selected[0]
-        if type(ref) is not str or ref not in candidates:
-            raise SemanticChoiceError(f"Card {ref!r} is not a legal Vault 87 chapter II target")
-        expected_logical = candidates[ref]
+        effect, player, candidates = shared_require_continuation_player_and_candidates(
+            continuation, query, error_message="Vault 87 chapter II continuation is invalid",
+        )
+        ref, expected_logical = shared_extract_single_candidate_card_ref(
+            response, candidates,
+            count_message="Choose exactly one creature you control",
+            illegal_message_fmt="Card {ref!r} is not a legal Vault 87 chapter II target",
+        )
         row = query.object(ref, zones=("battlefield",))
         if row is None or row.controller != player or row.logical_object_id != expected_logical:
             return SemanticChoiceCompletion()
@@ -277,29 +267,19 @@ class ConcoctReanimateChoiceHandler:
         response: Mapping[str, Any],
         query: Any,
     ) -> SemanticChoiceCompletion:
-        effect = continuation.effect
-        player = effect.get("player")
-        candidates = effect.get("_candidates")
-        if (
-            type(player) is not str
-            or player not in query.active_seats
-            or not isinstance(candidates, Mapping)
-        ):
-            raise SemanticChoiceError("Concoct reanimate continuation is invalid")
-        selected = response.get("cards", ())
-        if not isinstance(selected, (list, tuple)) or len(selected) != 1:
-            raise SemanticChoiceError("Choose exactly one creature card from your graveyard")
-        ref = selected[0]
-        if type(ref) is not str or ref not in candidates:
-            raise SemanticChoiceError(f"Card {ref!r} is not a legal Concoct reanimation choice")
-        expected_logical = candidates[ref]
-        row = query.object(ref, zones=("graveyard",))
-        if (
-            row is None
-            or row.owner != player
-            or row.logical_object_id != expected_logical
-            or "creature" not in {str(t).casefold() for t in row.types}
-        ):
+        effect, player, candidates = shared_require_continuation_player_and_candidates(
+            continuation, query, error_message="Concoct reanimate continuation is invalid",
+        )
+        ref, expected_logical = shared_extract_single_candidate_card_ref(
+            response, candidates,
+            count_message="Choose exactly one creature card from your graveyard",
+            illegal_message_fmt="Card {ref!r} is not a legal Concoct reanimation choice",
+        )
+        row = shared_resolve_typed_candidate_row(
+            query, player, ref, expected_logical,
+            zones=("graveyard",), required_type="creature",
+        )
+        if row is None:
             return SemanticChoiceCompletion()
         intent = ConcoctReanimateIntent(
             actor=player,
@@ -323,60 +303,19 @@ P2_B2_32_CHOICE_HANDLERS = (
 
 # === p2_b6_08_choices ===
 def _extract_optional_single_ref(response: Any, field_name: str) -> str:
-    if response is None:
-        return ""
-    if isinstance(response, str):
-        return "" if response.lower() in ("", "decline", "none") else response
-    if isinstance(response, (list, tuple)):
-        if len(response) == 0:
-            return ""
-        if len(response) == 1 and isinstance(response[0], str):
-            return "" if response[0].lower() in ("", "decline", "none") else response[0]
-        raise SemanticChoiceError(
-            f"Expected at most 1 ref for {field_name}, got {len(response)}"
-        )
-    if isinstance(response, Mapping):
-        for key in (
-            field_name,
-            "selected_card_ref",
-            "selected_ref",
-            "selected_refs",
-            "card_ref",
-            "target_ref",
-            "refs",
-            "value",
-            "choice",
-        ):
-            if key in response:
-                return _extract_optional_single_ref(response[key], field_name)
-    raise SemanticChoiceError(
-        f"Unsupported optional single-ref response: {type(response).__name__}"
+    return shared_extract_optional_single_ref_recursive(
+        response,
+        field_name,
+        ("selected_card_ref", "selected_ref", "selected_refs", "card_ref", "target_ref", "refs", "value", "choice"),
+        empty_value="",
+        decline_tokens=("", "decline", "none"),
+        list_error="Expected at most 1 ref for {field}, got {length}",
     )
 
 
 def _extract_multi_refs(response: Any, field_name: str) -> tuple[str, ...]:
-    if response is None:
-        return ()
-    if isinstance(response, str):
-        return (response,) if response else ()
-    if isinstance(response, (list, tuple)):
-        if not all(isinstance(r, str) for r in response):
-            raise SemanticChoiceError("Multi-ref response entries must be strings")
-        return tuple(response)
-    if isinstance(response, Mapping):
-        for key in (
-            field_name,
-            "target_refs",
-            "selected_refs",
-            "refs",
-            "values",
-            "value",
-            "choice",
-        ):
-            if key in response:
-                return _extract_multi_refs(response[key], field_name)
-    raise SemanticChoiceError(
-        f"Unsupported multi-ref response: {type(response).__name__}"
+    return shared_extract_strict_ref_tuple_for_keys(
+        response, field_name, ('target_refs', 'selected_refs', 'refs', 'values', 'value', 'choice'),
     )
 
 
@@ -667,26 +606,12 @@ P2_B6_08_CHOICE_HANDLERS = (
 
 # === p2_b6_29_choices ===
 def _extract_single_value(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, (list, tuple)) and len(response) == 1 and isinstance(response[0], str):
-        return response[0]
-    if isinstance(response, Mapping):
-        for key in (
-            field_name,
-            "mode",
-            "opponent_seat",
-            "horse_ref",
-            "target_ref",
-            "selected_ref",
-            "selected_refs",
-            "value",
-            "choice",
-            "target",
-        ):
-            if key in response:
-                return _extract_single_value(response[key], field_name)
-    raise SemanticChoiceError(f"Unsupported single-value response: {type(response).__name__}")
+    return shared_extract_single_for_keys(
+        response,
+        field_name,
+        ("mode", "opponent_seat", "horse_ref", "target_ref", "selected_ref", "selected_refs", "value", "choice", "target"),
+        kind_label="single-value",
+    )
 
 
 @dataclass(frozen=True)
@@ -1002,20 +927,18 @@ P2_B6_29_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 
 # === p2_b7_04_choices ===
-from .semantic_choice_helpers_01 import shared_extract_single_ref_values as _extract_single_ref
+from .response_extraction import shared_extract_single_ref_values as _extract_single_ref
 from .model import capability_choice_context
 from .model import choice_source_binding
 
 
 def _extract_scalar_str(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, Mapping):
-        for key in (field_name, "value", "choice", "target"):
-            if key in response:
-                return _extract_scalar_str(response[key], field_name)
-    raise SemanticChoiceError(
-        f"Expected scalar value for '{field_name}', got {response!r}"
+    return shared_extract_scalar_for_keys(
+        response,
+        field_name,
+        ("value", "choice", "target"),
+        recursive=True,
+        error_template="Expected scalar value for '{field}', got {response!r}",
     )
 
 

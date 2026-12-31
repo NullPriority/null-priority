@@ -16,6 +16,7 @@ from quorune.compiler.conditional_search_templates import conditional_search_eff
 from quorune.library_search_model import FixedCountedLibrarySearchTemplate,counted_search_bound_dependencies
 from quorune.record import authoritative_state_hash
 from quorune.replacement.immutable import freeze_value
+from fixture_db_support import attach_fixture_db_deck
 
 STOIC='Search your library for a basic Plains card and reveal it. If an opponent controls more lands than you, put it onto the battlefield tapped. Otherwise, put it into your hand. Then shuffle.'
 REVEALED_DESTINATION = "Search your library for a creature card, reveal it, put it into your hand or graveyard, then shuffle."
@@ -437,9 +438,6 @@ class ClaimJumperNativeTests(InheritedNativeFixture, unittest.TestCase):
         from pathlib import Path
         from tempfile import TemporaryDirectory
         from common import ROOT
-        from quorune.carddb import CardDatabase
-        from quorune.deck import DeckDefinition, DeckEntry
-        from quorune.rules.capabilities import load_default_capability_registry
         from scripts.build_test_database import build_fixture_database
 
         cls.temporary = TemporaryDirectory()
@@ -452,11 +450,12 @@ class ClaimJumperNativeTests(InheritedNativeFixture, unittest.TestCase):
             fixtures / 'precons-finish-cards.json',
             fixtures / 'ability-label-composition-cards.json',
         ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Optional repeated Plains search', [
-            DeckEntry('Isamaru, Hound of Konda', 1, 'commander'), DeckEntry('Generic Bound Plains', 30),
-        ], ['Isamaru, Hound of Konda'])
+        attach_fixture_db_deck(
+            cls,
+            path,
+            'Optional repeated Plains search',
+            commander='Isamaru, Hound of Konda',
+        )
 
     def scene(self, seed, *, opponents=(4, 5, 3)):
         game = self.session(seed)

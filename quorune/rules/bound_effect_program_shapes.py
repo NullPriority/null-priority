@@ -314,7 +314,17 @@ def bound_effect_program_node_capabilities(
             and "player_relation" not in target_schema
             and {**target_schema, "player_relation": "any"} == player_schema
         )
-        if implicit_any:
+        from ..targets import OPPOSING_CONTROLLER_RELATION
+
+        if target_schema.get("controller_relation") == OPPOSING_CONTROLLER_RELATION:
+            from .goad_capability_shapes import goad_block_target
+
+            if not goad_block_target(effects, target_schema, OPPOSING_CONTROLLER_RELATION):
+                return ()
+            # Validate the two existing leaf operations on their direct-creature
+            # schema. The actual announcement and recheck retain the stricter relation.
+            component_schema = {**target_schema, "controller_relation": "opponent"}
+        elif implicit_any:
             component_schema = player_schema
         elif dict(target_schema) not in (player_schema, {**player_schema, "player_relation": "opponent"}):
             if not direct_permanent_target_schema_is_closed(target_schema):

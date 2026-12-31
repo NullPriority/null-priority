@@ -30,8 +30,13 @@ from .dependency_gate import dependency_gate
 from .modal_templates import FIXED_NONREPEATING_MODAL_MECHANIC
 from . import trigger_result_templates
 from .trigger_result_templates import accepts_counter_binding_result
+from .trigger_source_event_results import (
+    _extended_binding_effect_template,
+    _extended_self_entry_node,
+    _extended_trigger_closure,
+)
 from .fixed_public_event_trigger_bindings import source_damage_incarnation_condition, validate_public_trigger_metadata
-from .ir_model import OracleNode, OracleResidual, SourceSpan, append_residual
+from .ir_model import OracleNode, OracleResidual, SourceSpan
 from .trigger_runtime_coverage import fixed_typed_result_requires_current_ability
 from .spell_cast_predicates import (
     FixedSpellCastCharacteristicKind,
@@ -71,6 +76,7 @@ from .public_event_closure_variants import (
     MULTI_EVENT_BINDING_CLOSURE_VARIANTS, PUBLIC_ACTION_VARIANTS,
     PUBLIC_EVENT_BINDING_CLOSURE_VARIANTS,
 )
+from ..rules.event_spell_copy import INSTANT_COPY_COUNTER_TEMPLATE
 
 FIXED_COUNTER_EVENT_TRIGGER_MECHANIC = "fixed-counter-event-trigger"
 FIXED_TYPED_EVENT_EFFECT_TRIGGER_MECHANIC = "fixed-typed-event-effect-trigger"
@@ -83,6 +89,7 @@ _RECEIVED_DAMAGE_MECHANIC = "trigger-event-normalized-received-damage"
 FIXED_COUNTER_EVENT_TRIGGER_TEMPLATE_IDS = frozenset({
     COMMANDER_COMBAT_DAMAGE_BINDING,
     MUTATE_TRIGGER_TEMPLATE,
+    "fixed-counter-controller-wins-clash-trigger-v1",
     FIRST_OWN_TURN_LIFE_LOSS_TEMPLATE,
     'fixed-counter-creature-explore-trigger-v1',
     "fixed-counter-step-trigger-v1",
@@ -140,6 +147,7 @@ FIXED_COUNTER_EVENT_TRIGGER_TEMPLATE_IDS = frozenset({
     "fixed-counter-entry-return-public-zone-trigger-v1",
     "fixed-counter-heroic-spell-cast-trigger-v1",
     "fixed-counter-magecraft-spell-action-trigger-v1",
+    INSTANT_COPY_COUNTER_TEMPLATE,
     "fixed-counter-constellation-entry-trigger-v1",
     "fixed-counter-battalion-attack-trigger-v1",
     "fixed-counter-public-state-source-zone-trigger-v1",
@@ -175,6 +183,7 @@ PUBLIC_ACTION_EVENT_BINDING_CLOSURE_VARIANTS = frozenset({
     *CHOSEN_TYPE_EVENT_VARIANTS,
     CREATURE_EXPLORE_VARIANT,
     MUTATE_SOURCE_VARIANT,
+    "controller_wins_clash",
     'player_expend',
     OWNED_ZONE_EXILE_VARIANT,
     LIBRARY_CREATURE_ARRIVAL_VARIANT,
@@ -764,6 +773,9 @@ def fixed_counter_trigger_binding(
         return _public_binding(activation_copy)
     intervening = PUBLIC_INTERVENING_IF_TRIGGER.fullmatch(material_line)
     if intervening is not None:
+        from .counter_placement_event_bindings import placement_copy_binding
+        if copied := placement_copy_binding(material_line, card_name):
+            return _public_binding(copied)
         if tap := _opponent_creature_nondeclaration_tap_draw(material_line, card_name=card_name):
             return tap
         prefix = intervening["prefix"].casefold()
@@ -817,7 +829,8 @@ def fixed_counter_trigger_binding(
     )) is not None:
         return _ordinal_draw_binding({"third": 3, "fourth": 4}[ordinal_draw["ordinal"].casefold()], ordinal_draw["body"])
     if material_line.casefold().startswith("whenever you draw your fifth card "):
-        from _quorune_rules_native import controller_fifth_draw_body
+        from ..native_rules import native
+        controller_fifth_draw_body = native.controller_fifth_draw_body
         if fifth_draw := controller_fifth_draw_body(material_line):
             return _ordinal_draw_binding(5, fifth_draw)
     result = _zone_change_trigger_binding(material_line, card_name=card_name) or _public_binding(
@@ -860,17 +873,32 @@ def _event_runtime_coverage(
 
 def _binding_effect_template(binding, body, *, card_name, effect_template):
     from .room_bindings import EERIE_VARIANT, OWN_DOOR_VARIANT, door_excess_life_result
+    if binding.variant == "source_attacks":
+        from .clash import defender_clash_trigger_result
+        if result := defender_clash_trigger_result(binding, body):
+            return result
+    if binding.variant == "controller_wins_clash":
+        from .bounded_hand_cast_templates import clash_win_hand_cast_trigger_result
+        if result := clash_win_hand_cast_trigger_result(binding, body):
+            return result
+        return (None, (), None, ()), False
     if door_life := door_excess_life_result(binding, body):
         return door_life, True
     from .impulse_access_templates import upkeep_exile_type_tokens_trigger_result
     from .named_counter_bounce import optional_creature_or_arcane_source_counter
     from ..rules.paid_entrant_grant import compile_reward
+    from .counter_placement_event_bindings import placement_copy_result
+    if copied := placement_copy_result(binding, body):
+        return copied
     if reward := compile_reward(binding, body):
         return reward, True
     if named_counter := optional_creature_or_arcane_source_counter(binding, body):
         return named_counter, True
     if exile_tokens := upkeep_exile_type_tokens_trigger_result(binding, body):
         return exile_tokens, True
+    from .entry_keyword_nodes import entrant_keyword_counter_result
+    if entry_result := entrant_keyword_counter_result(binding, body, card_name=card_name):
+        return entry_result
     from .entrant_x_reflexive import entrant_x_binding_result
     from ..rules.first_own_turn_life_loss import VARIANT as FIRST_OWN_TURN_VARIANT, first_own_turn_loss_results
     if binding.variant == FIRST_OWN_TURN_VARIANT:
@@ -881,6 +909,8 @@ def _binding_effect_template(binding, body, *, card_name, effect_template):
     from ..rules.chosen_counter_placement import cast_chosen_counter_result
     if chosen_counter := cast_chosen_counter_result(binding, body):
         return chosen_counter, True
+    if extended := _extended_binding_effect_template(binding, body):
+        return extended
     compiled, current = entrant_x_binding_result(binding, body) or trigger_result_templates.bound_trigger_effect_template(
         binding, body, card_name=card_name, effect_template=effect_template,
         source_counter_variants=_NONCOUNTER_PUBLIC_EVENT_VARIANTS,
@@ -961,10 +991,45 @@ def _lower_trigger_node(
             *public_trigger_condition_capabilities(binding.public_state_condition, binding=binding),
         ),
     )
+    from ..counter_placement_event_model import PLACEMENT_COPY_CAPABILITY
+    if capability_registry is None and PLACEMENT_COPY_CAPABILITY in explicit_capabilities:
+        from .dependency_gate import explicit_capabilities_gate
+        gate = explicit_capabilities_gate(
+            explicit_capabilities, capability_registry=None, capability_profile=capability_profile,
+        )
+    from ..day_night_model import day_night_toggle_profile_blocker
+
+    # Both the counter and typed-result lowerings pass the original binding.
+    if blocker := day_night_toggle_profile_blocker(
+        binding.event.value, binding.explicit_capabilities, capability_profile,
+    ):
+        gate = replace(gate, blockers=(*gate.blockers, blocker))
+    if capability_profile != "commander_review":
+        from ..rules.reflexive_payment_shapes import attack_count_evasion_profile_blocker
+        from ..targeted_graveyard_cast_model import paid_relative_cast_profile_blocker
+
+        for check in (paid_relative_cast_profile_blocker, attack_count_evasion_profile_blocker):
+            if blocker := check(effects, capability_profile):
+                gate = replace(gate, blockers=(*gate.blockers, blocker))
+    # A mechanic allowlist alone cannot authorize this compound result.
+    if (capability_registry is None and binding.event is FixedCounterTriggerEvent.PERMANENT_ENTER
+            and len(effects) == 4 and effects[0].get("card") == "$event.entry_object"):
+        from ..rules.counter_placement_capability_shapes import (
+            ENTRANT_REWARD_CAPABILITY, fixed_counter_placement_node_capabilities,
+        )
+        from .dependency_gate import explicit_capabilities_gate
+
+        required = fixed_counter_placement_node_capabilities(
+            effects=effects, target_schema=target_schema, mechanic_ids=mechanics,
+        )
+        if ENTRANT_REWARD_CAPABILITY in required:
+            missing = explicit_capabilities_gate(
+                required, capability_registry=None, capability_profile=capability_profile,
+            )
+            gate = replace(missing, blockers=tuple(dict.fromkeys((*gate.blockers, *missing.blockers))))
     residual_ids = (
         gate.blocked_residuals(residuals, text=line, span=span, reason=reason,)
     )
-    closure = gate.closure
     return OracleNode(
         node_id=node_id,
         kind="triggered_ability",
@@ -1076,7 +1141,7 @@ def _controlled_goad_node(*, node_id, line, material_line, span, card_name,
         return None
     from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
     from ..rules.temporary_declaration_restrictions import goad_trigger_parts
-    from .dependency_gate import explicit_capabilities_gate
+    from .gated_node import build_gated_triggered_node
 
     attack = material_line == (
         "Whenever one or more goaded creatures attack, put a +1/+1 counter on target creature you control."
@@ -1090,28 +1155,240 @@ def _controlled_goad_node(*, node_id, line, material_line, span, card_name,
     ):
         return None
     template, event, condition, schema, effect, caps = goad_trigger_parts(attack)
-    gate = explicit_capabilities_gate(caps, capability_registry=capability_registry,
-                                      capability_profile=capability_profile)
-    ids = gate.blocked_residuals(residuals, text=line, span=span,
-        reason="Goad requires the declaration, duration, grouping and target owners.",)
-    closure = gate.closure
     coverage = (CURRENT_ABILITY_FRAGMENT_COVERAGE,) + (("one_or_more_event_batch",) if attack else ())
-    return OracleNode(
-        node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
-        event=event, event_condition=condition, target_schema=schema, lowerable=True, exact=not ids,
-        template_id=template, effects=(effect,), mechanics=("cr-603-handling-triggered-abilities",),
-        runtime_coverage=coverage, residual_ids=ids, **gate.node_capabilities(),
+    return build_gated_triggered_node(
+        node_id=node_id, line=line, span=span, dependencies=caps,
+        capability_registry=capability_registry, capability_profile=capability_profile,
+        residuals=residuals, event=event,
+        reason="Goad requires the declaration, duration, grouping and target owners.",
+        template_id=template, event_condition=condition, target_schema=schema,
+        effects=(effect,), mechanics=("cr-603-handling-triggered-abilities",),
+        runtime_coverage=coverage,
     )
 
 
 def _early_trigger_node(*, material_line, **kwargs):
-    from .early_typed_event_nodes import early_typed_event_node
+    from .early_typed_event_nodes import early_typed_event_node, entry_and_upkeep_trigger_node
 
     if "are goaded for as long as" in material_line or material_line.startswith("Whenever one or more goaded creatures attack,"):
         node = _controlled_goad_node(material_line=material_line, **kwargs)
         if node is not None:
             return node
+    if "prowl cost was paid" in material_line.casefold():
+        from .prowl_paid_etb_templates import prowl_paid_etb_trigger_node
+        if node := prowl_paid_etb_trigger_node(
+            material_line=material_line, trusted_mechanics=frozenset(), **kwargs
+        ):
+            return node
+    if "attacks one or more of your opponents" in material_line.casefold():
+        if node := _opponent_attack_treasure_node(material_line=material_line, **kwargs):
+            return node
+    if "without being played" in material_line.casefold():
+        if node := _unplayed_opponent_land_entry_node(material_line=material_line, **kwargs):
+            return node
+    node = entry_and_upkeep_trigger_node(material_line=material_line, **kwargs)
+    if node is not None:
+        return node
     return early_typed_event_node(material_line=material_line, **kwargs)
+def _opponent_attack_treasure_node(
+    *,
+    node_id: str,
+    line: str,
+    material_line: str,
+    span: SourceSpan,
+    capability_registry: CapabilityRegistry | None,
+    capability_profile: str,
+    residuals: list[OracleResidual],
+    **_unused: Any,
+) -> OracleNode | None:
+    from ..rules.opponent_attack_treasure_trigger import (
+        ACTIVE_ZONE, DEPENDENCIES, EVENT, REQUIRED_COVERAGE, opponent_attack_treasure_condition,
+    )
+    from .opponent_attack_treasure_trigger_templates import opponent_attack_treasure_template
+
+    compiled = opponent_attack_treasure_template(material_line, source_is_permanent=True)
+    if compiled is None:
+        return None
+    template_id, effects, target_schema, mechanics = compiled
+    gate = dependency_gate(
+        mechanics=mechanics, effects=effects, target_schema=target_schema,
+        trusted_mechanics=frozenset(mechanics), capability_registry=capability_registry,
+        capability_profile=capability_profile, explicit_capabilities=DEPENDENCIES,
+    )
+    residual_ids = gate.blocked_residuals(
+        residuals, text=line, span=span,
+        reason="Player-attacks-opponent Treasure trigger requires its trusted runtime",
+    )
+    return OracleNode(
+        node_id=node_id, kind="triggered_ability", text=line, span=span,
+        active_zone=ACTIVE_ZONE, event=EVENT, event_condition=opponent_attack_treasure_condition(),
+        lowerable=True, exact=not residual_ids, template_id=template_id,
+        effects=effects, target_schema=target_schema, mechanics=mechanics,
+        runtime_coverage=tuple(sorted(REQUIRED_COVERAGE)), residual_ids=residual_ids,
+        **gate.node_capabilities(),
+    )
+
+
+def _unplayed_opponent_land_entry_node(
+    *,
+    node_id: str,
+    line: str,
+    material_line: str,
+    span: SourceSpan,
+    capability_registry: CapabilityRegistry | None,
+    capability_profile: str,
+    residuals: list[OracleResidual],
+    **_unused: Any,
+) -> OracleNode | None:
+    from ..rules.unplayed_opponent_land_entry import (
+        ACTIVE_ZONE, DEPENDENCIES, EVENT, REQUIRED_COVERAGE, TRIGGER_LIMIT_DICT,
+        unplayed_opponent_land_entry_condition,
+    )
+    from .unplayed_opponent_land_entry_templates import unplayed_opponent_land_entry_template
+
+    compiled = unplayed_opponent_land_entry_template(material_line, source_is_permanent=True)
+    if compiled is None:
+        return None
+    template_id, effects, target_schema, mechanics = compiled
+    gate = dependency_gate(
+        mechanics=mechanics, effects=effects, target_schema=target_schema,
+        trusted_mechanics=frozenset(mechanics), capability_registry=capability_registry,
+        capability_profile=capability_profile, explicit_capabilities=DEPENDENCIES,
+    )
+    residual_ids = gate.blocked_residuals(
+        residuals, text=line, span=span,
+        reason="Unplayed opponent land-entry search trigger requires its trusted runtime",
+    )
+    return OracleNode(
+        node_id=node_id, kind="triggered_ability", text=line, span=span,
+        active_zone=ACTIVE_ZONE, event=EVENT, event_condition=unplayed_opponent_land_entry_condition(),
+        trigger_limit=TRIGGER_LIMIT_DICT, lowerable=True, exact=not residual_ids,
+        template_id=template_id, effects=effects, target_schema=target_schema,
+        mechanics=mechanics, runtime_coverage=tuple(sorted(REQUIRED_COVERAGE)),
+        residual_ids=residual_ids, **gate.node_capabilities(),
+    )
+
+
+
+
+def _extra_trigger_closure(*, binding, effects, target_schema, mechanics, trusted_mechanics):
+    from ..semantic_runtime.counter_placement_handlers import (
+        TARGET_EACH_KIND_INCREMENT_MECHANIC,
+        target_each_kind_increment_node_capabilities,
+    )
+    from .turned_face_up_effect_templates import source_turned_face_up_trigger_closure
+
+    each_kind_caps = (
+        target_each_kind_increment_node_capabilities(
+            effects=effects, target_schema=target_schema, mechanic_ids=mechanics,
+        )
+        if len(effects) == 1 else ()
+    )
+    tfu_caps, tfu_mechs = source_turned_face_up_trigger_closure(
+        binding=binding, effects=effects, target_schema=target_schema, mechanics=mechanics,
+    )
+    from ..rules.bounce_power_counters import (
+        MECHANIC as BOUNCE_POWER_COUNTERS_MECHANIC,
+        bounce_power_counters_node_capabilities,
+    )
+    bpc_caps = (
+        bounce_power_counters_node_capabilities(effects, target_schema)
+        if BOUNCE_POWER_COUNTERS_MECHANIC in mechanics else ()
+    )
+    bpc_mechs = (
+        {m for m in mechanics if m in {
+            BOUNCE_POWER_COUNTERS_MECHANIC, "cr-107-numbers-and-symbols", "cr-400-zones",
+            "cr-608-resolving-spells-and-abilities", "return-to-owner-hand",
+        }}
+        if bpc_caps else set()
+    )
+    from ..rules.subtype_gy_return_power_life import (
+        REQUIRED_MECHANICS as SUBTYPE_GY_POWER_LIFE_MECHS,
+        subtype_gy_return_power_life_node_capabilities,
+    )
+    gy_pl_caps = (
+        subtype_gy_return_power_life_node_capabilities(effects, target_schema, mechanics)
+        if SUBTYPE_GY_POWER_LIFE_MECHS.issubset(mechanics) else ()
+    )
+    gy_pl_mechs = set(SUBTYPE_GY_POWER_LIFE_MECHS) if gy_pl_caps else set()
+    from ..rules.exile_donate_source import (
+        MECHANIC as EXILE_DONATE_SOURCE_MECHANIC,
+        exile_donate_source_node_capabilities,
+    )
+    if eds_caps := exile_donate_source_node_capabilities(effects, target_schema):
+        eds_mechs = frozenset(trusted_mechanics) | {
+            m for m in mechanics if m in {
+                EXILE_DONATE_SOURCE_MECHANIC,
+                "cr-608-resolving-spells-and-abilities",
+            }
+        }
+        return eds_caps, eds_mechs
+    if (ext := _extended_trigger_closure(effects, target_schema, mechanics, trusted_mechanics)) is not None:
+        return ext
+    if (
+        getattr(binding, "typed_effect_template_id", None) == "protected-target-damage-trigger-v1"
+        and "cr-120-damage" in mechanics
+        and len(effects) == 1
+        and effects[0].get("op") == "damage"
+        and effects[0].get("target") == "$context.stack_controller"
+    ):
+        return (
+            ("damage.amount.positive", "damage.result.player_life", "damage.source.stack_current_or_lki"),
+            frozenset(trusted_mechanics) | {"cr-120-damage"},
+        )
+    from ..rules.animate_land_source_power import (
+        MECHANIC as ANIMATE_LAND_POWER_MECHANIC,
+        animate_land_source_power_node_capabilities,
+    )
+    if ANIMATE_LAND_POWER_MECHANIC in mechanics and (
+        al_caps := animate_land_source_power_node_capabilities(
+            effects=effects, target_schema=target_schema, mechanic_ids=mechanics,
+        )
+    ):
+        return al_caps, frozenset(trusted_mechanics) | {ANIMATE_LAND_POWER_MECHANIC}
+    from ..rules.temp_self_copy_exception import (
+        TEMP_SELF_COPY_EXCEPTION_MECHANIC as TEMP_SELF_COPY_EXC_MECHANIC,
+        temp_self_copy_exception_node_capabilities,
+    )
+    if TEMP_SELF_COPY_EXC_MECHANIC in mechanics and (
+        tsc_caps := temp_self_copy_exception_node_capabilities(
+            effects=effects, target_schema=target_schema, mechanic_ids=mechanics,
+        )
+    ):
+        return tsc_caps, frozenset(trusted_mechanics) | {
+            m for m in mechanics if m in {
+                TEMP_SELF_COPY_EXC_MECHANIC, "cr-115-targets", "cr-707-copying-objects",
+                "fixed-optional-effect-choice",
+            }
+        }
+    from ..rules.free_hand_spell_attack import (
+        MECHANIC as FREE_HAND_ATTACK_MECHANIC,
+        free_hand_spell_attack_node_capabilities,
+    )
+    if FREE_HAND_ATTACK_MECHANIC in mechanics and (
+        fha_caps := free_hand_spell_attack_node_capabilities(effects, target_schema, mechanics)
+    ):
+        return fha_caps, frozenset(trusted_mechanics) | {FREE_HAND_ATTACK_MECHANIC}
+    from ..rules.equipped_combat_subtype_deathtouch import (
+        ATTACK_BLOCK_MECHANIC as EQUIPPED_SUBTYPE_DT_MECHANIC,
+        equipped_subtype_deathtouch_node_capabilities,
+    )
+    if EQUIPPED_SUBTYPE_DT_MECHANIC in mechanics and (
+        esd_caps := equipped_subtype_deathtouch_node_capabilities(
+            effects=effects, target_schema=target_schema, mechanic_ids=mechanics,
+        )
+    ):
+        return esd_caps, frozenset(trusted_mechanics) | {EQUIPPED_SUBTYPE_DT_MECHANIC}
+    from .trigger_source_event_results import combat_damage_and_attack_closure
+
+    combat = combat_damage_and_attack_closure(effects, target_schema, mechanics, trusted_mechanics)
+    if combat is not None:
+        return combat
+    extra_mechs = (
+        frozenset(trusted_mechanics) | tfu_mechs | bpc_mechs | gy_pl_mechs
+        | ({TARGET_EACH_KIND_INCREMENT_MECHANIC} if each_kind_caps else set())
+    )
+    return (*each_kind_caps, *tfu_caps, *bpc_caps, *gy_pl_caps), extra_mechs if (tfu_mechs or bpc_mechs or gy_pl_mechs or each_kind_caps) else trusted_mechanics
 
 
 def fixed_typed_event_effect_trigger_node(
@@ -1151,7 +1428,12 @@ def fixed_typed_event_effect_trigger_node(
 
     binding = binding or fixed_counter_trigger_binding(material_line, card_name=card_name)
     if binding is None:
-        return None
+        return _extended_self_entry_node(
+            node_id=node_id, line=line, material_line=material_line, span=span,
+            card_name=card_name, trusted_mechanics=trusted_mechanics,
+            capability_registry=capability_registry, capability_profile=capability_profile,
+            residuals=residuals,
+        )
     from ..rules.grouped_graveyard_departure import COVERAGE as GROUPED_GRAVEYARD_DEPARTURE_COVERAGE
     from .grouped_graveyard_departure import grouped_graveyard_departure_result
 
@@ -1188,11 +1470,43 @@ def fixed_typed_event_effect_trigger_node(
                 grouped_departure=departure_result is not None))
     ):
         return None
+    from .fixed_resolution_characteristic_queries import SOURCE_ATTACK_SET
+
+    # Keep the result-family tag in runtime coverage so the exact query is rechecked.
+    attack_set_owners = ()
+    if template == SOURCE_ATTACK_SET:
+        from ..rules.fixed_resolution_characteristic_shapes import source_attack_set_dependencies
+
+        attack_set_owners = source_attack_set_dependencies(effects, target_schema, body_mechanics)
+        if not attack_set_owners:
+            return None
     mechanics = (
         "cr-603-handling-triggered-abilities", FIXED_TYPED_EVENT_EFFECT_TRIGGER_MECHANIC,
         *binding.event_mechanics, *body_mechanics,
     )
+    clash_dependencies = ()
+    if template in {"defending-player-clash-v1", "clash-win-draw-bounded-hand-cast-v1"}:
+        from ..rules.clash import CLASH_CAPABILITY
+        clash_dependencies = (CLASH_CAPABILITY, "trigger.event.normalized_public_action",
+                              "trigger.effect.fixed_event", "trigger.placement.apnap")
+        if binding.variant == "controller_wins_clash":
+            from ..bounded_hand_cast_model import BOUNDED_HAND_CAST_CAPABILITY
+            clash_dependencies += ("zone.draw.library_to_hand", BOUNDED_HAND_CAST_CAPABILITY)
+    goad_scope = ()
+    if binding.variant == "controller_attack_batch":
+        from .goad_templates import opposing_goad_block_clause
+
+        if opposing_goad_block_clause(binding):
+            from ..rules.goad_capability_shapes import OPPOSING_GOAD_BLOCK, goad_block_target
+            from ..targets import OPPOSING_CONTROLLER_RELATION
+
+            if not goad_block_target(effects, target_schema, "opponent"):
+                return None
+            target_schema = {**target_schema, "controller_relation": OPPOSING_CONTROLLER_RELATION}
+            goad_scope = (OPPOSING_GOAD_BLOCK,)
     runtime_coverage = (
+        *goad_scope,
+        *((SOURCE_ATTACK_SET,) if attack_set_owners else ()),
         *_event_runtime_coverage(
             binding, effect_mechanics=body_mechanics, result_template_id=template,
             current_ability=(
@@ -1204,16 +1518,24 @@ def fixed_typed_event_effect_trigger_node(
         *((GROUPED_GRAVEYARD_DEPARTURE_COVERAGE,) if departure_result is not None else ()),
         *((SCHEDULED_PLAYER_DEPARTURE_COVERAGE,) if SCHEDULED_PLAYER_MECHANIC in body_mechanics else ()),
     )
+    extra_trigger_caps, extra_trusted_mechs = _extra_trigger_closure(
+        binding=binding, effects=effects, target_schema=target_schema,
+        mechanics=mechanics, trusted_mechanics=trusted_mechanics,
+    )
     return _lower_trigger_node(
         node_id=node_id, line=line, span=span, binding=binding, template_id=binding.typed_effect_template_id,
         effects=effects, target_schema=target_schema, mechanics=mechanics,
         explicit_capabilities=(
             *binding.explicit_capabilities,
+            *attack_set_owners,
+            *clash_dependencies,
+            *extra_trigger_caps,
             *(departure_result[2] if departure_result is not None else ()),
             *ring_damage_trigger_node_dependencies(effects),
         ),
         runtime_coverage=runtime_coverage,
-        trusted_mechanics=trusted_mechanics, capability_registry=capability_registry,
+        trusted_mechanics=extra_trusted_mechs,
+        capability_registry=capability_registry,
         capability_profile=capability_profile, residuals=residuals,
         reason="fixed typed event-effect trigger lacks a trusted capability closure",
     )

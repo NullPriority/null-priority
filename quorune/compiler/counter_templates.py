@@ -1,10 +1,11 @@
 from __future__ import annotations
 
 from . import regex_working_set as re
+from .qualified_zone_event_bindings import _regex_fullmatch
 from dataclasses import dataclass, replace
 from enum import Enum
 
-import _quorune_rules_native as _native
+from ..native_rules import native as _native
 from typing import Any, Mapping
 
 from ..query_effect_amount_model import CastXAmountSpec
@@ -28,6 +29,7 @@ from .direct_target import (
 class CounterTarget(str, Enum):
     SPELL = "spell"
     SPELL_FROM_OUTSIDE_HAND = "spell that wasn't cast from its owner's hand"
+    SPELL_FROM_GRAVEYARD = "spell cast from a graveyard"
     NONCREATURE_SPELL = "noncreature spell"
     NONARTIFACT_SPELL = "nonartifact spell"
     NON_FAERIE_SPELL = "non-faerie spell"
@@ -153,10 +155,6 @@ def _without_parenthetical_reminder(text):
     from .oracle_source_text import without_parenthetical_reminder
 
     return without_parenthetical_reminder(text)
-
-
-def _regex_fullmatch(pattern, text, flags):
-    return re.fullmatch(pattern, text, flags)
 
 
 def _regex_search(pattern, text, flags):

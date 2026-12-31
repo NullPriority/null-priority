@@ -1,5 +1,6 @@
 """Recognize the complete printed conditional keeper spell."""
-from _quorune_rules_native import native_mythos_keep_paid_colors
+from ..native_rules import native
+native_mythos_keep_paid_colors = native.native_mythos_keep_paid_colors
 from ..rules.mythos_keep_types import TEMPLATE, effect
 
 

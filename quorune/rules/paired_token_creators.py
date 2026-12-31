@@ -8,6 +8,8 @@ from ..fixed_token_production import (
 from ..query_effect_amount_model import CastXAmountSpec, DECLARED_AMOUNT_CAPABILITY
 from ..replacement.immutable import thaw_value
 from .effect_shape_walkers import nested_effects
+from .rdup_5_common import is_closed_native_program
+from .spell_closure_common import is_unconditional_direct_spell_program
 
 PAIRED_TOKEN_FIELD = "paired_token_creators"
 PAIRED_TOKEN_STATS = "stats"
@@ -76,9 +78,8 @@ def paired_token_program_dependencies(program):
                    if uses_paired_token_creators(effect))
     if not marked:
         return ()
-    if (tuple(program.effects) != marked or program.handlers or program.event_condition is not None
-            or (program.event, program.active_zone) != ("resolve", "stack")
-            or not program.ability_id.startswith("spell:")):
+    if (tuple(program.effects) != marked
+            or not is_unconditional_direct_spell_program(program, check_cost_schema=False)):
         raise ValueError("Paired token choices require their complete untargeted spell")
     required = paired_token_node_capabilities(program.effects, program.target_schema, program.cost_schema)
     if not required:
@@ -87,11 +88,7 @@ def paired_token_program_dependencies(program):
 
 
 def is_closed_paired_token_program(program):
-    try:
-        required = paired_token_program_dependencies(program)
-    except (KeyError, TypeError, ValueError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_native_program(paired_token_program_dependencies, program)
 
 
 def paired_token_result(token, amount, use, opponent):

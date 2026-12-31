@@ -20,9 +20,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
 from quorune.continuous_effect_model import ContinuousObjectIdentity
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.entry_designations import EntryDesignationKind, validate_designation
 from quorune.errors import GameRuleError
 from quorune.linked_ability_exile_state import (
@@ -37,10 +35,10 @@ from quorune.linked_ability_exile_state import (
 from quorune.linked_exile_return_model import ExiledObjectIdentity
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash, replay_record
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.session import CommanderSession
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown, finish_bound_native_database
+from fixture_db_support import attach_fixture_db_deck
 
 
 class RW607ParadisePlumeTests(unittest.TestCase):
@@ -79,16 +77,7 @@ class RW607ParadisePlumeTests(unittest.TestCase):
             ],
             path,
         )
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "RW607 Paradise Plume",
-            [
-                DeckEntry("Generic Bound Commander", 1, "commander"),
-                DeckEntry("Generic Bound Plains", 30),
-            ],
-            ["Generic Bound Commander"],
-        )
+        attach_fixture_db_deck(cls, path, 'RW607 Paradise Plume')
         cls._bind_helpers()
 
     tearDownClass = native_database_teardown()
@@ -200,16 +189,7 @@ class RW607AnchorWordTests(InheritedNativeFixture, unittest.TestCase):
             ],
             path,
         )
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "RW607 Anchor Words",
-            [
-                DeckEntry("Generic Bound Commander", 1, "commander"),
-                DeckEntry("Generic Bound Plains", 30),
-            ],
-            ["Generic Bound Commander"],
-        )
+        attach_fixture_db_deck(cls, path, 'RW607 Anchor Words')
         cls._bind_helpers()
 
     tearDownClass = native_database_teardown()

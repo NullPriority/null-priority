@@ -13,7 +13,6 @@ import test_scheduled_player_triggers as scheduled
 import test_targeted_graveyard_exile as previous
 
 from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 
@@ -21,6 +20,7 @@ from quorune.characteristic_fragments import CharacteristicQuantityScope
 from quorune.compiler.public_trigger_conditions import _each_upkeep_creature_token_absence
 from quorune.continuous_conditions import FixedPublicStateConditionKind, FixedPublicStateConditionSpec
 from quorune.object_predicate import ObjectQuerySpec
+from fixture_db_support import attach_fixture_db_deck
 
 
 UPKEEP = 'At the beginning of each upkeep'
@@ -118,11 +118,12 @@ class UpkeepCreatureTokenAbsenceNativeTests(InheritedNativeFixture, unittest.Tes
             ROOT / 'tests/fixtures/targeted-graveyard-exile-cards.json',
             ROOT / 'tests/fixtures/upkeep-creature-token-absence-cards.json',
         ], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Each upkeep creature-token absence', [
-            DeckEntry('Sliver Hivelord', 1, 'commander'), DeckEntry('Generic Bound Plains', 30),
-        ], ['Sliver Hivelord'])
+        attach_fixture_db_deck(
+            cls,
+            database,
+            'Each upkeep creature-token absence',
+            commander='Sliver Hivelord',
+        )
 
     def resolved_rescuer(self, session, source):
         scenario.prepare_checkpoint(self, session, mana={'C': 2, 'G': 1})

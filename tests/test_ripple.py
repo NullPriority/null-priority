@@ -114,7 +114,6 @@ class RippleKeywordCompilerTests(unittest.TestCase):
     def test_source_spanned_node_stays_blocked_without_registered_runtime_and_uses_self_cast_condition(self):
         from quorune.compiler.ripple_nodes import ripple_keyword_node
         from quorune.compiler.ir_model import SourceSpan
-        from quorune.rules.capabilities import load_default_capability_registry
         line='Ripple 4 ('+self.reminder+')';span=SourceSpan(10,10+len(line),3);residuals=[]
         node=ripple_keyword_node(node_id='n1',line=line,material_line='Ripple 4',span=span,
             mechanics=('ripple',),capability_registry=None,capability_profile='commander_review',residuals=residuals)
@@ -709,21 +708,17 @@ class RippleRegistrationTests(RippleNativeFixture,unittest.TestCase):
     def test_genuinely_verified_ripple_and_library_owner_withdrawals_block_all_originals_and_keep_vanilla(self):
         import json
         from copy import deepcopy
-        from pathlib import Path
         from common import ROOT
         from quorune.oracle_ir import compile_oracle_card
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from scripts.update_capability_evidence import discover_tests
         raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         document=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         known=set(discover_tests(ROOT).values())
         for cap in ('keyword.ripple.fixed_count','library.order.fixed_controller'):
             value=deepcopy(raw);next(c for c in value['capabilities'] if c['id']==cap).update(status='blocked',blockers=['Withdrawn Ripple or canonical library order authority'])
-            registry=CapabilityRegistry(value)
-            index=build_index(registry_value=value,declaration_source=document,discovered_test_ids=known)
-            registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+            registry = build_verified_capability_registry(value, declaration_source=document, discovered_test_ids=known)
             for name in ('Surging Aether','Surging Dementia','Surging Flame','Surging Might','Surging Sentinels'):
                 ir=compile_oracle_card(self.db.lookup(name),capability_registry=registry,capability_profile='commander_review')
                 self.assertNotEqual('exact',ir.status,(cap,name))

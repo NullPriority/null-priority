@@ -19,8 +19,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from ..characteristic_evaluation import type_parts
-from .context import SemanticNodeError
+from ..characteristic_evaluation import effective_type_line, type_parts
+from .context import SemanticNodeError, shared_bind_controller_source, shared_resolve_state_cards
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -64,19 +64,19 @@ P2_B6_52_OPS: frozenset[str] = frozenset(
 # Generic helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 
 
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
+from .state_access import current_turn_sequence_strict as _current_turn_sequence
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
+from .card_lookup import card_by_ref as _card_by_ref
 
 
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_2de45d10 as _card_by_object_id_or_ref
+from .card_lookup import card_by_key_or_ref as _card_by_object_id_or_ref
 
 
-from .semantic_runtime_helpers_01 import shared_card_record_for_1d70c5ca as _card_record_for
+from .card_type_queries import card_record_for_oid_hasattr as _card_record_for
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
@@ -84,23 +84,12 @@ def _card_type_line(host_or_query: Any, card: Any) -> str:
         return ""
     ann = getattr(card, "annotations", None)
     if isinstance(ann, Mapping):
-        copy_meta = ann.get(PIRATED_COPY_ANNOTATION_KEY)
-        if isinstance(copy_meta, Mapping):
-            copied_tl = copy_meta.get("type_line")
-            if isinstance(copied_tl, str) and copied_tl:
-                return copied_tl
-        ann_tl = ann.get("type_line")
-        if isinstance(ann_tl, str) and ann_tl:
-            return ann_tl
-    tl = getattr(card, "type_line", None)
-    if isinstance(tl, str) and tl:
-        return tl
-    rec = _card_record_for(host_or_query, card)
-    if rec is not None:
-        rec_tl = getattr(rec, "type_line", None)
-        if isinstance(rec_tl, str) and rec_tl:
-            return rec_tl
-    return ""
+        overlay = ann.get(PIRATED_COPY_ANNOTATION_KEY)
+        if isinstance(overlay, Mapping):
+            tl = overlay.get("type_line")
+            if isinstance(tl, str) and tl:
+                return tl
+    return effective_type_line(host_or_query, card)
 
 
 def _card_types_subtypes_supertypes(
@@ -157,28 +146,31 @@ def _safe_int(value: Any, default: int = 0) -> int:
 def _effective_power(host_or_query: Any, card: Any) -> int:
     if card is None:
         return 0
+    def _parse_int(val: Any) -> int | None:
+        if isinstance(val, bool) or val is None:
+            return None
+        if isinstance(val, int):
+            return val
+        if isinstance(val, str) and (s := val.strip()).lstrip("-").isdigit() and s not in ("", "-"):
+            return int(s)
+        return None
     ann = getattr(card, "annotations", None)
-    base_power: int | None = None
-    bonus = 0
+    base: int | None = None
     if isinstance(ann, Mapping):
-        copy_meta = ann.get(PIRATED_COPY_ANNOTATION_KEY)
-        if isinstance(copy_meta, Mapping) and "power" in copy_meta:
-            base_power = _safe_int(copy_meta["power"], 0)
-        if "power" in ann and base_power is None:
-            base_power = _safe_int(ann["power"], 0)
-        if "power_bonus" in ann:
-            bonus += _safe_int(ann["power_bonus"], 0)
-    if base_power is None:
-        rec = _card_record_for(host_or_query, card)
-        if rec is not None:
-            base_power = _safe_int(getattr(rec, "power", None), 0)
-        else:
-            base_power = 0
-    counters = getattr(card, "counters", None)
-    if isinstance(counters, Mapping):
-        bonus += _safe_int(counters.get("+1/+1", 0), 0)
-        bonus -= _safe_int(counters.get("-1/-1", 0), 0)
-    return max(0, base_power + bonus)
+        meta = ann.get(PIRATED_COPY_ANNOTATION_KEY)
+        if isinstance(meta, Mapping) and "power" in meta:
+            base = _parse_int(meta.get("power"))
+        if base is None:
+            base = _parse_int(ann.get("power"))
+    if base is None and (rec := _card_record_for(host_or_query, card)) is not None:
+        base = _parse_int(getattr(rec, "power", None))
+    total = 0 if base is None else base
+    cmap = getattr(card, "counters", None)
+    if isinstance(cmap, Mapping):
+        total += (_parse_int(cmap.get("+1/+1")) or 0) - (_parse_int(cmap.get("-1/-1")) or 0)
+    if isinstance(ann, Mapping):
+        total += _parse_int(ann.get("power_bonus")) or 0
+    return max(0, total)
 
 
 def _card_power_toughness(host_or_query: Any, card: Any) -> tuple[str, str]:
@@ -227,7 +219,8 @@ def _record_player_stat_entry(state: Any, seat: str, key: str, entry: Mapping[st
         stats[key] = [dict(entry)]
 
 
-from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
+from .draw_replacements import draw_one_card
+from .event_logging import log_sink_event as _log_event
 
 
 def _effective_name(card: Any) -> str:
@@ -249,8 +242,7 @@ def _effective_name(card: Any) -> str:
 
 def legal_moonlight_hunt_targets(host_or_query: Any, controller: str) -> tuple[str, ...]:
     """Return refs of battlefield creatures not controlled by ``controller``."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if not _is_battlefield_creature(host_or_query, card):
@@ -265,8 +257,7 @@ def legal_moonlight_hunt_targets(host_or_query: Any, controller: str) -> tuple[s
 
 def controlled_wolves_and_werewolves(host_or_query: Any, controller: str) -> tuple[Any, ...]:
     """Return battlefield Wolf/Werewolf creatures controlled by ``controller``."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     matches: list[Any] = []
     for card in cards.values():
         if getattr(card, "controller", None) != controller:
@@ -281,8 +272,7 @@ def legal_pirated_copy_targets(
     exclude_ref: str = "",
 ) -> tuple[str, ...]:
     """Return refs of all other creatures on the battlefield."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if not _is_battlefield_creature(host_or_query, card):
@@ -527,29 +517,11 @@ def _execute_pirated_copy_clone(
 
 
 def _draw_one_card(sink: Any, seat: str) -> str | None:
-    draw_fn = getattr(sink, "draw_cards", None)
-    if callable(draw_fn):
-        draw_fn(seat, 1)
-        return "draw_cards"
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    player = players.get(seat)
-    if player is None:
+    drawn = draw_one_card(sink, seat)
+    if drawn is None:
         return None
-    zones = getattr(player, "zones", None)
-    if not isinstance(zones, Mapping):
-        return None
-    library = zones.get("library")
-    hand = zones.get("hand")
-    if not isinstance(library, list) or not isinstance(hand, list) or not library:
-        return None
-    top_oid = library.pop(0)
-    hand.append(top_oid)
-    cards = getattr(state, "cards", None) or {}
-    top_card = cards.get(top_oid)
-    if top_card is not None:
-        top_card.zone = "hand"
-    return str(top_oid)
+    card = _card_by_object_id_or_ref(sink, drawn)
+    return str(getattr(card, "object_id", None) or drawn) if card is not None else str(drawn)
 
 
 def _execute_pirated_copy_draw(
@@ -620,7 +592,5 @@ def bind_p2_b6_52_effect(
         or getattr(item, "ref", "")
         or ""
     )
-    bound = dict(raw_effect)
-    bound["controller"] = controller
-    bound["source_ref"] = source_ref
+    bound = shared_bind_controller_source(raw_effect, controller, source_ref)
     return bound

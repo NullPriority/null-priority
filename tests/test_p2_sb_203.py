@@ -14,7 +14,7 @@ from types import SimpleNamespace
 
 from quorune.carddb import CardDatabase
 from tests.common import resolve_pinned_card_db
-from quorune.model import CardInstance, PlayerState, StackItem
+from quorune.model import CardInstance, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_choices.static_control_03_choices import (
@@ -44,6 +44,7 @@ from quorune.semantic_runtime.static_control_02_runtime import (
     legal_team_up_attacker_targets,
     legal_team_up_defender_targets,
 )
+from tests.engine_card_fixture_support import _build_card_instance, make_namespace_state, place_zone_card, seat_for_zone
 
 
 def _make_state(
@@ -52,32 +53,18 @@ def _make_state(
     active_player: str = "p1",
     turn_sequence: int = 1,
 ) -> SimpleNamespace:
-    p_map: dict[str, PlayerState] = {}
-    for seat in players:
-        pstate = PlayerState(seat=seat, name=seat, in_game=True)
-        pstate.life = 40
-        pstate.zones = {
-            "library": [],
-            "hand": [],
-            "battlefield": [],
-            "graveyard": [],
-            "exile": [],
-            "command": [],
-        }
-        pstate.stats = {}
-        p_map[seat] = pstate
-    return SimpleNamespace(
-        players=p_map,
-        turn_order=list(players),
+    return make_namespace_state(
+        seats=players,
+        lives={seat: 40 for seat in players},
+        zone_names=("library", "hand", "battlefield", "graveyard", "exile", "command"),
+        replace_zones=True,
+        init_stats=True,
         active_player=active_player,
         turn_sequence=turn_sequence,
         phase="main",
         step="main",
         revision=1,
-        cards={},
-        stack=[],
-        events=[],
-        annotations=[],
+        include_stack=True,
     )
 
 
@@ -97,32 +84,26 @@ def _add_card(
     toughness: str | int | None = None,
     annotations: dict | None = None,
 ) -> CardInstance:
-    ctrl = controller or owner
     ann = dict(annotations or {})
     if type_line:
         ann.setdefault("type_line", type_line)
     if mana_value:
         ann.setdefault("mana_value", mana_value)
     if power is not None:
-        ann.setdefault("power", power)
+        ann.setdefault("power", str(power))
     if toughness is not None:
-        ann.setdefault("toughness", toughness)
-    card = CardInstance(
+        ann.setdefault("toughness", str(toughness))
+    card = _build_card_instance(
         object_id=object_id,
         ref=ref,
         oracle_id=oracle_id,
         printed_name=printed_name,
-        marked_damage=0,
-        annotations=ann,
         zone=zone,
         owner=owner,
-        controller=ctrl,
+        controller=controller,
+        annotations=ann,
     )
-    state.cards[object_id] = card
-    zone_list = state.players[owner].zones.setdefault(zone, [])
-    if object_id not in zone_list:
-        zone_list.append(object_id)
-    return card
+    return place_zone_card(state, card, seat=seat_for_zone(card.owner, card.controller, card.zone, "bf_controller"))
 
 
 def _make_sink(state: SimpleNamespace, card_db: CardDatabase | None = None) -> SimpleNamespace:

@@ -30,6 +30,15 @@ from .model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    intent_completion,
+    reject_auto_continue_response,
+    requested_preparation,
+    require_choice_version,
+    shared_resolve_actor_d65c6cbd as _resolve_actor,
+    shared_selected_max_one,
+    shared_unpack_continuation_actor,
+    shared_validate_version_and_actor,
 )
 from ..semantic_runtime.tokens_counters_11_runtime import (
     BESS_ATTACK_CAPABILITY,
@@ -49,14 +58,6 @@ from ..semantic_runtime.tokens_counters_11_runtime import (
     ChangeOfPlansDrawIntent,
     ChangeOfPlansPhaseOutIntent,
 )
-from .model import (
-    ObjectChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
-)
-from .model import automatic_preparation, intent_completion, requested_preparation
 from ..semantic_runtime.tokens_counters_tempt_widespread_runtime import (
     TEMPT_WITH_REFLECTIONS_CAPABILITY,
     TEMPT_WITH_REFLECTIONS_HANDLER_ID,
@@ -73,8 +74,10 @@ from ..semantic_runtime.tokens_counters_tempt_widespread_runtime import (
     legal_cards_for_widespread_panic,
     ordered_opponents_for_tempt_with_reflections,
 )
-from .semantic_choice_helpers_01 import shared_resolve_actor_d65c6cbd as _resolve_actor
-from .model import require_choice_version
+from .response_extraction import (
+    shared_extract_bool_for_keys,
+    shared_extract_optional_single_ref_recursive,
+)
 
 
 # === p2_b2_18_choices ===
@@ -158,9 +161,7 @@ class MasterFormedAnewBodyThiefChoiceHandler:
             or not isinstance(candidates, Mapping)
         ):
             raise SemanticChoiceError("Body Thief continuation is invalid")
-        selected = response.get("cards", ())
-        if not isinstance(selected, (list, tuple)) or len(selected) > 1:
-            raise SemanticChoiceError("Choose at most one creature you control")
+        selected = shared_selected_max_one(response, "Choose at most one creature you control")
         if not selected:
             return SemanticChoiceCompletion()
         ref = selected[0]
@@ -549,14 +550,8 @@ class BessEtbCounterChoiceHandler:
             reason=f"{BESS_NAME}: check entering base 1/1 creatures and put a +1/+1 counter on Bess.",
         )
 
-    def complete(
-        self,
-        continuation: Any,
-        response: Mapping[str, Any],
-        query: Any,
-    ) -> SemanticChoiceCompletion:
-        del continuation, response, query
-        raise SemanticChoiceError("Bess ETB trigger does not accept a player choice")
+    def complete(self, continuation: Any, response: Mapping[str, Any], query: Any) -> SemanticChoiceCompletion:
+        reject_auto_continue_response("Bess ETB trigger does not accept a player choice")
 
 
 # ---------------------------------------------------------------------------
@@ -605,14 +600,8 @@ class BessAttackPumpChoiceHandler:
             reason=f"{BESS_NAME}: give each other base 1/1 creature you control +X/+X until end of turn.",
         )
 
-    def complete(
-        self,
-        continuation: Any,
-        response: Mapping[str, Any],
-        query: Any,
-    ) -> SemanticChoiceCompletion:
-        del continuation, response, query
-        raise SemanticChoiceError("Bess attack trigger does not accept a player choice")
+    def complete(self, continuation: Any, response: Mapping[str, Any], query: Any) -> SemanticChoiceCompletion:
+        reject_auto_continue_response("Bess attack trigger does not accept a player choice")
 
 
 # ---------------------------------------------------------------------------
@@ -650,11 +639,7 @@ class ChangeOfPlansChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_102",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b3_42_version") != 1:
-            raise SemanticChoiceError("Change of Plans effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Change of Plans requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b3_42_version", "Change of Plans effect version is invalid", "Change of Plans requires a valid actor")
 
         phase = str(effect.get("_phase") or "connive")
         target_refs = tuple(str(r) for r in (effect.get("_target_refs") or ()))
@@ -817,9 +802,7 @@ class ChangeOfPlansChoiceHandler:
         response: Mapping[str, Any],
         query: Any,
     ) -> SemanticChoiceCompletion:
-        del query
-        effect = continuation.effect
-        actor = effect.get("_actor")
+        effect, actor = shared_unpack_continuation_actor(continuation, query)
         if effect.get("p2_b3_42_version") != 1 or type(actor) is not str or not actor:
             raise SemanticChoiceError("Change of Plans continuation is invalid")
 
@@ -890,58 +873,32 @@ P2_B3_42_CHOICE_HANDLERS = (
 
 
 # === p2_b4_56_choices ===
-def _resolve_source_ids(effect: Mapping[str, Any], context: Any) -> tuple[str, str]:
-    source_ref = str(effect.get("_source_ref") or "")
-    source_oid = str(effect.get("_source_object_id") or "")
-    if source_ref and not source_oid:
-        card = _card_by_object_id_or_ref(context, source_ref)
-        if card is not None:
-            source_oid = str(getattr(card, "object_id", "") or "")
-    elif source_oid and not source_ref:
-        card = _card_by_object_id_or_ref(context, source_oid)
-        if card is not None:
-            source_ref = str(getattr(card, "ref", "") or "")
-    return source_oid, source_ref
+from .context import shared_resolve_choice_source_ids as _resolve_source_ids
 
 
 
 
 def _extract_yes_no(response: Any) -> bool:
-    if isinstance(response, bool):
-        return response
-    if isinstance(response, str):
-        val = response.strip().lower()
-        if val in ("yes", "true", "accept", "1"):
-            return True
-        if val in ("no", "false", "decline", "0"):
-            return False
-    if isinstance(response, Mapping):
-        for key in ("accept", "accepted", "value", "choice", "decision"):
-            if key in response:
-                return _extract_yes_no(response[key])
-    raise SemanticChoiceError(f"Unsupported yes/no choice response: {response!r}")
+    return shared_extract_bool_for_keys(
+        response,
+        ("accept", "accepted", "value", "choice", "decision"),
+        true_tokens=("yes", "true", "accept", "1"),
+        false_tokens=("no", "false", "decline", "0"),
+        error_template="Unsupported yes/no choice response: {response!r}",
+    )
 
 
 def _extract_required_ref(response: Any, field_name: str) -> str:
-    if isinstance(response, str) and response:
-        return response
-    if isinstance(response, (list, tuple)):
-        for item in response:
-            if item is not None and str(item):
-                return str(item)
-    if isinstance(response, Mapping):
-        for key in (
-            field_name,
-            "selected_refs",
-            "target_refs",
-            "refs",
-            "chosen_ref",
-            "object_ref",
-            "selected_ref",
-        ):
-            if key in response:
-                return _extract_required_ref(response[key], field_name)
-    raise SemanticChoiceError(f"Missing required ref response: {response!r}")
+    return shared_extract_optional_single_ref_recursive(
+        response,
+        field_name,
+        ("selected_refs", "target_refs", "refs", "chosen_ref", "object_ref", "selected_ref"),
+        allow_none=False,
+        allow_empty_list=False,
+        require_nonempty=True,
+        first_nonempty_list=True,
+        error_template="Missing required ref response: {response!r}",
+    )
 
 
 # ---------------------------------------------------------------------------

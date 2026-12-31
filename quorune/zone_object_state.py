@@ -292,11 +292,17 @@ def stack_entry_cast_facts(
     card: CardInstance, *, include_multikicker_result=False, include_paired_kicker_result=False,
 ):
     from .beheld_exile_state import PAID_BEHELD_EXILE_FIELD, PaidBeheldExile
+    from .rules.attack_return_linked_exile import read_paid_delve_exile
 
     value = card.annotations.get(PAID_ENTRY_COPY_FIELD)
+    delve_exile = read_paid_delve_exile(card)
+    from .rules.etb_counter_on_convoke_payers import read_paid_convoke_payers
+    convoke_payers = read_paid_convoke_payers(card)
     return {'cast_option': 'kicked' if card.zone == 'stack' and card.annotations.get(KICKER_ANNOTATION) is True else None,
         **({'paid_beheld_exile': PaidBeheldExile.from_dict(card.annotations[PAID_BEHELD_EXILE_FIELD])}
            if card.zone == 'stack' and PAID_BEHELD_EXILE_FIELD in card.annotations else {}),
+        **({'paid_delve_exile': delve_exile} if delve_exile is not None else {}),
+        **({'paid_convoke_payers': convoke_payers} if convoke_payers is not None else {}),
         **({MULTIKICKER_FIELD: validate_multikicker_fact(card.annotations[MULTIKICKER_FIELD])}
            if include_multikicker_result and card.zone == 'stack' and MULTIKICKER_FIELD in card.annotations else {}),
         **({PAIRED_KICKER_PAID_FIELD: PairedKickerPaid.from_dict(card.annotations[PAIRED_KICKER_PAID_FIELD]).to_dict()}
@@ -464,17 +470,40 @@ def mark_fixed_zone_cast_designation(
         card.revealed_to = list(viewers)
 
 
+def validate_face_down_entry_move(
+    card: CardInstance,
+    destination: str,
+    *,
+    enter_face: str | None,
+    entry_instruction: str | None,
+    manifest_entry: bool,
+    cloak_entry: bool,
+    effect_face_down: bool,
+    controller: str | None = None,
+) -> None:
+    if type(effect_face_down) is not bool or effect_face_down and (
+        card.zone != "graveyard" or destination != "battlefield"
+        or card.object_kind != "card" or manifest_entry or cloak_entry or enter_face is not None
+        or entry_instruction is not None
+    ):
+        raise ValueError("Effect-only face-down entry requires a graveyard card")
+    validate_face_down_library_entry(card, destination, manifest_entry, cloak_entry, controller=controller)
+
+
 def validate_face_down_library_entry(
-    card: CardInstance, destination: str, manifest_entry: bool, cloak_entry: bool,
+    card: CardInstance, destination: str, manifest_entry: bool, cloak_entry: bool, *, controller: str | None = None,
 ) -> None:
     """Validate the represented source zones for a face-down entry."""
-    from .manifest import face_down_entry_source_zone
+    from .manifest import authorized_manifest_exile_entry, face_down_entry_source_zone
+
+    pile = (card.zone == "exile" and card.face_down and manifest_entry is True and cloak_entry is False
+            and controller is not None and authorized_manifest_exile_entry(card, controller))
 
     if (
         type(manifest_entry) is not bool or type(cloak_entry) is not bool
         or manifest_entry and cloak_entry
         or (manifest_entry or cloak_entry)
-        and (not face_down_entry_source_zone(card.zone, cloaked=cloak_entry)
+        and (not (pile or face_down_entry_source_zone(card.zone, cloaked=cloak_entry))
              or destination != "battlefield" or card.object_kind != "card")
     ):
         raise GameRuleError("Face-down entry requires a card from an authorized source zone")
@@ -610,6 +639,20 @@ def face_down_exile_viewers(state: GameState, card: CardInstance) -> frozenset[s
                 return frozenset()
         elif stay["method"] == "unviewed" and viewer is None and stay["source"] is None:
             from .rules.private_opponent_top_exile import has_private_top_exile_designation, private_top_exile_viewer
+            from .concealed_linked_cast_model import PAIR
+            from .linked_ability_exile_state import _stored_links
+
+            if (card.known_to == [card.owner] and card.owner in state.players
+                    and state.players[card.owner].in_game
+                    and any(link.ability_pair == PAIR for link in _stored_links(card))):
+                return frozenset((card.owner,))
+            if "opposing_draw_exiler" in card.annotations:
+                from .linked_ability_exile_state import opposing_draw_viewer
+
+                granted = opposing_draw_viewer(card)
+                if granted in state.players and state.players[granted].in_game:
+                    return frozenset((granted,))
+                return frozenset()
             if has_private_top_exile_designation(card):
                 granted = private_top_exile_viewer(state, card)
                 return frozenset((granted,)) if granted is not None else frozenset()
@@ -946,3 +989,18 @@ __all__ = [
     "reset_card_after_zone_change",
     "turn_card_face_up",
 ]
+
+
+def commit_paid_entry_facts(host, card, departure):
+    """Bind paid cast objects to the arriving permanent before journal publication."""
+    if departure.paid_beheld_exile is not None:
+        from .beheld_exile_state import commit_beheld_exile_entry
+
+        commit_beheld_exile_entry(host, card, departure)
+    if departure.paid_delve_exile is not None:
+        from .rules.attack_return_linked_exile import commit_delve_exile_entry
+
+        commit_delve_exile_entry(host, card, departure)
+    if departure.paid_convoke_payers is not None:
+        from .rules.etb_counter_on_convoke_payers import commit_convoke_payers_entry
+        commit_convoke_payers_entry(host, card, departure)

@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { projectedPacket } from "./support/playtest";
-import { openGameMenu } from "./support/startup";
-import { openResults, publicEvents, submitOnce, withGame } from "./support/liveInteractions";
+import { projectedPacket } from "./support/playtest.ts";
+import { openGameMenu } from "./support/startup.ts";
+import { openResults, publicEvents, submitOnce, withGame } from "./support/liveInteractions.ts";
 
 const digits = "9007199254740993";
 const padded = "000000000000007";

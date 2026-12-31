@@ -55,6 +55,16 @@ class EntryKeywordGrant:
         object.__setattr__(self, "keyword", keyword)
 
 
+def entrant_turn_keyword_effects():
+    """Resolution grants share the entry identity but expire in this turn's cleanup."""
+    from .event_counter_reference import EVENT_ENTRY_OBJECT
+
+    return tuple(
+        {"op": "grant_keyword_until_end_of_turn", "card": EVENT_ENTRY_OBJECT, "keyword": keyword}
+        for keyword in ("Vigilance", "Haste")
+    )
+
+
 class EntryKeywordGrantHost(Protocol):
     state: Any
 

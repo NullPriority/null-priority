@@ -238,3 +238,17 @@ def replacement_choice(
         optional_options=optional[:1] if event.kind == FACE_UP_COPY_EVENT else optional,
         replacement_class=selected_class,
     )
+
+
+def validate_direct_token_application(event, payload, value, effect_id):
+    """Require the selected exile replacement to match the original zone event."""
+    from ..graveyard_exile_model import (
+        DIRECT_TOKEN_FIELD, DirectTokenResult, GraveyardExileScope, GraveyardExileSpec,
+    )
+
+    result = DirectTokenResult.from_dict(value)
+    spec = GraveyardExileSpec(GraveyardExileScope.OPPONENT_CONTROLLED_NONTOKEN_CREATURE)
+    if (result.effect_id != effect_id or event.kind != "zone.change" or DIRECT_TOKEN_FIELD in payload
+            or payload.get("destination") != "exile"
+            or not condition_matches(spec.conditions(result.controller), event)):
+        raise ValueError("Immediate token result requires the selected qualifying exile")

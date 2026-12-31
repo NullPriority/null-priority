@@ -7,6 +7,7 @@ from pathlib import Path
 import test_echo_rules as echo
 import test_modular_rules as modular
 from quorune.record import authoritative_state_hash, checkpoint_envelope, replay_record
+from engine_advance_support import reset_session_checkpoint_and_logs
 
 
 class ModularIndependenceTests(unittest.TestCase):
@@ -36,9 +37,7 @@ class ModularIndependenceTests(unittest.TestCase):
                 engine._stabilize()
                 self.assertEqual(["pilot:A"], session.pending_principals())
                 self.assertEqual("trigger.order", session.state.pending_decision.kind)
-                session.initial_checkpoint = checkpoint_envelope(engine.state)
-                session.commands.clear()
-                session.decisions.clear()
+                reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
                 total = 0
                 for accepted in (first, second):

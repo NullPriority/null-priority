@@ -3,6 +3,7 @@ import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import FrozenInstanceError, replace
+import json
 from types import SimpleNamespace
 from pathlib import Path
 import tempfile
@@ -31,11 +32,13 @@ from quorune.replacement.model import ReplacementEffectError
 from quorune.destruction_replacement_planning import resolve_destruction_replacements
 from quorune.replacement.ordering import ReplacementChoiceRequired
 from quorune.destruction import prepare_destructions, commit_destruction_plan, request_for_card, DestructionCause, DestructionError
+from quorune.destruction import validate_destruction_plan
+from inherited_composition_fixture import InheritedNativeFixture
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry
-from quorune.replacement.replay import ReplacementContinuation
 from quorune.attachments import attach_objects
 from native_database_fixture import native_database_teardown, finish_bound_native_database
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 class UmbraArmorRepresentationTests(unittest.TestCase):
@@ -221,6 +224,7 @@ class UmbraArmorRepresentationTests(unittest.TestCase):
         self.assertEqual(protections[0].aura_logical_object_id, aura.logical_object_id)
 
 
+@bind_witness_methods(witnesses.BoundEffectProgramRuntimeTests, "session", "add", "checkpoint", "replay", "resolve")
 class UmbraArmorRepresentationReplayTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -231,10 +235,6 @@ class UmbraArmorRepresentationReplayTests(unittest.TestCase):
 
     tearDownClass = native_database_teardown()
 
-    session = witnesses.BoundEffectProgramRuntimeTests.session
-    add = witnesses.BoundEffectProgramRuntimeTests.add
-    checkpoint = witnesses.BoundEffectProgramRuntimeTests.checkpoint
-    replay = witnesses.BoundEffectProgramRuntimeTests.replay
     def ready(self, session, source, mana):
         program = compile_best_available_card_program(self.db, self.db.lookup(source.printed_name),
             semantic_registry=SemanticRegistry(), capability_registry=self.registry, capability_profile="commander_review")
@@ -243,7 +243,6 @@ class UmbraArmorRepresentationReplayTests(unittest.TestCase):
         for ability in program.abilities:
             session.engine.semantics.put(ability)
         return witnesses.BoundEffectProgramRuntimeTests.ready(self, session, source, mana)
-    resolve = witnesses.BoundEffectProgramRuntimeTests.resolve
 
     def test_actual_hyena_cast_attaches_and_protects_without_manual_rule_grant(self):
         session = self.session(295008)
@@ -510,3 +509,197 @@ class UmbraArmorRepresentationReplayTests(unittest.TestCase):
         resumed = self.replay(session, load=True)
         self.assertEqual(before, current_umbra_armor_protections(resumed.engine))
         self.assertEqual(aura.annotations["granted_ability_fragments"], resumed.state.cards[aura.object_id].annotations["granted_ability_fragments"])
+
+
+class UmbraDestructionOrderTests(InheritedNativeFixture, unittest.TestCase):
+    SPIDER = {
+        "oracle_id": "f32aaa81-96bd-4213-b0b8-8c021f3cea57", "name": "Spider Umbra", "mana_cost": "{G}",
+        "type_line": "Enchantment \u2014 Aura",
+        "oracle_text": (
+            "Enchant creature\n"
+            "Enchanted creature gets +1/+1 and has reach. (It can block creatures with flying.)\n"
+            "Umbra armor (If enchanted creature would be destroyed, instead remove all damage from it "
+            "and destroy this Aura.)"
+        ),
+        "power": None, "toughness": None, "loyalty": None, "defense": None, "layout": "normal",
+        "released_at": "2010-04-23", "colors": ["G"], "color_identity": ["G"],
+        "keywords": ["Umbra armor", "Enchant"], "produced_mana": [],
+        "legalities": {
+            "alchemy": "not_legal", "brawl": "not_legal", "commander": "legal", "competitivebrawl": "not_legal",
+            "duel": "legal", "future": "not_legal", "gladiator": "not_legal", "historic": "not_legal",
+            "legacy": "legal", "modern": "legal", "oathbreaker": "legal", "oldschool": "not_legal",
+            "pauper": "legal", "paupercommander": "legal", "penny": "legal", "pioneer": "not_legal",
+            "predh": "legal", "premodern": "not_legal", "standard": "not_legal", "standardbrawl": "not_legal",
+            "timeless": "not_legal", "tlr": "legal", "vintage": "legal",
+        },
+        "faces": [], "cmc": 1.0,
+    }
+
+    @classmethod
+    def setUpClass(cls):
+        from fixture_db_support import write_fixture_card_subset
+
+        cls.temporary = tempfile.TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        fixtures = ROOT / "tests/fixtures"
+        spider = folder / "spider-umbra.json"
+        rulings = json.loads((fixtures / "umbra-armor-cards.json").read_bytes())["rulings"]
+        spider.write_text(json.dumps({
+            "schema_version": 1,
+            "source": "pinned Oracle 0ec26cce4105ca96083453d98cfa50974b149de096aeb276f4844394bfd9a813",
+            "cards": [cls.SPIDER],
+            "rulings": [row for row in rulings if row["oracle_id"] == cls.SPIDER["oracle_id"]],
+        }), encoding="utf-8")
+        path = folder / "umbra-order.sqlite3"
+        build_fixture_database([
+            spider,
+            write_fixture_card_subset(fixtures, folder, "bound-effect-program-cards.json",
+                                      {"Generic Bound Commander", "Generic Bound Plains", "Grizzly Bears",
+                                       "Fogwalker", "Forest"}),
+            write_fixture_card_subset(fixtures, folder, "named-dinosaur-self-copy-cards.json", {"Colossal Dreadmaw"}),
+        ], path)
+        finish_bound_native_database(cls, path, deck_name="Simultaneous destruction")
+
+    def _casualties(self, aura_ref):
+        game = self.session(295021)
+        body = self.add(game.engine, "Grizzly Bears", seat="B", ref="body")
+        other = self.add(game.engine, "Fogwalker", seat="B", ref="other")
+        aura = self.add(game.engine, "Spider Umbra", seat="A", ref=aura_ref)
+        attach_objects(game.state.cards, aura, body, source_timestamp=aura.zone_timestamp, players=game.state.players)
+        body.marked_damage = other.marked_damage = 3
+        return game, body, other, aura
+
+    def _plan(self, game, *cards, order=(), selections=()):
+        return prepare_destructions(
+            game.engine, tuple(request_for_card(card) for card in cards),
+            cause=DestructionCause.STATE_BASED_ACTION, actor=None, reason="state-based action",
+            event_order=order, replacement_selections=selections,
+        )
+
+    def test_implicit_and_explicit_order_revalidate_on_both_sides_of_the_added_aura(self):
+        for ref in ("a-umbra", "z-umbra"):
+            for explicit in (False, True):
+                with self.subTest(aura=ref, explicit=explicit):
+                    game, body, other, aura = self._casualties(ref)
+                    requested = (body.object_id, other.object_id)
+                    order = requested if explicit else ()
+                    before = authoritative_state_hash(game.state)
+                    plan = self._plan(game, other, body, order=order)
+                    self.assertEqual(requested, plan.requested_object_ids)
+                    casualties = tuple(sorted((aura.object_id, other.object_id)))
+                    self.assertEqual(casualties, plan.destroyed_object_ids)
+                    self.assertEqual((other.object_id, aura.object_id) if explicit else casualties,
+                                     plan.destruction_event_order)
+                    self.assertEqual((body.object_id,), plan.damage_clear_object_ids)
+                    validate_destruction_plan(game.engine, plan)
+                    self.assertEqual(before, authoritative_state_hash(game.state))
+                    commit_destruction_plan(game.engine, plan)
+                    self.assertEqual(("battlefield", 0, False), (body.zone, body.marked_damage, body.tapped))
+                    self.assertEqual(("graveyard", "graveyard"), (aura.zone, other.zone))
+
+    def test_tampered_casualty_order_and_stale_provider_still_reject_without_mutation(self):
+        for ref in ("a-umbra", "z-umbra"):
+            with self.subTest(aura=ref):
+                game, body, other, aura = self._casualties(ref)
+                plan = self._plan(game, body, other)
+                forged = replace(plan, destruction_event_order=tuple(reversed(plan.destruction_event_order)))
+                before = authoritative_state_hash(game.state)
+                with self.assertRaisesRegex(DestructionError, "stale"):
+                    commit_destruction_plan(game.engine, forged)
+                self.assertEqual(before, authoritative_state_hash(game.state))
+                attach_objects(game.state.cards, aura, other, source_timestamp=game.engine._next_zone_timestamp(),
+                               players=game.state.players)
+                before = authoritative_state_hash(game.state)
+                with self.assertRaisesRegex(DestructionError, "stale"):
+                    commit_destruction_plan(game.engine, plan)
+                self.assertEqual(before, authoritative_state_hash(game.state))
+
+    def test_explicit_reverse_order_retains_chosen_umbra_and_rejects_invalid_requests(self):
+        game, body, other, aura = self._casualties("a-umbra")
+        last = self.add(game.engine, "Grizzly Bears", seat="C", ref="third")
+        last.marked_damage = 2
+        alternate = self.add(game.engine, "Spider Umbra", seat="D", ref="second-umbra")
+        attach_objects(game.state.cards, alternate, body, source_timestamp=alternate.zone_timestamp,
+                       players=game.state.players)
+        body.marked_damage = 4
+        cards = body, other, last
+        order = last.object_id, body.object_id, other.object_id
+        before = authoritative_state_hash(game.state)
+        for invalid in (order[:-1], (*order, order[0]), (*order, aura.object_id)):
+            with self.assertRaisesRegex(DestructionError, "order"):
+                self._plan(game, *cards, order=invalid)
+        with self.assertRaises(ReplacementChoiceRequired) as offered:
+            self._plan(game, *cards, order=order)
+        self.assertEqual("B", offered.exception.pending.choice.chooser)
+        choices = {effect.source_id: effect.effect_id for effect in offered.exception.effects}
+        selected = choices[aura.object_id]
+        plan = self._plan(game, *cards, order=order, selections=(selected,))
+        self.assertEqual(order, plan.requested_object_ids)
+        self.assertEqual((last.object_id, other.object_id, aura.object_id), plan.destruction_event_order)
+        self.assertEqual((selected,), plan.destruction_replacement_selections)
+        changed = replace(plan, destruction_replacement_selections=(choices[alternate.object_id],))
+        with self.assertRaisesRegex(DestructionError, "stale"):
+            commit_destruction_plan(game.engine, changed)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        commit_destruction_plan(game.engine, plan)
+        self.assertEqual(("battlefield", 0, [alternate.object_id]), (body.zone, body.marked_damage, body.attachments))
+        self.assertEqual(["graveyard"] * 3, [card.zone for card in (aura, other, last)])
+
+    def test_four_player_default_trample_split_saves_one_blocker_and_replays(self):
+        from runtime_assertion_support import assert_rejected_action_preserves_state_hash
+
+        for ref in ("a-umbra", "z-umbra"):
+            with self.subTest(aura=ref):
+                game = self.session(295022)
+                self.assertEqual(set("ABCD"), set(game.state.players))
+                attacker = self.add(game.engine, "Colossal Dreadmaw", ref="trampler")
+                attacker.acquired_control_turn_count = -1
+                body = self.add(game.engine, "Grizzly Bears", seat="B", ref="body")
+                other = self.add(game.engine, "Fogwalker", seat="B", ref="other")
+                aura = self.add(game.engine, "Spider Umbra", zone="hand", ref=ref)
+                self.add(game.engine, "Forest")
+                self.assertEqual(ref == "a-umbra", aura.object_id < other.object_id)
+                scenario.prepare_checkpoint(self, game, attacker, aura, other)
+                self.cast_for(game, "A", aura, [body.ref])
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(body.object_id, game.state.cards[aura.object_id].attached_to)
+                self.assertEqual(3, game.engine._numeric_stat(body.object_id, "toughness"))
+                self.attack(game, [(attacker, "B")])
+                self.until(game, lambda g: g.state.pending_decision.kind == "combat.blockers")
+                scenario.accepted_action(self, game.act, "pilot:B", {
+                    "action_id": "block", "blocks": {body.ref: attacker.ref, other.ref: attacker.ref},
+                })
+                self.until(game, lambda g: g.state.pending_decision.kind == "combat.damage")
+                decision = game.packet("pilot:A", full=True)["decision"]
+                action, = [row for row in decision["legal_actions"] if row["action"] == "assign_damage"]
+                field, = [row for row in action["form"]["fields"] if row["control"] == "damage_assignments"]
+                rows = field["default"]
+                self.assertCountEqual([{"source": attacker.ref, "target": blocker.ref, "amount": 3}
+                                       for blocker in (body, other)], rows)
+                command = {"action_id": "assign_damage", "assignments": rows}
+                assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
+                assert_rejected_action_preserves_state_hash(self, game, "pilot:A", {
+                    **command, "assignments": rows[:1],
+                })
+                resumed = self.replay(game, load=True)
+                for current in (game, resumed):
+                    scenario.accepted_action(self, current.act, "pilot:A", command)
+                    state = current.state
+                    self.assertEqual(40, state.players["B"].life)
+                    self.assertEqual(4, state.cards[attacker.object_id].marked_damage)
+                    survivor = state.cards[body.object_id]
+                    self.assertEqual(("battlefield", 0, False), (survivor.zone, survivor.marked_damage, survivor.tapped))
+                    self.assertEqual([], survivor.attachments)
+                    self.assertEqual(2, current.engine._numeric_stat(body.object_id, "toughness"))
+                    self.assertEqual("graveyard", state.cards[aura.object_id].zone)
+                    self.assertEqual("graveyard", state.cards[other.object_id].zone)
+                    self.assertEqual(1, state.players["A"].zones["graveyard"].count(aura.object_id))
+                    self.assertEqual(1, state.players["B"].zones["graveyard"].count(other.object_id))
+                    self.assertEqual(1, sum(event.code == "permanent.destroy.umbra" for event in state.events))
+                    damage, = [event for event in state.events if event.code == "combat.damage"]
+                    self.assertCountEqual(rows + [
+                        {"source": body.ref, "target": attacker.ref, "amount": 3},
+                        {"source": other.ref, "target": attacker.ref, "amount": 1},
+                    ], damage.details["assignments"])
+                self.assertEqual(authoritative_state_hash(game.state), authoritative_state_hash(resumed.state))
+                self.replay(game, load=True)

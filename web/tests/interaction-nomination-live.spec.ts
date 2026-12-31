@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import path from "node:path";
-import { projectedPacket } from "./support/playtest";
-import { submitOnce, withGame } from "./support/liveInteractions";
+import { projectedPacket } from "./support/playtest.ts";
+import { submitOnce, withGame } from "./support/liveInteractions.ts";
 
 test.describe("@interaction-live exchange nomination", () => {
   test.skip(process.env.MTG_E2E_INTERACTIONS !== "1", "Requires isolated native interaction games");

@@ -8,6 +8,14 @@ from .emblem_program_model import (
 from .errors import GameRuleError
 
 
+def _valid_emblem_cost(reference, program):
+    if reference.kind != 'activated':
+        return program.cost_schema is None
+    from .rules.sacrifice_power_emblem import is_closed
+
+    return is_closed(program)
+
+
 def resolve_emblem_programs(semantics, spec, *, program_is_trusted):
     if not isinstance(spec, CompiledEmblemSpec):
         raise GameRuleError('Emblem abilities require a closed compiled specification')
@@ -18,7 +26,7 @@ def resolve_emblem_programs(semantics, spec, *, program_is_trusted):
                 or program.active_zone != 'command' or program.event != reference.event
                 or program.provenance.get('granted_only') is not True
                 or EMBLEM_CHILD_COVERAGE not in program.coverage
-                or program.cost_schema is not None
+                or not _valid_emblem_cost(reference, program)
                 or tuple(sorted(program.capability_dependencies)) != reference.capabilities
                 or (reference.kind == 'static' and (program.effects or not program.handlers))
                 or (reference.kind == 'triggered' and not program.effects)

@@ -5,13 +5,11 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card, register_generated_programs
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 import test_commander_cast_quantities as counts
 import test_target_recipient_results as recipients
+from fixture_db_support import attach_fixture_db_deck
 
 
 class ForestDryadXTests(InheritedNativeFixture, unittest.TestCase):
@@ -24,9 +22,7 @@ class ForestDryadXTests(InheritedNativeFixture, unittest.TestCase):
         cls.temporary = tempfile.TemporaryDirectory(); path = Path(cls.temporary.name)/'forest-dryad-x.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/commander-cast-quantity-cards.json',
             ROOT/'tests/fixtures/forest-dryad-x-token-cards.json'], path)
-        cls.db = CardDatabase(path); cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Forest Dryad X', [DeckEntry('Sliver Hivelord', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30)], ['Sliver Hivelord'])
+        attach_fixture_db_deck(cls, path, 'Forest Dryad X', commander='Sliver Hivelord')
 
     def cast_x(self, s, source, x, *, reserve=None):
         self.priority(s, 'A'); offer = self.action(s, 'A', s.state.cards[source.object_id])

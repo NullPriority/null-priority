@@ -4,27 +4,23 @@ from __future__ import annotations
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
-import os
 from pathlib import Path
-import sqlite3
 import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.destruction_result_model import DESTRUCTION_RESULT_CAPABILITY, DESTRUCTION_RESULT_MECHANIC
 from quorune.rules.p2_sa_05 import (
     CAPABILITY_BASHIR_ATTACK_REANIMATE,
     CAPABILITY_HUGH_REPLICATE_GRANT,
     CAPABILITY_JANICE_COMMANDER_RAMP,
-    CAPABILITY_JOIN_COLLECTIVE_SWEEP,
     CAPABILITY_PICARD_HISTORIC_DRAW,
     CAPABILITY_PICARD_SEEK_OUT_COUNTERS,
     HUGH_DEPS,
     HUGH_NAME,
-    JANICE_RAND_DEPS,
     JANICE_RAND_NAME,
     JEAN_LUC_PICARD_NAME,
-    JOIN_THE_COLLECTIVE_DEPS,
     JOIN_THE_COLLECTIVE_NAME,
     JULIAN_BASHIR_DEPS,
     JULIAN_BASHIR_NAME,
@@ -46,10 +42,9 @@ from quorune.rules.p2_sa_05 import (
     should_seek_out_trigger,
 )
 from common import resolve_pinned_card_db
-from capability_registry_fixture import (
-    without_capabilities_preserving_missing_dependencies,
-)
 from native_database_fixture import native_database_teardown
+from session_fixture_support import fetch_rulings, all_blockers as _all_blockers
+from capability_registry_support import registry_without_caps
 
 PINNED_DB = resolve_pinned_card_db()
 PROFILE = "commander_review"
@@ -64,36 +59,8 @@ ORACLE_IDS = {
 }
 
 
-def _load_raw_registry() -> dict:
-    return read_capability_registry_document(Path("quorune/rules/capability-registry.json"))
-
-
-def _registry_without(base: CapabilityRegistry, *cap_ids: str) -> CapabilityRegistry:
-    removed = set(cap_ids)
-    return without_capabilities_preserving_missing_dependencies(
-        base, _load_raw_registry(), removed, registry_type=CapabilityRegistry,
-    )
-
-
-def _all_blockers(ir) -> set[str]:
-    return {
-        blocker
-        for residual in ir.material_residuals
-        for blocker in residual.blockers
-    }
-
-
 def _fetch_rulings(oracle_id: str) -> list[dict[str, object]]:
-    conn = sqlite3.connect(PINNED_DB)
-    conn.row_factory = sqlite3.Row
-    try:
-        rows = conn.execute(
-            "SELECT id, published_at, source, comment FROM rulings WHERE oracle_id = ? ORDER BY id",
-            (oracle_id,),
-        ).fetchall()
-        return [dict(row) for row in rows]
-    finally:
-        conn.close()
+    return fetch_rulings(PINNED_DB, oracle_id)
 
 
 class P2WireSA05CompilerTests(unittest.TestCase):
@@ -109,9 +76,16 @@ class P2WireSA05CompilerTests(unittest.TestCase):
     def test_p2_wire_sa_05_all_cards_exact_with_caps(self) -> None:
         expected = [
             (HUGH_NAME, 1, {0: HUGH_DEPS}, ()),
-            (JANICE_RAND_NAME, 1, {0: JANICE_RAND_DEPS}, ()),
+            (JANICE_RAND_NAME, 1, {0: (
+                CAPABILITY_JANICE_COMMANDER_RAMP, "state_query.commander.designation",
+                "trigger.event.normalized_public_action", "trigger.event.normalized_zone_change",
+                "trigger.placement.apnap", "trigger.subscription.fixed_multi_event",
+                "counter.producer.fixed_event_object", "counter.producer.fixed_effect",
+                "library.select.battlefield_controller", "library.select.fixed_controller",
+                "library.select.reveal_until_controller", "zone.entry.tapped_state",
+            )}, ()),
             (JEAN_LUC_PICARD_NAME, 2, {0: PICARD_HISTORIC_DEPS, 1: PICARD_SEEK_OUT_DEPS}, ()),
-            (JOIN_THE_COLLECTIVE_NAME, 1, {0: JOIN_THE_COLLECTIVE_DEPS}, ()),
+            (JOIN_THE_COLLECTIVE_NAME, 1, {}, ((0, "destroy-fixed-set-result-v1"),)),
             (
                 JULIAN_BASHIR_NAME,
                 2,
@@ -150,7 +124,15 @@ class P2WireSA05CompilerTests(unittest.TestCase):
             for idx, deps in wired_map.items():
                 nd = face.nodes[idx]
                 self.assertTrue(nd.exact, f"{name}[{idx}]")
-                self.assertEqual(name in (JEAN_LUC_PICARD_NAME, JULIAN_BASHIR_NAME, KTINGA_NAME), nd.lowerable, f"{name}[{idx}]")
+                self.assertTrue(nd.lowerable, f"{name}[{idx}]")
+                if name == HUGH_NAME:
+                    self.assertEqual("artifact-spells-granted-replicate-v1", nd.template_id)
+                if name == JANICE_RAND_NAME:
+                    self.assertEqual("controlled-commander-counter-then-reveal-land-v1", nd.template_id)
+                    self.assertNotIn("counter.producer.proliferate", nd.capability_dependencies)
+                    self.assertNotIn("format.commander.designated_construction", nd.capability_dependencies)
+                    # Fixed library selection owns the zone replacement dependency.
+                    self.assertIn("zone.change.destination_replacement", nd.capability_closure)
                 if name == JEAN_LUC_PICARD_NAME:
                     deps = (
                         ("zone.draw.library_to_hand", "trigger.historic_etb_mv_ge_3.draw_card", "trigger.placement.apnap",
@@ -175,6 +157,12 @@ class P2WireSA05CompilerTests(unittest.TestCase):
                 self.assertTrue(nd.exact, f"{name}[{idx}]")
                 self.assertTrue(nd.lowerable, f"{name}[{idx}]")
                 self.assertEqual(tpl, nd.template_id, f"{name}[{idx}]")
+                if name == JOIN_THE_COLLECTIVE_NAME:
+                    self.assertLessEqual({
+                        "permanent.destroy.fixed_set", DESTRUCTION_RESULT_CAPABILITY, "token.creation.fixed_definition",
+                    }, set(nd.capability_dependencies))
+                    self.assertEqual(PROFILE, nd.capability_profile)
+                    self.assertTrue(nd.capability_closure)
 
             programs = generated_programs(
                 self.db,
@@ -182,6 +170,8 @@ class P2WireSA05CompilerTests(unittest.TestCase):
                 capability_registry=self.reg_with_caps,
                 capability_profile=PROFILE,
             )
+            if name in (HUGH_NAME, JANICE_RAND_NAME, JOIN_THE_COLLECTIVE_NAME):
+                self.assertEqual(1, len(programs), name)
             for prog in programs:
                 self.assertEqual(ORACLE_IDS[name], prog.oracle_id)
                 self.assertTrue(prog.key)
@@ -217,13 +207,13 @@ class P2WireSA05CompilerTests(unittest.TestCase):
             (JANICE_RAND_NAME, CAPABILITY_JANICE_COMMANDER_RAMP),
             (JEAN_LUC_PICARD_NAME, CAPABILITY_PICARD_HISTORIC_DRAW),
             (JEAN_LUC_PICARD_NAME, CAPABILITY_PICARD_SEEK_OUT_COUNTERS),
-            (JOIN_THE_COLLECTIVE_NAME, CAPABILITY_JOIN_COLLECTIVE_SWEEP),
+            (JOIN_THE_COLLECTIVE_NAME, DESTRUCTION_RESULT_CAPABILITY),
             (JULIAN_BASHIR_NAME, CAPABILITY_BASHIR_ATTACK_REANIMATE),
             (KTINGA_NAME, "continuous.resolution.fixed_target_characteristic_set"),
         ]
         for name, cap_id in cases:
             rec = self.db.lookup(name, fuzzy=False)
-            stripped = _registry_without(self.base_registry, cap_id)
+            stripped = registry_without_caps(self.base_registry, cap_id)
             ir_missing = compile_oracle_card(
                 rec,
                 capability_registry=stripped,
@@ -238,7 +228,10 @@ class P2WireSA05CompilerTests(unittest.TestCase):
                 capability_profile=PROFILE,
             )
             self.assertNotEqual("exact", ir_none.status, f"{name} registry=None")
-            if name == KTINGA_NAME:
+            if name == JOIN_THE_COLLECTIVE_NAME:
+                self.assertFalse(ir_none.faces[0].nodes[0].exact)
+                self.assertIn(f"mechanic:{DESTRUCTION_RESULT_MECHANIC}", _all_blockers(ir_none))
+            elif name == KTINGA_NAME:
                 self.assertTrue({"mechanic:flying", "mechanic:cr-115-targets",
                                  "mechanic:fixed-typed-event-effect-trigger"} <= _all_blockers(ir_none))
                 self.assertFalse(ir_none.faces[0].nodes[0].exact)

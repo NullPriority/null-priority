@@ -6,9 +6,10 @@ from . import regex_working_set as re
 
 from ..rules.temporary_keyword_removal import (
     ALL_LANDWALK_ABILITIES, CHOICE_FIELD, CHOICE_OPTION_SETS, CHOICE_PROMPT, OPERATION, MECHANIC, PROTECTION_FROM_BLACK,
+    defender_subtype_effect,
     opponent_permanent_keyword_removal_query,
 )
-from .fixed_target_effect_sequences import _keyword_list
+from .fixed_target_effect_sequences import FIXED_SOURCE_CHARACTERISTIC_MECHANIC, _keyword_list
 from .fixed_resolution_characteristics import _subject
 
 
@@ -26,6 +27,10 @@ def temporary_keyword_removal_template(text,*,source_name,source_is_permanent,so
     match=prefix or suffix
     if match is None:return None
     body=match['body'].rstrip('.')
+    if (suffix and source_is_permanent is True and 'creature' in source_card_types
+            and body.casefold() == 'this creature loses defender and becomes a human'):
+        return ('fixed-temporary-defender-subtype-v1', (defender_subtype_effect(),), None,
+                ('cr-611-continuous-effects', MECHANIC, FIXED_SOURCE_CHARACTERISTIC_MECHANIC, 'defender'))
     from ..rules.temporary_keyword_removal import paired_prohibition, PAIR_MECHANIC
     if prefix and body.casefold() == (
         "creatures your opponents control lose hexproof and shroud and can't have hexproof or shroud"

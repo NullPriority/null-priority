@@ -7,14 +7,16 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from ..characteristic_evaluation import type_parts
+from ..characteristic_evaluation import printed_type_line, type_parts
 from ..rules.p2_common import apnap_order
-from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_2de45d10 as _card_by_object_id_or_ref
-from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
+from .context import SemanticNodeError, shared_resolve_state_cards
+from .state_access import resolve_state as _resolve_state
+from .state_access import current_turn_sequence_strict as _current_turn_sequence
+from .card_lookup import card_by_ref as _card_by_ref
+from .card_lookup import card_by_key_or_ref as _card_by_object_id_or_ref
+from .event_logging import log_sink_event as _log_event
+from .card_type_queries import is_creature_card_checked as shared_is_creature_card_checked
+from .draw_replacements import draw_one_card
 
 
 # === p2_b3_12_runtime ===
@@ -100,39 +102,32 @@ def _card_subtypes(host: Any, card: Any) -> set[str]:
 
 def _card_is_creature(host: Any, card: Any) -> bool:
     """Return True if a battlefield permanent is currently a creature."""
-    from ..characteristic_evaluation import type_parts
-
     public_query = getattr(host, "_public_object_query_result", None)
     if callable(public_query):
-        try:
-            result = public_query(card)
-            types = getattr(result, "types", None)
-            if types is not None:
-                return any(str(t).casefold() == "creature" for t in types)
-        except Exception:
-            pass
-    chars = getattr(card, "characteristics", None) or {}
+        vals = getattr(public_query(card), "types", None)
+        if vals is not None:
+            return "creature" in {str(v).casefold() for v in vals if v}
+    chars = getattr(card, "characteristics", None)
     if isinstance(chars, Mapping):
-        raw_types = chars.get("types")
-        if raw_types:
-            return any(str(t).casefold() == "creature" for t in raw_types)
+        raw = chars.get("types")
+        if raw:
+            return "creature" in {str(v).casefold() for v in raw if v}
         tl = str(chars.get("type_line") or "")
         if tl:
-            types, _, _ = type_parts(tl)
-            return any(str(t).casefold() == "creature" for t in types)
-    card_db = getattr(host, "card_db", None)
-    if card_db is not None and not getattr(card, "is_token", False):
-        name = getattr(card, "printed_name", None) or getattr(card, "name", None)
-        if name and hasattr(card_db, "lookup"):
-            try:
-                rec = card_db.lookup(str(name))
-                tl = str(getattr(rec, "type_line", "") or "")
-                if tl:
-                    types, _, _ = type_parts(tl)
-                    return any(str(t).casefold() == "creature" for t in types)
-            except Exception:
-                pass
-    return False
+            return "creature" in {str(v).casefold() for v in type_parts(tl)[0] if v}
+    rec = None
+    if card is not None and not getattr(card, "is_token", False):
+        db = getattr(host, "card_db", None)
+        if db is not None:
+            name = getattr(card, "printed_name", None) or getattr(card, "name", None)
+            fn = getattr(db, "lookup", None) if name else None
+            if callable(fn):
+                try:
+                    rec = fn(str(name))
+                except Exception:
+                    rec = None
+    tl = str(getattr(rec, "type_line", "") or "") if rec is not None else ""
+    return bool(tl) and "creature" in {str(v).casefold() for v in type_parts(tl)[0] if v}
 
 
 def controller_controls_food(host: Any, controller: str) -> bool:
@@ -493,52 +488,37 @@ def _voting_order(host_or_query: Any, controller: str) -> tuple[str, ...]:
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
     card_db = getattr(host_or_query, "card_db", None)
-    if card_db is not None:
-        oid = getattr(card, "oracle_id", None)
-        if oid:
-            try:
-                rec = card_db.by_oracle_id(oid)
+    if card_db is not None and card is not None and not getattr(card, "is_token", False):
+        if tl := printed_type_line(card_db, card):
+            return tl
+        if not getattr(card, "printed_name", None):
+            name = getattr(card, "name", None)
+            lookup = getattr(card_db, "lookup", None)
+            if name and callable(lookup):
+                try:
+                    rec = lookup(str(name))
+                except Exception:
+                    rec = None
                 if rec is not None:
-                    tl = getattr(rec, "type_line", None) or (
-                        rec.get("type_line") if isinstance(rec, Mapping) else None
-                    )
-                    if tl:
-                        return str(tl)
-            except Exception:
-                pass
-        name = getattr(card, "printed_name", None) or getattr(card, "name", None)
-        if name:
-            try:
-                rec = card_db.lookup(name)
-                if rec is not None:
-                    tl = getattr(rec, "type_line", None) or (
-                        rec.get("type_line") if isinstance(rec, Mapping) else None
-                    )
-                    if tl:
-                        return str(tl)
-            except Exception:
-                pass
-    annotations = getattr(card, "annotations", None)
-    if isinstance(annotations, Mapping):
-        tl = annotations.get("type_line")
-        if tl:
-            return str(tl)
+                    val = getattr(rec, "type_line", None)
+                    if not val and isinstance(rec, Mapping):
+                        val = rec.get("type_line")
+                    if val:
+                        return str(val)
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        val = ann.get("type_line")
+        if val:
+            return str(val)
     return ""
 
 
 def _is_creature_card(host_or_query: Any, card: Any) -> bool:
-    if card is None or getattr(card, "zone", None) != "battlefield":
-        return False
-    tl = _card_type_line(host_or_query, card)
-    if not tl:
-        return False
-    types, _, _ = type_parts(tl)
-    return "creature" in types
+    return shared_is_creature_card_checked(host_or_query, card, type_line_fn=_card_type_line, type_parts_fn=type_parts, require_card=True, require_battlefield=True)
 
 
 def _battlefield_creature_refs(host_or_query: Any) -> tuple[str, ...]:
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if _is_creature_card(host_or_query, card):
@@ -623,29 +603,13 @@ def _ensure_player_stat_list(player: Any, key: str) -> list[dict[str, Any]]:
 
 
 def _draw_one_card(sink: Any, seat: str) -> str | None:
-    draw_fn = getattr(sink, "draw_cards", None)
-    if callable(draw_fn):
-        try:
-            drawn = draw_fn(seat, 1)
-            if isinstance(drawn, (list, tuple)) and drawn:
-                return str(drawn[0])
-            return None
-        except Exception:
-            pass
-    state = _resolve_state(sink)
-    player = state.players.get(seat)
-    if player is None:
+    drawn = draw_one_card(sink, seat)
+    if drawn is None:
         return None
-    library = player.zones.get("library")
-    hand = player.zones.get("hand")
-    if not library or hand is None:
-        return None
-    oid = str(library.pop(0))
-    hand.append(oid)
-    card = state.cards.get(oid)
-    if card is not None:
-        card.zone = "hand"
-    return oid
+    card = _card_by_object_id_or_ref(sink, drawn)
+    if card is not None and getattr(card, "object_id", None):
+        return str(card.object_id)
+    return str(drawn)
 
 
 def _move_countered_spell_to_graveyard(sink: Any, target_item: Any, actor: str) -> str | None:

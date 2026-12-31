@@ -1,5 +1,6 @@
 """Source-spanned owned subtype death during the observer's turn."""
-from _quorune_rules_native import native_owned_subtype_turn_death_draw
+from ..native_rules import native
+native_owned_subtype_turn_death_draw = native.native_owned_subtype_turn_death_draw
 from ..creature_subtypes import canonical_creature_subtype
 from .public_event_binding_spec import public_event_binding
 from ..rules.owned_subtype_turn_death import CAPABILITY, death_condition

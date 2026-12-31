@@ -1,8 +1,6 @@
 from __future__ import annotations
-from quorune.rules.capabilities import read_capability_registry_document
 
 import json
-import os
 from pathlib import Path
 import unittest
 
@@ -11,6 +9,7 @@ from quorune.compiler.p2_face_registry import (
     discover_p2_face_handlers,
     reset_p2_face_registry_cache,
 )
+from capability_registry_support import registry_without_cap_transitive
 # Constants migrated from retired quorune.compiler.p2_wire_gy_command to p2_wire_specs/sb_3.json.
 CAP_ATTACHED_GY_REANIMATE = 'zone.reanimate.creature_with_attached_aura_equipment'
 CAP_COUNTER_COST_THRESHOLD_EXILE = 'artifact.counter_cost.scry_draw_threshold_exile'
@@ -37,7 +36,6 @@ from quorune.rules.p2_gy_command import (
     profane_style_shared_x_modal_spec,
     resolve_counter_threshold_exile_and_gain_life,
     resolve_player_commander_return,
-    resolve_shared_x_modal,
     validate_graveyard_self_to_library_top,
     validate_sacrifice_x_reanimate,
 )
@@ -45,13 +43,14 @@ from common import resolve_pinned_card_db
 
 PINNED_DB = resolve_pinned_card_db()
 PROFILE = "commander_review"
+MODAL_CAPABILITY = "choice.modal.fixed_nonrepeating"
 
 TARGET_SPECS: tuple[tuple[str, str, str, int], ...] = (
     # (lookup_name, wired_face_name, capability_id, expected_generated_program_count)
-    ("Profane Command", FACE_PROFANE_COMMAND, CAP_SHARED_X_MODAL, 0),
+    ("Profane Command", FACE_PROFANE_COMMAND, MODAL_CAPABILITY, 1),
     ("Champion of Stray Souls", FACE_CHAMPION_OF_STRAY_SOULS, CAP_SACRIFICE_X_AND_SELF_TOP, 2),
     ("Nezumi Graverobber // Nighteyes the Desecrator", FACE_NEZUMI_GRAVEROBBER, CAP_GY_EXILE_CONDITIONAL_FLIP, 2),
-    ("Leadership Vacuum", FACE_LEADERSHIP_VACUUM, CAP_PLAYER_COMMANDER_RETURN, 0),
+    ("Leadership Vacuum", FACE_LEADERSHIP_VACUUM, CAP_PLAYER_COMMANDER_RETURN, 1),
     ("Mazemind Tome", FACE_MAZEMIND_TOME, CAP_COUNTER_COST_THRESHOLD_EXILE, 3),
     ("Unfinished Business", FACE_UNFINISHED_BUSINESS, CAP_ATTACHED_GY_REANIMATE, 0),
 )
@@ -79,15 +78,7 @@ _FRAGMENT_PATH = (Path(__file__).resolve().parent / "fixtures" / "cap-fragments"
 
 
 def _registry_without(cap_id: str) -> CapabilityRegistry:
-    raw = read_capability_registry_document(Path(DEFAULT_CAPABILITY_REGISTRY))
-    removed = {cap_id}
-    while True:
-        dependent = {c["id"] for c in raw["capabilities"] if removed.intersection(c.get("dependencies", ()))}
-        if dependent <= removed:
-            break
-        removed.update(dependent)
-    raw["capabilities"] = [c for c in raw["capabilities"] if c["id"] not in removed]
-    return CapabilityRegistry(raw)
+    return registry_without_cap_transitive(Path(DEFAULT_CAPABILITY_REGISTRY), cap_id)
 
 
 class P2WireGyCommandTests(unittest.TestCase):
@@ -99,7 +90,7 @@ class P2WireGyCommandTests(unittest.TestCase):
         from quorune.rules.capabilities import load_default_capability_registry
 
         cls.reg_with_caps = load_default_capability_registry()
-        cls.reg_without_cap = {cap_id: _registry_without(cap_id) for cap_id in _CAP_DEPS}
+        cls.reg_without_cap = {cap_id: _registry_without(cap_id) for _, _, cap_id, _ in TARGET_SPECS}
         reset_p2_face_registry_cache()
 
     @classmethod
@@ -110,9 +101,10 @@ class P2WireGyCommandTests(unittest.TestCase):
         handlers = discover_p2_face_handlers(refresh=True)
         discovered_faces = {name for h in handlers for name in h.face_names}
         expected_faces = {face_name for _, face_name, _, _ in TARGET_SPECS}
-        self.assertNotIn(FACE_MAZEMIND_TOME, discovered_faces)
-        self.assertTrue((expected_faces - {FACE_MAZEMIND_TOME}).issubset(discovered_faces))
-        self.assertEqual({face for h in P2_FACE_HANDLERS for face in h.face_names}, expected_faces - {FACE_MAZEMIND_TOME})
+        generic = {FACE_MAZEMIND_TOME, FACE_LEADERSHIP_VACUUM}
+        self.assertTrue(generic.isdisjoint(discovered_faces))
+        self.assertTrue((expected_faces - generic).issubset(discovered_faces))
+        self.assertEqual({face for h in P2_FACE_HANDLERS for face in h.face_names}, expected_faces - generic)
         for handler in P2_FACE_HANDLERS:
             self.assertEqual(1, len(handler.required_capabilities))
 
@@ -139,9 +131,16 @@ class P2WireGyCommandTests(unittest.TestCase):
                 wired = next(f for f in ir.faces if f.face_name == wired_face)
                 self.assertTrue(wired.exact)
                 self.assertEqual((), wired.residuals)
+                if lookup_name == FACE_PROFANE_COMMAND:
+                    node, = wired.nodes
+                    program, = programs
+                    self.assertIn(MODAL_CAPABILITY, node.capability_dependencies)
+                    self.assertIn("target.cardinality.mana_announced_x", program.capability_dependencies)
+                    self.assertEqual(2, program.target_schema["mode_count"])
+                    self.assertEqual(4, len(program.target_schema["modes"]))
                 for node in wired.nodes:
                     if cap_id in node.capability_dependencies:
-                        self.assertEqual(lookup_name == FACE_MAZEMIND_TOME, node.lowerable)
+                        self.assertEqual(lookup_name in {FACE_MAZEMIND_TOME, FACE_LEADERSHIP_VACUUM, FACE_PROFANE_COMMAND}, node.lowerable)
                         self.assertEqual(
                             tuple(sorted(node.capability_dependencies)),
                             node.capability_dependencies,
@@ -171,7 +170,11 @@ class P2WireGyCommandTests(unittest.TestCase):
             capability_registry=self.reg_with_caps,
             capability_profile=PROFILE,
         )
-        draw_node = vacuum_ir.faces[0].nodes[1]
+        movement, draw_node = vacuum_ir.faces[0].nodes
+        self.assertIn(CAP_PLAYER_COMMANDER_RETURN, movement.capability_dependencies)
+        self.assertTrue(movement.lowerable)
+        self.assertEqual("move_public_zone_set", movement.effects[0]["op"])
+        self.assertEqual("command", movement.effects[0]["set"]["destination"])
         self.assertTrue(draw_node.exact)
         self.assertTrue(draw_node.lowerable)
         self.assertEqual("draw-controller-v1", draw_node.template_id)
@@ -200,7 +203,9 @@ class P2WireGyCommandTests(unittest.TestCase):
                         for r in wired.residuals
                         for b in r.blockers
                     }
-                    expected = f"capability:missing:{cap_id}" if label == "missing_cap" else f"capability:{cap_id}"
+                    # Without a registry the legacy face still reports its own blocker.
+                    face_cap = CAP_SHARED_X_MODAL if lookup_name == FACE_PROFANE_COMMAND else cap_id
+                    expected = f"capability:missing:{cap_id}" if label == "missing_cap" else f"capability:{face_cap}"
                     self.assertIn(expected, blockers)
 
     def test_p2_wire_gy_command_profane_command_ruling_single_x(self) -> None:

@@ -68,16 +68,35 @@ class GainSpellControlIntent:
 
 
 @dataclass(frozen=True, slots=True)
+class PermanentDonation:
+    donor: str
+    reference: str
+    logical_object_id: str
+
+    def __post_init__(self):
+        if any(type(term) is not str or not term for term in (self.donor, self.reference, self.logical_object_id)):
+            raise ValueError("A donation must identify a donor and one permanent incarnation")
+
+
+@dataclass(frozen=True, slots=True)
 class DirectionalControlIntent:
     actor: str
     direction: str
     source: ResolutionEffectSource
     reason: str
+    donations: tuple[PermanentDonation, ...] | None = None
 
     def __post_init__(self):
         from ..rules.directional_control import DIRECTIONS
 
         _validate_control(self.actor, self.actor, ContinuousEffectDuration.ZONE_OBJECT, self.source, self.reason)
+        if self.donations is not None:
+            if (type(self.donations) is not tuple or self.direction != "right" or not self.donations
+                    or any(type(row) is not PermanentDonation for row in self.donations)
+                    or len({row.donor for row in self.donations}) != len(self.donations)
+                    or len({row.reference for row in self.donations}) != len(self.donations)
+                    or len({row.logical_object_id for row in self.donations}) != len(self.donations)):
+                raise ValueError("Directional donations require one distinct permanent per donor")
         if self.direction not in DIRECTIONS or self.source.object_id is None:
             raise ValueError("Directional control requires a chosen direction and the original source incarnation")
 

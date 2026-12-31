@@ -10,12 +10,11 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup, bound_native_database_setup
+from native_database_fixture import bound_native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.errors import GameRuleError
 from quorune.model import StackItem
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.scheduled_player import (
     UPKEEP_HAND_COUNT_CAPABILITY,
@@ -28,6 +27,7 @@ from quorune.trigger_batches import PendingTriggerItem, create_pending_trigger_b
 from quorune.trigger_processing import pin_upkeep_hand_at_departure
 from test_bound_effect_programs import record
 import test_scheduled_player_triggers as scheduled
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class UpkeepParticipantHandConditionTests(unittest.TestCase):
@@ -148,9 +148,7 @@ class UpkeepParticipantHandActionTests(InheritedNativeFixture, unittest.TestCase
                     action_id = f'activate:{stone.ref}:ab2'
                     self.assertIn(action_id, {row['id'] for row in actions})
                     command = {'action_id': action_id, 'pay': 'auto'}
-                    before = authoritative_state_hash(session.state)
-                    self.assertFalse(session.act('pilot:A', command).ok)
-                    self.assertEqual(before, authoritative_state_hash(session.state))
+                    assert_rejected_action_preserves_state_hash(self, session, 'pilot:A', command)
                     accepted = session.act('pilot:B', command)
                     self.assertTrue(accepted.ok, accepted.summary)
                     self.resolve_top(session)

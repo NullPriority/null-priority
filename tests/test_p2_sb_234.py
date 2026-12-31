@@ -9,7 +9,8 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
-from quorune.model import CardInstance, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, GameState, StackItem
+from tests.engine_card_fixture_support import build_card_instance
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import (
@@ -37,6 +38,7 @@ from quorune.semantic_runtime.mana_casting_06_runtime import (
     trigger_fatal_fissure_if_died,
 )
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
+from runtime_assertion_support import make_basic_state as _make_basic_state
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -53,40 +55,24 @@ def _make_card(
     tapped: bool = False,
     annotations: dict | None = None,
 ) -> CardInstance:
-    return CardInstance(
-        object_id=object_id,
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=name,
-        marked_damage=0,
-        annotations=dict(annotations or {}),
-        zone=zone,
-        owner=owner,
-        controller=controller or owner,
-        tapped=tapped,
+    return build_card_instance(
+        object_id, ref, oracle_id, name, owner,
+        controller=controller, zone=zone, tapped=tapped, annotations=annotations,
     )
 
 
 def _make_state(cards: dict[str, CardInstance], *, turn_sequence: int = 3) -> GameState:
-    players = {
-        "p1": PlayerState(seat="p1", name="p1", in_game=True),
-        "p2": PlayerState(seat="p2", name="p2", in_game=True),
-    }
-    state = GameState(
-        game_id="test_p2_sb_234",
-        config=GameConfig(seed=42),
-        players=players,
-        turn_order=["p1", "p2"],
+    state = _make_basic_state(
+        "test_p2_sb_234",
+        active_player="p1",
+        seed=42,
+        turn_sequence=turn_sequence,
+        phase="main",
+        step="main1",
         cards=cards,
         deck_names={"p1": "Deck1", "p2": "Deck2"},
         commander_oracle_ids={"p1": (), "p2": ()},
-        current_turn=None,
-        last_normal_turn_player=None,
     )
-    state.active_player = "p1"
-    state.phase = "main"
-    state.step = "main1"
-    state.turn_sequence = turn_sequence
     for card in cards.values():
         seat = card.controller if card.zone == "battlefield" else card.owner
         state.players[seat].zones.setdefault(card.zone, []).append(card.object_id)

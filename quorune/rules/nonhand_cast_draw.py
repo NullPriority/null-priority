@@ -11,6 +11,7 @@ from ..public_history_query_model import (
     public_history_query_value,
 )
 from ..replacement.immutable import FrozenMap
+from .spell_closure_common import is_unconditional_direct_spell_program
 
 
 NONHAND_CAST_DRAW_KIND = "nonhand_spells_cast_this_turn"
@@ -74,10 +75,7 @@ def is_closed_nonhand_cast_draw_program(program: Any) -> bool:
         effects=program.effects, target_schema=program.target_schema, mechanic_ids=program.coverage,
     )
     return bool(required) and (
-        (program.event, program.active_zone) == ("resolve", "stack")
-        and program.ability_id.startswith("spell:")
-        and program.event_condition is None
-        and not program.handlers
+        is_unconditional_direct_spell_program(program, check_cost_schema=False)
         and set(required).issubset(program.capability_dependencies)
     )
 

@@ -9,6 +9,7 @@ from ..compiler.per_player_target_sets import PER_PLAYER_TARGET_CAPABILITY,PER_P
 from ..compiler.any_number_target_sets import ANY_NUMBER_TARGET_MECHANIC
 from ..compiler.fixed_homogeneous_target_sets import FIXED_HOMOGENEOUS_TARGET_SET_MECHANIC
 from .any_number_target_shapes import any_number_target_node_capabilities
+from .rdup_5_common import is_closed_node_capabilities_program
 from .fixed_homogeneous_target_set_capability_shapes import _OPERATION_MECHANICS
 from .opponent_exile_draw_results import OPPONENT_EXILE_DRAW_FIELD, opponent_exile_draw_payload_dependencies
 
@@ -37,9 +38,16 @@ def per_player_target_node_capabilities(*,effects,target_schema,mechanic_ids):
                 "target.revalidate_resolution", PER_PLAYER_TARGET_CAPABILITY, "target.cardinality.any_number",
                 "permanent.destroy.effect")
     from .opponent_graveyard_trigger_return import (
-        is_opponent_graveyard_return, opponent_graveyard_return_node_capabilities,
+        ARRIVAL_CAPABILITY, ARRIVAL_SCHEMA, is_opponent_graveyard_return, opponent_graveyard_return_node_capabilities,
     )
 
+    if isinstance(target_schema, Mapping) and ARRIVAL_SCHEMA in target_schema:
+        from .public_zone_move_capability_shapes import fixed_public_zone_move_set_node_capabilities
+
+        required = fixed_public_zone_move_set_node_capabilities(
+            effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids,
+        )
+        return required if ARRIVAL_CAPABILITY in required else ()
     if any(is_opponent_graveyard_return(effect) for effect in effects):
         return opponent_graveyard_return_node_capabilities(effects, target_schema, mechanic_ids)
     from .controlled_destruction_source_counters import (
@@ -99,8 +107,7 @@ def per_player_target_node_capabilities(*,effects,target_schema,mechanic_ids):
 
 
 def is_closed_per_player_target_program(program):
-    required=per_player_target_node_capabilities(effects=program.effects,target_schema=program.target_schema,mechanic_ids=program.coverage)
-    return bool(required) and set(required).issubset(program.capability_dependencies)
+    return is_closed_node_capabilities_program(per_player_target_node_capabilities, program)
 
 
 def per_player_target_runtime_dependencies(program):
@@ -130,6 +137,12 @@ def per_player_target_runtime_dependencies(program):
             raise ValueError("The per-controller destruction requires the original first chapter")
     if not constrained(schema) and not announced_copy and not announced_exile and not draw_outcome:
         return ()
+    # One linked creature retains its announced controller without selecting
+    # a set per player. Validate the entire activation, including both groups.
+    from .target_player_sequences import COMPARISON_FIELD, target_player_sequence_runtime_dependencies
+
+    if isinstance(schema, Mapping) and COMPARISON_FIELD in schema:
+        return target_player_sequence_runtime_dependencies(program)
     if draw_outcome and (
         len(program.effects) != 1 or OPPONENT_EXILE_DRAW_FIELD not in program.effects[0]
         or handlers or getattr(program, "cost_schema", None) is not None

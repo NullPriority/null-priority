@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
-import { clickMove, projectedPacket, startPlaytestPod } from "./support/playtest";
-import { startRoomGame } from "./support/startup";
-import { serveOfflinePrints } from "./support/offlinePrints";
+import { clickMove, projectedPacket, startPlaytestPod } from "./support/playtest.ts";
+import { startRoomGame } from "./support/startup.ts";
+import { serveOfflinePrints } from "./support/offlinePrints.ts";
 
 const names = ["Meridian host", "Meridian pilot B", "Meridian pilot C", "Classic pilot D"];
 
@@ -10,6 +10,43 @@ async function signIn(page: Page, entry: string, name: string) {
   await page.getByTestId("display-name").fill(name);
   await page.getByTestId("create-guest").click();
 }
+
+test("@T21 Null Keeper profile selection follows the authenticated owner across reloads", async ({page}) => {
+  const guest = { guest_id: "a".repeat(32), display_name: "Same name", expires_at: "2099-01-01", can_use_keeper: true };
+  await page.route("**/api/v1/**", route => {
+    const send = (json: object) => route.fulfill({ json });
+    switch (new URL(route.request().url()).pathname) {
+      case "/api/v1/system": return send({ card_data: { ready: true } });
+      case "/api/v1/me": return send({ guest });
+      case "/api/v1/me/games": return send({ games: [] });
+      case "/api/v1/me/presence": return send({ invites: [], available: true });
+      case "/api/v1/me/table-preferences": return send({ guest_id: guest.guest_id, preferences: {}, colors: null });
+      case "/api/v1/me/profile": return send({ guest, games: [], stats: { games: 0, wins: 0, losses: 0, draws: 0 },
+        lifetime: { completed: 0, wins: 0, losses: 0, draws: 0, pending: 0, unavailable: 0, aborted: 0, unfinished: 0 } });
+      case "/api/v1/me/profile/community": return send({ profile: { public: false, id: null }, following: [] });
+      default: return route.fulfill({ status: 404, json: {} });
+    }
+  });
+  await page.goto("/tabletop#/profile");
+  const defaults = page.getByRole("button", {name:"Default deck style", exact:true});
+  const studio = page.getByRole("dialog", {name:"Default deck style", exact:true});
+  const character = studio.getByRole("button", {name:"Character", exact:true});
+  const keeper = studio.getByRole("button", {name:"Null Keeper", exact:true});
+  await defaults.click();
+  await character.click();
+  await keeper.click();
+  await studio.getByRole("button", {name:"Save style"}).click();
+  await expect(defaults).toContainText("Null Keeper");
+  await page.reload();
+  await expect(defaults).toContainText("Null Keeper");
+  guest.can_use_keeper = false;
+  await page.reload();
+  await expect(defaults).toContainText("Seat character");
+  await defaults.click();
+  await character.click();
+  await expect(studio.getByRole("button", {name:"Iron Rook", exact:true})).toBeVisible();
+  await expect(keeper).toHaveCount(0);
+});
 
 test("@browser-production-root the Meridian-only build uses Meridian from the root and the existing table URL", async ({ browser }) => {
   // Two independent software WebGL contexts plus a cold reload.
@@ -72,7 +109,7 @@ test("@browser-lifecycle @T21 keeps four isolated lobby seats with Meridian room
     await expect(lobby.getByText("Guest", { exact: true })).toBeVisible();
     await expect(lobby.getByRole("link", { name: "Decks", exact: true })).toBeVisible();
     await lobby.locator(".np-more > summary").click();
-    await expect(lobby.getByRole("link", { name: "Artwork gallery" })).toBeVisible();
+    await expect(lobby.getByRole("link", { name: "Artwork gallery" })).toHaveCount(0);
     await host.keyboard.press("Escape");
     await expect(classic.locator("[data-meridian-lobby]")).toHaveCount(0);
     await screenshot(host, "meridian-lobby");
@@ -85,7 +122,7 @@ test("@browser-lifecycle @T21 keeps four isolated lobby seats with Meridian room
     expect(observed.get(host)).toEqual([]);
     await host.getByTestId("create-room").click();
     const hostFigure = host.getByTestId("seat-A").locator(".meridian-seat-portrait img");
-    await expect(hostFigure).toHaveAttribute("src", "/assets/figures/keeper.webp");
+    await expect(hostFigure).toHaveAttribute("src", "/assets/figures/rook.webp");
     await expect.poll(() => hostFigure.evaluate(n => (n as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
     await expect(host.getByTestId("seat-B").locator(".meridian-seat-portrait img")).toHaveCount(0);
     const manageTable = host.locator(".room-management summary");
@@ -190,8 +227,8 @@ test("@browser-lifecycle @T21 keeps four isolated lobby seats with Meridian room
     await screenshot(host, "meridian-lobby-resume");
     await resume.getByRole("button", { name: "Resume game", exact: true }).click();
     await expect(host.locator(".game-shell")).toHaveAttribute("data-game-id", oldGame!);
-    await expect(host.getByTestId("tabletop-hand")).toBeVisible();
     await expect(host.getByTestId("meridian-field").locator("canvas[data-environment=tide]")).toBeVisible({ timeout: 55_000 });
+    await expect(host.getByTestId("tabletop-hand")).toBeVisible();
     expect((await projectedPacket(host)).principal).toBe("pilot:A");
     expect(observed.get(classic)).toEqual([]);
   } finally {

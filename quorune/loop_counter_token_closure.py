@@ -3,21 +3,10 @@
 from .entry_copy import copiable_oracle_id
 from .evolve import EVOLVE_EVENT_CONDITION_FIELD
 from .permissions import current_turn_controller
-from .rules.object_continuation import CAST_COST_PROVENANCE_FIELD, CastCostProvenance, ObjectContinuationError
-
-
-def _valid_cast_cost_provenance(card, value) -> bool:
-    if card.zone != "battlefield":
-        return False
-    try:
-        provenance = CastCostProvenance.from_dict(value)
-    except ObjectContinuationError:
-        return False
-    return provenance.binding.matches_current(
-        object_id=card.object_id,
-        zone=card.zone,
-        logical_object_id=card.logical_object_id,
-    )
+from .rules.object_continuation import (
+    CAST_COST_PROVENANCE_FIELD,
+    valid_cast_cost_provenance as _valid_cast_cost_provenance,
+)
 
 
 def certify_counter_token_cycle(host, seat, object_id, witness) -> bool:

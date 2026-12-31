@@ -13,11 +13,99 @@ from quorune.card_programs.adapters import compile_best_available_card_program
 from scripts.cohort_compilation import compile_cohort_card as compile_oracle_card
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantics import SemanticRegistry
+from quorune.work_selection_evidence import validate_harvest_forecast_correction
 
 
 ROOT = Path(__file__).resolve().parents[1]
 FRONTIER = ROOT / "coverage/card-unlock-frontier.json.gz"
 PROBE_ID = "batched-card-support-current-census-v2"
+SIGNED_PROBE_ID = "batched-card-support-signed-cohort-v3"
+
+
+def _promoted_ids(baseline, current):
+    return sorted({
+        str(row["oracle_id"])
+        for row in current["cards"]
+        if row.get("card_program_trust_basis") == "capability_closed"
+        and str(row["oracle_id"]) in baseline
+        and baseline[str(row["oracle_id"])].get("card_program_trust_basis") != "capability_closed"
+    })
+
+
+def _unique_frontier_cards(frontier):
+    cards = frontier["cards"]
+    by_id = {row.get("oracle_id"): row for row in cards}
+    if len(by_id) != len(cards) or any(not isinstance(key, str) or not key for key in by_id):
+        raise ValueError("Signed delivery measurement requires unique Oracle IDs")
+    return by_id
+
+
+def _node_counts(row):
+    nodes = row.get("abilities", ())
+    return sum(node.get("status") == "exact" for node in nodes), sum(len(node.get("residuals", ())) for node in nodes)
+
+
+def signed_census_delivery_measurement(*, frontier, current, cohort_artifact, transition_receipt):
+    """Measure signed changes on the fully rebound v2 promoted cohort."""
+    if (
+        not frontier.get("fingerprint") or not current.get("fingerprint")
+        or transition_receipt.get("frontier_fingerprint") != frontier["fingerprint"]
+        or cohort_artifact.get("frontier_fingerprint") != current["fingerprint"]
+        or not frontier.get("card_data_snapshot")
+        or frontier["card_data_snapshot"] != current.get("card_data_snapshot")
+        or any(value.get("limited") or not value.get("commander_legal_only") for value in (frontier, current))
+    ):
+        raise ValueError("Signed delivery measurement requires its two current pinned frontiers")
+    baseline = _unique_frontier_cards(frontier)
+    head = _unique_frontier_cards(current)
+    if baseline.keys() != head.keys():
+        raise ValueError("Signed delivery measurement requires the same complete Oracle IDs")
+    candidates = _promoted_ids(baseline, current)
+    measurement = transition_receipt["measurement"]
+    if (
+        not candidates or measurement.get("probe_id") != PROBE_ID
+        or measurement.get("affected_commander_cards") != len(candidates)
+        or measurement.get("complete_card_gain") != len(candidates)
+    ):
+        raise ValueError("Signed delivery measurement requires every promoted v2 card to rebound")
+
+    exact_changes = []
+    residual_changes = []
+    for oracle_id in candidates:
+        old_exact, old_residuals = _node_counts(baseline[oracle_id])
+        new_exact, new_residuals = _node_counts(head[oracle_id])
+        exact_changes.append(new_exact - old_exact)
+        residual_changes.append(old_residuals - new_residuals)
+    gross_exact = sum(max(0, change) for change in exact_changes)
+    gross_residuals = sum(max(0, change) for change in residual_changes)
+    if (gross_exact, gross_residuals) != (measurement["exact_ability_gain"], measurement["material_residual_reduction"]):
+        raise ValueError("Signed delivery measurement does not reconcile with the recorded v2 gains")
+    return {
+        "probe_id": SIGNED_PROBE_ID,
+        "transition_id": transition_receipt["transition_id"],
+        "base_frontier_fingerprint": frontier["fingerprint"],
+        "current_frontier_fingerprint": current["fingerprint"],
+        "primary_receipt_fingerprint": transition_receipt["receipt_fingerprint"],
+        "complete_card_gain": len(candidates),
+        "original_exact_ability_gain": gross_exact,
+        "exact_ability_gain": sum(exact_changes),
+        "material_residual_reduction": sum(residual_changes),
+    }
+
+
+def verify_signed_delivery_correction(correction, measured):
+    """Require the declared correction to match its executable signed result."""
+    correction = validate_harvest_forecast_correction(correction)
+    expected = {
+        "transition_id": measured["transition_id"],
+        "measurement_probe_id": measured["probe_id"],
+        "original_expected_complete_card_gain": measured["complete_card_gain"],
+        "certified_complete_card_lower_bound": measured["complete_card_gain"],
+        "certified_exact_ability_lower_bound": measured["exact_ability_gain"],
+        "certified_material_residual_reduction_lower_bound": measured["material_residual_reduction"],
+    }
+    if any(correction[key] != value for key, value in expected.items()):
+        raise ValueError("Signed delivery forecast correction differs from its verified cohort")
 
 
 def current_census_delivery_measurement(
@@ -36,10 +124,7 @@ def current_census_delivery_measurement(
     if current.get("card_data_snapshot") != frontier.get("card_data_snapshot"):
         raise ValueError("Delivery measurement baseline and current snapshot differ")
     baseline = {str(row["oracle_id"]): row for row in frontier["cards"]}
-    candidates = sorted({str(row["oracle_id"]) for row in current["cards"]
-                         if row.get("card_program_trust_basis") == "capability_closed"
-                         and str(row["oracle_id"]) in baseline
-                         and baseline[str(row["oracle_id"])].get("card_program_trust_basis") != "capability_closed"})
+    candidates = _promoted_ids(baseline, current)
     semantics = SemanticRegistry()
     complete = set()
     abilities = residuals = 0

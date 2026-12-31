@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from _quorune_rules_native import AnnouncedManaValueTargets
+from ..native_rules import native
+AnnouncedManaValueTargets = native.AnnouncedManaValueTargets
 
 from collections.abc import Mapping
 from copy import deepcopy
@@ -42,6 +43,10 @@ _ACTIVATION_ARTIFACT_OR_CREATURE_X_EQUAL = {
     "schema_version": 9, "parameter": "x", "comparison": "equal",
     "scope": "artifact_or_creature",
 }
+_ACTIVATION_NONBLACK_CREATURE_X_EQUAL = {
+    "schema_version": 10, "parameter": "x", "comparison": "equal",
+    "scope": "nonblack_creature",
+}
 _DISTINCT_OWN_GRAVEYARD_X_LIMIT = {
     "schema_version": 4, "parameter": "x", "comparison": "at_most",
     "scope": "distinct_own_graveyard_creatures",
@@ -64,10 +69,19 @@ _ARTIFACT_DESTROY_PRICE = {
     "source_counter_removal_cost": None, "choices": [], "uncompiled_costs": [],
     "announced_x_symbols": 2,
 }
+_NONBLACK_CREATURE_DESTROY_PRICE = {
+    **_ARTIFACT_DESTROY_PRICE,
+    "text": "{X}{X}{B}",
+    "mana": {**_ARTIFACT_DESTROY_PRICE["mana"], "GENERIC": 0, "B": 1},
+}
 
 
 def exact_artifact_destruction_price(cost_schema) -> bool:
     return AnnouncedManaValueTargets.exact_price(cost_schema, "artifact")
+
+
+def exact_nonblack_creature_destruction_price(cost_schema) -> bool:
+    return AnnouncedManaValueTargets.exact_price(cost_schema, "nonblack_creature")
 
 
 def exact_land_return_x_activation_price(cost_schema) -> bool:
@@ -109,6 +123,7 @@ def has_energy_reanimation_target(schema) -> bool:
 def has_activation_mana_value_equality(schema) -> bool:
     return (AnnouncedManaValueTargets.is_scope(schema, "_ACTIVATION_X_EQUAL")
             or AnnouncedManaValueTargets.is_scope(schema, "_ACTIVATION_ARTIFACT_OR_CREATURE_X_EQUAL")
+            or AnnouncedManaValueTargets.is_scope(schema, "_ACTIVATION_NONBLACK_CREATURE_X_EQUAL")
             or AnnouncedManaValueTargets.is_scope(schema, "ENERGY_REANIMATION_X_EQUAL"))
 
 
@@ -164,7 +179,18 @@ def declare_activation_artifact_or_creature_mana_value_equality(fixed_schema: Ma
     return AnnouncedManaValueTargets.declare(fixed_schema, "_ACTIVATION_ARTIFACT_OR_CREATURE_X_EQUAL")
 
 
+def declare_activation_nonblack_creature_mana_value_equality(fixed_schema: Mapping[str, Any]) -> dict[str, Any]:
+    return AnnouncedManaValueTargets.declare(fixed_schema, "_ACTIVATION_NONBLACK_CREATURE_X_EQUAL")
+
+
 def has_announced_mana_value_limit(schema: Any) -> bool:
+    if isinstance(schema, Mapping):
+        limit = schema.get(ANNOUNCED_MANA_VALUE_LIMIT)
+        if isinstance(limit, Mapping) and limit.get("scope") == "public_graveyard_creature":
+            from .variable_mv_gy_exile_token import MANA_VALUE_EQUAL_X_PREDICATE
+
+            if thaw_value(limit) == MANA_VALUE_EQUAL_X_PREDICATE:
+                return False
     return AnnouncedManaValueTargets.has(schema)
 
 

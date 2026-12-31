@@ -1,7 +1,7 @@
 //! Authenticated fixed-payment result recipes and runtime capability routing.
 
 use pyo3::prelude::*;
-use pyo3::types::{PyBool, PyDict, PyList};
+use pyo3::types::PyList;
 
 use crate::python_affected_sacrifice_alternative::AffectedSacrificeAlternative as Affected;
 use crate::python_fixed_effect_payment_spec::{

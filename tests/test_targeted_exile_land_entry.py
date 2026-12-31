@@ -10,13 +10,13 @@ from unittest.mock import patch
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
 from quorune.targeted_exile_land_entry import (
     TARGETED_EXILE_LAND_ENTRY_CAPABILITY, targeted_exile_land_entry_instruction,
     validate_targeted_exile_land_entry,
 )
 from test_controller_creature_keyword_absence import register_card
 from test_qualified_zone_event_queries import query_record
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 PROFILE = "commander_review"
@@ -72,9 +72,7 @@ class TargetedExileLandEntryNativeTests(InheritedNativeFixture, unittest.TestCas
         self.checkpoint(game)
 
     def reject(self, game, seat, command):
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:" + seat, command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, command)
 
     def cast_and_target(self, game, source):
         self.cast(game, "A", source)

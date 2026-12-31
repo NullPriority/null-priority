@@ -26,7 +26,6 @@ MOVE='zone.move.fixed_public_set'
 
 class PublicCompositionCompilerTests(unittest.TestCase):
     def test_general_attached_objects_keep_exact_predicates_and_unknown_children_residual(self):
-        from quorune.compiler.continuous_templates import attached_quoted_ability_handler
         registry=load_default_capability_registry()
         for kind,types in (('artifact',['artifact']),('battle',['battle']),('enchantment',['enchantment']),('permanent',[]),('planeswalker',['planeswalker'])):
             text='Enchanted '+kind+' has "At the beginning of your upkeep, you lose 1 life."'
@@ -42,7 +41,7 @@ class PublicCompositionCompilerTests(unittest.TestCase):
 
     def test_new_graveyard_hand_queries_are_unions_and_card_only_without_new_battlefield_forms(self):
         from quorune.compiler.public_zone_move_templates import public_zone_move_effect_template
-        from quorune.public_zone_moves import PublicZoneMoveSetSpec,select_public_zone_move_objects
+        from quorune.public_zone_moves import select_public_zone_move_objects
         from quorune.object_query import ObjectQueryResult
         def row(ref,types,*,token=False,owner='A'):
             return ObjectQueryResult(object_id=ref,ref=ref,logical_object_id=ref+':1',printed_name=ref,owner=owner,controller=owner,zone='graveyard',types=types,token=token)
@@ -84,14 +83,13 @@ class PublicCompositionCompilerTests(unittest.TestCase):
         with patch.object(owner,'_graveyard_card_query',side_effect=intersection),self.assertRaises(AssertionError):witness()
 
     def test_verified_owner_withdrawals_preserve_unrelated_draw(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from scripts.update_capability_evidence import discover_tests
         original=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json');d=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json');known=set(discover_tests(ROOT).values())
         for cap,text in ((GRANT,'Enchanted artifact has "At the beginning of your upkeep, you lose 2 life."'),(MOVE,'Return all instant and sorcery cards from your graveyard to your hand.')):
             raw=deepcopy(original);next(r for r in raw['capabilities'] if r['id']==cap).update(status='blocked',blockers=['public composition owner withdrawn'])
-            registry=CapabilityRegistry(raw);index=build_index(registry_value=raw,declaration_source=d,discovered_test_ids=known);registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+            registry = build_verified_capability_registry(raw, declaration_source=d, discovered_test_ids=known)
             self.assertNotEqual('exact',compile_oracle_card(query_record(text),capability_registry=registry).status)
             self.assertEqual('exact',compile_oracle_card(replace(query_record('Draw a card.'),type_line='Sorcery'),capability_registry=registry).status)
 

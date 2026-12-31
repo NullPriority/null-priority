@@ -4,7 +4,6 @@ import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
-from dataclasses import replace
 import json
 import unittest
 from unittest.mock import patch
@@ -12,7 +11,7 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.adapters import compile_best_available_card_program
-from quorune.carddb import CardDatabase, CardRecord
+from quorune.carddb import CardRecord
 from quorune.compiler import linked_color_cast_exile as compiler
 from quorune.linked_ability_exile_state import card_has_current_exile_link
 from quorune.oracle_ir import compile_oracle_card
@@ -29,6 +28,7 @@ from quorune.rules.linked_color_cast_exile import (
     validate_linked_color_cast_card_group,
 )
 from scripts.update_capability_evidence import build_index, discover_tests
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 SOURCE = "Generic Archive Steward, Ledger Keeper"
@@ -135,9 +135,7 @@ class LinkedColorCastExileNativeTests(InheritedNativeFixture, unittest.TestCase)
         result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
 
     def reject(self, game, seat, command):
-        before = authoritative_state_hash(game.state)
-        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, command)
 
     def cast_offers(self, game, seat, card):
         self.priority(game, seat)

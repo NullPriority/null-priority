@@ -1,9 +1,9 @@
 from __future__ import annotations
+from stub_state_support import StubCard, StubTurnState
 
 """Isolated typed-helper and DB-verified tests for Share the Spoils (#73) and Fblthp, Lost on the Range (#108)."""
 
 from dataclasses import dataclass, field
-import os
 from typing import Any
 import unittest
 
@@ -12,7 +12,6 @@ from quorune.cast_lifecycles import FixedCastLifecycleKind
 from quorune.linked_ability_exile_state import card_has_current_exile_link
 from quorune.mana_restrictions import spell_mana_spend_context
 from quorune.rules.fblthp_lost_on_the_range import (
-    FBLTHP_CAPABILITY,
     FBLTHP_ORACLE_ID,
     FBLTHP_PLOT_AUTHORITY_PREFIX,
     can_look_at_top_of_library,
@@ -42,22 +41,12 @@ PINNED_DB = resolve_pinned_card_db()
 
 
 @dataclass
-class _FakeCard:
-    object_id: str
-    ref: str
-    logical_object_id: str
-    owner: str
-    controller: str
-    zone: str
-    oracle_id: str = ""
+class _FakeCard(StubCard):
+    logical_object_id: str = ""
     type_line: str = "Creature — Goblin"
     mana_cost: str = "{1}{R}"
-    face_down: bool = False
-    phased_out: bool = False
     is_card_object: bool = True
-    is_token: bool = False
     is_spell_copy: bool = False
-    annotations: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass
@@ -75,9 +64,7 @@ class _FakePlayer:
 
 
 @dataclass
-class _FakeState:
-    players: dict[str, _FakePlayer]
-    cards: dict[str, _FakeCard]
+class _FakeState(StubTurnState):
     active_player: str = "p1"
     turn_sequence: int = 3
 

@@ -8,11 +8,11 @@ from ..qualified_library_search_model import announces_revealed_top_search
 from ..characteristic_read_frames import characteristic_read_method
 from ..errors import GameRuleError
 from ..public_library_piles_model import is_public_search_split
-from ..life_state import LifeStateError, prepare_life_payment
 from ..model import CardInstance, StackItem
 from ..object_predicate import ObjectQuerySpec
 from ..object_query import object_query_result
 from ..replacement.immutable import FrozenMap, thaw_value
+from ..aura import AuraEntryChoiceRequired
 from ..replacement_effects import ReplacementChoiceRequired
 from ..zone_transition_model import HIDDEN_ZONES
 from ..zone_transitions import ZoneTransitionOwner
@@ -51,6 +51,8 @@ from .search_resolution import SemanticSearchCompletionContext, begin_exile_land
 from .controlled_search import resolve_controlled_finds, search_control_payload
 from .search_result_reporting import log_semantic_search_result
 from .search_result_placement import (
+    SEARCH_COMPLETION_FIELD as _SEARCH_COMPLETION_FIELD,
+    request_search_placement_choice,
     SEARCH_ENTRY_LIFE_CHOICE as _ENTRY_LIFE_CHOICE,
     move_counted_public_search_batch, move_individual_search_results,
     search_entry_life_choice as _search_entry_life_choice, untap_searched_land,
@@ -73,6 +75,7 @@ from .fetch_search_entry import (
     FETCH_OPERATION_ID, finish_fetch_selection, is_fetch_search_entry_resume,
     requires_private_land_entry_choice, resume_fetch_search_entry,
 )
+from ..search_allocation_model import is_ordered_forest_search
 from .forest_search_entry import (
     FOREST_ENTRY_PAID_REFS, begin_forest_entry_payment_choice, forest_entry_payment_refs,
     LAND_ENTRY_PENDING_PAID_REFS, begin_tapped_land_entry_payment_choice,
@@ -104,7 +107,6 @@ from .model import (
 
 SEARCH_OPERATION_ID = "selection.search.semantic.v1"
 _FETCH_ENTRY_TAPPED = "fetch_entry_tapped"
-_SEARCH_COMPLETION_FIELD = "_search_completion"
 _REPLACEMENT_SELECTIONS_FIELD = "_replacement_selections"
 _REPLACEMENT_EXILE_SEARCH_VERSIONS = (
     LINKED_ARTIFACT_SEARCH_VERSION,
@@ -1368,6 +1370,7 @@ class HiddenSearchOwnerMixin:
             not in {
                 _SEARCH_COMPLETION_FIELD,
                 _REPLACEMENT_SELECTIONS_FIELD,
+                "_aura_target_ref",
             }
         }
         self._validate_counted_search_effect(base_effect)
@@ -1385,6 +1388,11 @@ class HiddenSearchOwnerMixin:
             self._semantic_search_destination(base_effect)
         )
         response: dict[str, Any] = {"search_cards": selected}
+        from ..named_search_model import LITERAL_NAME_BATTLEFIELD_SEARCH_VERSION
+
+        if (base_effect.get("schema_version") == LITERAL_NAME_BATTLEFIELD_SEARCH_VERSION
+                and resolved_destination == "battlefield" and "_aura_target_ref" in effect):
+            response["_aura_target_ref"] = effect["_aura_target_ref"]
         tapped_land_batch = base_effect.get("schema_version") == ANY_NUMBER_TAPPED_LAND_TYPE_VERSION
         if LAND_ENTRY_PENDING_PAID_REFS in raw_completion:
             if not tapped_land_batch:
@@ -1393,9 +1401,12 @@ class HiddenSearchOwnerMixin:
                 raw_completion[LAND_ENTRY_PENDING_PAID_REFS], selected,
             )
         elif FOREST_ENTRY_PAID_REFS in raw_completion:
-            if not (is_up_to_two_forest_search(base_effect) or tapped_land_batch):
+            ordered = is_ordered_forest_search(base_effect)
+            if not (is_up_to_two_forest_search(base_effect) or tapped_land_batch or ordered):
                 raise GameRuleError("Forest entry payment does not match its search")
-            response[FOREST_ENTRY_PAID_REFS] = forest_entry_payment_refs(raw_completion[FOREST_ENTRY_PAID_REFS], selected)
+            response[FOREST_ENTRY_PAID_REFS] = forest_entry_payment_refs(
+                raw_completion[FOREST_ENTRY_PAID_REFS], selected[:1] if ordered else selected,
+            )
         elif _ENTRY_LIFE_CHOICE in raw_completion:
             pay_entry_life = raw_completion[_ENTRY_LIFE_CHOICE]
             if type(pay_entry_life) is not bool or not single_library_battlefield_entry(
@@ -1531,6 +1542,24 @@ class HiddenSearchOwnerMixin:
                 required=required,
             )
             return
+        except AuraEntryChoiceRequired as required:
+            from ..aura.decisions import issue_aura_entry_choice
+            from ..named_search_model import LITERAL_NAME_BATTLEFIELD_SEARCH_VERSION
+
+            if (effect.get("schema_version") != LITERAL_NAME_BATTLEFIELD_SEARCH_VERSION
+                    or resolved_destination != "battlefield" or len(values) != 1):
+                raise
+            issue_aura_entry_choice(
+                self,
+                item=item,
+                effect=effect,
+                remaining=remaining,
+                destination=destination,
+                note=note,
+                instruction_pointer=instruction_pointer,
+                required=required,
+            )
+            return
         self._record_semantic_search_result(
             choice_id,
             context,
@@ -1540,16 +1569,8 @@ class HiddenSearchOwnerMixin:
         )
 
     def _complete_search_before_combined_entry(self, context, selected) -> None:
-        from ..rules.exiled_target_search import stage_combined_entry_selection
-
-        stage_combined_entry_selection(self, context.item, context.effect, selected)
-        self._continue_resolution(
-            stack_ref=context.stack_ref,
-            effects=context.continuation["remaining"],
-            destination=context.continuation.get("destination"),
-            note=str(context.continuation.get("note") or ""),
-            instruction_pointer=int(context.frame["instruction_pointer"]) + 1,
-        )
+        from ..rules.exiled_target_search import stage_and_continue_combined_entry
+        stage_and_continue_combined_entry(self, context, selected)
 
     def _complete_semantic_search(self, decision: Any) -> None:
         context = self._semantic_search_completion_context(decision)
@@ -1594,7 +1615,8 @@ class HiddenSearchOwnerMixin:
         if is_searched_pair_search(context.effect):
             complete_searched_pair_search(self, context, decision.decision_id, values)
             return
-        if is_up_to_two_forest_search(context.effect) and begin_forest_entry_payment_choice(
+        forest_search = is_up_to_two_forest_search(context.effect) or is_ordered_forest_search(context.effect)
+        if forest_search and begin_forest_entry_payment_choice(
             self, context, values, choice_id=decision.decision_id,
         ):
             return
@@ -1648,43 +1670,17 @@ class HiddenSearchOwnerMixin:
                 required, seat=context.seat, selected_refs=values,
             ):
                 raise
-            from ..replacement_decisions import issue_replacement_order_choice
-
-            resume_effect = copy.deepcopy(context.effect)
-            completion: dict[str, Any] = {
-                "actor": context.seat,
-                "choice_id": decision.decision_id,
-                "selected_refs": values,
-            }
-            if library_entry:
-                pay_life = _search_entry_life_choice(context.response)
-                if pay_life:
-                    # An unaffordable choice must return to the original search decision.
-                    card = self._resolve_object(
-                        context.seat, values[0], zones={"library"}, owned_only=True,
-                    )
-                    amount = self._land_entry_life_amount(self.card_record(card))
-                    try:
-                        prepare_life_payment(self, context.seat, amount)
-                    except LifeStateError as exc:
-                        raise GameRuleError(str(exc)) from exc
-                completion[_ENTRY_LIFE_CHOICE] = pay_life
-            resume_effect[_SEARCH_COMPLETION_FIELD] = completion
-            issue_replacement_order_choice(
-                self,
-                item=context.item,
-                effect=resume_effect,
-                remaining=[
-                    dict(value)
-                    for value in context.continuation.get("remaining", [])
-                ],
-                destination=context.continuation.get("destination"),
-                note=str(context.continuation.get("note") or ""),
-                instruction_pointer=int(
-                    context.frame.get("instruction_pointer", 0)
-                ),
-                required=required,
+            request_search_placement_choice(
+                self, context, decision.decision_id, values, required, library_entry=library_entry,
             )
+            return
+        except AuraEntryChoiceRequired as required:
+            from ..named_search_model import LITERAL_NAME_BATTLEFIELD_SEARCH_VERSION
+
+            if (context.effect.get("schema_version") != LITERAL_NAME_BATTLEFIELD_SEARCH_VERSION
+                    or destination != "battlefield" or len(values) != 1):
+                raise
+            request_search_placement_choice(self, context, decision.decision_id, values, required, aura=True)
             return
         self._record_semantic_search_result(
             decision.decision_id,

@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import path from "node:path";
-import { projectedPacket } from "./support/playtest";
-import { publicEvents, submitOnce, withGame } from "./support/liveInteractions";
+import { projectedPacket } from "./support/playtest.ts";
+import { passActionAndWait, publicEvents, submitOnce, withGame } from "./support/liveInteractions.ts";
 
 test.describe("@interaction-live replicate copies", () => {
   test.skip(process.env.MTG_E2E_INTERACTIONS !== "1", "Requires isolated native interaction games");
@@ -46,10 +46,7 @@ test.describe("@interaction-live replicate copies", () => {
       ]);
       for (let resolution = 0; resolution < 3; resolution++) {
         for (const pilot of Object.values(pages)) {
-          const pass = pilot.getByTestId("action-pass");
-          await expect(pass).toBeEnabled();
-          await submitOnce(pilot, () => pass.press("Enter"));
-          await expect(pass).toBeHidden();
+          await passActionAndWait(pilot);
         }
       }
       await A.reload();

@@ -116,18 +116,11 @@ class TriggeredGraveyardBattlefieldCompilerTests(unittest.TestCase):
                 self.assertNotEqual('exact', ir.status)
 
     def test_withdrawn_battlefield_authority_preserves_legacy_hand_and_ordinary_draw(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from capability_evidence_support import build_verified_capability_registry
         raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         next(c for c in raw['capabilities'] if c['id'] == CAPABILITY).update(
             status='blocked', blockers=['Battlefield source return authority withdrawn'])
-        registry = CapabilityRegistry(raw)
-        index = build_index(registry_value=raw,
-            declaration_source=read_evidence_document(ROOT / 'platform/capability-evidence-declarations.json'),
-            discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+        registry = build_verified_capability_registry(raw)
         for body, expected in (('you may return this card from your graveyard to the battlefield.', False),
                                ('you may return this card from your graveyard to your hand.', True),
                                ('draw a card.', True)):

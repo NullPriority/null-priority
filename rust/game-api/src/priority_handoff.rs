@@ -1,6 +1,7 @@
 //! Stage the complete state of a priority handoff for a Game Record v3 commit.
 
 use crate::browser_view::ObservationEvent;
+use crate::checkpoint_io::{invalid, read_optional_member as optional_member};
 use crate::fingerprint::write_value;
 use crate::{
     CommandReceipt, EncodedCheckpoint, PreparedPriorityPass, PriorityContinuation, TraceLevel,
@@ -160,17 +161,6 @@ impl PreparedPriorityPass {
     }
 }
 
-fn optional_member<T: serde::de::DeserializeOwned>(
-    checkpoint: &VerifiedCheckpoint,
-    name: &str,
-) -> io::Result<Option<T>> {
-    checkpoint
-        .state_member(name)
-        .map(|raw| serde_json::from_str(raw.get()))
-        .transpose()
-        .map_err(io::Error::other)
-}
-
 pub(crate) fn append_jsonl(output: &mut Vec<u8>, row: &impl serde::Serialize) -> io::Result<()> {
     let raw = to_raw_value(row).map_err(io::Error::other)?;
     let mut buffer = String::new();
@@ -178,8 +168,4 @@ pub(crate) fn append_jsonl(output: &mut Vec<u8>, row: &impl serde::Serialize) ->
     output.extend_from_slice(buffer.as_bytes());
     output.push(b'\n');
     Ok(())
-}
-
-fn invalid(message: &'static str) -> io::Error {
-    io::Error::new(io::ErrorKind::InvalidData, message)
 }

@@ -9,17 +9,15 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.entry_designations import (
     ENTRY_CARD_NAME_FIELD, ENTRY_CARD_NAME_HANDLER_ID, EntryCardNameChoice, resolve_entry_card_name,
 )
 from quorune.record import authoritative_state_hash
 from quorune.replacement.model import ReplaceableEvent, ReplacementClass, ReplacementEffect, ReplacementEventBatch
 from quorune.replacement.ordering import advance_replacement_batch, replacement_choice_payload, resolve_replacement_batch
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 ORIGINALS = ("Meddling Mage", "Nevermore", "Pithing Needle", "Phyrexian Revoker")
@@ -237,9 +235,7 @@ class EntryCardNameStaticRestrictionsTests(InheritedNativeFixture, unittest.Test
                 self.priority(game, "B")
                 available = game.packet("pilot:B", full=True)["decision"]["ctx"]["legal"]["actions"]
                 self.assertFalse(any(row.get("card") == shot.ref for row in available))
-                before = authoritative_state_hash(game.state)
-                self.assertFalse(game.act("pilot:B", {"action_id": previous, "targets": ["C"], "pay": "auto"}).ok)
-                self.assertEqual(before, authoritative_state_hash(game.state))
+                assert_rejected_action_preserves_state_hash(self, game, "pilot:B", {"action_id": previous, "targets": ["C"], "pay": "auto"})
                 self.assertNotIn(shot.ref, json.dumps(game.packet("pilot:D", full=True)))
                 self.priority(game, "C")
                 self.assertIsNotNone(self.action(game, "C", other))
@@ -295,9 +291,7 @@ class EntryCardNameStaticRestrictionsTests(InheritedNativeFixture, unittest.Test
         self.priority(game, "B")
         rows = game.packet("pilot:B", full=True)["decision"]["ctx"]["legal"]["actions"]
         self.assertNotIn(action, [row["id"] for row in rows])
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:B", {"action_id": action, "pay": "auto"}).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B", {"action_id": action, "pay": "auto"})
         self.assertEqual("hand", game.state.cards[expunge.object_id].zone)
         self.assertNotIn(expunge.ref, json.dumps(game.packet("pilot:A", full=True)))
         self.replay(game, load=True)

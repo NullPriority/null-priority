@@ -27,7 +27,6 @@ from unittest.mock import patch
 from common import keep_all, load_assets, make_session, prepare_fixture_main_phase
 from quorune.card_programs.admission import CARD_PROGRAM_ADMISSION_FIELD, CompleteCardProgramAdmission
 from quorune.compiled_kicker import (
-    KickerReceipt,
     KickerSource,
     _matches_printed_kicker,
     compiled_kicker_spec,
@@ -68,27 +67,26 @@ from quorune.rules.paired_kicker_triggers import (
 )
 from quorune.rules.spell_cast_events import SpellCastEvent, SpellCastEventError
 from quorune.trigger_discovery import semantic_event_matches
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
 
 
 def _add_card(engine, record, *, seat: str, zone: str, ref: str) -> CardInstance:
     timestamp = max(engine.state.timestamp_sequence, engine.state.event_sequence) + 1
     engine.state.timestamp_sequence = timestamp
-    card = CardInstance(
-        object_id=f"b11w8:{ref}",
+    card = _build_card_instance(
+        object_id=f'b11w8:{ref}',
         ref=ref,
         oracle_id=record.oracle_id,
         printed_name=record.name,
+        zone=zone,
         owner=seat,
         controller=seat,
-        zone=zone,
         zone_timestamp=timestamp,
         acquired_control_turn_count=-1,
-        known_to=[seat] if zone in {"hand", "library"} else list(engine.seats),
-        revealed_to=[] if zone in {"hand", "library"} else list(engine.seats),
+        known_to=[seat] if zone in {'hand', 'library'} else list(engine.seats),
+        revealed_to=[] if zone in {'hand', 'library'} else list(engine.seats),
     )
-    engine.state.cards[card.object_id] = card
-    engine.state.players[seat].zones[zone].append(card.object_id)
-    return card
+    return place_zone_card(engine.state, card, seat=card.owner, strict=True)
 
 
 class RulesB11w8Kicker70233fTests(unittest.TestCase):

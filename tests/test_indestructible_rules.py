@@ -4,8 +4,7 @@ from quorune.rules.capabilities import read_capability_registry_document
 import json
 import unittest
 
-from common import reset_rules_fixture_session
-from common import DB_PATH, ROOT, keep_all, load_assets, make_session
+from common import DB_PATH, ROOT, load_assets
 from common import minimal_card_record
 from quorune.card_programs.adapters import compile_card_program
 from quorune.carddb import CardDatabase, CardRecord
@@ -30,6 +29,7 @@ from quorune.state_based_actions import (
     evaluate_permanent_state_based_actions,
 )
 from native_database_fixture import native_database_teardown
+from stack_item_support import make_rules_fixture_session
 
 
 INDESTRUCTIBLE_CAPABILITY = "permanent.indestructible.ordinary"
@@ -192,16 +192,9 @@ class IndestructibleRuntimeTests(unittest.TestCase):
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def session(self, seed: int):
-        session = make_session(
-            self.db,
-            self.mishra,
-            self.zimone,
-            players=4,
-            seed=seed,
-            auto_pass_empty=False,
+        return make_rules_fixture_session(
+            self.db, self.mishra, self.zimone, players=4, seed=seed, reset_mode="base",
         )
-        keep_all(session)
-        return reset_rules_fixture_session(session)
 
     @staticmethod
     def token(engine, controller: str, name: str, *, toughness: int = 3):

@@ -15,11 +15,9 @@ Covers:
 
 from __future__ import annotations
 
-from tests import p2_session_fixture as p2_session
 
 import scenario_protocol_fixture as scenario
 import copy
-from dataclasses import replace
 import json
 import unittest
 import uuid
@@ -33,9 +31,8 @@ from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase, CardRecord
 from common import minimal_card_record
 from quorune.compiler.program_generation import register_generated_programs
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, IdentitySnapshot
+from quorune.model import CardInstance
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import (
@@ -67,6 +64,13 @@ from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_runtime import default_semantic_handler_registry, executor
 from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
+from session_fixture_support import (
+    pass_until_choice_or_clear as _pass_until_choice_or_clear,
+    build_predicate_promoted_session,
+)
+from runtime_assertion_support import legal_refs as _legal_refs
+from tests.engine_card_fixture_support import attach_engine_record_card
+from engine_advance_support import set_phase_step
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -94,65 +98,31 @@ def _cloned_registry_with_sb01_trusted() -> CapabilityRegistry:
 
 
 def _build_session(db: CardDatabase, seed: int) -> tuple[CommanderSession, CapabilityRegistry]:
-    deck = DeckDefinition(
-        "P2 SB01 Test",
-        [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 40)],
-        ["Isamaru, Hound of Konda"],
-    )
-    decks = {"A": deck, "B": deck, "C": deck, "D": deck}
     cap_reg = _cloned_registry_with_sb01_trusted()
-    sem = SemanticRegistry()
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
-    register_generated_programs(
+    session = build_predicate_promoted_session(
         db,
-        sem,
         records,
-        trust_level="provisional",
+        deck_name="P2 SB01 Test",
+        seed=seed,
         capability_registry=cap_reg,
-        capability_profile="commander_review",
+        promote_predicate=lambda prog: prog.ability_id == "trigger:front:n3",
     )
-    for oid in _TARGET_ORACLE_IDS:
-        for prog in list(sem.programs_for_oracle(oid)):
-            if prog.ability_id == "trigger:front:n3":
-                closure = dict(prog.capability_closure or {})
-                closure["trusted"] = True
-                closure["blockers"] = []
-                sem.put(replace(prog, trust_level="trusted", requires_arbiter=False, capability_closure=closure))
-    config = GameConfig(seed=seed)
-    engine = CommanderEngine.create(db, decks, first_player="A", config=config, semantics=sem)
-    target_keys = {
-        prog.key
-        for oid in _TARGET_ORACLE_IDS
-        for prog in sem.programs_for_oracle(oid)
-        if prog.ability_id == "trigger:front:n3"
-    }
-    p2_session.trust_program_keys(engine, target_keys)
-    session = CommanderSession._from_opening(db, decks, engine)
-    # Complete opening mulligans / setup into turn 1 priority for A if pending.
-    p2_session.finish_declared_mulligans(session)
     return session, cap_reg
 
 
 def _attach_card(engine: CommanderEngine, record: CardRecord, seat: str, zone: str, *, ref: str | None = None) -> CardInstance:
-    object_id = uuid.uuid4().hex
-    card_ref = ref or f"{seat}-{record.name.lower().replace(' ', '-').replace(',', '')}-{object_id[:6]}"
-    is_public = zone in {"battlefield", "graveyard", "exile", "command", "stack"}
-    card = CardInstance(
-        initial_identity=IdentitySnapshot.capture(record),
-        object_id=object_id,
-        ref=card_ref,
-        oracle_id=record.oracle_id,
-        printed_name=record.name,
-        owner=seat,
-        controller=seat,
-        zone=zone,
-        known_to=list(engine.seats) if is_public else [seat],
-        revealed_to=list(engine.seats) if is_public else [],
-        entered_battlefield_turn_sequence=max(0, engine.state.turn_sequence - 1) if zone == "battlefield" else None,
+    return attach_engine_record_card(
+        engine,
+        record,
+        seat,
+        zone,
+        object_id=uuid.uuid4().hex,
+        ref_slug_mode="simple",
+        ref_suffix_mode="id_prefix6",
+        require_zone=True,
+        ref=ref,
     )
-    engine.state.cards[object_id] = card
-    engine.state.players[seat].zones[zone].append(object_id)
-    return card
 
 
 def _add_card(engine: CommanderEngine, name_or_oid: str, seat: str = "A", zone: str = "battlefield", *, by_oid: bool = False) -> CardInstance:
@@ -188,38 +158,6 @@ def _add_synthetic(
     )
     engine._p2_sb01_synth[rec.oracle_id] = rec  # type: ignore[attr-defined]
     return _attach_card(engine, rec, seat, zone)
-
-
-def _legal_refs(session: CommanderSession, seat: str = "A") -> list[str]:
-    dec = session.state.pending_decision
-    payload = dec.payload_by_actor[seat]
-    if "choice_schema" in payload:
-        return list(payload["choice_schema"]["legal_refs"])
-    if "legal_actions" in payload and payload["legal_actions"]:
-        return list(payload["legal_actions"][0]["choice_schema"]["legal_refs"])
-    if "choice" in payload and "legal_refs" in payload["choice"]:
-        return list(payload["choice"]["legal_refs"])
-    raise AssertionError(f"Unexpected semantic.choice payload keys: {sorted(payload.keys())}")
-
-
-def _pass_until_choice_or_clear(session: CommanderSession, *, max_steps: int = 40):
-    for _ in range(max_steps):
-        if not session.state.stack and not session.state.pending_trigger_batches:
-            dec = session.state.pending_decision
-            if dec is None or dec.kind != "semantic.choice":
-                return None
-        dec = session.state.pending_decision
-        if dec is not None and dec.kind != "priority":
-            return dec
-        if not session.state.stack:
-            return None
-        principals = session.pending_principals()
-        if not principals:
-            return None
-        res = session.act(principals[0], {"action_id": "pass"})
-        if not res.ok:
-            raise AssertionError(f"pass failed for {principals[0]}: {res.summary}")
-    raise AssertionError("Exceeded max steps resolving stack")
 
 
 def _fixture_database(cls: type[unittest.TestCase]) -> CardDatabase:
@@ -320,9 +258,7 @@ class P2Sb01BrimazEngineTests(unittest.TestCase):
         # Hold an instant-speed response for B so auto-pass stops right after S1 resolves in declare_blockers.
         _add_card(engine, "Mountain", seat="B", zone="battlefield")
         _add_card(engine, "Lightning Bolt", seat="B", zone="hand")
-        engine.state.active_player = "B"
-        engine.state.phase = "combat"
-        engine.state.step = "declare_blockers"
+        set_phase_step(engine, 'B', 'combat', 'declare_blockers')
         engine.state.combat.attackers_declared = True
         engine.state.combat.blockers_declared = True
         engine.state.combat.attackers[attacker.object_id] = "A"
@@ -372,9 +308,7 @@ class P2Sb01BrimazEngineTests(unittest.TestCase):
         # Hold an instant-speed response for B so auto-pass stops after each trigger resolves in declare_blockers.
         _add_card(engine, "Mountain", seat="B", zone="battlefield")
         _add_card(engine, "Lightning Bolt", seat="B", zone="hand")
-        engine.state.active_player = "B"
-        engine.state.phase = "combat"
-        engine.state.step = "declare_blockers"
+        set_phase_step(engine, 'B', 'combat', 'declare_blockers')
         engine.state.combat.attackers_declared = True
         engine.state.combat.blockers_declared = True
         for att in (a1, a2):
@@ -418,9 +352,7 @@ class P2Sb01BrimazEngineTests(unittest.TestCase):
         engine = session.engine
         brimaz = _add_card(engine, BRIMAZ_ORACLE_ID, seat="A", zone="battlefield", by_oid=True)
         attacker = _add_card(engine, "Grizzly Bears", seat="B", zone="battlefield")
-        engine.state.active_player = "B"
-        engine.state.phase = "combat"
-        engine.state.step = "declare_blockers"
+        set_phase_step(engine, 'B', 'combat', 'declare_blockers')
         engine.state.combat.attackers_declared = True
         engine.state.combat.blockers_declared = True
         engine.state.combat.attackers[attacker.object_id] = "A"
@@ -451,7 +383,7 @@ class P2Sb01YaoGuaiEngineTests(unittest.TestCase):
 
     def _enqueue_yao_guai_etb(self, engine: CommanderEngine, yao_guai, *, cast_x: int | None):
         from quorune.ravenous_model import ENTRY_X_FIELD, EntryXInformation
-        from quorune.trigger_processing import begin_pending_trigger_batch, enqueue_trigger_batch
+        from quorune.trigger_processing import begin_pending_trigger_batch
 
         ctx = {
             "card": yao_guai.ref,
@@ -548,11 +480,9 @@ class P2Sb01MirkoEngineTests(unittest.TestCase):
         cls.db = _fixture_database(cls)
 
     def _trigger_mirko_end_step(self, engine: CommanderEngine, mirko):
-        from quorune.trigger_processing import begin_pending_trigger_batch, enqueue_trigger_batch
+        from quorune.trigger_processing import begin_pending_trigger_batch
 
-        engine.state.active_player = "A"
-        engine.state.phase = "ending"
-        engine.state.step = "end_step"
+        set_phase_step(engine, 'A', 'ending', 'end_step')
         engine._dispatch_semantic_event(
             "step.begin",
             {"phase": "ending", "step": "end_step", "player": "A"},

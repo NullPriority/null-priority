@@ -10,6 +10,7 @@ from ..errors import GameRuleError
 from ..replacement.immutable import FrozenMap
 from ..target_forms import SharedPermanentTypeScope
 from ..targets import TargetGroup, TargetPlan
+from ..util import unique_preserving_order
 
 
 def _cost_representatives(host, plan, candidates, eligible_sets, required, extra_targets):
@@ -209,6 +210,64 @@ def target_choice_requirement(
             if target_assignment_can_include(host, plan, candidates, {**fixed_counts, **counts}, refs):
                 conditions.append({group: [count, count] for group, count in counts.items()})
     return {**requirement, "when_target_counts": conditions} if conditions else None
+
+
+def _feasible_player_pairs(host, schema, legal_modes, mode_schemas):
+    """A single-mode probe is not an announcement. Check each complete pair."""
+    from itertools import combinations
+    from ..targets import target_plan
+
+    pairs = []
+    for modes in combinations(legal_modes, 2):
+        plan = target_plan(schema, modes)
+        candidates = {row["id"]: row["legal_refs"] for mode in modes for row in mode_schemas[mode]["groups"]}
+        if host._target_plan_feasible(plan, candidates):
+            pairs.append(list(modes))
+    return pairs
+
+
+def public_modal_target_schema(schema, legal_modes, mode_schemas, minimum, maximum, requirements, *, host=None):
+    """Keep cross-mode relations in both the issued form and its live recheck."""
+    pairs = None
+    if "legal_mode_counts" in schema:
+        from ..rules.modal_selection import distinct_player_pair_matches
+
+        if host is None or not distinct_player_pair_matches(schema):
+            return None
+        pairs = _feasible_player_pairs(host, schema, legal_modes, mode_schemas)
+        legal_modes = [mode for mode in legal_modes if any(mode in pair for pair in pairs)]
+        mode_schemas = {mode: mode_schemas[mode] for mode in legal_modes}
+        requirements = [requirement for requirement in requirements if requirement["modes"] in pairs]
+        if not pairs:
+            maximum = 0
+    groups = [group for mode in legal_modes for group in mode_schemas[mode]["groups"]]
+    refs = unique_preserving_order(ref for group in groups for ref in group["legal_refs"])
+    distinct = schema.get("globally_distinct") is True
+    if (distinct and groups
+            and all(len(mode_schemas[mode]["groups"]) == 1 for mode in legal_modes)
+            and all(group["min"] == group["max"] == 1 and group["legal_refs"] == refs for group in groups)):
+        # A shared pool with one mandatory slot per mode admits at most
+        # one mode per candidate. Optional or dissimilar pools are different.
+        maximum = min(maximum, len(refs))
+        if maximum < minimum:
+            return None
+    result = {
+        "mode_count": int(schema.get("mode_count", 1)),
+        "min_modes": minimum,
+        "max_modes": maximum,
+        "legal_modes": legal_modes,
+        "mode_schemas": mode_schemas,
+        "legal_refs": refs,
+    }
+    if pairs is not None:
+        result["legal_mode_counts"] = [0, 2] if pairs else [0]
+        if len(pairs) < len(legal_modes) * (len(legal_modes) - 1) // 2:
+            result["legal_mode_pairs"] = pairs
+    if distinct:
+        result["globally_distinct"] = True
+    if requirements:
+        result["combined_target_choice_requirements"] = requirements
+    return result
 
 
 def public_target_schema_for_witnesses(schema, witnesses):
@@ -537,3 +596,57 @@ def validate_grouped_target_assignment(
             raise GameRuleError("Related targets must belong to the same player")
     _validate_shared_type_pair_assignment(host, plan.shared_permanent_type_pair, grouped, copy_targets)
     return [ref for group in plan.groups for ref in grouped[group.group_id]]
+
+
+def normalize_target_submission(targets: Any) -> list[Any]:
+    """Normalize flat refs or a typed group map for target validation."""
+
+    if targets is None:
+        return []
+    if isinstance(targets, Mapping):
+        normalized: list[dict[str, str]] = []
+        for group_id, raw_refs in targets.items():
+            if type(group_id) is not str or not group_id:
+                raise GameRuleError("Target group identifiers must be nonempty strings")
+            if isinstance(raw_refs, str):
+                refs: Sequence[Any] = [raw_refs]
+            elif isinstance(raw_refs, Sequence) and not isinstance(
+                raw_refs,
+                (str, bytes, bytearray),
+            ):
+                refs = raw_refs
+            else:
+                raise GameRuleError(
+                    "Target group values must be a ref or an array of refs"
+                )
+            for ref in refs:
+                if type(ref) is not str or not ref:
+                    raise GameRuleError(
+                        "Target group values must contain only refs"
+                    )
+                normalized.append(
+                    {
+                        "group": group_id,
+                        "ref": ref,
+                    }
+                )
+        return normalized
+    if isinstance(targets, Sequence) and not isinstance(
+        targets,
+        (str, bytes, bytearray),
+    ):
+        return list(targets)
+    raise GameRuleError(
+        "Targets must be an array of refs or a group-to-refs object"
+    )
+
+
+def bind_announcement_counter_targets(host, item, program, schema):
+    from ..announced_counter_allocation import bind_life_gained_counter_schema
+    from ..rules.etb_divided_damage_per_controller_power import bind_etb_divided_damage_target_schema
+
+    try:
+        schema = bind_life_gained_counter_schema(host, item, program, schema)
+        return bind_etb_divided_damage_target_schema(host, item, program, schema)
+    except (TypeError, KeyError, ValueError) as exc:
+        raise GameRuleError(str(exc)) from exc

@@ -7,6 +7,7 @@ from typing import Any
 
 from ..errors import GameRuleError
 from ..replacement.immutable import thaw_value
+from ..util import stable_json
 from .random_selection import sample_identity_rows
 
 
@@ -16,6 +17,7 @@ MODE_2_CAPABILITY = "effect.target_opponent_sacrifice_nontoken_artifact"
 MODE_3_CAPABILITY = "effect.source_damage_target_opponent_hand_size"
 MARKER_FIELD = "balor_modal_trigger_version"
 MECHANIC = "balor-attacks-or-dies-distinct-opponent-modes"
+TEMPLATE = "source-attacks-or-dies-distinct-opponent-modes-v2"
 MODE_2_OPERATION = "balor_sacrifice_nontoken_artifact"
 MODE_2_HANDLER_ID = "choice.trigger.balor-nontoken-artifact-sacrifice.v1"
 
@@ -28,18 +30,33 @@ DEPENDENCIES = (
     "target.revalidate_resolution",
     "zone.draw.library_to_hand",
     "zone.discard.fixed_random",
+    "damage.source.stack_current_or_lki",
     "damage.amount.positive",
     "damage.result.player_life",
+    "trigger.subscription.fixed_multi_event",
+    "trigger.event.normalized_public_action",
+    "trigger.event.normalized_self_attack",
+    "trigger.event.normalized_zone_change",
+    "trigger.effect.fixed_event",
     "trigger.placement.apnap",
 )
 
 
-def _opponent_target_schema() -> dict[str, object]:
+def source_condition():
+    from .event_subscriptions import FixedEventSubscription, fixed_event_subscription_condition
+
+    return fixed_event_subscription_condition(tuple(
+        FixedEventSubscription(event, {"field": "card", "op": "eq", "value": "$source.ref"})
+        for event in ("creature.attacks", "creature.dies")
+    ))
+
+
+def _opponent_mode(mode, *instructions):
     return {
-        "zones": ["player"],
-        "categories": ["player"],
-        "count": 1,
-        "player_relation": "opponent",
+        "groups": [{"id": f"{mode}_target_1", "zones": ["player"], "categories": ["player"],
+                    "count": 1, "player_relation": "opponent"}],
+        "effects": [{MARKER_FIELD: 2, **instruction} for instruction in instructions],
+        "mechanics": [MECHANIC, "cr-115-targets"],
     }
 
 
@@ -58,23 +75,60 @@ def target_schema() -> dict[str, object]:
         "max_modes": 3,
         "globally_distinct": True,
         "modes": {
-            "mode_1": {
-                **_opponent_target_schema(),
-                "effects": [mode_effect_spec("mode_1")],
-                "mechanics": [MECHANIC],
-            },
-            "mode_2": {
-                **_opponent_target_schema(),
-                "effects": [{"op": MODE_2_OPERATION, "schema_version": 1, "player": "$target.0", "stage": "choose"}],
-                "mechanics": [MECHANIC],
-            },
-            "mode_3": {
-                **_opponent_target_schema(),
-                "effects": [mode_effect_spec("mode_3")],
-                "mechanics": [MECHANIC],
-            },
+            "mode_1": _opponent_mode(
+                "mode_1",
+                {"op": "draw", "player": "$target.0", "count": 3, "private": True},
+                {"op": "discard_random_cards", "actor": "$controller", "players": ["$target.0"], "count": 3},
+            ),
+            "mode_2": _opponent_mode(
+                "mode_2",
+                {"op": MODE_2_OPERATION, "schema_version": 1, "player": "$target.0", "stage": "choose"},
+            ),
+            "mode_3": _opponent_mode(
+                "mode_3",
+                {"op": "damage", "source": "$source", "target": "$target.0",
+                 "amount": {"hand_size_of": "$target.0"}},
+            ),
         },
     }
+
+
+def distinct_opponent_modes_match(schema):
+    """This is the sole supported globally distinct, nonrepeating modal shape."""
+    if not isinstance(schema, Mapping) or schema.get("globally_distinct") is not True:
+        return False
+    modes = schema.get("modes")
+    return (isinstance(modes, Mapping) and tuple(modes) == ("mode_1", "mode_2", "mode_3")
+            and stable_json(thaw_value(schema)) == stable_json(target_schema()))
+
+
+def distinct_opponent_program_dependencies(program):
+    """Require the whole event pair, source and ordered results even without annotations."""
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+
+    schema = program.target_schema
+    modes = schema.get("modes") if isinstance(schema, Mapping) else None
+    marked = (MECHANIC in program.coverage or program.provenance.get("template_id") == TEMPLATE
+              or any(capability in program.capability_dependencies for capability in DEPENDENCIES[:4]))
+    if not marked and isinstance(modes, Mapping):
+        marked = any(
+            isinstance(mode, Mapping) and isinstance(mode.get("effects"), (tuple, list))
+            and any(isinstance(effect, Mapping) and (MARKER_FIELD in effect or effect.get("op") == MODE_2_OPERATION)
+                    for effect in mode["effects"]) for mode in modes.values()
+        )
+    if not marked:
+        return ()
+    required_coverage = {MECHANIC, "fixed-nonrepeating-modal", "fixed_multi_event_subscription",
+                         CURRENT_ABILITY_FRAGMENT_COVERAGE}
+    if ((program.event, program.active_zone) != ("creature.attacks", "battlefield")
+            or not program.ability_id.startswith("trigger:")
+            or stable_json(thaw_value(program.event_condition)) != stable_json(source_condition())
+            or not required_coverage.issubset(program.coverage)
+            or not distinct_opponent_modes_match(schema)
+            or program.effects or program.handlers or program.trigger_limit is not None
+            or program.cost_schema is not None):
+        raise ValueError("Distinct opponent modes require both source events and every printed branch")
+    return DEPENDENCIES
 
 
 def validate_mode_targets(
@@ -213,9 +267,39 @@ def execute_balor_mode_3(host, item, opponent: str) -> int:
     )
 
 
+def _bind_opponent_instruction(host, item, data):
+    """Bind one announced slot after revalidation, before normal typed dispatch."""
+    from ..discard_effect_origin import bind_discard_effect_origin
+    from ..targets import mode_effects
+
+    # Each chosen mode has one mandatory target. CR 608.2b keeps an illegal
+    # slot empty, so neither a subsequent mode nor the controller inherits it.
+    if (len(item.targets) != len(item.modes)
+            or all(stable_json(data) != stable_json(expected)
+                   for expected in mode_effects(target_schema(), item.modes))):
+        raise GameRuleError("Invalid distinct-opponent mode instruction or announcement")
+    del data[MARKER_FIELD]
+    if data["op"] == "discard_random_cards":
+        reference, = data["players"]
+    else:
+        reference = data.get("target") or data["player"]
+    opponent = host._semantic_value(reference, item)
+    if opponent is None or opponent not in host.active_seats:
+        return None
+    if data["op"] == "damage":
+        data["amount"] = len(host.state.players[opponent].zones["hand"])
+        if not data["amount"]:
+            return None
+    effect = host._semantic_value(data, item)
+    return bind_discard_effect_origin(host.state, item, effect)
+
+
 def execute_balor_mode(host, item, raw_effect: Mapping[str, object], *, instruction_pointer: int):
     data = thaw_value(raw_effect)
-    if data.get(MARKER_FIELD) != 1 or data.get("op") != "move_if_in_zone":
+    if data.get(MARKER_FIELD) == 2:
+        return _bind_opponent_instruction(host, item, data)
+    # Retain the v1 reader for already serialized single-target instructions.
+    if type(data.get(MARKER_FIELD)) is not int or data.get(MARKER_FIELD) != 1 or data.get("op") != "move_if_in_zone":
         raise GameRuleError("Malformed Balor mode instruction")
     mode_id = data.get("mode")
     if len(item.targets) != 1 or type(item.targets[0]) is not str:

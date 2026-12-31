@@ -17,13 +17,21 @@ from ..semantic_runtime.static_control_11_runtime import (
     SanwellTapExileIntent,
     is_vehicle_or_artifact_creature_row,
 )
-from .model import prepare_choice_request
 from .model import (
     ObjectChoice,
+    ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    intent_completion,
+    prepare_choice_request,
+    reject_auto_continue_response,
+    requested_preparation,
+    shared_actor_source_oid,
+    shared_unpack_continuation_actor,
+    shared_validate_version_and_actor,
 )
 from ..semantic_runtime.static_control_09_runtime import (
     ANRAKYR_CAPABILITY,
@@ -62,10 +70,6 @@ from ..semantic_runtime.static_control_falkenrath_flood_runtime import (
     granted_madness_cost,
     permanent_card_refs_in_hand,
 )
-from .model import (
-    ScalarChoice,
-)
-from .model import automatic_preparation, intent_completion, requested_preparation
 from ..semantic_runtime.static_control_helicarrier_mister_runtime import (
     HELICARRIER_STRIKE_CAPABILITY,
     HELICARRIER_STRIKE_HANDLER_ID,
@@ -88,6 +92,10 @@ from ..semantic_runtime.static_control_helicarrier_mister_runtime import (
     _positive_counter_types,
     legal_attacking_or_blocking_creatures,
     legal_creatures_with_counters,
+)
+from .response_extraction import (
+    shared_extract_normalized_mode_for_keys,
+    shared_extract_optional_ref_for_keys,
 )
 
 
@@ -185,9 +193,7 @@ class SanwellTapExileChoiceHandler:
         response: Mapping[str, Any],
         query: Any,
     ) -> SemanticChoiceCompletion:
-        del query
-        effect = continuation.effect
-        actor = effect.get("_actor")
+        effect, actor = shared_unpack_continuation_actor(continuation, query)
         candidates = effect.get("_candidates")
         exile_count = int(effect.get("_exile_count", SANWELL_EXILE_COUNT))
         stack_ref = str(effect.get("_stack_ref") or "")
@@ -373,9 +379,7 @@ class AnrakyrAttackChoiceHandler:
         response: Mapping[str, Any],
         query: Any,
     ) -> SemanticChoiceCompletion:
-        del query
-        effect = continuation.effect
-        actor = effect.get("_actor")
+        effect, actor = shared_unpack_continuation_actor(continuation, query)
         stack_ref = effect.get("_stack_ref")
         source_ref = effect.get("_source_ref")
         candidates = effect.get("_candidates")
@@ -459,11 +463,7 @@ class ChaosMutationChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_92",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b3_32_version") != 1:
-            raise SemanticChoiceError("Chaos Mutation effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Chaos Mutation requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b3_32_version", "Chaos Mutation effect version is invalid", "Chaos Mutation requires a valid actor")
 
         raw_targets = effect.get("_targets") or ()
         parsed_targets: list[tuple[str, str | None]] = []
@@ -491,14 +491,8 @@ class ChaosMutationChoiceHandler:
             ),
         )
 
-    def complete(
-        self,
-        continuation: Any,
-        response: Mapping[str, Any],
-        query: Any,
-    ) -> SemanticChoiceCompletion:
-        del continuation, response, query
-        raise SemanticChoiceError("Chaos Mutation does not expect a completion response")
+    def complete(self, continuation: Any, response: Mapping[str, Any], query: Any) -> SemanticChoiceCompletion:
+        reject_auto_continue_response("Chaos Mutation does not expect a completion response")
 
 
 P2_B3_32_CHOICE_HANDLERS: tuple[Any, ...] = (
@@ -571,11 +565,7 @@ class FalkenrathGorgerDiscardChoiceHandler:
     def prepare(
         self, effect: Mapping[str, Any], context: Any
     ) -> SemanticChoicePreparation:
-        if effect.get("p2_b4_02_version") != 1:
-            raise SemanticChoiceError("Falkenrath Gorger discard effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Falkenrath Gorger discard requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b4_02_version", "Falkenrath Gorger discard effect version is invalid", "Falkenrath Gorger discard requires a valid actor")
         source_ref = effect.get("_source_ref")
         if type(source_ref) is not str or not source_ref:
             raise SemanticChoiceError("Falkenrath Gorger discard requires a valid source_ref")
@@ -749,11 +739,7 @@ class FloodOfTearsChoiceHandler:
     def prepare(
         self, effect: Mapping[str, Any], context: Any
     ) -> SemanticChoicePreparation:
-        if effect.get("p2_b4_02_version") != 1:
-            raise SemanticChoiceError("Flood of Tears effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Flood of Tears requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b4_02_version", "Flood of Tears effect version is invalid", "Flood of Tears requires a valid actor")
         source_ref = effect.get("_source_ref")
         if type(source_ref) is not str or not source_ref:
             raise SemanticChoiceError("Flood of Tears requires a valid source_ref")
@@ -773,13 +759,8 @@ class FloodOfTearsChoiceHandler:
             prepend_effects=(follow_up,),
         )
 
-    def complete(
-        self,
-        continuation: Any,
-        response: Mapping[str, Any],
-        query: Any,
-    ) -> SemanticChoiceCompletion:
-        raise SemanticChoiceError("FloodOfTearsChoiceHandler auto-continues and has no completion")
+    def complete(self, continuation: Any, response: Mapping[str, Any], query: Any) -> SemanticChoiceCompletion:
+        reject_auto_continue_response("FloodOfTearsChoiceHandler auto-continues and has no completion")
 
 
 # ---------------------------------------------------------------------------
@@ -809,11 +790,7 @@ class FloodOfTearsPutChoiceHandler:
     def prepare(
         self, effect: Mapping[str, Any], context: Any
     ) -> SemanticChoicePreparation:
-        if effect.get("p2_b4_02_version") != 1:
-            raise SemanticChoiceError("Flood of Tears put effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Flood of Tears put requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b4_02_version", "Flood of Tears put effect version is invalid", "Flood of Tears put requires a valid actor")
         source_ref = effect.get("_source_ref")
         if type(source_ref) is not str or not source_ref:
             raise SemanticChoiceError("Flood of Tears put requires a valid source_ref")
@@ -882,46 +859,23 @@ P2_B4_02_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 # === p2_b5_16_choices ===
 def _extract_optional_ref(response: Any, field_name: str) -> str | None:
-    if response is None:
-        return None
-    if isinstance(response, str):
-        return response or None
-    if isinstance(response, (list, tuple)):
-        for item in response:
-            if item is not None and str(item):
-                return str(item)
-        return None
-    if isinstance(response, Mapping):
-        for key in (
-            field_name,
-            "selected_refs",
-            "target_refs",
-            "refs",
-            "target_ref",
-            "creature_ref",
-            "card_ref",
-            "chosen_ref",
-            "object_ref",
-            "selected_ref",
-        ):
-            if key in response:
-                return _extract_optional_ref(response[key], field_name)
-        return None
-    raise SemanticChoiceError(f"Unsupported choice response: {type(response).__name__}")
+    return shared_extract_optional_ref_for_keys(
+        response,
+        field_name,
+        ("selected_refs", "target_refs", "refs", "target_ref", "creature_ref", "card_ref", "chosen_ref", "object_ref", "selected_ref"),
+    )
 
 
 def _extract_mode(response: Any) -> str:
-    if isinstance(response, str):
-        val = response.strip()
-        if val in MISTER_HYDE_MODES:
-            return val
-    if isinstance(response, Mapping):
-        for key in ("mode", "choice", "value", "selected"):
-            if key in response:
-                val = str(response[key]).strip()
-                if val in MISTER_HYDE_MODES:
-                    return val
-    raise SemanticChoiceError(f"Unsupported Mister Hyde mode response: {response!r}")
+    def _norm(v: Any) -> str | None:
+        n = str(v).strip()
+        return n if n in MISTER_HYDE_MODES else None
+    return shared_extract_normalized_mode_for_keys(
+        response,
+        ("mode", "choice", "value", "selected"),
+        _norm,
+        error_template="Unsupported Mister Hyde mode response: {response!r}",
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -960,9 +914,7 @@ class HelicarrierStrikeChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_16_version for {HELICARRIER_STRIKE_NAME}"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        source_oid = str(effect.get("_source_object_id") or "") or None
+        actor, source_ref, source_oid = shared_actor_source_oid(effect, context) or None
         used_teamwork = bool(effect.get("_used_teamwork", False))
         threshold = int(effect.get("_teamwork_threshold", HELICARRIER_STRIKE_THRESHOLD))
         tapped_refs = tuple(str(r) for r in (effect.get("_tapped_refs") or ()))
@@ -1037,9 +989,7 @@ class HelicarrierStrikeChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_16_version for {HELICARRIER_STRIKE_NAME}"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        source_oid = str(effect.get("_source_object_id") or "") or None
+        actor, source_ref, source_oid = shared_actor_source_oid(effect, context) or None
         used_teamwork = bool(effect.get("_used_teamwork", False))
         threshold = int(effect.get("_teamwork_threshold", HELICARRIER_STRIKE_THRESHOLD))
         tapped_refs = tuple(str(r) for r in (effect.get("_tapped_refs") or ()))
@@ -1101,9 +1051,7 @@ class MisterHydeUpkeepChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_16_version for {MISTER_HYDE_NAME}"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        source_oid = str(effect.get("_source_object_id") or "") or None
+        actor, source_ref, source_oid = shared_actor_source_oid(effect, context) or None
         turn_seq = _current_turn_sequence(context)
 
         prebound_mode = effect.get("mode")
@@ -1194,9 +1142,7 @@ class MisterHydeUpkeepChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_16_version for {MISTER_HYDE_NAME}"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        source_oid = str(effect.get("_source_object_id") or "") or None
+        actor, source_ref, source_oid = shared_actor_source_oid(effect, context) or None
         turn_seq = _current_turn_sequence(context)
 
         mode = _extract_mode(response)
@@ -1272,9 +1218,7 @@ class MisterHydeRemoveCounterChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_16_version for {MISTER_HYDE_NAME} (remove counter)"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        source_oid = str(effect.get("_source_object_id") or "") or None
+        actor, source_ref, source_oid = shared_actor_source_oid(effect, context) or None
         turn_seq = _current_turn_sequence(context)
 
         candidates = legal_creatures_with_counters(context, actor)
@@ -1333,9 +1277,7 @@ class MisterHydeRemoveCounterChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_16_version for {MISTER_HYDE_NAME} (remove counter)"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        source_oid = str(effect.get("_source_object_id") or "") or None
+        actor, source_ref, source_oid = shared_actor_source_oid(effect, context) or None
         turn_seq = _current_turn_sequence(context)
 
         creature_ref = _extract_optional_ref(response, "creature_ref")

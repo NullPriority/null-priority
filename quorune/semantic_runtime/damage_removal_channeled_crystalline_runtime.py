@@ -24,7 +24,14 @@ from ..continuous_effect_model import (
     ContinuousOperation,
     Layer,
 )
-from .context import SemanticNodeError
+from .context import SemanticNodeError, shared_require_version_flag
+from .effect_source_binding import bind_raw_actor_source_ref as shared_bind_raw_actor_source_ref
+from .zone_move_intent import ZoneMoveRequest, _is_zone_transition_host, dispatch_zone_move
+from .card_type_queries import (
+    card_has_type_via_parts as shared_card_has_type_via_parts,
+    card_type_line_ordered as shared_card_type_line_ordered,
+    is_creature_card_checked,
+)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -84,41 +91,19 @@ P2_B4_26_OPS: frozenset[str] = frozenset(
 # Generic helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 
 
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
+from .state_access import current_turn_sequence as _current_turn_sequence
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_ed11a9b8 as _card_by_ref
 
 
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_f35c3c72 as _card_by_object_id_or_ref
+from .card_lookup import card_by_object_id_or_ref_strict as _card_by_object_id_or_ref
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        overlay = ann.get(CRYSTALLINE_RESONANCE_COPY_OVERLAY_KEY)
-        if isinstance(overlay, Mapping):
-            otl = overlay.get("type_line")
-            if isinstance(otl, str) and otl.strip():
-                return otl
-    eff = getattr(host_or_query, "_effective_card_data", None)
-    if callable(eff):
-        data = eff(card)
-        if isinstance(data, Mapping):
-            tl = data.get("type_line")
-            if isinstance(tl, str) and tl.strip():
-                return tl
-    if isinstance(ann, Mapping):
-        tl = ann.get("type_line")
-        if isinstance(tl, str) and tl.strip():
-            return tl
-    tl = getattr(card, "type_line", None)
-    if isinstance(tl, str) and tl.strip():
-        return tl
-    return ""
+    return shared_card_type_line_ordered(host_or_query, card, steps=("ann_overlay", "eff", "ann", "card"), ann_overlay_key=CRYSTALLINE_RESONANCE_COPY_OVERLAY_KEY, eff_catch=False)
 
 
 def _card_name(host_or_query: Any, card: Any) -> str:
@@ -187,39 +172,33 @@ def _card_data_snapshot(host_or_query: Any, card: Any) -> dict[str, Any]:
     }
 
 
+
+
 def _is_creature(host_or_query: Any, card: Any) -> bool:
-    tl = _card_type_line(host_or_query, card)
-    if not tl:
-        return False
-    types, _subtypes, _supertypes = type_parts(tl)
-    return "creature" in types
+    return is_creature_card_checked(
+        host_or_query, card, type_line_fn=_card_type_line, type_parts_fn=type_parts,
+    )
 
 
 def _is_planeswalker(host_or_query: Any, card: Any) -> bool:
-    tl = _card_type_line(host_or_query, card)
-    if not tl:
-        return False
-    types, _subtypes, _supertypes = type_parts(tl)
-    return "planeswalker" in types
+    return shared_card_has_type_via_parts(host_or_query, card, "planeswalker", card_type_line_fn=_card_type_line, type_parts_fn=type_parts)
 
 
 def _is_creature_or_planeswalker(host_or_query: Any, card: Any) -> bool:
     return _is_creature(host_or_query, card) or _is_planeswalker(host_or_query, card)
 
 
-from .semantic_runtime_helpers_02 import shared_on_battlefield_19a2d8a1 as _on_battlefield
+from .state_access import is_battlefield_permanent as _on_battlefield
 
 
-from .semantic_runtime_helpers_02 import shared_card_controller_62e1619e as _card_controller
+from .state_access import card_controller as _card_controller
+from .event_logging import log_event_with_id
 
 
 def _ensure_annotations_list(state: Any) -> list[dict[str, Any]]:
-    ann = getattr(state, "annotations", None)
-    if isinstance(ann, list):
-        return ann
-    new_ann: list[dict[str, Any]] = []
-    setattr(state, "annotations", new_ann)
-    return new_ann
+    from ..effect_runtime.state_and_permissions import ensure_annotations_list
+
+    return ensure_annotations_list(state)
 
 
 def _ensure_stats_list(player_state: Any, key: str) -> list[dict[str, Any]]:
@@ -242,30 +221,20 @@ def _log_event(
     summary: str,
     details: Mapping[str, Any],
 ) -> None:
-    payload = dict(details)
-    log_fn = getattr(sink, "_log", None)
-    if callable(log_fn):
-        log_fn(actor, code, summary, payload)
-        return
-    state = _resolve_state(sink)
-    events = getattr(state, "events", None)
-    if isinstance(events, list):
-        from ..entity_models import Event
-
-        events.append(
-            Event(
-                event_id=len(events) + 1,
-                revision=int(getattr(state, "revision", len(events) + 1) or len(events) + 1),
-                turn_sequence=_current_turn_sequence(sink),
-                active_player=getattr(state, "active_player", actor),
-                phase=str(getattr(state, "phase", "") or ""),
-                step=str(getattr(state, "step", "") or ""),
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=payload,
-            )
-        )
+    log_event_with_id(
+        sink,
+        actor,
+        code,
+        summary,
+        details,
+        event_id_mode="int",
+        revision_mode="state_or_next_id",
+        turn_sequence_fn=_current_turn_sequence,
+        turn_seq_arg="sink",
+        active_player_mode="or_actor",
+        default_phase="",
+        default_step="",
+    )
 
 
 def _move_card_zone(
@@ -276,61 +245,32 @@ def _move_card_zone(
     owner_seat: str | None = None,
     controller_seat: str | None = None,
 ) -> None:
-    object_id = str(getattr(card, "object_id", ""))
+    if card is None:
+        return
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return
     target_owner = owner_seat or str(getattr(card, "owner", "") or "")
     target_controller = controller_seat or target_owner
-
     engine = getattr(sink, "engine", None)
-    zone_owner_cls = None
-    try:
-        from ..zone_transitions import ZoneTransitionOwner
-
-        zone_owner_cls = ZoneTransitionOwner
-    except Exception:
-        zone_owner_cls = None
-
-    if zone_owner_cls is not None and engine is not None:
-        try:
-            owner = zone_owner_cls(engine)
-            owner.move_card(
-                object_id,
-                destination,
-                controller=target_controller,
+    engine_zto = getattr(engine, "zone_transition_owner", None) if engine is not None else None
+    target = (
+        engine
+        if (
+            engine is not None
+            and (
+                _is_zone_transition_host(engine)
+                or callable(getattr(engine, "move_card", None))
+                or callable(getattr(engine_zto, "move_card", None))
             )
-            return
-        except Exception:
-            pass
-
-    move_fn = getattr(sink, "move_card", None) or (
-        getattr(engine, "move_card", None) if engine is not None else None
+        )
+        else sink
     )
-    if callable(move_fn):
-        try:
-            move_fn(object_id, destination, controller=target_controller)
-            return
-        except TypeError:
-            try:
-                move_fn(object_id, destination)
-                return
-            except Exception:
-                pass
-        except Exception:
-            pass
-
-    state = _resolve_state(sink)
-    old_zone = str(getattr(card, "zone", "") or "")
-    old_owner = str(getattr(card, "owner", "") or target_owner)
-    players = getattr(state, "players", None) or {}
-    if old_zone and old_owner in players:
-        src_list = players[old_owner].zones.get(old_zone)
-        if isinstance(src_list, list) and object_id in src_list:
-            src_list.remove(object_id)
-    if target_owner in players:
-        dst_list = players[target_owner].zones.setdefault(destination, [])
-        if isinstance(dst_list, list) and object_id not in dst_list:
-            dst_list.append(object_id)
-    card.zone = destination
-    card.controller = target_controller
+    dispatch_zone_move(
+        target,
+        card,
+        ZoneMoveRequest(oid, destination, controller=target_controller or None),
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -342,24 +282,21 @@ def legal_hand_cards(host_or_query: Any, player_id: str) -> tuple[Any, ...]:
     state = _resolve_state(host_or_query)
     if not player_id:
         return ()
+    cards = getattr(state, "cards", None) or {}
     players = getattr(state, "players", None) or {}
     pstate = players.get(player_id)
     if pstate is None:
         return ()
-    hand_ids = pstate.zones.get("hand", ())
+    hand = pstate.zones.get("hand") or ()
     result: list[Any] = []
     seen: set[str] = set()
-    for oid in hand_ids:
-        card = state.cards.get(oid)
-        if card is not None and card.zone == "hand" and oid not in seen:
+    for oid in hand:
+        card = cards.get(oid)
+        if card is not None and getattr(card, "zone", None) == "hand" and oid not in seen:
             seen.add(oid)
             result.append(card)
-    for oid, card in state.cards.items():
-        if (
-            oid not in seen
-            and getattr(card, "zone", None) == "hand"
-            and str(getattr(card, "owner", "")) == player_id
-        ):
+    for oid, card in cards.items():
+        if oid not in seen and getattr(card, "zone", None) == "hand" and str(getattr(card, "owner", "")) == player_id:
             seen.add(oid)
             result.append(card)
     return tuple(result)
@@ -577,47 +514,32 @@ P2_B4_26_INTENT_TYPES: tuple[type, ...] = (
 # Stack effect binder
 # ---------------------------------------------------------------------------
 
-def bind_p2_b4_26_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in P2_B4_26_OPS:
-        return None
-    if raw_effect.get("p2_b4_26_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b4_26_version for {op}")
+from .op_guarded_effect_binder import (
+    OpBindRule,
+    make_declarative_op_effect_binder,
+)
 
-    actor = str(
-        raw_effect.get("_actor")
-        or getattr(item, "controller", None)
-        or ""
-    )
-    source_ref = str(
-        raw_effect.get("_source_ref")
-        or getattr(item, "source_object_id", None)
-        or getattr(item, "ref", None)
-        or ""
-    )
-    bound = dict(raw_effect)
-    bound["_actor"] = actor
-    bound["_source_ref"] = source_ref
 
-    ctx = getattr(item, "context", None) or {}
-    if op == CHANNELED_FORCE_COST_OP:
-        for key in ("x_value", "discard_refs", "card_refs"):
-            if key not in bound and key in ctx:
-                bound[key] = ctx[key]
-    elif op == CHANNELED_FORCE_RESOLVE_OP:
-        for key in ("x_value", "target_player", "damage_target_ref", "skip_damage_target"):
-            if key not in bound and key in ctx:
-                bound[key] = ctx[key]
-    elif op == CRYSTALLINE_RESONANCE_OP:
-        for key in ("target_ref", "copy_target_ref", "should_copy", "decline", "cycling_player"):
-            if key not in bound and key in ctx:
-                bound[key] = ctx[key]
+def _bind_p2_b4_26_base(
+    host: Any, item: Any, raw_effect: Mapping[str, Any], op: Any
+) -> dict[str, Any]:
+    shared_require_version_flag(raw_effect, "p2_b4_26_version", op)
+    return shared_bind_raw_actor_source_ref(item, raw_effect)
 
-    return bound
+
+bind_p2_b4_26_effect = make_declarative_op_effect_binder(
+    P2_B4_26_OPS,
+    _bind_p2_b4_26_base,
+    rules={
+        CHANNELED_FORCE_COST_OP: OpBindRule(copy_context_keys=("x_value", "discard_refs", "card_refs")),
+        CHANNELED_FORCE_RESOLVE_OP: OpBindRule(
+            copy_context_keys=("x_value", "target_player", "damage_target_ref", "skip_damage_target"),
+        ),
+        CRYSTALLINE_RESONANCE_OP: OpBindRule(
+            copy_context_keys=("target_ref", "copy_target_ref", "should_copy", "decline", "cycling_player"),
+        ),
+    },
+)
 
 
 # ---------------------------------------------------------------------------
@@ -693,8 +615,8 @@ def _draw_one_card(sink: Any, player_id: str) -> str | None:
     library = pstate.zones.get("library")
     if not isinstance(library, list) or not library:
         return None
-    top_oid = library[-1]
-    card = state.cards.get(top_oid)
+    oid = library[-1]
+    card = (getattr(state, "cards", None) or {}).get(oid)
     if card is None:
         return None
     _move_card_zone(
@@ -790,6 +712,71 @@ def _execute_channeled_force_resolve(
     return intent.actor, details
 
 
+def _crystalline_resonance_decline(
+    sink: Any,
+    intent: CrystallineResonanceCycleCopyIntent,
+    source_ref: str,
+    reason: str,
+    message: str,
+) -> tuple[str, dict[str, Any]]:
+    details = {
+        "source_ref": source_ref,
+        "actor": intent.actor,
+        "target_ref": intent.target_ref,
+        "copied": False,
+        "reason": reason,
+        "turn_sequence": intent.turn_sequence,
+    }
+    _log_event(sink, intent.actor, CRYSTALLINE_RESONANCE_DECLINED_EVENT, message, details)
+    return intent.actor, details
+
+
+def _register_crystalline_copy_effect(
+    sink: Any,
+    state: Any,
+    source_card: Any,
+    target_card: Any,
+    copied_snapshot: dict[str, Any],
+    copied_oracle_text: Any,
+) -> None:
+    if not hasattr(state, "continuous_effects"):
+        return
+    try:
+        from ..continuous_effect_state import create_resolution_continuous_effect
+
+        duration = getattr(
+            ContinuousEffectDuration,
+            "UNTIL_YOUR_NEXT_TURN",
+            ContinuousEffectDuration.UNTIL_END_OF_TURN,
+        )
+        create_resolution_continuous_effect(
+            sink,
+            source=source_card,
+            targets=(source_card,),
+            layer=Layer.COPY,
+            sublayer="1a",
+            operations=(
+                ContinuousOperation(
+                    op="copy_values",
+                    value={
+                        "source_ref": str(target_card.ref),
+                        "name": copied_snapshot["name"],
+                        "type_line": copied_snapshot["type_line"],
+                        "mana_cost": copied_snapshot["mana_cost"],
+                        "oracle_text": copied_oracle_text,
+                        "power": copied_snapshot["power"],
+                        "toughness": copied_snapshot["toughness"],
+                        "loyalty": copied_snapshot["loyalty"],
+                        "retained_ability": CRYSTALLINE_RESONANCE_RETAINED_ABILITY,
+                    },
+                ),
+            ),
+            duration=duration,
+        )
+    except Exception:
+        pass
+
+
 def _execute_crystalline_resonance_copy(
     sink: Any,
     intent: CrystallineResonanceCycleCopyIntent,
@@ -798,40 +785,16 @@ def _execute_crystalline_resonance_copy(
     source_card = _card_by_object_id_or_ref(sink, intent.source_ref)
 
     if source_card is None or not _on_battlefield(source_card):
-        details = {
-            "source_ref": intent.source_ref,
-            "actor": intent.actor,
-            "target_ref": intent.target_ref,
-            "copied": False,
-            "reason": "source_left_battlefield",
-            "turn_sequence": intent.turn_sequence,
-        }
-        _log_event(
-            sink,
-            intent.actor,
-            CRYSTALLINE_RESONANCE_DECLINED_EVENT,
+        return _crystalline_resonance_decline(
+            sink, intent, intent.source_ref, "source_left_battlefield",
             f"{CRYSTALLINE_RESONANCE_NAME}: left battlefield before copy resolution",
-            details,
         )
-        return intent.actor, details
 
     if not intent.should_copy or not intent.target_ref:
-        details = {
-            "source_ref": str(source_card.ref),
-            "actor": intent.actor,
-            "target_ref": intent.target_ref,
-            "copied": False,
-            "reason": "declined",
-            "turn_sequence": intent.turn_sequence,
-        }
-        _log_event(
-            sink,
-            intent.actor,
-            CRYSTALLINE_RESONANCE_DECLINED_EVENT,
+        return _crystalline_resonance_decline(
+            sink, intent, str(source_card.ref), "declined",
             f"{CRYSTALLINE_RESONANCE_NAME}: controller declined copy",
-            details,
         )
-        return intent.actor, details
 
     target_card = _card_by_object_id_or_ref(sink, intent.target_ref)
     if (
@@ -839,22 +802,10 @@ def _execute_crystalline_resonance_copy(
         or not _on_battlefield(target_card)
         or str(getattr(target_card, "object_id", "")) == str(getattr(source_card, "object_id", ""))
     ):
-        details = {
-            "source_ref": str(source_card.ref),
-            "actor": intent.actor,
-            "target_ref": intent.target_ref,
-            "copied": False,
-            "reason": "invalid_target",
-            "turn_sequence": intent.turn_sequence,
-        }
-        _log_event(
-            sink,
-            intent.actor,
-            CRYSTALLINE_RESONANCE_DECLINED_EVENT,
+        return _crystalline_resonance_decline(
+            sink, intent, str(source_card.ref), "invalid_target",
             f"{CRYSTALLINE_RESONANCE_NAME}: target permanent no longer legal",
-            details,
         )
-        return intent.actor, details
 
     copied_snapshot = _card_data_snapshot(sink, target_card)
     oracle_text = copied_snapshot["oracle_text"]
@@ -872,51 +823,15 @@ def _execute_crystalline_resonance_copy(
         ann = {}
         setattr(source_card, "annotations", ann)
     if CRYSTALLINE_RESONANCE_ORIGINAL_SNAPSHOT_KEY not in ann:
-        ann[CRYSTALLINE_RESONANCE_ORIGINAL_SNAPSHOT_KEY] = _card_data_snapshot(
-            sink,
-            source_card,
-        )
+        ann[CRYSTALLINE_RESONANCE_ORIGINAL_SNAPSHOT_KEY] = _card_data_snapshot(sink, source_card)
     ann[CRYSTALLINE_RESONANCE_COPY_OVERLAY_KEY] = dict(copied_snapshot)
     ann["type_line"] = copied_snapshot["type_line"]
     ann["mana_cost"] = copied_snapshot["mana_cost"]
     ann["oracle_text"] = copied_snapshot["oracle_text"]
 
-    # Best-effort Layer 1 continuous effect registration for full-engine hosts.
-    if hasattr(state, "continuous_effects"):
-        try:
-            from ..continuous_effect_state import create_resolution_continuous_effect
-
-            duration = getattr(
-                ContinuousEffectDuration,
-                "UNTIL_YOUR_NEXT_TURN",
-                ContinuousEffectDuration.UNTIL_END_OF_TURN,
-            )
-            create_resolution_continuous_effect(
-                sink,
-                source=source_card,
-                targets=(source_card,),
-                layer=Layer.COPY,
-                sublayer="1a",
-                operations=(
-                    ContinuousOperation(
-                        op="copy_values",
-                        value={
-                            "source_ref": str(target_card.ref),
-                            "name": copied_snapshot["name"],
-                            "type_line": copied_snapshot["type_line"],
-                            "mana_cost": copied_snapshot["mana_cost"],
-                            "oracle_text": copied_snapshot["oracle_text"],
-                            "power": copied_snapshot["power"],
-                            "toughness": copied_snapshot["toughness"],
-                            "loyalty": copied_snapshot["loyalty"],
-                            "retained_ability": CRYSTALLINE_RESONANCE_RETAINED_ABILITY,
-                        },
-                    ),
-                ),
-                duration=duration,
-            )
-        except Exception:
-            pass
+    _register_crystalline_copy_effect(
+        sink, state, source_card, target_card, copied_snapshot, copied_snapshot["oracle_text"]
+    )
 
     controller = _card_controller(source_card) or intent.actor
     rider = {
@@ -942,25 +857,12 @@ def _execute_crystalline_resonance_copy(
     players = getattr(state, "players", None) or {}
     pstate = players.get(controller) or players.get(intent.actor)
     if pstate is not None:
-        entries = _ensure_stats_list(pstate, CRYSTALLINE_RESONANCE_STATS_KEY)
-        entries.append(rider)
-
-    annotations = _ensure_annotations_list(state)
-    annotations.append(
-        {
-            "kind": CRYSTALLINE_RESONANCE_ANNOTATION,
-            **rider,
-        }
-    )
+        _ensure_stats_list(pstate, CRYSTALLINE_RESONANCE_STATS_KEY).append(rider)
+    _ensure_annotations_list(state).append({"kind": CRYSTALLINE_RESONANCE_ANNOTATION, **rider})
 
     _log_event(
-        sink,
-        intent.actor,
-        CRYSTALLINE_RESONANCE_EVENT,
-        (
-            f"{CRYSTALLINE_RESONANCE_NAME}: became a copy of {copied_snapshot['name']} "
-            f"until {controller}'s next turn"
-        ),
+        sink, intent.actor, CRYSTALLINE_RESONANCE_EVENT,
+        f"{CRYSTALLINE_RESONANCE_NAME}: became a copy of {copied_snapshot['name']} until {controller}'s next turn",
         rider,
     )
     return intent.actor, rider

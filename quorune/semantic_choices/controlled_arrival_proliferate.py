@@ -8,7 +8,7 @@ from ..rules.controlled_arrival_proliferate import (
     CONTROLLED_ARRIVAL_PROLIFERATE_CAPABILITY, CONTROLLED_ARRIVAL_PROLIFERATE_OPERATION,
     controlled_arrival_proliferate_effect,
 )
-from .model import AutoContinue, SemanticChoiceError, SemanticChoicePreparation
+from .model import SemanticChoiceError
 from .model import automatic_preparation
 
 

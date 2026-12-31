@@ -365,8 +365,11 @@ class EffectEntryCounter:
         if self.destination not in {"battlefield", "exile"} or self.destination == "exile" and (
                 counter_name != "silver" or self.amount != 1 or self.additional or self.required_entry_type is not None):
             raise EntryCounterError("A marked exile entry requires one silver counter")
-        if type(self.additional) is not bool or self.additional and counter_name != "+1/+1":
-            raise EntryCounterError("The bounded additional entry policy requires +1/+1 counters")
+        spacecraft = self.required_entry_type == "spacecraft"
+        if spacecraft and (counter_name != "charge" or self.additional is not True):
+            raise EntryCounterError("The Spacecraft entry instruction requires additional charge counters")
+        if type(self.additional) is not bool or self.additional and counter_name != "+1/+1" and not spacecraft:
+            raise EntryCounterError("Unsupported additional entry counter policy")
         if type(self.amount) is not int or self.amount < 1:
             raise EntryCounterError(
                 "Effect entry counter amounts must be positive integers"
@@ -382,7 +385,7 @@ class EffectEntryCounter:
         if self.required_entry_type == "planeswalker":
             if counter_name != "loyalty" or self.amount != 1:
                 raise EntryCounterError("The prospective planeswalker result requires one additional loyalty counter")
-        elif self.required_entry_type is not None:
+        elif self.required_entry_type is not None and not spacecraft:
             validate_required_entry_type(self.required_entry_type)
 
     def to_dict(self) -> dict[str, Any]:
@@ -435,6 +438,7 @@ class EffectEntryCounter:
             source_ref=value["source_ref"],
             rule_id=value["rule_id"],
             required_entry_type=(
+                "spacecraft" if value.get("required_entry_type") == "spacecraft" else
                 validate_required_entry_type(value["required_entry_type"])
                 if "required_entry_type" in value else None
             ),

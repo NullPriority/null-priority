@@ -9,9 +9,10 @@ from ..public_zone_moves import (
 )
 from ..replacement.immutable import freeze_value, thaw_value
 from ..target_controller_information import (
-    TARGET_OWNER_INFORMATION_CAPABILITY, TARGET_OWNER_INFORMATION_MECHANIC, owner_reference_index,
+    TARGET_OWNER_INFORMATION_CAPABILITY, TARGET_OWNER_INFORMATION_MECHANIC, owner_reference_index, target_owner_reference,
 )
 from .random_activation_target import random_activation_has_tap_price as has_exact_tap_price
+from .rdup_5_common import is_closed_native_program
 
 
 DRAW_SOURCE_OWNER_TOP_FIELD = 'draw_source_owner_top_version'
@@ -140,11 +141,58 @@ def bind_draw_source_owner_top_move(item, effect):
 def is_closed_draw_source_owner_top_program(program):
     if DRAW_SOURCE_OWNER_TOP_CAPABILITY not in program.capability_dependencies:
         return False
-    try:
-        required = owner_library_position_runtime_dependencies(program)
-    except (KeyError, TypeError, ValueError):
+    return is_closed_native_program(owner_library_position_runtime_dependencies, program)
+
+
+OWNER_POSITION_ENTRY_TEMPLATE = "entry-optional-other-nonland-owner-position-v1"
+_ENTRY_MECHANIC = "optional-other-nonland-owner-position-entry"
+_ENTRY_DEPENDENCIES = (
+    "trigger.event.normalized_zone_change", "trigger.effect.fixed_event",
+    "trigger.placement.apnap", "zone.change.destination_replacement",
+)
+
+
+def owner_library_position_entry():
+    schema = {
+        "zones": ["battlefield"], "categories": ["permanent"], "types_none": ["land"],
+        "source_exclusion": True, "up_to": 1,
+    }
+    effect = {
+        "op": OWNER_LIBRARY_POSITION_OPERATION, "schema_version": 1,
+        "card": "$target.0", "player": target_owner_reference(),
+    }
+    mechanics = (
+        "cr-603-handling-triggered-abilities", _ENTRY_MECHANIC, "cr-115-targets",
+        "fixed-public-zone-move", FIXED_OWNER_ZONE_MOVE_MECHANIC,
+        OWNER_LIBRARY_POSITION_MECHANIC, TARGET_OWNER_INFORMATION_MECHANIC,
+    )
+    return (effect,), schema, mechanics
+
+
+def is_closed_owner_library_position_entry_program(program):
+    return (program.provenance.get("template_id") == OWNER_POSITION_ENTRY_TEMPLATE
+            and is_closed_native_program(owner_library_position_runtime_dependencies, program))
+
+
+def owner_library_entry_declined(host, item, raw_effect):
+    """Skip the dependent owner lookup only when no target was announced."""
+    if (raw_effect.get("op") != OWNER_LIBRARY_POSITION_OPERATION or item.targets
+            or item.kind not in {"triggered_ability", "triggered_ability_copy"}):
         return False
-    return bool(required) and set(required).issubset(program.capability_dependencies)
+    context = item.context
+    groups = context.get("target_groups")
+    parent = context.get("copied_from_stack")
+    if (context.get("currently_resolving") is not True or context.get("targets_revalidated") is not True
+            or context.get("targets_chosen_at_creation") is not True or item.modes
+            or context.get("target_snapshots") != {} or not isinstance(groups, Mapping)
+            or any(refs != [] for refs in groups.values())
+            or ("copied_from_stack" in context and (type(parent) is not str or not parent or parent == item.ref))
+            or (item.kind == "triggered_ability_copy" and not parent)):
+        return False
+    program = host.semantics.get(item.semantic_key)
+    return bool(program and is_closed_owner_library_position_entry_program(program)
+                and host.semantic_program_is_current_trusted(program)
+                and freeze_value(raw_effect) == freeze_value(program.effects[0]))
 
 
 def owner_library_position_node_capabilities(*, effects, target_schema, mechanic_ids):
@@ -158,7 +206,7 @@ def owner_library_position_node_capabilities(*, effects, target_schema, mechanic
             FIXED_OWNER_ZONE_MOVE_MECHANIC, "cr-115-targets"} <= mechanics:
         return ()
     leaf, = effects
-    if (set(leaf) != {"op", "schema_version", "card", "player"}
+    if (not isinstance(leaf, Mapping) or set(leaf) != {"op", "schema_version", "card", "player"}
             or leaf["op"] != OWNER_LIBRARY_POSITION_OPERATION
             or type(leaf["schema_version"]) is not int or leaf["schema_version"] != 1
             or leaf["card"] != "$target.0"):
@@ -171,6 +219,15 @@ def owner_library_position_node_capabilities(*, effects, target_schema, mechanic
     from .public_zone_move_capability_shapes import fixed_owner_zone_move_node_capabilities
 
     owners = set()
+    if _ENTRY_MECHANIC in mechanics:
+        _, expected, coverage = owner_library_position_entry()
+        if (schema != expected or type(schema.get("up_to")) is not int
+                or schema.get("source_exclusion") is not True or not set(coverage) <= mechanics):
+            return ()
+        # The move sees the one surviving announced object, never a range.
+        schema.pop("up_to")
+        schema["count"] = 1
+        owners.update(_ENTRY_DEPENDENCIES)
     for position in ("top", "bottom"):
         move = {"op": "move", "card": "$target.0", "destination": "library", "position": position}
         required = fixed_owner_zone_move_node_capabilities(
@@ -210,6 +267,15 @@ def owner_library_position_runtime_dependencies(program):
 
     positions = [effect for effect in nested_effects((*program.effects, *getattr(program, "handlers", ())))
                  if effect.get("op") == OWNER_LIBRARY_POSITION_OPERATION]
+    entry = program.provenance.get("template_id") == OWNER_POSITION_ENTRY_TEMPLATE
+    if entry or _ENTRY_MECHANIC in program.coverage:
+        if (not entry or _ENTRY_MECHANIC not in program.coverage or len(program.effects) != 1
+                or not positions or not program.ability_id.startswith("trigger:")
+                or (program.event, program.active_zone) != ("permanent.enter.self", "battlefield")
+                or program.event_condition is not None or program.cost_schema is not None
+                or program.handlers or program.destination is not None or program.trigger_limit is not None
+                or program.provenance.get("granted_only") is True):
+            raise ValueError("Optional owner placement requires the original self-entry trigger")
     if not positions:
         return ()
     if len(positions) != 1 or not program.effects or positions[0] != program.effects[0]:

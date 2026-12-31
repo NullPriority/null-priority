@@ -61,6 +61,27 @@ def pure_frame(count=6,direction=Direction.HAND_MINUS_CONSTANT):
 
 
 class UpkeepHandDifferenceFrameTests(unittest.TestCase):
+    def test_each_upkeep_shortfall_rejects_other_schedules_recipients_and_sources(self):
+        host, item, program, _, _ = pure_frame(count=1)
+        amount = Difference(Direction.CONSTANT_MINUS_HAND, 4, schema_version=3).scalar_amount()
+        self.assertEqual(amount, Scalar.from_dict(amount).to_dict())
+        effect = {**program.effects[0], "amount": amount}
+        program.effects = (effect,)
+        with self.assertRaises(ValueError):
+            upkeep_hand_difference_program_dependencies(program)
+        program.event_condition = {"all": [{"field": "step", "op": "eq", "value": "upkeep"}]}
+        for controller in ("A", "B"):
+            item.controller = controller
+            self.assertEqual(3, resolve_scalar_effect_amount(host, amount, item))
+        for changed in ({"source": "$context.player"}, {"target": "$controller"}, {"op": "lose_life"}):
+            program.effects = ({**effect, **changed},)
+            with self.assertRaises(ValueError):
+                upkeep_hand_difference_program_dependencies(program)
+        program.effects = (effect,)
+        host.state.active_player = "A"
+        with self.assertRaises(PublicQueryAmountError):
+            resolve_scalar_effect_amount(host, amount, item)
+
     def test_controller_surplus_runtime_rejects_changed_carrier_and_timing(self):
         from quorune.rules.upkeep_hand_differences import controller_upkeep_hand_surplus_condition
 
@@ -198,10 +219,9 @@ class UpkeepHandDifferenceCompilerTests(unittest.TestCase):
 
 from pathlib import Path
 import tempfile
-from dataclasses import replace
 from unittest.mock import patch
 from common import ROOT
-from inherited_composition_fixture import InheritedNativeFixture
+from inherited_composition_fixture import SelectedCatalogFixture
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition,DeckEntry
 from quorune.oracle_ir import register_generated_programs
@@ -236,7 +256,7 @@ class UpkeepHandDifferenceRegistrationTests(unittest.TestCase):
                         self.assertEqual(name not in UNPAIRED_CONTROLS,bool(bound['strict_capability_ready'] and bound['trust_basis']=='capability_closed'),bound['blockers'])
 
 
-class UpkeepHandDifferenceGameplayTests(InheritedNativeFixture,unittest.TestCase):
+class UpkeepHandDifferenceGameplayTests(SelectedCatalogFixture,unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'upkeep-hand-difference.sqlite3'
@@ -288,6 +308,112 @@ class UpkeepHandDifferenceGameplayTests(InheritedNativeFixture,unittest.TestCase
             packet=str(s.packet(principal,full=True))
             for card in self.hand(s,'B'):
                 self.assertNotIn(card.ref,packet);self.assertNotIn(card.object_id,packet)
+
+    def test_each_upkeep_shortfall_requires_the_complete_source_and_schedule(self):
+        self.use_selected_catalog()
+        record = self.db.lookup("Storm World", fuzzy=False)
+        self.assertEqual("868f4ab2-a846-4ad0-8720-95fd234dd36b", record.oracle_id)
+        self.assertEqual(("World Enchantment", "{R}"), (record.type_line, record.mana_cost))
+        self.assertEqual(2, len(self.db.rulings(record)))
+        options = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        ir = compile_oracle_card(record, **options)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        self.assertFalse(ir.material_residuals)
+        node, = ir.faces[0].nodes
+        self.assertIn(CAP, node.capability_dependencies)
+        self.assertEqual(("step.begin", "battlefield", None), (node.event, node.active_zone, node.target_schema))
+        effect, = node.effects
+        self.assertEqual(("damage", "$source", "$context.player"), (effect["op"], effect["source"], effect["target"]))
+        self.assertEqual(Difference(Direction.CONSTANT_MINUS_HAND, 4, schema_version=3),
+                         Scalar.from_dict(effect["amount"]).hand_difference)
+        for before, after in (("each player's", "each opponent's"), ("upkeep", "draw step"),
+                              ("this enchantment", "Another Enchantment"), ("4 minus", "3 minus"),
+                              ("their hand", "your hand"), ("that player", "target player")):
+            with self.subTest(change=after):
+                altered = record.oracle_text.replace(before, after)
+                self.assertNotEqual(record.oracle_text, altered)
+                changed = compile_oracle_card(replace(record, oracle_text=altered), **options)
+                self.assertNotIn(CAP, {cap for n in changed.faces[0].nodes for cap in n.capability_dependencies})
+
+    def test_every_upkeep_including_controller_uses_only_the_live_world_before_draw(self):
+        self.use_selected_catalog()
+        game = self.start(934210)
+        old, new = (self.add(game.engine, "Storm World", zone="hand", ref=ref)
+                    for ref in ("older-world", "newer-world"))
+        for seat, count in (("B", 3), ("C", 4), ("D", 5)):
+            self.fill(game, seat, count)
+        scenario.prepare_checkpoint(self, game, mana={"R": 2})
+        self.cast_closed(game, "A", old)
+        self.assertEqual("battlefield", game.state.cards[old.object_id].zone)
+        self.cast_closed(game, "A", new)
+        self.assertEqual("graveyard", game.state.cards[old.object_id].zone)
+        self.assertEqual("battlefield", game.state.cards[new.object_id].zone)
+        self.assertTrue(any(event.code == "state.world_rule" for event in game.state.events))
+        for seat, count, expected in (("B", 3, 1), ("C", 4, 0), ("D", 5, 0), ("A", 0, 4)):
+            with self.subTest(player=seat):
+                self.upkeep(game, seat)
+                trigger, = game.state.stack
+                self.assertEqual((new.object_id, "A", seat, []),
+                                 (trigger.source_object_id, trigger.controller, trigger.context["player"], trigger.targets))
+                self.assertEqual(count, len(self.hand(game, seat)))
+                draws = len(game.state.players[seat].draw_history)
+                life = {p: game.state.players[p].life for p in "ABCD"}
+                game = self.replay(game, load=True)
+                with patch.object(game.engine, "_dispatch_semantic_event", wraps=game.engine._dispatch_semantic_event) as log:
+                    self.assertIsNone(self.resolve(game))
+                dealt = [call.args[1]["amount"] for call in log.call_args_list if call.args[0] == "damage.dealt"]
+                self.assertEqual([expected] if expected else [], dealt)
+                life[seat] -= expected
+                self.assertEqual(life, {p: game.state.players[p].life for p in "ABCD"})
+                self.assertEqual(draws, len(game.state.players[seat].draw_history))
+        self.replay(game, load=True)
+
+    def test_every_upkeep_rechecks_hand_after_response_and_keeps_departed_source(self):
+        self.use_selected_catalog()
+        for index, (response, initial, final, expected) in enumerate((
+            ("Disenchant", 4, 3, 1), ("Opportunity", 1, 4, 0),
+        )):
+            with self.subTest(response=response):
+                game = self.start(934211 + index)
+                world = self.add(game.engine, "Storm World", zone="hand")
+                secret = self.add(game.engine, "Shock", seat="C", zone="hand", ref="private-world-control")
+                instant = self.add(game.engine, response, seat="B", zone="hand")
+                self.fill(game, "B", initial - 1)
+                draw = response == "Opportunity"
+                self.lands(game, "B", "Island" if draw else "Plains", 6 if draw else 2)
+                scenario.prepare_checkpoint(self, game, mana={"R": 1})
+                self.cast_closed(game, "A", world)
+                self.upkeep(game, "B")
+                self.assertEqual("B", self.trigger(game, world).context["player"])
+                self.assertEqual(initial, len(self.hand(game, "B")))
+                source = game.state.cards[world.object_id]
+                identity = source.logical_object_id
+                self.cast_closed(game, "B", instant, ["B" if draw else source.ref], top_only=True)
+                self.assertEqual(final, len(self.hand(game, "B")))
+                self.assertEqual("battlefield" if draw else "graveyard", game.state.cards[world.object_id].zone)
+                self.privacy(game, secret)
+                game = self.replay(game, load=True)
+                with patch.object(game.engine, "_dispatch_semantic_event", wraps=game.engine._dispatch_semantic_event) as log:
+                    self.assertIsNone(self.resolve(game))
+                dealt = [call.args[1] for call in log.call_args_list if call.args[0] == "damage.dealt"]
+                self.assertEqual([identity] if expected else [], [event["source_logical_object_id"] for event in dealt])
+                self.assertEqual(40 - expected, game.state.players["B"].life)
+                self.privacy(game, secret)
+                self.replay(game, load=True)
+
+    def test_simultaneously_entering_worlds_tie_and_both_leave(self):
+        self.use_selected_catalog()
+        game = self.start(934213)
+        worlds = [self.add(game.engine, "Storm World", seat=seat, zone="hand", ref="world-" + seat) for seat in "AB"]
+        game.engine._move_cards_simultaneously(
+            [(card.object_id, "battlefield") for card in worlds], reason="Simultaneous world entry", log=False,
+        )
+        self.assertEqual(1, len({game.state.cards[card.object_id].world_supertype_timestamp for card in worlds}))
+        game.engine._stabilize()
+        for card in worlds:
+            self.assertIn(card.object_id, game.state.players[card.owner].zones["graveyard"])
+        event = next(row for row in game.state.events if row.code == "state.world_rule")
+        self.assertEqual([], event.details["survivors"])
 
     def test_actual_four_original_casts_and_zero_or_positive_damage_use_upkeep_before_normal_draw(self):
         for i,name in enumerate(CANDIDATES):

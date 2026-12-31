@@ -48,6 +48,7 @@ from quorune.rules.p2_sa_39 import (
 )
 from quorune.semantics import SemanticProgram
 from common import resolve_pinned_card_db
+from capability_registry_support import build_cap_entry, promote_fragment_entries_registry
 
 CATALOG_PATH = resolve_pinned_card_db()
 REGISTRY_PATH = Path(__file__).resolve().parents[1] / "quorune" / "rules" / "capability-registry.json"
@@ -55,43 +56,35 @@ FRAGMENT_PATH = (Path(__file__).resolve().parent / "fixtures" / "cap-fragments" 
 
 
 def _registry_with_sa39_caps(*, exclude: str | None = None) -> CapabilityRegistry:
-    raw = read_capability_registry_document(REGISTRY_PATH)
-    fragment = json.loads(FRAGMENT_PATH.read_text(encoding="utf-8"))
-    existing = {c["id"] for c in raw["capabilities"]}
-    for cap in fragment["capabilities"]:
-        if cap["id"] == exclude or cap["id"] in existing:
-            continue
-        entry = {
-            "id": cap["id"],
-            "version": cap["version"],
-            "status": "implemented",
-            "applicability": {
-                "summary": f"Stage A sa-39 bounded capability for {cap['id']}.",
-                "inputs": ["normalized game event and active source incarnation"],
-                "outputs": ["bounded deterministic trigger resolution"],
-                "exclusions": ["unmatched event shapes or stale source incarnations"],
-            },
-            "official_rules": cap["official_rules"],
-            "supported_profiles": cap["supported_profiles"],
-            "dependencies": cap["dependencies"],
-            "implementation_components": cap["implementation_components"],
-            "required_evidence": ["positive", "negative"],
-            "positive_tests": cap["tests"],
-            "negative_tests": [
-                "tests.test_p2_wire_sa_39.TestP2WireSa39.test_p2_wire_sa_39_compile_with_caps_without_cap_and_none"
-            ],
-            "interaction_tests": [],
-            "multiplayer_tests": [],
-            "privacy_tests": [],
-            "replay_tests": [],
-            "dependency_fail_closed_status": "not_run",
-            "dependency_fail_closed_rationale": "Stage A sa-39 unit test registration.",
-            "implementation_mutation_status": "not_run",
-            "implementation_mutation_rationale": "Stage A sa-39 unit test registration.",
-            "blockers": cap["blockers"],
-        }
-        raw["capabilities"].append(entry)
-    return CapabilityRegistry(raw)
+    def _entry(cap: dict) -> dict:
+        row = build_cap_entry(
+            cap_id=cap["id"],
+            version=cap["version"],
+            status="implemented",
+            official_rules=cap["official_rules"],
+            dependencies=cap["dependencies"],
+            implementation_components=cap["implementation_components"],
+            summary=f"Stage A sa-39 bounded capability for {cap['id']}.",
+            inputs=["normalized game event and active source incarnation"],
+            outputs=["bounded deterministic trigger resolution"],
+            exclusions=["unmatched event shapes or stale source incarnations"],
+            positive_tests=cap["tests"],
+            negative_tests=["tests.test_p2_wire_sa_39.TestP2WireSa39.test_p2_wire_sa_39_compile_with_caps_without_cap_and_none"],
+            interaction_tests=[],
+            multiplayer_tests=[],
+            privacy_tests=[],
+            replay_tests=[],
+            dependency_fail_closed_rationale="Stage A sa-39 unit test registration.",
+            implementation_mutation_rationale="Stage A sa-39 unit test registration.",
+            supported_profiles=cap["supported_profiles"],
+            required_evidence=["positive", "negative"],
+        )
+        row["dependency_fail_closed_status"] = "not_run"
+        row["implementation_mutation_status"] = "not_run"
+        row["blockers"] = cap["blockers"]
+        return row
+
+    return promote_fragment_entries_registry(FRAGMENT_PATH, _entry, registry_path=REGISTRY_PATH, replace_existing=False, exclude=exclude, verify_evidence=False)
 
 
 def _base_registry_without(cap_id: str) -> CapabilityRegistry:

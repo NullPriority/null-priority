@@ -11,7 +11,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from common import ROOT, keep_all, make_session, load_fixture_decks
+from common import ROOT, load_fixture_decks
 import test_bound_effect_programs as bound_witnesses
 from scripts.build_test_database import build_fixture_database
 from quorune.carddb import CardDatabase
@@ -23,13 +23,11 @@ from quorune.compiler.spell_additional_cost_templates import (
     FixedCounterAdditionalCostTemplate,
     fixed_counter_additional_cost_template,
 )
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.errors import GameRuleError
 from quorune.model import CardInstance
 from quorune.oracle_ir import (
     compile_oracle_card,
     generated_programs,
-    register_generated_programs,
 )
 from quorune.projection import StateProjector
 from quorune.record import (
@@ -40,18 +38,20 @@ from quorune.record import (
 from quorune.replacement.replay import ReplacementContinuation
 from quorune.replacement.model import COUNTER_REPLACEMENT_GENERATED_FIELD
 from quorune.replacement_effects import ReplacementEffectError
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.session import CommanderSession
 from native_database_fixture import native_database_teardown
+from capability_registry_support import load_trusted_registry
+from stack_item_support import make_rules_fixture_session
+from engine_advance_support import reset_session_checkpoint_and_logs
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
 
 
 def trusted_registry() -> CapabilityRegistry:
-    registry = CapabilityRegistry.from_path(REGISTRY_PATH)
-    registry.mark_evidence_verified("0" * 64)
-    return registry
+    return load_trusted_registry(registry_path=REGISTRY_PATH, owns_document=True)
 
 
 def counter_cost(
@@ -261,14 +261,9 @@ class FixedCounterAdditionalCostCompilerTests(unittest.TestCase):
             self.assertEqual(amount, first.amount)
 
 
+@bind_witness_methods(bound_witnesses.BoundEffectProgramRuntimeTests, "session", "add", "ready", "checkpoint", "resolve", "replay")
 class CounterCostReplacementChainTests(unittest.TestCase):
     register_fixture_cards_on_add = True
-    session = bound_witnesses.BoundEffectProgramRuntimeTests.session
-    add = bound_witnesses.BoundEffectProgramRuntimeTests.add
-    ready = bound_witnesses.BoundEffectProgramRuntimeTests.ready
-    checkpoint = bound_witnesses.BoundEffectProgramRuntimeTests.checkpoint
-    resolve = bound_witnesses.BoundEffectProgramRuntimeTests.resolve
-    replay = bound_witnesses.BoundEffectProgramRuntimeTests.replay
 
     setUpClass = native_fixture.bound_native_database_setup(
         filename='counter-replacement-chain.sqlite3',
@@ -376,27 +371,10 @@ class FixedCounterAdditionalCostRuntimeTests(unittest.TestCase):
     tearDownClass = native_database_teardown()
 
     def session(self, seed: int, *, players: int = 2):
-        session = make_session(
-            self.db,
-            self.zimone,
-            self.mishra,
-            players=players,
-            seed=seed,
-            auto_pass_empty=False,
+        return make_rules_fixture_session(
+            self.db, self.zimone, self.mishra, players=players, seed=seed,
+            priority_player="A", precombat_main=True, clear_passes=True, clear_logs=True,
         )
-        keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
-        engine.state.stack.clear()
-        engine.state.priority_player = "A"
-        engine.state.priority_passes = []
-        session.commands.clear()
-        session.decisions.clear()
-        return session
 
     def stage_spell_and_creature(self, session):
         engine = session.engine
@@ -526,9 +504,7 @@ class FixedCounterAdditionalCostRuntimeTests(unittest.TestCase):
         self.add_permanent(session, "Doc Samson, Super Psychiatrist", "A-doc")
         self.add_permanent(session, "Vorinclex, Monstrous Raider", "A-vorinclex")
         self.issue_priority(session)
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         result = scenario.accepted_action(self, session.act,
             "pilot:A",

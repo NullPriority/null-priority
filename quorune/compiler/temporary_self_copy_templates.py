@@ -211,3 +211,21 @@ def _flying_graveyard_self_copy_template(text, *, subject):
         FLYING_GRAVEYARD_COPY_TEMPLATE, (flying_graveyard_copy_effect(),),
         owned_graveyard_creature_target_schema(), ("cr-115-targets",),
     )
+
+
+def revealed_top_copy_result(binding, body):
+    """Bind the optional reveal and its dependent copy as one untargeted result."""
+    from ..rules.temporary_copy_subject import (
+        REVEALED_TOP_COPY_MECHANIC, revealed_top_copy_condition_matches, revealed_top_copy_effect,
+    )
+
+    if (body != binding.body
+            or (binding.event.value, binding.variant, binding.active_zone) != ("step.begin", "each combat", "battlefield")
+            or not revealed_top_copy_condition_matches(binding.event_condition)
+            or " ".join(body.split()).casefold() != (
+                "you may reveal the top card of your library. if you reveal a creature card this way, "
+                "this creature becomes a copy of that card until end of turn, except it has flying."
+            )):
+        return None
+    return ("revealed-top-temporary-self-copy-v1", (revealed_top_copy_effect(),), None,
+            (REVEALED_TOP_COPY_MECHANIC,))

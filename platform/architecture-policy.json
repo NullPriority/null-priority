@@ -23,6 +23,8 @@
       "quorune/card_program_faces.py",
       "quorune/oracle_ir.py",
       "quorune/preflight.py",
+      "quorune/preflight_coverage.py",
+      "quorune/preflight_text.py",
       "quorune/semantics.py"
     ],
     "compiler_binding_prefixes": [
@@ -31,7 +33,12 @@
     ],
     "display_metadata_files": [
       "quorune/projection.py",
+      "quorune/projection_objects.py",
       "quorune/report.py",
+      "quorune/report_coverage.py",
+      "quorune/report_events.py",
+      "quorune/report_markdown.py",
+      "quorune/report_sections.py",
       "quorune/session.py"
     ],
     "display_metadata_prefixes": [
@@ -290,6 +297,8 @@
       "quorune/emblem_programs.py": "closed current trusted command-zone emblem program reference validation and discovery",
       "quorune/energy_payment.py": "fixed energy cost coordinator delegates counter mutation to the canonical counter transaction",
       "quorune/event_log_projection.py": "read-only scoped event narration and historical preview identity projection",
+      "quorune/event_log_projection_activity.py": "read-only scoped event narration helper split from event_log_projection.py",
+      "quorune/event_log_projection_cards.py": "read-only scoped event narration helper split from event_log_projection.py",
       "quorune/event_motion_projection.py": "read-only projection of authorized public movement, entry and damage cues with exact card incarnations",
       "quorune/face_down_characteristics_model.py": "pure optional status-characteristic version validation and current-mode read; no state mutation or coupling to unrelated copy semantics",
       "quorune/face_down_copy.py": "reads represented status-layer copy values and prepares anonymous copy/snapshot identity; no state, ref, zone, clock or projection mutation authority",
@@ -344,6 +353,7 @@
       "quorune/planar.py": "read-only planar designation and phase-transition queries; mutations delegate to canonical owners",
       "quorune/power_up.py": "read-only typed Power-up pricing over current source mana cost and canonical entry history, delegating payment and usage mutation to existing activation owners",
       "quorune/projection.py": "principal-scoped projection",
+      "quorune/projection_objects.py": "principal-scoped object projection helper split from projection.py",
       "quorune/rampage.py": "read-only sealed block occurrence derivation and current blocker count",
       "quorune/record_checkpoint.py": "read-only authoritative checkpoint serialization and hashing",
       "quorune/record_decks.py": "read-only exact deck-list provenance hashing",

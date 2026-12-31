@@ -1,17 +1,19 @@
 import { useEffect, useRef, useState } from "react";
-import { request } from "./api";
+import { errorMessage, request } from "./api";
 import type { preparePrintImages } from "./deckPrintImages";
 import type { PrintBack, PrintOptions } from "./deckPrintPdf";
+import { sheetLayout, type SheetSettings } from "./deckPrintLayout";
 
 type PreparedDeck = Awaited<ReturnType<typeof preparePrintImages>>;
 type PreparedSession = { deck: PreparedDeck; token: string; sheets: number; printer: string };
 const path = "/api/v1/local-print";
 
-export function ManualDeckPrint({ printer, title, back, backFit, offsetX, offsetY, prepare, onClose }: {
+export function ManualDeckPrint({ printer, title, back, backFit, settings, offsetX, offsetY, prepare, onClose }: {
   printer: string; title: string; back: Exclude<PrintBack, "none">; backFit: PrintOptions["backFit"];
-  offsetX: number; offsetY: number;
+  settings: SheetSettings; offsetX: number; offsetY: number;
   prepare: (signal: AbortSignal) => Promise<PreparedDeck>; onClose: () => void;
 }) {
+  const cardsPerSheet = sheetLayout(settings).capacity;
   const submitted = useRef<AbortController | undefined>(undefined);
   const token = useRef<string | undefined>(undefined);
   const [session, setSession] = useState<PreparedSession>();
@@ -37,7 +39,7 @@ export function ManualDeckPrint({ printer, title, back, backFit, offsetX, offset
     try {
       await action(controller.signal);
     } catch (caught) {
-      if (!controller.signal.aborted) setError(caught instanceof Error ? caught.message : "The print request could not finish.");
+      if (!controller.signal.aborted) setError(errorMessage(caught, "The print request could not finish."));
     } finally {
       if (!controller.signal.aborted) setBusy(false);
       submitted.current = undefined;
@@ -47,11 +49,10 @@ export function ManualDeckPrint({ printer, title, back, backFit, offsetX, offset
   function authorize() {
     void run(async (signal) => {
       const deck = await prepare(signal);
-      const { cardsPerSheet } = await import("./deckPrintPdf");
       const sheets = Math.ceil(deck.cards.length / cardsPerSheet);
       if (!sheets) throw new Error("Add cards to the deck before printing.");
       const accepted = await request<{ token: string; printer: string }>(path + "/authorize", {
-        method: "POST", body: JSON.stringify({ sheets }), signal,
+        method: "POST", body: JSON.stringify({ sheets, paper: settings.paper, layout: settings.layout }), signal,
       });
       if (!signal.aborted) {
         token.current = accepted.token;
@@ -71,11 +72,11 @@ export function ManualDeckPrint({ printer, title, back, backFit, offsetX, offset
   function send() {
     if (!session) return;
     void run(async (signal) => {
-      const { cardsPerSheet, createDeckPDF } = await import("./deckPrintPdf");
+      const { createDeckPDF } = await import("./deckPrintPdf");
       const sheetNumber = Math.ceil(page / 2);
       const start = (sheetNumber - 1) * cardsPerSheet;
       const bytes = await createDeckPDF({
-        title, cards: session.deck.cards.slice(start, start + cardsPerSheet), back, backFit,
+        ...settings, title, cards: session.deck.cards.slice(start, start + cardsPerSheet), back, backFit,
         backOffsetX: offsetX, backOffsetY: offsetY, sheetNumber, totalSheets: session.sheets, side: page % 2 ? "front" : "back",
       }, session.deck.read);
       if (signal.aborted) return;
@@ -86,7 +87,7 @@ export function ManualDeckPrint({ printer, title, back, backFit, offsetX, offset
         });
         if (!signal.aborted) setPage(response.next_page);
       } catch (caught) {
-        throw new Error((caught instanceof Error ? caught.message : "The print request was interrupted.")
+        throw new Error(errorMessage(caught, "The print request was interrupted.")
           + " Check the Windows print queue before submitting this side again.");
       }
     });
@@ -98,6 +99,7 @@ export function ManualDeckPrint({ printer, title, back, backFit, offsetX, offset
   const finished = Boolean(session && page > session.sheets * 2);
   return <section className="deck-print-session" aria-label="Direct print session">
     <h4>Print directly to {session?.printer ?? printer}</h4>
+    <p>Full deck · {cardsPerSheet} cards per sheet · {settings.bleedMm} mm bleed per edge</p>
     {!session ? <>
       <p>Set the matte paper and quality in Windows Printing Preferences, then load one sheet in the rear feeder.</p>
       <p>Each side is sent at Actual Size as a separate single-sided job. You control when each side prints.</p>

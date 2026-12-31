@@ -7,6 +7,7 @@ from ..activation_condition_model import ActivationCondition, ActivationConditio
 from ..object_predicate import ObjectQuerySpec
 from ..replacement.immutable import thaw_value
 from .effect_shape_walkers import nested_effects
+from .rdup_5_common import is_closed_native_program
 
 
 FIELD = "hand_or_library_top_creature_reveal"
@@ -93,11 +94,7 @@ def reveal_program_dependencies(program):
 
 
 def is_closed_hand_or_top_reveal_program(program):
-    try:
-        dependencies = reveal_program_dependencies(program)
-    except (TypeError, KeyError, ValueError):
-        return False
-    return bool(dependencies) and set(dependencies).issubset(program.capability_dependencies)
+    return is_closed_native_program(reveal_program_dependencies, program)
 
 
 @dataclass(frozen=True, slots=True)

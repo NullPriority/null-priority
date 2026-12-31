@@ -45,6 +45,70 @@ class SemanticChoiceHandler(Protocol):
     ) -> SemanticChoiceCompletion: ...
 
 
+def trigger_choice_factory(effect, *, instructions=()):
+    """Select only closed original instructions, never arbitrary optional choices."""
+    op = effect.get("op")
+    if op == "offer_optional_counter_placement":
+        from ..counter_placement_event_model import placement_copy_subtype
+
+        if placement_copy_subtype(effect):
+            from .optional_counter_placement import OptionalCounterPlacementHandler
+
+            return OptionalCounterPlacementHandler
+    elif op == "connive" and effect.get("card") == "$target.0":
+        from ..connive import FixedConniveSpec, connive_effect
+
+        expected = connive_effect(FixedConniveSpec(), card="$target.0", player="$target.current_controller.0")
+        grant = {"op": "grant_keyword_until_end_of_turn", "card": "$target.0", "keyword": "Menace"}
+        if (len(instructions) == 2 and instructions[0] == grant and instructions[1] == effect
+                and effect == expected and type(effect["spec"]["schema_version"]) is int
+                and type(effect["spec"]["count"]) is int):
+            from .connive import FixedConniveChoiceHandler
+
+            return FixedConniveChoiceHandler
+    elif op == "offer_optional_effect" and effect.get("player") == "$controller":
+        children = effect.get("effects")
+        if (not isinstance(children, (list, tuple)) or len(children) != 1
+                or not isinstance(children[0], Mapping) or children[0].get("op") != "attach"):
+            return None
+        from ..rules.defended_attack_draw import ATTACKER_AURA_TEMPLATE, attack_aura_result
+        from ..replacement.immutable import FrozenMap
+
+        if FrozenMap(effect) == FrozenMap(attack_aura_result(ATTACKER_AURA_TEMPLATE)[1][0]):
+            from .optional_effect import OptionalEffectHandler
+
+            return OptionalEffectHandler
+    return None
+
+
+def linked_choice_handler_type(effect):
+    """Identify the two linked zone-change choices before or after seat binding."""
+    if effect.get("op") == "offer_optional_effect":
+        from ..rules.controller_top_exile_activation import CAST_LATEST_FIELD
+
+        if CAST_LATEST_FIELD in effect:
+            from .optional_effect import OptionalEffectHandler
+
+            return OptionalEffectHandler
+    if effect.get("op") == "offer_creature_sacrifice_return_monarch":
+        from .sacrifice_return_monarch import SacrificeReturnMonarchHandler
+
+        return SacrificeReturnMonarchHandler
+    return None
+
+
+def require_linked_choice_owner(registry, effect, handler, *, expected=None):
+    """Resolve both indexes against the typed owner, including restored requests."""
+    expected = expected or linked_choice_handler_type(effect)
+    if expected is None:
+        return
+    if type(registry) is not SemanticChoiceRegistry or not registry._frozen:
+        raise SemanticChoiceError("Expected a frozen semantic choice registry")
+    registry.describe_exact_choice(expected())
+    if registry.handler_for_operation(effect["op"]) is not handler:
+        raise SemanticChoiceError("Semantic choice dispatch owner changed")
+
+
 class SemanticChoiceRegistry:
     """Frozen one-operation/one-handler semantic-choice registry."""
 
@@ -114,6 +178,16 @@ class SemanticChoiceRegistry:
                 f"Unknown semantic choice operation {operation!r}"
             ) from exc
 
+    def describe_exact_choice(self, expected: SemanticChoiceHandler) -> dict[str, Any]:
+        """Require matching dispatch and continuation owners before binding a choice."""
+        handler = self.handler_for_operation(expected.operation)
+        if (type(handler) is not type(expected) or handler != expected
+                or type(handler.schema_version) is not int
+                or self._by_id.get(expected.handler_id) is not handler
+                or not callable(handler.prepare) or not callable(handler.complete)):
+            raise SemanticChoiceError("Choice owner differs from its registered contract")
+        return describe_choice_passthrough(handler)
+
     def requires_object_rows(self, effect: Mapping[str, Any]) -> bool:
         """Use complete object facts unless the typed choice owner opts out."""
 
@@ -161,6 +235,7 @@ class SemanticChoiceRegistry:
         effect_operation = continuation.effect.get("op")
         if effect_operation != handler.operation:
             raise SemanticChoiceError("Semantic choice operation changed")
+        require_linked_choice_owner(self, continuation.effect, handler)
         return handler, continuation
 
     def describe(self, operation: str) -> dict[str, Any]:
@@ -197,3 +272,12 @@ class SemanticChoiceRegistry:
             separators=(",", ":"),
         )
         return hashlib.sha256(serialized.encode("utf-8")).hexdigest()
+
+
+def describe_choice_passthrough(handler: Any) -> dict[str, Any]:
+    return {
+        "handler_id": handler.handler_id,
+        "operation": handler.operation,
+        "schema_version": handler.schema_version,
+        "capability_dependencies": list(handler.capability_dependencies),
+    }

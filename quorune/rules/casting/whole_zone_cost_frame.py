@@ -121,6 +121,13 @@ class WholeZoneCostFrame:
     def replacement_event_ids(self, batch, *, seat):
         group = self.groups[-1]
         identities = {ref: (oid, logical_id) for oid, logical_id, ref in group.members}
+        from ...semantic_runtime.graveyard_exile import direct_token_event_id, direct_token_event_ref, direct_token_is_pending
+
+        if direct_token_is_pending(batch):
+            identity = direct_token_event_id(batch)
+            if group.origin != "battlefield" or direct_token_event_ref(identity) not in identities:
+                raise ReplacementEffectError("Token replacement lost its sacrifice group")
+            return {identity}
         seen = set()
         for event in batch.events:
             payload = event.payload

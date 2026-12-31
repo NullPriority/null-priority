@@ -34,7 +34,6 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.record import (
     authoritative_state_hash,
     checkpoint_envelope,
-    replay_record,
 )
 from quorune.rules.capabilities import load_default_capability_registry
 from unittest.mock import patch
@@ -44,6 +43,8 @@ from quorune.rules.temporary_declaration_restrictions import (
 )
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from fixture_db_support import attach_fixture_db_deck
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 class ActivatedTemporaryDeclarationRestrictionTemplateTests(unittest.TestCase):
@@ -835,18 +836,18 @@ class TemporaryDeclarationRestrictionRuntimeTests(unittest.TestCase):
         self.assertNotIn(target.ref, domains)
         self.assertIn(free_attacker.ref, domains)
         internal_identities = {
-            effect.effect_id,
-            effect.source_id,
-            target.object_id,
-            target.logical_object_id,
+            "effect": effect.effect_id,
+            "source": effect.source_id,
+            "object": target.object_id,
+            "logical_object": target.logical_object_id,
         }
         for seat in ("A", "B", "C", "D"):
             rendered = json.dumps(
                 session.packet(f"pilot:{seat}", full=True),
                 sort_keys=True,
             )
-            for identity in internal_identities:
-                with self.subTest(seat=seat, identity=identity):
+            for field, identity in internal_identities.items():
+                with self.subTest(seat=seat, field=field):
                     self.assertNotIn(identity, rendered)
             self.assertNotIn("continuous_effects", rendered)
 
@@ -944,28 +945,22 @@ class QualifiedDeclarationCompilerTests(unittest.TestCase):
         self.assertNotEqual("exact", mutant.status)
 
 
+import test_bound_effect_programs as _witnesses
+@bind_witness_methods(_witnesses.BoundEffectProgramRuntimeTests, "session", "add", "checkpoint", "resolve", "replay")
 class QualifiedDeclarationRuntimeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        from quorune.deck import DeckDefinition, DeckEntry
         from scripts.build_test_database import build_fixture_database
         cls.temporary = tempfile.TemporaryDirectory()
         path = Path(cls.temporary.name) / "qualified-declaration.sqlite3"
         build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json",
             ROOT / "tests/fixtures/qualified-declaration-cards.json"], path)
         cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Qualified declaration", [DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 99)], ["Generic Bound Commander"])
+        attach_fixture_db_deck(cls, path, 'Qualified declaration', land_count=99, db=cls.db)
 
     tearDownClass = native_database_teardown()
 
     import test_bound_effect_programs as _witnesses
-    session = _witnesses.BoundEffectProgramRuntimeTests.session
-    add = _witnesses.BoundEffectProgramRuntimeTests.add
-    checkpoint = _witnesses.BoundEffectProgramRuntimeTests.checkpoint
-    resolve = _witnesses.BoundEffectProgramRuntimeTests.resolve
-    replay = _witnesses.BoundEffectProgramRuntimeTests.replay
 
     def advance_to(self, session, kind):
         for _ in range(16):
@@ -1134,11 +1129,11 @@ class GroupDeclarationCompilerTests(unittest.TestCase):
                 zones=("battlefield",), types_all=("creature",), keywords_none=("flying",), controller="B"))
         self.assertEqual(2, live.to_dict()["schema_version"])
         self.assertEqual(live, ResolutionDeclarationRuleEffect.from_dict(live.to_dict()))
-        for changed in (
+        for change_index, changed in enumerate((
             {"schema_version": True}, {"schema_version": 1}, {"live_query": None},
             {"locked_objects": old.to_dict()["locked_objects"]}, {"extra": True},
-        ):
-            with self.subTest(changed=changed), self.assertRaises(ContinuousEffectError):
+        )):
+            with self.subTest(change_index=change_index), self.assertRaises(ContinuousEffectError):
                 ResolutionDeclarationRuleEffect.from_dict({**live.to_dict(), **changed})
         for query in (
             ObjectQuerySpec(zones=("hand",), types_all=("creature",)),
@@ -1271,12 +1266,13 @@ class DetainCompilerTests(unittest.TestCase):
                 ResolutionDeclarationRuleEffect.from_dict(changed)
 
 
+import test_bound_effect_programs as _bound
+@bind_witness_methods(_bound.BoundEffectProgramRuntimeTests, "session", "add", "ready", "checkpoint", "resolve", "replay")
 class GroupDeclarationRuntimeTests(unittest.TestCase):
     register_fixture_cards_on_add = True
 
     @classmethod
     def setUpClass(cls):
-        from quorune.deck import DeckDefinition, DeckEntry
         from scripts.build_test_database import build_fixture_database
 
         cls.temporary = tempfile.TemporaryDirectory()
@@ -1286,21 +1282,10 @@ class GroupDeclarationRuntimeTests(unittest.TestCase):
             ROOT / "tests/fixtures/group-declaration-rules.json",
         ], path)
         cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Group declarations", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 10),
-        ], ["Generic Bound Commander"])
+        attach_fixture_db_deck(cls, path, 'Group declarations', land_count=10, db=cls.db)
 
     tearDownClass = native_database_teardown()
 
-    import test_bound_effect_programs as _bound
-    session = _bound.BoundEffectProgramRuntimeTests.session
-    add = _bound.BoundEffectProgramRuntimeTests.add
-    ready = _bound.BoundEffectProgramRuntimeTests.ready
-    checkpoint = _bound.BoundEffectProgramRuntimeTests.checkpoint
-    resolve = _bound.BoundEffectProgramRuntimeTests.resolve
-    replay = _bound.BoundEffectProgramRuntimeTests.replay
     advance_to = QualifiedDeclarationRuntimeTests.advance_to
 
     def offered(self, session, seat, card):
@@ -1557,8 +1542,8 @@ class GroupDeclarationRuntimeTests(unittest.TestCase):
             {"set": spec.to_dict(), "cards": []},
             {"cards": [], "restriction": "arbitrary"},
         )
-        for recipients in malformed:
-            with self.subTest(recipients=recipients):
+        for recipient_set_index, recipients in enumerate(malformed):
+            with self.subTest(recipient_set_index=recipient_set_index):
                 before = authoritative_state_hash(session.state)
                 with self.assertRaises(GameRuleError):
                     session.engine.apply_effect({

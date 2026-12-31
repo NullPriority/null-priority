@@ -293,6 +293,53 @@
       "released_at": "2014-11-07",
       "toughness": null,
       "type_line": "Enchantment"
+    },
+    {
+      "cmc": 9.0,
+      "color_identity": [
+        "U"
+      ],
+      "colors": [
+        "U"
+      ],
+      "defense": null,
+      "keywords": [],
+      "layout": "normal",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "not_legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "legal",
+        "pioneer": "not_legal",
+        "predh": "legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "legal",
+        "tlr": "not_legal",
+        "vintage": "legal"
+      },
+      "loyalty": null,
+      "mana_cost": "{6}{U}{U}{U}",
+      "name": "Thing from the Deep",
+      "oracle_id": "9542bd7f-bb99-4b59-a4e3-b88ed9f798bf",
+      "oracle_text": "Whenever this creature attacks, sacrifice it unless you sacrifice an Island.",
+      "power": "9",
+      "produced_mana": [],
+      "released_at": "2011-01-10",
+      "toughness": "9",
+      "type_line": "Creature — Leviathan"
     }
   ],
   "fixture_kind": "public_exact-list_card_data",

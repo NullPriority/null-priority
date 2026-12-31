@@ -16,8 +16,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from ..characteristic_evaluation import type_parts
-from .context import SemanticNodeError
+from .context import (
+    shared_bind_versioned_actor_source,
+    shared_resolve_state_cards,
+)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -64,45 +66,62 @@ P2_B5_49_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
+from .state_access import current_turn_sequence as _current_turn_sequence
 
 
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
 
 
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
+from .card_lookup import card_by_object_id_or_ref as _card_by_object_id_or_ref
 
 
-from .semantic_runtime_helpers_01 import shared_card_controller_0e92d43a as _card_controller
+from .state_access import card_controller as _card_controller
 
 
-from .semantic_runtime_helpers_01 import shared_card_owner_b8fc6491 as _card_owner
+from .state_access import card_owner as _card_owner
 
 
-from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_battlefield
+from .state_access import on_battlefield as _on_battlefield
 
 
-from .semantic_runtime_helpers_01 import shared_resolve_card_db_d6935d21 as _resolve_card_db
 
 
-from .semantic_runtime_helpers_02 import shared_lookup_card_record_f7917812 as _lookup_card_record
 
 
-from .semantic_runtime_helpers_03 import shared_card_type_line_53d94f30 as _card_type_line
 
 
-from .semantic_runtime_helpers_03 import shared_card_has_any_type_3882a08e as _card_has_any_type
+
+def _card_has_any_type(
+    host_or_query: Any,
+    card: Any,
+    wanted_types: frozenset[str],
+) -> bool:
+    from collections.abc import Mapping as _Mapping
+    from ..characteristic_evaluation import type_parts as _type_parts
+    from .card_type_queries import card_type_line_card_ann_copied_attr as shared_card_type_line_53d94f30
+
+    tl = shared_card_type_line_53d94f30(host_or_query, card)
+    if tl:
+        types = _type_parts(tl)[0]
+        if any(t in types for t in wanted_types):
+            return True
+    annotations = getattr(card, "annotations", None)
+    if isinstance(annotations, _Mapping):
+        for t in wanted_types:
+            if annotations.get(f"is_{t}") is True:
+                return True
+    return False
+
 
 
 def _card_is_creature(host_or_query: Any, card: Any) -> bool:
     return _card_has_any_type(host_or_query, card, frozenset({"creature"}))
 
 
-from .semantic_runtime_helpers_03 import shared_log_event_69e6ee2a as _log_event
-from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
+from .event_logging import log_event_raw_active as _log_event
+from .effect_source_binding import shared_bind_actor_source_fields
 
 
 def _next_token_id(state: Any, prefix: str) -> tuple[str, str]:
@@ -161,7 +180,7 @@ def _create_token_on_battlefield(
 def _move_card_to_owner_library(sink: Any, card: Any, position: str) -> tuple[bool, int]:
     """Move ``card`` into its owner's library ``second_from_top`` or ``bottom``.
 
-    In Quorune, ``library[-1]`` is the top of the library and ``library[0]`` is
+    In Null Priority, ``library[-1]`` is the top of the library and ``library[0]`` is
     the bottom. Returns ``(moved, inserted_index)``.
     """
     state = _resolve_state(sink)
@@ -227,8 +246,7 @@ def _move_card_to_owner_library(sink: Any, card: Any, position: str) -> tuple[bo
 
 def legal_lost_days_target_refs(host_or_query: Any) -> tuple[str, ...]:
     """Return sorted refs of creatures and enchantments on the battlefield."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if not _on_battlefield(card):
@@ -309,26 +327,16 @@ P2_B5_49_INTENT_TYPES = (
 # Stack effect binder
 # ---------------------------------------------------------------------------
 
-def bind_p2_b5_49_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = str(raw_effect.get("op") or "")
-    if op not in P2_B5_49_OPS:
-        return None
-    if raw_effect.get("p2_b5_49_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b5_49_version for {op}")
+from .op_guarded_effect_binder import OpBindRule, from_versioned_actor_source, make_declarative_op_effect_binder
 
-    bound, controller, source_ref = shared_bind_actor_source_fields(host, item, raw_effect)
-
-    item_ctx = getattr(item, "context", None)
-    if isinstance(item_ctx, Mapping) and op == LOST_DAYS_OP:
-        for key in ("target_ref", "position"):
-            if key not in bound and key in item_ctx:
-                bound[key] = item_ctx.get(key)
-
-    return bound
+bind_p2_b5_49_effect = make_declarative_op_effect_binder(
+    P2_B5_49_OPS,
+    from_versioned_actor_source("p2_b5_49_version", shared_bind_actor_source_fields),
+    rules={
+        LOST_DAYS_OP: OpBindRule(copy_context_keys=("target_ref", "position")),
+    },
+    coerce_op_str=True,
+)
 
 
 # ---------------------------------------------------------------------------

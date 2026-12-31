@@ -5,11 +5,10 @@ Bundles: p2_b3_36_runtime, p2_b3_42_runtime
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Iterable, Mapping, Sequence
+from typing import Any, Iterable, Mapping
 from typing import Any, Mapping
 
-from ..characteristic_evaluation import type_parts
-from ..rules.p2_common import apnap_order
+from ..characteristic_evaluation import effective_type_line, type_parts
 from ..continuous_effect_model import ContinuousObjectIdentity, ContinuousOperation, Layer
 from ..continuous_effect_state import (
     ResolutionEffectSource,
@@ -17,7 +16,13 @@ from ..continuous_effect_state import (
 )
 from ..phasing import phase_out_permanents
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import shared_card_by_ref_974c62ad as _card_by_ref
+from .card_lookup import card_by_ref_strict as _card_by_ref
+from .card_type_queries import (
+    card_has_type_via_parts as shared_card_has_type_via_parts,
+    card_type_parts_merged as shared_card_type_parts_merged,
+)
+from .event_logging import emit_log_event
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 
 # === p2_b3_36_runtime ===
@@ -60,62 +65,7 @@ P2_B3_36_OPS: frozenset[str] = frozenset({
 
 def _card_type_parts(host: Any, card: Any) -> tuple[set[str], set[str], set[str]]:
     """Return casefolded ``(types, subtypes, supertypes)`` for ``card``."""
-    eff_fn = getattr(host, "_effective_card_data", None)
-    if callable(eff_fn):
-        try:
-            eff = eff_fn(card)
-            if isinstance(eff, Mapping):
-                raw_tl = str(eff.get("type_line") or "")
-                types, subtypes, supertypes = type_parts(raw_tl)
-                t_set = {str(t).casefold() for t in types if t}
-                s_set = {str(s).casefold() for s in subtypes if s}
-                sup_set = {str(p).casefold() for p in supertypes if p}
-                if eff.get("types"):
-                    t_set |= {str(t).casefold() for t in eff["types"] if t}
-                if eff.get("subtypes"):
-                    s_set |= {str(s).casefold() for s in eff["subtypes"] if s}
-                if eff.get("supertypes"):
-                    sup_set |= {str(p).casefold() for p in eff["supertypes"] if p}
-                if t_set or s_set or sup_set:
-                    return t_set, s_set, sup_set
-        except Exception:
-            pass
-
-    chars = getattr(card, "characteristics", None)
-    if not isinstance(chars, Mapping):
-        ann = getattr(card, "annotations", None)
-        chars = ann if isinstance(ann, Mapping) else None
-    if isinstance(chars, Mapping):
-        t_set = {str(t).casefold() for t in (chars.get("types") or ()) if t}
-        s_set = {str(s).casefold() for s in (chars.get("subtypes") or ()) if s}
-        sup_set = {str(p).casefold() for p in (chars.get("supertypes") or ()) if p}
-        tl = str(chars.get("type_line") or "")
-        if tl:
-            types, subtypes, supertypes = type_parts(tl)
-            t_set |= {str(t).casefold() for t in types if t}
-            s_set |= {str(s).casefold() for s in subtypes if s}
-            sup_set |= {str(p).casefold() for p in supertypes if p}
-        if t_set or s_set or sup_set:
-            return t_set, s_set, sup_set
-
-    card_db = getattr(host, "card_db", None)
-    if card_db is not None and not getattr(card, "is_token", False):
-        name = getattr(card, "printed_name", None) or getattr(card, "name", None)
-        if name and hasattr(card_db, "lookup"):
-            try:
-                rec = card_db.lookup(str(name))
-                if rec is not None:
-                    tl = str(getattr(rec, "type_line", "") or "")
-                    if tl:
-                        types, subtypes, supertypes = type_parts(tl)
-                        return (
-                            {str(t).casefold() for t in types if t},
-                            {str(s).casefold() for s in subtypes if s},
-                            {str(p).casefold() for p in supertypes if p},
-                        )
-            except Exception:
-                pass
-    return set(), set(), set()
+    return shared_card_type_parts_merged(host, card, sources=("eff", "chars_or_ann"), type_parts_fn=type_parts, require_supertypes_for_return=True, fallback_mode="card_db_lookup")
 
 
 def _is_creature_card(host: Any, card: Any) -> bool:
@@ -169,31 +119,39 @@ def _effective_controller(host: Any, card: Any) -> str:
 
 
 def _card_colors(host: Any, card: Any) -> frozenset[str]:
-    eff_fn = getattr(host, "_effective_card_data", None)
-    if callable(eff_fn):
+    if card is None:
+        return frozenset()
+    vals: Any = None
+    fn = getattr(host, "_effective_card_data", None)
+    if callable(fn):
         try:
-            eff = eff_fn(card)
-            if isinstance(eff, Mapping) and eff.get("colors") is not None:
-                return frozenset(str(c).upper() for c in eff["colors"] if c)
+            data = fn(card)
+            if isinstance(data, Mapping) and isinstance(data.get("colors"), (list, tuple, set, frozenset)):
+                vals = data["colors"]
         except Exception:
             pass
-    chars = getattr(card, "characteristics", None)
-    if isinstance(chars, Mapping) and chars.get("colors") is not None:
-        return frozenset(str(c).upper() for c in chars["colors"] if c)
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping) and ann.get("colors") is not None:
-        return frozenset(str(c).upper() for c in ann["colors"] if c)
-    card_db = getattr(host, "card_db", None)
-    if card_db is not None and not getattr(card, "is_token", False):
+    if vals is None:
+        ch = getattr(card, "characteristics", None)
+        if isinstance(ch, Mapping) and isinstance(ch.get("colors"), (list, tuple, set, frozenset)):
+            vals = ch["colors"]
+    if vals is None:
+        ann = getattr(card, "annotations", None)
+        if isinstance(ann, Mapping) and isinstance(ann.get("colors"), (list, tuple, set, frozenset)):
+            vals = ann["colors"]
+    if vals is None and not getattr(card, "is_token", False):
+        db = getattr(host, "card_db", None)
         name = getattr(card, "printed_name", None) or getattr(card, "name", None)
-        if name and hasattr(card_db, "lookup"):
+        if db is not None and name and hasattr(db, "lookup"):
             try:
-                rec = card_db.lookup(str(name))
-                if rec is not None:
-                    return frozenset(str(c).upper() for c in (getattr(rec, "colors", ()) or ()) if c)
+                rec = db.lookup(str(name))
+                rc = getattr(rec, "colors", None) if rec is not None else None
+                if isinstance(rc, (list, tuple, set, frozenset)):
+                    vals = rc
             except Exception:
                 pass
-    return frozenset()
+    if vals is None:
+        return frozenset()
+    return frozenset(n for item in vals if (n := str(item).strip().upper()))
 
 
 
@@ -230,12 +188,9 @@ def _find_battlefield_card_by_id(state: Any, object_id: str, logical_object_id: 
 
 
 def _emit_event(sink: Any, code: str, summary: str, details: Mapping[str, Any]) -> None:
-    actor = details.get("actor")
-    actor_str = str(actor) if actor is not None else None
-    log_fn = getattr(sink, "_log", None)
-    if callable(log_fn):
-        log_fn(actor_str, code, summary, dict(details))
-        return
+    emit_log_event(
+        sink, code, summary, details, actor_from_details_keys=("actor",), cast_actor_str=True
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -717,48 +672,27 @@ P2_B3_42_OPS: frozenset[str] = frozenset(
 
 
 def _card_type_line(host: Any, card: Any) -> str:
-    eff = getattr(host, "_effective_card_data", None)
-    if callable(eff):
-        try:
-            data = eff(card)
-        except Exception:
-            data = None
-        if isinstance(data, Mapping):
-            tl = data.get("type_line")
-            if isinstance(tl, str) and tl.strip():
-                return tl
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        tl = ann.get("type_line")
-        if isinstance(tl, str) and tl.strip():
-            return tl
-    card_db = getattr(host, "card_db", None)
-    oracle_id = getattr(card, "oracle_id", None)
-    if card_db is not None and oracle_id:
-        rec = card_db.by_oracle_id(oracle_id)
-        if rec is not None and getattr(rec, "type_line", None):
-            return str(rec.type_line)
-    return ""
+    return effective_type_line(host, card)
 
 
 def is_creature_card(host: Any, card: Any) -> bool:
-    if card is None:
-        return False
-    tl = _card_type_line(host, card)
-    if tl:
-        types, _, _ = type_parts(tl)
-        return "creature" in types
-    return False
+    return shared_card_has_type_via_parts(
+        host,
+        card,
+        "creature",
+        card_type_line_fn=_card_type_line,
+        type_parts_fn=type_parts,
+    )
 
 
 def is_land_card(host: Any, card: Any) -> bool:
-    if card is None:
-        return False
-    tl = _card_type_line(host, card)
-    if tl:
-        types, _, _ = type_parts(tl)
-        return "land" in types
-    return False
+    return shared_card_has_type_via_parts(
+        host,
+        card,
+        "land",
+        card_type_line_fn=_card_type_line,
+        type_parts_fn=type_parts,
+    )
 
 
 def _parse_base_stat(value: Any) -> int | None:
@@ -1146,21 +1080,16 @@ def _execute_change_of_plans_discard(sink: Any, intent: ChangeOfPlansDiscardInte
         raise SemanticNodeError(f"Connive discard card {intent.discard_ref!r} is not owned by {intent.actor}")
 
     discard_is_nonland = not is_land_card(sink, discard_card)
-    move_fn = getattr(sink, "move_card", None)
-    if callable(move_fn):
-        move_fn(
-            discard_card.object_id,
+    dispatch_zone_move(
+        sink,
+        discard_card,
+        ZoneMoveRequest(
+            str(discard_card.object_id),
             "graveyard",
-            controller=discard_card.owner,
+            controller=str(getattr(discard_card, "owner", "") or "") or None,
             reason=f"{intent.reason} (connive discard)",
-        )
-    else:
-        hand = sink.state.players[intent.actor].zones["hand"]
-        if discard_card.object_id in hand:
-            hand.remove(discard_card.object_id)
-        gy = sink.state.players[discard_card.owner].zones["graveyard"]
-        gy.append(discard_card.object_id)
-        discard_card.zone = "graveyard"
+        ),
+    )
 
     counter_added = False
     target_card = _card_by_ref(sink, intent.target_ref)

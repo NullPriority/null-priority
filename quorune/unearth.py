@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-"""Typed ordinary fixed-mana Unearth activation and resolution ownership."""
+"""Typed fixed mana and energy Unearth activation and resolution ownership."""
 
 from dataclasses import dataclass
 import re
@@ -22,6 +22,14 @@ from .zone_object_state import mark_card_unearthed
 
 UNEARTH_ABILITY_HANDLER_ID = "ability.activated.unearth.v1"
 UNEARTH_CAPABILITY_ID = "activation.unearth.fixed_mana"
+ENERGY_UNEARTH_HANDLER_ID = "ability.activated.unearth.v2"
+ENERGY_UNEARTH_CAPABILITY = "activation.unearth.energy_payment"
+ENERGY_UNEARTH_TEMPLATE = "fixed-energy-unearth-v2"
+ENERGY_UNEARTH_DEPENDENCIES = (
+    ENERGY_UNEARTH_CAPABILITY, "activation.energy.fixed_payment", UNEARTH_CAPABILITY_ID,
+)
+ENERGY_UNEARTH_PRICE = "Pay eight {E}"
+ENERGY_UNEARTH_MATERIAL = "Unearth\u2014" + ENERGY_UNEARTH_PRICE + "."
 UNEARTH_EFFECT_HANDLER_ID = "generic.unearth.v1"
 UNEARTH_EFFECT_OPERATION = "unearth"
 UNEARTH_MECHANIC_ID = "unearth"
@@ -31,6 +39,10 @@ _ORDINARY_UNEARTH = re.compile(
     re.IGNORECASE,
 )
 _MANA_FIELDS = ("GENERIC", "W", "U", "B", "R", "G", "C")
+_UNEARTH_RESULT = (
+    "Return this card from your graveyard to the battlefield "
+    "with Unearth's haste, delayed exile, and leave replacement."
+)
 
 
 class UnearthError(ValueError):
@@ -172,13 +184,54 @@ class OrdinaryUnearthAbilitySpec:
             line_index=self.line_index,
             oracle_line=self.oracle_line,
             cost_text=self.cost_text,
-            effect_text=(
-                "Return this card from your graveyard to the battlefield "
-                "with Unearth's haste, delayed exile, and leave replacement."
-            ),
+            effect_text=_UNEARTH_RESULT,
             zones=("graveyard",),
             mana=thaw_value(self.mana_cost),
             sorcery_speed=True,
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class EnergyUnearthAbilitySpec:
+    """The printed nonmana price has no optional or default mana representation."""
+
+    ability_id: str
+    line_index: int
+    oracle_line: str
+    cost_text: str
+    energy_payment: int
+    schema_version: int = 2
+
+    def __post_init__(self) -> None:
+        if (type(self.schema_version) is not int or self.schema_version != 2
+                or type(self.line_index) is not int or self.line_index < 0
+                or self.ability_id != f"ab{self.line_index + 1}"):
+            raise UnearthError("Energy Unearth requires its version and printed line identity")
+        if (type(self.energy_payment) is not int or self.energy_payment != 8
+                or self.cost_text != ENERGY_UNEARTH_PRICE or type(self.oracle_line) is not str
+                or self.oracle_line not in (ENERGY_UNEARTH_MATERIAL, ENERGY_UNEARTH_MATERIAL + (
+                    " (Pay eight energy counters: Return this card from your graveyard to the battlefield. "
+                    "It gains haste. Exile it at the beginning of the next end step or if it would leave "
+                    "the battlefield. Unearth only as a sorcery.)"
+                ))):
+            raise UnearthError("Energy Unearth requires exactly the printed eight-energy price")
+
+    @classmethod
+    def from_dict(cls, value: Mapping[str, Any]) -> "EnergyUnearthAbilitySpec":
+        _exact_fields(value, {"ability_id", "line_index", "oracle_line", "cost_text",
+                              "energy_payment", "schema_version"}, field="energy Unearth descriptor")
+        return cls(**value)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"schema_version": self.schema_version, "ability_id": self.ability_id,
+                "line_index": self.line_index, "oracle_line": self.oracle_line,
+                "cost_text": self.cost_text, "energy_payment": self.energy_payment}
+
+    def to_activated_ability(self) -> ActivatedAbility:
+        return ActivatedAbility(
+            ability_id=self.ability_id, line_index=self.line_index, oracle_line=self.oracle_line,
+            cost_text=self.cost_text, effect_text=_UNEARTH_RESULT, zones=("graveyard",),
+            mana=dict.fromkeys(_MANA_FIELDS, 0), sorcery_speed=True, energy_payment=self.energy_payment,
         )
 
 
@@ -205,11 +258,12 @@ def compile_ordinary_unearth_ability(
 
 
 def ordinary_unearth_handler_descriptor(
-    spec: OrdinaryUnearthAbilitySpec,
+    spec: OrdinaryUnearthAbilitySpec | EnergyUnearthAbilitySpec,
 ) -> dict[str, Any]:
     return {
-        "handler_id": UNEARTH_ABILITY_HANDLER_ID,
-        "schema_version": 1,
+        "handler_id": (ENERGY_UNEARTH_HANDLER_ID if isinstance(spec, EnergyUnearthAbilitySpec)
+                       else UNEARTH_ABILITY_HANDLER_ID),
+        "schema_version": spec.schema_version,
         "event": "activate",
         REQUIRES_COMPLETE_CARD_PROGRAM_FIELD: True,
         "ability": spec.to_dict(),
@@ -385,6 +439,13 @@ def resolve_unearth_intent(
 
 
 __all__ = [
+    "ENERGY_UNEARTH_HANDLER_ID",
+    "ENERGY_UNEARTH_CAPABILITY",
+    "ENERGY_UNEARTH_DEPENDENCIES",
+    "ENERGY_UNEARTH_TEMPLATE",
+    "ENERGY_UNEARTH_MATERIAL",
+    "ENERGY_UNEARTH_PRICE",
+    "EnergyUnearthAbilitySpec",
     "compile_ordinary_unearth_ability",
     "OrdinaryUnearthAbilitySpec",
     "ordinary_unearth_handler_descriptor",

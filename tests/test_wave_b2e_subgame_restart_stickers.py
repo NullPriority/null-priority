@@ -5,7 +5,6 @@ import unittest
 from unittest.mock import patch
 
 from quorune.errors import GameRuleError
-from quorune.game_frame import GameFrame, Position
 from quorune.rules import name_stickers as stickers
 from quorune.rules.name_sticker_sheets import NAME_STICKER_SHEETS
 from tests.test_subgame_transfer import _end, _finish, _parent, _start

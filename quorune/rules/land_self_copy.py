@@ -6,6 +6,7 @@ from collections.abc import Mapping
 
 from ..compiler.direct_target import DirectPermanentTargetSpec
 from ..replacement.immutable import thaw_value
+from .rdup_5_common import is_closed_native_program
 
 
 LAND_SELF_COPY_VERSION = "land_self_copy_version"
@@ -86,8 +87,4 @@ def land_self_copy_runtime_dependencies(program):
 
 
 def is_closed_land_self_copy_program(program) -> bool:
-    try:
-        required = land_self_copy_runtime_dependencies(program)
-    except (KeyError, TypeError, ValueError):
-        return False
-    return bool(required) and set(required).issubset(program.capability_dependencies)
+    return is_closed_native_program(land_self_copy_runtime_dependencies, program)

@@ -9,8 +9,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from common import reset_rules_fixture_session
-from common import ROOT, keep_all, make_session, load_fixture_decks, add_fixture_permanent
+from common import ROOT, load_fixture_decks, add_fixture_permanent, pass_fixture_stack
+from test_fixed_combat_entry_keyword_lifecycles import entry_fixtures, entry_game, ENTRY_ABILITIES
 from quorune.affected_permanents import (
     AffectedPermanentSetSpec,
     PermanentControllerRelation,
@@ -55,8 +55,16 @@ from quorune.semantic_runtime.counter_placement_handlers import (
 from quorune.semantic_runtime.executor import execute_intent_plan
 from quorune.semantics import SemanticProgram
 from scripts.build_test_database import build_fixture_database
+from fixture_db_support import build_fixture_card_database
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from tests.engine_card_fixture_support import make_object_query_row
+from stack_item_support import make_rules_fixture_session
+from engine_advance_support import (
+    enter_main_grant_and_reset_checkpoint,
+    reset_session_checkpoint_and_logs,
+    set_phase_step,
+)
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -79,15 +87,7 @@ def _projected_string_values(value: object) -> set[str]:
 
 
 def focused_card_database(directory: str) -> CardDatabase:
-    database = Path(directory) / "fixed-counter-placement-sets.sqlite3"
-    build_fixture_database(
-        [
-            ROOT / "tests" / "fixtures" / "scryfall-exact-lists.json",
-            ROOT / "tests" / "fixtures" / "counter-replacement-cards.json",
-        ],
-        database,
-    )
-    return CardDatabase(database)
+    return build_fixture_card_database(directory, "fixed-counter-placement-sets.sqlite3", ('scryfall-exact-lists.json', 'counter-replacement-cards.json', *entry_fixtures(directory)))
 
 
 class _SnapshotQuery:
@@ -119,14 +119,10 @@ def _row(
     counters: dict[str, int] | None = None,
     entered_this_turn: bool = False,
 ) -> ObjectQueryResult:
-    return ObjectQueryResult(
-        object_id=f"object:{ref}",
-        logical_object_id=f"logical:{ref}",
-        ref=ref,
-        printed_name=ref,
+    return make_object_query_row(
+        ref,
         owner=controller,
         controller=controller,
-        zone="battlefield",
         types=types,
         subtypes=subtypes,
         token=token,
@@ -550,16 +546,9 @@ class FixedCounterPlacementSetRuntimeTests(unittest.TestCase):
     tearDownClass = native_database_teardown()
 
     def session(self, seed: int, *, players: int = 4):
-        session = make_session(
-            self.db,
-            self.mishra,
-            self.zimone,
-            players=players,
-            seed=seed,
-            auto_pass_empty=False,
+        return make_rules_fixture_session(
+            self.db, self.mishra, self.zimone, players=players, seed=seed, reset_mode="base",
         )
-        keep_all(session)
-        return reset_rules_fixture_session(session)
 
     def add_permanent(
         self,
@@ -617,6 +606,185 @@ class FixedCounterPlacementSetRuntimeTests(unittest.TestCase):
             "counter": "+1/+1",
             "amount": 1,
         }
+
+    def test_heroentry_pair_doubling_and_denial(self):
+        for observer, change, expected in (("Doubling Season", False, (2, 2)),
+                                           ("Doubling Season", True, (2, 1)),
+                                           ("Doc Samson, Super Psychiatrist", True, (2, 1)),
+                                           ("Solemnity", False, (0, 0))):
+            with self.subTest(observer=observer, change=change):
+                game, leader, entrant = entry_game(self, observers=(("A", observer),))
+                if change:
+                    game.engine.change_control(entrant.object_id, "B")
+                pass_fixture_stack(game)
+                self.assertEqual(expected, tuple(c.counters.get("+1/+1", 0) for c in (leader, entrant)))
+                self.assertTrue(ENTRY_ABILITIES <= set(game.engine._combat_keywords(entrant)))
+
+    def test_heroentry_pair_order_and_publication(self):
+        from quorune.semantic_choices import counter_intent_host
+
+        game, leader, entrant = entry_game(self)
+        observations = []
+        place = counter_intent_host.place_counters_on_refs
+
+        def observe(host, **kwargs):
+            observations.append((kwargs["object_refs"], kwargs["source_ref"], kwargs["amount"],
+                                 set(host._combat_keywords(entrant)), host.state.pending_decision))
+            return place(host, **kwargs)
+
+        with patch.object(counter_intent_host, "place_counters_on_refs", observe):
+            pass_fixture_stack(game)
+        self.assertEqual([(entrant.ref,), (leader.ref,)], [tuple(row[0]) for row in observations])
+        for _, source, amount, abilities, decision in observations:
+            self.assertEqual((leader.ref, 1, None), (source, amount, decision))
+            self.assertTrue(ENTRY_ABILITIES <= abilities)
+        self.assertEqual([entrant.ref, leader.ref], [event.details["object"] for event in game.state.events
+                                                    if event.code == "counter.add"])
+
+    def test_heroentry_pair_failure_restore(self):
+        from quorune.semantic_choices import counter_intent_host
+
+        for position in (1, 2):
+            with self.subTest(position=position):
+                game, leader, entrant = entry_game(self)
+                scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "pass"})
+                before = authoritative_state_hash(game.state), tuple(game.commands), tuple(game.decisions)
+                reached = []
+                place = counter_intent_host.place_counters_on_refs
+
+                def fail(host, **kwargs):
+                    reached.append(tuple(kwargs["object_refs"]))
+                    if len(reached) == position:
+                        self.assertTrue(ENTRY_ABILITIES <= set(host._combat_keywords(entrant)))
+                        self.assertEqual(position - 1, entrant.counters.get("+1/+1", 0))
+                        raise GameRuleError("Injected counter failure")
+                    return place(host, **kwargs)
+
+                with patch.object(counter_intent_host, "place_counters_on_refs", fail):
+                    result = game.act("pilot:B", {"action_id": "pass"})
+                self.assertEqual([(entrant.ref,), (leader.ref,)][:position], reached)
+                self.assertFalse(result.ok)
+                self.assertEqual(before, (authoritative_state_hash(game.state), tuple(game.commands), tuple(game.decisions[:-1])))
+                self.assertFalse(game.decisions[-1]["accepted"])
+                scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "pass"})
+                for recipient in (leader, entrant):
+                    self.assertEqual({"+1/+1": 1}, game.state.cards[recipient.object_id].counters)
+
+    def test_heroentry_pair_order_and_resume(self):
+        from quorune.session import CommanderSession
+
+        observers = (("A", "Doubling Season"), ("A", "Doc Samson, Super Psychiatrist"))
+        game, leader, entrant = entry_game(self, observers=observers)
+        for seat in ("A", "B"):
+            scenario.accepted_action(self, game.act, f"pilot:{seat}", {"action_id": "pass"})
+        self.assertEqual("replacement.order", game.state.pending_decision.kind)
+        self.assertTrue(ENTRY_ABILITIES <= set(game.engine._combat_keywords(entrant)))
+        self.assertFalse(leader.counters or entrant.counters)
+        self.assertNotIn("replacement.order", json.dumps(game.packet("pilot:B", full=True)))
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "suspended"
+            game.save(path)
+            totals = set()
+            for index in (0, 1):
+                resumed = CommanderSession.load(self.db, path)
+                for _ in (entrant, leader):
+                    options = resumed.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
+                    self.assertEqual(2, len(options), options)
+                    selected = options[index]
+                    command = {"action_id": "choose", "replacement": selected["id"]}
+                    before = authoritative_state_hash(resumed.state)
+                    scenario.rejected_action(self, resumed.act, "pilot:B", command)
+                    self.assertEqual(before, authoritative_state_hash(resumed.state))
+                    scenario.accepted_action(self, resumed.act, "pilot:A", command)
+                self.assertFalse(resumed.state.stack)
+                results = [resumed.state.cards[card.object_id].counters for card in (entrant, leader)]
+                self.assertEqual(results[0], results[1])
+                totals.add(results[0]["+1/+1"])
+                self.assertEqual(2, len([e for e in resumed.state.events if e.code == "counter.add"]))
+
+            self.assertEqual({3, 4}, totals)
+
+    def test_heroentry_pair_paid_x_isolation(self):
+        from quorune.rules.counter_placement_capability_shapes import (
+            entrant_source_runtime_dependencies, entrant_source_counters,
+        )
+        from quorune.rules.entrant_x_reflexive import entrant_x_condition
+
+        game, _, _ = entry_game(self)
+        program = game.engine.semantics.get(game.state.stack[-1].semantic_key)
+        self.assertIn("counter.producer.fixed_event_object", entrant_source_runtime_dependencies(program))
+        for changes in ({"event_condition": entrant_x_condition()}, {"event": "creature.enter"},
+                        {"cost_schema": {"mana": "{X}"}}, {"effects": entrant_source_counters()},
+                        {"effects": (*program.effects[:3], {**program.effects[3], "amount": True})}):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                entrant_source_runtime_dependencies(replace(program, **changes))
+
+    def test_visible_creatures_publish_one_complete_counter_instruction(self):
+        from quorune import counter_placement_events
+        from quorune.affected_permanents import bind_creature_set
+
+        session = self.session(12280871)
+        engine = session.engine
+        cards = tuple(self.add_permanent(engine, name="Scute Swarm", seat=seat, ref=f"visible-{idx}")
+                      for idx, seat in enumerate(("A", "A", "A", "B")))
+        spec = self.creature_set(PermanentControllerRelation.ACTOR)
+        selected = frozenset((c.object_id, c.logical_object_id, c.ref) for c in cards[:2])
+        narrowed = bind_creature_set(spec, selected=selected)
+        plan = FixedCounterPlacementSetHandler().lower(self.effect(spec), self.context())
+        intent = replace(plan.intents[0], spec=narrowed, amount=3)
+        observed = []
+        dispatch = counter_placement_events.dispatch_committed_counter_events
+
+        def observe(host, prepared, results, **kwargs):
+            observed.append((tuple(c.counters.get("+1/+1", 0) for c in cards),
+                             frozenset(r.object_id for r in results)))
+            return dispatch(host, prepared, results, **kwargs)
+
+        with patch.object(counter_placement_events, "dispatch_committed_counter_events", observe):
+            execute_intent_plan(engine, replace(plan, intents=(intent,)))
+        self.assertEqual([((3, 3, 0, 0), frozenset(c.object_id for c in cards[:2]))], observed)
+        self.assertEqual(2, sum(event.code == "counter.add" and event.details["placed"] == 3
+                                for event in engine.state.events))
+
+    def test_visible_creatures_reject_an_obsolete_incarnation_before_any_placement(self):
+        from quorune.affected_permanents import bind_creature_set
+
+        engine = self.session(12280872).engine
+        cards = tuple(self.add_permanent(engine, name="Scute Swarm", seat="A", ref=f"stale-{i}")
+                      for i in range(2))
+        first, second = cards
+        spec = self.creature_set(PermanentControllerRelation.ACTOR)
+        selected = frozenset(((first.object_id, first.logical_object_id, first.ref),
+                              (second.object_id, second.logical_object_id + "-gone", second.ref)))
+        bound = bind_creature_set(spec, selected=selected)
+        plan = FixedCounterPlacementSetHandler().lower(self.effect(spec), self.context())
+        before = authoritative_state_hash(engine.state)
+        with self.assertRaises(GameRuleError):
+            execute_intent_plan(engine, replace(plan, intents=(replace(plan.intents[0], spec=bound),)))
+        self.assertEqual(before, authoritative_state_hash(engine.state))
+
+    def test_named_counter_intent_preserves_literal_and_denies_unbound_placement(self):
+        from quorune.semantic_choices.intent_replacement import validate_semantic_intent_identity
+        from quorune.semantic_choices.intent_replacement_identity import semantic_intent_identity
+
+        spec = self.creature_set(PermanentControllerRelation.ACTOR)
+        plan = FixedCounterPlacementSetHandler().lower(self.effect(spec), self.context())
+        base = plan.intents[0]
+        intent = replace(base, rules_name="Scute Swarm", amount=3)
+        kind, identity = semantic_intent_identity(intent)
+        self.assertEqual("Scute Swarm", identity["rules_name"])
+        self.assertEqual(identity, validate_semantic_intent_identity(kind, identity))
+        self.assertNotIn("rules_name", semantic_intent_identity(base)[1])
+        for fields_index, fields in enumerate((dict(rules_name=" "), dict(rules_name=True), dict(amount=True),
+                       dict(counter_name="charge"), dict(spec=self.creature_set(PermanentControllerRelation.ANY)))):
+            with self.subTest(fields_index=fields_index), self.assertRaises(ValueError):
+                replace(intent, **fields)
+        engine = self.session(12280873).engine
+        self.add_permanent(engine, name="Scute Swarm", seat="A", ref="named-unauthorized")
+        before = authoritative_state_hash(engine.state)
+        with self.assertRaises(GameRuleError):
+            execute_intent_plan(engine, replace(plan, intents=(intent,)))
+        self.assertEqual(before, authoritative_state_hash(engine.state))
 
     def test_fixed_counter_set_resolves_canonical_apnap_batch(self):
         session = self.session(12280801)
@@ -915,9 +1083,7 @@ class FixedCounterPlacementSetRuntimeTests(unittest.TestCase):
                 context={"trigger_target_selection_pending": True},
             )
         )
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
         self.assertTrue(engine._begin_pending_trigger_target_selection())
         projector = StateProjector(self.db, engine.state)
         decision = projector._decision("pilot:A")
@@ -932,9 +1098,7 @@ class FixedCounterPlacementSetRuntimeTests(unittest.TestCase):
         }
         projected_values = _projected_string_values(decision)
         self.assertTrue(hidden_refs.isdisjoint(projected_values))
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         result = scenario.accepted_action(self, session.act,
             "pilot:A", {"action_id": "choose", "targets": ["B"]}
@@ -1041,14 +1205,7 @@ class FixedCounterPlacementSetRuntimeTests(unittest.TestCase):
                             visibility=list(engine.seats),
                         )
                     )
-                    engine.state.active_player = "A"
-                    engine.state.phase = "precombat_main"
-                    engine.state.step = "main"
-                    engine._grant_priority("A")
-                    engine._issue_priority("A")
-                    session.initial_checkpoint = checkpoint_envelope(engine.state)
-                    session.commands.clear()
-                    session.decisions.clear()
+                    enter_main_grant_and_reset_checkpoint(session, 'A', checkpoint_fn=checkpoint_envelope)
                     for seat in engine.seats:
                         res = session.act(f"pilot:{seat}", {"action_id": "pass"})
                         self.assertTrue(res.ok, res.summary)

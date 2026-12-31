@@ -32,9 +32,8 @@ from quorune.rules.p2_b1_w05 import (
     should_enter_with_flying_counter,
     state_replay_hash,
 )
-import atexit
 from tempfile import TemporaryDirectory
-from scripts.build_test_database import build_fixture_database
+from tests.session_fixture_support import open_recovery_db
 
 _RECOVERY_FIXTURE_PATH = Path(__file__).resolve().parent / "fixtures" / "functional01-recovery-cards.json"
 _RECOVERY_TMPDIR: TemporaryDirectory[str] | None = None
@@ -42,15 +41,7 @@ _RECOVERY_DB_PATH: Path | None = None
 
 
 def _open_recovery_db() -> CardDatabase:
-    global _RECOVERY_TMPDIR, _RECOVERY_DB_PATH
-    if _RECOVERY_DB_PATH is None:
-        _RECOVERY_TMPDIR = TemporaryDirectory(ignore_cleanup_errors=True)
-        atexit.register(_RECOVERY_TMPDIR.cleanup)
-        _RECOVERY_DB_PATH = Path(_RECOVERY_TMPDIR.name) / "functional01-recovery.sqlite3"
-        build_fixture_database([_RECOVERY_FIXTURE_PATH], _RECOVERY_DB_PATH)
-    db = CardDatabase(_RECOVERY_DB_PATH)
-    atexit.register(db.close)
-    return db
+    return open_recovery_db(fixture_path=_RECOVERY_FIXTURE_PATH, db_name="functional01-recovery.sqlite3")
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b1_w05.json"
@@ -149,6 +140,16 @@ class P2B1W05SpecAndCatalogTests(unittest.TestCase):
             ir = compile_oracle_card(card, capability_registry=reg, capability_profile="commander_review")
             nodes = ir.faces[0].nodes
             with self.subTest(card=name):
+                if name == "Veiled Ascension":
+                    from wire_assertion_support import assert_blocked_wire_boundary
+
+                    self.assertFalse(any(node.exact for node in nodes))
+                    self.assertEqual([n.template_id for n in nodes[:2]], [None, None])
+                    wire = assert_blocked_wire_boundary(
+                        self, ir, 2, "fixed-typed-effect-step-trigger-v1", "mechanic:cloak",
+                        registry=reg, profile="commander_review",
+                    )
+                    nodes = wire.nodes
                 self.assertEqual([n.template_id for n in nodes], expected_templates[name])
                 if name in {"Admiral Brass, Unsinkable", "Shaun, Father of Synths", "The Motherlode, Excavator"}:
                     self.assertEqual("exact", ir.status, ir.material_residuals)

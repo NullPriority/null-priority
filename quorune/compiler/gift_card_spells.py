@@ -22,6 +22,7 @@ from ..rules.gift_fish_spells import (
     gift_fish_counter_return_effects, gift_fish_target_schema,
 )
 from .dependency_gate import explicit_capabilities_gate
+from .gated_node import build_gated_spell_node
 from .ir_model import OracleFaceIR, OracleNode, SourceSpan, append_residual
 
 
@@ -155,19 +156,13 @@ def compile_gift_card_face(*, record, face_id, face_name, oracle_text, material_
     if form is None:
         return None
     template, effects, targets, cost, mechanics, dependencies = form
-    gate = explicit_capabilities_gate(
-        dependencies, capability_registry=capability_registry, capability_profile=capability_profile,
-    )
     span = SourceSpan(first[2].start, second[2].end, first[2].line)
-    residual_ids = (
-        gate.blocked_residuals(residuals, text=oracle_text, span=span,
-                         reason="The Gift spell requires current declaration and complete resolution authority",)
-    )
-    node = OracleNode(
-        node_id=f"{face_id}:n1", kind="spell_ability", text=oracle_text, span=span,
-        active_zone="stack", event="resolve", lowerable=True, exact=not residual_ids,
+    node = build_gated_spell_node(
+        node_id=f"{face_id}:n1", line=oracle_text, span=span,
+        dependencies=dependencies, capability_registry=capability_registry,
+        capability_profile=capability_profile, residuals=residuals,
+        reason="The Gift spell requires current declaration and complete resolution authority",
         template_id=template, effects=effects, target_schema=targets, mechanics=mechanics, cost=cost,
-        residual_ids=residual_ids, **gate.node_capabilities(),
     )
     return OracleFaceIR(
         face_id=face_id, face_name=face_name, oracle_text=oracle_text,
@@ -301,8 +296,15 @@ def compile_permanent_gift_etb_trigger_node(
     closure_profile: str | None = None
     closure_fingerprint: str | None = None
     if capability_registry is not None and capability_profile is not None:
+        delivery = ()
+        if kind is GiftKind.CARD:
+            delivery = ("zone.draw.library_to_hand",)
+        elif kind in (GiftKind.FISH, GiftKind.OCTOPUS):
+            from ..rules.token_creation_capability_shapes import token_definition_payload_dependencies
+
+            delivery = token_definition_payload_dependencies(effect)
         gate = explicit_capabilities_gate(
-            (GIFT_CARD_CAPABILITY, "zone.draw.library_to_hand") if kind is GiftKind.CARD else (GIFT_CARD_CAPABILITY,),
+            (GIFT_CARD_CAPABILITY, *delivery),
             capability_registry=capability_registry,
             capability_profile=capability_profile,
         )

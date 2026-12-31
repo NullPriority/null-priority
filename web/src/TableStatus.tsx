@@ -1,11 +1,9 @@
 import type { JsonValue, LegalAction } from "./generated/protocol";
 import { ManaText } from "./ManaText";
+import { asRecord } from "./CardSurface";
 export { SeatManaPool } from "./SeatManaPool";
 
 
-function asRecord(value: JsonValue): Record<string, JsonValue> {
-  return value && !Array.isArray(value) && typeof value === "object" ? value : {};
-}
 
 
 export function CommanderDamage({ seat, value }: { seat: string; value: JsonValue }) {

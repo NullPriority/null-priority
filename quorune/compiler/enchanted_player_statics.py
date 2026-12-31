@@ -7,6 +7,7 @@ from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE,ability_fragme
 from ..enchanted_player_model import (EnchantedPlayerAttackRequirementSpec,ENCHANTED_PLAYER_ATTACK_CAPABILITY,
     ENCHANTED_PLAYER_ATTACK_HANDLER,ENCHANTED_PLAYER_CHARACTERISTICS_CAPABILITY,ENCHANTED_PLAYER_CHARACTERISTICS_HANDLER)
 from .static_runtime_nodes import runtime_handler_node
+from .descriptor_template_common import descriptor_envelope
 
 
 def enchanted_player_static_node(**values):
@@ -16,8 +17,11 @@ def enchanted_player_static_node(**values):
     body=match['body'];nonlegendary=match['nonlegendary'] is not None
     if re.fullmatch(r'attack each combat if able',body,re.I):
         if nonlegendary:return None
-        descriptor={'handler_id':ENCHANTED_PLAYER_ATTACK_HANDLER,'schema_version':1,'event':'characteristics.evaluate',
-            'fragment':ability_fragment_to_dict(EnchantedPlayerAttackRequirementSpec())}
+        descriptor=descriptor_envelope(
+            ENCHANTED_PLAYER_ATTACK_HANDLER,
+            'characteristics.evaluate',
+            fragment=ability_fragment_to_dict(EnchantedPlayerAttackRequirementSpec()),
+        )
         capabilities=(ENCHANTED_PLAYER_ATTACK_CAPABILITY,'combat.declaration.typed_components')
         coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,)
     else:
@@ -34,8 +38,12 @@ def enchanted_player_static_node(**values):
             if part.casefold()=='lose all creature types':
                 modifier['type_operations'].append({'op':'remove_types','field':'subtypes','values':sorted(s.title() for s in CREATURE_SUBTYPES)})
             elif not _setting_part(modifier,part):return None
-        descriptor={'handler_id':ENCHANTED_PLAYER_CHARACTERISTICS_HANDLER,'schema_version':1,'event':'characteristics.evaluate',
-            'target':{'nonlegendary':nonlegendary},'modifier':modifier}
+        descriptor=descriptor_envelope(
+            ENCHANTED_PLAYER_CHARACTERISTICS_HANDLER,
+            'characteristics.evaluate',
+            target={'nonlegendary':nonlegendary},
+            modifier=modifier,
+        )
         try:EnchantedPlayerCharacteristicsHandler().validate(descriptor)
         except (TypeError,ValueError):return None
         capabilities=(ENCHANTED_PLAYER_CHARACTERISTICS_CAPABILITY,SETTING_CAPABILITY)

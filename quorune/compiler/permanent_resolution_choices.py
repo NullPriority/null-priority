@@ -12,7 +12,8 @@ from ..rules.permanent_resolution_choices import (
     SPARE_PERMANENT_MECHANICS, spare_permanent_destruction_choice, token_then_vigilance_counter_dependencies,
 )
 from . import regex_working_set as re
-from _quorune_rules_native import native_spare_destruction_text
+from ..native_rules import native
+native_spare_destruction_text = native.native_spare_destruction_text
 from .fixed_effect_clause_sequences import FIXED_EFFECT_CLAUSE_SEQUENCE_MECHANIC
 from .token_templates import fixed_token_creation_effect_template
 
@@ -35,7 +36,8 @@ def permanent_resolution_choice_template(text):
         return None
     normalized = " ".join(text.casefold().split())
     if normalized.startswith("you may put two +1/+1 counters"):
-        from _quorune_rules_native import native_optional_counter_then_stats
+        from ..native_rules import native
+        native_optional_counter_then_stats = native.native_optional_counter_then_stats
         from ..rules.permanent_resolution_choices import optional_counter_then_stats
 
         if native_optional_counter_then_stats(normalized):
@@ -51,7 +53,8 @@ def permanent_resolution_choice_template(text):
         mechanics = (*destroy.mechanics, "cr-122-counters", "menace", FIXED_EFFECT_CLAUSE_SEQUENCE_MECHANIC)
         return "fixed-destroy-then-menace-counter-choice-v1", effects, destroy.target_schema, mechanics
     if normalized.startswith("put a shield counter "):
-        from _quorune_rules_native import native_controlled_creature_shield_counter_text
+        from ..native_rules import native
+        native_controlled_creature_shield_counter_text = native.native_controlled_creature_shield_counter_text
 
         if native_controlled_creature_shield_counter_text(normalized):
             return ("fixed-controlled-creature-shield-counter-choice-v6",

@@ -12,15 +12,13 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.announced_x_token_threshold import (
     CAPABILITY, TEMPLATE, announced_x_token_threshold_effect,
     announced_x_token_threshold_payload_dependencies, bound_announced_x_token_threshold_branch,
 )
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from fixture_db_support import attach_fixture_db_deck
 
 
 FINALE = "Finale of Glory"
@@ -47,12 +45,12 @@ class AnnouncedXTokenThresholdTests(InheritedNativeFixture, unittest.TestCase):
             files.append(file)
         path = folder / "announced-x-tokens.sqlite3"
         build_fixture_database(files, path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Announced token threshold", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+        attach_fixture_db_deck(
+            cls,
+            path,
+            'Announced token threshold',
+            commander='Isamaru, Hound of Konda',
+        )
 
     def test_finale_of_glory_uses_the_announced_x_at_zero_nine_and_ten(self):
         from quorune.record import authoritative_state_hash

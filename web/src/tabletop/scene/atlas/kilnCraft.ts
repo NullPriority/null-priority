@@ -1,5 +1,5 @@
 import {metal,shine,tau,type Paint,type Sculpt,type V} from "../characters/sculpt";
-import {hash} from "./motionMath";
+import {hash} from "./motionMath.ts";
 
 const {sin,cos,PI}=Math;
 const copper=metal("#ae643c"), rim=metal("#dca55e"), iron=metal("#28252e"),verdigris=metal("#327177");

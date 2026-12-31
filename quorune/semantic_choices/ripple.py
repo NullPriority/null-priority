@@ -7,14 +7,17 @@ from ..semantic_runtime.intents import RevealLibraryCardsIntent
 from ..rules.library_selection import LibrarySelectionObjectIdentity
 from ..rules.ripple import decode_revealed_library_cast,decode_ripple_instruction
 from ..rules.revealed_library_cast import (
-    ATTACK_POWER_LOOK_COUNT, AttackingPowerLibraryLook, EnergyActivationLibraryLook, HandCastRevealSnapshot,
+    ODD_CAST_SOURCE, ATTACK_POWER_LOOK_COUNT, AttackingPowerLibraryLook, EnergyActivationLibraryLook,
 )
 from ..rules.ripple_resolution_model import (
     RIPPLE_STATE_FIELD,RippleResolutionState,ResolveRippleCastIntent,RippleBottomIntent,
 )
 from .model import (
-    AutoContinue,ScalarChoice,ReferenceSetChoice,CastOrDeclineChoice,
-    SemanticChoicePreparation,SemanticChoiceCompletion,SemanticChoiceRequest,SemanticChoiceError,
+    ScalarChoice,
+    ReferenceSetChoice,
+    CastOrDeclineChoice,
+    SemanticChoiceCompletion,
+    SemanticChoiceError,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
 
@@ -42,21 +45,37 @@ def _revealed_prefix(query, actor, count):
     return tuple(identities)
 
 
+def _draw_one(actor):
+    return (FrozenMap({"op": "draw", "player": actor, "count": 1, "private": True}),)
+
+
+def _end_public_top(state):
+    actor = state.actor
+    return RevealLibraryCardsIntent(
+        actor, actor, actor, (state.looked[0].ref,), "End the top card reveal",
+        public=True, end_public_top_visibility=True, public_top_stack_ref=state.stack_ref,
+    )
+
+
 def _prepare_mandatory_reveal(effect, context, source):
     actor = context.actor
     private = isinstance(source, (AttackingPowerLibraryLook, EnergyActivationLibraryLook))
-    count = ATTACK_POWER_LOOK_COUNT if private else source.mana_value
+    odd = source == ODD_CAST_SOURCE
+    count = 1 if odd else ATTACK_POWER_LOOK_COUNT if private else source.mana_value
     looked = _revealed_prefix(context.query, actor, count)
     if not looked:
         return automatic_preparation(
             continuation_effect=FrozenMap(effect),
+            prepend_effects=_draw_one(actor) if odd else (),
             reason="The library is empty." if private else "There are no cards to reveal.",
         )
     state = RippleResolutionState(None, source, context.stack_ref, looked, actor=actor)
-    reveal = RevealLibraryCardsIntent(actor, actor, actor, tuple(i.ref for i in looked),
-                                      "Look at the top six cards" if private else "Reveal the committed mana value",
-                                      public=not private, announce_public_prefix=not private,
-                                      retain_public_top_visibility=not private)
+    reason = "Look at the top six cards" if private else "Reveal the committed mana value"
+    reveal = RevealLibraryCardsIntent(
+        actor, actor, actor, tuple(i.ref for i in looked), "Reveal the top card" if odd else reason,
+        public=not private, announce_public_prefix=not private, retain_public_top_visibility=not private,
+        public_top_stack_ref=state.stack_ref if odd else None,
+    )
     return automatic_preparation(
         continuation_effect=FrozenMap(effect),
         intent=reveal,
@@ -77,7 +96,7 @@ def prepare_ripple(effect,context):
     try:
         if RIPPLE_STATE_FIELD not in effect:
             spec, source = decode_revealed_library_cast(effect, actor=actor, allow_symbolic=False)
-            if isinstance(source, (HandCastRevealSnapshot, AttackingPowerLibraryLook, EnergyActivationLibraryLook)):
+            if spec is None:
                 return _prepare_mandatory_reveal(effect, context, source)
             refs=context.query.library_refs(actor,top_first=True)
             if spec.count==0 or not refs:
@@ -99,6 +118,13 @@ def prepare_ripple(effect,context):
             raise ValueError('A Ripple casting option is outside its original revealed set')
         if state.private_look:
             return _prepare_private_cast(state, context, options)
+        if state.odd_cast and not options:
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                reason="The revealed card cannot be cast. Draw a card.",
+                intent=_end_public_top(state),
+                prepend_effects=_draw_one(actor),
+            )
         if not options:
             reason = ("No revealed spell can currently be cast." if state.casts_once
                       else "No revealed same-name spell can currently be cast.")
@@ -188,8 +214,12 @@ def complete_ripple(continuation,response,query):
             raise ValueError('Ripple casting choices changed')
         submitted=_cast_response(response)
         if submitted is None:
+            if state.odd_cast:
+                return intent_completion(intent=_end_public_top(state), prepend_effects=_draw_one(actor))
             return SemanticChoiceCompletion(prepend_effects=(FrozenMap(_bottom_state(state,query).effect()),))
         intent=ResolveRippleCastIntent(actor,continuation.stack_ref,state,saved[_OPTIONS],submitted)
+        if state.odd_cast:
+            return intent_completion(intent=intent)
         if state.casts_once:
             return intent_completion(
                 intent=intent,

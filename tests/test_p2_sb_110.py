@@ -15,7 +15,6 @@ Covers 2 cards:
 
 from __future__ import annotations
 
-import copy
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -25,14 +24,8 @@ from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
-from quorune.compiler.program_generation import register_generated_programs
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig
-from quorune.rules.capabilities import (
-    CapabilityRegistry,
-    read_capability_registry_document,
-)
+from quorune.model import CardInstance
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_choices.model import (
     AutoContinue,
@@ -42,36 +35,28 @@ from quorune.semantic_choices.model import (
 )
 from quorune.semantic_runtime.combat_triggers_protection_sizzling_runtime import (
     P2_B3_50_OPS,
-    PROTECTION_RACKET_CAPABILITY,
     PROTECTION_RACKET_EVENT,
     PROTECTION_RACKET_NAME,
     PROTECTION_RACKET_OP,
     PROTECTION_RACKET_ORACLE_ID,
-    SIZZLING_SOLOIST_CAPABILITY,
     SIZZLING_SOLOIST_EVENT,
     SIZZLING_SOLOIST_MUST_ATTACK_ANNOTATION,
     SIZZLING_SOLOIST_NAME,
     SIZZLING_SOLOIST_OP,
     SIZZLING_SOLOIST_ORACLE_ID,
-    ProtectionRacketIntent,
     SizzlingSoloistIntent,
     bind_p2_b3_50_effect,
     execute_p2_b3_50_intent,
     protection_racket_opponents_in_turn_order,
     sizzling_soloist_resolution_count_this_turn,
 )
-from quorune.semantics import SemanticRegistry
+from tests.capability_registry_support import integrated_registry as _integrated_registry
+from session_fixture_support import build_registered_uniform_engine
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
 _WIRE_SPEC_PATH = _ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b3_50.json"
 _TARGET_ORACLE_IDS = (PROTECTION_RACKET_ORACLE_ID, SIZZLING_SOLOIST_ORACLE_ID)
-
-
-def _integrated_registry() -> CapabilityRegistry:
-    """Use the integrated registry with its real dependencies and evidence."""
-    from quorune.rules.capabilities import load_default_capability_registry
-    return load_default_capability_registry()
 
 
 def _build_engine(
@@ -80,29 +65,14 @@ def _build_engine(
     seats: tuple[str, ...] = ("A", "B", "C"),
     seed: int = 11001,
 ) -> CommanderEngine:
-    deck = DeckDefinition(
-        "P2 SB110 Test",
-        [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 40)],
-        ("Isamaru, Hound of Konda",),
-    )
-    decks = {seat: deck for seat in seats}
-    trusted_reg = _integrated_registry()
-    sem = SemanticRegistry()
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
-    register_generated_programs(
+    return build_registered_uniform_engine(
         db,
-        sem,
         records,
-        trust_level="provisional",
-        capability_registry=trusted_reg,
-        capability_profile="commander_review",
-    )
-    return CommanderEngine.create(
-        db,
-        decks,
-        first_player=seats[0],
-        config=GameConfig(seed=seed),
-        semantics=sem,
+        deck_name="P2 SB110 Test",
+        seats=seats,
+        seed=seed,
+        capability_registry=_integrated_registry(),
     )
 
 

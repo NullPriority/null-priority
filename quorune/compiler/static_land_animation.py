@@ -11,6 +11,7 @@ from .continuous_templates import (
     _attached_type_values,
     _grant_attached_abilities,
 )
+from .descriptor_template_common import descriptor_envelope
 
 
 _COLORS = {"white": "W", "blue": "U", "black": "B", "red": "R", "green": "G"}
@@ -21,8 +22,11 @@ _BASIC_LAND_SUBTYPES = {
     "mountains": "mountain",
     "forests": "forest",
 }
+# Enchant supplies the subtype restriction for targeting and ongoing attachment.
+# The animation remains on the same land, including a nonbasic or multitype land.
 _ATTACHED_LAND_ANIMATION = re.compile(
-    r"Enchanted land is (?:a|an) (?P<power>\d+)/(?P<toughness>\d+) "
+    rf"Enchanted (?:land|{'|'.join(_BASIC_LAND_SUBTYPES.values())}) is "
+    r"(?:a|an) (?P<power>\d+)/(?P<toughness>\d+) "
     r"(?P<color>white |blue |black |red |green |colorless )?"
     r"(?:(?P<subtypes>[A-Za-z]+(?: [A-Za-z]+)*) )?creature"
     r"(?: with (?P<abilities>[^.]+?))?(?:\. It['’]s| that['’]s) still a land\.",
@@ -46,13 +50,12 @@ def _land_animation_modifier(match: re.Match[str]):
 def _animation_result(template_id, target, modifier):
     from ..semantic_runtime.fixed_characteristic_settings import FixedCharacteristicSettingsHandler
 
-    descriptor = {
-        "handler_id": "continuous.characteristics.fixed-public-setting.v1",
-        "schema_version": 1,
-        "event": "characteristics.evaluate",
-        "target": target,
-        "modifier": modifier,
-    }
+    descriptor = descriptor_envelope(
+        "continuous.characteristics.fixed-public-setting.v1",
+        "characteristics.evaluate",
+        target=target,
+        modifier=modifier,
+    )
     FixedCharacteristicSettingsHandler().validate(descriptor)
     capabilities = {"continuous.characteristics.fixed_public_setting",
                     *_attached_ability_capabilities(modifier["add_abilities"])}

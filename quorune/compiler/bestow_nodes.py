@@ -66,7 +66,6 @@ def fixed_mana_bestow_keyword_node(
             )
             if blockers else ()
         )
-        closure = gate.closure
         return OracleNode(
             node_id=node_id, kind="static_ability", text=line, span=span,
             active_zone="all", event=BESTOW_RUNTIME_EVENT,
@@ -75,10 +74,7 @@ def fixed_mana_bestow_keyword_node(
             handlers=(variable_bestow_handler_descriptor(variable_spec),),
             mechanics=mechanics, residual_ids=residual_ids,
             runtime_coverage=("variable_mana_bestow_cast_option",),
-            capability_dependencies=gate.capabilities,
-            capability_closure=(closure.reachable if closure is not None else ()),
-            capability_profile=(closure.profile if closure is not None else None),
-            capability_fingerprint=(closure.fingerprint if closure is not None else None),
+            **gate.node_capabilities(closure_is_not_none=True),
         )
     ordinary = spec is not None
     gate = explicit_capability_gate(
@@ -104,7 +100,6 @@ def fixed_mana_bestow_keyword_node(
         )
         if blockers else ()
     )
-    closure = gate.closure
     return OracleNode(
         node_id=node_id, kind="static_ability", text=line, span=span,
         active_zone="all", event=BESTOW_RUNTIME_EVENT,
@@ -113,10 +108,7 @@ def fixed_mana_bestow_keyword_node(
         handlers=(bestow_handler_descriptor(spec),) if spec is not None else (),
         mechanics=mechanics, residual_ids=residual_ids,
         runtime_coverage=("fixed_mana_bestow_cast_option",) if ordinary else (),
-        capability_dependencies=gate.capabilities,
-        capability_closure=(closure.reachable if closure is not None else ()),
-        capability_profile=(closure.profile if closure is not None else None),
-        capability_fingerprint=(closure.fingerprint if closure is not None else None),
+        **gate.node_capabilities(closure_is_not_none=True),
     )
 
 

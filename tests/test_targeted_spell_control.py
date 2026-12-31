@@ -370,10 +370,9 @@ class TargetedSpellControlTests(InheritedNativeFixture, unittest.TestCase):
             self.assertTrue(retained["strict_capability_ready"], retained["blockers"])
 
     def test_verified_withdrawals_require_control_and_target_announcement_owners(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from scripts.update_capability_evidence import discover_tests
 
         raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
@@ -383,9 +382,7 @@ class TargetedSpellControlTests(InheritedNativeFixture, unittest.TestCase):
                 candidate = deepcopy(raw)
                 next(row for row in candidate["capabilities"] if row["id"] == capability).update(
                     status="blocked", blockers=["Spell custody authority withdrawn"])
-                registry = CapabilityRegistry(candidate)
-                index = build_index(registry_value=candidate, declaration_source=declarations, discovered_test_ids=known)
-                registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+                registry = build_verified_capability_registry(candidate, declaration_source=declarations, discovered_test_ids=known)
                 closure = registry.closure((capability,), profile=PROFILE)
                 self.assertIn("status:" + capability + ":blocked", closure.blockers)
                 self.assertFalse(any("unverified" in blocker for blocker in closure.blockers))

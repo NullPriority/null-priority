@@ -1,6 +1,5 @@
 from __future__ import annotations
 import unittest
-import common
 import test_bloodthirst_rules as fixtures
 from quorune.record import authoritative_state_hash
 from quorune.semantic_runtime.zone_replacements import capture_zone_change_replacement_snapshot, prepare_zone_change_replacement_snapshot

@@ -1,5 +1,4 @@
 from __future__ import annotations
-from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -7,16 +6,13 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-GLORIOUS_PURPOSE_CAPABILITY = 'trigger.connive.plan_counter_and_sixth_sacrifice_exile_four_free_cast'
-GLORIOUS_PURPOSE_CAPS: tuple[str, ...] = ('counter.producer.fixed_effect', 'hand.connive.fixed_count', 'trigger.connive.plan_counter_and_sixth_sacrifice_exile_four_free_cast', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
-HAWKEYE_CAPABILITY = 'trigger.dies.opponent_creature_damaged_by_source_this_turn_draw'
-HAWKEYE_CAPS: tuple[str, ...] = ('trigger.dies.opponent_creature_damaged_by_source_this_turn_draw', 'trigger.event.normalized_public_action', 'trigger.placement.apnap', 'zone.draw.library_to_hand')
+from capability_registry_support import (
+    build_wired_capability_registry, registry_without_cap, registry_without_cap_transitive,
+)
 HEART_SHAPED_HERB_CAPABILITY = 'activation.sacrifice_self_optional_sac_creature_return_three_counters_monarch'
-HEART_SHAPED_HERB_CAPS: tuple[str, ...] = ('activation.sacrifice_self_optional_sac_creature_return_three_counters_monarch', 'counter.producer.fixed_effect', 'monarch.become_controller', 'zone.reanimate.entry_counters')
+from quorune.rules.sacrifice_return_monarch import DEPS as HEART_SHAPED_HERB_CAPS
 HELMUT_ZEMO_CAPABILITY = 'trigger.attack.graveyard_cast_mv_le_power_exile_rider_counter'
 HELMUT_ZEMO_CAPS: tuple[str, ...] = ('counter.producer.fixed_effect', 'trigger.attack.graveyard_cast_mv_le_power_exile_rider_counter', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
-HERCULES_CAPABILITY = 'trigger.attack_counter_indestructible_and_first_damage_counters'
-HERCULES_CAPS: tuple[str, ...] = ('counter.producer.fixed_effect', 'permanent.indestructible.ordinary', 'trigger.attack_counter_indestructible_and_first_damage_counters', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
 HUMAN_TORCH_CAPABILITY = 'trigger.combat_noncreature_keywords_and_attack_pay_rgwu_splash_combat_damage'
 HUMAN_TORCH_CAPS: tuple[str, ...] = ('combat.attack.haste', 'combat.block.flying', 'trigger.combat_noncreature_keywords_and_attack_pay_rgwu_splash_combat_damage', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
 from quorune.oracle_ir import compile_oracle_card, generated_programs
@@ -26,7 +22,6 @@ from quorune.rules.p2_sa_22 import (
     RESIDUAL_CARDS,
     is_helmut_zemo_legal_target,
     resolve_glorious_purpose_connive,
-    resolve_hawkeye_death_trigger,
     resolve_heart_shaped_herb_activation,
     resolve_helmut_zemo_attack,
     resolve_hercules_attack,
@@ -35,9 +30,9 @@ from quorune.rules.p2_sa_22 import (
     resolve_human_torch_combat_damage_splash,
     state_replay_hash,
 )
-from capability_registry_fixture import wire_capability_entry
 from common import resolve_pinned_card_db
 from native_database_fixture import native_database_teardown
+from runtime_assertion_support import assert_p2_wire_all_cards_exact_with_caps, assert_p2_wire_fail_closed_without_caps
 
 _PINNED_DB = resolve_pinned_card_db()
 _DEFAULT_REGISTRY_PATH = (
@@ -45,18 +40,6 @@ _DEFAULT_REGISTRY_PATH = (
 )
 
 _WIRED_CAP_SPECS: tuple[tuple[str, str, tuple[str, ...], tuple[str, ...]], ...] = (
-    (
-        "Glorious Purpose",
-        GLORIOUS_PURPOSE_CAPABILITY,
-        tuple(c for c in GLORIOUS_PURPOSE_CAPS if c != GLORIOUS_PURPOSE_CAPABILITY),
-        ("118.9", "122.1a", "401.3", "406.1", "603.2", "603.12", "701.17", "701.50"),
-    ),
-    (
-        "Hawkeye, Avenging Archer",
-        HAWKEYE_CAPABILITY,
-        tuple(c for c in HAWKEYE_CAPS if c != HAWKEYE_CAPABILITY),
-        ("120.3", "121.1", "603.2", "603.4", "700.4", "704.5g"),
-    ),
     (
         "Heart-Shaped Herb",
         HEART_SHAPED_HERB_CAPABILITY,
@@ -70,12 +53,6 @@ _WIRED_CAP_SPECS: tuple[tuple[str, str, tuple[str, ...], tuple[str, ...]], ...] 
         ("122.1a", "202.3", "601.2", "601.3", "603.2", "603.12", "614.1a", "614.6", "701.10"),
     ),
     (
-        "Hercules, Olympian Hero",
-        HERCULES_CAPABILITY,
-        tuple(c for c in HERCULES_CAPS if c != HERCULES_CAPABILITY),
-        ("120.3e", "122.1a", "603.2", "613.1f", "702.12", "704.5g"),
-    ),
-    (
         "Human Torch",
         HUMAN_TORCH_CAPABILITY,
         tuple(c for c in HUMAN_TORCH_CAPS if c != HUMAN_TORCH_CAPABILITY),
@@ -85,44 +62,20 @@ _WIRED_CAP_SPECS: tuple[tuple[str, str, tuple[str, ...], tuple[str, ...]], ...] 
 
 
 def _registry_with_fragment_caps() -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    caps = list(raw["capabilities"])
-    existing_ids = {entry["id"] for entry in caps}
-    for _card_name, cap_id, deps, official_rules in _WIRED_CAP_SPECS:
-        if cap_id in existing_ids:
-            continue
-        caps.append(
-            wire_capability_entry(
-                cap_id=cap_id,
-                official_rules=list(official_rules),
-                dependencies=list(deps),
-                implementation_components=[
-                    "quorune.compiler.p2_wire_sa_22",
-                    "quorune.rules.p2_sa_22",
-                ],
-                summary=f"Dedicated sa-22 lowering for {_card_name}.",
-                inputs=["oracle text matching canonical sa-22 clause"],
-                positive_tests=["test_p2_wire_sa_22_all_cards_exact_with_caps"],
-                negative_tests=["test_p2_wire_sa_22_fail_closed_missing_cap_and_none_registry"],
-                interaction_tests=["test_p2_wire_sa_22_preserves_already_exact_nodes"],
-                multiplayer_tests=["test_p2_wire_sa_22_human_torch_combat_damage_splash"],
-                privacy_tests=["test_p2_wire_sa_22_glorious_purpose_connive_and_sixth_plan"],
-                replay_tests=["test_p2_wire_sa_22_all_cards_exact_with_caps"],
-                dependency_fail_closed_rationale="Verified by explicit_capabilities_gate in p2_wire_sa_22.",
-            )
-        )
-    raw["capabilities"] = caps
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
-
-
-def _registry_without_cap(cap_id: str) -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    raw["capabilities"] = [entry for entry in raw["capabilities"] if entry["id"] != cap_id]
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
+    return build_wired_capability_registry(
+        _DEFAULT_REGISTRY_PATH,
+        _WIRED_CAP_SPECS,
+        implementation_components=['quorune.compiler.p2_wire_sa_22', 'quorune.rules.p2_sa_22'],
+        summary_template='Dedicated sa-22 lowering for {card_name}.',
+        inputs=['oracle text matching canonical sa-22 clause'],
+        positive_tests=['test_p2_wire_sa_22_all_cards_exact_with_caps'],
+        negative_tests=['test_p2_wire_sa_22_fail_closed_missing_cap_and_none_registry'],
+        interaction_tests=['test_p2_wire_sa_22_preserves_already_exact_nodes'],
+        multiplayer_tests=['test_p2_wire_sa_22_human_torch_combat_damage_splash'],
+        privacy_tests=['test_p2_wire_sa_22_glorious_purpose_connive_and_sixth_plan'],
+        replay_tests=['test_p2_wire_sa_22_all_cards_exact_with_caps'],
+        dependency_fail_closed_rationale='Verified by explicit_capabilities_gate in p2_wire_sa_22.',
+    )
 
 
 class P2WireSa22CompilerTests(unittest.TestCase):
@@ -142,65 +95,77 @@ class P2WireSa22CompilerTests(unittest.TestCase):
             for name in handler.face_names
         }
         self.assertEqual(claimed, set(RESIDUAL_CARDS))
+        self.assertNotIn("Glorious Purpose", claimed)
+        self.assertNotIn("Heart-Shaped Herb", claimed)
+        self.assertNotIn("Hawkeye, Avenging Archer", claimed)
+        self.assertNotIn("Helmut Zemo, Mastermind", claimed)
 
     def test_p2_wire_sa_22_all_cards_exact_with_caps(self) -> None:
-        for card_name in FAMILY_CARDS:
-            with self.subTest(card=card_name):
-                record = self.db.lookup(card_name)
-                ir = compile_oracle_card(
-                    record,
-                    capability_registry=self.reg_with_caps,
-                    capability_profile="commander_review",
-                )
-                self.assertEqual(ir.status, "exact")
-                self.assertEqual(ir.material_residuals, ())
-                programs = generated_programs(
-                    self.db,
-                    record,
-                    capability_registry=self.reg_with_caps,
-                    capability_profile="commander_review",
-                )
-                self.assertIsInstance(programs, list)
-                for prog in programs:
-                    self.assertTrue(prog.key)
+        assert_p2_wire_all_cards_exact_with_caps(
+            self,
+            self.db,
+            [(card_name, self.db.lookup(card_name)) for card_name in FAMILY_CARDS],
+            self.reg_with_caps,
+            compile_fn=compile_oracle_card, generated_programs_fn=generated_programs,
+        )
 
     def test_p2_wire_sa_22_fail_closed_missing_cap_and_none_registry(self) -> None:
-        for card_name, cap_id, _deps, _rules in _WIRED_CAP_SPECS:
-            with self.subTest(card=card_name, cap=cap_id):
-                record = self.db.lookup(card_name)
-                reg_missing = _registry_without_cap(cap_id)
-                ir_missing = compile_oracle_card(
-                    record,
-                    capability_registry=reg_missing,
-                    capability_profile="commander_review",
-                )
-                self.assertNotEqual(ir_missing.status, "exact")
-                blockers_missing = {
-                    b for r in ir_missing.material_residuals for b in r.blockers
-                }
-                self.assertIn(f"capability:missing:{cap_id}", blockers_missing)
+        assert_p2_wire_fail_closed_without_caps(
+            self,
+            [(spec[0], self.db.lookup(spec[0]), spec[1]) for spec in _WIRED_CAP_SPECS],
+            _DEFAULT_REGISTRY_PATH,
+            compile_fn=compile_oracle_card, registry_without_cap_fn=registry_without_cap,
+        )
 
-                ir_none = compile_oracle_card(
-                    record,
-                    capability_registry=None,
-                    capability_profile="commander_review",
-                )
-                self.assertNotEqual(ir_none.status, "exact")
-                blockers_none = {
-                    b for r in ir_none.material_residuals for b in r.blockers
-                }
-                self.assertIn(f"capability:{cap_id}", blockers_none)
+    def test_p2_wire_sa_22_paid_attack_does_not_trust_mechanics_alone(self) -> None:
+        from quorune.relative_power_target import MANA_VALUE_LE_POWER, MANA_VALUE_POWER_CAPABILITY
+        from quorune.targeted_graveyard_cast_model import PAID_RELATIVE_CAST, PAID_RELATIVE_CAST_CAPABILITY
+
+        card = self.db.by_oracle_id("657c5473-f153-4dd2-94a0-d477cbc2451d")
+        self.assertEqual("Helmut Zemo, Mastermind", card.name)
+        self.assertEqual(HELMUT_ZEMO_CAPABILITY, PAID_RELATIVE_CAST_CAPABILITY)
+        profile = "commander_review"
+        live = compile_oracle_card(card, capability_registry=load_default_capability_registry(),
+                                   capability_profile=profile)
+        self.assertEqual("exact", live.status, live.material_residuals)
+        attack, = live.faces[0].nodes
+        self.assertEqual(("creature.attacks", "you", MANA_VALUE_LE_POWER),
+                         (attack.event, attack.target_schema["owner_relation"], attack.target_schema["predicate"]))
+        effect, = attack.effects
+        self.assertEqual(1, effect[PAID_RELATIVE_CAST])
+        self.assertIs(effect["exile_on_graveyard"], True)
+        self.assertTrue({PAID_RELATIVE_CAST_CAPABILITY, MANA_VALUE_POWER_CAPABILITY,
+                         "target.revalidate_resolution", "counter.producer.fixed_effect"}
+                        <= set(attack.capability_dependencies))
+
+        options = dict(trusted_mechanics=attack.mechanics, capability_registry=None, capability_profile=profile)
+        denied = compile_oracle_card(card, **options)
+        node, = denied.faces[0].nodes
+        self.assertFalse(node.exact)
+        self.assertFalse(node.capability_closure)
+        self.assertEqual((attack.span, attack.target_schema, attack.effects),
+                         (node.span, node.target_schema, node.effects))
+        self.assertCountEqual(attack.capability_dependencies, node.capability_dependencies)
+        issue, = [r for r in denied.material_residuals if r.residual_id in node.residual_ids]
+        self.assertEqual(attack.span, issue.span)
+        self.assertIn(f"capability:{PAID_RELATIVE_CAST_CAPABILITY}", issue.blockers)
+        self.assertEqual({f"capability:{key}" for key in attack.capability_dependencies},
+                         {b for b in issue.blockers if b.startswith("capability:")})
+        with self.assertRaisesRegex(ValueError, "cannot be promoted to trusted generated semantics"):
+            generated_programs(self.db, card, trust_level="trusted", **options)
 
     def test_p2_wire_sa_22_preserves_already_exact_nodes(self) -> None:
         hawkeye = self.db.lookup("Hawkeye, Avenging Archer")
         ir_hawkeye = compile_oracle_card(
             hawkeye,
-            capability_registry=self.reg_with_caps,
+            capability_registry=load_default_capability_registry(),
             capability_profile="commander_review",
         )
         self.assertEqual(ir_hawkeye.faces[0].nodes[0].template_id, "printed-keyword-list-v1")
         self.assertTrue(ir_hawkeye.faces[0].nodes[0].exact)
-        self.assertFalse(ir_hawkeye.faces[0].nodes[1].lowerable)
+        trigger = ir_hawkeye.faces[0].nodes[1]
+        self.assertTrue(trigger.lowerable)
+        self.assertEqual("fixed-typed-effect-damaged-opposing-creature-death-draw-v1", trigger.template_id)
         self.assertEqual(ir_hawkeye.faces[0].nodes[2].template_id, "damage-any-target-v1")
         self.assertTrue(ir_hawkeye.faces[0].nodes[2].exact)
 
@@ -215,7 +180,8 @@ class P2WireSa22CompilerTests(unittest.TestCase):
             "damage-prevention-fixed-static-v1",
         )
         self.assertTrue(ir_herb.faces[0].nodes[0].exact)
-        self.assertFalse(ir_herb.faces[0].nodes[1].lowerable)
+        self.assertTrue(ir_herb.faces[0].nodes[1].lowerable)
+        self.assertEqual("sacrifice-return-owner-entry-monarch-v1", ir_herb.faces[0].nodes[1].template_id)
 
 
 class P2WireSa22RulingsTests(unittest.TestCase):
@@ -252,27 +218,33 @@ class P2WireSa22RulingsTests(unittest.TestCase):
         self.assertEqual(state_replay_hash(r_sixth.to_dict()), state_replay_hash(r_sixth.to_dict()))
 
     def test_p2_wire_sa_22_hawkeye_death_trigger(self) -> None:
-        hit = resolve_hawkeye_death_trigger(
-            hawkeye_controller="p1",
-            dying_creature_controller="p2",
-            dying_creature_id="opp_c1",
-            damaged_by_hawkeye_this_turn=("opp_c1",),
-        )
-        self.assertEqual(hit["draws"], 1)
-        own = resolve_hawkeye_death_trigger(
-            hawkeye_controller="p1",
-            dying_creature_controller="p1",
-            dying_creature_id="own_c1",
-            damaged_by_hawkeye_this_turn=("own_c1",),
-        )
-        self.assertEqual(own["draws"], 0)
-        unhit = resolve_hawkeye_death_trigger(
-            hawkeye_controller="p1",
-            dying_creature_controller="p2",
-            dying_creature_id="opp_c2",
-            damaged_by_hawkeye_this_turn=("opp_c1",),
-        )
-        self.assertEqual(unhit["draws"], 0)
+        from quorune.source_damage_death import OPPOSING_DEATH_DRAW_CAPABILITY, SOURCE_DAMAGE_DEATH_CAPABILITY
+
+        with CardDatabase(_PINNED_DB) as db:
+            card = db.lookup("Hawkeye, Avenging Archer", fuzzy=False)
+            opts = dict(capability_registry=load_default_capability_registry(), capability_profile="commander_review")
+            ir = compile_oracle_card(card, **opts)
+            self.assertEqual("exact", ir.status, ir.material_residuals)
+            ability = ir.faces[0].nodes[1]
+            self.assertEqual("creature.dies", ability.event)
+            self.assertIn("intervening_condition", ability.runtime_coverage)
+            self.assertLessEqual({OPPOSING_DEATH_DRAW_CAPABILITY, SOURCE_DAMAGE_DEATH_CAPABILITY},
+                                 set(ability.capability_dependencies))
+            self.assertEqual([{"op": "draw", "player": "$controller", "count": 1, "private": True}],
+                             list(ability.effects))
+            programs = generated_programs(db, card, **opts)
+            self.assertEqual({"static:front:n1", "trigger:front:n2", "ability:ab3"},
+                             {p.ability_id for p in programs})
+            for capability in (OPPOSING_DEATH_DRAW_CAPABILITY, SOURCE_DAMAGE_DEATH_CAPABILITY):
+                # Withdrawing the history primitive must also remove its dependent trigger.
+                missing = registry_without_cap_transitive(_DEFAULT_REGISTRY_PATH, capability)
+                denied = compile_oracle_card(card, capability_registry=missing, capability_profile="commander_review")
+                self.assertNotEqual("exact", denied.status)
+                self.assertTrue(denied.faces[0].nodes[0].exact and denied.faces[0].nodes[2].exact)
+                self.assertIn("capability:missing:" + capability,
+                              {b for residual in denied.material_residuals for b in residual.blockers})
+            unbound = compile_oracle_card(card, capability_registry=None, capability_profile="commander_review")
+            self.assertFalse(unbound.faces[0].nodes[1].exact)
 
     def test_p2_wire_sa_22_heart_shaped_herb_activation(self) -> None:
         skipped = resolve_heart_shaped_herb_activation(

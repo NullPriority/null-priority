@@ -22,6 +22,7 @@ from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.temporary_cast_restrictions import active_temporary_cast_restrictions
 from quorune.turn_step_owner import TURN_STEPS
 from scripts.build_test_database import build_fixture_database
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class ActionWindowTests(unittest.TestCase):
@@ -92,9 +93,7 @@ class HandTimingTests(unittest.TestCase):
         ], ["Generic Bound Commander"])
 
     def reject(self, game, seat, command):
-        before = authoritative_state_hash(game.state)
-        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, command)
 
     def assert_spell(self, game, source, seat):
         item = game.state.stack[-1]

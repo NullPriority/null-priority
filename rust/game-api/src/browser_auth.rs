@@ -1,13 +1,12 @@
 //! Authenticate browser commands against the existing control-plane store.
 
+use crate::checkpoint_io::sha256_hex;
 use crate::{
     CommandEnvelope, CommandReceipt, GameCommandAuthority, HttpFailure, serve_command_request,
 };
 use chrono::{DateTime, Utc};
-use ring::digest::{SHA256, digest};
 use rusqlite::{Connection, OpenFlags, OptionalExtension, Transaction};
 use std::{
-    fmt::Write,
     io,
     path::Path,
     time::{Duration, SystemTime},
@@ -175,11 +174,7 @@ fn session_guest(snapshot: &Transaction<'_>, credential: &str) -> Result<String,
 }
 
 fn credential_digest(token: &str) -> String {
-    let mut hash = String::with_capacity(64);
-    for byte in digest(&SHA256, token.as_bytes()).as_ref() {
-        write!(hash, "{byte:02x}").expect("writing to a string cannot fail");
-    }
-    hash
+    sha256_hex(token.as_bytes())
 }
 
 /// Serve the normal browser command route using its real session store. Call

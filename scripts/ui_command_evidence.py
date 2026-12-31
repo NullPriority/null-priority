@@ -4,6 +4,15 @@ from collections import Counter, defaultdict
 import json
 from pathlib import Path
 import re
+import sys
+
+if __package__:
+    from .tooling_io import read_json
+else:
+    _SCRIPTS_DIR = str(Path(__file__).resolve().parent)
+    if _SCRIPTS_DIR not in sys.path:
+        sys.path.insert(0, _SCRIPTS_DIR)
+    from tooling_io import read_json
 
 
 def _specs(suites):
@@ -78,7 +87,7 @@ def summarize(document, operations):
 
 
 def join(paths: list[Path], rows):
-    reports = [json.loads(path.read_text(encoding="utf-8-sig")) for path in paths]
+    reports = [read_json(path, encoding="utf-8-sig") for path in paths]
     if any(report.get("errors") or not isinstance(report.get("suites"), list) for report in reports):
         raise ValueError("Expected Playwright JSON reports without runner errors")
     result = summarize({"suites": [suite for report in reports for suite in report["suites"]]}, rows)

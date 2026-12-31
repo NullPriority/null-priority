@@ -15,7 +15,6 @@ from ...compiled_cast_lifecycles import (
     compiled_mayhem_permission,
 )
 from .alternative_costs import (
-    alternative_cost_condition_met,
     with_fixed_public_alternative_costs,
 )
 from .escape_grants import granted_escape_base_options

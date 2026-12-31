@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
-import { castOffer, clickMove, driveTo, evidence, startPlaytestPod } from "./support/playtest";
-import { captureRealZoom, zoomContext } from "./support/browserZoom";
-import { completeCastGesture } from "./support/startup";
+import { castOffer, clickMove, driveTo, evidence, startPlaytestPod } from "./support/playtest.ts";
+import { captureRealZoom, zoomContext } from "./support/browserZoom.ts";
+import { completeCastGesture } from "./support/startup.ts";
 
 test("@browser-rules private hand shortcuts show the offered costs for Flashback and Unearth", async ({ browser }, info) => {
   test.setTimeout(360_000);

@@ -16,13 +16,20 @@ from ..semantic_runtime.combat_triggers_otherworldly_lunar_runtime import (
     LunarHatchlingBasicLandcyclingIntent,
     is_basic_land_card,
 )
-from .model import prepare_choice_request
 from .model import (
     ObjectChoice,
+    ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    capability_choice_context,
+    choice_source_binding,
+    intent_completion,
+    prepare_choice_request,
+    requested_preparation,
+    shared_validate_version_and_actor,
 )
 from ..semantic_runtime.combat_triggers_17_runtime import (
     SPARKSHAPER_ANIMATE_DEPS,
@@ -42,9 +49,6 @@ from ..semantic_runtime.combat_triggers_15_runtime import (
     TRIARCH_STALKER_RELAY_OP,
     TriarchStalkerRelayIntent,
 )
-from .model import (
-    ScalarChoice,
-)
 from ..semantic_runtime.combat_triggers_05_runtime import (
     MOKU_CAPABILITY,
     MOKU_HANDLER_ID,
@@ -54,7 +58,6 @@ from ..semantic_runtime.combat_triggers_05_runtime import (
     MOKU_OPTION_PAY,
     RECKLESS_BLAZE_CAPABILITY,
     RECKLESS_BLAZE_HANDLER_ID,
-    RECKLESS_BLAZE_NAME,
     RECKLESS_BLAZE_OP,
     MokuMeanderingDrummerIntent,
     RecklessBlazeIntent,
@@ -72,11 +75,6 @@ from ..semantic_runtime.combat_triggers_12_runtime import (
     TribuneOfRotIntent,
     current_turn_attacker_count,
     is_battalion_met,
-)
-from .model import (
-    SemanticChoiceCompletion,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
 from ..semantic_runtime.combat_triggers_storm_foray_runtime import (
     FORAY_CREATE_ARMY_OPTION,
@@ -102,15 +100,6 @@ from ..semantic_runtime.combat_triggers_storm_foray_runtime import (
     legal_opponent_creatures,
     predict_amassed_army_power,
 )
-from .model import (
-    ObjectChoice,
-    ScalarChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
-)
-from .model import automatic_preparation, intent_completion, requested_preparation
 from ..semantic_runtime.combat_triggers_goblin_interpret_runtime import (
     GOBLIN_CAPABILITY,
     GOBLIN_COIN_OUTCOMES,
@@ -127,8 +116,11 @@ from ..semantic_runtime.combat_triggers_goblin_interpret_runtime import (
     InterpretTheSignsScryIntent,
     _library_top_refs,
 )
-from .model import capability_choice_context
-from .model import choice_source_binding
+from .response_extraction import (
+    shared_extract_flat_str_for_keys,
+    shared_extract_scalar_for_keys,
+    shared_extract_single_for_keys,
+)
 
 
 # === p2_b2_41_choices ===
@@ -408,11 +400,7 @@ class TriarchStalkerRelayChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_98",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b3_38_version") != 1:
-            raise SemanticChoiceError("Triarch Stalker Targeting Relay effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Triarch Stalker Targeting Relay requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b3_38_version", "Triarch Stalker Targeting Relay effect version is invalid", "Triarch Stalker Targeting Relay requires a valid actor")
 
         raw_candidates = effect.get("_opponent_candidates")
         if raw_candidates is None:
@@ -514,11 +502,7 @@ class AshlingThePilgrimChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_98",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b3_38_version") != 1:
-            raise SemanticChoiceError("Ashling the Pilgrim effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Ashling the Pilgrim requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b3_38_version", "Ashling the Pilgrim effect version is invalid", "Ashling the Pilgrim requires a valid actor")
         return automatic_preparation(
             continuation_effect=FrozenMap(dict(effect)),
             intent=AshlingThePilgrimIntent(
@@ -546,15 +530,10 @@ P2_B3_38_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 # === p2_b5_50_choices ===
 def _extract_scalar_value(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, (list, tuple)) and len(response) == 1 and isinstance(response[0], str):
-        return response[0]
-    if isinstance(response, Mapping):
-        for key in (field_name, "value", "choice", "decision", "option"):
-            if key in response:
-                return _extract_scalar_value(response[key], field_name)
-    raise SemanticChoiceError(f"Unsupported scalar response: {type(response).__name__}")
+    return shared_extract_scalar_for_keys(
+        response, field_name, ('value', 'choice', 'decision', 'option'), recursive=True, allow_single_seq=True,
+        error_template='Unsupported scalar response: {type}',
+    )
 
 
 @dataclass(frozen=True)
@@ -799,27 +778,11 @@ P2_B6_25_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 # === p2_b6_30_choices ===
 def _extract_single_ref(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, (list, tuple)) and len(response) == 1 and isinstance(response[0], str):
-        return response[0]
-    if isinstance(response, Mapping):
-        for key in (
-            field_name,
-            "target_ref",
-            "army_ref",
-            "object_ref",
-            "selected_ref",
-            "selected_refs",
-            "target_refs",
-            "refs",
-            "value",
-            "choice",
-            "target",
-        ):
-            if key in response:
-                return _extract_single_ref(response[key], field_name)
-    raise SemanticChoiceError(f"Unsupported single-ref response: {type(response).__name__}")
+    return shared_extract_single_for_keys(
+        response,
+        field_name,
+        ("target_ref", "army_ref", "object_ref", "selected_ref", "selected_refs", "target_refs", "refs", "value", "choice", "target"),
+    )
 
 
 def _parse_counter_allocations(response: Any) -> tuple[tuple[str, int], ...]:
@@ -1165,36 +1128,10 @@ P2_B6_30_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 # === p2_b6_48_choices ===
 def _extract_scalar(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, Mapping):
-        for key in (field_name, "value", "choice", "outcome"):
-            val = response.get(key)
-            if isinstance(val, str):
-                return val
-    raise SemanticChoiceError(
-        f"Expected scalar string response for '{field_name}', got {type(response).__name__}"
-    )
+    return shared_extract_flat_str_for_keys(response, field_name, ("value", "choice", "outcome"))
 
 
-def _extract_multi_refs(response: Any, field_name: str) -> tuple[str, ...]:
-    if response is None:
-        return ()
-    if isinstance(response, str):
-        if response.lower() in ("", "none", "decline"):
-            return ()
-        return (response,)
-    if isinstance(response, (list, tuple)):
-        if not all(isinstance(r, str) for r in response):
-            raise SemanticChoiceError("Multi-ref response entries must be strings")
-        return tuple(response)
-    if isinstance(response, Mapping):
-        for key in (field_name, "selected_refs", "refs", "values", "value", "choice"):
-            if key in response:
-                return _extract_multi_refs(response[key], field_name)
-    raise SemanticChoiceError(
-        f"Expected ref list response for '{field_name}', got {type(response).__name__}"
-    )
+from .response_ref_lists import shared_extract_ref_list_with_decline as _extract_multi_refs
 
 
 class GoblinPsychopathCoinFlipHandler:

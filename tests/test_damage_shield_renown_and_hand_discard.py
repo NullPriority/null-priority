@@ -7,28 +7,11 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
-import atexit
-from tempfile import TemporaryDirectory
-from scripts.build_test_database import build_fixture_database
-
-_RECOVERY_FIXTURE_PATH = Path(__file__).resolve().parent / "fixtures" / "functional02-recovery-cards.json"
-_RECOVERY_TMPDIR: TemporaryDirectory[str] | None = None
-_RECOVERY_DB_PATH: Path | None = None
 
 
-def _open_recovery_db() -> CardDatabase:
-    global _RECOVERY_TMPDIR, _RECOVERY_DB_PATH
-    if _RECOVERY_DB_PATH is None:
-        _RECOVERY_TMPDIR = TemporaryDirectory(ignore_cleanup_errors=True)
-        atexit.register(_RECOVERY_TMPDIR.cleanup)
-        _RECOVERY_DB_PATH = Path(_RECOVERY_TMPDIR.name) / "functional02-recovery.sqlite3"
-        build_fixture_database([_RECOVERY_FIXTURE_PATH], _RECOVERY_DB_PATH)
-    db = CardDatabase(_RECOVERY_DB_PATH)
-    atexit.register(db.close)
-    return db
-from quorune.carddb import CardDatabase
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
-from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, GameState, StackItem
+from tests.engine_card_fixture_support import build_card_instance, make_event_log_host
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.semantic_choices.damage_shield_renown_and_hand_discard import (
@@ -57,6 +40,9 @@ from quorune.semantic_runtime.damage_shield_renown_and_hand_discard import (
     NightsnareIntent,
     execute_damage_shield_renown_and_hand_discard_intent,
 )
+from session_fixture_support import open_recovery_db as _open_recovery_db
+from stack_item_support import make_stack_item
+from runtime_assertion_support import make_basic_state as _make_basic_state
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -74,70 +60,31 @@ def _make_card(
     renowned: bool = False,
     annotations: dict | None = None,
 ) -> CardInstance:
-    ann = {"type_line": type_line}
-    if annotations:
-        ann.update(annotations)
-    return CardInstance(
-        object_id=object_id,
-        ref=ref,
-        oracle_id=f"00000000-0000-0000-0000-{object_id[:12].ljust(12, '0')}",
-        printed_name=name,
-        owner=owner,
-        controller=controller or owner,
-        zone=zone,
-        tapped=tapped,
-        renowned=renowned,
-        annotations=ann,
+    return build_card_instance(
+        object_id, ref, f"00000000-0000-0000-0000-{object_id[:12].ljust(12, '0')}", name, owner,
+        controller=controller, zone=zone, tapped=tapped, renowned=renowned,
+        annotations={"type_line": type_line, **(annotations or {})},
     )
 
 
 def _make_state(seats: tuple[str, ...] = ("P1", "P2", "P3")) -> GameState:
-    players = {seat: PlayerState(seat=seat, name=seat, in_game=True) for seat in seats}
-    state = GameState(
-        game_id="test-damage-shield-renown-hand-discard",
-        config=GameConfig(seed=42),
-        players=players,
-        turn_order=list(seats),
-        cards={},
-        deck_names={seat: f"deck-{seat}" for seat in seats},
-        commander_oracle_ids={seat: [] for seat in seats},
-        current_turn=None,
-        last_normal_turn_player=None,
+    return _make_basic_state(
+        "test-damage-shield-renown-hand-discard",
+        seats=seats,
+        active_player=seats[0],
+        seed=42,
+        turn_sequence=1,
     )
-    state.active_player = seats[0]
-    state.turn_sequence = 1
-    return state
 
 
 def _make_host(state: GameState) -> SimpleNamespace:
-    def _log(actor: str, code: str, summary: str, details: dict) -> None:
-        state.events.append(
-            Event(
-                event_id=len(state.events) + 1,
-                revision=int(getattr(state, "revision", 0) or 0),
-                turn_sequence=int(getattr(state, "turn_sequence", 0) or 0),
-                active_player=str(getattr(state, "active_player", actor) or actor),
-                phase="main1",
-                step="main1",
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
-
-    return SimpleNamespace(
-        state=state,
-        _log=_log,
-        card_type_line=lambda card: (getattr(card, "annotations", None) or {}).get("type_line", ""),
-    )
+    return make_event_log_host(state, phase="main1", step="main1", include_card_type_line=True)
 
 
 def _make_stack_item(controller: str, ref: str, label: str) -> StackItem:
-    return StackItem(
+    return make_stack_item(
         stack_id=f"stack:{ref}",
         ref=ref,
-        kind="spell",
         controller=controller,
         label=label,
     )

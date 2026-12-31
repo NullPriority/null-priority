@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import type { PlayerProfile, ProfileActivity, ProfileSummary, ProfileVisibility } from "../src/api";
+import type { PlayerProfile, ProfileActivity, ProfileSummary, ProfileVisibility } from "../src/api.ts";
 
 test.use({ locale: "en-US" });
 
@@ -113,9 +113,10 @@ test("private results, discoverability and public follows stay in their own view
   await expect(personal.getByRole("region", { name: "Lifetime results" })).toContainText("4 wins");
   await expect(personal.getByRole("region", { name: "Progression" })).toContainText("Level 3");
   await expect(personal.getByRole("progressbar")).toHaveAttribute("value", "40");
-  const activityToggle = personal.locator("summary").filter({ hasText: "Recorded activity" });
-  await expect(personal.getByRole("region", { name: "Combat" })).toBeHidden();
-  await activityToggle.press("Enter");
+  const recorded = personal.getByRole("region", { name: "Recorded activity" });
+  await expect(recorded.getByRole("heading", { name: "Recorded activity" })).toBeVisible();
+  await expect(recorded.locator("summary")).toHaveCount(0);
+  await expect(recorded.getByText("8 completed games analyzed · 2 pending · 1 unavailable")).toBeVisible();
   await expect(personal.getByRole("region", { name: "Combat" })).toContainText("1,234");
   for (const [section, label, value] of [
     ["Combat", "Incoming damage prevented", "0"],
@@ -151,6 +152,8 @@ test("private results, discoverability and public follows stay in their own view
   await expect(ownPublic.getByText(privateDeck)).toHaveCount(0);
   await expect(ownPublic.getByRole("heading", { name: "Recent games" })).toHaveCount(0);
 
+  const more = page.locator("details.np-more:not([open]) > summary");
+  if (await more.isVisible()) await more.click();
   await page.getByRole("link", { name: "Find players", exact: true }).click();
   const directory = page.getByRole("region", { name: "Discover players" });
   await expect(directory.getByRole("link", { name: guest.display_name })).toBeVisible();

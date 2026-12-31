@@ -13,6 +13,10 @@ card modules without flattening card-specific state shapes or rulings:
   for exile windows that allow lands as well as spells.
 - :func:`validate_free_cast_costs`: CR 118.9 / 107.3b cost guard for casting
   without paying a spell's mana cost.
+- :func:`find_exiled_card`: look up an exiled card by id without mutating input.
+- :func:`take_exiled_card`: remove and return an exiled card copy by id.
+- :func:`project_exiled_card_view`: privacy-safe view of a face-down or visible
+  exiled card.
 - :func:`expire_window`: mark a frozen dataclass exile window ``expired=True``.
 """
 
@@ -30,6 +34,9 @@ __all__ = [
     "exile_top_cards",
     "exile_until",
     "expire_window",
+    "find_exiled_card",
+    "project_exiled_card_view",
+    "take_exiled_card",
     "validate_free_cast_costs",
 ]
 
@@ -108,25 +115,29 @@ def check_exile_play_timing(
     is_main_phase: bool,
     stack_empty: bool,
     land_plays_remaining: int,
+    reason_map: Mapping[str, str] | None = None,
 ) -> tuple[bool, str | None]:
     """Validate CR 305.1 / 307.1 timing for playing a land or casting a spell from exile.
 
     Returns ``(True, None)`` when legal, otherwise one of:
     ``"not_active_player"``, ``"not_main_phase"``, ``"stack_not_empty"``,
-    ``"no_land_plays_remaining"``, or ``"illegal_timing"``.
+    ``"no_land_plays_remaining"``, or ``"illegal_timing"`` (remapped through
+    ``reason_map`` when provided).
     """
+    reason: str | None = None
     if is_land_card:
         if not is_active_player:
-            return False, "not_active_player"
-        if not is_main_phase:
-            return False, "not_main_phase"
-        if not stack_empty:
-            return False, "stack_not_empty"
-        if land_plays_remaining <= 0:
-            return False, "no_land_plays_remaining"
-        return True, None
-    if not is_instant_speed and not (is_active_player and is_main_phase and stack_empty):
-        return False, "illegal_timing"
+            reason = "not_active_player"
+        elif not is_main_phase:
+            reason = "not_main_phase"
+        elif not stack_empty:
+            reason = "stack_not_empty"
+        elif land_plays_remaining <= 0:
+            reason = "no_land_plays_remaining"
+    elif not is_instant_speed and not (is_active_player and is_main_phase and stack_empty):
+        reason = "illegal_timing"
+    if reason is not None:
+        return False, reason_map.get(reason, reason) if reason_map else reason
     return True, None
 
 
@@ -145,6 +156,58 @@ def validate_free_cast_costs(
     if not mandatory_additional_costs_paid:
         return False, "mandatory_additional_cost_unpaid"
     return True, None
+
+
+def find_exiled_card(
+    cards: Sequence[Mapping[str, Any]],
+    card_id: str,
+    *,
+    coerce_str: bool = False,
+) -> Mapping[str, Any] | None:
+    """Return the first exiled card matching ``card_id``, or ``None``."""
+    target = str(card_id) if coerce_str else card_id
+    for card in cards:
+        raw_id = card.get("id")
+        if coerce_str:
+            if raw_id is not None and str(raw_id) == target:
+                return card
+        elif raw_id == target:
+            return card
+    return None
+
+
+def take_exiled_card(
+    cards: Sequence[Mapping[str, Any]],
+    card_id: str,
+) -> tuple[tuple[dict[str, Any], ...], dict[str, Any] | None]:
+    """Remove all entries matching ``card_id`` from ``cards`` and return ``(remaining, taken)``."""
+    taken: dict[str, Any] | None = None
+    remaining: list[dict[str, Any]] = []
+    for card in cards:
+        if card.get("id") == card_id:
+            if taken is None:
+                taken = dict(card)
+            continue
+        remaining.append(dict(card))
+    return tuple(remaining), taken
+
+
+def project_exiled_card_view(
+    card: Mapping[str, Any],
+    *,
+    can_view: bool,
+    include_id_when_hidden: bool = False,
+    linked_to: str | None = None,
+) -> dict[str, Any]:
+    """Return a privacy-safe shallow view of an exiled card."""
+    if can_view:
+        return dict(card)
+    hidden: dict[str, Any] = {"face_down": True}
+    if include_id_when_hidden:
+        hidden["id"] = card.get("id")
+    if linked_to is not None:
+        hidden["linked_to"] = linked_to
+    return hidden
 
 
 def expire_window(window: _WindowT) -> _WindowT:

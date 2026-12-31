@@ -1,5 +1,8 @@
 //! Prepare the selected step after a priority round ends.
 
+use crate::checkpoint_io::{
+    active, invalid, read_draft_field, read_draft_optional as optional, unsupported,
+};
 use crate::turn_step_contract::TURN_STEPS;
 use crate::{CheckpointDraft, GameEvent, TurnAdvancePlan, TurnAdvanceState, VerifiedCheckpoint};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -13,6 +16,7 @@ use std::{
 #[serde(rename_all = "snake_case")]
 enum Boundary {
     Turn,
+    Main,
     Combat,
     Untap,
     Upkeep,
@@ -26,6 +30,7 @@ impl Boundary {
             "untap" => Some(Self::Untap),
             "upkeep" => Some(Self::Upkeep),
             "draw" => Some(Self::Draw),
+            "main" => Some(Self::Main),
             _ => None,
         }
     }
@@ -33,6 +38,7 @@ impl Boundary {
     fn name(self) -> &'static str {
         match self {
             Self::Turn => "turn",
+            Self::Main => "main",
             Self::Combat => "combat",
             Self::Untap => "untap",
             Self::Upkeep => "upkeep",
@@ -47,6 +53,7 @@ enum Scope {
     Next,
     ThisTurn,
     AllOfNextTurn,
+    AllOfThisTurn,
 }
 
 impl Scope {
@@ -55,6 +62,7 @@ impl Scope {
             Self::Next => "next",
             Self::ThisTurn => "this_turn",
             Self::AllOfNextTurn => "all_of_next_turn",
+            Self::AllOfThisTurn => "all_of_this_turn",
         }
     }
 }
@@ -86,7 +94,7 @@ pub struct StepSkipSource {
     pub handler_index: usize,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, PartialEq, Eq)]
 pub struct StepSkipChoice {
     pub id: String,
     pub label: String,
@@ -105,6 +113,23 @@ pub enum StepEntryPreparation {
         events: Vec<GameEvent>,
     },
     Enter(StepIdentity),
+}
+
+impl StepEntryPreparation {
+    /// Recheck the entire live offer, including the occurrence, before taking
+    /// a repeated skip. The authenticated command owner supplies the selection.
+    pub fn resume_skip(
+        &self,
+        before: &VerifiedCheckpoint,
+        draft: &mut CheckpointDraft<'_>,
+        static_skips: &[StepSkipSource],
+        selection: &str,
+    ) -> io::Result<Self> {
+        let Self::ChooseSkip { .. } = self else {
+            return Err(invalid("Expected a held step skip choice"));
+        };
+        prepare_with_offer(before, draft, static_skips, Some(selection), Some(self))
+    }
 }
 
 pub struct StepIdentity {
@@ -167,6 +192,19 @@ impl StepIdentity {
                 return Err(invalid("The end-step instance belongs to another turn"));
             }
             details["end_step_instance"] = json!({"turn_sequence":turn,"ordinal":queue.entered.len(),"insertion_id":insertion_id});
+        }
+        if self.phase == "beginning"
+            && let Some(anchor) =
+                TurnAdvanceState::read_draft(draft)?.inserted_beginning_anchor()?
+        {
+            let mut counters: BTreeMap<String, u64> =
+                optional(draft, "ref_counters")?.unwrap_or_default();
+            let counter = counters.entry("P".into()).or_default();
+            *counter = counter
+                .checked_add(1)
+                .ok_or_else(|| invalid("Phase sequence overflow"))?;
+            details = json!({"inserted_beginning":format!("P{counter}"),"after":anchor});
+            draft.set("ref_counters", &counters)?;
         }
         let event = boundary_event(
             draft,
@@ -244,6 +282,16 @@ pub fn prepare_step_entry(
     static_skips: &[StepSkipSource],
     selection: Option<&str>,
 ) -> io::Result<StepEntryPreparation> {
+    prepare_with_offer(before, draft, static_skips, selection, None)
+}
+
+fn prepare_with_offer(
+    before: &VerifiedCheckpoint,
+    draft: &mut CheckpointDraft<'_>,
+    static_skips: &[StepSkipSource],
+    selection: Option<&str>,
+    held: Option<&StepEntryPreparation>,
+) -> io::Result<StepEntryPreparation> {
     if before.state_hash() != draft.base_state_hash() {
         return Err(invalid("Step entry belongs to another checkpoint"));
     }
@@ -252,6 +300,9 @@ pub fn prepare_step_entry(
         .iter()
         .any(|row| row["kind"] == "end_turn_cleanup_pending")
     {
+        if held.is_some() {
+            return Err(invalid("The pending turn end supersedes the skip offer"));
+        }
         return Ok(StepEntryPreparation::ResumeTurnEnd);
     }
     let phase_index: usize = field(draft, "phase_index")?;
@@ -264,6 +315,24 @@ pub fn prepare_step_entry(
     let turn: u64 = field(draft, "turn_sequence")?;
     let mut grants: Vec<SkipGrant> = optional(draft, "scheduled_turn_skips")?.unwrap_or_default();
     validate_grants(&grants, &seats, &active, turn)?;
+    if annotations
+        .iter()
+        .any(|row| row["kind"] == "turn.insert_steps")
+    {
+        // Validate the live anchor before offering any replacement.
+        TurnAdvanceState::read_draft(draft)?.inserted_beginning_anchor()?;
+    }
+    if grants
+        .iter()
+        .any(|grant| grant.spec.scope == Scope::AllOfThisTurn)
+        && annotations
+            .iter()
+            .any(|row| row["kind"] == "turn.skip.then_lose_life")
+    {
+        return Err(unsupported(
+            "Skip followups require their delayed action owner",
+        ));
+    }
     let boundary = Boundary::for_step(step);
     if !static_skips.is_empty()
         && (!player.in_game
@@ -302,6 +371,9 @@ pub fn prepare_step_entry(
     }
 
     let boundary = boundary.expect("the grant identifies a step");
+    let repeating = scheduled
+        .iter()
+        .any(|(_, grant)| grant.spec.scope == Scope::AllOfThisTurn);
     let mut options = BTreeMap::new();
     for (index, grant) in scheduled {
         options.insert(
@@ -355,13 +427,40 @@ pub fn prepare_step_entry(
             return Err(invalid("Repeated step skip effect"));
         }
     }
+    let mut event_id = format!("turn-boundary:{turn}:{phase_index}");
+    if repeating {
+        // Only events committed to this command draft can supply a cursor.
+        // An untrusted checkpoint's ephemeral event rows are never authority.
+        let previous = draft
+            .last_step_skip
+            .filter(|(seq, _)| *seq == turn)
+            .map_or(0, |(_, id)| id);
+        event_id.push_str(&format!(":after:{previous}"));
+    }
+    if let Some(StepEntryPreparation::ChooseSkip {
+        chooser,
+        event_id: original,
+        options: offered,
+    }) = held
+    {
+        if chooser != &active
+            || original != &event_id
+            || !offered
+                .iter()
+                .eq(options.values().map(|(_, option)| option))
+        {
+            return Err(invalid("The scheduled step skip offer changed"));
+        }
+    } else if repeating && selection.is_some() {
+        return Err(invalid("A repeating skip requires its original offer"));
+    }
     let (grant_index, choice) = match (selection, options.len()) {
         (None, 1) => options.into_values().next().expect("single skip"),
         (Some(_), 1) => return Err(invalid("Replacement selection contains unused choices")),
         (None, _) => {
             return Ok(StepEntryPreparation::ChooseSkip {
                 chooser: active,
-                event_id: format!("turn-boundary:{turn}:{phase_index}"),
+                event_id,
                 options: options.into_values().map(|(_, option)| option).collect(),
             });
         }
@@ -378,9 +477,20 @@ pub fn prepare_step_entry(
         2,
         vec![active],
     )?;
+    let history = if boundary == Boundary::Combat {
+        skipped_combat_history(draft, turn)?
+    } else {
+        None
+    };
     apply_skipped_step(draft)?;
+    if let Some(history) = history {
+        draft.set("turn_history", &history)?;
+    }
     if let Some(index) = grant_index
-        && grants[index].spec.scope != Scope::AllOfNextTurn
+        && !matches!(
+            grants[index].spec.scope,
+            Scope::AllOfNextTurn | Scope::AllOfThisTurn
+        )
     {
         if grants[index].spec.count == 1 {
             grants.remove(index);
@@ -394,9 +504,45 @@ pub fn prepare_step_entry(
         draft.set("scheduled_turn_skips", &grants)?;
     }
     draft.set("event_sequence", &event.id)?;
+    draft.last_step_skip = Some((turn, event.id));
     Ok(StepEntryPreparation::Skipped {
         events: vec![event],
     })
+}
+
+fn skipped_combat_history(draft: &CheckpointDraft<'_>, turn: u64) -> io::Result<Option<Value>> {
+    let Some(mut history) = optional::<Value>(draft, "turn_history")? else {
+        return Ok(None);
+    };
+    if history.get("first_combat_progress").is_none() {
+        return Ok(None);
+    }
+    if history["turn_sequence"].as_u64() != Some(turn)
+        || history["combat_phase_history_version"].as_u64() != Some(1)
+        || !matches!(
+            history["first_combat_progress"].as_str(),
+            Some(
+                "pending"
+                    | "skipped"
+                    | "beginning_combat"
+                    | "declare_attackers"
+                    | "declare_blockers"
+                    | "combat_damage"
+                    | "end_combat"
+                    | "end_empty"
+            )
+        )
+    {
+        return Err(invalid("Stale first combat history"));
+    }
+    match history["combat_phases_begun"].as_u64() {
+        Some(0) => {
+            history["first_combat_progress"] = json!("skipped");
+            Ok(Some(history))
+        }
+        Some(_) => Ok(None),
+        None => Err(invalid("Missing combat phase count")),
+    }
 }
 
 fn apply_skipped_step(draft: &mut CheckpointDraft<'_>) -> io::Result<()> {
@@ -437,9 +583,22 @@ fn validate_grants(
             || !seats.contains_key(&grant.player)
             || grant.spec.count == 0
             || (grant.spec.boundary != Boundary::Turn && grant.spec.count != 1)
-            || (grant.spec.scope != Scope::Next && grant.spec.boundary != Boundary::Combat)
-            || (grant.spec.scope == Scope::Next && grant.turn_sequence.is_some())
-            || (grant.spec.scope == Scope::ThisTurn && grant.turn_sequence.is_none())
+            || !match grant.spec.scope {
+                Scope::Next => {
+                    grant.spec.boundary != Boundary::Main && grant.turn_sequence.is_none()
+                }
+                Scope::ThisTurn => {
+                    grant.spec.boundary == Boundary::Combat && grant.turn_sequence.is_some()
+                }
+                Scope::AllOfNextTurn => grant.spec.boundary == Boundary::Combat,
+                Scope::AllOfThisTurn => {
+                    grant.turn_sequence.is_some()
+                        && matches!(
+                            grant.spec.boundary,
+                            Boundary::Draw | Boundary::Main | Boundary::Combat
+                        )
+                }
+            }
             || grant
                 .turn_sequence
                 .is_some_and(|bound| bound != turn || grant.player != active)
@@ -491,22 +650,6 @@ fn declared_turn_binding<'de, D: serde::Deserializer<'de>>(
     Option::<u64>::deserialize(input)
 }
 
-fn active() -> bool {
-    true
-}
-
 fn field<T: DeserializeOwned>(draft: &CheckpointDraft<'_>, name: &str) -> io::Result<T> {
-    optional(draft, name)?.ok_or_else(|| invalid("A required step-entry field is missing"))
-}
-
-fn optional<T: DeserializeOwned>(draft: &CheckpointDraft<'_>, name: &str) -> io::Result<Option<T>> {
-    draft
-        .state_member(name)
-        .map(|raw| serde_json::from_str(raw.get()))
-        .transpose()
-        .map_err(io::Error::other)
-}
-
-fn invalid(detail: &'static str) -> io::Error {
-    io::Error::new(io::ErrorKind::InvalidData, detail)
+    read_draft_field(draft, name, "A required step-entry field is missing")
 }

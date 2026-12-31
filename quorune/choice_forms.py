@@ -266,7 +266,7 @@ def _reference_descriptor(field, value, context, legal_refs):
         field["minimum"] = int(minimum)
     if maximum is not None:
         field["maximum"] = int(maximum)
-    for constraint in ('subset_maxima','maximal_refs','distinct','count_from','legal_refs_by_target'):
+    for constraint in ('subset_maxima','maximal_refs','distinct','count_from','legal_refs_by_target','mana_value_budget'):
         if constraint in value:
             field[constraint] = copy.deepcopy(value[constraint])
     if name == "replacement_objects" and context.get("object_choices"):
@@ -937,6 +937,17 @@ def _mana_pool_field(rows):
             "control": "mana_pool_payment", "required": False, "rows": copy.deepcopy(rows)}
 
 
+def _cycling_payment_variants(action, context):
+    from .rules.cycling_alt_cost import CYCLING_PAYMENT_FIELD, CYCLING_PAYMENT_OPTIONS
+
+    rows = _rows(action.get(CYCLING_PAYMENT_OPTIONS))
+    variants = _variant_form(rows, context)
+    if variants is None:
+        return None
+    variants.update(field=CYCLING_PAYMENT_FIELD, label="Cycling price")
+    return variants
+
+
 def _equip_payment_variants(action, context):
     from .rules.activation.equip_permissions import EQUIP_PAYMENT_FIELD, EQUIP_PAYMENT_OPTIONS
 
@@ -987,9 +998,13 @@ def build_action_form(
                 and isinstance(context.get("prior_public_choices"), (list, tuple))
                 and "minimum" not in schema and "maximum" not in schema):
             schema = {**schema, "minimum": 1, "maximum": 1}
+        if (context.get("operation") == "search_equipment_and_attach" and isinstance(schema, Mapping)
+                and schema.get("field") == "objects" and set(schema) == {"field", "legal_refs"}):
+            # The mandatory recipient is a singleton list. Leave the saved offer untouched.
+            schema = {**schema, "minimum": 1, "maximum": 1}
     if (decision_kind == "semantic.choice" and action.get("id") == "choose"
             and context.get("operation") in ("put_card_from_hand", "choose_own_graveyard_return",
-                                             "p2_b1_w02_zara_attack")
+                                             "p2_b1_w02_zara_attack", "search_equipment_and_attach")
             and isinstance(schema, Mapping)
             and schema.get("field") == "card" and schema.get("minimum") == 0
             and schema.get("maximum") == 1 and schema.get("optional") is True):
@@ -1004,7 +1019,7 @@ def build_action_form(
         for field in fields:
             if field["name"] == "fight_pairs" and field["control"] == "object_map" and "minimum" in field:
                 field.update(maximum=field["minimum"], distinct_options=True)
-    equip_variants = _equip_payment_variants(action, context) if action.get("action") == "activate" else None
+    equip_variants = (_equip_payment_variants(action, context) or _cycling_payment_variants(action, context)) if action.get("action") == "activate" else None
     if equip_variants is None and not any(field["name"] == "cost_cards" for field in fields):
         cost_field = _activation_cost_field(action, context)
         if cost_field is not None:

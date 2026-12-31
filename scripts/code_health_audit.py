@@ -16,12 +16,21 @@ import hashlib
 import io
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 import stat
 import subprocess
 import sys
-import tempfile
 import tokenize
+
+if __package__:
+    from scripts.tooling_io import run_git as _run_git
+else:
+    from pathlib import Path as _ToolingPath
+    import sys as _tooling_sys
+    _tooling_dir = str(_ToolingPath(__file__).resolve().parent)
+    if _tooling_dir not in _tooling_sys.path:
+        _tooling_sys.path.insert(0, _tooling_dir)
+    from tooling_io import run_git as _run_git
 
 
 DEFAULTS = {
@@ -108,16 +117,17 @@ def config_from(path):
 
 def git(root, *args, allowed=(0,)):
     # Optional locks and fsmonitor are disabled; stdout is bounded before loading.
-    with tempfile.TemporaryFile() as output, tempfile.TemporaryFile() as errors:
-        result = subprocess.run(["git", "--no-optional-locks", "-c", "core.fsmonitor=false",
-                                 "-C", str(root), *args], stdout=output, stderr=errors,
-                                timeout=30, check=False)
-        if result.returncode not in allowed:
-            raise AuditError(f"git {args[0]} failed (exit {result.returncode})")
-        if output.tell() > 8388608:
-            raise AuditError("git output exceeds 8 MiB; audit stopped")
-        output.seek(0)
-        return output.read()
+    return _run_git(
+        root,
+        *args,
+        allowed=allowed,
+        no_optional_locks=True,
+        disable_fsmonitor=True,
+        use_dash_c=True,
+        timeout=30,
+        max_stdout_bytes=8388608,
+        error_factory=AuditError,
+    )
 
 
 def paths_from_git(root, include_untracked, config):
@@ -134,6 +144,29 @@ def paths_from_git(root, include_untracked, config):
         else:
             eligible.append(path)
     return eligible, tracked, excluded
+
+
+def paths_in_scope(paths, scopes):
+    for scope in scopes:
+        if (any(part in ("", ".", "..") for part in scope.split("/")) or
+                PureWindowsPath(scope).drive or "\\" in scope or
+                any(ord(char) < 32 or ord(char) == 127 for char in scope)):
+            raise AuditError(f"unsafe --path {scope!r}; use a repository-relative POSIX file or directory")
+    selected, matched = [], set()
+    for path in paths:
+        candidate = path
+        in_scope = False
+        while candidate:
+            if candidate in scopes:
+                matched.add(candidate)
+                in_scope = True
+            candidate = candidate.rpartition("/")[0]
+        if in_scope:
+            selected.append(path)
+    if missing := scopes - matched:
+        choices = ", ".join(repr(path) for path in sorted(missing))
+        raise AuditError(f"--path matched no eligible source files: {choices}")
+    return selected
 
 
 def git_snapshot(root, include_untracked):
@@ -451,13 +484,16 @@ def reserve_output(output, root):
     return output
 
 
-def audit(root, output, config, include_untracked=False):
+def audit(root, output, config, include_untracked=False, path_scope=()):
     issues = Issues(config["max_issues"])
     before = git_snapshot(root, include_untracked)
     all_paths, tracked, excluded = paths_from_git(root, include_untracked, config)
-    selected = all_paths[:config["max_files"]]
-    if len(selected) < len(all_paths):
-        issues.add("file_limit", omitted=len(all_paths) - len(selected))
+    scopes = set(path_scope)
+    eligible_paths = paths_in_scope(all_paths, scopes) if scopes else all_paths
+    output = reserve_output(output, root)
+    selected = eligible_paths[:config["max_files"]]
+    if len(selected) < len(eligible_paths):
+        issues.add("file_limit", omitted=len(eligible_paths) - len(selected))
     records = [{"path": p, "tracked": p in tracked, "language": "python" if p.endswith(".py") else "rust",
                 "category": category(p, config), "read_status": "not_read"} for p in selected]
     python = PythonAudit(records, config, issues)
@@ -519,13 +555,31 @@ def audit(root, output, config, include_untracked=False):
     census = {"schema_version": 1, "status": status, "root": str(root),
               "created_utc": datetime.datetime.now(datetime.UTC).isoformat(), "config": config,
               "snapshot_before": before, "snapshot_after": after, "include_untracked": include_untracked,
-              "eligible_source_files": len(all_paths), "selected_source_files": len(records),
+              "eligible_source_files": len(eligible_paths), "selected_source_files": len(records),
               "excluded_source_files": excluded, "categories": totals, "files": records,
               "issues": issues.report(), "limitations": LIMITATIONS}
     structure.update(schema_version=1, status=status, issues=issues.report())
-    summary = ["# Source audit bootstrap", "", f"Status: **{status}**", "",
-               "Counts are file-level physical/nonblank lines, not logical SLOC. A complete run is not a code-health pass.",
-               f"Eligible source files: {len(all_paths)}. Selected: {len(records)}. Explicitly excluded: {excluded}.",
+    scope_summary = [
+        "Counts are file-level physical/nonblank lines, not logical SLOC. A complete run is not a code-health pass.",
+        f"Eligible source files: {len(eligible_paths)}. Selected: {len(records)}. Explicitly excluded: {excluded}.",
+    ]
+    limitations = LIMITATIONS
+    if scopes:
+        out_of_scope = len(all_paths) - len(eligible_paths)
+        scope_report = {"path_scope": sorted(scopes), "out_of_scope_source_files": out_of_scope,
+                        "repository_eligible_source_files": len(all_paths),
+                        "eligible_source_files": len(eligible_paths), "selected_source_files": len(records),
+                        "excluded_source_files": excluded}
+        limitations = [*LIMITATIONS, "Structural findings and import edges cover only the selected files."]
+        census.update(scope_report, limitations=limitations)
+        structure.update(scope_report, limitations=limitations)
+        scope_summary = [
+            f"Path-scoped audit covering {json.dumps(scope_report['path_scope'])}.",
+            "Counts are file-level physical/nonblank lines, not logical SLOC. Completeness applies to this scope.",
+            f"Eligible in scope: {len(eligible_paths)}. Selected: {len(records)}. Eligible outside scope: {out_of_scope}.",
+            f"Repository-wide eligible: {len(all_paths)}. Repository-wide exclusions: {excluded}.",
+        ]
+    summary = ["# Source audit bootstrap", "", f"Status: **{status}**", "", *scope_summary,
                f"Issues: {issues.total} (details omitted by cap: {issues.report()['dropped']}).", "",
                "| File category | Files | Read files | Physical lines | Nonblank lines |", "|---|---:|---:|---:|---:|"]
     for role, counts in totals.items():
@@ -545,7 +599,7 @@ def audit(root, output, config, include_untracked=False):
         summary.append(f"- {location}: {item['span_lines']} physical span lines; {item['body_statement_nodes']} body statement nodes.")
     summary += ["", f"Hotspots omitted from JSON by cap: {structure['function_hotspots_omitted']}.", "",
                 "## Issues by code", "", *[f"- {code}: {count}" for code, count in sorted(issues.counts.items())], "",
-                "## Interpretation", "", *[f"- {item}" for item in LIMITATIONS], "",
+                "## Interpretation", "", *[f"- {item}" for item in limitations], "",
                 "See census.json for per-file hashes/read failures and python-structure.json for bounded candidates, hotspots, cycle membership and dropped counts.", ""]
     if status != "complete":
         summary += ["**Incomplete evidence: missing or failed analysis is not zero findings. Rerun after resolving issues.**", ""]
@@ -567,6 +621,8 @@ def main(argv=None):
     parser.add_argument("--config", type=Path)
     parser.add_argument("--include-untracked", action="store_true")
     parser.add_argument("--max-files", type=int)
+    parser.add_argument("--path", action="append", default=[], metavar="PATH",
+                        help="literal repository-relative source file or directory (repeatable)")
     args = parser.parse_args(argv)
     try:
         if (sys.version_info < (3, 12) or os.name != "posix" or
@@ -582,8 +638,7 @@ def main(argv=None):
             if not 1 <= args.max_files <= CEILINGS["max_files"]:
                 raise AuditError("--max-files is outside the supported bound")
             config["max_files"] = args.max_files
-        output = reserve_output(args.output, root)
-        return audit(root, output, config, args.include_untracked)
+        return audit(root, args.output, config, args.include_untracked, args.path)
     except (AuditError, OSError, ValueError, subprocess.TimeoutExpired) as error:
         print(f"audit setup/report error: {error}", file=sys.stderr)
         return 1

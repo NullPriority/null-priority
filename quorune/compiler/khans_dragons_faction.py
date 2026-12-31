@@ -9,8 +9,7 @@ from ..rules.frontier_siege import (
     FRONTIER_SIEGE_KHANS_LINE,
     frontier_siege_branch,
 )
-from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleNode, append_residual
+from .gated_node import build_gated_triggered_node
 
 
 _ENTRY = "as this enchantment enters, choose khans or dragons."
@@ -39,7 +38,8 @@ _LOWERED_PAIRS = {
 def khans_dragons_face_compiler(fallback, source):
     if not source or source[0] != _ENTRY:
         return fallback
-    from _quorune_rules_native import native_matches_khans_dragons_pair
+    from ..native_rules import native
+    native_matches_khans_dragons_pair = native.native_matches_khans_dragons_pair
 
     if not native_matches_khans_dragons_pair(source):
         return fallback
@@ -61,21 +61,15 @@ def paired_trigger_compiler(fallback, choices, branch, coverage):
         if faction is None:
             return fallback(**fields)
         event, template, condition, effects, targets, mechanics, required = branch(faction)
-        gate = explicit_capabilities_gate(required, capability_registry=fields["capability_registry"],
-                                          capability_profile=fields["capability_profile"])
-        span = fields["span"]
-        blocked = gate.blocked_residuals(
-            fields["residuals"], text=line, span=span,
+        return build_gated_triggered_node(
+            node_id=fields["node_id"], line=line, span=fields["span"],
+            dependencies=required, capability_registry=fields["capability_registry"],
+            capability_profile=fields["capability_profile"], residuals=fields["residuals"],
+            event=event, event_condition=condition, effects=effects, target_schema=targets,
             reason="The faction trigger requires the entry choice and its full result",
-        )
-        closure = gate.closure
-        return OracleNode(
-            node_id=fields["node_id"], kind="triggered_ability", text=line, span=span,
-            active_zone="battlefield", event=event, event_condition=condition, effects=effects,
-            target_schema=targets, lowerable=True, exact=not blocked, template_id=template,
+            template_id=template,
             mechanics=("cr-603-handling-triggered-abilities", "fixed-typed-event-effect-trigger", *mechanics),
-            runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE, coverage), residual_ids=blocked,
-            **gate.node_capabilities(),
+            runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE, coverage),
         )
 
     return compile_ability

@@ -1,10 +1,8 @@
 """Lower a printed face's scoped choice and its chosen-player loss trigger."""
 
 from . import regex_working_set as re
-from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleNode, append_residual
+from .gated_node import build_gated_triggered_node
 from .oracle_source_text import without_ability_word_label
-from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..player_result_events import PLAYER_LOST_GAME_EVENT
 from ..rules.source_references import SourceReferenceSpec
 from ..rules.transform_opponent_designation import descriptor_for_face
@@ -31,19 +29,11 @@ def transform_opponent_win_node(*, record, face_name, node_id, line, material_li
     if face is None or sum(printed_transform_opponent_descriptor(record, face_name, row) is not None
                            for row in face["oracle_text"].splitlines()) != 1:
         return None
-    gate = explicit_capabilities_gate(DEPENDENCIES, capability_registry=capability_registry,
-                                      capability_profile=capability_profile)
-    pending = ()
-    if gate.blockers:
-        pending = (append_residual(residuals, kind="dependency_contract", text=line, span=span,
-            reason="The chosen-player win requires the exact transform and committed loss scope",
-            blockers=gate.blockers),)
-    closure = gate.closure
-    return OracleNode(
-        node_id=node_id, kind="triggered_ability", text=line, span=span,
-        active_zone="battlefield", event=PLAYER_LOST_GAME_EVENT,
-        event_condition=transform_opponent_win_condition(), effects=(transform_opponent_win_effect(),),
-        lowerable=True, exact=not pending, template_id=TEMPLATE,
-        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,), residual_ids=pending,
-        **gate.node_capabilities(),
+    return build_gated_triggered_node(
+        node_id=node_id, line=line, span=span, dependencies=DEPENDENCIES,
+        capability_registry=capability_registry, capability_profile=capability_profile,
+        residuals=residuals, event=PLAYER_LOST_GAME_EVENT,
+        reason="The chosen-player win requires the exact transform and committed loss scope",
+        template_id=TEMPLATE, effects=(transform_opponent_win_effect(),),
+        event_condition=transform_opponent_win_condition(),
     )

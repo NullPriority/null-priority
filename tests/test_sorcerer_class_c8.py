@@ -2,7 +2,7 @@
 import scenario_protocol_fixture as scenario
 import json,tempfile,unittest
 from pathlib import Path
-from unittest.mock import patch
+from fixture_db_support import assert_original_and_native_mutation_blocks
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase
@@ -32,10 +32,12 @@ class SorcererClassC8Tests(InheritedNativeFixture,unittest.TestCase):
         cls.deck=DeckDefinition('Sorcerer Class',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
 
     def test_original_class_and_native_damage_mutation(self):
-        record=self.db.lookup('Sorcerer Class',fuzzy=False);opts={'capability_registry':self.registry,'capability_profile':'commander_review'}
-        ir=compile_oracle_card(record,**opts);self.assertEqual('exact',ir.status,ir.material_residuals)
-        with patch('quorune.compiler.sorcerer_class_cast_damage.native_sorcerer_cast_damage',return_value=False):
-            self.assertNotEqual('exact',compile_oracle_card(record,**opts).status)
+        assert_original_and_native_mutation_blocks(
+            self,
+            self.db.lookup("Sorcerer Class", fuzzy=False),
+            "quorune.compiler.sorcerer_class_cast_damage.native_sorcerer_cast_damage",
+            compile_fn=compile_oracle_card,
+        )
 
     def test_restricted_mana_allows_spell_and_class_level_but_not_creatures_or_other_abilities(self):
         from quorune.rules.class_level_restricted_mana import RESTRICTION,CONTEXT

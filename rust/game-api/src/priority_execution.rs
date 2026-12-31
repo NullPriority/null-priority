@@ -1,6 +1,7 @@
 //! Restore the rule-facing priority window from a verified game checkpoint.
 
 use crate::VerifiedCheckpoint;
+use crate::checkpoint_io::{active, invalid};
 use _quorune_rules_native::priority::{PriorityPassError, PriorityRound, PriorityTransition};
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::value::RawValue;
@@ -24,14 +25,66 @@ struct PlayerStatus {
     mana_pool: Option<serde_json::Value>,
 }
 
-fn active() -> bool {
-    true
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DirectionRecord {
+    version: u8,
+    reversals: i64,
+}
+
+/// Rotate the private scheduler view only. Never rewrite the checkpoint roster.
+pub(crate) fn scheduler_order(
+    mut seats: Vec<String>,
+    field: Option<&RawValue>,
+) -> io::Result<Vec<String>> {
+    let Some(raw) = field else {
+        return Ok(seats);
+    };
+    if seats.is_empty()
+        || seats.iter().any(String::is_empty)
+        || seats
+            .iter()
+            .collect::<std::collections::BTreeSet<_>>()
+            .len()
+            != seats.len()
+    {
+        return Err(invalid("Invalid turn direction roster"));
+    }
+    // Reject array-shaped structs, explicit nulls, duplicate and unknown keys.
+    if !raw.get().trim_start().starts_with('{') {
+        return Err(invalid("Invalid turn direction record"));
+    }
+    let record: DirectionRecord =
+        serde_json::from_str(raw.get()).map_err(|_| invalid("Invalid turn direction record"))?;
+    if record.version != 1 || record.reversals < 1 {
+        return Err(invalid("Invalid turn direction revision"));
+    }
+    if record.reversals % 2 != 0 && seats.len() > 1 {
+        seats[1..].reverse();
+    }
+    Ok(seats)
 }
 
 impl PriorityWindow {
     pub fn from_checkpoint(checkpoint: &VerifiedCheckpoint) -> io::Result<Self> {
-        let turn_order: Vec<String> = member(checkpoint, "turn_order")?;
+        let turn_order = scheduler_order(
+            member(checkpoint, "turn_order")?,
+            checkpoint.state_member("turn_direction"),
+        )?;
         let players: BTreeMap<String, PlayerStatus> = member(checkpoint, "players")?;
+        if checkpoint.state_member("turn_direction").is_some() {
+            let cursor: Option<String> = checkpoint
+                .state_member("last_normal_turn_player")
+                .map(|row| serde_json::from_str(row.get()))
+                .transpose()
+                .map_err(|_| invalid("Invalid normal turn cursor"))?
+                .flatten();
+            if players.len() != turn_order.len()
+                || cursor.is_some_and(|seat| !turn_order.contains(&seat))
+            {
+                return Err(invalid("Turn direction roster does not match checkpoint"));
+            }
+        }
         let mut active_seats = Vec::with_capacity(turn_order.len());
         let mut pools = BTreeMap::new();
         for seat in &turn_order {
@@ -83,7 +136,10 @@ impl PriorityWindow {
         actor: &str,
         automatic: bool,
     ) -> Result<PriorityTransition, PriorityPassError> {
-        let pool = self.pools.get(actor).ok_or(PriorityPassError::InvalidSeat)?;
+        let pool = self
+            .pools
+            .get(actor)
+            .ok_or(PriorityPassError::InvalidSeat)?;
         self.round.pass_with_mana(
             actor,
             &self.turn_order,
@@ -100,8 +156,4 @@ fn member<T: DeserializeOwned>(checkpoint: &VerifiedCheckpoint, name: &str) -> i
         .state_member(name)
         .and_then(|value| serde_json::from_str(value.get()).ok())
         .ok_or_else(|| invalid("Checkpoint has incomplete priority state"))
-}
-
-fn invalid(detail: &'static str) -> io::Error {
-    io::Error::new(io::ErrorKind::InvalidData, detail)
 }

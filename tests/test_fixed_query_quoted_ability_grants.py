@@ -29,7 +29,6 @@ from quorune.oracle_ir import (
 from quorune.record import (
     authoritative_state_hash,
     checkpoint_envelope,
-    replay_record,
 )
 from quorune.rules.capabilities import (
     CapabilityRegistry,
@@ -38,6 +37,8 @@ from quorune.rules.capabilities import (
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from fixture_db_support import attach_fixture_db_deck
+from stub_state_support import NoRulingsDatabase
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -47,11 +48,7 @@ TEMPLATE_ID = "continuous-fixed-query-granted-ability-v1"
 REGISTRY = ROOT / "quorune" / "rules" / "capability-registry.json"
 
 
-class _NoRulingsDatabase:
-    @staticmethod
-    def rulings(record):
-        del record
-        return ()
+_NoRulingsDatabase = NoRulingsDatabase
 
 
 def fixture_record(text: str, *, suffix: int = 1) -> CardRecord:
@@ -845,7 +842,6 @@ class FixedQueryQuotedAbilityGrantRuntimeTests(unittest.TestCase):
 class IndividuallyLimitedQueryGrantTests(grant_actions.InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        from quorune.deck import DeckDefinition, DeckEntry
 
         cls.temporary = tempfile.TemporaryDirectory()
         database = Path(cls.temporary.name) / "limited-query-grant.sqlite3"
@@ -857,12 +853,7 @@ class IndividuallyLimitedQueryGrantTests(grant_actions.InheritedNativeFixture, u
             fixtures / "same-name-recipient-anthem-cards.json",
             FIXTURE,
         ], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Individually limited grants", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        attach_fixture_db_deck(cls, database, 'Individually limited grants')
 
     def tap_for_mana(self, session, recipient):
         self.priority(session, "A")

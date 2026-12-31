@@ -6,23 +6,37 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any, Mapping
+from .op_guarded_effect_binder import make_op_guarded_host_effect_binder
 
 from ..characteristic_evaluation import type_parts
-from .context import card_has_semantic_capability, SemanticNodeError
+from .context import (
+    card_has_semantic_capability,
+    SemanticNodeError,
+    shared_bind_versioned_actor_source,
+    shared_resolve_state_player,
+)
+from .effect_source_binding import bind_item_card_actor_source_ref as shared_bind_item_card_actor_source_ref
 from .intents import ShuffleLibraryIntent
 from .roll_d4_treasure_pass_right import player_to_right
 from .zone_move_intent import ZoneMoveIntent
-from .semantic_runtime_helpers_02 import shared_card_by_ref_21aea180 as _card_by_ref
+def _card_by_ref(sink: Any, ref: str) -> Any | None:
+    return next(
+        (card for card in sink.state.cards.values() if card.ref == ref),
+        None,
+    )
 from ..rules.die_roll_occurrence import plan_fixed_die_roll
 from ..turn_history import current_turn_history_events
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_01 import shared_card_type_line_7f5749e7 as _card_type_line
-from .semantic_runtime_helpers_02 import shared_is_creature_b91ed467 as _is_creature
-from .semantic_runtime_helpers_01 import shared_log_event_4de3b2dd as _log_event
-from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_9b07a60a as _ensure_annotations_list
-from .semantic_runtime_helpers_01 import shared_turn_seed_e8fc1f29 as _turn_seed
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_fc903167 as _current_turn_sequence
-from .semantic_runtime_helpers_02 import shared_logical_incarnation_613ac2d5 as _logical_incarnation
+from .state_access import resolve_state as _resolve_state
+from .card_type_queries import is_creature_eff_ann_card as _is_creature
+from .event_logging import log_sink_event_no_copy as _log_event
+from .state_mutators import ensure_annotations_list_copy as _ensure_annotations_list
+def _turn_seed(state: Any) -> Any:
+    config = getattr(state, "config", None)
+    if config is not None and getattr(config, "seed", None) is not None:
+        return config.seed
+    return getattr(state, "seed", 0)
+from .state_access import state_turn_sequence as _current_turn_sequence
+from .state_access import logical_incarnation as _logical_incarnation
 
 
 # === p2_b3_15_runtime ===
@@ -646,8 +660,7 @@ def revivify_eligible_creatures(
 ) -> tuple[Any, ...]:
     """Return creature cards in ``controller``'s graveyard that were put there
     from the battlefield this turn, sorted by ``object_id``."""
-    state = _resolve_state(host_or_query)
-    player_state = state.players.get(controller)
+    state, player_state = shared_resolve_state_player(host_or_query, controller, _resolve_state)
     if player_state is None:
         return ()
     graveyard = tuple(player_state.zones.get("graveyard", ()))
@@ -752,33 +765,17 @@ P2_B4_16_INTENT_TYPES: tuple[type, ...] = (
 # Stack effect binder
 # ---------------------------------------------------------------------------
 
-def bind_p2_b4_16_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in P2_B4_16_OPS:
-        return None
-    if raw_effect.get("p2_b4_16_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b4_16_version for {op}")
-
-    actor = str(item.controller)
-    source_ref = ""
-    card_oid = getattr(item, "card_object_id", None)
-    if card_oid:
-        source_card = host.state.cards.get(card_oid)
-        if source_card is not None:
-            source_ref = source_card.ref
-    if not source_ref:
-        source_ref = str(
-            getattr(item, "source_ref", None) or getattr(item, "ref", "") or ""
-        )
-
-    bound = dict(raw_effect)
-    bound["_actor"] = actor
-    bound["_source_ref"] = source_ref
-    return bound
+bind_p2_b4_16_effect = make_op_guarded_host_effect_binder(
+    P2_B4_16_OPS,
+    lambda host, item, raw_effect, op: shared_bind_versioned_actor_source(
+        host,
+        item,
+        raw_effect,
+        version_key="p2_b4_16_version",
+        op=op,
+        bind_fn=shared_bind_item_card_actor_source_ref,
+    ),
+)
 
 
 # ---------------------------------------------------------------------------

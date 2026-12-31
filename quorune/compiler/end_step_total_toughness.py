@@ -9,8 +9,7 @@ from ..continuous_conditions import FIXED_PUBLIC_STATE_INTERVENING_COVERAGE
 from ..rules.end_step_total_toughness import (
     CAPABILITIES, EVENT, TEMPLATE, event_condition, instruction,
 )
-from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleNode, append_residual
+from .gated_node import build_gated_triggered_node
 
 
 _CLAUSE = re.compile(
@@ -28,18 +27,19 @@ def end_step_total_toughness_node(
     normalized = " ".join(material_line.replace("’", "'").split())
     if _CLAUSE.fullmatch(normalized) is None:
         return None
-    gate = explicit_capabilities_gate(
-        CAPABILITIES, capability_registry=capability_registry, capability_profile=capability_profile,
-    )
-    blocked = gate.blocked_residuals(
-        residuals, text=line, span=span,
+    return build_gated_triggered_node(
+        node_id=node_id,
+        line=line,
+        span=span,
+        dependencies=CAPABILITIES,
+        capability_registry=capability_registry,
+        capability_profile=capability_profile,
+        residuals=residuals,
+        event=EVENT,
         reason="End-step total toughness thresholds require aggregate toughness, draw, untap set, and half-life loss",
-    )
-    closure = gate.closure
-    return OracleNode(
-        node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
-        event=EVENT, event_condition=event_condition(10), effects=(instruction(),),
-        lowerable=True, exact=not blocked, template_id=TEMPLATE,
+        template_id=TEMPLATE,
+        event_condition=event_condition(10),
+        effects=(instruction(),),
         runtime_coverage=(
             CURRENT_ABILITY_FRAGMENT_COVERAGE,
             "intervening_condition",
@@ -52,6 +52,4 @@ def end_step_total_toughness_node(
             "half-current-player-life-loss",
             "cr-119-life",
         ),
-        residual_ids=blocked,
-        **gate.node_capabilities(),
     )

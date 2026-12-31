@@ -16,6 +16,7 @@ from quorune.replacement_effects import ReplacementClass, ReplacementEffect
 from quorune.semantic_runtime import zone_replacements
 from quorune.session import CommanderSession
 from scripts.build_test_database import build_fixture_database
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 GONTI = "Gonti, Lord of Luxury"
@@ -107,9 +108,7 @@ class GontiNativeTests(InheritedNativeFixture, unittest.TestCase):
                     self.assertNotIn(card.printed_name, rendered, principal)
 
     def reject(self, game, principal, command):
-        before = authoritative_state_hash(game.state)
-        result = scenario.rejected_action(self, game.act, principal, command)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, principal, command)
 
     def pick(self, game, card):
         result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "cards": [card.ref]})

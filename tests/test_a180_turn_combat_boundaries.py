@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from common import load_assets
+from common import assert_saved_fixture_replay, load_assets
 import test_combat_damage_rules as damage
 import test_combat_declaration_costs as costs
 import test_turn_structure_rules as turns
@@ -39,12 +39,8 @@ class BoundaryTests(unittest.TestCase):
         self.assertEqual(previous, len(session.commands))
 
     def replay(self, session, count=1):
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "boundary"
-            session.save(path)
-            result = replay_record(path, self.db, verify=True)
-            self.assertTrue(result["ok"], result)
-            self.assertEqual(count, result["commands"])
+        result = assert_saved_fixture_replay(self, session, "boundary")
+        self.assertEqual(count, result["commands"])
 
     def declaration(self, *, tax=False, mandatory=False, source_count=1, menace=False):
         fixture = costs.CombatDeclarationCostTests

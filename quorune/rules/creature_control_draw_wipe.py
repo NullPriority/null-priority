@@ -9,6 +9,7 @@ from collections.abc import Mapping
 from ..affected_permanents import AffectedPermanentSetSpec
 from ..object_query import ObjectQuerySpec, query_objects
 from ..replacement.immutable import FrozenMap
+from .dependency_validators import require_resolving_stack_node_capabilities
 from ..target_numeric import TargetNumericCharacteristic, TargetNumericCharacteristicSpec, TargetNumericComparison
 
 
@@ -67,11 +68,10 @@ def program_dependencies(program):
     if (program.provenance.get("template_id") != TEMPLATE and CAPABILITY not in program.capability_dependencies
             and not any(FIELD in effect for effect in program.effects)):
         return ()
-    deps = node_capabilities(effects=program.effects, target_schema=program.target_schema, mechanic_ids=program.coverage)
-    if (not deps or (program.event, program.active_zone) != ("resolve", "stack")
-            or program.handlers or program.event_condition is not None):
-        raise ValueError("Qualified draw requires the original complete draw and destruction spell")
-    return deps
+    return require_resolving_stack_node_capabilities(
+        program, node_capabilities,
+        "Qualified draw requires the original complete draw and destruction spell",
+    )
 
 
 def bind_creature_control_draw(host, item, effect):

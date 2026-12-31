@@ -57,6 +57,10 @@ class _ObjectStateBasedFrontier:
 _OBJECT_FRONTIER = ContextVar("state_based_object_frontier", default=None)
 
 
+class _ConditionalReturnPending(Exception):
+    """Stop the stabilization loop before a new state-based choice can open."""
+
+
 def state_based_object_read_scope(stabilize):
     @wraps(stabilize)
     def scoped(host, *args, **kwargs):
@@ -68,6 +72,8 @@ def state_based_object_read_scope(stabilize):
         token = _OBJECT_FRONTIER.set(_ObjectStateBasedFrontier(host))
         try:
             return stabilize(host, *args, **kwargs)
+        except _ConditionalReturnPending:
+            return True
         finally:
             _OBJECT_FRONTIER.reset(token)
     return scoped
@@ -514,6 +520,15 @@ class PrincipalPass:
 
 
 def synchronize_principal_state(host: StateBasedPrincipalHost) -> bool:
+    # CR 117.5, 903.9a. The next commander check precedes object planning.
+    # Let the previous pass's one-shot return finish before either check.
+    decision = getattr(host.state, "pending_decision", None)
+    if decision is not None:
+        from .conditional_exile_return import conditional_return_choice_pending
+
+        frontier = _OBJECT_FRONTIER.get()
+        if frontier is not None and frontier.host is host and conditional_return_choice_pending(decision):
+            raise _ConditionalReturnPending
     return synchronize_control_effects(host, reason="control effect changed")
 
 
@@ -554,7 +569,10 @@ def commit_principal_pass(host: StateBasedPrincipalHost, plan: PrincipalPass) ->
         consume_prevented_empty_draws(host.state, plan.prevented)
     if plan.outcome is None or not plan.outcome.losses:
         return False
-    _commit_outcome_batch(host, plan.outcome, reason="state-based loss")
+    from .conditional_exile_return import finish_departure_before_return_choice
+
+    with finish_departure_before_return_choice(host):
+        _commit_outcome_batch(host, plan.outcome, reason="state-based loss")
     return True
 
 

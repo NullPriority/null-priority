@@ -1,9 +1,8 @@
 import {Sculpt,brass,gold,metal,shine,sides} from "../characters/sculpt";
+import { ease as smooth } from "./ease.ts";
 
 const {PI,sin,cos}=Math;
 const iron=metal("#434355"), hide="#573833";
-const smooth=(x:number)=>{const t=Math.max(0,Math.min(1,x));return t*t*(3-2*t);};
-
 export function miningCrew(portal:Sculpt){
   const crew=sides.map((s,index)=>{
     const deck=portal.branch("ore sorting gallery",[10,31,s*22]);

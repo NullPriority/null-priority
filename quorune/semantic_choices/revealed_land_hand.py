@@ -7,8 +7,10 @@ from ..replacement.immutable import FrozenMap
 from ..rules.library_selection import LibrarySelectionArrangement
 from ..semantic_runtime.intents import LibrarySelectionIntent, RevealLibraryCardsIntent
 from .model import (
-    AutoContinue, ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError,
-    SemanticChoicePreparation, SemanticChoiceRequest,
+    ScalarChoice,
+    SemanticChoiceError,
+    SemanticChoicePreparation,
+    SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion
 

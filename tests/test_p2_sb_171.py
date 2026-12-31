@@ -22,7 +22,6 @@ from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
 from quorune.model import CardInstance, GameConfig
 from quorune.oracle_ir import compile_oracle_card
@@ -52,8 +51,6 @@ from quorune.semantic_runtime.damage_removal_ashes_magus_runtime import (
     FROM_THE_ASHES_SHUFFLE_OP,
     FROM_THE_ASHES_SHUFFLE_STATS_KEY,
     FROM_THE_ASHES_TEMPLATE_ID,
-    FromTheAshesDestroyIntent,
-    FromTheAshesSearchIntent,
     FromTheAshesShuffleIntent,
     MAGUS_OF_THE_ARENA_CAPABILITY,
     MAGUS_OF_THE_ARENA_NAME,
@@ -70,13 +67,8 @@ from quorune.semantic_runtime.damage_removal_ashes_magus_runtime import (
     execute_p2_b4_51_intent,
     legal_creatures_controlled_by,
 )
-
-
-def _make_deck(name: str, commander: str, fillers: list[tuple[str, int]]) -> DeckDefinition:
-    entries = [DeckEntry(name=commander, quantity=1, board="commander")]
-    for card_name, qty in fillers:
-        entries.append(DeckEntry(name=card_name, quantity=qty, board="mainboard"))
-    return DeckDefinition(name=name, entries=tuple(entries), commanders=(commander,))
+from session_fixture_support import make_deck as _make_deck
+from tests.engine_card_fixture_support import place_zone_card
 
 
 class TestP2Sb171(unittest.TestCase):
@@ -134,11 +126,7 @@ class TestP2Sb171(unittest.TestCase):
             marked_damage=0,
             annotations=dict(annotations or {}),
         )
-        engine.state.cards[object_id] = card
-        zlist = engine.state.players[owner].zones.setdefault(zone, [])
-        if object_id not in zlist:
-            zlist.append(object_id)
-        return card
+        return place_zone_card(engine.state, card, seat=owner, dedup=True)
 
     def _make_nonbasic_land(
         self,

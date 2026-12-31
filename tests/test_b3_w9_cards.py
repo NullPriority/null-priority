@@ -13,6 +13,7 @@ from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.stack_spell_copy_shapes import fixed_stack_spell_copy_node_capabilities
 from quorune.semantics import SemanticRegistry
 from common import resolve_pinned_card_db
+from card_setup_support import compile_and_bind_capability_closed_program
 
 PINNED_DB = resolve_pinned_card_db()
 
@@ -47,18 +48,13 @@ class Batch3Wave9Tests(unittest.TestCase):
         self.assertIn("continuous.characteristics.leveler_bands", copy_twice.capability_dependencies)
         self.assertIn("target.revalidate_resolution", copy_twice.capability_dependencies)
 
-        program = compile_best_available_card_program(
-            self.pinned_db, record,
-            semantic_registry=SemanticRegistry(),
-            capability_registry=self.registry,
-            capability_profile="commander_review",
+        program, bound = compile_and_bind_capability_closed_program(
+            self,
+            record,
+            compile_fn=compile_best_available_card_program,
+            semantic_registry_cls=SemanticRegistry,
+            bind_fn=bind_card_program_runtime,
         )
-        self.assertEqual("capability_closed", program.trust_closure.get("trust_basis"))
-        self.assertEqual([], program.trust_closure.get("blockers"))
-        bound = bind_card_program_runtime(
-            program, capability_registry=self.registry, profile="commander_review",
-        )
-        self.assertEqual([], bound.get("blockers"))
 
     def test_echo_mage_copy_twice_guards_fail_closed(self):
         # Singular/plural mismatch rejected.

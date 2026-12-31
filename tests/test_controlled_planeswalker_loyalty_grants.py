@@ -3,16 +3,15 @@ from dataclasses import replace
 import unittest
 from unittest.mock import patch
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.granted_activation_model import (
-    CONTROLLED_PLANESWALKER_LOYALTY_GRANT_CAPABILITY, GrantedActivatedAbilitySpec,
+    GrantedActivatedAbilitySpec,
 )
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
 from quorune.rules.chosen_counter_placement import CAST_CHOSEN_COUNTER_CAPABILITY
+from runtime_assertion_support import assert_pilot_action_result
 
 
 SOURCE = "Ichormoon Gauntlet"
@@ -28,11 +27,7 @@ class ControlledPlaneswalkerLoyaltyGrantTests(InheritedNativeFixture, unittest.T
     )
 
     def act(self, game, seat, command, *, accepted=True):
-        before = authoritative_state_hash(game.state)
-        result = game.act(f"pilot:{seat}", command)
-        self.assertEqual(accepted, result.ok, result.summary)
-        if not accepted:
-            self.assertEqual(before, authoritative_state_hash(game.state))
+        return assert_pilot_action_result(self, game, seat, command, expected_ok=accepted)
 
     def actions(self, game, seat="A"):
         self.priority(game, seat)

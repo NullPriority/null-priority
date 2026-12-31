@@ -1,6 +1,7 @@
 from __future__ import annotations
 import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
+from capability_registry_support import registry_without_caps
 
 import json
 from pathlib import Path
@@ -89,14 +90,12 @@ def _registry_with_fragment_caps(*, status: str = "trusted") -> CapabilityRegist
 
 
 def _registry_without_cap(cap_id: str) -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    raw["capabilities"] = [entry for entry in raw["capabilities"] if entry["id"] != cap_id]
-    for entry in raw["capabilities"]:
-        if cap_id in entry.get("dependencies", ()):
-            entry["dependencies"].remove(cap_id)
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
+    return registry_without_caps(
+        load_default_capability_registry(),
+        cap_id,
+        registry_path=_DEFAULT_REGISTRY_PATH,
+        normalize_dependencies=True,
+    )
 
 
 class P2WireSA12CompilerTests(unittest.TestCase):
@@ -116,7 +115,7 @@ class P2WireSA12CompilerTests(unittest.TestCase):
             if handler.source.startswith("p2_wire_specs.sa_01_14:sa-12-")
             for name in handler.face_names
         }
-        typed = {"Pugnacious Hammerskull", "Goddric, Cloaked Reveler", "Sarkhan, Dragon Ascendant"}
+        typed = {"Kalitas, Traitor of Ghet", "Pugnacious Hammerskull", "Goddric, Cloaked Reveler", "Sarkhan, Dragon Ascendant"}
         self.assertFalse(typed & claimed)
         self.assertEqual(claimed | typed, set(WIRED_CARDS))
         self.assertNotIn("Cemetery Recruitment", claimed)
@@ -189,9 +188,16 @@ class P2WireSA12CompilerTests(unittest.TestCase):
         self.assertTrue(kalitas_nodes["front:n3"].lowerable)
         self.assertEqual(
             kalitas_nodes["front:n2"].template_id,
-            "p2-sa-12-kalitas-death-replacement-v1",
+            "qualified-graveyard-exile-create-token-v1",
         )
-        self.assertFalse(kalitas_nodes["front:n2"].lowerable)
+        from quorune.graveyard_exile_model import DIRECT_TOKEN_DEPENDENCIES, direct_token_descriptor
+        from quorune.ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+
+        node = kalitas_nodes["front:n2"]
+        self.assertTrue(node.lowerable)
+        self.assertIn(CURRENT_ABILITY_FRAGMENT_COVERAGE, node.runtime_coverage)
+        self.assertEqual(direct_token_descriptor(), node.handlers[0])
+        self.assertTrue(set(DIRECT_TOKEN_DEPENDENCIES).issubset(node.capability_dependencies))
 
     def test_p2_wire_sa_12_fail_closed_without_caps_or_none(self) -> None:
         for card_name, cap_id, _deps in _WIRED_CAP_SPECS:

@@ -98,6 +98,17 @@ def _can_enter_battlefield(host, card):
     return bool(host._type_parts(type_line)[0] & PERMANENT_CARD_TYPES)
 
 
+def stage_and_continue_combined_entry(host, context, selected) -> None:
+    stage_combined_entry_selection(host, context.item, context.effect, selected)
+    host._continue_resolution(
+        stack_ref=context.stack_ref,
+        effects=context.continuation["remaining"],
+        destination=context.continuation.get("destination"),
+        note=str(context.continuation.get("note") or ""),
+        instruction_pointer=int(context.frame["instruction_pointer"]) + 1,
+    )
+
+
 def return_combined_entry(host, item, effect, exiled, *, reason):
     selection = item.context.get(_SELECTION)
     land = _selected_land(host, item, selection)

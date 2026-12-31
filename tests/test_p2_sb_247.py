@@ -12,18 +12,10 @@ import re
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
 
 from quorune.carddb import CardDatabase
 from quorune.exert_model import EXERT_PLAYER_ANNOTATION
-from quorune.model import (
-    CardInstance,
-    Event,
-    GameConfig,
-    GameState,
-    PlayerState,
-    StackItem,
-)
+from quorune.model import CardInstance, GameState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
@@ -51,6 +43,9 @@ from quorune.semantic_runtime.static_control_08_runtime import (
 )
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from tests.common import resolve_pinned_card_db
+from stack_item_support import make_effect_stack_item
+from runtime_assertion_support import make_basic_state as _make_basic_state
+from fake_runtime_support import ConfigurableEventSink
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 WIRE_SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b6_07.json"
@@ -61,33 +56,10 @@ def _strip_reminder(text: str) -> str:
     return re.sub(r"\s*\([^)]*\)", "", text).strip()
 
 
-class _FakeSink:
-    def __init__(self, state: GameState, card_db: CardDatabase) -> None:
-        self.state = state
-        self.card_db = card_db
-
-    def _log(
-        self,
-        actor: str,
-        code: str,
-        summary: str,
-        details: dict[str, Any],
-    ) -> None:
-        next_id = len(self.state.events) + 1
-        self.state.events.append(
-            Event(
-                event_id=next_id,
-                revision=next_id,
-                turn_sequence=self.state.turn_sequence,
-                active_player=self.state.turn_order[0],
-                phase="main1",
-                step="",
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
+class _FakeSink(ConfigurableEventSink):
+    _active_player_mode = "first_seat"
+    _phase = "main1"
+    _step = ""
 
 
 def _make_state(
@@ -95,22 +67,14 @@ def _make_state(
     cards: dict[str, CardInstance] | None = None,
     turn_sequence: int = 1,
 ) -> GameState:
-    players = {
-        "p1": PlayerState(seat="p1", name="p1", in_game=True),
-        "p2": PlayerState(seat="p2", name="p2", in_game=True),
-    }
-    state = GameState(
-        game_id="test-p2-sb-247",
-        config=GameConfig(seed=42),
-        players=players,
-        turn_order=["p1", "p2"],
+    state = _make_basic_state(
+        "test-p2-sb-247",
+        active_player=None,
+        seed=42,
+        turn_sequence=turn_sequence,
         cards=dict(cards or {}),
         deck_names={"p1": "d1", "p2": "d2"},
-        commander_oracle_ids={"p1": [], "p2": []},
-        current_turn=None,
-        last_normal_turn_player=None,
     )
-    state.turn_sequence = turn_sequence
     for oid, card in state.cards.items():
         if card.zone in state.players[card.owner].zones:
             state.players[card.owner].zones[card.zone].append(oid)
@@ -147,14 +111,14 @@ def _make_stack_item(
     source_object_id: str,
     op: str,
 ) -> StackItem:
-    return StackItem(
+    return make_effect_stack_item(
         ref=ref,
         stack_id=f"stack_{ref}",
         label=label,
-        kind="spell",
         controller=controller,
         source_object_id=source_object_id,
-        context={"effects": [{"op": op, "player": "$controller"}]},
+        op=op,
+        effect_fields={"player": "$controller"},
     )
 
 

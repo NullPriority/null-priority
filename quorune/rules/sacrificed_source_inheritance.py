@@ -1,5 +1,6 @@
 """Host adapter for native paid-source counter and Equipment inheritance."""
-from _quorune_rules_native import C10Zack
+from ..native_rules import native
+C10Zack = native.C10Zack
 
 CAPABILITY = 'activation.sacrificed_source.counter_equipment_inheritance'
 MECHANIC = 'sacrificed-source-counter-equipment-inheritance'

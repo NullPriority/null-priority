@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Sequence
 import json
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
 from uuid import uuid4
@@ -17,13 +18,24 @@ from quorune.record import _atomic_json
 from quorune.record_rewind import prepare_rewind, public_resolution_labels, rewind_boundaries
 from quorune.record_trust import VerifiedRecordRulesCache
 
-from .request_auth import StrictModel, _bearer, _csrf, _guest, _runtime, _translate_store_error
-from .store import ServerStore, StoreConflict, StoreForbidden, StoreNotFound, utc_now
+from .permissions import effective_permissions, has_permission
+from .request_auth import HexId32, StrictModel, _bearer, _csrf, _guest, _runtime, _translate_store_error
+from .store import ServerStore, StoreConflict, StoreForbidden, StoreNotFound, token_hash, utc_now
+
+
+@dataclass(frozen=True, slots=True)
+class InterruptedGame:
+    proposal_id: str
+    guest_id: str
+    credential_hash: str
 
 
 class GameRewinds:
     def __init__(self, store: ServerStore) -> None:
         self.store = store
+        # Resume only a pause actually taken by this process. A server restart,
+        # explicit stop or hold leaves the verified boundary paused.
+        self._interrupted: dict[str, InterruptedGame] = {}
         with store._connection(write=True) as db:
             db.execute("""
                 CREATE TABLE IF NOT EXISTS game_rewinds (
@@ -37,6 +49,15 @@ class GameRewinds:
                 if vote["status"] == "freezing":
                     vote["status"] = "failed"
                     self._write(db, game_id, vote)
+
+    def hold(self, game_id: str) -> None:
+        self._interrupted.pop(game_id, None)
+
+    def interrupted(self, game_id: str, proposal_id: str, guest_id: str, token: str) -> None:
+        self._interrupted[game_id] = InterruptedGame(proposal_id, guest_id, token_hash(token))
+
+    def resume_candidate(self, game_id: str) -> InterruptedGame | None:
+        return self._interrupted.get(game_id)
 
     def _write(self, db, game_id: str, data: dict[str, Any]) -> None:
         db.execute("""
@@ -53,16 +74,23 @@ class GameRewinds:
     def pending(self, game_id: str) -> bool:
         return (self.public_state(game_id) or {}).get("status") in {"freezing", "pending", "applying"}
 
+    @staticmethod
+    def _humans(db, game_id: str):
+        return db.execute("""
+            SELECT s.seat, s.guest_id, g.display_name FROM games match
+            JOIN room_seats s ON s.room_id = match.room_id
+            JOIN room_members m ON m.room_id=s.room_id AND m.guest_id=s.guest_id AND m.spectator=0
+            JOIN guest_sessions g ON g.guest_id = s.guest_id
+            WHERE match.game_id = ? AND g.is_system_account = 0 AND g.revoked_at IS NULL
+              AND NOT EXISTS (SELECT 1 FROM room_codex_seats b WHERE b.room_id=s.room_id AND b.seat=s.seat)
+              AND NOT EXISTS (SELECT 1 FROM room_guest_admission a
+                              WHERE a.room_id=s.room_id AND a.guest_id=s.guest_id AND a.decision='ban')
+            ORDER BY s.seat
+        """, (game_id,)).fetchall()
+
     def voters(self, game_id: str, guest_id: str, active_seats: Sequence[str] | None = None) -> tuple[str, list[dict[str, str]]]:
         with self.store._connection() as db:
-            rows = db.execute("""
-                SELECT s.seat, s.guest_id, g.display_name FROM games match
-                JOIN room_seats s ON s.room_id = match.room_id
-                JOIN guest_sessions g ON g.guest_id = s.guest_id
-                WHERE match.game_id = ? AND g.is_system_account = 0 AND g.revoked_at IS NULL
-                  AND NOT EXISTS (SELECT 1 FROM room_codex_seats b WHERE b.room_id=s.room_id AND b.seat=s.seat)
-                ORDER BY s.seat
-            """, (game_id,)).fetchall()
+            rows = self._humans(db, game_id)
         seat = next((row["seat"] for row in rows if row["guest_id"] == guest_id), None)
         if seat is None or (active_seats is not None and seat not in active_seats):
             raise StoreForbidden("Only human players still in this match can vote")
@@ -78,6 +106,7 @@ class GameRewinds:
             raise StoreConflict("Rewind is available for matches with multiple human seats")
         if self.pending(game_id):
             raise StoreConflict("A rewind vote is already open")
+        self.hold(game_id)
         previous = self.public_state(game_id) or {}
         data = {
             "id": uuid4().hex, "status": "freezing", "from_revision": lifecycle["state_revision"],
@@ -97,17 +126,28 @@ class GameRewinds:
             raise StoreConflict("This rewind vote has closed")
         if lifecycle["status"] != "paused" or lifecycle["state_revision"] != current["from_revision"]:
             raise StoreConflict("The table changed after the rewind vote opened")
-        if allow and (not voters or not {row["seat"] for row in voters} <= {row["seat"] for row in current["voters"]}):
-            raise StoreConflict("The human seats changed. Start a new rewind vote.")
+        expected = {row["seat"] for row in current["voters"] if row["seat"] in lifecycle["active_seats"]}
+        if allow and (not voters or {row["seat"] for row in voters} != expected):
+            return self._status(game_id, current, "failed")
         votes = {**current["votes"], seat: allow}
         status = ("declined" if not allow else "applying"
                   if all(votes.get(row["seat"]) is True for row in voters) else "pending")
         return self._status(game_id, current, status, voters=voters, votes=votes)
 
+    def _authorized(self, db, game_id: str, vote: dict[str, Any]) -> bool:
+        humans = {row["seat"]: row["guest_id"] for row in self._humans(db, game_id)}
+        proposer = humans.get(vote["proposer"])
+        return (proposer is not None and all(voter["seat"] in humans for voter in vote["voters"])
+                and "player.rewind" in effective_permissions(db, self.store, proposer, game_id))
+
     def _status(self, game_id: str, current: dict[str, Any], status: str, **changes) -> dict[str, Any]:
         next_state = {**current, **changes, "status": status}
         with self.store._connection(write=True) as db:
+            if status in {"pending", "applying"} and not self._authorized(db, game_id, next_state):
+                next_state["status"] = "failed"
             self._write(db, game_id, next_state)
+        if next_state["status"] in {"declined", "failed"}:
+            self.hold(game_id)
         self._known[game_id] = next_state
         return next_state
 
@@ -157,6 +197,10 @@ class GameRewinds:
             if tuple(row) != ("paused", current["from_revision"]):
                 raise ValueError("The pause no longer matches this rewind vote")
             if not previous.exists():
+                # Authority may have changed while votes or replay were pending.
+                # Once rotation begins, recovery must finish the same swap.
+                if not self._authorized(db, game_id, current):
+                    raise ValueError("Rewind permissions or human seats changed")
                 directory.rename(previous)
             if not directory.exists():
                 prepared.rename(directory)
@@ -179,7 +223,7 @@ class RewindProposal(StrictModel):
 
 
 class RewindVote(StrictModel):
-    proposal_id: str = Field(pattern=r"^[0-9a-f]{32}$")
+    proposal_id: HexId32
     approve: bool
 
 
@@ -187,27 +231,89 @@ def find_target(directory: Path, command: int, count: int) -> dict[str, Any] | N
     return next((target for target in rewind_boundaries(directory, limit=count) if target["command"] == command), None)
 
 
-def register_rewind_routes(app: FastAPI) -> None:
-    def identify(runtime, request, game_id, guest):
-        caller = runtime.store.authenticate(_bearer(request) or "")
-        if caller["guest_id"] != guest["guest_id"]:
-            raise StoreForbidden("The guest session changed")
-        return runtime.rewinds.voters(game_id, caller["guest_id"])
+def _identify_rewind_voter(runtime, request: Request, game_id: str, guest: dict[str, Any], *, propose=False):
+    caller = runtime.store.authenticate(_bearer(request) or "")
+    if caller["guest_id"] != guest["guest_id"]:
+        raise StoreForbidden("The guest session changed")
+    if propose and not has_permission(runtime.store, caller["guest_id"], "player.rewind", game_id=game_id):
+        raise StoreForbidden("You cannot propose a rewind in this match")
+    return runtime.rewinds.voters(game_id, caller["guest_id"])
 
+
+async def _freeze_rewind_proposal(
+    runtime,
+    actor,
+    request: Request,
+    game_id: str,
+    body: RewindProposal,
+    guest: dict[str, Any],
+    lifecycle: dict[str, Any],
+    directory: Path,
+    target: dict[str, Any],
+) -> dict[str, Any]:
+    def admit():
+        seat, _ = _identify_rewind_voter(runtime, request, game_id, guest, propose=True)
+        session = actor.service.session
+        # A stop and resume can both happen at exactly the same revision.
+        # Refuse a stale actor or a changed pause before taking ownership of it.
+        reason = session.pause_reason or {}
+        same_lifecycle = (
+            session.record_status in {"created", "in_progress"} if lifecycle["status"] == "active"
+            else session.record_status == "paused" and reason.get("kind") == "administrative_stop"
+            and reason.get("source") != "codex_pilot"
+        )
+        if (runtime._game_actor(game_id) is not actor or not same_lifecycle
+                or session.state.game_over or session.state.revision != body.revision):
+            raise StoreConflict("The table changed before the rewind vote could open")
+        if seat not in session.state.active_seats():
+            raise StoreForbidden("Only human players still in this match can vote")
+
+    candidate = {key: value for key, value in target.items() if key != "resolved_refs"}
+    admit()
+    proposal = runtime.rewinds.propose(game_id, guest["guest_id"], candidate, lifecycle)
+    try:
+        if lifecycle["status"] == "active" and not runtime.game_reconnects.seats_for_game(runtime.store, game_id):
+            runtime.rewinds.interrupted(game_id, proposal["id"], guest["guest_id"], _bearer(request) or "")
+        # Even an existing administrative pause must pass serialized admission.
+        # GameActor leaves the original reason intact on an idempotent stop.
+        paused = await actor.pause("A rewind vote is open", admit=admit)
+        if not paused["changed"]:
+            runtime.rewinds.hold(game_id)
+        if target.get("resolved_refs"):
+            def labels():
+                with runtime.records._record_lock(game_id):
+                    return public_resolution_labels(
+                        directory, runtime._database_for_game(game_id), target, rules_cache=runtime.records.rules_cache,
+                    )
+            candidate = {**candidate, "resolved": await asyncio.to_thread(labels)}
+        proposal = runtime.rewinds.mark_ready(game_id, {**proposal, "target": candidate})
+        if proposal["status"] == "applying":
+            runtime.spawn(runtime.apply_game_rewind(game_id), name=f"game-rewind:{game_id}")
+    except (StoreForbidden, StoreConflict, RuntimeError, ValueError):
+        runtime.rewinds.fail(game_id)
+        raise
+    finally:
+        runtime.hub.notify(game_id)
+    return {"proposal": proposal}
+
+
+def register_rewind_routes(app: FastAPI) -> None:
     @app.get("/api/v1/games/{game_id}/rewind")
     async def rewind_choices(
         game_id: str, request: Request, offset: int = Query(default=0, ge=0),
         guest=Depends(_guest), runtime=Depends(_runtime),
     ):
         try:
-            _, voters = identify(runtime, request, game_id, guest)
+            _, voters = _identify_rewind_voter(runtime, request, game_id, guest, propose=True)
             if not voters:
                 return {"enabled": False, "targets": []}
             actor = await runtime.actor(game_id)
             lifecycle = await actor.inspect()
-            if lifecycle["status"] not in {"active", "paused"}:
+            if lifecycle["status"] not in {"active", "paused"} or (
+                lifecycle["status"] == "paused" and (lifecycle.get("pause_reason") or {}).get("kind") != "administrative_stop"
+            ):
                 return {"enabled": False, "targets": []}
-            _, voters = runtime.rewinds.voters(game_id, guest["guest_id"], lifecycle["active_seats"])
+            runtime.rewinds.voters(game_id, guest["guest_id"], lifecycle["active_seats"])
             directory = runtime.records.game_directory(game_id)
             def read():
                 with runtime.records._record_lock(game_id):
@@ -215,9 +321,19 @@ def register_rewind_routes(app: FastAPI) -> None:
                         {key: value for key, value in target.items() if key != "resolved_refs"}
                         for target in runtime.rewinds.targets(directory, offset=offset)
                     ]
+            targets = await asyncio.to_thread(read)
+            # A slow archive read may span a credential, role or timeline change.
+            current = await actor.inspect()
+            _identify_rewind_voter(runtime, request, game_id, guest, propose=True)
+            if (runtime._game_actor(game_id) is not actor or current["status"] != lifecycle["status"]
+                    or current["state_revision"] != lifecycle["state_revision"]):
+                raise StoreConflict("The table changed. Open Rewind to pick a current boundary.")
+            _, voters = runtime.rewinds.voters(game_id, guest["guest_id"], current["active_seats"])
+            if not voters:
+                return {"enabled": False, "targets": []}
             return {
                 "enabled": True, "revision": lifecycle["state_revision"], "turn": lifecycle["turn_sequence"],
-                "voters": voters, "targets": await asyncio.to_thread(read),
+                "voters": voters, "targets": targets,
             }
         except (StoreForbidden, StoreNotFound, StoreConflict) as exc:
             raise _translate_store_error(exc) from exc
@@ -227,9 +343,11 @@ def register_rewind_routes(app: FastAPI) -> None:
         game_id: str, body: RewindProposal, request: Request, guest=Depends(_guest), runtime=Depends(_runtime),
     ):
         try:
-            identify(runtime, request, game_id, guest)
+            _identify_rewind_voter(runtime, request, game_id, guest, propose=True)
             actor = await runtime.actor(game_id)
             lifecycle = await actor.inspect()
+            if lifecycle["status"] == "paused" and (lifecycle.get("pause_reason") or {}).get("kind") != "administrative_stop":
+                raise StoreConflict("This pause does not allow a rewind")
             if lifecycle["status"] not in {"active", "paused"} or lifecycle["state_revision"] != body.revision:
                 raise StoreConflict("The table changed. Open Rewind to pick a current boundary.")
             directory = runtime.records.game_directory(game_id)
@@ -239,37 +357,9 @@ def register_rewind_routes(app: FastAPI) -> None:
             target = await asyncio.to_thread(find)
             if target is None or target["revision"] >= body.revision:
                 raise StoreConflict("That decision is no longer available")
-            def admit():
-                seat, _ = identify(runtime, request, game_id, guest)
-                if actor.service.session.state.revision != body.revision:
-                    raise StoreConflict("The table changed before the rewind vote could open")
-                if seat not in actor.service.session.state.active_seats():
-                    raise StoreForbidden("Only human players still in this match can vote")
-            async def freeze():
-                candidate = {key: value for key, value in target.items() if key != "resolved_refs"}
-                proposal = runtime.rewinds.propose(game_id, guest["guest_id"], candidate, lifecycle)
-                try:
-                    if lifecycle["status"] == "active":
-                        await actor.pause("A rewind vote is open", admit=admit)
-                    else:
-                        admit()
-                    if target.get("resolved_refs"):
-                        def labels():
-                            with runtime.records._record_lock(game_id):
-                                return public_resolution_labels(
-                                    directory, runtime._database_for_game(game_id), target, rules_cache=runtime.records.rules_cache,
-                                )
-                        candidate = {**candidate, "resolved": await asyncio.to_thread(labels)}
-                    proposal = runtime.rewinds.mark_ready(game_id, {**proposal, "target": candidate})
-                    if proposal["status"] == "applying":
-                        runtime.spawn(runtime.apply_game_rewind(game_id), name=f"game-rewind:{game_id}")
-                except (StoreForbidden, StoreConflict, RuntimeError, ValueError):
-                    runtime.rewinds.fail(game_id)
-                    raise
-                finally:
-                    runtime.hub.notify(game_id)
-                return {"proposal": proposal}
-            completion = asyncio.create_task(freeze())
+            completion = asyncio.create_task(
+                _freeze_rewind_proposal(runtime, actor, request, game_id, body, guest, lifecycle, directory, target),
+            )
             try:
                 return await asyncio.shield(completion)
             except asyncio.CancelledError:
@@ -283,9 +373,12 @@ def register_rewind_routes(app: FastAPI) -> None:
         game_id: str, body: RewindVote, request: Request, guest=Depends(_guest), runtime=Depends(_runtime),
     ):
         try:
-            identify(runtime, request, game_id, guest)
+            _identify_rewind_voter(runtime, request, game_id, guest)
             actor = await runtime.actor(game_id)
             lifecycle = await actor.inspect()
+            # Consent and veto belong to every active human, even if only
+            # selected players can initiate a new proposal.
+            _identify_rewind_voter(runtime, request, game_id, guest)
             # Mark the vote durably before doing the slower replay.
             result = runtime.rewinds.vote(game_id, guest["guest_id"], body.proposal_id, body.approve, lifecycle)
             runtime.hub.notify(game_id)

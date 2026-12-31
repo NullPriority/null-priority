@@ -7,18 +7,16 @@ import unittest
 import uuid
 from unittest.mock import patch
 
-from common import ROOT, keep_all, load_assets, make_session
+from common import keep_all, load_assets, make_session
 from common import minimal_card_record
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup, native_database_teardown, bound_native_database_setup
-from quorune.carddb import CardDatabase, CardRecord
+from native_database_fixture import native_database_teardown, bound_native_database_setup
 from quorune.compiler.scry_templates import fixed_scry_effect_template
 from quorune.model import StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import (
     authoritative_state_hash,
     checkpoint_envelope,
-    replay_record,
 )
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.node_capability_shapes import fixed_scry_node_capabilities

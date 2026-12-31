@@ -7,6 +7,7 @@ from enum import Enum
 from . import regex_working_set as re
 from typing import Any, Mapping
 
+from ..native_rules import native
 from ..attachment_references import (
     AttachmentReferenceKind,
     AttachmentReferenceSpec,
@@ -955,6 +956,16 @@ def _color_excluded_creature_counter_set(color: str) -> AffectedPermanentSetSpec
     )
 
 
+def _controlled_creatures_with_counters() -> AffectedPermanentSetSpec:
+    return AffectedPermanentSetSpec(
+        query=ObjectQuerySpec(
+            zones=("battlefield",), types_all=("creature",),
+            state_predicate=PermanentStatePredicateSpec(minimum_total_counter_count=1),
+        ),
+        controller_relation=PermanentControllerRelation.ACTOR,
+    )
+
+
 def fixed_counter_set_spec_is_closed(
     spec: AffectedPermanentSetSpec,
 ) -> bool:
@@ -963,6 +974,8 @@ def fixed_counter_set_spec_is_closed(
     if not isinstance(spec, AffectedPermanentSetSpec):
         return False
     query = spec.query
+    if query.state_predicate is not None and query.state_predicate.minimum_total_counter_count is not None:
+        return spec == _controlled_creatures_with_counters()
     if query.any_of and query == _controlled_artifact_creature_or_vehicle_counter_set().query:
         return spec == _controlled_artifact_creature_or_vehicle_counter_set()
     if query.colors_none:
@@ -1157,25 +1170,30 @@ def _controlled_creature_subtype_choice(phrase: str) -> AffectedPermanentSetSpec
     )
 
 
+def _fixed_counter_set_special_subject(
+    phrase: str,
+) -> tuple[AffectedPermanentSetSpec, str | None] | None:
+    if phrase.startswith("non") and phrase.endswith(" creature"):
+        if color := native.counter_set_excluded_creature_color(phrase):
+            return _color_excluded_creature_counter_set(color), None
+    if "vehicle" in phrase and native.native_artifact_creature_or_vehicle_counter_receiver(phrase):
+        return _controlled_artifact_creature_or_vehicle_counter_set(), None
+    if subtype_choice := _controlled_creature_subtype_choice(phrase):
+        return subtype_choice, None
+    return None
+
+
 def _fixed_counter_set_query(
     subject: str,
 ) -> tuple[AffectedPermanentSetSpec, str | None] | None:
     phrase = " ".join(subject.casefold().split())
+    if phrase == "each creature you control with a counter on it":
+        return _controlled_creatures_with_counters(), None
     if not phrase.startswith("each "):
         return None
     phrase = phrase[5:]
-    if phrase.startswith("non") and phrase.endswith(" creature"):
-        from _quorune_rules_native import counter_set_excluded_creature_color
-
-        if color := counter_set_excluded_creature_color(phrase):
-            return _color_excluded_creature_counter_set(color), None
-    if "vehicle" in phrase:
-        from _quorune_rules_native import native_artifact_creature_or_vehicle_counter_receiver
-
-        if native_artifact_creature_or_vehicle_counter_receiver(phrase):
-            return _controlled_artifact_creature_or_vehicle_counter_set(), None
-    if subtype_choice := _controlled_creature_subtype_choice(phrase):
-        return subtype_choice, None
+    if special := _fixed_counter_set_special_subject(phrase):
+        return special
     combat=re.fullmatch(r'(?P<state>attacking|blocking) (?P<body>creature(?: .+)?)',phrase)
     combat_state=None
     if combat is not None:

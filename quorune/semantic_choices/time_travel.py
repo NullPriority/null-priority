@@ -143,14 +143,8 @@ class TimeTravelChoice:
 
 """One public decision per eligible subject, with no changes until all are chosen."""
 from collections.abc import Mapping
-from dataclasses import dataclass
-
 from ..replacement.immutable import FrozenMap
 from ..rules.time_travel import CAPABILITY, TimeTravelIntent
-from .model import (
-    AutoContinue, DecisionMapChoice, SemanticChoiceCompletion, SemanticChoiceError,
-    SemanticChoicePreparation, SemanticChoiceRequest,
-)
 from .model import automatic_preparation, intent_completion, requested_preparation
 
 OPTIONS = ("add", "remove", "keep")

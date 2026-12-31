@@ -81,17 +81,18 @@ def _is_land_type_line(type_line: str) -> bool:
 
 
 def _effective_card_data(host: Any, card: CardInstance | Any) -> Mapping[str, Any]:
-    if hasattr(host, "_effective_card_data"):
-        data = host._effective_card_data(card)
+    getter = getattr(host, "_effective_card_data", None)
+    if callable(getter):
+        data = getter(card)
         if isinstance(data, Mapping):
-            return data
+            return dict(data)
     if hasattr(host, "card_record"):
-        record = host.card_record(card)
-        if record is not None:
+        rec = host.card_record(card)
+        if rec is not None:
             return {
-                "name": getattr(record, "name", ""),
-                "mana_cost": getattr(record, "mana_cost", "") or "",
-                "type_line": getattr(record, "type_line", "") or "",
+                "name": getattr(rec, "name", ""),
+                "mana_cost": getattr(rec, "mana_cost", "") or "",
+                "type_line": getattr(rec, "type_line", "") or "",
             }
     return {
         "name": getattr(card, "name", ""),

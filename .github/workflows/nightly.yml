@@ -21,6 +21,8 @@ jobs:
       python_matrix: ${{ steps.plan.outputs.python_matrix }}
       python_max_parallel: ${{ steps.plan.outputs.python_max_parallel }}
       compact_db_artifact_id: ${{ steps.compact_db_artifact.outputs.artifact-id }}
+      native_artifact_id: ${{ steps.native_upload.outputs.artifact-id }}
+      native_manifest_sha256: ${{ steps.native_publish.outputs.manifest_sha256 }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -33,6 +35,18 @@ jobs:
           cache: pip
       - name: Install planning dependencies
         run: python -m pip install -e . -r requirements-dev.txt
+      - id: native_publish
+        name: Verify Plan editable extension and bind build inputs
+        run: python scripts/ci_native.py publish "$RUNNER_TEMP/plan-native"
+      - id: native_upload
+        name: Share verified Linux extension with downstream jobs
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: nightly-native-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/plan-native
+          if-no-files-found: error
+          retention-days: 1
       - id: plan
         name: Build graph-derived cross-platform shard plan
         run: python scripts/nightly_ci.py
@@ -69,7 +83,22 @@ jobs:
           python-version: "3.12"
           architecture: x64
           cache: pip
+      - id: native_download
+        name: Fetch this Plan's native extension
+        if: matrix.platform == 'ubuntu' && needs.plan.outputs.native_artifact_id != ''
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          artifact-ids: ${{ needs.plan.outputs.native_artifact_id }}
+          path: ${{ runner.temp }}/plan-native
+          merge-multiple: true
       - name: Install and prepare
+        if: matrix.platform == 'ubuntu'
+        env:
+          NATIVE_MANIFEST_SHA256: ${{ steps.native_download.outcome == 'success' && needs.plan.outputs.native_manifest_sha256 || '' }}
+        run: python scripts/ci_native.py install "$RUNNER_TEMP/plan-native"
+      - name: Install and prepare (Windows)
+        if: matrix.platform != 'ubuntu'
         run: python -m pip install -e . -r requirements-dev.txt
       - name: Download shared compact card database
         uses: actions/download-artifact@v4
@@ -166,10 +195,21 @@ jobs:
         with:
           path: ~/.cache/ms-playwright
           key: ${{ runner.os }}-playwright-${{ hashFiles('web/package-lock.json') }}
-      - name: Install and prepare
-        run: |
-          python -m pip install -e . -r requirements-dev.txt
-          npm ci --prefix web
+      - id: native_download
+        name: Fetch this Plan's native extension
+        if: needs.plan.outputs.native_artifact_id != ''
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          artifact-ids: ${{ needs.plan.outputs.native_artifact_id }}
+          path: ${{ runner.temp }}/plan-native
+          merge-multiple: true
+      - name: Install package and test dependencies
+        env:
+          NATIVE_MANIFEST_SHA256: ${{ steps.native_download.outcome == 'success' && needs.plan.outputs.native_manifest_sha256 || '' }}
+        run: python scripts/ci_native.py install "$RUNNER_TEMP/plan-native"
+      - name: Install web dependencies
+        run: npm ci --prefix web
       - name: Download shared compact card database
         uses: actions/download-artifact@v4
         with:
@@ -224,8 +264,19 @@ jobs:
           python-version: "3.12"
           architecture: x64
           cache: pip
+      - id: native_download
+        name: Fetch this Plan's native extension
+        if: needs.plan.outputs.native_artifact_id != ''
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          artifact-ids: ${{ needs.plan.outputs.native_artifact_id }}
+          path: ${{ runner.temp }}/plan-native
+          merge-multiple: true
       - name: Install dependencies
-        run: python -m pip install -e . -r requirements-dev.txt
+        env:
+          NATIVE_MANIFEST_SHA256: ${{ steps.native_download.outcome == 'success' && needs.plan.outputs.native_manifest_sha256 || '' }}
+        run: python scripts/ci_native.py install "$RUNNER_TEMP/plan-native"
       - name: Download shared compact card database
         uses: actions/download-artifact@v4
         with:
@@ -250,8 +301,19 @@ jobs:
           python-version: "3.12"
           architecture: x64
           cache: pip
+      - id: native_download
+        name: Fetch this Plan's native extension
+        if: needs.plan.outputs.native_artifact_id != ''
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          artifact-ids: ${{ needs.plan.outputs.native_artifact_id }}
+          path: ${{ runner.temp }}/plan-native
+          merge-multiple: true
       - name: Install dependencies
-        run: python -m pip install -e . -r requirements-dev.txt
+        env:
+          NATIVE_MANIFEST_SHA256: ${{ steps.native_download.outcome == 'success' && needs.plan.outputs.native_manifest_sha256 || '' }}
+        run: python scripts/ci_native.py install "$RUNNER_TEMP/plan-native"
       - name: Download shared compact card database
         uses: actions/download-artifact@v4
         with:
@@ -339,8 +401,19 @@ jobs:
           python-version: "3.12"
           architecture: x64
           cache: pip
+      - id: native_download
+        name: Fetch this Plan's native extension
+        if: needs.plan.outputs.native_artifact_id != ''
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          artifact-ids: ${{ needs.plan.outputs.native_artifact_id }}
+          path: ${{ runner.temp }}/plan-native
+          merge-multiple: true
       - name: Install rules runtime
-        run: python -m pip install -e . -r requirements-dev.txt
+        env:
+          NATIVE_MANIFEST_SHA256: ${{ steps.native_download.outcome == 'success' && needs.plan.outputs.native_manifest_sha256 || '' }}
+        run: python scripts/ci_native.py install "$RUNNER_TEMP/plan-native"
       - name: Download shared compact card database
         uses: actions/download-artifact@v4
         with:
@@ -372,8 +445,19 @@ jobs:
           python-version: "3.12"
           architecture: x64
           cache: pip
+      - id: native_download
+        name: Fetch this Plan's native extension
+        if: needs.plan.outputs.native_artifact_id != ''
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          artifact-ids: ${{ needs.plan.outputs.native_artifact_id }}
+          path: ${{ runner.temp }}/plan-native
+          merge-multiple: true
       - name: Install rules runtime
-        run: python -m pip install -e . -r requirements-dev.txt
+        env:
+          NATIVE_MANIFEST_SHA256: ${{ steps.native_download.outcome == 'success' && needs.plan.outputs.native_manifest_sha256 || '' }}
+        run: python scripts/ci_native.py install "$RUNNER_TEMP/plan-native"
       - name: Download shared compact card database
         uses: actions/download-artifact@v4
         with:
@@ -424,8 +508,19 @@ jobs:
           python-version: "3.12"
           architecture: x64
           cache: pip
+      - id: native_download
+        name: Fetch this Plan's native extension
+        if: needs.plan.outputs.native_artifact_id != ''
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          artifact-ids: ${{ needs.plan.outputs.native_artifact_id }}
+          path: ${{ runner.temp }}/plan-native
+          merge-multiple: true
       - name: Install certification dependencies
-        run: python -m pip install -e . -r requirements-dev.txt
+        env:
+          NATIVE_MANIFEST_SHA256: ${{ steps.native_download.outcome == 'success' && needs.plan.outputs.native_manifest_sha256 || '' }}
+        run: python scripts/ci_native.py install "$RUNNER_TEMP/plan-native"
       - name: Download every cross-platform shard result
         uses: actions/download-artifact@v4
         with:

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 from dataclasses import replace
 
 from ..continuous_effect_model import ContinuousEffectOrigin, ContinuousObjectIdentity

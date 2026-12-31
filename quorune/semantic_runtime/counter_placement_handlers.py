@@ -29,6 +29,107 @@ from .intents import (
 
 from .all_kind_counters import AllKindCounterDoublingHandler, PlayerAllKindCounterDoublingHandler
 
+TARGET_EACH_KIND_INCREMENT_OP = "increment_each_counter_kind_on_target"
+TARGET_EACH_KIND_INCREMENT_AMOUNT = "each_existing_counter_kind_plus_one"
+TARGET_EACH_KIND_INCREMENT_CAPABILITY = "counter.producer.target_each_kind_increment"
+TARGET_EACH_KIND_INCREMENT_MECHANIC = "target-each-kind-counter-increment"
+TARGET_EACH_KIND_INCREMENT_TEMPLATE_ID = "target-each-kind-counter-increment-v1"
+_TARGET_EACH_KIND_FIELDS = frozenset({"op", "schema_version", "target", "source"})
+_TARGET_EACH_KIND_TARGET_SCHEMA = {
+    "zones": ("player", "battlefield"),
+    "categories": ("player", "permanent"),
+    "count": 1,
+}
+
+
+def target_each_kind_increment_target_schema() -> dict[str, Any]:
+    return {
+        "zones": list(_TARGET_EACH_KIND_TARGET_SCHEMA["zones"]),
+        "categories": list(_TARGET_EACH_KIND_TARGET_SCHEMA["categories"]),
+        "count": _TARGET_EACH_KIND_TARGET_SCHEMA["count"],
+    }
+
+
+def target_each_kind_increment_effect() -> dict[str, Any]:
+    return {
+        "op": TARGET_EACH_KIND_INCREMENT_OP,
+        "schema_version": 1,
+        "target": "$target.0",
+        "source": "$source",
+    }
+
+
+def decode_target_each_kind_increment(
+    effect: Mapping[str, Any],
+    *,
+    bound: bool = False,
+) -> tuple[str | None, str]:
+    if not isinstance(effect, Mapping):
+        raise ValueError("Each-kind counter increment effect must be a mapping")
+    allowed = (
+        _TARGET_EACH_KIND_FIELDS | {_REASON_FIELD, "_replacement_selections"}
+        if bound
+        else _TARGET_EACH_KIND_FIELDS
+    )
+    unknown = sorted(set(effect) - allowed)
+    missing = sorted(_TARGET_EACH_KIND_FIELDS - set(effect))
+    if unknown or missing:
+        raise ValueError("Each-kind counter increment fields are malformed")
+    if (
+        effect["op"] != TARGET_EACH_KIND_INCREMENT_OP
+        or type(effect["schema_version"]) is not int
+        or effect["schema_version"] != 1
+    ):
+        raise ValueError("Each-kind counter increment requires its closed instruction")
+    target = effect["target"]
+    source = effect["source"]
+    if bound:
+        if target is not None and (type(target) is not str or not target or target.startswith("$")):
+            raise ValueError("Each-kind counter increment requires a resolved target reference")
+        if type(source) is not str or not source or source.startswith("$"):
+            raise ValueError("Each-kind counter increment requires a resolved source reference")
+    else:
+        if dict(effect) != target_each_kind_increment_effect():
+            raise ValueError("Each-kind counter increment requires the original target and source")
+    return target, source
+
+
+def target_each_kind_increment_node_capabilities(
+    *,
+    effects: Any,
+    target_schema: Any,
+    mechanic_ids: Any,
+    cost_schema: Any = None,
+) -> tuple[str, ...]:
+    del cost_schema
+    if (
+        TARGET_EACH_KIND_INCREMENT_MECHANIC not in mechanic_ids
+        or len(effects) != 1
+        or not isinstance(target_schema, Mapping)
+    ):
+        return ()
+    from ..replacement.immutable import thaw_value
+    expected_schema = target_each_kind_increment_target_schema()
+    if (
+        type(target_schema.get("count")) is not int
+        or thaw_value(target_schema) != expected_schema
+        or not {"cr-115-targets", "cr-122-counters"}.issubset(mechanic_ids)
+    ):
+        return ()
+    try:
+        decode_target_each_kind_increment(effects[0])
+    except (TypeError, ValueError):
+        return ()
+    caps = [
+        TARGET_EACH_KIND_INCREMENT_CAPABILITY,
+        "counter.producer.fixed_effect",
+        "counter.placement.quantity_replacement",
+        "target.revalidate_resolution",
+    ]
+    if "cr-603-handling-triggered-abilities" in mechanic_ids:
+        caps.append("trigger.placement.apnap")
+    return tuple(sorted(set(caps)))
+
 _REASON_FIELD = "reason"
 
 
@@ -264,6 +365,17 @@ class FixedCounterPlacementBatchHandler:
         if uses_departure_counter_copy(effect):
             intent = departure_counter_copy_intent(effect, context)
             return IntentPlan(operation=self.operation, handler_id=self.handler_id, intents=(() if intent is None else (intent,)))
+        placement_identity = effect.get("placement_source_identity")
+        if "placement_source_identity" in effect:
+            if (type(placement_identity) is not str or not placement_identity
+                    or context.source is None or context.source.logical_object_id != placement_identity
+                    or context.source.card_ref != effect.get("card")
+                    or effect.get("card") != effect.get("source")
+                    or set(effect) - {"reason", "_replacement_selections"} != {
+                        "op", "card", "source", "placements", "placement_source_identity",
+                    }):
+                raise SemanticNodeError("A placement copy requires its original source")
+            effect = {key: value for key, value in effect.items() if key != "placement_source_identity"}
         paired_source = None
         if uses_source_target_counter_batch(effect):
             try:
@@ -300,7 +412,7 @@ class FixedCounterPlacementBatchHandler:
         )
         raw_placements = effect.get("placements")
         if not isinstance(raw_placements, (list, tuple)) or (
-            not departure and not graveyard_cost and not 2 <= len(raw_placements) <= 3
+            placement_identity is None and not departure and not graveyard_cost and not 2 <= len(raw_placements) <= 3
         ):
             raise SemanticNodeError(
                 "Counter batch placement requires two or three entries"
@@ -341,6 +453,7 @@ class FixedCounterPlacementBatchHandler:
                 source_ref=source_ref,
                 replacement_selections=fields.replacement_selections,
                 paired_source_ref=paired_source,
+                recipient_identity=placement_identity,
                 source_departure=departure,
                 graveyard_cost=graveyard_cost,
             )
@@ -386,8 +499,19 @@ class FixedCounterPlacementSetHandler:
             DECLARED_ATTACK_COUNTER_FIELD, declared_attack_counter_set, resolved_declared_attack_counter_effect,
         )
 
+        from ..rules.modal_selection import PLAYER_PAIR_FIELD, player_pair_counter_actor
+
+        placing_player = context.actor
         try:
+            if "resolved_creature_name" in effect:
+                if (type(effect["resolved_creature_name"]) is not str or PLAYER_PAIR_FIELD in effect
+                        or context.source is None or not context.source.stack_ref):
+                    raise ValueError("Named placement requires its original source")
+            if PLAYER_PAIR_FIELD in effect:
+                placing_player = player_pair_counter_actor(effect, context)
+                effect = {key: value for key, value in effect.items() if key != PLAYER_PAIR_FIELD}
             native.validate_counter_set_header(effect, self.operation, (
+                "resolved_creature_name",
                 PAIRED_PLANESWALKER_LOYALTY_FIELD, SOURCE_AND_CONTROLLED_SUBTYPE_FIELD, DECLARED_ATTACK_COUNTER_FIELD,
             ))
         except ValueError as exc:
@@ -442,7 +566,7 @@ class FixedCounterPlacementSetHandler:
                 )
                 paired_loyalty_source = native.retained_counter_set_origin(context.source, source_ref, "Paired loyalty")
             intent = PlaceCountersOnSetIntent(
-                actor=context.actor,
+                actor=placing_player,
                 spec=spec,
                 counter_name=counter_name,
                 amount=amount,
@@ -452,6 +576,7 @@ class FixedCounterPlacementSetHandler:
                 paired_loyalty_source=paired_loyalty_source,
                 paired_loyalty_includes_source=paired_loyalty_includes_source,
                 source_and_subtype_identity=source_and_subtype_identity,
+                rules_name=effect.get("resolved_creature_name"),
                 declared_attack_members=declared_attack_members,
             )
         except ValueError as exc:
@@ -732,6 +857,60 @@ class FixedPlayerCounterPlacementHandler:
         )
 
 
+@dataclass(frozen=True, slots=True)
+class TargetEachKindIncrementHandler:
+    handler_id: str = "generic.target-each-kind-counter-increment.v1"
+    schema_version: int = 1
+    family: str = "effect.counter-target-each-kind-increment"
+    operation: str = TARGET_EACH_KIND_INCREMENT_OP
+    rule_references: tuple[str, ...] = ("115.3", "115.6", "122.1", "122.6", "608.2b", "616.1")
+    capability_dependencies: tuple[str, ...] = (TARGET_EACH_KIND_INCREMENT_CAPABILITY,)
+
+    def lower(
+        self,
+        effect: Mapping[str, Any],
+        context: ReadOnlyHandlerContext,
+    ) -> IntentPlan:
+        try:
+            target, source_ref = decode_target_each_kind_increment(effect, bound=True)
+        except (TypeError, ValueError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
+        reason = effect.get(_REASON_FIELD, context.default_reason)
+        if type(reason) is not str or not reason:
+            raise SemanticNodeError("Each-kind counter increment reason must be nonempty")
+        raw_selections = effect.get("_replacement_selections", ())
+        if raw_selections is None:
+            raw_selections = ()
+        if not isinstance(raw_selections, (list, tuple)):
+            raise SemanticNodeError("Each-kind counter increment replacement selections must be an array")
+        if target is None:
+            if raw_selections:
+                raise SemanticNodeError("A fizzled each-kind counter increment cannot select a replacement")
+            return IntentPlan(
+                operation=self.operation,
+                handler_id=self.handler_id,
+                intents=(),
+                result_shape="by_player",
+            )
+        try:
+            intent = PlaceCountersIntent(
+                actor=context.actor,
+                object_refs=(target,),
+                counter_name=None,
+                amount=TARGET_EACH_KIND_INCREMENT_AMOUNT,
+                reason=reason,
+                source_ref=source_ref,
+                replacement_selections=tuple(raw_selections),
+            )
+        except (TypeError, ValueError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
+        return IntentPlan(
+            operation=self.operation,
+            handler_id=self.handler_id,
+            intents=(intent,),
+        )
+
+
 COUNTER_PLACEMENT_HANDLERS = (
     FixedCounterPlacementHandler(),
     FixedCounterPlacementBatchHandler(),
@@ -740,14 +919,25 @@ COUNTER_PLACEMENT_HANDLERS = (
     FixedPlayerCounterPlacementHandler(),
     AllKindCounterDoublingHandler(),
     PlayerAllKindCounterDoublingHandler(),
+    TargetEachKindIncrementHandler(),
 )
 
 
 __all__ = [
     "COUNTER_PLACEMENT_HANDLERS",
+    "TARGET_EACH_KIND_INCREMENT_AMOUNT",
+    "TARGET_EACH_KIND_INCREMENT_CAPABILITY",
+    "TARGET_EACH_KIND_INCREMENT_MECHANIC",
+    "TARGET_EACH_KIND_INCREMENT_OP",
+    "TARGET_EACH_KIND_INCREMENT_TEMPLATE_ID",
     "FixedCounterPlacementHandler",
     "FixedCounterPlacementBatchHandler",
     "FixedCounterPlacementSetHandler",
     "FixedCounterPlacementTargetSetHandler",
     "FixedPlayerCounterPlacementHandler",
+    "TargetEachKindIncrementHandler",
+    "decode_target_each_kind_increment",
+    "target_each_kind_increment_effect",
+    "target_each_kind_increment_node_capabilities",
+    "target_each_kind_increment_target_schema",
 ]

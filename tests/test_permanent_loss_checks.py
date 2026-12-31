@@ -1,6 +1,5 @@
 import unittest
 
-import common  # Configure repository imports.
 import test_damage_planeswalker_exile as witnesses
 from inherited_composition_fixture import InheritedNativeFixture
 

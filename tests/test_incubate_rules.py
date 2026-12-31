@@ -20,10 +20,10 @@ class DefinedTokenFaceTests(unittest.TestCase):
         from common import ROOT
         from test_qualified_zone_event_queries import query_record
         from quorune.oracle_ir import compile_oracle_card
-        from quorune.rules.capabilities import CapabilityRegistry,load_default_capability_registry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
+        from quorune.rules.capabilities import load_default_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from scripts.update_capability_evidence import discover_tests
         card=replace(query_record("Create a token that's a copy of target creature you control."),type_line='Instant')
         self.assertEqual('exact',compile_oracle_card(card,capability_registry=load_default_capability_registry()).status)
         raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
@@ -33,9 +33,7 @@ class DefinedTokenFaceTests(unittest.TestCase):
             changed=deepcopy(raw)
             next(row for row in changed['capabilities'] if row['id']==capability).update(
                 status='blocked',blockers=['Physical copy-face dependency withdrawn'])
-            registry=CapabilityRegistry(changed)
-            index=build_index(registry_value=changed,declaration_source=declarations,discovered_test_ids=discovered)
-            registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+            registry = build_verified_capability_registry(changed, declaration_source=declarations, discovered_test_ids=discovered)
             with self.subTest(capability=capability):
                 self.assertNotEqual('exact',compile_oracle_card(card,capability_registry=registry).status)
                 self.assertEqual('exact',compile_oracle_card(replace(query_record('Draw a card.'),type_line='Instant'),capability_registry=registry).status)

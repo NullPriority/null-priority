@@ -8,7 +8,6 @@ import tempfile
 import unittest
 
 from common import keep_all, make_session, pass_current
-from quorune.abilities import parse_activated_abilities
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.compiler.spell_additional_cost_templates import (
     FixedZoneChangeAdditionalCostTemplate,
@@ -28,6 +27,7 @@ from quorune.zone_object_subtype_grants import (
 )
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
 
 
 _FIXTURE_CARDS = [
@@ -158,7 +158,8 @@ def _put_permanent(
     oid: str,
     is_token: bool = False,
 ) -> CardInstance:
-    inst = CardInstance(
+    target = getattr(engine, "state", engine)
+    card = _build_card_instance(
         object_id=oid,
         ref=f"card:{oid}",
         oracle_id=record.oracle_id,
@@ -168,9 +169,7 @@ def _put_permanent(
         zone="battlefield",
         is_token=is_token,
     )
-    engine.state.cards[oid] = inst
-    engine.state.players[seat].zones["battlefield"].append(oid)
-    return inst
+    return place_zone_card(target, card, seat=card.owner, strict=True)
 
 
 def _create_blood_token(engine, seat: str) -> str:

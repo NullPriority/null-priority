@@ -1,11 +1,11 @@
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
-import { PlayerBoard, attachedBattlefieldCards } from "../../src/PlayerBoard";
-import type { ProjectedView } from "../../src/protocol";
-import type { JsonValue } from "../../src/generated/protocol";
-import { RecentActivity } from "../../src/RecentActivity";
-import { projectedPublicEvents, TableMotion } from "../../src/TableMotion";
-import { publicEventSummary } from "../../src/tablePresentation";
+import { PlayerBoard, attachedBattlefieldCards } from "../../src/PlayerBoard.tsx";
+import type { ProjectedView } from "../../src/protocol.ts";
+import type { JsonValue } from "../../src/generated/protocol.ts";
+import { RecentActivity } from "../../src/RecentActivity.tsx";
+import { projectedPublicEvents, TableMotion } from "../../src/TableMotion.tsx";
+import { publicEventSummary } from "../../src/tablePresentation.ts";
 
 const goblin = { id: "B19", cid: "30997b43", n: "Raging Goblin", t: "Creature", p: 1, q: 1 };
 const cards = new Map<string, JsonValue>([[goblin.id, goblin]]);

@@ -26,6 +26,7 @@ from .card_programs.runtime import (
     collect_card_program_continuous_effects,
     fixed_public_state_condition_matches,
 )
+from . import composition_characteristics
 from .composition_characteristics import tracks_copied_static_instances
 from .continuous_conditions import (
     GREATEST_CREATURE_POWER_FACTS, FixedPublicStateConditionKind, FixedPublicStateConditionSpec,
@@ -62,6 +63,7 @@ from .dynamic_characteristics import (
 )
 from .errors import GameRuleError
 from .model import CardInstance
+from .rules import granted_characteristic_shapes
 from .rules.object_continuation import STATIC_ABILITY_CONTINUATION_FIELD
 from .rules.source_speed_designations import current_source_designations
 from .object_query import ObjectQueryResult, object_query_result
@@ -98,6 +100,7 @@ def _registered_static_component(semantics, oracle_id, presence):
 
 _STATIC_COMPONENT_PRESENCE_OPERATIONS = frozenset(
     {
+        "set_captured_text_box",
         "add_ability_fragment",
         "remove_ability_fragment",
         "remove_all_abilities",
@@ -230,7 +233,7 @@ def text_definition_effects(card, state, effects, context, *, ignore_face_down):
     from .continuous_effects import evaluate_continuous_effects
 
     transfers = {effect.effect_id for effect in effects if effect.layer == Layer.TEXT
-                 and any(op.op == "transfer_text" for op in effect.operations)}
+                 and any(op.op in {"transfer_text", "set_captured_text_box"} for op in effect.operations)}
     if not transfers:
         return effects
     # Use the same applicability, ordering and two-object visibility checks
@@ -468,7 +471,7 @@ class CharacteristicEvaluationHostMixin:
                 ))
         if (maximum_layer is None or maximum_layer >= Layer.TEXT) and any(
             effect.layer is Layer.TEXT and any(
-                op.op in {"transfer_text", "add_oracle_names"} for op in effect.operations
+                op.op in {"transfer_text", "set_captured_text_box", "add_oracle_names"} for op in effect.operations
             ) for effect in runtime_effects
         ):
             evaluate = partial(
@@ -807,14 +810,12 @@ class CharacteristicEvaluationHostMixin:
         )
 
     def _granted_characteristic_occurrences(self, source, fragments, keys):
-        from .rules.granted_characteristic_shapes import granted_characteristic_occurrences
-        return granted_characteristic_occurrences(
+        return granted_characteristic_shapes.granted_characteristic_occurrences(
             fragments.get(source.object_id, ()), keys.get(source.object_id, ()),
         )
 
     def _copied_characteristic_occurrences(self,source,fragments,keys):
-        from .composition_characteristics import copied_static_component_instances_from_canonical
-        return copied_static_component_instances_from_canonical(
+        return composition_characteristics.copied_static_component_instances_from_canonical(
             fragments.get(source.object_id, ()), keys.get(source.object_id, ()),
         )
 
@@ -822,9 +823,9 @@ class CharacteristicEvaluationHostMixin:
         # Only a battlefield object participates in this layer-one read.
         if source.zone != "battlefield":
             return None
-        from .composition_characteristics import copied_static_source_fragments
+        read = composition_characteristics.copied_static_source_fragments
         return memoized_characteristic_read(self,('copied-static-source',source.object_id,source.logical_object_id),
-            lambda:copied_static_source_fragments(self,source),identity=source)
+            lambda: read(self, source), identity=source)
 
     def _static_component_candidate_effects(
         self,
@@ -1383,7 +1384,6 @@ class CharacteristicEvaluationHostMixin:
         zone = card.zone if type(card.zone) is str else ""
         is_off_bf_non_stack = zone != "" and zone != "battlefield" and zone != "stack"
         precomputed_off_bf: tuple[ContinuousEffect, ...] | None = None
-        off_bf_effects_empty = False
         default_front = False
         if is_off_bf_non_stack:
             boundary = getattr(self.state, "characteristic_query_boundary_version", None)
@@ -1395,7 +1395,6 @@ class CharacteristicEvaluationHostMixin:
             cross_zone_mod, continuous_registry_mod = _get_off_battlefield_mods()
             if not _has_any_off_battlefield_handler(self.semantics, cross_zone_mod, continuous_registry_mod):
                 precomputed_off_bf = ()
-                off_bf_effects_empty = True
             else:
                 collected = (
                     *cross_zone_mod.cross_zone_type_effects_for_card(self, card, maximum_layer=maximum_layer),
@@ -1406,7 +1405,8 @@ class CharacteristicEvaluationHostMixin:
                         self, card, maximum_layer=maximum_layer,
                     )
                 precomputed_off_bf = collected
-                off_bf_effects_empty = not collected
+        # None means no precomputation. Only a known empty collection enables the fast path.
+        off_bf_effects_empty = precomputed_off_bf is not None and not precomputed_off_bf
         stock_guards = None
         frozen_slots = None
         if layer_code >= -1 and type(card) is CardInstance and (is_off_bf_non_stack or zone == "battlefield"):
@@ -1475,9 +1475,11 @@ class CharacteristicEvaluationHostMixin:
                 from .compiled_cast_timing import compiled_conditional_flash_stack_effects
                 from .semantic_runtime.battlefield_cascade_grants import stack_cascade_grant_effects
                 from .semantic_runtime.battlefield_ripple_grants import stack_ripple_grant_effects
+                from .rules.demonstrate import stack_demonstrate_grant_effects
 
                 runtime_effects = (*runtime_effects, *compiled_conditional_flash_stack_effects(self, card),
-                    *stack_cascade_grant_effects(self, card), *stack_ripple_grant_effects(self, card))
+                    *stack_cascade_grant_effects(self, card), *stack_ripple_grant_effects(self, card),
+                    *stack_demonstrate_grant_effects(self, card))
         if card.zone != "battlefield":
             if precomputed_off_bf is not None:
                 runtime_effects = (*runtime_effects, *precomputed_off_bf)
@@ -1652,8 +1654,6 @@ _TIER_A_LAYERED_SPEC_TYPES: tuple[type, ...] | None = None
 _TYPE_DEPS_MOD = None
 _OFF_BATTLEFIELD_MODS: tuple | None = None
 
-if getattr(_native, "EFFECTIVE_CARD_CACHE_ABI", None) != 1:
-    raise ImportError("Incompatible native effective card cache binding (expected EFFECTIVE_CARD_CACHE_ABI == 1)")
 _EFFECTIVE_CARD_CACHE_LOOKUP = _native.effective_card_cache_lookup
 _EFFECTIVE_CARD_CACHE_STORE = _native.effective_card_cache_store
 _EFFECTIVE_CARD_CACHE_INVALIDATE = _native.effective_card_cache_invalidate

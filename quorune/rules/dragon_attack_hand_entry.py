@@ -1,12 +1,21 @@
 """Draw from the sealed declared subtype attackers, then optional private entry."""
-from _quorune_rules_native import native_attack_draw_permanent_body,native_attacking_subtype_count
-from _quorune_rules_native import (native_port_c10_dragon_query,native_port_c10_dragon_query_valid,
-    native_port_c10_dragon_effects,native_port_c10_dragon_node,native_port_c10_dragon_parent,
-    native_port_c10_dragon_attack_facts,native_port_c10_dragon_condition,
-    native_port_c10_dragon_binding,native_port_c10_dragon_draw,native_port_c10_dragon_template)
+from ..native_rules import native
+native_attack_draw_permanent_body = native.native_attack_draw_permanent_body
+native_attacking_subtype_count = native.native_attacking_subtype_count
+native_port_c10_dragon_query = native.native_port_c10_dragon_query
+native_port_c10_dragon_query_valid = native.native_port_c10_dragon_query_valid
+native_port_c10_dragon_effects = native.native_port_c10_dragon_effects
+native_port_c10_dragon_node = native.native_port_c10_dragon_node
+native_port_c10_dragon_parent = native.native_port_c10_dragon_parent
+native_port_c10_dragon_attack_facts = native.native_port_c10_dragon_attack_facts
+native_port_c10_dragon_condition = native.native_port_c10_dragon_condition
+native_port_c10_dragon_binding = native.native_port_c10_dragon_binding
+native_port_c10_dragon_draw = native.native_port_c10_dragon_draw
+native_port_c10_dragon_template = native.native_port_c10_dragon_template
 from ..attack_batch_model import ATTACK_BATCH_CONDITION,QUALIFIED_ATTACK_BATCH_CAPABILITY,QualifiedAttackBatchSpec,attack_batch_conditions
 from ..attack_transition_model import AttackTransitionEvent
 from ..object_predicate import ObjectQuerySpec
+from .rdup_5_common import is_closed_native_program
 
 CAPABILITY='trigger.attack_batch.dragon_draw_and_permanent_hand_entry'
 MECHANIC='dragon-attack-batch-draw-permanent-entry'
@@ -48,11 +57,7 @@ def runtime_dependencies(program):
 
 
 def is_closed(program):
-    try:
-        required = runtime_dependencies(program)
-    except (KeyError, TypeError, ValueError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_native_program(runtime_dependencies, program)
 
 
 def bind(host,item,raw):

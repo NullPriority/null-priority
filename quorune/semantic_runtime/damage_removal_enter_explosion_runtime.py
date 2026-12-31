@@ -35,7 +35,6 @@ from random import Random
 from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
-from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError
 
 # ---------------------------------------------------------------------------
@@ -98,20 +97,40 @@ ZOMBIE_ARMY_TOKEN_CHARACTERISTICS: dict[str, Any] = {
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_card_by_ref_974c62ad as _card_by_ref
+from .card_lookup import card_by_ref_strict as _card_by_ref
+from .card_type_queries import card_has_type_via_parts as shared_card_has_type_via_parts
 
 
-from .semantic_runtime_helpers_01 import shared_card_type_line_f231ae35 as _card_type_line
+def _card_type_line(host: Any, card: Any) -> str:
+    eff = getattr(host, "_effective_card_data", None)
+    if callable(eff):
+        data = eff(card)
+        if isinstance(data, Mapping):
+            tl = data.get("type_line")
+            if isinstance(tl, str) and tl.strip():
+                return tl
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        tl = ann.get("type_line")
+        if isinstance(tl, str) and tl.strip():
+            return tl
+    card_db = getattr(host, "card_db", None)
+    oracle_id = getattr(card, "oracle_id", None)
+    if card_db is not None and oracle_id:
+        rec = card_db.by_oracle_id(oracle_id)
+        if rec is not None and getattr(rec, "type_line", None):
+            return str(rec.type_line)
+    return ""
 
 
 def is_creature_card(host: Any, card: Any) -> bool:
-    if card is None:
-        return False
-    tl = _card_type_line(host, card)
-    if tl:
-        types, _, _ = type_parts(tl)
-        return "creature" in types
-    return False
+    return shared_card_has_type_via_parts(
+        host,
+        card,
+        "creature",
+        card_type_line_fn=_card_type_line,
+        type_parts_fn=type_parts,
+    )
 
 
 def is_army_row(row: Any) -> bool:
@@ -156,10 +175,39 @@ def _ensure_zombie_subtype(card: Any) -> None:
         card.annotations["extra_subtypes"] = tuple(extra)
 
 
-from .semantic_runtime_helpers_02 import shared_active_opponent_order_319cf913 as _active_opponent_order
+from ..rules.p2_common import apnap_order
 
 
-from .semantic_runtime_helpers_01 import shared_emit_event_2a9fd694 as _emit_event
+def _active_opponent_order(host: Any, caster: str) -> tuple[str, ...]:
+    seats = tuple(host.state.turn_order)
+    if caster not in seats:
+        raise ValueError(f"Caster {caster!r} is not in turn order")
+    ordered = apnap_order(seats, caster)
+    active = set(host.active_seats)
+    return tuple(seat for seat in ordered if seat != caster and seat in active)
+
+
+from .event_logging import emit_log_event
+
+
+def _emit_event(
+    sink: Any,
+    kind: str,
+    message: str,
+    details: Mapping[str, Any],
+    *,
+    actor: str | None = None,
+    changed_players: list[str] | None = None,
+) -> None:
+    emit_log_event(
+        sink,
+        kind,
+        message,
+        details,
+        actor=actor,
+        changed_players=changed_players or [],
+        importance=2,
+    )
 
 
 def _library_top_cards(sink: Any, player: str, count: int) -> list[Any]:

@@ -3,9 +3,9 @@
 from collections.abc import Mapping
 from dataclasses import dataclass
 
-from _quorune_rules_native import (
-    native_triggered_token_protection_fragment, native_validate_triggered_token_protection_fragment,
-)
+from .native_rules import native
+native_triggered_token_protection_fragment = native.native_triggered_token_protection_fragment
+native_validate_triggered_token_protection_fragment = native.native_validate_triggered_token_protection_fragment
 
 CAPABILITY = "zone.permission.triggered_creature_token_move_prohibition"
 HANDLER = "ability.static.triggered-token-movement-prohibition.v1"

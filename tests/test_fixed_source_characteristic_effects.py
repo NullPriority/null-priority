@@ -13,10 +13,9 @@ from common import reset_rules_fixture_session_with_empty_stack
 from common import ROOT, keep_all, make_session, load_fixture_decks
 from common import minimal_card_record
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup, native_database_teardown
+from native_database_fixture import native_database_teardown
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.compiler.fixed_target_effect_sequences import (
-    FIXED_SOURCE_CHARACTERISTIC_MECHANIC,
     FixedSourceCharacteristicsTemplate,
     fixed_source_characteristics_effect_template,
 )
@@ -47,6 +46,9 @@ from quorune.rules.capabilities import (
 from quorune.semantic_runtime.mana_abilities import FixedActivatedManaAbilityHandler
 from quorune.session import CommanderSession
 from scripts.build_test_database import build_fixture_database
+from fixture_db_support import attach_fixture_db_deck
+from engine_advance_support import keep_all_and_reset_priority, start_precombat_main
+from session_fixture_support import teardown_prepared_rules_cls
 
 
 FIXTURE = ROOT / "tests" / "fixtures" / "fixed-source-characteristic-effects.json"
@@ -744,12 +746,7 @@ class AnimationSubtypeActionTests(unittest.TestCase):
             first_player="A", seed=seed,
             config=GameConfig(seed=seed, auto_pass_empty_priority=False),
         )
-        keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
+        engine = keep_all_and_reset_priority(session, keep_all_fn=keep_all, clear_passes=True)
         register_generated_programs(
             self.db, engine.semantics, tuple(self.db.iter_cards()),
             trust_level="trusted", capability_registry=load_default_capability_registry(),
@@ -776,10 +773,7 @@ class AnimationSubtypeActionTests(unittest.TestCase):
         programs = engine.semantics.programs_for_oracle(spell.oracle_id)
         self.assertTrue(programs)
         self.assertTrue(all(engine.semantic_program_is_current_trusted(p) for p in programs))
-        engine.state.active_player = "A"
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        start_precombat_main(engine)
         engine.state.players["A"].mana_pool["U"] = 1
         engine._grant_priority("A")
         engine.pump()
@@ -946,9 +940,7 @@ class FixedSourceCharacteristicRuntimeTests(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls) -> None:
-        cls.prepared_rules_by_players.clear()
-        cls.db.close()
-        cls.temporary.cleanup()
+        teardown_prepared_rules_cls(cls, rules_attr="prepared_rules_by_players", cleanup_temporary=True)
 
     def session(self, seed: int, *, players: int = 2):
         session = make_session(
@@ -1343,10 +1335,7 @@ class FixedSourceCharacteristicRuntimeTests(unittest.TestCase):
         engine = session.engine
         engine.permissions.invalidate_current()
         engine.state.pending_decision = None
-        engine.state.active_player = "A"
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        start_precombat_main(engine)
         engine.state.priority_player = "A"
         engine.state.priority_passes = []
         engine._grant_priority("A")
@@ -1902,11 +1891,11 @@ class FixedBaseSubtypeNativeTests(InheritedNativeFixture, unittest.TestCase):
             ROOT / "tests/fixtures/chosen-creature-type-temporary-modifiers-cards.json",
             supplement_path,
         ], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "Fixed subtype base", [DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-                                   DeckEntry("Generic Bound Plains", 30)], ["Isamaru, Hound of Konda"],
+        attach_fixture_db_deck(
+            cls,
+            database,
+            'Fixed subtype base',
+            commander='Isamaru, Hound of Konda',
         )
 
     def _activate_shepherd(self, session, source):
@@ -2450,11 +2439,7 @@ class ControlledArtifactSetAnimationTests(InheritedNativeFixture, unittest.TestC
             pieces.append(piece)
         database = folder / "controlled-artifact-set-animation.sqlite3"
         build_fixture_database(pieces, database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Artifact set animation", [DeckEntry(commander, 1, "commander"),
-                                  DeckEntry("Generic Bound Plains", 30)], [commander])
+        attach_fixture_db_deck(cls, database, 'Artifact set animation')
 
     def types(self, game, card):
         return game.engine._effective_type_parts(game.state.cards[card.object_id])[:2]
@@ -3060,3 +3045,399 @@ class ResplendentAngelNativeTests(InheritedNativeFixture, unittest.TestCase):
                     self.db, self.deck = saved
             finally:
                 db.close()
+
+
+class TemporaryCreatureFormTests(InheritedNativeFixture, unittest.TestCase):
+    """Set creature subtypes in layer 4, grant keywords in 6, then set base stats in 7b."""
+
+    _check_permanent = FixedBaseSubtypeNativeTests._check_permanent
+    dragon = "Bogardan Dragonheart"
+    leader = "Werewolf Pack Leader"
+
+    @classmethod
+    def setUpClass(cls):
+        from fixture_db_support import write_fixture_card_subset
+        from scripts.build_test_database import _card_payload
+
+        cls.temporary = tempfile.TemporaryDirectory()
+        root = Path(cls.temporary.name)
+        fixtures = ROOT / "tests/fixtures"
+        dragon = "3f0dc347-adac-428b-8f04-858799e91243"
+        leader = "086a911f-9ed4-4260-ae46-58c9333b95f5"
+        common = {"layout": "normal", "loyalty": None, "defense": None, "faces": [], "produced_mana": []}
+        legalities = {
+            "alchemy": "not_legal", "brawl": "legal", "commander": "legal", "competitivebrawl": "legal",
+            "duel": "legal", "future": "not_legal", "gladiator": "legal", "historic": "legal",
+            "legacy": "legal", "modern": "legal", "oathbreaker": "legal", "oldschool": "not_legal",
+            "predh": "not_legal", "premodern": "not_legal", "standard": "not_legal", "standardbrawl": "not_legal",
+            "timeless": "legal", "tlr": "legal", "vintage": "legal",
+        }
+        cards = [
+            {
+                **common, "oracle_id": dragon, "name": cls.dragon, "type_line": "Creature — Human Shaman",
+                "mana_cost": "{2}{R}", "cmc": 3.0, "power": "2", "toughness": "2", "released_at": "2021-08-26",
+                "colors": ["R"], "color_identity": ["R"], "keywords": [],
+                "legalities": {**legalities, "pauper": "legal", "paupercommander": "legal",
+                               "penny": "not_legal", "pioneer": "not_legal"},
+                "oracle_text": (
+                    "Sacrifice another creature: Until end of turn, this creature becomes a Dragon with base power "
+                    "and toughness 4/4, flying, and haste."
+                ),
+            },
+            {
+                **common, "oracle_id": leader, "name": cls.leader, "type_line": "Creature — Human Werewolf",
+                "mana_cost": "{G}{G}", "cmc": 2.0, "power": "3", "toughness": "3", "released_at": "2021-07-23",
+                "colors": ["G"], "color_identity": ["G"], "keywords": ["Pack tactics"],
+                "legalities": {**legalities, "pauper": "not_legal", "paupercommander": "not_legal",
+                               "penny": "legal", "pioneer": "legal"},
+                "oracle_text": (
+                    "Pack tactics — Whenever this creature attacks, if you attacked with creatures with total power "
+                    "6 or greater this combat, draw a card.\n"
+                    "{3}{G}: Until end of turn, this creature has base power and toughness 5/3, gains trample, "
+                    "and is a Werewolf."
+                ),
+            },
+        ]
+        rulings = [
+            {
+                "oracle_id": dragon, "published_at": "2019-06-14", "source": "wotc",
+                "comment": (
+                    "Bogardan Dragonheart doesn’t lose any abilities when it becomes a Dragon."
+                ),
+            },
+            {
+                "oracle_id": dragon, "published_at": "2019-06-14", "source": "wotc",
+                "comment": (
+                    "Bogardan Dragonheart’s ability overwrites all previous effects that set its creature types, "
+                    "power, and/or toughness to specific values. Other effects that set these characteristics to "
+                    "specific values that start to apply after the ability resolves will overwrite that part of "
+                    "this effect."
+                ),
+            },
+            {
+                "oracle_id": dragon, "published_at": "2019-06-14", "source": "wotc",
+                "comment": (
+                    "Effects that modify Bogardan Dragonheart’s power or toughness (such as the effects of Force "
+                    "of Virtue or Giant Growth) will apply no matter when they started to take effect. The same "
+                    "is true for counters that change its power or toughness (such as +1/+1 counters)."
+                ),
+            },
+            {
+                "oracle_id": leader, "published_at": "2021-07-23", "source": "wotc",
+                "comment": (
+                    "The last ability will overwrite any previous effects that set Werewolf Pack Leader's power "
+                    "and toughness to specific numbers. Effects that otherwise modify its power and toughness "
+                    "will still apply no matter when they took effect. The same is true for +1/+1 counters. For "
+                    "example, if you cast a spell that gives Werewolf Pack Leader +1/+1, after that resolves it "
+                    "is a 4/4 creature. If you then activate its last ability, it will be a 6/4 creature."
+                ),
+            },
+        ]
+        payload = {
+            "schema_version": 1, "source": "pinned Oracle 0ec26cce4105ca96083453d98cfa50974b149de096aeb276f4844394bfd9a813",
+            "cards": cards, "rulings": rulings,
+        }
+        path = root / "creature-forms.json"
+        path.write_text(json.dumps(payload), encoding="utf-8")
+        activation = next(c["oracle_text"] for c in cards if c["oracle_id"] == leader).splitlines()[-1]
+        cls.next_turn_form = record(
+            activation.replace("Until end of turn", "Until your next turn"), type_line="Creature — Human",
+        )
+        duration = root / "creature-form-duration.json"
+        duration.write_text(json.dumps({
+            "schema_version": 1, "source": "Constructed next-turn duration control",
+            "cards": [_card_payload(cls.next_turn_form)], "rulings": [],
+        }), encoding="utf-8")
+        witnesses = [
+            write_fixture_card_subset(fixtures, root, filename, names)
+            for filename, names in (
+                ("fixed-source-characteristic-effects.json", ["Cloudshift", "Ornithopter", "Turn to Frog"]),
+                ("recipient-control-cards.json", ["Mountain", "Island", "Giant Growth", "Fugitive Wizard"]),
+                ("activation-public-state-cards.json", ["Swamp"]),
+                ("controller-sacrifice-cards.json", ["Generic Sacrifice Type Change"]),
+                ("ability-word-event-trigger-cards.json", ["Ability Word Target Spell Fixture"]),
+            )
+        ]
+        database = root / "creature-forms.sqlite3"
+        build_fixture_database([fixtures / "bound-effect-program-cards.json", path, duration, *witnesses], database)
+        native_fixture.finish_bound_native_database(cls, database, deck_name="Temporary creature forms")
+
+    def test_versioned_source_effect_is_untargeted_and_preserves_noncreature_types(self):
+        from quorune.attack_batch_model import DECLARED_ATTACK_POWER_CAPABILITY, declared_attack_power_condition
+
+        for name, subtype, keywords, stats in (
+            (self.dragon, "Dragon", ("Flying", "Haste"), (4, 4)),
+            (self.leader, "Werewolf", ("Trample",), (5, 3)),
+        ):
+            with self.subTest(source=name):
+                card = self.db.lookup(name, fuzzy=False)
+                ir = self.assert_shared_capability_required(card.oracle_id, SOURCE_CAPABILITY)
+                self.assertEqual((), ir.material_residuals)
+                self.assertEqual(card.oracle_text.splitlines(), [
+                    card.oracle_text[n.span.start:n.span.end] for n in ir.faces[0].nodes
+                ])
+                ability, = (n for n in ir.faces[0].nodes if n.kind == "activated_ability")
+                self.assertEqual("fixed-resolution-characteristics-v2", ability.template_id)
+                self.assertIsNone(ability.target_schema)
+                effect, = ability.effects
+                spec, selection = fixed_resolution_characteristic_instruction(effect)
+                self.assertEqual("$source.zone_object", selection)
+                self.assertEqual(FixedResolutionCharacteristicsSpec(
+                    card_types=("Creature",), retain_types=True, creature_subtypes=(subtype,),
+                    base_power=stats[0], base_toughness=stats[1], keywords=keywords,
+                ), spec)
+                if subtype == "Dragon":
+                    self.assertIn("activation.selected_zone_change.fixed", ability.capability_dependencies)
+                else:
+                    trigger, = (n for n in ir.faces[0].nodes if n.kind == "triggered_ability")
+                    self.assertIn(DECLARED_ATTACK_POWER_CAPABILITY, trigger.capability_dependencies)
+                    self.assertEqual(declared_attack_power_condition(6), trigger.event_condition)
+                    self.assertEqual(({"op": "draw", "player": "$controller", "count": 1, "private": True},),
+                                     trigger.effects)
+
+    def test_unknown_subtype_keyword_duration_or_extra_instruction_stay_residual(self):
+        for name, old, new in (
+            (self.dragon, "a Dragon", "a Nonexistenttype"),
+            (self.dragon, "flying, and haste", "flying, and ward {2}"),
+            (self.leader, "Until end of turn", "Until the end of your next turn"),
+            (self.leader, "Until end of turn", "Until its controller's next turn"),
+            (self.leader, "is a Werewolf.", "is a Werewolf. Then draw the chosen number of cards."),
+        ):
+            with self.subTest(change=new):
+                line = self.db.lookup(name, fuzzy=False).oracle_text.splitlines()[-1]
+                changed = record(line.replace(old, new))
+                ir = compile_oracle_card(changed, capability_registry=self.registry)
+                self.assertNotEqual("exact", ir.status)
+                self.assertTrue(ir.material_residuals)
+
+    def test_next_turn_form_survives_cleanup_and_expires_at_controller_turn_start(self):
+        from optional_result_followup_fixture import OptionalResultFollowupFixture
+        from quorune.continuous_effects import ContinuousEffectDuration
+        from quorune.next_turn_effect import NEXT_TURN_EFFECT_CAPABILITY, NEXT_TURN_EFFECT_FIELD
+
+        # Only the duration composition may accept this text. The end-of-turn leaf must decline it.
+        self.assertIsNone(fixed_source_characteristics_effect_template(
+            self.next_turn_form.oracle_text.split(": ", 1)[1],
+            source_is_permanent=True, source_card_types=("creature",), source_name=self.next_turn_form.name,
+        ))
+        ir = self.assert_shared_capability_required(self.next_turn_form.oracle_id, NEXT_TURN_EFFECT_CAPABILITY)
+        self.assertEqual((), ir.material_residuals)
+        node, = ir.faces[0].nodes
+        self.assertEqual("fixed-resolution-characteristics-v2-next-turn", node.template_id)
+        effect, = node.effects
+        self.assertIs(effect[NEXT_TURN_EFFECT_FIELD], True)
+        printed = compile_oracle_card(self.db.lookup(self.leader), capability_registry=self.registry,
+                                      capability_profile="commander_review")
+        self.assertEqual("exact", printed.status, printed.material_residuals)
+        original, = (n for n in printed.faces[0].nodes if n.kind == "activated_ability")
+        self.assertNotIn(NEXT_TURN_EFFECT_CAPABILITY, original.capability_dependencies)
+        self.assertNotIn(NEXT_TURN_EFFECT_FIELD, original.effects[0])
+        self.assertEqual({**original.effects[0], NEXT_TURN_EFFECT_FIELD: True}, effect)
+
+        game = self.session(6134120)
+        source = self.add(game.engine, self.next_turn_form.name)
+        for i in range(4):
+            self.add(game.engine, "Forest", ref=f"duration-land-{i}")
+        scenario.prepare_checkpoint(self, game, source)
+        self._activate(game, source)
+        self.assertIsNone(self.resolve(game))
+        layers = [e for e in game.state.continuous_effects if e.source_id == source.object_id]
+        self.assertCountEqual([Layer.TYPE, Layer.ABILITY, Layer.POWER_TOUGHNESS], [e.layer for e in layers])
+        for layer in layers:
+            self.assertEqual(ContinuousEffectDuration.UNTIL_NEXT_TURN, layer.duration)
+            self.assertEqual("A", layer.expires_on_next_turn_of)
+        game = self.replay(game, load=True)
+        for active in "BCD":
+            OptionalResultFollowupFixture.finish_turn(self, game)
+            self.assertEqual(active, game.state.active_player)
+            self._check_permanent(game, source, stats=(5, 3), subtypes={"werewolf"})
+            self.assertIn("trample", game.engine._combat_keywords(game.state.cards[source.object_id]))
+        OptionalResultFollowupFixture.finish_turn(self, game)
+        self.assertEqual("A", game.state.active_player)
+        self._check_permanent(game, source, stats=(2, 2), subtypes={"human"})
+        self.assertNotIn("trample", game.engine._combat_keywords(game.state.cards[source.object_id]))
+        self.assertFalse(any(e.source_id == source.object_id for e in game.state.continuous_effects))
+        self.replay(game, load=True)
+
+    def _activate(self, game, source, *, sacrifice=None, invalid=()):
+        from runtime_assertion_support import assert_rejected_action_preserves_state_hash as reject
+
+        self.priority(game, "A")
+        current = game.state.cards[source.object_id]
+        actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        offer, = (row for row in actions if row["id"].startswith(f"activate:{current.ref}:"))
+        command = {"action_id": offer["id"], "pay": "auto"}
+        if sacrifice is not None:
+            choice, = offer["cost_summary"]["choose_cost"]
+            self.assertIn(sacrifice.ref, choice["legal_refs"])
+            for wrong in (current, *invalid):
+                self.assertNotIn(wrong.ref, choice["legal_refs"])
+                reject(self, game, "pilot:A", {**command, "cost_cards": [wrong.ref]})
+            command["cost_cards"] = [sacrifice.ref]
+        else:
+            self.assertEqual({"GENERIC": 3, "G": 1}, offer["cost_summary"]["m"])
+            reject(self, game, "pilot:A", {**command, "pay": "manual", "payment": {"G": 3}})
+        reject(self, game, "pilot:B", command)
+        scenario.accepted_action(self, game.act, "pilot:A", command)
+        self.assertEqual("activated_ability", game.state.stack[-1].kind)
+        self.assertFalse(game.state.stack[-1].targets)
+        if sacrifice is not None:
+            self.assertEqual("graveyard", game.state.cards[sacrifice.object_id].zone)
+
+    def test_sacrifice_changes_only_the_source_and_grants_an_immediate_flying_attack(self):
+        from runtime_assertion_support import assert_rejected_action_preserves_state_hash as reject
+
+        game = self.session(6134101)
+        source = self.add(game.engine, self.dragon, zone="hand")
+        food = self.add(game.engine, "Grizzly Bears")
+        other = self.add(game.engine, "Generic Bound Body")
+        ground = self.add(game.engine, "Grizzly Bears", seat="B", ref="defender")
+        self.add(game.engine, "Ornithopter", seat="B")
+        lands = [self.add(game.engine, "Mountain", ref=f"land-{i}") for i in range(3)]
+        scenario.prepare_checkpoint(self, game, source)
+        self.cast(game, "A", source)
+        self.assertIsNone(self.resolve(game))
+        self._activate(game, source, sacrifice=food, invalid=(ground, lands[0]))
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self._check_permanent(game, source, stats=(4, 4), subtypes={"dragon"})
+        self._check_permanent(game, other, stats=(2, 6), subtypes={"human"})
+        current = game.state.cards[source.object_id]
+        self.assertEqual({"flying", "haste"}, game.engine._combat_keywords(current))
+        self.assertEqual(1, len(game.engine._activated_abilities(current)))
+        self.attack(game, [(current, "B")])
+        self.until(game, lambda s: s.state.pending_decision.kind == "combat.blockers")
+        reject(self, game, "pilot:B", {"action_id": "block", "blocks": {ground.ref: current.ref}})
+        self.until(game, lambda s: s.state.phase == "postcombat_main")
+        self.assertEqual(36, game.state.players["B"].life)
+        self.until(game, lambda s: s.state.active_player == "B")
+        self._check_permanent(game, source, stats=(2, 2), subtypes={"human", "shaman"})
+        self.assertFalse(game.engine._combat_keywords(game.state.cards[source.object_id]))
+        self.replay(game, load=True)
+
+    def test_subtype_and_base_setters_follow_timestamps_while_modifiers_and_counters_survive(self):
+        game = self.session(6134102)
+        source = self.add(game.engine, self.dragon)
+        source.counters["+1/+1"] = 1
+        food = self.add(game.engine, "Grizzly Bears")
+        earlier, growth, later = [self.add(game.engine, name, zone="hand")
+                                   for name in ("Generic Sacrifice Type Change", "Giant Growth", "Turn to Frog")]
+        self.add(game.engine, "Forest")
+        for i in range(3):
+            self.add(game.engine, "Island", ref=f"blue-{i}")
+        scenario.prepare_checkpoint(self, game, source, earlier, growth, later)
+        for spell in (earlier, growth):
+            self.cast(game, "A", spell, [source.ref])
+            self.assertIsNone(self.resolve(game))
+        self._check_permanent(game, source, stats=(5, 5), subtypes={"homunculus"})
+        self._activate(game, source, sacrifice=food)
+        self.assertIsNone(self.resolve(game))
+        self._check_permanent(game, source, stats=(8, 8), subtypes={"dragon"})
+        self.assertEqual(["U"], game.engine._effective_card_data(game.state.cards[source.object_id])["colors"])
+        self.cast(game, "A", later, [source.ref])
+        self.assertIsNone(self.resolve(game))
+        self._check_permanent(game, source, stats=(5, 5), subtypes={"frog"})
+        self.assertFalse(game.engine._combat_keywords(game.state.cards[source.object_id]))
+        self.until(game, lambda s: s.state.active_player == "B")
+        self._check_permanent(game, source, stats=(3, 3), subtypes={"human", "shaman"})
+        self.assertEqual({"+1/+1": 1}, game.state.cards[source.object_id].counters)
+        self.replay(game, load=True)
+
+    def test_pack_tactics_uses_the_declared_total_even_after_an_attacker_leaves(self):
+        from runtime_assertion_support import assert_rejected_action_preserves_state_hash as reject
+
+        for qualifying in (False, True):
+            with self.subTest(total=5 + qualifying):
+                game = self.session(6134103 + qualifying)
+                source = self.add(game.engine, self.leader)
+                source.acquired_control_turn_count = -1
+                ally = self.add(game.engine, "Fugitive Wizard")
+                ally.acquired_control_turn_count = -1
+                blocker = self.add(game.engine, "Grizzly Bears", seat="B")
+                removal = self.add(game.engine, "Murder", seat="B", zone="hand")
+                for index in range(3):
+                    self.add(game.engine, "Swamp", seat="B", ref=f"removal-land-{index}")
+                lands = [self.add(game.engine, "Forest", ref=f"pack-land-{i}") for i in range(3)]
+                scenario.prepare_checkpoint(self, game, source)
+                land = game.state.cards[game.state.players["A"].zones["hand"][0]]
+                scenario.accepted_action(self, game.act, "pilot:A", {"action_id": f"play-land:{land.ref}"})
+                self._activate(game, source)
+                self.assertTrue(all(game.state.cards[c.object_id].tapped for c in (*lands, land)))
+                self.assertIsNone(self.resolve(game))
+                self._check_permanent(game, source, stats=(5, 3), subtypes={"werewolf"})
+                self.assertIn("trample", game.engine._combat_keywords(game.state.cards[source.object_id]))
+                top = game.state.players["A"].zones["library"][-1]
+                hand = list(game.state.players["A"].zones["hand"])
+                attackers = [(source, "B"), (ally, "C")] if qualifying else [(source, "B")]
+                self.attack(game, attackers)
+                self.assertEqual(int(qualifying), self.trigger_count(game, source))
+                if qualifying:
+                    self.cast(game, "B", removal, [ally.ref])
+                    game = self.replay(game, load=True)
+                    self.assertIsNone(self.resolve(game))
+                    self.assertEqual("graveyard", game.state.cards[ally.object_id].zone)
+                self.assertEqual(hand + ([top] if qualifying else []), game.state.players["A"].zones["hand"])
+                for viewer in ("pilot:B", "pilot:C", "pilot:D", "spectator"):
+                    self.assertNotIn(game.state.cards[top].ref, json.dumps(game.packet(viewer, full=True)))
+                self.until(game, lambda s: s.state.pending_decision.kind == "combat.blockers")
+                scenario.accepted_action(self, game.act, "pilot:B",
+                                         {"action_id": "block", "blocks": {blocker.ref: source.ref}})
+                self.until(game, lambda s: s.state.pending_decision.kind == "combat.damage")
+                for lethal in (1, 2):
+                    command = {"action_id": "assign_damage", "assignments": [
+                        {"source": source.ref, "target": blocker.ref, "amount": lethal},
+                        {"source": source.ref, "target": "B", "amount": 5 - lethal},
+                    ]}
+                    if lethal == 1:
+                        reject(self, game, "pilot:A", command)
+                    else:
+                        scenario.accepted_action(self, game.act, "pilot:A", command)
+                self.until(game, lambda s: s.state.phase == "postcombat_main")
+                self.assertEqual(37, game.state.players["B"].life)
+                self.assertEqual("graveyard", game.state.cards[blocker.object_id].zone)
+                self.until(game, lambda s: s.state.active_player == "B")
+                self._check_permanent(game, source, stats=(3, 3), subtypes={"human", "werewolf"})
+                self.assertNotIn("trample", game.engine._combat_keywords(game.state.cards[source.object_id]))
+                self.replay(game, load=True)
+
+    def test_existing_plus_one_modifier_remains_above_the_new_werewolf_base(self):
+        game = self.session(6134105)
+        source = self.add(game.engine, self.leader)
+        pump = self.add(game.engine, "Ability Word Target Spell Fixture", zone="hand")
+        self.add(game.engine, "Generic Bound Plains")
+        for i in range(4):
+            self.add(game.engine, "Forest", ref=f"forest-{i}")
+        scenario.prepare_checkpoint(self, game, source, pump)
+        self.cast(game, "A", pump, [source.ref])
+        self.assertIsNone(self.resolve(game))
+        self._check_permanent(game, source, stats=(4, 4), subtypes={"human", "werewolf"})
+        self._activate(game, source)
+        self.assertIsNone(self.resolve(game))
+        self._check_permanent(game, source, stats=(6, 4), subtypes={"werewolf"})
+        self.replay(game, load=True)
+
+    def test_paid_ability_cannot_change_a_returned_source(self):
+        for index, (name, stats, subtypes) in enumerate((
+            (self.dragon, (2, 2), {"human", "shaman"}),
+            (self.leader, (3, 3), {"human", "werewolf"}),
+        )):
+            with self.subTest(name=name):
+                game = self.session(6134110 + index)
+                source = self.add(game.engine, name)
+                blink = self.add(game.engine, "Cloudshift", zone="hand")
+                food = self.add(game.engine, "Grizzly Bears") if name == self.dragon else None
+                self.add(game.engine, "Forest")
+                for i in range(4):
+                    self.add(game.engine, "Generic Bound Plains", ref=f"blink-land-{i}")
+                scenario.prepare_checkpoint(self, game, source)
+                original = source.logical_object_id
+                self._activate(game, source, sacrifice=food)
+                self.cast(game, "A", blink, [source.ref])
+                self.resolve_top(game)
+                self.assertNotEqual(original, game.state.cards[source.object_id].logical_object_id)
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                self._check_permanent(game, source, stats=stats, subtypes=subtypes)
+                self.assertFalse({"flying", "haste", "trample"} & game.engine._combat_keywords(
+                    game.state.cards[source.object_id]))
+                self.replay(game, load=True)

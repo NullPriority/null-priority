@@ -5,6 +5,7 @@ from ..recipient_control_model import (RECIPIENT_CONTROL_MECHANIC,recipient_cont
 from ..replacement.immutable import FrozenMap
 from ..rules.source_references import SourceReferenceSpec,source_self_permanent_type
 from .direct_target import direct_permanent_target_spec
+from .descriptor_template_common import player_target_schema
 
 
 SOURCE_UPKEEP_HANDOFF_TEMPLATE = "opponent-upkeep-source-handoff-v1"
@@ -34,9 +35,28 @@ def _source_control_reflexive(text, card_name):
             (RECIPIENT_CONTROL_MECHANIC, "cr-115-targets", "cr-611-continuous-effects"))
 
 
+RANDOM_OPPONENT_SOURCE_CONTROL_TEMPLATE = "fixed-random-opponent-source-control-v1"
+_RANDOM_OPPONENT_SOURCE_CONTROL = re.compile(
+    r"target opponent chosen at random gains control of (?P<subject>.+?)\.?",
+    re.I,
+)
+
+
 def recipient_control_effect_template(text,*,card_name,source_is_permanent=None):
     if source_is_permanent is True and (reflexive := _source_control_reflexive(text, card_name)):
         return reflexive
+    if source_is_permanent is True and (rand_match := _RANDOM_OPPONENT_SOURCE_CONTROL.fullmatch(text.strip())):
+        subject = rand_match["subject"]
+        if source_self_permanent_type(subject) or SourceReferenceSpec(card_name).matches(subject):
+            return (
+                RANDOM_OPPONENT_SOURCE_CONTROL_TEMPLATE,
+                (recipient_control_effect(card="$source.zone_object", controller="$target.0"),),
+                {
+                    "groups": [{**player_target_schema("opponent"), "id": "recipient"}],
+                    "random_target": True,
+                },
+                (RECIPIENT_CONTROL_MECHANIC, "cr-115-targets", "cr-611-continuous-effects"),
+            )
     handoff=_target_mana_value_handoff(text) or _chosen_other_player_handoff(text)
     if handoff is not None:return handoff
     match=re.fullmatch(r'(?P<recipient>target (?:player|opponent)|an opponent) gains control of (?P<subject>.+?)\.?',text.strip(),re.I)
@@ -45,7 +65,7 @@ def recipient_control_effect_template(text,*,card_name,source_is_permanent=None)
     permanent=direct_permanent_target_spec(subject) if subject.casefold().startswith('target ') else None
     source=source_is_permanent is True and bool(source_self_permanent_type(subject) or SourceReferenceSpec(card_name).matches(subject))
     if subject.casefold()=='all other permanents you control' and source_is_permanent is True and recipient!='an opponent':
-        player={'zones':['player'],'categories':['player'],'player_relation':'opponent' if opponent else 'any','count':1}
+        player=player_target_schema('opponent' if opponent else 'any')
         return ('fixed-target-recipient-control-set-v1',({'op':GIVE_CONTROL_SET_OPERATION,'schema_version':1,
             'scope':'other_controlled_permanents','controller':'$target.0','exclude_source':'$source.zone_object','source':'$source'},),
             player,(RECIPIENT_CONTROL_MECHANIC,'cr-115-targets','cr-611-continuous-effects'))
@@ -59,7 +79,7 @@ def recipient_control_effect_template(text,*,card_name,source_is_permanent=None)
         return ('fixed-chosen-opponent-source-control-v1',({'op':CHOOSE_CONTROL_RECIPIENT_OPERATION,'schema_version':1,
             'player':'$controller','card':'$source.zone_object','opponent_only':True},),None,
             (RECIPIENT_CONTROL_MECHANIC,'cr-611-continuous-effects'))
-    player={'zones':['player'],'categories':['player'],'player_relation':'opponent' if opponent else 'any','count':1}
+    player=player_target_schema('opponent' if opponent else 'any')
     schema=player if source else {'groups':[{'id':'recipient',**player},{'id':'permanent',**permanent.to_target_schema()}]}
     return ('fixed-target-recipient-control-v1',(recipient_control_effect(card='$source.zone_object' if source else '$target.1',controller='$target.0'),),
         schema,(RECIPIENT_CONTROL_MECHANIC,'cr-115-targets','cr-611-continuous-effects'))

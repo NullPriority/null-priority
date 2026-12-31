@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
-import { driveTo, projectedState, startRulesPod, pressMove } from "./support/playtest";
-import { driveUntil } from "./support/progress";
+import { driveTo, projectedState, startRulesPod, pressMove } from "./support/playtest.ts";
+import { driveUntil } from "./support/progress.ts";
 
 test("@browser-rules @T33 pays an actual Norn's Annex attack cost through Meridian", async ({ browser }, info) => {
   test.setTimeout(210_000);
@@ -55,7 +55,8 @@ test("@browser-rules @T33 pays an actual Norn's Annex attack cost through Meridi
     const body = attacker.getByTestId("own-battlefield").getByRole("button", { name: /^Inspect Raging Goblin/ });
     const ref = await body.getAttribute("data-card-ref");
     await body.press("Enter");
-    await attacker.getByTestId("player-A").getByRole("button", { name: /^Seat A,/ }).press("Enter");
+    await expect(choice).toHaveText("Confirm 1 attacker");
+    expect(costs).toHaveLength(0);
     const payment = form.getByRole("combobox", { name: /Norn's Annex/ });
     await expect(payment.getByRole("option", { name: "Pay 2 life" })).toHaveCount(1);
     await choice.press("Enter");

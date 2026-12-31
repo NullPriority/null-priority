@@ -8,10 +8,9 @@ from __future__ import annotations
 import json
 import unittest
 from pathlib import Path
-from types import SimpleNamespace
 
 from quorune.carddb import CardDatabase
-from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, GameState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
@@ -38,6 +37,9 @@ from quorune.semantic_runtime.damage_removal_talon_coalborn_runtime import (
 )
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from tests.common import resolve_pinned_card_db
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card, seat_for_zone
+from stack_item_support import make_effect_stack_item
+from fake_runtime_support import ConfigurableEventSink
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b6_44.json"
@@ -47,49 +49,26 @@ TALON_OID = "0e4d2fbc-1b34-4501-9022-8ea800cb2d24"
 COALBORN_OID = "49f1dd11-aa10-442d-aaca-dd94d1ca108a"
 
 
-class _FakeSink:
-    def __init__(self, state: GameState, card_db: CardDatabase) -> None:
-        self.state = state
-        self.card_db = card_db
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        ev = Event(
-            event_id=len(self.state.events) + 1,
-            revision=len(self.state.events) + 1,
-            turn_sequence=self.state.turn_sequence,
-            active_player=self.state.active_player,
-            phase=self.state.phase,
-            step=self.state.step,
-            actor=actor,
-            code=code,
-            summary=summary,
-            details=dict(details),
-        )
-        self.state.events.append(ev)
+_FakeSink = ConfigurableEventSink
 
 
 def _make_state(card_db: CardDatabase) -> tuple[_FakeSink, GameState]:
-    p1 = PlayerState(seat="p1", name="p1", in_game=True)
-    p2 = PlayerState(seat="p2", name="p2", in_game=True)
-    p1.life = 40
-    p2.life = 40
-    p1.mana_pool = {"R": 0, "C": 0, "W": 0, "U": 0, "B": 0, "G": 0}
-    p2.mana_pool = {"R": 0, "C": 0, "W": 0, "U": 0, "B": 0, "G": 0}
-    state = GameState(
-        game_id="test-p2-sb-284",
-        config=GameConfig(seed=284),
-        players={"p1": p1, "p2": p2},
+    from runtime_assertion_support import make_basic_state
+
+    state = make_basic_state(
+        "test-p2-sb-284",
+        seats=("p1", "p2"),
+        seed=284,
+        life=40,
+        mana_pool={"R": 0, "C": 0, "W": 0, "U": 0, "B": 0, "G": 0},
+        active_player="p1",
+        phase="main1",
+        step="main1",
+        turn_sequence=1,
         turn_order=("p1", "p2"),
-        cards={},
         deck_names={"p1": "d1", "p2": "d2"},
-        commander_oracle_ids={"p1": (), "p2": ()},
-        current_turn=None,
-        last_normal_turn_player=None,
+        commander_empty_tuple=True,
     )
-    state.active_player = "p1"
-    state.phase = "main1"
-    state.step = "main1"
-    state.turn_sequence = 1
     return _FakeSink(state, card_db), state
 
 
@@ -114,24 +93,21 @@ def _add_card(
         ann["type_line"] = type_line
     if is_token:
         ann["is_token"] = True
-    card = CardInstance(
+    card = _build_card_instance(
         object_id=object_id,
         ref=ref,
         oracle_id=oracle_id,
         printed_name=printed_name,
-        marked_damage=marked_damage,
-        annotations=ann,
         zone=zone,
         owner=owner or controller,
         controller=controller,
+        annotations=ann,
+        marked_damage=marked_damage,
+        is_token=is_token,
     )
     card.tapped = tapped
-    card.is_token = is_token
     card.counters = dict(counters or {})
-    state.cards[object_id] = card
-    pstate = state.players[controller if zone == "battlefield" else (owner or controller)]
-    pstate.zones.setdefault(zone, []).append(object_id)
-    return card
+    return place_zone_card(state, card, seat=seat_for_zone(card.owner, card.controller, card.zone, 'bf_controller'))
 
 
 def _make_stack_item(
@@ -143,14 +119,15 @@ def _make_stack_item(
     source_object_id: str,
     op: str,
 ) -> StackItem:
-    return StackItem(
+    return make_effect_stack_item(
         ref=ref,
         stack_id=ref,
         label=label,
         kind=kind,
         controller=controller,
         source_object_id=source_object_id,
-        context={"effects": [{"op": op, "player": "$controller"}]},
+        op=op,
+        effect_fields={"player": "$controller"},
     )
 
 

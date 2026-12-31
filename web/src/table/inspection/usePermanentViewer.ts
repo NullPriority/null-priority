@@ -6,7 +6,7 @@ import { requiresManaPaymentChoice } from "../../tableAutomation";
 import { boardActivation } from "../../tabletop/scene/boardInteraction";
 import { activationRows, type ActivationControls } from "./InlineActivation";
 
-type Choose = (action: LegalAction, opener?: HTMLElement, review?: boolean) => void;
+type Choose = (action: LegalAction, opener?: HTMLElement, review?: boolean, intent?: "inline") => void;
 type ViewerOptions = {
   view: ProjectedView | null;
   tabletop: boolean;
@@ -101,12 +101,10 @@ export function usePermanentViewer({
       return {
         rows, disabled: !enabled, selected: source ? selectedAction?.id : undefined,
         choose(offer, button) {
-          if (!enabled || !current() || !owns || !view?.decision?.legal_actions.some(item => item.id === offer.id)) return;
-          const price = record(offer.cost_summary as JsonValue);
-          const simple = offer.mana_ability && !offer.form && price.tap === 1 && Object.keys(price).length === 1;
+          if (!enabled || !current() || !owns || !view?.decision?.legal_actions.includes(offer)) return;
           close();
           pinCard(card);
-          choose(offer, button, !simple);
+          choose(offer, button, true, "inline");
         },
         queue: !owns && enabled ? (ability, label) => {
           if (!current()) return;

@@ -4,11 +4,13 @@ from dataclasses import dataclass
 
 from ..replacement.immutable import FrozenMap
 from ..variable_library_selection_model import (
-    VARIABLE_LIBRARY_SELECTION_OPERATION,VARIABLE_LIBRARY_SELECTION_CAPABILITY,
-    fixed_selection_for_resolved_count, uses_devotion_library_win,
+    VARIABLE_LIBRARY_SELECTION_OPERATION, VARIABLE_LIBRARY_SELECTION_CAPABILITY,
+    fixed_selection_for_resolved_count, uses_combat_damage_reveal_artifact, uses_devotion_library_win,
 )
-from .model import AutoContinue,SemanticChoicePreparation,SemanticChoiceError
-from .model import automatic_preparation
+from .model import (
+    AutoContinue, ScalarChoice, SemanticChoiceCompletion, SemanticChoicePreparation, SemanticChoiceError,
+    automatic_preparation, requested_preparation,
+)
 
 
 def _devotion_steps(effect, context, selection):
@@ -41,6 +43,28 @@ class VariableLibrarySelectionHandler:
             raise SemanticChoiceError('Variable inspection controller changed')
         try:fixed=fixed_selection_for_resolved_count(effect)
         except (TypeError,ValueError,KeyError) as exc:raise SemanticChoiceError(str(exc)) from exc
+        if uses_combat_damage_reveal_artifact(effect):
+            if fixed is None:
+                return automatic_preparation(
+                    continuation_effect=FrozenMap(effect),
+                    reason='No combat damage was dealt, so no cards are revealed.',
+                )
+            refs = context.query.library_refs(context.actor, top_first=True)[:fixed['look_count']]
+            if not refs:
+                return automatic_preparation(
+                    continuation_effect=FrozenMap(effect),
+                    reason='The library is empty, so no cards are revealed.',
+                )
+            return requested_preparation(
+                prompt=f'Reveal the top {len(refs)} card(s) of your library?',
+                choice=ScalarChoice('reveal', legal_values=('yes', 'no')),
+                public_context=FrozenMap({
+                    'stack': context.stack_ref,
+                    'operation': self.operation,
+                    'count': len(refs),
+                }),
+                continuation_effect=FrozenMap(effect),
+            )
         steps = (_devotion_steps(effect, context, fixed) if uses_devotion_library_win(effect)
                  else (FrozenMap(fixed),) if fixed is not None else ())
         return automatic_preparation(
@@ -50,4 +74,21 @@ class VariableLibrarySelectionHandler:
         )
 
     def complete(self,continuation,response,query):
-        raise SemanticChoiceError('The count bridge never accepts a player-selected count')
+        effect = continuation.effect
+        if not uses_combat_damage_reveal_artifact(effect):
+            raise SemanticChoiceError('The count bridge never accepts a player-selected count')
+        actor = continuation.semantic_frame.controller
+        if effect.get('player') != actor:
+            raise SemanticChoiceError('Optional reveal controller changed')
+        if set(response) - {'action', 'choice_schema', 'reveal'}:
+            raise SemanticChoiceError('Optional reveal accepts only yes or no')
+        decision = response.get('reveal')
+        if decision not in ('yes', 'no'):
+            raise SemanticChoiceError('Optional reveal requires yes or no')
+        try:
+            fixed = fixed_selection_for_resolved_count(effect)
+        except (TypeError, ValueError, KeyError) as exc:
+            raise SemanticChoiceError(str(exc)) from exc
+        if decision == 'no' or fixed is None:
+            return SemanticChoiceCompletion()
+        return SemanticChoiceCompletion(prepend_effects=(FrozenMap(fixed),))

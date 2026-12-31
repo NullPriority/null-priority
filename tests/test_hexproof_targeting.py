@@ -5,8 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from common import reset_rules_fixture_session
-from common import keep_all, load_assets, make_session
+from common import load_assets
 from quorune.protection import ProtectionVerdict
 from quorune.record import (
     authoritative_state_hash,
@@ -21,6 +20,7 @@ from quorune.target_protection import (
 )
 from quorune.targets import TargetGroup
 from native_database_fixture import native_database_teardown
+from stack_item_support import make_rules_fixture_session
 
 
 class TargetProtectionTests(unittest.TestCase):
@@ -136,16 +136,9 @@ class HexproofTargetingIntegrationTests(unittest.TestCase):
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def session(self, seed: int):
-        session = make_session(
-            self.db,
-            self.mishra,
-            self.zimone,
-            players=4,
-            seed=seed,
-            auto_pass_empty=False,
+        return make_rules_fixture_session(
+            self.db, self.mishra, self.zimone, players=4, seed=seed, reset_mode="base",
         )
-        keep_all(session)
-        return reset_rules_fixture_session(session)
 
     @staticmethod
     def card(engine, seat: str, name: str):

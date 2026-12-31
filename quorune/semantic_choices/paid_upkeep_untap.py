@@ -4,8 +4,11 @@ from dataclasses import dataclass
 from ..replacement.immutable import FrozenMap, immutable_fingerprint
 from ..rules.paid_upkeep_untap import OPERATION, REQUIREMENTS, effect as instruction, eligible
 from ..semantic_runtime.intents import PayManaCostIntent, SetPermanentsTappedIntent
-from .model import (AutoContinue, ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError,
-                    SemanticChoicePreparation, SemanticChoiceRequest)
+from .model import (
+    ObjectChoice,
+    SemanticChoiceCompletion,
+    SemanticChoiceError,
+)
 from .model import automatic_preparation, requested_preparation
 
 

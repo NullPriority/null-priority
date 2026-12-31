@@ -2,26 +2,18 @@
 
 from __future__ import annotations
 import scenario_protocol_fixture as scenario
-from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
-import json
-import os
-from pathlib import Path
-import tempfile
 import unittest
 
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase
-from quorune.combat_relationship_state import AttackDeclarationAssignment, commit_attack_declaration
 from quorune.compiler.program_generation import register_generated_programs
 from quorune.deck import DeckDefinition, DeckEntry
-from quorune.meld_model import MeldPairSpec
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import (
     CapabilityRegistry,
-    DEFAULT_CAPABILITY_REGISTRY,
     load_default_capability_registry,
 )
 from quorune.rules.mishra_claimed_by_gix import (
@@ -32,8 +24,6 @@ from quorune.rules.mishra_claimed_by_gix import (
     RESULT_NAME as LOST_MISHRA,
     SOURCE_NAME as MISHRA,
     count_attacking_creatures,
-    eligible_meld_partners,
-    legal_attack_recipients,
 )
 from quorune.rules.redoubled_stormsinger import (
     CAPABILITY as STORMSINGER_CAP,
@@ -45,17 +35,12 @@ from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.zone_transitions import ZoneTransitionOwner
 from common import resolve_pinned_card_db
 from native_database_fixture import native_database_teardown
+from capability_registry_support import registry_excluding_caps
 
 
 PINNED_DB = resolve_pinned_card_db()
 def _registry_without(*cap_ids: str) -> CapabilityRegistry:
-    excluded = set(cap_ids)
-    base = load_default_capability_registry()
-    raw = read_capability_registry_document(Path(DEFAULT_CAPABILITY_REGISTRY))
-    raw["capabilities"] = [row for row in raw["capabilities"] if row["id"] not in excluded]
-    reg = CapabilityRegistry(raw)
-    reg.mark_evidence_verified(base.evidence_fingerprint)
-    return reg
+    return registry_excluding_caps(*cap_ids, use_default_fingerprint=True)
 
 
 class P19MishraAndStormsingerTests(InheritedNativeFixture, unittest.TestCase):

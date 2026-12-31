@@ -18,8 +18,10 @@ from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
 from ..rules.p2_common import apnap_order
-from .context import SemanticNodeError
-from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
+from .effect_source_binding import bind_controller_source_fields as _bind_source_fields
+from .op_guarded_effect_binder import make_op_guarded_effect_binder
+from .context import shared_plus_minus_counter_delta
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -62,39 +64,37 @@ P2_B6_11_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
 
 
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_2de45d10 as _card_by_object_id_or_ref
+from .card_lookup import card_by_key_or_ref as _card_by_object_id_or_ref
 
 
-from .semantic_runtime_helpers_01 import shared_card_record_for_371592cf as _card_record_for
+from .card_type_queries import card_record_for_name_lookup as _card_record_for
 
 
-from .semantic_runtime_helpers_02 import shared_card_type_line_4b00b89e as _card_type_line
 
 
-from .semantic_runtime_helpers_03 import shared_card_types_2a1d806a as _card_types
+from .card_type_queries import card_types_name_lookup as _card_types
+from ..object_query import is_battlefield_creature
 
 
 def _is_legal_battlefield_creature(host_or_query: Any, card: Any) -> bool:
-    if card is None or getattr(card, "zone", None) != "battlefield":
-        return False
-    return "creature" in _card_types(host_or_query, card)
+    return is_battlefield_creature(host_or_query, card, types_fn=_card_types)
 
 
 def legal_battlefield_creatures(host_or_query: Any) -> tuple[str, ...]:
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs = [
-        str(card.ref)
-        for card in cards.values()
-        if _is_legal_battlefield_creature(host_or_query, card) and getattr(card, "ref", None)
+    cards = getattr(_resolve_state(host_or_query), "cards", None) or {}
+    out = [
+        ref for card in cards.values()
+        if getattr(card, "zone", None) == "battlefield"
+        and _is_legal_battlefield_creature(host_or_query, card)
+        and (ref := str(getattr(card, "ref", "") or ""))
     ]
-    return tuple(sorted(refs))
+    out.sort()
+    return tuple(out)
 
 
 def _card_keywords_lower(host_or_query: Any, card: Any) -> set[str]:
@@ -123,14 +123,6 @@ def _card_keywords_lower(host_or_query: Any, card: Any) -> set[str]:
 
 
 def _effective_toughness(host_or_query: Any, card: Any) -> int:
-    try:
-        from ..characteristic_evaluation import effective_toughness as _eff_t
-
-        val = _eff_t(host_or_query, card, _maximum_layer=None)
-        if isinstance(val, int) and not isinstance(val, bool):
-            return val
-    except Exception:
-        pass
     base: int | None = None
     raw = getattr(card, "toughness", None)
     if isinstance(raw, int) and not isinstance(raw, bool):
@@ -155,13 +147,10 @@ def _effective_toughness(host_or_query: Any, card: Any) -> int:
                 base = int(raw)
     if base is None:
         base = 0
-    counters = getattr(card, "counters", None) or {}
-    plus = int(counters.get("+1/+1", 0) or 0)
-    minus = int(counters.get("-1/-1", 0) or 0)
-    return base + plus - minus
+    return base + shared_plus_minus_counter_delta(card)
 
 
-from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
+from .event_logging import log_sink_event as _log_event
 
 
 def _active_seat(state: Any) -> str:
@@ -228,7 +217,31 @@ def can_pay_generic_mana(host_or_query: Any, seat: str, amount: int) -> bool:
     return spendable_total(pool) >= amount
 
 
-from .semantic_runtime_helpers_02 import shared_spend_generic_mana_e0f61c0e as _spend_generic_mana
+def _spend_generic_mana(sink: Any, seat: str, amount: int, *, context: str) -> bool:
+    if amount <= 0:
+        return True
+    state = _resolve_state(sink)
+    player = (getattr(state, "players", None) or {}).get(seat)
+    if player is None:
+        return False
+    from ..mana_provenance import ManaProvenanceError, spend_mana
+    from ..util import normalize_mana_bundle, pay_mana_from_pool, spendable_total
+
+    pool = normalize_mana_bundle(getattr(player, "mana_pool", None) or {})
+    if spendable_total(pool) < amount:
+        return False
+    remaining, spent = pay_mana_from_pool(pool, {"GENERIC": amount})
+    try:
+        spend_mana(
+            player,
+            spent,
+            snow_payment=None,
+            restriction_allows=lambda _origin, _ctx: True,
+            spend_context=context,
+        )
+    except ManaProvenanceError:
+        player.mana_pool = remaining
+    return True
 
 
 def _is_uncounterable(host_or_query: Any, item: Any) -> bool:
@@ -280,25 +293,15 @@ def _counter_stack_entry(sink: Any, item: Any, *, countered_by: str, reason: str
     card = _card_by_object_id_or_ref(sink, str(card_oid)) if card_oid else None
     if card is not None and getattr(card, "zone", None) == "stack":
         owner = str(getattr(card, "owner", None) or getattr(removed, "controller", "") or "")
-        if callable(getattr(sink, "move_card", None)):
-            from ..zone_transitions import ZoneTransitionOwner
-
-            ZoneTransitionOwner(sink).move_card(str(card.object_id), "graveyard", controller=owner)
-        else:
-            players = getattr(state, "players", None) or {}
-            old_ctrl = str(getattr(card, "controller", None) or owner)
-            if old_ctrl in players:
-                src_zone = players[old_ctrl].zones.get("stack", [])
-                if card.object_id in src_zone:
-                    src_zone.remove(card.object_id)
-            dest_player = players.get(owner)
-            if dest_player is not None:
-                gy = dest_player.zones.setdefault("graveyard", [])
-                if card.object_id not in gy:
-                    gy.append(card.object_id)
-            card.zone = "graveyard"
-            card.controller = owner
-            card.tapped = False
+        dispatch_zone_move(
+            sink,
+            card,
+            ZoneMoveRequest(
+                str(card.object_id),
+                "graveyard",
+                controller=owner or None,
+            ),
+        )
     return True
 
 
@@ -317,9 +320,9 @@ def compute_flame_spill_split(
     source_card = _card_by_object_id_or_ref(host_or_query, source_ref)
     source_has_dt = "deathtouch" in _card_keywords_lower(host_or_query, source_card)
 
-    from _quorune_rules_native import committed_lethal_excess
+    from ..native_rules import native
 
-    raw_excess = committed_lethal_excess(
+    raw_excess = native.committed_lethal_excess(
         total_damage,
         (toughness, marked_before, dt_before),
         None,
@@ -545,13 +548,4 @@ def execute_p2_b6_11_intent(sink: Any, intent: Any) -> tuple[str, dict[str, Any]
 # Stack effect binding
 # ---------------------------------------------------------------------------
 
-def bind_p2_b6_11_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in P2_B6_11_OPS:
-        return None
-    controller, source_ref, bound = _bind_source_fields(item, raw_effect, op)
-    return bound
+bind_p2_b6_11_effect = make_op_guarded_effect_binder(P2_B6_11_OPS, _bind_source_fields)

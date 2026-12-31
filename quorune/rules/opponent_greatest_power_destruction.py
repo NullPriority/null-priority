@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
+from .rdup_5_common import single_effect_node_capabilities
+
 
 GREATEST_POWER_DESTRUCTION_FIELD = "opponent_greatest_power_destruction"
 GREATEST_POWER_DESTRUCTION_CAPABILITIES = (
@@ -27,13 +29,11 @@ def validate_greatest_power_destruction(effect: Mapping, *, actor: str = "$contr
 
 
 def greatest_power_destruction_node_capabilities(*, effects, target_schema, mechanic_ids) -> tuple[str, ...]:
-    if target_schema is not None or len(effects) != 1 or "destroy" not in mechanic_ids:
-        return ()
-    try:
-        validate_greatest_power_destruction(effects[0])
-    except (TypeError, ValueError):
-        return ()
-    return GREATEST_POWER_DESTRUCTION_CAPABILITIES
+    return single_effect_node_capabilities(
+        effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids,
+        mechanic="destroy", payload_dependencies_fn=validate_greatest_power_destruction,
+        capabilities=GREATEST_POWER_DESTRUCTION_CAPABILITIES,
+    )
 
 
 def greatest_power_destruction_runtime_dependencies(program) -> tuple[str, ...]:

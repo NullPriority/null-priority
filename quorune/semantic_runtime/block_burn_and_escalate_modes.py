@@ -13,9 +13,10 @@ Covers:
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
+from .op_guarded_effect_binder import make_op_guarded_host_effect_binder
 
 from ..characteristic_evaluation import type_parts
 from ..escalate_mana_model import EscalateManaModeSpec
@@ -23,19 +24,20 @@ from ..escalate_tap_model import ESCALATE_MODE_IDS
 from ..rules.p2_common import non_empty_str
 from ..util import mana_cost_to_vector
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import (
-    shared_ensure_stats_list_f4d5c2a5 as _ensure_stats_list,
-    shared_log_event_94dfe0c7 as _log_event,
+from .event_logging import log_sink_event as _log_event
+from .state_access import (
+    card_controller as _card_controller,
+    is_in_game_player as _is_player_in_game,
 )
-from .semantic_runtime_helpers_02 import (
-    shared_card_by_ref_fb1de3e9 as _card_by_ref,
-    shared_card_type_line_e0a3a392 as _card_type_line,
-)
-from .semantic_runtime_helpers_01 import (
-    shared_remove_from_all_zones_d4d1c28f as _remove_from_all_zones,
-    shared_resolve_state_87928090 as _resolve_state,
-)
-from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
+from .state_mutators import ensure_stats_list as _ensure_stats_list
+from .card_type_queries import card_type_line_card_ann_rec_oid_hasattr as _card_type_line
+from .card_lookup import card_by_ref as _card_by_ref
+from .state_access import resolve_state as _resolve_state
+from .zone_move_intent import remove_from_all_player_zones as _remove_from_all_zones
+from .effect_source_binding import bind_controller_source_fields as _bind_source_fields
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
+from ..object_query import is_battlefield_creature
+from ..tap_state import shared_is_tapped
 
 # ---------------------------------------------------------------------------
 # Assembled Alphas constants
@@ -104,13 +106,7 @@ BLOCK_BURN_AND_ESCALATE_OPS: frozenset[str] = frozenset(
 
 
 def _is_creature_on_battlefield(host: Any, card: Any) -> bool:
-    if card is None or str(getattr(card, "zone", "") or "") != "battlefield":
-        return False
-    type_line = _card_type_line(host, card)
-    if not type_line:
-        return False
-    card_types, _subtypes, _supertypes = type_parts(type_line)
-    return "creature" in card_types
+    return is_battlefield_creature(host, card, types_fn=lambda h, c: type_parts(_card_type_line(h, c)))
 
 
 def _is_attacking(card: Any) -> bool:
@@ -126,12 +122,7 @@ def _is_attacking(card: Any) -> bool:
 
 
 def _is_tapped(card: Any) -> bool:
-    if card is None:
-        return False
-    if bool(getattr(card, "tapped", False)):
-        return True
-    ann = getattr(card, "annotations", None)
-    return isinstance(ann, Mapping) and bool(ann.get("tapped", False))
+    return shared_is_tapped(card)
 
 
 def _set_untapped(card: Any) -> None:
@@ -142,32 +133,31 @@ def _set_untapped(card: Any) -> None:
         ann["tapped"] = False
 
 
-def _card_controller(card: Any) -> str:
-    return str(getattr(card, "controller", "") or getattr(card, "owner", "") or "")
-
-
 def _move_to_graveyard(sink: Any, state: Any, card: Any) -> None:
+    if card is None:
+        return
+    oid = str(getattr(card, "object_id", "") or getattr(card, "ref", "") or "")
+    if not oid:
+        return
     owner = str(getattr(card, "owner", "") or _card_controller(card))
-    _remove_from_all_zones(state, card)
-    card.zone = "graveyard"
-    card.controller = owner
-    if hasattr(card, "attacking"):
-        card.attacking = False
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, dict):
-        ann.pop("attacking", None)
-        ann.pop("in_combat_attacking", None)
-    pstate = (getattr(state, "players", None) or {}).get(owner)
-    if pstate is not None:
-        gy = getattr(pstate, "graveyard", None)
-        if isinstance(gy, list) and card.ref not in gy:
-            gy.append(card.ref)
-
-
-def _is_player_in_game(state: Any, seat: str) -> bool:
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(seat)
-    return pstate is not None and bool(getattr(pstate, "in_game", True))
+    outcome = dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(oid, "graveyard", controller=owner or None),
+    )
+    if outcome.backend == "minimal_state":
+        if hasattr(card, "attacking"):
+            card.attacking = False
+        ann = getattr(card, "annotations", None)
+        if isinstance(ann, dict):
+            ann.pop("attacking", None)
+            ann.pop("in_combat_attacking", None)
+        pstate = (getattr(state, "players", None) or {}).get(owner)
+        if pstate is not None:
+            gy = getattr(pstate, "graveyard", None)
+            card_ref = str(getattr(card, "ref", "") or "")
+            if isinstance(gy, list) and card_ref not in gy:
+                gy.append(card.ref)
 
 
 def attacking_creatures_controlled_by(host: Any, seat: str) -> tuple[str, ...]:
@@ -528,14 +518,12 @@ def execute_block_burn_or_escalate_intent(sink: Any, intent: Any) -> tuple[str, 
     raise TypeError(f"Unsupported block_burn_and_escalate intent: {type(intent).__name__}")
 
 
-def bind_block_burn_or_escalate_effect(
+def _bind_block_burn_or_escalate_effect_impl(
     host: Any,
     item: Any,
     raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in BLOCK_BURN_AND_ESCALATE_OPS:
-        return None
+    op: Any,
+) -> dict[str, Any]:
     controller, source_ref, bound = _bind_source_fields(item, raw_effect, op)
     item_ctx = getattr(item, "context", None)
     if isinstance(item_ctx, Mapping):
@@ -553,6 +541,12 @@ def bind_block_burn_or_escalate_effect(
             if key not in bound and key in item_ctx:
                 bound[key] = item_ctx[key]
     return bound
+
+
+bind_block_burn_or_escalate_effect = make_op_guarded_host_effect_binder(
+    BLOCK_BURN_AND_ESCALATE_OPS,
+    _bind_block_burn_or_escalate_effect_impl,
+)
 
 
 __all__ = [

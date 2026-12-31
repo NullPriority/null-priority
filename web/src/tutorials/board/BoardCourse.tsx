@@ -1,4 +1,5 @@
 import {useState,useEffect,useRef} from "react";
+import { errorMessage } from "../../api";
 import {startPosition,topics,order,finished,type Topic} from "./positions";
 import "./board.css";
 
@@ -18,7 +19,7 @@ export default function BoardCourse({guestId,onGame,onExit}:{
       const game=await startPosition(key,controller.signal);
       if(!controller.signal.aborted)onGame(game.game_id,game.room_id);
     } catch(e) {
-      if(!controller.signal.aborted)setError(e instanceof Error ? e.message : "Couldn’t open this position.");
+      if(!controller.signal.aborted)setError(errorMessage(e, "Couldn’t open this position."));
     } finally { running.current=null;setBusy(undefined); }
   }
   return <main className="academy-index" data-meridian-lobby="">

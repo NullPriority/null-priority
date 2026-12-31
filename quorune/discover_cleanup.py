@@ -8,8 +8,38 @@ from .rules.committed_quantity_followups import fixed_quantity_effect, quantity_
 from .zone_transitions import ZoneTransitionOwner
 
 
+def _finish_prefix(host, item, intent):
+    from .discover_casting import _prefix_member, require_prefix_receipt
+    from .fixed_top_exile import DISTINCT_LANDS_PREFIX
+
+    progress = intent.progress
+    receipt = require_prefix_receipt(host, item, intent.actor, progress.supplier, identities=progress.exiled)
+    remaining = []
+    for identity in progress.exiled:
+        card = host.state.cards.get(identity.object_id)
+        if (card is not None and card.zone == "exile" and card.logical_object_id == identity.logical_object_id
+                and card.ref == identity.ref and card.owner == progress.supplier
+                and card.is_card_object and not card.face_down and _prefix_member(identity) != receipt["cast"]):
+            remaining.append(card.object_id)
+    ZoneTransitionOwner(host).move_exiled_cards_to_library_bottom_random(
+        tuple(remaining), owner=progress.supplier,
+        randomization_key=f"{item.ref}|{DISTINCT_LANDS_PREFIX}|{host.state.event_sequence}",
+        reason="Put the rest of the exiled prefix on the bottom in random order",
+        replacement_selections=intent.replacement_selections,
+    )
+    del item.context[DISTINCT_LANDS_PREFIX]
+
+
 def execute_discover_cleanup(host,intent):
     item = require_discover_resolution(host, actor=intent.actor, stack_ref=intent.stack_ref, progress=intent.progress)
+    from .fixed_top_exile import DISTINCT_LANDS_PREFIX
+
+    if intent.progress.fixed_prefix_cleanup:
+        return _finish_prefix(host, item, intent)
+    if DISTINCT_LANDS_PREFIX in item.context:
+        from .errors import GameRuleError
+
+        raise GameRuleError("A resolving prefix cannot be cleaned up as an exile scan")
     cards=require_discover_exile(host,intent.progress,actor=intent.actor,include_candidate=False)
     supplier = intent.progress.supplier
     name_scan = intent.progress.name_scan

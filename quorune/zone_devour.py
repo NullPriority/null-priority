@@ -11,11 +11,20 @@ from .errors import GameRuleError
 from .zone_trigger_events import ZoneTransitionKind
 
 
+_DEVOUR_SUBTYPE_COUNTS_PAYLOAD = "_devour_entry_subtype_counts"
+
+
 def expand_devour_zone_plans(host,changes,prepared,kinds):
+    from dataclasses import replace
+    from .replacement.immutable import thaw_value
+
     if not any(prepared[oid].devour_sacrifices for oid,_ in changes):return tuple(changes),prepared,kinds
     expanded=list(changes);plans=dict(prepared);transitions=dict(kinds);reserved={oid for oid,_ in changes}
     for oid,_ in changes:
         parent=prepared[oid];linked={p.object_id:p for p in parent.devour_sacrifices}
+        entrant=host.state.cards.get(oid)
+        needed_subtypes=devour_entry_required_subtypes(host,entrant) if entrant is not None else ()
+        subtype_totals={subtype:0 for subtype in needed_subtypes}
         for raw in parent.event.payload.get('devour_proposals',()):
             proposal=DevourProposal.from_dict(raw)
             for selected in proposal.objects:
@@ -29,9 +38,18 @@ def expand_devour_zone_plans(host,changes,prepared,kinds):
                         or quality is DevourQuality.ARTIFACT and 'artifact' not in types
                         or quality is DevourQuality.FOOD and not ('artifact' in types and 'food' in subtypes)):
                     raise GameRuleError('A Devour sacrifice no longer matches its quality')
+                if quality is DevourQuality.CREATURE and needed_subtypes:
+                    lowered={str(value).casefold() for value in subtypes}
+                    for subtype in needed_subtypes:
+                        if subtype in lowered:
+                            subtype_totals[subtype]+=1
                 plan=linked[selected.object_id]
                 expanded.append((card.object_id,plan.requested_destination));plans[card.object_id]=plan
                 transitions[card.object_id]=ZoneTransitionKind.SACRIFICE;reserved.add(card.object_id)
+        if needed_subtypes and parent.event is not None:
+            payload=dict(thaw_value(parent.event.payload))
+            payload[_DEVOUR_SUBTYPE_COUNTS_PAYLOAD]=subtype_totals
+            plans[oid]=replace(parent,event=replace(parent.event,payload=payload))
     return tuple(expanded),plans,transitions
 
 
@@ -57,6 +75,10 @@ def prepare_token_devour_sacrifices(host,entries,*,reason):
     roots=tuple((oid,entry.requested_destination) for oid,entry in entries.items())
     from .rules.graveyard_entry_copy import expand_graveyard_copy_zone_plans
     changes,prepared,kinds=expand_devour_zone_plans(host,roots,dict(entries),{})
+    if isinstance(entries, dict):
+        for oid in entries:
+            if oid in prepared and prepared[oid] is not entries[oid]:
+                entries[oid] = prepared[oid]
     changes,prepared,kinds=expand_graveyard_copy_zone_plans(host,changes,prepared,kinds)
     from .semantic_runtime.entry_cost_preparation import expand_entry_land_discards, expand_entry_land_sacrifices
 
@@ -137,6 +159,33 @@ def devoured_entry_creature_count(prepared) -> int:
     return count
 
 
+def _iter_devour_amounts(value):
+    if isinstance(value, Mapping):
+        if value.get("kind") == DEVOUR_ENTRY_RESULT_KIND:
+            yield DevourEntryAmount.from_dict(value)
+        for child in value.values():
+            yield from _iter_devour_amounts(child)
+    elif isinstance(value, (list, tuple)):
+        for child in value:
+            yield from _iter_devour_amounts(child)
+
+
+def devour_entry_required_subtypes(host, card) -> tuple[str, ...]:
+    from .entry_copy import copiable_oracle_id
+
+    subtypes: set[str] = set()
+    for program in host.semantics.programs_for_oracle(
+        copiable_oracle_id(card), active_zone="battlefield", event="permanent.enter.self",
+    ):
+        if (DEVOUR_ENTRY_RESULT_CAPABILITY not in program.capability_dependencies
+                or not host.semantic_program_is_current_trusted(program)):
+            continue
+        for amount in _iter_devour_amounts(program.effects):
+            if amount.subtype is not None:
+                subtypes.add(amount.subtype)
+    return tuple(sorted(subtypes))
+
+
 def devour_entry_reader_present(host, card) -> bool:
     from .entry_copy import copiable_oracle_id
 
@@ -157,7 +206,20 @@ def commit_devour_entry_receipt(host, prepared, card):
         return
     if prepared.object_id != card.object_id:
         raise ValueError("A Devour entry receipt changed its prepared physical entrant")
-    receipt = DevourEntryReceipt(card.object_id, card.logical_object_id, devoured_entry_creature_count(prepared))
+    raw_subtypes = (
+        prepared.event.payload.get(_DEVOUR_SUBTYPE_COUNTS_PAYLOAD)
+        if prepared.event is not None else None
+    )
+    needed = devour_entry_required_subtypes(host, card)
+    subtype_counts: tuple[tuple[str, int], ...] = ()
+    if needed:
+        if isinstance(raw_subtypes, Mapping):
+            subtype_counts = tuple(sorted((name, int(raw_subtypes.get(name, 0))) for name in needed))
+        else:
+            subtype_counts = tuple((name, 0) for name in needed)
+    receipt = DevourEntryReceipt(
+        card.object_id, card.logical_object_id, devoured_entry_creature_count(prepared), subtype_counts,
+    )
     card.annotations[DEVOUR_ENTRY_RECEIPT_FIELD] = receipt.to_dict()
 
 
@@ -178,6 +240,7 @@ def devour_entry_result_node_capabilities(*, effects, target_schema, mechanic_id
     from .rules.node_capability_shapes import fixed_draw_node_capabilities
     from .rules.fixed_controller_effect_shapes import fixed_life_node_capabilities
     from .rules.affected_player_discard_capability_shapes import fixed_affected_player_discard_node_capabilities
+    from .rules.damage_capability_shapes import fixed_damage_node_capabilities
 
     effect = thaw_value(FrozenMap(effects[0]))
     schema = thaw_value(target_schema)
@@ -186,13 +249,16 @@ def devour_entry_result_node_capabilities(*, effects, target_schema, mechanic_id
         "life": ("delta", fixed_life_node_capabilities, ("cr-119-life",)),
         "choose_cards_apnap": ("count", fixed_affected_player_discard_node_capabilities,
                               ("fixed-affected-player-discard", "cr-402-hand", "cr-115-targets")),
+        "damage": ("amount", fixed_damage_node_capabilities, ("cr-120-damage", "cr-115-targets")),
     }.get(effect.get("op"))
     if leaf is None:
         raise ValueError("Unsupported Devour result operation")
     field, owner, mechanics = leaf
     amount = DevourEntryAmount.from_dict(effect[field])
-    if effect["op"] != "life" and amount.coefficient != 1:
+    if effect["op"] not in {"life", "damage"} and amount.coefficient != 1:
         raise ValueError("Devour draw and discard require one card per sacrificed creature")
+    if amount.subtype is not None and effect["op"] != "damage":
+        raise ValueError("Subtype-filtered Devour counts are restricted to damage results")
     effect[field] = amount.coefficient
     if _contains_devour_amount(effect):
         raise ValueError("Only the Devour result amount can depend on its receipt")
@@ -204,6 +270,10 @@ def devour_entry_result_node_capabilities(*, effects, target_schema, mechanic_id
     if effect["op"] == "choose_cards_apnap" and (
             effect.get("target") != "$target.0" or schema.get("player_relation") != "any"):
         raise ValueError("A Devour discard result requires its original target player")
+    if effect["op"] == "damage" and (
+            effect.get("source") != "$source" or effect.get("target") != "$target.0"
+            or not isinstance(schema, Mapping) or schema.get("predicate") != "damageable"):
+        raise ValueError("A Devour damage result requires its original source and damageable target")
     return (*required, DEVOUR_CAPABILITY, DEVOUR_ENTRY_RESULT_CAPABILITY)
 
 

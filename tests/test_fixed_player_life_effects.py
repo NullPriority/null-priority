@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from common import ROOT, keep_all, make_session, load_fixture_decks
+from common import ROOT, load_fixture_decks
 from common import minimal_card_record
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.compiler.life_templates import fixed_life_effect_template
@@ -19,7 +19,6 @@ from quorune.compiler import fractional_player_templates as player_result_templa
 from quorune.record import (
     authoritative_state_hash,
     checkpoint_envelope,
-    replay_record,
 )
 from quorune.rules.capabilities import (
     CapabilityRegistry,
@@ -29,8 +28,12 @@ from quorune.rules.fixed_controller_effect_shapes import (
     fixed_life_node_capabilities,
 )
 from scripts.build_test_database import build_fixture_database
+from fixture_db_support import build_fixture_card_database, attach_fixture_db_deck
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from capability_registry_support import load_trusted_registry
+from stack_item_support import make_rules_fixture_session, prepare_session_main_priority
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -43,12 +46,7 @@ TARGET_CAPABILITY_ID = "target.revalidate_resolution"
 
 
 def trusted_registry(value: dict | None = None) -> CapabilityRegistry:
-    registry = CapabilityRegistry(
-        value
-        or read_capability_registry_document(REGISTRY_PATH)
-    )
-    registry.mark_evidence_verified("0" * 64)
-    return registry
+    return load_trusted_registry(value, registry_path=REGISTRY_PATH)
 
 
 def fixture_card(text: str, *, type_line: str = "Sorcery") -> CardRecord:
@@ -65,16 +63,7 @@ def fixture_card(text: str, *, type_line: str = "Sorcery") -> CardRecord:
 
 
 def focused_card_database(directory: str) -> CardDatabase:
-    database = Path(directory) / "fixed-player-life.sqlite3"
-    build_fixture_database(
-        [
-            ROOT / "tests" / "fixtures" / "scryfall-exact-lists.json",
-            FIXTURE_PATH,
-            DRAIN_FIXTURE_PATH,
-        ],
-        database,
-    )
-    return CardDatabase(database)
+    return build_fixture_card_database(directory, "fixed-player-life.sqlite3", ('scryfall-exact-lists.json', FIXTURE_PATH, DRAIN_FIXTURE_PATH))
 
 
 class FixedPlayerLifeCompilerTests(unittest.TestCase):
@@ -352,22 +341,10 @@ class FixedPlayerLifeRuntimeTests(unittest.TestCase):
     tearDownClass = native_database_teardown()
 
     def session(self, seed: int, *, players: int = 4):
-        session = make_session(
-            self.db,
-            self.mishra,
-            self.zimone,
-            players=players,
-            seed=seed,
-            auto_pass_empty=False,
+        return make_rules_fixture_session(
+            self.db, self.mishra, self.zimone, players=players, seed=seed,
+            priority_player=None, clear_passes=True, clear_logs=True,
         )
-        keep_all(session)
-        session.engine.permissions.invalidate_current()
-        session.engine.state.pending_decision = None
-        session.engine.state.priority_player = None
-        session.engine.state.priority_passes = []
-        session.commands.clear()
-        session.decisions.clear()
-        return session
 
     def add_card(self, session, *, name: str, ref: str, seat="B", zone="hand"):
         engine = session.engine
@@ -400,18 +377,7 @@ class FixedPlayerLifeRuntimeTests(unittest.TestCase):
 
     @staticmethod
     def prepare_main(session, seat="B") -> None:
-        engine = session.engine
-        engine.state.active_player = seat
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
-        engine.state.stack.clear()
-        engine.state.priority_passes = []
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.permissions.invalidate_current()
-        engine._grant_priority(seat)
-        engine.pump()
+        prepare_session_main_priority(session, seat)
 
     @staticmethod
     def resolve_stack_with_passes(session) -> None:
@@ -537,10 +503,11 @@ class FixedPlayerLifeRuntimeTests(unittest.TestCase):
         )
 
 
+import test_bound_effect_programs as _bound
+@bind_witness_methods(_bound.BoundEffectProgramRuntimeTests, "session", "add", "ready", "checkpoint", "resolve", "replay")
 class EachPlayerLifeRuntimeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        from quorune.deck import DeckDefinition, DeckEntry
 
         cls.temporary = tempfile.TemporaryDirectory()
         path = Path(cls.temporary.name) / "each-player-life.sqlite3"
@@ -549,21 +516,10 @@ class EachPlayerLifeRuntimeTests(unittest.TestCase):
             ROOT / "tests/fixtures/each-player-life-cards.json",
         ], path)
         cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Each player life", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 10),
-        ], ["Generic Bound Commander"])
+        attach_fixture_db_deck(cls, path, 'Each player life', land_count=10, db=cls.db)
 
     tearDownClass = native_database_teardown()
 
-    import test_bound_effect_programs as _bound
-    session = _bound.BoundEffectProgramRuntimeTests.session
-    add = _bound.BoundEffectProgramRuntimeTests.add
-    ready = _bound.BoundEffectProgramRuntimeTests.ready
-    checkpoint = _bound.BoundEffectProgramRuntimeTests.checkpoint
-    resolve = _bound.BoundEffectProgramRuntimeTests.resolve
-    replay = _bound.BoundEffectProgramRuntimeTests.replay
 
     def assert_whole_admission(self, name):
         from quorune.card_programs import bind_card_program_runtime

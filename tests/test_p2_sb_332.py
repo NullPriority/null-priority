@@ -5,13 +5,12 @@
 
 from __future__ import annotations
 
-from fixture_event_log import append_fallback_state_event
 import json
 from pathlib import Path
 import unittest
 
 from quorune.carddb import CardDatabase
-from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import GameState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.context import SemanticNodeError
@@ -31,6 +30,9 @@ from quorune.semantic_runtime.reanimate_graveyard_03_runtime import (
 )
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from tests.common import resolve_pinned_card_db
+from session_fixture_support import add_state_card as _add_card
+from runtime_assertion_support import make_basic_state as _make_basic_state
+from fake_runtime_support import FallbackStateEventSink
 
 GRUESOME_MENAGERIE_OID = "f95fda8c-0737-447f-9212-1c459062b9e7"
 ENGULF_THE_SHORE_OID = "a3d4ed7c-c586-4581-96dc-977636d27583"
@@ -54,15 +56,7 @@ SPEC_PATH = (
 )
 
 
-class _FakeSink:
-    def __init__(self, state: GameState, card_db: CardDatabase) -> None:
-        self.state = state
-        self.card_db = card_db
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        append_fallback_state_event(
-            self, actor, code, summary, details, lambda: Event,
-        )
+_FakeSink = FallbackStateEventSink
 
 
 def _make_state(
@@ -70,51 +64,7 @@ def _make_state(
     active_player: str = "p1",
     seed: int = 42,
 ) -> GameState:
-    players = {seat: PlayerState(seat=seat, name=seat, in_game=True) for seat in seats}
-    state = GameState(
-        game_id="test-p2-sb-332",
-        config=GameConfig(seed=seed),
-        players=players,
-        turn_order=list(seats),
-        cards={},
-        deck_names={seat: f"deck-{seat}" for seat in seats},
-        commander_oracle_ids={seat: [] for seat in seats},
-        current_turn=None,
-        last_normal_turn_player=None,
-    )
-    state.active_player = active_player
-    state.turn_sequence = 1
-    return state
-
-
-def _add_card(
-    state: GameState,
-    *,
-    object_id: str,
-    ref: str,
-    oracle_id: str,
-    printed_name: str,
-    zone: str,
-    owner: str,
-    controller: str | None = None,
-    annotations: dict | None = None,
-) -> CardInstance:
-    ctrl = controller if controller is not None else owner
-    card = CardInstance(
-        object_id=object_id,
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=printed_name,
-        marked_damage=0,
-        annotations=dict(annotations or {}),
-        zone=zone,
-        owner=owner,
-        controller=ctrl,
-    )
-    state.cards[object_id] = card
-    if zone in state.players[owner].zones:
-        state.players[owner].zones[zone].append(object_id)
-    return card
+    return _make_basic_state("test-p2-sb-332", seats=seats, active_player=active_player, seed=seed)
 
 
 class TestP2Sb332(unittest.TestCase):

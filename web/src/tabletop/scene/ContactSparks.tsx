@@ -3,7 +3,7 @@ import { useLayoutEffect, useMemo, useRef } from "react";
 import { Color, InstancedMesh, Object3D } from "three";
 import type { ContactPoint } from "../motion/contactPose";
 
-type Burst = { point: ContactPoint; angle: number; width: number; id: number; seat?: string; start: number };
+type Burst = { point: ContactPoint; angle: number; width: number; id: number; seat?: string; start: number; final: boolean };
 const skip = () => undefined;
 const bits = 28;
 const basalt = ["#cdc2a9", "#f0b76e", "#586975", "#bb7848", "#e1d4ac", "#e49842"];
@@ -18,8 +18,9 @@ export function ContactSparks() {
     color = useMemo(() => new Color(), []);
   useLayoutEffect(() => {
     const add = (e: Event) => {
-      const detail = (e as CustomEvent<Burst>).detail;
-      bursts.current.push({ ...detail, start: performance.now() });
+      const detail = (e as CustomEvent<Omit<Burst, "final" | "start"> & { key: string }>).detail;
+      const final = !!detail.seat && !!canvas.closest<HTMLElement>("[data-final-hits]")?.dataset.finalHits?.split(" ").includes(detail.key);
+      bursts.current.push({ ...detail, final, start: performance.now() });
       if (bursts.current.length > 4) bursts.current.shift();
       invalidate();
     };
@@ -48,10 +49,10 @@ export function ContactSparks() {
       const age = now - hit.start;
       if (age >= 523) return false;
       const [x, h, z] = hit.point;
-      const unit = Math.min(2.4, Math.max(0.6, hit.width / 76)) * (hit.seat ? 1 : 0.74);
+      const unit = Math.min(2.4, Math.max(0.6, hit.width / 76)) * (hit.final ? 1.4 : hit.seat ? 1 : 0.74);
       for (let j = 0; j < bits; j++) {
         const seed = hit.id * 79 + j;
-        const a = hit.angle + (rand(seed) - 0.5) * 5.8;
+        const a = hit.angle + (hit.final ? (j + rand(seed) * .6) * Math.PI * 2 / bits : (rand(seed) - 0.5) * 5.8);
         const t = age / (288 + rand(seed + 13) * 235);
         if (t >= 1) continue;
         const size = (1.65 + rand(seed + 17) * 2.85) * unit * Math.min(1, (1 - t) * 3);
@@ -62,7 +63,7 @@ export function ContactSparks() {
         tmp.scale.set(size * 1.44, size * 0.86, size);
         tmp.updateMatrix();
         stones.setMatrixAt(n, tmp.matrix);
-        stones.setColorAt(n++, color.set(basalt[seed % basalt.length]));
+        stones.setColorAt(n++, color.set(hit.final && j % 3 ? "#ff8643" : basalt[seed % basalt.length]));
         if (j % 2 === 0 && age < 206) {
           const u = age / 206,
             span = unit * (1 - u);

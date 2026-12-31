@@ -25,6 +25,7 @@ Covers:
 """
 
 from __future__ import annotations
+from capability_registry_support import registry_with_fragment_caps_from_path
 
 import scenario_protocol_fixture as scenario
 from dataclasses import replace
@@ -63,42 +64,7 @@ REGISTRY_JSON = Path(__file__).resolve().parents[1] / "quorune" / "rules" / "cap
 
 def _registry_with_fragment_caps(base: CapabilityRegistry) -> CapabilityRegistry:
     raw = read_capability_registry_document(REGISTRY_JSON)
-    frag = json.loads(FRAGMENT_PATH.read_text(encoding="utf-8"))
-    caps = raw["capabilities"]
-    entries = caps if isinstance(caps, list) else list(caps.values())
-    template = next(c for c in entries if c.get("status") == "trusted")
-    existing_ids = {entry["id"] for entry in caps} if isinstance(caps, list) else set(caps)
-    for entry in frag["capabilities"]:
-        promoted = dict(template)
-        promoted["id"] = entry["id"]
-        promoted["version"] = entry["version"]
-        promoted["status"] = "trusted"
-        promoted["official_rules"] = list(entry["official_rules"])
-        promoted["supported_profiles"] = list(entry["supported_profiles"])
-        promoted["dependencies"] = list(entry["dependencies"])
-        promoted["implementation_components"] = list(entry["implementation_components"])
-        promoted["blockers"] = []
-        tests = list(entry["tests"])
-        for field in (
-            "positive_tests",
-            "negative_tests",
-            "interaction_tests",
-            "multiplayer_tests",
-            "privacy_tests",
-            "replay_tests",
-        ):
-            promoted[field] = tests
-        if isinstance(caps, list):
-            if promoted["id"] in existing_ids:
-                caps[:] = [promoted if c["id"] == promoted["id"] else c for c in caps]
-            else:
-                caps.append(promoted)
-                existing_ids.add(promoted["id"])
-        else:
-            caps[promoted["id"]] = promoted
-    reg = CapabilityRegistry(raw)
-    reg.mark_evidence_verified(base.evidence_fingerprint)
-    return reg
+    return registry_with_fragment_caps_from_path(base, raw, FRAGMENT_PATH)
 
 
 class FrontierSiegeTests(InheritedNativeFixture, unittest.TestCase):

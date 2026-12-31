@@ -16,27 +16,35 @@ _AMOUNTS = {'a': 1, 'one': 1, 'two': 2, 'three': 3, 'four': 4, 'five': 5,
 @dataclass(frozen=True, slots=True)
 class FixedSelfEntryCounter:
     amount: int
+    counter_name: str = '+1/+1'
 
     def __post_init__(self):
         if type(self.amount) is not int or not 1 <= self.amount <= 10:
             raise ValueError('Source entry counters require a fixed amount from one through ten')
+        if type(self.counter_name) is not str or self.counter_name not in ('+1/+1', 'finality'):
+            raise ValueError('Unsupported source entry counter')
+        if self.counter_name == 'finality' and self.amount != 1:
+            raise ValueError('A finality entry places exactly one counter')
 
     def to_dict(self):
-        return {'version': 1, 'counter_name': '+1/+1', 'amount': self.amount}
+        return {'version': 1 if self.counter_name == '+1/+1' else 2,
+                'counter_name': self.counter_name, 'amount': self.amount}
 
     @classmethod
     def from_dict(cls, value):
         if (not isinstance(value, Mapping) or set(value) != {'version', 'counter_name', 'amount'}
-                or type(value['version']) is not int or value['version'] != 1
-                or value['counter_name'] != '+1/+1'):
+                or type(value['version']) is not int
+                or (value['version'], value['counter_name']) not in ((1, '+1/+1'), (2, 'finality'))):
             raise ValueError('Source entry counters require their complete versioned shape')
-        return cls(value['amount'])
+        return cls(value['amount'], value['counter_name'])
 
     def materialize(self, *, actor, source):
-        return EffectEntryCounter('+1/+1', self.amount, actor, source, '122.6a')
+        return EffectEntryCounter(self.counter_name, self.amount, actor, source, '122.6a')
 
 
 def compile_source_self_entry_counter(text):
+    if text == 'Return this card from your graveyard to the battlefield with a finality counter on it.':
+        return False, FixedSelfEntryCounter(1, 'finality')
     match = re.fullmatch(
         r'Return this card from your graveyard to the battlefield(?P<tapped> tapped)? '
         r'with (?P<amount>a|one|two|three|four|five|six|seven|eight|nine|ten) '
@@ -58,11 +66,16 @@ def source_self_entry_counter_from_effect(effect):
                 != ('graveyard', 'battlefield', 'card')
             or type(effect['tapped']) is not bool):
         raise ValueError('Source entry counters require one sealed graveyard-to-battlefield move')
-    return FixedSelfEntryCounter.from_dict(effect[FIELD])
+    counter = FixedSelfEntryCounter.from_dict(effect[FIELD])
+    if counter.counter_name == 'finality' and effect['tapped']:
+        raise ValueError('Finality self-entry requires the untapped movement shape')
+    return counter
 
 
 def source_self_entry_counter_payload_dependencies(value):
     if FIELD not in value:
         return ()
-    source_self_entry_counter_from_effect(value)
+    counter = source_self_entry_counter_from_effect(value)
+    if counter.counter_name == 'finality':
+        return (*DEPENDENCIES, 'counter.rule.finality')
     return DEPENDENCIES

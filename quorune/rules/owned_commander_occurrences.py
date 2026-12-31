@@ -5,9 +5,13 @@ from collections.abc import Mapping
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..attack_transition_model import AttackTransitionEvent
 from ..commander import current_commander_objects
+from ..event_counter_reference import EVENT_COUNTER_OBJECT
 from ..replacement.immutable import FrozenMap, thaw_value
+from ..reveal_until_library_selection_model import (
+    REVEAL_UNTIL_MECHANIC, REVEAL_UNTIL_OPERATION, reveal_until_selection_payload_dependencies,
+)
 from .counter_placement_capability_shapes import fixed_counter_placement_node_capabilities
-from .event_subscriptions import FixedEventSubscription, fixed_event_subscription_condition
+from .event_subscriptions import FixedEventSubscription, FixedEventSubscriptionSet, fixed_event_subscription_condition
 
 
 CAPABILITY = "trigger.event.owned_commander_entry_or_attack"
@@ -20,6 +24,12 @@ CONTROLLED_ATTACK_FIELD = "controlled_commander_declared_attack"
 CONTROLLED_CAPABILITY = "trigger.event.controlled_commander_entry_or_attack"
 CONTROLLED_TEMPLATE = "fixed-controlled-commander-entry-attack-proliferate-v1"
 CONTROLLED_MECHANICS = ("cr-603-handling-triggered-abilities", "proliferate")
+COUNTER_LAND_CAPABILITY = "trigger.commander_etb_or_attack.plus_one_counter_reveal_land_tapped"
+COUNTER_LAND_TEMPLATE = "controlled-commander-counter-then-reveal-land-v1"
+COUNTER_LAND_MECHANICS = (
+    "cr-603-handling-triggered-abilities", "cr-122-counters", "fixed-entry-event-object-counter",
+    REVEAL_UNTIL_MECHANIC,
+)
 TEMPLATE = "fixed-owned-commander-entry-attack-page-v1"
 MECHANICS = ("cr-603-handling-triggered-abilities", "cr-122-counters")
 ENTRY_MONARCH_TEMPLATE = "fixed-owned-commander-entry-monarch-v1"
@@ -61,6 +71,56 @@ def controlled_commander_proliferate_capabilities(effects, target_schema):
     return (CONTROLLED_CAPABILITY, "counter.producer.proliferate", "state_query.commander.designation",
             "trigger.event.normalized_zone_change", "trigger.event.normalized_public_action",
             "trigger.placement.apnap", "trigger.subscription.fixed_multi_event")
+
+
+def commander_counter_effect():
+    return {"op": "place_counters", "card": EVENT_COUNTER_OBJECT, "counter": "+1/+1",
+            "amount": 1, "source": "$source"}
+
+
+def controlled_commander_counter_land_capabilities(effects, target_schema):
+    """Counter the original entrant or attacker, then independently reveal up to the first land."""
+    from ..object_predicate import ObjectQuerySpec
+
+    if target_schema is not None or len(effects) != 2:
+        return ()
+    counter, reveal = effects
+    if not isinstance(counter, Mapping) or not isinstance(reveal, Mapping):
+        return ()
+    if FrozenMap(counter) != FrozenMap(commander_counter_effect()) or type(counter.get("amount")) is not int:
+        return ()
+    expected = {
+        "op": REVEAL_UNTIL_OPERATION, "schema_version": 1, "player": "$controller", "stop_count": 1,
+        "predicate_groups": [[ObjectQuerySpec(zones=("library",), types_any=("land",)).to_dict()]],
+        "selection": "matching", "selected_destination": "battlefield", "entry_tapped": True,
+        "remainder_destination": "library_bottom", "remainder_order": "random",
+    }
+    if (FrozenMap(reveal) != FrozenMap(expected) or type(reveal["schema_version"]) is not int
+            or type(reveal["stop_count"]) is not int or reveal["entry_tapped"] is not True):
+        return ()
+    placement = fixed_counter_placement_node_capabilities(
+        effects=(counter,), target_schema=None, mechanic_ids=COUNTER_LAND_MECHANICS,
+    )
+    selection = reveal_until_selection_payload_dependencies(thaw_value(reveal))
+    if not placement or not selection:
+        return ()
+    return tuple(dict.fromkeys((
+        COUNTER_LAND_CAPABILITY, "state_query.commander.designation",
+        "trigger.event.normalized_zone_change",
+        "trigger.event.normalized_public_action", "trigger.placement.apnap", "trigger.subscription.fixed_multi_event",
+        *placement, *selection,
+    )))
+
+
+def is_closed_commander_counter_land_program(program):
+    if COUNTER_LAND_CAPABILITY not in getattr(program, "capability_dependencies", ()):
+        return False
+    try:
+        subscriptions = FixedEventSubscriptionSet.from_condition(program.event_condition)
+        required = owned_commander_occurrence_dependencies(program, subscriptions)
+    except (KeyError, TypeError, ValueError):
+        return False
+    return COUNTER_LAND_CAPABILITY in required and set(required) <= set(program.capability_dependencies)
 
 
 def owned_commander_page_effect():
@@ -112,14 +172,18 @@ def owned_commander_entry_monarch_capabilities(effects, target_schema):
 
 def owned_commander_occurrence_dependencies(program, subscriptions):
     if (CONTROLLED_CAPABILITY in program.capability_dependencies
+            or COUNTER_LAND_CAPABILITY in program.capability_dependencies
             or FrozenMap(program.event_condition or {}) == FrozenMap(controlled_commander_event_condition())):
-        required = controlled_commander_proliferate_capabilities(program.effects, program.target_schema)
+        if COUNTER_LAND_CAPABILITY in program.capability_dependencies or len(program.effects) == 2:
+            required = controlled_commander_counter_land_capabilities(program.effects, program.target_schema)
+        else:
+            required = controlled_commander_proliferate_capabilities(program.effects, program.target_schema)
         if (not required or subscriptions is None or (program.event, program.active_zone) != (ENTRY_EVENT, "battlefield")
                 or thaw_value(program.event_condition) != controlled_commander_event_condition() or program.handlers
                 or program.cost_schema is not None or program.trigger_limit is not None or program.destination is not None
                 or not set(COVERAGE) <= set(program.coverage) or "one_or_more_event_batch" in program.coverage
                 or "intervening_condition" in program.coverage):
-            raise ValueError("Proliferation requires the complete per-commander controlled entry and attack subscriptions")
+            raise ValueError("Controlled commander results require their complete entry and attack subscriptions")
         return required
     if CAPABILITY not in program.capability_dependencies and not _uses_owned_commander_field(program.event_condition):
         return ()

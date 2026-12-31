@@ -19,8 +19,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from ..characteristic_evaluation import type_parts
+from ..characteristic_evaluation import effective_type_line, type_parts
 from .context import SemanticNodeError
+from .card_type_queries import card_record_for as shared_card_record_for
+from .draw_replacements import draw_one_card
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -84,54 +86,27 @@ P2_B6_28_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
+from .state_access import current_turn_sequence_strict as _current_turn_sequence
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
 
 
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_2de45d10 as _card_by_object_id_or_ref
+from .card_lookup import card_by_key_or_ref as _card_by_object_id_or_ref
 
 
 def _card_record_for(host_or_query: Any, card: Any) -> Any | None:
-    card_db = getattr(host_or_query, "card_db", None)
-    if card_db is None:
-        return None
-    oid = getattr(card, "oracle_id", None)
-    if oid and callable(getattr(card_db, "by_oracle_id", None)):
-        try:
-            rec = card_db.by_oracle_id(oid)
-            if rec is not None:
-                return rec
-        except Exception:
-            pass
-    name = getattr(card, "printed_name", None) or getattr(card, "name", None)
-    if not name or not callable(getattr(card_db, "lookup", None)):
-        return None
-    try:
-        return card_db.lookup(name)
-    except Exception:
-        return None
+    return shared_card_record_for(host_or_query, card)
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    annotations = getattr(card, "annotations", None)
-    if isinstance(annotations, Mapping):
-        tl = annotations.get("type_line")
-        if isinstance(tl, str) and tl:
-            return tl
-    rec = _card_record_for(host_or_query, card)
-    if rec is not None:
-        tl = getattr(rec, "type_line", None)
-        if isinstance(tl, str) and tl:
-            return tl
-    return ""
+    return effective_type_line(host_or_query, card)
 
 
-from .semantic_runtime_helpers_02 import shared_card_owner_2134a8d8 as _card_owner
+from .state_access import card_owner as _card_owner
 
 
 def _is_goblin_or_orc(host_or_query: Any, card: Any) -> bool:
@@ -142,23 +117,13 @@ def _is_goblin_or_orc(host_or_query: Any, card: Any) -> bool:
     return "goblin" in subtypes or "orc" in subtypes
 
 
-from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
+from .event_logging import log_sink_event as _log_event
 
 
 def _ensure_player_stats_list(state: Any, seat: str, key: str) -> list[dict[str, Any]]:
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(seat)
-    if pstate is None:
-        return []
-    stats = getattr(pstate, "stats", None)
-    if not isinstance(stats, dict):
-        stats = {}
-        setattr(pstate, "stats", stats)
-    entries = stats.get(key)
-    if not isinstance(entries, list):
-        entries = []
-        stats[key] = entries
-    return entries
+    from ..effect_runtime.state_and_permissions import ensure_stats_list
+
+    return ensure_stats_list((getattr(state, "players", None) or {}).get(seat), key)
 
 
 def _resolve_trigger_subject(host_or_query: Any, item: Any, effect: Mapping[str, Any]) -> Any | None:
@@ -183,82 +148,22 @@ def _resolve_trigger_subject(host_or_query: Any, item: Any, effect: Mapping[str,
 
 def _move_to_graveyard(sink: Any, card: Any) -> bool:
     """Sacrifice ``card`` by moving it from battlefield to its owner's graveyard."""
-    if getattr(card, "zone", None) != "battlefield":
+    if card is None or getattr(card, "zone", None) != "battlefield":
         return False
-    oid = str(getattr(card, "object_id", ""))
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return False
     owner = _card_owner(card)
-    if callable(getattr(sink, "move_card", None)):
-        sink.move_card(oid, "graveyard", controller=owner)
-        return getattr(card, "zone", None) == "graveyard"
-    from ..zone_transitions import ZoneTransitionOwner
-
-    state = _resolve_state(sink)
-    if (
-        hasattr(sink, "state")
-        and hasattr(sink, "card_db")
-        and callable(getattr(sink, "active_seats", None))
-    ):
-        ZoneTransitionOwner(sink).move_card(oid, "graveyard", controller=owner)
-        return getattr(card, "zone", None) == "graveyard"
-    # Lightweight state-only fallback for unit tests
-    prev_controller = str(getattr(card, "controller", owner))
-    players = getattr(state, "players", None) or {}
-    for seat in (prev_controller, owner):
-        pstate = players.get(seat)
-        if pstate is None:
-            continue
-        zones = getattr(pstate, "zones", None)
-        if isinstance(zones, dict):
-            bf = zones.get("battlefield")
-            if isinstance(bf, list) and oid in bf:
-                bf.remove(oid)
-    card.zone = "graveyard"
-    card.controller = owner
-    if hasattr(card, "tapped"):
-        card.tapped = False
-    owner_state = players.get(owner)
-    if owner_state is not None:
-        zones = getattr(owner_state, "zones", None)
-        if isinstance(zones, dict):
-            gy = zones.setdefault("graveyard", [])
-            if isinstance(gy, list) and oid not in gy:
-                gy.append(oid)
-    return True
+    return dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(oid, "graveyard", controller=owner or None),
+    ).moved
 
 
 def _draw_one_card(sink: Any, controller: str) -> str | None:
     """Draw a single card for ``controller`` and return its ref if drawn."""
-    draw_fn = getattr(sink, "draw_cards", None)
-    if callable(draw_fn):
-        draw_fn(controller, 1)
-        state = _resolve_state(sink)
-        pstate = (getattr(state, "players", None) or {}).get(controller)
-        if pstate is not None:
-            hand = (getattr(pstate, "zones", None) or {}).get("hand") or []
-            if hand:
-                card = _card_by_object_id_or_ref(sink, hand[-1])
-                return str(getattr(card, "ref", hand[-1])) if card is not None else str(hand[-1])
-        return None
-    state = _resolve_state(sink)
-    pstate = (getattr(state, "players", None) or {}).get(controller)
-    if pstate is None:
-        return None
-    zones = getattr(pstate, "zones", None)
-    if not isinstance(zones, dict):
-        return None
-    library = zones.get("library")
-    if not isinstance(library, list) or not library:
-        return None
-    oid = library.pop(0)
-    hand = zones.setdefault("hand", [])
-    if isinstance(hand, list) and oid not in hand:
-        hand.append(oid)
-    card = _card_by_object_id_or_ref(sink, oid)
-    if card is not None:
-        card.zone = "hand"
-        card.controller = controller
-        return str(getattr(card, "ref", oid))
-    return str(oid)
+    return draw_one_card(sink, controller)
 
 
 def _create_treasure_token(sink: Any, controller: str, source_ref: str) -> Any:

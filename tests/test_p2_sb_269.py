@@ -13,7 +13,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from quorune.carddb import CardDatabase
-from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, GameState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
@@ -38,53 +38,23 @@ from quorune.semantic_runtime.tokens_counters_12_runtime import (
     should_trigger_fairgrounds_trumpeter,
 )
 from tests.common import resolve_pinned_card_db
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
+from runtime_assertion_support import make_basic_state
+from fake_runtime_support import ConfigurableEventSink
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b6_29.json"
 
 
-class _FakeSink:
-    def __init__(self, state: GameState, card_db: CardDatabase) -> None:
-        self.state = state
-        self.card_db = card_db
-        self.logged: list[tuple[str, str, str, dict]] = []
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        self.logged.append((actor, code, summary, dict(details)))
-        self.state.events.append(
-            Event(
-                event_id=len(self.state.events) + 1,
-                revision=len(self.state.events) + 1,
-                turn_sequence=self.state.turn_sequence,
-                active_player="p1",
-                phase="combat",
-                step="declare_blockers",
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
+class _FakeSink(ConfigurableEventSink):
+    _active_player_mode = "p1"
+    _phase = "combat"
+    _step = "declare_blockers"
+    _also_log_attr = "logged"
 
 
 def _make_state(turn_sequence: int = 1) -> GameState:
-    p1 = PlayerState(seat="p1", name="p1", in_game=True)
-    p2 = PlayerState(seat="p2", name="p2", in_game=True)
-    p1.zones["battlefield"] = []
-    p2.zones["battlefield"] = []
-    state = GameState(
-        game_id="game_p2_sb_269",
-        config=GameConfig(seed=269),
-        players={"p1": p1, "p2": p2},
-        turn_order=["p1", "p2"],
-        cards={},
-        deck_names={"p1": "d1", "p2": "d2"},
-        commander_oracle_ids={"p1": (), "p2": ()},
-        current_turn=None,
-        last_normal_turn_player=None,
-    )
-    state.turn_sequence = turn_sequence
-    return state
+    return make_basic_state('game_p2_sb_269', active_player=None, seed=269, turn_sequence=turn_sequence, deck_names={'p1': 'd1', 'p2': 'd2'}, commander_empty_tuple=True)
 
 
 def _add_card(
@@ -97,22 +67,18 @@ def _add_card(
     annotations: dict | None = None,
     tapped: bool = False,
 ) -> CardInstance:
-    card = CardInstance(
+    card = _build_card_instance(
         object_id=object_id,
-        ref=f"ref:{object_id}",
+        ref=f'ref:{object_id}',
         oracle_id=oracle_id,
         printed_name=printed_name,
-        marked_damage=0,
-        annotations=dict(annotations or {}),
         zone=zone,
         owner=controller,
         controller=controller,
+        annotations=dict(annotations or {}),
         tapped=tapped,
     )
-    state.cards[object_id] = card
-    if zone in state.players[controller].zones:
-        state.players[controller].zones[zone].append(object_id)
-    return card
+    return place_zone_card(state, card, seat=card.controller, if_present=True)
 
 
 class TestP2Sb269(unittest.TestCase):

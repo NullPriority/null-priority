@@ -6,7 +6,6 @@ import hashlib
 from typing import Any, Mapping, Sequence
 
 from .native_rules import native as _quorune_rules_native
-from .util import stable_json as canonical_json
 from .util import stable_json_bytes
 
 PROTOCOL_VERSION = "3.0"
@@ -39,10 +38,6 @@ def projected_oracle_prefixes(*views: Any) -> set[str]:
             "Projected oracle prefix scan requires exact dict/list/str values within depth limit"
         )
     return prefixes
-
-
-def _escape_pointer(value: str) -> str:
-    return _quorune_rules_native.escape_pointer(value)
 
 
 def _unescape_pointer(value: str) -> str:

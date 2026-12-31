@@ -1,4 +1,5 @@
 from __future__ import annotations
+from tests.engine_card_fixture_support import bind_witness_methods
 
 """CR701.22/701.25: resolve public counts before private library partition."""
 
@@ -77,13 +78,8 @@ class VariableLibraryCountCompilerTests(unittest.TestCase):
                             capability_dependencies=dependencies,capability_closure=closure)))
 
 
+@bind_witness_methods(bound_witnesses.BoundEffectProgramRuntimeTests, "add", "ready", "checkpoint", "resolve", "replay", "session")
 class VariableLibraryCountActionTests(unittest.TestCase):
-    add=bound_witnesses.BoundEffectProgramRuntimeTests.add
-    ready=bound_witnesses.BoundEffectProgramRuntimeTests.ready
-    checkpoint=bound_witnesses.BoundEffectProgramRuntimeTests.checkpoint
-    resolve=bound_witnesses.BoundEffectProgramRuntimeTests.resolve
-    replay=bound_witnesses.BoundEffectProgramRuntimeTests.replay
-    session=bound_witnesses.BoundEffectProgramRuntimeTests.session
 
     @classmethod
     def setUpClass(cls):

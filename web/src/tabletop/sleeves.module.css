@@ -79,11 +79,11 @@
   flex: none;
   border-radius: 2px;
   transform-origin: center 65%;
-  transform: translateY(var(--rise)) rotate(var(--angle));
+  /* Symmetric overlap keeps the centred pitch measurable down to one back. */
+  margin-inline: max(-6.5%, calc(-3 * var(--meridian-unit, 1px)));
   border: 1px solid #0c1c28;
 }
 
-.spread img + img { margin-left: max(-13%, calc(-6 * var(--meridian-unit, 1px))); }
 .total {
   position:absolute;
   display:inline-flex;

@@ -16,14 +16,11 @@ from .model import (
     SemanticChoiceError,
 )
 from .model import automatic_preparation, requested_preparation
+from .public_selection import shared_controlled_creature_rows
 
 
 def _eligible_creatures(query, actor: str):
-    return [
-        row
-        for row in query.objects(zones=("battlefield",), controller=actor)
-        if not row.phased_out and "creature" in row.types
-    ]
+    return list(shared_controlled_creature_rows(query, actor, exclude_phased_out=True, sort=False))
 
 
 @dataclass(frozen=True, slots=True)

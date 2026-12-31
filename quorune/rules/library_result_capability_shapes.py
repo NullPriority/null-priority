@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from types import MappingProxyType
 from .fixed_hand_putback import fixed_putback_node_capabilities, fixed_putback_payload_dependencies
+from .rdup_5_common import is_closed_node_capabilities_program
 from .exile_until_same_name import (
     EXILE_UNTIL_SAME_NAME_CAPABILITY, EXILE_UNTIL_SAME_NAME_MECHANIC,
     EXILE_UNTIL_SAME_NAME_OPERATION, exile_until_same_name_node_capabilities, validate_exile_until_same_name,
@@ -244,10 +245,7 @@ def library_result_payload_dependencies(value):
 
 def is_closed_mana_contribution_draw_program(program):
     """Admit only the complete validated draw and its direct capabilities."""
-    required = mana_contribution_draw_node_capabilities(
-        effects=program.effects, target_schema=program.target_schema, mechanic_ids=program.coverage,
-    )
-    return bool(required) and set(required).issubset(program.capability_dependencies)
+    return is_closed_node_capabilities_program(mana_contribution_draw_node_capabilities, program)
 
 
 def target_permanent_shuffle_reveal_schema():

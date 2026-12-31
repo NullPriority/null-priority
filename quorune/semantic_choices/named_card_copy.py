@@ -5,8 +5,11 @@ from ..rules.named_card_copy import (
     CreateNamedCardCopyIntent, SettleNamedCardCopyIntent, instruction, validate_instruction,
 )
 from .model import (
-    AutoContinue, CastOrDeclineChoice, IntentResultObjects, ScalarChoice, SemanticChoiceCompletion,
-    SemanticChoiceError, SemanticChoicePreparation, SemanticChoiceRequest,
+    CastOrDeclineChoice,
+    IntentResultObjects,
+    ScalarChoice,
+    SemanticChoiceCompletion,
+    SemanticChoiceError,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
 

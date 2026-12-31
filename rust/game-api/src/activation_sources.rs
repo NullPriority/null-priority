@@ -1,6 +1,7 @@
 //! Source discovery for the current resident activation catalog.
 //! Ability-specific authority, costs, and legality are evaluated after this scan.
 
+use crate::checkpoint_io::{invalid, read_member};
 use crate::{GameRecordDirectory, PreparedCardPrograms, VerifiedCheckpoint};
 use serde::{Deserialize, de::DeserializeOwned};
 use std::{collections::BTreeMap, io};
@@ -154,12 +155,9 @@ fn in_zone(
 }
 
 fn read<T: DeserializeOwned>(checkpoint: &VerifiedCheckpoint, name: &str) -> io::Result<T> {
-    let raw = checkpoint
-        .state_member(name)
-        .ok_or_else(|| invalid("A checkpoint is missing an activation source field"))?;
-    serde_json::from_str(raw.get()).map_err(io::Error::other)
-}
-
-fn invalid(message: &'static str) -> io::Error {
-    io::Error::new(io::ErrorKind::InvalidData, message)
+    read_member(
+        checkpoint,
+        name,
+        "A checkpoint is missing an activation source field",
+    )
 }

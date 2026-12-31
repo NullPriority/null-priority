@@ -9,6 +9,7 @@ from ..continuous_conditions import (
     FixedPublicStateConditionSpec,
 )
 from ..replacement.immutable import FrozenMap, immutable_fingerprint
+from .dependency_validators import is_plain_battlefield_trigger
 from .effect_shape_walkers import contains_nested_key
 
 
@@ -74,9 +75,9 @@ def program_dependencies(program):
     if not (contains_nested_key((program.effects, program.handlers), FIELD)
             or CAPABILITY in program.capability_dependencies):
         return ()
-    if (program.event != "step.begin" or program.active_zone != "battlefield"
-            or program.target_schema is not None or program.cost_schema is not None or program.handlers
-            or program.destination is not None or program.trigger_limit is not None or program.requires_arbiter
+    if (not is_plain_battlefield_trigger(program, "step.begin")
+            or program.target_schema is not None
+            or program.destination is not None or program.requires_arbiter
             or program.provenance.get("template_id") != _SCHEDULED_TEMPLATE
             or not {"intervening_condition", FIXED_PUBLIC_STATE_INTERVENING_COVERAGE} <= set(program.coverage)
             or len(program.effects) != 1):

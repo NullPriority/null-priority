@@ -6,6 +6,7 @@ import { strikeTiming, lateContactLimit } from "./contactPose";
 import { combatCueEntities, combatCueEntity, planCombatCues, type CombatCue } from "./planCues";
 import styles from "./combatCues.module.css";
 import { combatContactEnabled, type CombatMotion } from "../renderingOptions";
+import { prefersReducedMotion, reducedMotionQuery } from "../../reducedMotion";
 
 const cueLifetime = 560;
 const cueDeadline = 900;
@@ -71,7 +72,7 @@ export default function CueLayer({
       active.current = [];
     }
 
-    const media = owner.matchMedia("(prefers-reduced-motion: reduce)");
+    const media = reducedMotionQuery(owner);
     media.addEventListener("change", clear);
     owner.addEventListener("resize", clear);
     owner.addEventListener("pagehide", clear);
@@ -116,10 +117,11 @@ export default function CueLayer({
       item.node.remove();
       return false;
     });
+    const finale = field.hasAttribute("data-meridian-final");
     if (
       owner.document.visibilityState === "hidden" ||
       !planned.cues.length ||
-      (view.receivedAt !== undefined && owner.performance.now() - view.receivedAt > cueDeadline)
+      (!finale && view.receivedAt !== undefined && owner.performance.now() - view.receivedAt > cueDeadline)
     )
       return;
 
@@ -127,11 +129,11 @@ export default function CueLayer({
     const offsets = new Map<string, number>();
     const residual = new Map<string, MountedCue>();
     const animate =
-      motionEnabled && combatMotion !== "amount" && !owner.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      motionEnabled && combatMotion !== "amount" && !prefersReducedMotion(owner);
     const allowContact =
       combatContactEnabled &&
       animate &&
-      (view.receivedAt === undefined || owner.performance.now() - view.receivedAt <= lateContactLimit);
+      (finale || view.receivedAt === undefined || owner.performance.now() - view.receivedAt <= lateContactLimit);
     const sources = new Set(planned.cues.flatMap((c) => (c.source?.kind === "card" ? [c.source.ref] : [])));
     const singleDestination = sources.size === planned.cues.length;
     const limit = singleDestination || planned.cues.every((c) => c.recipient.kind === "seat") ? 6 : 3;
@@ -175,6 +177,9 @@ export default function CueLayer({
         }
         amount.hidden = false;
         node.dataset.damageShownAt = String(owner.performance.now());
+        if (cue.recipient.kind === "seat") {
+          field.dispatchEvent(new CustomEvent("meridian-combat-readout", { detail: cue.key }));
+        }
         owner.clearTimeout(mounted.expire);
         mounted.expire = owner.setTimeout(expireCue, cueLifetime);
       };

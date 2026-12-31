@@ -6,7 +6,6 @@ from dataclasses import replace
 import unittest
 from unittest.mock import patch
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
@@ -18,6 +17,7 @@ from quorune.graveyard_cast_reanimation_copy import (
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from test_controller_creature_keyword_absence import register_card
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 RECLAMATION = "Sevinne's Reclamation"
@@ -59,9 +59,7 @@ class GraveyardCastStackCopiesTests(InheritedNativeFixture, unittest.TestCase):
         return tuple(game.state.players[seat].life for seat in "ABCD")
 
     def reject(self, game, seat, command):
-        before = authoritative_state_hash(game.state)
-        denied = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, command)
 
     def use_flashback(self, game, spell, target):
         self.priority(game, "A")

@@ -259,6 +259,60 @@
     }
   ],
   "rulings": [
+    {
+      "comment": "Energy counters are a kind of counter that a player may have. They're not associated with any specific permanents.",
+      "oracle_id": "0d3a38ff-4b75-4e97-9d8f-c54f441f8208",
+      "published_at": "2024-06-07",
+      "source": "wotc"
+    },
+    {
+      "comment": "Energy counters aren't mana. They don't go away as steps, phases, and turns end, and effects that add mana \"of any type\" can't give you energy counters.",
+      "oracle_id": "0d3a38ff-4b75-4e97-9d8f-c54f441f8208",
+      "published_at": "2024-06-07",
+      "source": "wotc"
+    },
+    {
+      "comment": "If a spell or ability with one or more targets states that you \"may pay\" some amount of {E}, and each permanent that it targets has become an illegal target, the spell or ability won't resolve. You can't pay any {E} even if you want to.",
+      "oracle_id": "0d3a38ff-4b75-4e97-9d8f-c54f441f8208",
+      "published_at": "2024-06-07",
+      "source": "wotc"
+    },
+    {
+      "comment": "If an effect says you get one or more {E}, you get that many energy counters. To pay one or more {E}, you lose that many energy counters. You can't pay more energy counters than you have. Any effects that interact with counters a player gets, has, or loses can interact with energy counters.",
+      "oracle_id": "0d3a38ff-4b75-4e97-9d8f-c54f441f8208",
+      "published_at": "2024-06-07",
+      "source": "wotc"
+    },
+    {
+      "comment": "Keep track of how many energy counters each player has. Potential ways to track this include writing theme down on paper or using dice, but any method that is clear and mutually agreeable is fine. (At higher levels of tournament play, dice may not be allowed for tracking counters that players have.)",
+      "oracle_id": "0d3a38ff-4b75-4e97-9d8f-c54f441f8208",
+      "published_at": "2024-06-07",
+      "source": "wotc"
+    },
+    {
+      "comment": "Some spells and abilities that give you {E} may require targets. If each target chosen is an illegal target as that spell or ability tries to resolve, it won't resolve. You won't get any {E}.",
+      "oracle_id": "0d3a38ff-4b75-4e97-9d8f-c54f441f8208",
+      "published_at": "2024-06-07",
+      "source": "wotc"
+    },
+    {
+      "comment": "Some triggered abilities state that you \"may pay\" a certain amount of {E}. You can't pay that amount multiple times to multiply the effect. You simply choose whether or not to pay that amount of {E} as the ability resolves.",
+      "oracle_id": "0d3a38ff-4b75-4e97-9d8f-c54f441f8208",
+      "published_at": "2024-06-07",
+      "source": "wotc"
+    },
+    {
+      "comment": "Some triggered abilities that state that you \"may pay\" a certain amount of {E} describe an effect that happens \"If you do.\" In that case, no player may take actions to try to stop the ability's effect after you make your choice. If the payment is followed by the phrase \"When you do,\" then you'll choose any targets for that reflexive triggered ability and put it on the stack before players can take actions.",
+      "oracle_id": "0d3a38ff-4b75-4e97-9d8f-c54f441f8208",
+      "published_at": "2024-06-07",
+      "source": "wotc"
+    },
+    {
+      "comment": "{E} is the energy symbol. It represents one energy counter.",
+      "oracle_id": "0d3a38ff-4b75-4e97-9d8f-c54f441f8208",
+      "published_at": "2024-06-07",
+      "source": "wotc"
+    },
     {"comment":"Activating Gingerbrute's middle ability after it has become blocked by a creature without haste won't cause it to become unblocked.","oracle_id":"10b8d4c7-7553-4d76-b643-d98b80701e13","published_at":"2019-10-04","source":"wotc"},
     {"comment":"Food is an artifact type. Even though it appears on some creatures, it's never a creature type.","oracle_id":"10b8d4c7-7553-4d76-b643-d98b80701e13","published_at":"2024-11-08","source":"wotc"},
     {"comment":"If an effect refers to a Food, it means any Food artifact, not just a Food artifact token. For example, you can sacrifice Tough Cookie (an Artifact Creature — Food Golem) to activate Maraleaf Rider's ability (an ability with \"Sacrifice a Food\" in its cost).","oracle_id":"10b8d4c7-7553-4d76-b643-d98b80701e13","published_at":"2024-11-08","source":"wotc"},

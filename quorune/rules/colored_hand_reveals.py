@@ -8,6 +8,7 @@ from ..colored_hand_reveal_model import (
 from ..replacement.immutable import thaw_value
 from ..mana import MANA_COLORS
 from .p2_sa_12 import OptionalBeholdTreasure, SARKHAN_BEHOLD_CAPABILITY, ENTRY_CAPS, BEHOLD_TEMPLATE
+from .rdup_5_common import is_closed_native_program
 
 
 ACTIVATED_COLORED_REVEAL_CAPABILITY = "hand.reveal.colored_count_activation"
@@ -131,9 +132,7 @@ def colored_hand_reveal_program_dependencies(program):
 
 
 def is_closed_colored_hand_reveal_program(program):
-    try:required=colored_hand_reveal_program_dependencies(program)
-    except (ValueError,TypeError,KeyError):return False
-    return bool(required) and set(required)<=set(program.capability_dependencies)
+    return is_closed_native_program(colored_hand_reveal_program_dependencies, program)
 
 
 def colored_hand_reveal_payload_dependencies(value):

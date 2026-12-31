@@ -14,6 +14,13 @@ from ..rules.spell_self_exile import (
 
 
 def collect_additional_zone_runtime_requirements(program, required, blockers):
+    from ..rules.creature_parity_exile import runtime_dependencies as parity_exile_dependencies
+
+    try:
+        required.update(parity_exile_dependencies(program))
+    except (KeyError, TypeError, ValueError) as exc:
+        blockers.add(f"runtime_creature_parity_exile:invalid:{exc}")
+
     from ..rules.casting.spell_context import cast_locked_program_dependencies
     from ..rules.snow_mana_search_life import runtime_dependencies as snow_search_life_dependencies
     from ..rules.one_revealed_card_placement import scry_revealed_land_or_draw_runtime_dependencies
@@ -237,6 +244,12 @@ def _linked_zone_move_requirements(program, required, blockers):
     from ..rules.linked_color_cast_exile import linked_color_cast_exile_dependencies
 
     _library_search_runtime_requirements(program, required, blockers)
+    from ..rules.linked_graveyard_combat import dependencies as station_graveyard_dependencies
+
+    try:
+        required.update(station_graveyard_dependencies(program))
+    except (AttributeError, KeyError, TypeError, ValueError) as exc:
+        blockers.add(f"runtime_linked_graveyard_station:invalid:{exc}")
     try:
         from ..rules.linked_hand_copy_cast import linked_hand_copy_requirements
         from ..rules.linked_hand_mana import linked_hand_mana_program_dependencies
@@ -281,6 +294,7 @@ def _linked_zone_move_requirements(program, required, blockers):
 
 
 def _source_bound_zone_move_resolvers():
+    from ..rules.sacrifice_battlefield_return import paid_sacrifice_return_program_dependencies
     from ..rules.private_opponent_library_cast_shapes import private_opponent_library_cast_program_dependencies
     from ..rules.source_bound_delayed_return import source_bound_return_runtime_dependencies
     from ..rules.death_battlefield_return import death_battlefield_return_runtime_dependencies
@@ -297,6 +311,7 @@ def _source_bound_zone_move_resolvers():
         (reveal_program_dependencies, "hand_or_library_top_creature_reveal"),
         (private_opponent_library_cast_program_dependencies, 'private_opponent_library_cast'),
         (source_bound_return_runtime_dependencies, 'source_bound_delayed_return'),
+        (paid_sacrifice_return_program_dependencies, 'paid_sacrifice_end_step_return'),
         (target_death_return_runtime_dependencies, 'target_death_return_to_hand'),
         (death_battlefield_return_runtime_dependencies, 'death_battlefield_return'),
         (returned_toughness_life_program_dependencies, 'returned_toughness_life'),
@@ -311,19 +326,157 @@ def _hand_inspection_resolvers():
     )
 
 
-def _zone_move_runtime_requirements(program, required, blockers):
-
-    _linked_zone_move_requirements(program, required, blockers)
-
+def _zone_move_counter_and_return_resolvers():
+    from ..rules.graveyard_return_subtype_draw import graveyard_return_subtype_draw_runtime_dependencies
     from ..stack_counter import (
         announced_x_counter_runtime_dependencies, controller_poisoned_counter_runtime_dependencies,
         creature_count_counter_runtime_dependencies, greatest_permanent_mv_counter_runtime_dependencies,
         no_mana_spent_counter_runtime_dependencies, other_controller_ability_counter_runtime_dependencies,
+        other_controller_spell_counter_runtime_dependencies,
         shared_creature_color_counter_runtime_dependencies,
     )
+    from ..rules.aggregated_arrival_counters import matching_arrival_counter_program_dependencies
+    from ..counter_placement_sets import (
+        source_and_controlled_subtype_program_dependencies, scalar_counter_set_program_dependencies,
+    )
+    from ..rules.controlled_counter_monstrosity import controlled_counter_monstrosity_runtime_dependencies
+    from ..rules.suspect_shapes import harness_infinity_runtime_dependencies
+    from ..rules.event_counter_threshold import event_counter_threshold_program_dependencies
+    from ..rules.graveyard_card_targets import (
+        graveyard_copy_cast_runtime_dependencies,
+        opposing_graveyard_return_runtime_dependencies, public_graveyard_return_runtime_dependencies,
+        targeted_graveyard_cast_runtime_dependencies,
+    )
+    from ..rules.controlled_return import controlled_return_runtime_dependencies
+    from ..rules.bounce_power_counters import bounce_power_counters_runtime_dependencies
+    from ..rules.exile_donate_source import exile_donate_source_runtime_dependencies
+    from ..rules.subtype_gy_return_power_life import subtype_gy_return_power_life_runtime_dependencies
+    from ..rules.backup_attack_triggers import (
+        attack_copy_modified_runtime_dependencies,
+        attack_look_top_power_runtime_dependencies,
+        attack_reanimate_nonland_runtime_dependencies,
+    )
+    from ..rules.active_opponent_graveyard_entry import active_opponent_graveyard_entry_runtime_dependencies
+    from ..rules.bounty_counter_death_reward import counter_bound_death_reward_runtime_dependencies
+    from ..rules.colored_hand_reveal_shrink import colored_hand_reveal_shrink_runtime_dependencies
+    from ..rules.copy_single_target_all_others import runtime_dependencies as copy_single_target_runtime_dependencies
+    from ..rules.cycling_gy_batch_return import cycling_gy_batch_return_runtime_dependencies
+    from ..rules.dual_opponent_offering import dual_opponent_program_dependencies
+    from ..rules.dynamic_punisher_sacrifice import dynamic_punisher_sacrifice_runtime_dependencies
+    from ..rules.each_player_reveal_mv_loss import each_player_reveal_mv_loss_runtime_dependencies
+    from ..rules.extra_turn_player_protection import extra_turn_player_protection_runtime_dependencies
+    from ..rules.gy_free_spell_cast_exile import gy_free_spell_cast_exile_runtime_dependencies
+    from ..rules.hand_zone_cycling_grant import hand_zone_cycling_grant_runtime_dependencies
+    from ..rules.keyword_filtered_gy_return import keyword_filtered_gy_return_runtime_dependencies
+    from ..rules.land_search_recipient import land_search_recipient_runtime_dependencies
+    from ..rules.life_gained_pay_token import life_gained_pay_token_runtime_dependencies
+    from ..rules.opponent_gy_library_reanimate import runtime_dependencies as opponent_gy_library_reanimate_runtime_dependencies
+    from ..rules.optional_pay_x_search import optional_pay_x_search_runtime_dependencies
+    from ..rules.prowl_paid_etb import alt_cost_paid_etb_program_dependencies
+    from ..rules.sac_power_loss_or_penalty import sac_power_loss_or_penalty_runtime_dependencies
+    from ..rules.sacrifice_power_emblem import runtime_dependencies as sacrifice_power_emblem_runtime_dependencies
+    from ..rules.subtype_sacrifice_reflexive import subtype_sacrifice_reflexive_runtime_dependencies
+    from ..rules.turn_died_gy_batch_return import turn_died_gy_batch_return_runtime_dependencies
+    from ..rules.variable_mv_gy_exile_token import variable_mv_gy_exile_token_runtime_dependencies
+    from ..rules.landfall_plains_return import landfall_return_runtime_dependencies
+    from ..rules.sacrifice_battlefield_return import program_dependencies as sacrifice_return_dependencies
+    from ..rules.commander_return_choice import commander_return_runtime_dependencies
+    from ..rules.void_counter_play import runtime_dependencies as void_play_dependencies
+    from ..rules.silver_exile_loyalty import silver_loyalty_runtime_dependencies
+    from ..rules.entry_return_capability_shapes import checked_entry_return_runtime_dependencies
+    from ..rules.public_zone_move_capability_shapes import (
+        artifact_haste_return_program_dependencies, chosen_color_permanent_return_runtime_dependencies,
+        chosen_type_tap_state_runtime_dependencies,
+        exiled_flashback_hand_runtime_dependencies,
+        selected_graveyards_draw_runtime_dependencies,
+        targeted_same_turn_graveyard_return_runtime_dependencies,
+        target_player_commander_return_program_dependencies,
+        triggered_source_exile_runtime_dependencies,
+    )
+    from ..rules.reanimation_capability_shapes import source_power_reanimation_runtime_dependencies
+
+    return (
+        *_source_bound_zone_move_resolvers(),
+        (source_and_controlled_subtype_program_dependencies, 'source_and_controlled_subtype_counter'),
+        (scalar_counter_set_program_dependencies, 'source_power_combat_counter_set'),
+        (controlled_counter_monstrosity_runtime_dependencies, 'controlled_counter_monstrosity'),
+        (harness_infinity_runtime_dependencies, "harness_infinity"),
+        (event_counter_threshold_program_dependencies, 'event_counter_threshold'),
+        (matching_arrival_counter_program_dependencies, 'matching_arrival_counter'),
+        (other_controller_ability_counter_runtime_dependencies, 'other_controller_ability_counter'),
+        (other_controller_spell_counter_runtime_dependencies, 'other_controller_spell_counter'),
+        (no_mana_spent_counter_runtime_dependencies, 'no_mana_spent_counter'),
+        (announced_x_counter_runtime_dependencies, 'announced_x_counter'),
+        (creature_count_counter_runtime_dependencies, 'creature_count_counter'),
+        (controller_poisoned_counter_runtime_dependencies, 'controller_poisoned_counter'),
+        (greatest_permanent_mv_counter_runtime_dependencies, 'greatest_permanent_mv_counter'),
+        (shared_creature_color_counter_runtime_dependencies, 'shared_creature_color_counter'),
+        (stack_spell_target_counter_runtime_dependencies, 'stack_spell_target_counter'),
+        (paradigm_runtime_dependencies, 'paradigm'),
+        (target_copy_recipient_runtime_dependencies, 'target_copy_recipient'),
+        (spell_self_exile_runtime_dependencies, 'spell_self_exile'),
+        (spell_self_shuffle_runtime_dependencies, 'spell_self_shuffle'),
+        (spell_self_bottom_runtime_dependencies, 'spell_self_bottom'),
+        (conditional_spell_return_runtime_dependencies, 'conditional_spell_return'),
+        *_hand_inspection_resolvers(),
+        (triggered_source_exile_runtime_dependencies, 'triggered_source_exile'),
+        (chosen_color_permanent_return_runtime_dependencies, 'chosen_color_permanent_return'),
+        (artifact_haste_return_program_dependencies, 'artifact_haste_return'),
+        (chosen_type_tap_state_runtime_dependencies, 'chosen_type_tap_state'),
+        (exiled_flashback_hand_runtime_dependencies, 'exiled_flashback_hand'),
+        (selected_graveyards_draw_runtime_dependencies, 'selected_graveyards_draw'),
+        (targeted_same_turn_graveyard_return_runtime_dependencies, 'targeted_same_turn_graveyard_return'),
+        (target_player_commander_return_program_dependencies, 'target_player_commander_return'),
+        (public_graveyard_return_runtime_dependencies, 'public_graveyard_return'),
+        (graveyard_return_subtype_draw_runtime_dependencies, 'graveyard_return_subtype_draw'),
+        (opposing_graveyard_return_runtime_dependencies, 'opposing_graveyard_return'),
+        (targeted_graveyard_cast_runtime_dependencies, 'targeted_graveyard_cast'),
+        (graveyard_copy_cast_runtime_dependencies, 'graveyard_copy_cast'),
+        (source_power_reanimation_runtime_dependencies, 'source_power_reanimation'),
+        (checked_entry_return_runtime_dependencies, 'checked_entry_return'),
+        (controlled_return_runtime_dependencies, 'controlled_return'),
+        (bounce_power_counters_runtime_dependencies, 'bounce_power_counters'),
+        (exile_donate_source_runtime_dependencies, 'exile_donate_source'),
+        (subtype_gy_return_power_life_runtime_dependencies, 'subtype_gy_return_power_life'),
+        (attack_reanimate_nonland_runtime_dependencies, 'attack_reanimate_nonland'),
+        (attack_copy_modified_runtime_dependencies, 'attack_copy_modified'),
+        (attack_look_top_power_runtime_dependencies, 'attack_look_top_power'),
+        (active_opponent_graveyard_entry_runtime_dependencies, 'active_opponent_graveyard_entry'),
+        (keyword_filtered_gy_return_runtime_dependencies, 'keyword_filtered_gy_return'),
+        (each_player_reveal_mv_loss_runtime_dependencies, 'each_player_reveal_mv_loss'),
+        (opponent_gy_library_reanimate_runtime_dependencies, 'opponent_gy_library_reanimate'),
+        (life_gained_pay_token_runtime_dependencies, 'life_gained_pay_token'),
+        (sac_power_loss_or_penalty_runtime_dependencies, 'sac_power_loss_or_penalty'),
+        (sacrifice_power_emblem_runtime_dependencies, 'sacrifice_power_emblem'),
+        (alt_cost_paid_etb_program_dependencies, 'prowl_paid_etb'),
+        (variable_mv_gy_exile_token_runtime_dependencies, 'variable_mv_gy_exile_token'),
+        (optional_pay_x_search_runtime_dependencies, 'optional_pay_x_search'),
+        (hand_zone_cycling_grant_runtime_dependencies, 'hand_zone_cycling_grant'),
+        (dynamic_punisher_sacrifice_runtime_dependencies, 'dynamic_punisher_sacrifice'),
+        (turn_died_gy_batch_return_runtime_dependencies, 'turn_died_gy_batch_return'),
+        (counter_bound_death_reward_runtime_dependencies, 'bounty_counter_death_reward'),
+        (extra_turn_player_protection_runtime_dependencies, 'extra_turn_player_protection'),
+        (cycling_gy_batch_return_runtime_dependencies, 'cycling_gy_batch_return'),
+        (land_search_recipient_runtime_dependencies, 'land_search_recipient'),
+        (colored_hand_reveal_shrink_runtime_dependencies, 'colored_hand_reveal_shrink'),
+        (subtype_sacrifice_reflexive_runtime_dependencies, 'subtype_sacrifice_reflexive'),
+        (gy_free_spell_cast_exile_runtime_dependencies, 'gy_free_spell_cast_exile'),
+        (copy_single_target_runtime_dependencies, 'copy_single_target_all_others'),
+        (dual_opponent_program_dependencies, 'dual_opponent_offering'),
+        *_entry_and_departure_result_resolvers(),
+        (landfall_return_runtime_dependencies, 'landfall_plains_graveyard_return'),
+        (sacrifice_return_dependencies, 'sacrifice_battlefield_return'),
+        (commander_return_runtime_dependencies, 'commander_return'),
+        (void_play_dependencies, 'void_counter_play'),
+        (silver_loyalty_runtime_dependencies, 'silver_exile_loyalty'),
+    )
+
+
+def _zone_move_copy_and_control_resolvers():
     from ..public_zone_moves import stack_spell_exile_runtime_dependencies
     from ..rules.opponent_spell_or_permanent_return import opponent_spell_or_permanent_return_runtime_dependencies
     from ..rules.mill_capability_shapes import committed_mill_followup_program_dependencies
+    from ..rules.impulse_access_capability_shapes import goblin_death_cast_dependencies
     from ..rules.impulse_spawn_settlement import upkeep_exile_type_tokens_program_dependencies
     from ..rules.milled_permanent_recovery import milled_permanent_recovery_runtime_dependencies
     from ..rules.destruction_regeneration_capability_shapes import kicked_entry_destruction_runtime_dependencies
@@ -349,86 +502,16 @@ def _zone_move_runtime_requirements(program, required, blockers):
     from ..rules.recipient_control_shapes import recipient_control_runtime_dependencies
     from ..rules.owner_departure_tokens import owner_departure_token_runtime_dependencies
     from ..rules.owner_control_shapes import owner_control_runtime_dependencies
-    from ..rules.aggregated_arrival_counters import matching_arrival_counter_program_dependencies
-    from ..counter_placement_sets import (
-        source_and_controlled_subtype_program_dependencies, scalar_counter_set_program_dependencies,
-    )
-    from ..rules.controlled_counter_monstrosity import controlled_counter_monstrosity_runtime_dependencies
-    from ..rules.suspect_shapes import harness_infinity_runtime_dependencies
-    from ..rules.event_counter_threshold import event_counter_threshold_program_dependencies
-    from ..rules.graveyard_card_targets import (
-        graveyard_copy_cast_runtime_dependencies,
-        opposing_graveyard_return_runtime_dependencies, public_graveyard_return_runtime_dependencies,
-        targeted_graveyard_cast_runtime_dependencies,
-    )
-    from ..rules.controlled_return import controlled_return_runtime_dependencies
-    from ..rules.landfall_plains_return import landfall_return_runtime_dependencies
-    from ..rules.sacrifice_battlefield_return import program_dependencies as sacrifice_return_dependencies
-    from ..rules.commander_return_choice import commander_return_runtime_dependencies
-    from ..rules.void_counter_play import runtime_dependencies as void_play_dependencies
-    from ..rules.silver_exile_loyalty import silver_loyalty_runtime_dependencies
-    from ..rules.entry_return_capability_shapes import checked_entry_return_runtime_dependencies
-    from ..rules.public_zone_move_capability_shapes import (
-        artifact_haste_return_program_dependencies, chosen_color_permanent_return_runtime_dependencies,
-        chosen_type_tap_state_runtime_dependencies,
-        selected_graveyards_draw_runtime_dependencies,
-        targeted_same_turn_graveyard_return_runtime_dependencies,
-        triggered_source_exile_runtime_dependencies,
-    )
-    from ..rules.reanimation_capability_shapes import (
-        event_battlefield_return_runtime_dependencies,
-        source_power_reanimation_runtime_dependencies,
-    )
-
+    from ..rules.reanimation_capability_shapes import event_battlefield_return_runtime_dependencies
     from ..rules.enchanted_departure_events import enchanted_departure_return_runtime_dependencies
     from ..rules.targeted_exile_token_results import non_salamander_exile_token_runtime_dependencies
     from ..rules.attached_death_reattachment import attached_death_runtime_dependencies
 
-
-    for resolver, label in (
-        *_source_bound_zone_move_resolvers(),
-        (source_and_controlled_subtype_program_dependencies, 'source_and_controlled_subtype_counter'),
-        (scalar_counter_set_program_dependencies, 'source_power_combat_counter_set'),
-        (controlled_counter_monstrosity_runtime_dependencies, 'controlled_counter_monstrosity'),
-        (harness_infinity_runtime_dependencies, "harness_infinity"),
-        (event_counter_threshold_program_dependencies, 'event_counter_threshold'),
-        (matching_arrival_counter_program_dependencies, 'matching_arrival_counter'),
-        (other_controller_ability_counter_runtime_dependencies, 'other_controller_ability_counter'),
-        (no_mana_spent_counter_runtime_dependencies, 'no_mana_spent_counter'),
-        (announced_x_counter_runtime_dependencies, 'announced_x_counter'),
-        (creature_count_counter_runtime_dependencies, 'creature_count_counter'),
-        (controller_poisoned_counter_runtime_dependencies, 'controller_poisoned_counter'),
-        (greatest_permanent_mv_counter_runtime_dependencies, 'greatest_permanent_mv_counter'),
-        (shared_creature_color_counter_runtime_dependencies, 'shared_creature_color_counter'),
-        (stack_spell_target_counter_runtime_dependencies, 'stack_spell_target_counter'),
-        (paradigm_runtime_dependencies, 'paradigm'),
-        (target_copy_recipient_runtime_dependencies, 'target_copy_recipient'),
-        (spell_self_exile_runtime_dependencies, 'spell_self_exile'),
-        (spell_self_shuffle_runtime_dependencies, 'spell_self_shuffle'),
-        (spell_self_bottom_runtime_dependencies, 'spell_self_bottom'),
-        (conditional_spell_return_runtime_dependencies, 'conditional_spell_return'),
-        *_hand_inspection_resolvers(),
-        (triggered_source_exile_runtime_dependencies, 'triggered_source_exile'),
-        (chosen_color_permanent_return_runtime_dependencies, 'chosen_color_permanent_return'),
-        (artifact_haste_return_program_dependencies, 'artifact_haste_return'),
-        (chosen_type_tap_state_runtime_dependencies, 'chosen_type_tap_state'),
-        (selected_graveyards_draw_runtime_dependencies, 'selected_graveyards_draw'),
-        (targeted_same_turn_graveyard_return_runtime_dependencies, 'targeted_same_turn_graveyard_return'),
-        (public_graveyard_return_runtime_dependencies, 'public_graveyard_return'),
-        (opposing_graveyard_return_runtime_dependencies, 'opposing_graveyard_return'),
-        (targeted_graveyard_cast_runtime_dependencies, 'targeted_graveyard_cast'),
-        (graveyard_copy_cast_runtime_dependencies, 'graveyard_copy_cast'),
-        (source_power_reanimation_runtime_dependencies, 'source_power_reanimation'),
-        (checked_entry_return_runtime_dependencies, 'checked_entry_return'),
-        (controlled_return_runtime_dependencies, 'controlled_return'),
-        (landfall_return_runtime_dependencies, 'landfall_plains_graveyard_return'),
-        (sacrifice_return_dependencies, 'sacrifice_battlefield_return'),
-        (commander_return_runtime_dependencies, 'commander_return'),
-        (void_play_dependencies, 'void_counter_play'),
-        (silver_loyalty_runtime_dependencies, 'silver_exile_loyalty'),
+    return (
         (stack_spell_exile_runtime_dependencies, 'stack_spell_exile'),
         (opponent_spell_or_permanent_return_runtime_dependencies, 'opponent_spell_or_permanent_return'),
         (committed_mill_followup_program_dependencies, 'milled_creature_tokens'),
+        (goblin_death_cast_dependencies, 'goblin_death_cast'),
         (upkeep_exile_type_tokens_program_dependencies, 'upkeep_exile_type_tokens'),
         (milled_permanent_recovery_runtime_dependencies, 'milled_permanent_recovery'),
         (kicked_entry_destruction_runtime_dependencies, 'kicked_entry_destruction'),
@@ -449,17 +532,27 @@ def _zone_move_runtime_requirements(program, required, blockers):
         (controlled_artifact_copy_runtime_dependencies, 'controlled_artifact_copy'),
         (temporary_occurrence_copy_runtime_dependencies, 'temporary_occurrence_copy'),
         (graveyard_target_token_copy_runtime_dependencies, 'graveyard_target_token_copy'),
-        (recipient_control_runtime_dependencies,'recipient_control'),
+        (recipient_control_runtime_dependencies, 'recipient_control'),
         (owner_departure_token_runtime_dependencies, 'owner_departure_token'),
         (permanent_control_exchange_runtime_dependencies, 'permanent_control_exchange'),
         (two_controller_creature_transfer_runtime_dependencies, 'two_controller_creature_transfer'),
         (library_bottom_result_runtime_dependencies, 'library_bottom_creature_result'),
         (reveal_until_reflexive_runtime_dependencies, 'reveal_until_reflexive'),
-        (owner_control_runtime_dependencies,'owner_control'),
+        (owner_control_runtime_dependencies, 'owner_control'),
         (event_battlefield_return_runtime_dependencies, 'attached_event_battlefield_return'),
         (enchanted_departure_return_runtime_dependencies, 'enchanted_departure_return'),
         (non_salamander_exile_token_runtime_dependencies, 'non_salamander_exile_token'),
         (attached_death_runtime_dependencies, 'attached_death_reattachment'),
+    )
+
+
+def _zone_move_runtime_requirements(program, required, blockers):
+
+    _linked_zone_move_requirements(program, required, blockers)
+
+    for resolver, label in (
+        *_zone_move_counter_and_return_resolvers(),
+        *_zone_move_copy_and_control_resolvers(),
     ):
         try:
             required.update(resolver(program))
@@ -492,3 +585,86 @@ def is_closed_target_death_return_program(program) -> bool:
     except (TypeError, ValueError, KeyError):
         return False
     return bool(required) and set(required) <= set(program.capability_dependencies)
+
+
+def _entry_and_departure_result_resolvers():
+    """Resolve permanent entry, combat and subsequent zone transitions in declaration order."""
+    from ..rules.enchanted_death_lesser_mv_hand import enchanted_death_lesser_mv_runtime_dependencies
+    from ..rules.opponent_attack_treasure_trigger import opponent_attack_treasure_program_dependencies
+    from ..rules.unplayed_opponent_land_entry import unplayed_opponent_land_entry_program_dependencies
+    from ..rules.planeswalker_entry_loyalty_counter import planeswalker_entry_loyalty_program_dependencies
+    from ..rules.graveyard_upkeep_die_roll import graveyard_upkeep_die_roll_runtime_dependencies
+    from ..rules.alone_combat_death_exile import alone_combat_death_exile_program_dependencies
+    from ..rules.nontoken_subtype_death_or_damage import nontoken_subtype_death_or_damage_program_dependencies
+    from ..rules.etb_hand_exile_until_ltb import (
+        etb_hand_exile_runtime_dependencies,
+        ltb_hand_return_runtime_dependencies,
+    )
+    from ..rules.etb_opponent_sacrifice_unless_pay import (
+        etb_opponent_sacrifice_unless_pay_runtime_dependencies,
+    )
+    from ..rules.etb_each_kind_counter_adjust import etb_each_kind_counter_adjust_runtime_dependencies
+    from ..rules.etb_sacrifice_unless_random_discard import etb_sacrifice_unless_random_discard_runtime_dependencies
+    from ..rules.reveal_hand_draw_per_match import reveal_hand_draw_per_match_runtime_dependencies
+    from ..rules.each_player_draw_up_to_or_gain_life import each_player_draw_up_to_or_gain_life_runtime_dependencies
+    from ..rules.tap_any_number_creatures_gain_life import tap_any_number_creatures_gain_life_runtime_dependencies
+    from ..rules.exile_self_and_nonflying_attacker import exile_self_and_nonflying_attacker_program_dependencies
+    from ..rules.end_step_damaged_opponent_counter import register_end_step_damaged_opponent_counter_capabilities
+    from ..rules.end_step_combat_name_life_loss import register_end_step_combat_name_life_loss_capabilities
+    from ..rules.etb_each_may_discard_search_basic import etb_each_may_discard_search_basic_runtime_dependencies
+    from ..rules.dies_distribute_source_counters import register_dies_distribute_source_counters_capabilities
+    from ..rules.dies_create_token_triggers import dies_create_token_runtime_dependencies
+    from ..rules.etb_if_madness_paid_return_gy import etb_if_madness_paid_return_gy_runtime_dependencies
+    from ..rules.variable_kicker_effects import variable_kicker_runtime_dependencies
+    from ..rules.etb_grouped_target_counters import etb_grouped_target_counters_runtime_dependencies
+    from ..rules.etb_divided_damage_per_controller_power import etb_divided_damage_runtime_dependencies
+    from ..rules.adjust_time_counter_choice import adjust_time_counter_choice_runtime_dependencies
+    from ..rules.adjust_time_counters import adjust_time_counters_runtime_dependencies
+    from ..rules.return_nonland_or_suspended import return_nonland_or_suspended_runtime_dependencies
+    from ..rules.hand_historic_cycling_grant import hand_historic_cycling_grant_runtime_dependencies
+    from ..rules.cycling_alt_cost import cycling_alt_cost_runtime_dependencies
+    from ..rules.combat_damage_remove_time_counters import combat_damage_remove_time_counters_runtime_dependencies
+    from ..rules.vehicle_crew_attack_tokens import vehicle_attack_crew_treasure_program_dependencies
+    from ..rules.opponent_turn_spell_suspend import opponent_turn_spell_suspend_runtime_dependencies
+    from ..rules.opponent_choose_lone_blocker import opponent_choose_lone_blocker_program_dependencies
+    from ..rules.search_opp_lib_onto_bf import search_opp_lib_onto_bf_runtime_dependencies
+    from ..rules.search_lib_any_number_exile import search_lib_any_number_exile_runtime_dependencies
+
+    return (
+        (enchanted_death_lesser_mv_runtime_dependencies, 'enchanted_death_lesser_mv_hand'),
+        (opponent_attack_treasure_program_dependencies, 'opponent_attack_treasure_trigger'),
+        (unplayed_opponent_land_entry_program_dependencies, 'unplayed_opponent_land_entry'),
+        (planeswalker_entry_loyalty_program_dependencies, 'planeswalker_entry_loyalty_counter'),
+        (graveyard_upkeep_die_roll_runtime_dependencies, 'graveyard_upkeep_die_roll'),
+        (alone_combat_death_exile_program_dependencies, 'alone_combat_death_exile'),
+        (nontoken_subtype_death_or_damage_program_dependencies, 'nontoken_subtype_death_or_damage'),
+        (etb_opponent_sacrifice_unless_pay_runtime_dependencies, 'etb_opponent_sacrifice_unless_pay'),
+        (etb_hand_exile_runtime_dependencies, 'etb_hand_exile_until_ltb'),
+        (ltb_hand_return_runtime_dependencies, 'ltb_hand_return_linked'),
+        (etb_each_kind_counter_adjust_runtime_dependencies, 'etb_each_kind_counter_adjust'),
+        (etb_sacrifice_unless_random_discard_runtime_dependencies, 'etb_sacrifice_unless_random_discard'),
+        (reveal_hand_draw_per_match_runtime_dependencies, 'reveal_hand_draw_per_match'),
+        (each_player_draw_up_to_or_gain_life_runtime_dependencies, 'each_player_draw_up_to_or_gain_life'),
+        (tap_any_number_creatures_gain_life_runtime_dependencies, 'tap_any_number_creatures_gain_life'),
+        (exile_self_and_nonflying_attacker_program_dependencies, 'exile_self_and_nonflying_attacker'),
+        (register_end_step_damaged_opponent_counter_capabilities, 'end_step_damaged_opponent_counter'),
+        (register_end_step_combat_name_life_loss_capabilities, 'end_step_combat_name_life_loss'),
+        (etb_each_may_discard_search_basic_runtime_dependencies, 'etb_each_may_discard_search_basic'),
+        (register_dies_distribute_source_counters_capabilities, 'dies_distribute_source_counters'),
+        (dies_create_token_runtime_dependencies, 'dies_create_token_triggers'),
+        (etb_if_madness_paid_return_gy_runtime_dependencies, 'etb_if_madness_paid_return_gy'),
+        (variable_kicker_runtime_dependencies, 'variable_kicker_effects'),
+        (etb_grouped_target_counters_runtime_dependencies, 'etb_grouped_target_counters'),
+        (etb_divided_damage_runtime_dependencies, 'etb_divided_damage_per_controller_power'),
+        (adjust_time_counter_choice_runtime_dependencies, 'adjust_time_counter_choice'),
+        (adjust_time_counters_runtime_dependencies, 'adjust_time_counters'),
+        (return_nonland_or_suspended_runtime_dependencies, 'return_nonland_or_suspended'),
+        (hand_historic_cycling_grant_runtime_dependencies, 'hand_historic_cycling_grant'),
+        (cycling_alt_cost_runtime_dependencies, 'cycling_alt_cost'),
+        (combat_damage_remove_time_counters_runtime_dependencies, 'combat_damage_remove_time_counters'),
+        (vehicle_attack_crew_treasure_program_dependencies, 'vehicle_attack_crew_treasure'),
+        (opponent_turn_spell_suspend_runtime_dependencies, 'opponent_turn_spell_suspend'),
+        (opponent_choose_lone_blocker_program_dependencies, 'opponent_choose_lone_blocker'),
+        (search_opp_lib_onto_bf_runtime_dependencies, 'search_opp_lib_onto_bf'),
+        (search_lib_any_number_exile_runtime_dependencies, 'search_lib_any_number_exile'),
+    )

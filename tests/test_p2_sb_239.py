@@ -12,7 +12,7 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
-from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, Event, GameState, StackItem
 from quorune.replacement.immutable import FrozenMap
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceContinuation, SemanticChoiceError, SemanticChoiceFrame
@@ -40,51 +40,31 @@ from quorune.semantic_runtime.static_control_joraga_fiery_runtime import (
     should_exile_instead_of_dying,
 )
 from quorune.semantic_runtime.static_control_joraga_fiery_runtime import bind_p2_b5_59_effect
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
+from runtime_assertion_support import make_basic_state
+from fake_runtime_support import ConfigurableEventSink
 
 SPEC_PATH = Path(__file__).resolve().parents[1] / "quorune" / "compiler" / "p2_wire_specs" / "p2_b5_59.json"
 
 
-class _FakeSink:
+class _FakeSink(ConfigurableEventSink):
+    _counter_attr = "_event_counter"
+    _event_id_prefix = "ev-"
+    _turn_seq_mode = "self"
+    _active_player_mode = "actor"
+    _phase = "main"
+    _step = "precombat_main"
+
     def __init__(self, state: GameState, turn_sequence: int = 1) -> None:
         self.state = state
         self.turn_sequence = turn_sequence
         self.events: list[Event] = state.events
         self._event_counter = 0
 
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        self._event_counter += 1
-        self.events.append(
-            Event(
-                event_id=f"ev-{self._event_counter}",
-                revision=self._event_counter,
-                turn_sequence=self.turn_sequence,
-                active_player=actor,
-                phase="main",
-                step="precombat_main",
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
-
 
 def _make_state(turn_sequence: int = 1) -> tuple[GameState, _FakeSink]:
-    p1 = PlayerState(seat="p1", name="p1", in_game=True)
-    p2 = PlayerState(seat="p2", name="p2", in_game=True)
-    state = GameState(
-        game_id="test-p2-sb-239",
-        config=GameConfig(seed=239),
-        turn_order=["p1", "p2"],
-        players={"p1": p1, "p2": p2},
-        cards={},
-        deck_names={"p1": "d1", "p2": "d2"},
-        commander_oracle_ids={"p1": (), "p2": ()},
-        current_turn=None,
-        last_normal_turn_player=None,
-    )
-    state.turn_sequence = turn_sequence
-    return state, _FakeSink(state, turn_sequence=turn_sequence)
+    state = make_basic_state('test-p2-sb-239', active_player=None, seed=239, turn_sequence=turn_sequence, deck_names={'p1': 'd1', 'p2': 'd2'}, commander_empty_tuple=True)
+    return (state, _FakeSink(state, turn_sequence=turn_sequence))
 
 
 def _add_card(
@@ -103,20 +83,17 @@ def _add_card(
     annotations: dict = {"type_line": type_line}
     if attached_to is not None:
         annotations["attached_to"] = attached_to
-    card = CardInstance(
+    card = _build_card_instance(
         object_id=object_id,
         ref=ref,
         oracle_id=oracle_id,
         printed_name=printed_name,
-        marked_damage=0,
-        annotations=annotations,
         zone=zone,
         owner=owner,
         controller=controller,
+        annotations=annotations,
     )
-    state.cards[object_id] = card
-    state.players[controller].zones.setdefault(zone, []).append(object_id)
-    return card
+    return place_zone_card(state, card, seat=card.controller)
 
 
 def _make_continuation(handler_id: str, effect: dict, stack_ref: str = "s-1", controller: str = "p1") -> SemanticChoiceContinuation:

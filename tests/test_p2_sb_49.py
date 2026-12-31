@@ -15,30 +15,28 @@ Covers 2 ``life.change`` cards:
 
 from __future__ import annotations
 
-from tests import p2_session_fixture as p2_session
 
 import copy
-from dataclasses import replace
 import json
 from pathlib import Path
-import re
 from types import SimpleNamespace
 import unittest
+
+import scenario_protocol_fixture as scenario
+from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_teardown
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase, CardRecord
-from quorune.compiler.program_generation import register_generated_programs
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, IdentitySnapshot, StackItem
+from quorune.model import CardInstance, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.projection import ProjectionCursor, StateProjector
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import (
     CapabilityRegistry,
-    load_default_capability_registry,
-    read_capability_registry_document,
 )
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_runtime import default_semantic_handler_registry
@@ -48,7 +46,6 @@ from quorune.semantic_runtime.mana_casting_02_runtime import (
     EXTERMINATE_NAME,
     EXTERMINATE_ORACLE_ID,
     EXTERMINATE_REPLICATE_OP,
-    EXTERMINATE_RUNTIME_DEPS,
     EXTERMINATE_TEMPLATE_ID,
     ExterminateReplicateCopiesIntent,
     P2_B2_34_CAPABILITIES,
@@ -56,7 +53,6 @@ from quorune.semantic_runtime.mana_casting_02_runtime import (
     RAMIREZ_EXILE_OP,
     RAMIREZ_NAME,
     RAMIREZ_ORACLE_ID,
-    RAMIREZ_RUNTIME_DEPS,
     RAMIREZ_TEMPLATE_ID,
     RamirezPirateExileCastIntent,
     collect_ramirez_combat_damage_triggers,
@@ -67,21 +63,21 @@ from quorune.semantic_runtime.mana_casting_02_runtime import (
     pay_exterminate_replicate_cost,
     ramirez_can_cast_exiled,
 )
-from quorune.semantics import SemanticProgram, SemanticRegistry
+from quorune.semantics import SemanticProgram
 from quorune.session import CommanderSession
 from quorune.trigger_processing import begin_pending_trigger_batch
+from tests.capability_registry_support import integrated_registry as _integrated_registry
+from session_fixture_support import (
+    build_predicate_promoted_session,
+)
+from tests.engine_card_fixture_support import attach_engine_record_card
+from engine_advance_support import resolve_stack_until_choice_or_empty
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
 _FRAGMENT_PATH = _ROOT / "local" / "cap-fragments" / "p2_sb_49.json"
 
 _TARGET_ORACLE_IDS = (RAMIREZ_ORACLE_ID, EXTERMINATE_ORACLE_ID)
-
-
-def _integrated_registry() -> CapabilityRegistry:
-    """Use the integrated registry with its real dependencies and evidence."""
-    from quorune.rules.capabilities import load_default_capability_registry
-    return load_default_capability_registry()
 
 
 def _is_sb49_program(prog: SemanticProgram) -> bool:
@@ -95,43 +91,23 @@ def _build_session(
     seats: tuple[str, ...] = ("A", "B", "C"),
     seed: int = 49,
 ) -> tuple[CommanderSession, CapabilityRegistry]:
-    deck = DeckDefinition(
-        "P2 SB49 Test",
-        [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 40)],
-        ["Isamaru, Hound of Konda"],
-    )
-    decks = {seat: deck for seat in seats}
     trusted_reg = _integrated_registry()
-    sem = SemanticRegistry()
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
-    register_generated_programs(
+    session = build_predicate_promoted_session(
         db,
-        sem,
         records,
-        trust_level="provisional",
+        deck_name="P2 SB49 Test",
+        seats=seats,
+        seed=seed,
         capability_registry=trusted_reg,
-        capability_profile="commander_review",
+        promote_predicate=lambda prog: (
+            _is_sb49_program(prog)
+            or (
+                bool(prog.capability_dependencies)
+                and trusted_reg.closure(tuple(prog.capability_dependencies), profile="commander_review").trusted
+            )
+        ),
     )
-
-    target_keys: set[str] = set()
-    for oid in _TARGET_ORACLE_IDS:
-        for prog in list(sem.programs_for_oracle(oid)):
-            deps = tuple(prog.capability_dependencies or ())
-            if _is_sb49_program(prog) or (
-                deps and trusted_reg.closure(deps, profile="commander_review").trusted
-            ):
-                closure = dict(prog.capability_closure or {})
-                closure["trusted"] = True
-                closure["blockers"] = []
-                sem.put(replace(prog, trust_level="trusted", requires_arbiter=False, capability_closure=closure))
-                target_keys.add(prog.key)
-
-    config = GameConfig(seed=seed)
-    engine = CommanderEngine.create(db, decks, first_player=seats[0], config=config, semantics=sem)
-
-    p2_session.trust_program_keys(engine, target_keys)
-    session = CommanderSession._from_opening(db, decks, engine)
-    p2_session.finish_declared_mulligans(session)
     return session, trusted_reg
 
 
@@ -148,35 +124,22 @@ def _attach_card(
     is_token: bool = False,
     face_down: bool = False,
 ) -> CardInstance:
-    if not hasattr(engine, "_p2_sb49_seq"):
-        engine._p2_sb49_seq = 0  # type: ignore[attr-defined]
-    engine._p2_sb49_seq += 1  # type: ignore[attr-defined]
-    object_id = f"sb49obj{engine._p2_sb49_seq:08d}"  # type: ignore[attr-defined]
-    safe_name = re.sub(r"[^a-z0-9]+", "-", record.name.lower()).strip("-")
-    card_ref = ref or f"{seat}-{safe_name}-{object_id[-6:]}"
-    is_public = zone in {"battlefield", "graveyard", "exile", "command", "stack"} and not face_down
-    card = CardInstance(
-        initial_identity=IdentitySnapshot.capture(record),
-        object_id=object_id,
-        ref=card_ref,
-        oracle_id=record.oracle_id,
-        printed_name=record.name,
-        owner=seat,
-        controller=seat,
-        zone=zone,
+    return attach_engine_record_card(
+        engine,
+        record,
+        seat,
+        zone,
+        seq_attr="_p2_sb49_seq",
+        id_format="sb49obj{seq:08d}",
+        ref_suffix_mode="id_suffix6",
+        require_zone=True,
+        ref=ref,
         is_token=is_token,
         tapped=tapped,
-        phased_out=phased_out,
         face_down=face_down,
-        zone_timestamp=engine._next_zone_timestamp(),
-        entered_battlefield_turn_sequence=entered_turn,
-        known_to=list(engine.seats) if is_public else ([] if zone == "library" else [seat]),
-        revealed_to=list(engine.seats) if is_public else [],
+        entered_turn=entered_turn,
+        phased_out=phased_out,
     )
-    engine.state.cards[object_id] = card
-    if zone != "stack":
-        engine.state.players[seat].zones[zone].append(object_id)
-    return card
 
 
 def _add_card(
@@ -207,42 +170,12 @@ def _clear_priority(engine: CommanderEngine) -> None:
 
 
 def _resolve_until_empty(session: CommanderSession, max_steps: int = 40) -> None:
-    engine = session.engine
-    for _ in range(max_steps):
-        dec = session.state.pending_decision
-        if dec is not None and dec.kind == "trigger.order":
-            actor = dec.actors[0]
-            payload = dec.payload_by_actor.get(actor, {})
-            order = [t["id"] if isinstance(t, dict) else t for t in payload.get("triggers", ())]
-            res = session.act(f"pilot:{actor}", {"action_id": "order", "order": order})
-            if not res.ok:
-                raise AssertionError(f"trigger order failed for {actor}: {res.summary}")
-            continue
-        if engine.state.pending_trigger_batches and (dec is None or dec.kind == "priority"):
-            _clear_priority(engine)
-            begin_pending_trigger_batch(engine)
-            dec = session.state.pending_decision
-            if dec is not None and dec.kind != "priority":
-                continue
-            engine._grant_priority(engine.state.active_player)
-            engine.pump()
-            dec = session.state.pending_decision
-        if dec is not None and dec.kind != "priority":
-            return
-        if not engine.state.stack:
-            if not engine.state.pending_trigger_batches:
-                return
-            continue
-        principals = session.pending_principals()
-        if not principals:
-            engine._grant_priority(engine.state.active_player)
-            engine.pump()
-            principals = session.pending_principals()
-            if not principals:
-                return
-        res = session.act(principals[0], {"action_id": "pass"})
-        if not res.ok:
-            raise AssertionError(f"pass failed for {principals[0]}: {res.summary}")
+    resolve_stack_until_choice_or_empty(
+        session,
+        max_steps,
+        clear_priority_fn=_clear_priority,
+        begin_pending_trigger_batch_fn=begin_pending_trigger_batch,
+    )
 
 
 def _make_damage_event(
@@ -343,7 +276,175 @@ class P2Sb49FragmentHygieneTests(unittest.TestCase):
         self.assertEqual(desc["operation"], EXTERMINATE_REPLICATE_OP)
 
 
-class P2Sb49RamirezTests(unittest.TestCase):
+class P2Sb49RamirezTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        from common import resolve_pinned_card_db
+        from quorune.deck import DeckDefinition, DeckEntry
+        from quorune.rules.capabilities import load_default_capability_registry
+
+        cls.db = CardDatabase(resolve_pinned_card_db())
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Registered ability", [
+            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
+        ], ["Isamaru, Hound of Konda"])
+
+    tearDownClass = native_database_teardown(temporary_attribute=None)
+
+    def _registered_pirate_combat(self, *, split=False, game=None):
+        if game is None:
+            game = self.session(12760310 + split)
+        source = self.add(game.engine, RAMIREZ_NAME)
+        pirates = [self.add(game.engine, "Wily Goblin", ref=f"pirate-{i}") for i in range(2)]
+        for p in pirates:
+            p.acquired_control_turn_count = -1
+        prize = self.add(game.engine, "Lightning Bolt", seat="B", zone="library", ref="unrevealed-reward")
+        self.add(game.engine, "Mountain")
+        scenario.prepare_checkpoint(self, game, source, mana={})
+        self.assertNotIn(prize.ref, json.dumps(game.packet("pilot:D", full=True)))
+        self.attack(game, [(pirates[0], "B"), (pirates[1], "C" if split else "B")])
+        self.until(game, lambda g: bool(g.state.stack) or g.state.pending_decision.kind == "trigger.order"
+                   or g.state.phase == "postcombat_main")
+        if game.state.pending_decision.kind == "trigger.order":
+            refs = [item.ref for batch in game.state.pending_trigger_batches for item in batch.items]
+            scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "order", "triggers": refs})
+        return game, source, prize
+
+    def test_registered_pirate_entry_payment_and_treasure_mana(self):
+        game = self.session(12760301)
+        card = self.add(game.engine, RAMIREZ_NAME, zone="hand")
+        spell = self.add(game.engine, "Counterspell", zone="hand")
+        scenario.prepare_checkpoint(self, game, card, mana={"C": 2, "U": 1, "B": 1})
+        self.cast(game, "A", card)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(38, game.state.players["A"].life)
+        treasures = [c for c in game.state.cards.values() if c.is_token and c.zone == "battlefield"
+                     and c.controller == "A" and "Treasure" in game.engine._effective_card_data(c)["type_line"]]
+        self.assertEqual(2, len(treasures))
+        self.assertTrue(all(not t.tapped for t in treasures))
+        self.assertFalse(any(game.state.players["A"].mana_pool.values()))
+        # The ordinary mana owner must expose the two distinct untapped Treasures.
+        payers = {row.object_id for row in game.engine.available_mana_sources("A")}
+        self.assertTrue({t.object_id for t in treasures} <= payers)
+        self.assertNotIn(spell.ref, json.dumps(game.packet("pilot:B", full=True)))
+        self.replay(game, load=True)
+
+    def test_registered_pirate_damage_groups_hits_by_recipient(self):
+        for split in (True, False):
+            with self.subTest(split=split):
+                game, source, prize = self._registered_pirate_combat(split=split)
+                triggers = [i for i in game.state.stack if i.source_object_id == source.object_id]
+                self.assertCountEqual(["B", "C"] if split else ["B"], [i.context["player"] for i in triggers])
+                self.assertEqual("library", game.state.cards[prize.object_id].zone)
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual("exile", game.state.cards[prize.object_id].zone)
+                self.assertIn(prize.ref, json.dumps(game.packet("pilot:D", full=True)))
+                self.replay(game, load=True)
+
+    def test_registered_pirate_permission_survives_source_not_exile_identity(self):
+        game = self.session(12760310)
+        removal = self.add(game.engine, "Murder", seat="B", zone="hand")
+        reexile = self.add(game.engine, "Cremate", seat="B", zone="hand")
+        other_bolt = self.add(game.engine, "Lightning Bolt", seat="B", zone="hand", ref="owner-bolt")
+        for i in range(3):
+            self.add(game.engine, "Swamp", seat="B", ref=f"removal-mana-{i}")
+        self.add(game.engine, "Mountain", seat="B", ref="owner-red")
+        self.add(game.engine, "Mountain", ref="spare-red")
+        game, source, prize = self._registered_pirate_combat(game=game)
+        self.assertIsNone(self.resolve(game))
+        current = game.state.cards[prize.object_id]
+        self.assertTrue(ramirez_can_cast_exiled(game.engine, current, "A", is_land_card=False))
+        self.assertFalse(ramirez_can_cast_exiled(game.engine, current, "B", is_land_card=False))
+        self.assertFalse(ramirez_can_cast_exiled(game.engine, current, "A", is_land_card=True))
+        self.assertEqual("B", current.owner)
+        grant_id = current.logical_object_id
+        self.assertEqual(grant_id, current.annotations["temporary_play_permission"]["linked_play_incarnation"])
+        self.priority(game, "A")
+        original = self.action(game, "A", current)
+        self.assertEqual("exile", original["from"])
+        self.assertIn(source.ref, original["target_schema"]["legal_refs"])
+
+        # A paid removal closes the existing priority window. The Bolt's
+        # next offer must reflect the changed battlefield.
+        self.cast(game, "B", removal, [source.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
+        current = game.state.cards[prize.object_id]
+        self.assertEqual(grant_id, current.logical_object_id)
+        self.assertTrue(ramirez_can_cast_exiled(game.engine, current, "A", is_land_card=False))
+        self.priority(game, "A")
+        refreshed = self.action(game, "A", current)
+        self.assertNotIn(source.ref, refreshed["target_schema"]["legal_refs"])
+        self.assertIn("C", refreshed["target_schema"]["legal_refs"])
+
+        # The grant survives a turn change. B owns both Bolts and has red
+        # mana, but may cast only the one in hand.
+        turn = game.state.turn_sequence
+        self.until(game, lambda s: s.state.turn_sequence > turn and s.state.phase == "precombat_main")
+        self.priority(game, "B")
+        actions = game.packet("pilot:B", full=True)["decision"]["ctx"]["legal"]["actions"]
+        ids = {row["id"] for row in actions}
+        self.assertIn("cast:" + other_bolt.ref, ids)
+        self.assertNotIn("cast:" + current.ref, ids)
+        self.priority(game, "A")
+        game = self.replay(game, load=True)
+        current = game.state.cards[prize.object_id]
+        self.assertEqual(grant_id, current.logical_object_id)
+        offer = self.action(game, "A", current)
+        self.assertEqual(("exile", "{R}"), (offer["from"], offer["cost"]))
+        command = {"action_id": offer["id"], "targets": ["C"], "pay": "auto"}
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:A", {**command, "targets": [source.ref]})
+        self.assertEqual(grant_id, game.state.cards[prize.object_id].logical_object_id)
+        self.cast(game, "A", game.state.cards[prize.object_id], ["C"])
+        item, = game.state.stack
+        self.assertEqual(("A", prize.object_id, ["C"]), (item.controller, item.card_object_id, item.targets))
+        self.assertEqual(1, sum(c.tapped for c in game.state.cards.values()
+                                if c.controller == "A" and c.zone == "battlefield" and c.printed_name == "Mountain"))
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(37, game.state.players["C"].life)
+        spent = game.state.cards[prize.object_id]
+        self.assertEqual(("B", "graveyard"), (spent.owner, spent.zone))
+        self.assertIn(prize.object_id, game.state.players["B"].zones["graveyard"])
+
+        self.cast(game, "B", reexile, [spent.ref])
+        self.assertIsNone(self.resolve(game))
+        self.priority(game, "A")
+        game = self.replay(game, load=True)
+        returned = game.state.cards[prize.object_id]
+        self.assertEqual("exile", returned.zone)
+        self.assertNotEqual(grant_id, returned.logical_object_id)
+        self.assertFalse(ramirez_can_cast_exiled(game.engine, returned, "A", is_land_card=False))
+        self.assertTrue(any(not c.tapped and c.controller == "A" and c.zone == "battlefield"
+                            and c.printed_name == "Mountain" for c in game.state.cards.values()))
+        actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        self.assertNotIn("cast:" + returned.ref, {row["id"] for row in actions})
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:A", command)
+        self.replay(game, load=True)
+
+    def test_pirate_access_denies_adjacent_shapes_and_missing_batch_producer(self):
+        from dataclasses import replace
+        from unittest.mock import patch
+        from quorune.rules.combat_damage_library_access import combat_damage_library_program_dependencies
+        from quorune.rules import aggregated_arrival_counters
+
+        self.assert_shared_capability_required(RAMIREZ_ORACLE_ID, RAMIREZ_CAPABILITY)
+        game, source, _ = self._registered_pirate_combat()
+        self.assertEqual(1, self.trigger_count(game, source))
+        program = _ramirez_trigger_prog(game.engine)
+        self.assertIn(RAMIREZ_CAPABILITY, combat_damage_library_program_dependencies(program))
+        for changed in (replace(program, event="damage.dealt.self"), replace(program, event_condition=None),
+                        replace(program, coverage=[k for k in program.coverage if k != "one_or_more_event_batch"])):
+            with self.assertRaises(ValueError):
+                combat_damage_library_program_dependencies(changed)
+        with patch.object(aggregated_arrival_counters, "coalesce_trigger_aggregation", return_value=False) as omitted:
+            game, source, _ = self._registered_pirate_combat()
+            self.assertGreater(omitted.call_count, 0)
+            self.assertEqual(2, self.trigger_count(game, source))
+        game, source, _ = self._registered_pirate_combat()
+        self.assertEqual(1, self.trigger_count(game, source))
+
     def test_ramirez_compile_and_fail_closed_spec_p2_sb_49(self) -> None:
         db = CardDatabase(resolve_pinned_card_db())
         rec = db.lookup(RAMIREZ_NAME)

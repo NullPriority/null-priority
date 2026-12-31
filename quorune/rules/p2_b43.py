@@ -23,6 +23,7 @@ from .p2_impulse_exile import (
     exile_top_cards,
     exile_until,
     expire_window,
+    find_exiled_card,
     validate_free_cast_costs,
 )
 
@@ -447,7 +448,7 @@ def cast_from_stolen_strategy_window(
     """
     cid = str(card_id)
     card = (
-        next((c for c in window.exiled_by_opponent.values() if str(c["id"]) == cid), None)
+        find_exiled_card(tuple(window.exiled_by_opponent.values()), cid, coerce_str=True)
         if cid in window.available_card_ids
         else None
     )

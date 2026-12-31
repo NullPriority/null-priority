@@ -4,6 +4,7 @@ from hashlib import sha256
 from itertools import count
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -16,7 +17,14 @@ def digest(path):
 
 
 def source_digests(repo, crate):
-    inputs = [*sorted((crate / "src").rglob("*.rs")), crate / "Cargo.toml", crate / "Cargo.lock"]
+    inputs = [p for p in sorted((crate / "src").rglob("*")) if p.is_file()]
+    inputs.extend([crate / "Cargo.toml", crate / "Cargo.lock"])
+    for path in (crate / "build.rs", repo / "rust-toolchain.toml", repo / "rust-toolchain",
+                 repo / ".cargo/config", repo / ".cargo/config.toml"):
+        if path.exists():
+            inputs.append(path)
+    if any(p.resolve(strict=True) != p or not p.is_file() for p in inputs):
+        raise ValueError("Unexpected redirected native input")
     return {path.relative_to(repo).as_posix(): digest(path) for path in inputs}
 
 
@@ -35,7 +43,66 @@ def native_target(output, build_input_sha256):
             return target
 
 
-def native_build(repo, output, offline):
+def release_environment(repo, cargo, profile_sha256):
+    """The independently pinned profile also covers linker, SDK and registry inputs."""
+    if not re.fullmatch("[0-9a-f]{64}", profile_sha256):
+        raise ValueError("A reviewed native profile SHA256 is required")
+    rustc = shutil.which("rustc")
+    if not rustc:
+        raise FileNotFoundError("rustc")
+    versions = {}
+    for program, args in ((cargo, ["--version", "--verbose"]), (rustc, ["-vV"])):
+        versions[Path(program).name] = {
+            "report": subprocess.check_output([program, *args], text=True, cwd=repo),
+            "binary": digest(Path(program).resolve()),
+        }
+    flags = {k: v for k, v in os.environ.items()
+             if k.startswith(("CARGO_", "RUST", "PYO3_", "CC_", "CXX_"))
+             or k in {"CC", "CXX", "CL", "LINK", "PATH", "LIB", "INCLUDE", "LIBPATH"}}
+    return {
+        "profile": profile_sha256, "versions": versions, "platform": sys.platform,
+        "python_binary": digest(Path(sys.executable).resolve()),
+        "environment_sha256": sha256(json.dumps(flags, sort_keys=True).encode()).hexdigest(),
+    }
+
+
+def reuse_native(output, origin, expected, inputs, files, commit):
+    """Bind a separate consumer receipt. Never relabel or overwrite the original build."""
+    data = origin.read_bytes()
+    if sha256(data).hexdigest() != expected:
+        raise ValueError("Native build receipt changed")
+    record = json.loads(data)
+    binary = record["binary_sha256"]
+    if not re.fullmatch("[0-9a-f]{64}", binary):
+        raise ValueError("Invalid native module checksum")
+    directory = output / "modules" / binary
+    suffix = ".pyd" if sys.platform == "win32" else ".so"
+    library = directory / ("_quorune_rules_native" + suffix)
+    identity = sha256(json.dumps(record, sort_keys=True).encode("utf-8")).hexdigest()
+    if (origin != directory / f"receipt-{identity}.json" or origin.resolve() != origin
+            or library.resolve() != library or record["library"] != str(library)
+            or record["module_directory"] != str(directory)
+            or not re.fullmatch("[0-9a-f]{40}", record["source_commit"])
+            or record["build_input_sha256"] != inputs or record["source_sha256"] != files
+            or digest(library) != binary):
+        raise ValueError("Native provenance mismatch. Build the reviewed inputs afresh")
+    receipt = {
+        "kind": "verified-native-consumer", "consumer_commit": commit,
+        "source_commit": record["source_commit"], "source_sha256": files,
+        "build_input_sha256": inputs, "binary_sha256": binary,
+        "receipt_path": str(origin), "receipt_sha256": expected,
+        "module_directory": str(directory), "library": str(library),
+    }
+    path = directory / f"consumer-{commit}-{expected}.json"
+    if not path.exists():
+        with path.open("x", encoding="utf-8") as out:
+            json.dump(receipt, out, indent=2)
+    if json.loads(path.read_bytes()) != receipt:
+        raise ValueError("Changed consumer receipt")
+    return {**receipt, "consumer_receipt_path": str(path)}
+
+
+def native_build(repo, output, offline, *, profile_sha256=None, reuse=None, receipt_sha256=None):
     crate = repo / "rust/rules-runtime"
     cargo = shutil.which("cargo")
     if cargo is None:
@@ -50,7 +117,18 @@ def native_build(repo, output, offline):
         "python_executable": str(Path(sys.executable).resolve()),
         "python_version": sys.version,
     }
+    if profile_sha256:
+        build_inputs["release_environment"] = release_environment(repo, cargo, profile_sha256)
+    if bool(reuse) != bool(receipt_sha256) or (reuse and not profile_sha256):
+        raise ValueError("Reuse requires an origin, receipt hash and reviewed native profile")
     build_input_sha256 = sha256(json.dumps(build_inputs, sort_keys=True).encode("utf-8")).hexdigest()
+    if reuse:
+        consumed = reuse_native(output, reuse.absolute(), receipt_sha256, build_input_sha256, files, source_commit)
+        if (source_digests(repo, crate) != files
+                or subprocess.check_output(head_command, text=True).strip() != source_commit
+                or release_environment(repo, cargo, profile_sha256) != build_inputs["release_environment"]):
+            raise ValueError("Native inputs changed during verification")
+        return consumed
     # Distinct crate inputs can have older mtimes in another Git worktree.
     target = native_target(output, build_input_sha256)
     manifest = crate / "Cargo.toml"
@@ -96,6 +174,10 @@ def native_build(repo, output, offline):
         "python": sys.version,
         "source_sha256": files,
     }
+    if profile_sha256:
+        if release_environment(repo, cargo, profile_sha256) != build_inputs["release_environment"]:
+            raise ValueError("Native profile changed during build")
+        receipt["release_environment"] = build_inputs["release_environment"]
     identity = sha256(json.dumps(receipt, sort_keys=True).encode("utf-8")).hexdigest()
     path = version / f"receipt-{identity}.json"
     if not path.exists():
@@ -109,7 +191,13 @@ if __name__ == "__main__":
     parser.add_argument("--repo", type=Path, default=Path(__file__).resolve().parents[2])
     parser.add_argument("--output", type=Path)
     parser.add_argument("--offline", action="store_true")
+    parser.add_argument("--profile-sha256", help="Reviewed release toolchain/profile digest")
+    parser.add_argument("--reuse", type=Path, help="Exact verified builder receipt")
+    parser.add_argument("--receipt-sha256", help="Independent digest of the builder receipt")
     args = parser.parse_args()
     repo = args.repo.resolve()
     output = (args.output or (repo / "local/native-rules")).resolve()
-    print(json.dumps(native_build(repo, output, args.offline), indent=2))
+    print(json.dumps(native_build(
+        repo, output, args.offline, profile_sha256=args.profile_sha256,
+        reuse=args.reuse, receipt_sha256=args.receipt_sha256,
+    ), indent=2))

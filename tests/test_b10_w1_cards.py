@@ -2,20 +2,17 @@
 
 from __future__ import annotations
 
-from pathlib import Path
-from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
 
-from common import ROOT, resolve_pinned_card_db
+from common import resolve_pinned_card_db
 from inherited_composition_fixture import InheritedNativeFixture
+from fixture_db_support import setup_bound_effect_program_cls
 from quorune.card_programs.adapters import compile_best_available_card_program
 from quorune.card_programs.binding import bind_card_program_runtime
-from quorune.carddb import CardDatabase
 from quorune.compiler.activated_mana_nodes import _compiled_activated_effect
 from quorune.compiler.event_card_return_templates import source_death_land_exile_binding
 from quorune.compiler.scheduled_player_triggers import scheduled_player_binding_spec as scheduled_player_binding
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.event_card_return import (
     DEATH_EXILE_ARRIVALS,
     apply_death_source_exile,
@@ -27,7 +24,6 @@ from quorune.event_card_return import (
 )
 from quorune.oracle_ir import _effect_template as effect_template, compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.destroy_subtype_toughness_life import (
     DestroySubtypeToughnessLife,
     destroy_subtype_toughness_dependencies,
@@ -37,7 +33,6 @@ from quorune.rules.trigger_condition_values import _source_attachment_condition_
 from quorune.semantic_runtime.executor import _destroy_permanent_with_result
 from quorune.semantic_runtime.intents import DestroyPermanentIntent
 from quorune.semantics import SemanticRegistry
-from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
 
 PINNED_DB = resolve_pinned_card_db()
@@ -52,19 +47,7 @@ WAVE1_CARDS = (
 class Batch10Wave1Tests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "b10-w1.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.pinned_db = CardDatabase(PINNED_DB)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Bound", [
-            DeckEntry("Generic Bound Commander", 1),
-            DeckEntry("Generic Bound Body", 29),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        setup_bound_effect_program_cls(cls, "b10-w1.sqlite3", PINNED_DB)
 
     tearDownClass = native_database_teardown(database_attributes=('pinned_db', 'db'))
 

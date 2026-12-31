@@ -15,6 +15,14 @@ import tomllib
 import unittest
 from typing import Any, Iterable, Mapping
 
+if __package__:
+    from .tooling_io import read_json
+else:
+    _scripts_dir = str(Path(__file__).resolve().parent)
+    if _scripts_dir not in sys.path:
+        sys.path.insert(0, _scripts_dir)
+    from tooling_io import read_json
+
 try:
     from scripts.source_syntax import SyntaxSnapshot, analysis_syntax
     from scripts.architecture_observability import (
@@ -22,6 +30,7 @@ try:
         build_subsystem_capsules,
         classify_state_writes,
         interaction_assurance_summary,
+        load_json_object as _load_json,
         runtime_text_accesses,
     )
     from scripts.architecture_identity_flow import (
@@ -38,6 +47,7 @@ except ModuleNotFoundError:  # Direct `python scripts/...` execution.
         build_subsystem_capsules,
         classify_state_writes,
         interaction_assurance_summary,
+        load_json_object as _load_json,
         runtime_text_accesses,
     )
     from architecture_identity_flow import (
@@ -138,13 +148,6 @@ class SourceAnalysis:
     semantic_branches: tuple[dict[str, Any], ...]
     oracle_id_literals: tuple[dict[str, Any], ...]
     syntax: SyntaxSnapshot | None = None
-
-
-def _load_json(path: Path) -> dict[str, Any]:
-    value = json.loads(path.read_text(encoding="utf-8"))
-    if not isinstance(value, dict):
-        raise ValueError(f"{path} must contain a JSON object")
-    return value
 
 
 def _serialize_json(value: Mapping[str, Any]) -> str:
@@ -896,6 +899,98 @@ def _semantic_pack_metrics(source: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
+def _target_effect_assurance_summary(report: Mapping[str, Any]) -> dict[str, Any]:
+    assurance = report.get("target_effect_corpus_assurance")
+    if not isinstance(assurance, Mapping):
+        return {"present": False}
+    return {
+        "present": True,
+        "fingerprint": assurance.get("fingerprint"),
+        "grammar_source_fingerprint": assurance.get("grammar_source_fingerprint"),
+        "identity_fingerprint": assurance.get("identity_fingerprint"),
+        "total_nodes": assurance.get("total_nodes"),
+        "total_cards": assurance.get("total_cards"),
+        "exact_nodes": assurance.get("exact_nodes"),
+        "exact_cards_with_template": assurance.get("exact_cards_with_template"),
+        "shape_count": assurance.get("shape_count"),
+        "contract_fingerprint": (
+            assurance.get("synthetic_contract", {}).get("fingerprint")
+            if isinstance(assurance.get("synthetic_contract"), Mapping)
+            else None
+        ),
+    }
+
+
+def _oracle_scope_summary(report: Mapping[str, Any]) -> dict[str, Any]:
+    return {
+        "snapshot": report.get("card_data_snapshot"),
+        "total_oracle_ids": report.get("total_oracle_ids"),
+        "total_faces": report.get("total_faces"),
+        "status_counts": report.get("status_counts"),
+        "exact_fraction": report.get("exact_fraction"),
+        "material_residuals": report.get("material_residuals"),
+        "residual_kinds": report.get("residual_kinds"),
+        "template_count": len(report.get("templates", {})),
+        "current_snapshot_complete": report.get("current_snapshot_complete"),
+    }
+
+
+def _rule_capability_metrics(
+    capabilities: Mapping[str, Any],
+    capability_evidence: Mapping[str, Any],
+) -> dict[str, Any]:
+    capability_rows = {str(row["id"]): row for row in capabilities["capabilities"]}
+    capability_statuses = Counter(str(row["status"]) for row in capability_rows.values())
+    dependency_statuses = Counter(str(row["dependency_fail_closed_status"]) for row in capability_rows.values())
+    implementation_mutation_statuses = Counter(str(row["implementation_mutation_status"]) for row in capability_rows.values())
+    evidence_classes = Counter(str(row["evidence_class"]) for row in capability_evidence["declarations"])
+    aggregate_rows = []
+    for aggregate in capabilities["aggregates"]:
+        referenced = [capability_rows[str(capability_id)] for capability_id in aggregate["capabilities"]]
+        aggregate_rows.append({
+            "mechanic_id": aggregate["mechanic_id"],
+            "trusted": all(row["status"] == "trusted" for row in referenced),
+            "capability_count": len(referenced),
+            "blocked_capabilities": sorted(str(row["id"]) for row in referenced if row["status"] != "trusted"),
+        })
+    capability_fingerprint = hashlib.sha256(
+        json.dumps(capabilities, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    ).hexdigest()
+    return {
+        "schema_version": capabilities["schema_version"],
+        "registry_version": capabilities["registry_version"],
+        "effective_date": capabilities["effective_date"],
+        "source_sha256": capabilities["source_sha256"],
+        "fingerprint": capability_fingerprint,
+        "total": len(capability_rows),
+        "status_counts": dict(sorted(capability_statuses.items())),
+        "dependency_fail_closed_status_counts": dict(sorted(dependency_statuses.items())),
+        "implementation_mutation_status_counts": dict(sorted(implementation_mutation_statuses.items())),
+        "evidence": {
+            "fingerprint": capability_evidence["fingerprint"],
+            "registry_fingerprint": capability_evidence["registry_fingerprint"],
+            "declaration_source_fingerprint": capability_evidence["declaration_source_fingerprint"],
+            "declaration_count": len(capability_evidence["declarations"]),
+            "class_counts": dict(sorted(evidence_classes.items())),
+        },
+        "profiles": capabilities["profiles"],
+        "aggregates": aggregate_rows,
+    }
+
+
+def _collect_compiler_symbols(analyses: Mapping[str, SourceAnalysis]) -> defaultdict[str, list[str]]:
+    symbols: defaultdict[str, list[str]] = defaultdict(list)
+    for analysis in analyses.values():
+        for node in analysis_syntax(analysis).walk():
+            if isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+                symbols[node.name].append(f"{analysis.relative}:{node.lineno}")
+        for node in analysis.tree.body:
+            if isinstance(node, ast.ImportFrom):
+                for alias in node.names:
+                    symbols[alias.asname or alias.name].append(f"{analysis.relative}:{node.lineno}")
+    return symbols
+
+
 def _compiler_metrics(
     source: Mapping[str, Any], analyses: Mapping[str, SourceAnalysis]
 ) -> dict[str, Any]:
@@ -910,105 +1005,18 @@ def _compiler_metrics(
     from quorune.semantics import SemanticRegistry
 
     semantic_card_programs = SemanticRegistry().card_programs()
-
-    def target_effect_assurance_summary(
-        report: Mapping[str, Any],
-    ) -> dict[str, Any]:
-        assurance = report.get("target_effect_corpus_assurance")
-        if not isinstance(assurance, Mapping):
-            return {"present": False}
-        return {
-            "present": True,
-            "fingerprint": assurance.get("fingerprint"),
-            "grammar_source_fingerprint": assurance.get(
-                "grammar_source_fingerprint"
-            ),
-            "identity_fingerprint": assurance.get("identity_fingerprint"),
-            "total_nodes": assurance.get("total_nodes"),
-            "total_cards": assurance.get("total_cards"),
-            "exact_nodes": assurance.get("exact_nodes"),
-            "exact_cards_with_template": assurance.get(
-                "exact_cards_with_template"
-            ),
-            "shape_count": assurance.get("shape_count"),
-            "contract_fingerprint": (
-                assurance.get("synthetic_contract", {}).get("fingerprint")
-                if isinstance(assurance.get("synthetic_contract"), Mapping)
-                else None
-            ),
-        }
     trust_basis_counts = Counter(
-        str(program.trust_closure["trust_basis"])
-        for program in semantic_card_programs
+        str(program.trust_closure["trust_basis"]) for program in semantic_card_programs
     )
-    capability_rows = {
-        str(row["id"]): row for row in capabilities["capabilities"]
-    }
-    capability_statuses = Counter(
-        str(row["status"]) for row in capability_rows.values()
-    )
-    dependency_statuses = Counter(
-        str(row["dependency_fail_closed_status"])
-        for row in capability_rows.values()
-    )
-    implementation_mutation_statuses = Counter(
-        str(row["implementation_mutation_status"])
-        for row in capability_rows.values()
-    )
-    evidence_classes = Counter(
-        str(row["evidence_class"])
-        for row in capability_evidence["declarations"]
-    )
-    aggregate_rows = []
-    for aggregate in capabilities["aggregates"]:
-        referenced = [
-            capability_rows[str(capability_id)]
-            for capability_id in aggregate["capabilities"]
-        ]
-        aggregate_rows.append(
-            {
-                "mechanic_id": aggregate["mechanic_id"],
-                "trusted": all(
-                    row["status"] == "trusted" for row in referenced
-                ),
-                "capability_count": len(referenced),
-                "blocked_capabilities": sorted(
-                    str(row["id"])
-                    for row in referenced
-                    if row["status"] != "trusted"
-                ),
-            }
-        )
-    capability_fingerprint = hashlib.sha256(
-        json.dumps(
-            capabilities,
-            sort_keys=True,
-            separators=(",", ":"),
-            ensure_ascii=False,
-        ).encode("utf-8")
-    ).hexdigest()
-    symbols: defaultdict[str, list[str]] = defaultdict(list)
-    for analysis in analyses.values():
-        for node in analysis_syntax(analysis).walk():
-            if isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
-                symbols[node.name].append(f"{analysis.relative}:{node.lineno}")
-        for node in analysis.tree.body:
-            if isinstance(node, ast.ImportFrom):
-                for alias in node.names:
-                    symbols[alias.asname or alias.name].append(f"{analysis.relative}:{node.lineno}")
-    stages = []
-    for stage in source["compiler_stages"]:
-        evidence = {
-            symbol: sorted(symbols.get(symbol, []))
-            for symbol in stage["evidence_symbols"]
+    symbols = _collect_compiler_symbols(analyses)
+    stages = [
+        {
+            **stage,
+            "evidence": (evidence := {symbol: sorted(symbols.get(symbol, [])) for symbol in stage["evidence_symbols"]}),
+            "all_configured_evidence_present": all(evidence.values()) if evidence else False,
         }
-        stages.append(
-            {
-                **stage,
-                "evidence": evidence,
-                "all_configured_evidence_present": all(evidence.values()) if evidence else False,
-            }
-        )
+        for stage in source["compiler_stages"]
+    ]
     return {
         "current_ir": (
             "OracleCardIR lowered to canonical CardProgram V2 with a derived "
@@ -1018,9 +1026,7 @@ def _compiler_metrics(
         "card_program": {
             "schema_version": card_program_schema["properties"]["schema_version"]["const"],
             "required_card_fields": len(card_program_schema["required"]),
-            "required_ability_fields": len(
-                card_program_schema["$defs"]["ability"]["required"]
-            ),
+            "required_ability_fields": len(card_program_schema["$defs"]["ability"]["required"]),
             "schema": CARD_PROGRAM_SCHEMA.relative_to(ROOT).as_posix(),
             "model": "quorune/card_programs/model.py",
             "adapter": "quorune/card_programs/adapters.py",
@@ -1034,76 +1040,23 @@ def _compiler_metrics(
         },
         "compiler_version": oracle.get("compiler_version"),
         "compiler_module": "quorune/oracle_ir.py",
-        "compiler_module_physical_lines": len(
-            analyses["quorune/oracle_ir.py"].text.splitlines()
-        ),
-        "compiler_module_logical_lines": len(
-            analyses["quorune/oracle_ir.py"].logical_lines
-        ),
+        "compiler_module_physical_lines": len(analyses["quorune/oracle_ir.py"].text.splitlines()),
+        "compiler_module_logical_lines": len(analyses["quorune/oracle_ir.py"].logical_lines),
         "stages": stages,
         "target_effect_corpus_assurance": {
-            "full": target_effect_assurance_summary(oracle),
-            "commander": target_effect_assurance_summary(commander),
+            "full": _target_effect_assurance_summary(oracle),
+            "commander": _target_effect_assurance_summary(commander),
             "source": "coverage/oracle-coverage-commander.json",
         },
-        "full_oracle": {
-            "snapshot": oracle.get("card_data_snapshot"),
-            "total_oracle_ids": oracle.get("total_oracle_ids"),
-            "total_faces": oracle.get("total_faces"),
-            "status_counts": oracle.get("status_counts"),
-            "exact_fraction": oracle.get("exact_fraction"),
-            "material_residuals": oracle.get("material_residuals"),
-            "residual_kinds": oracle.get("residual_kinds"),
-            "template_count": len(oracle.get("templates", {})),
-            "current_snapshot_complete": oracle.get("current_snapshot_complete"),
-        },
-        "commander_legal_oracle": {
-            "snapshot": commander.get("card_data_snapshot"),
-            "total_oracle_ids": commander.get("total_oracle_ids"),
-            "total_faces": commander.get("total_faces"),
-            "status_counts": commander.get("status_counts"),
-            "exact_fraction": commander.get("exact_fraction"),
-            "material_residuals": commander.get("material_residuals"),
-            "residual_kinds": commander.get("residual_kinds"),
-            "template_count": len(commander.get("templates", {})),
-            "current_snapshot_complete": commander.get("current_snapshot_complete"),
-        },
+        "full_oracle": _oracle_scope_summary(oracle),
+        "commander_legal_oracle": _oracle_scope_summary(commander),
         "mechanic_contracts": {
             "total": mechanics.get("total_mechanics"),
             "trusted": mechanics.get("trusted_mechanics"),
             "status_counts": mechanics.get("status_counts"),
             "current_snapshot_complete": mechanics.get("current_snapshot_complete"),
         },
-        "rule_capabilities": {
-            "schema_version": capabilities["schema_version"],
-            "registry_version": capabilities["registry_version"],
-            "effective_date": capabilities["effective_date"],
-            "source_sha256": capabilities["source_sha256"],
-            "fingerprint": capability_fingerprint,
-            "total": len(capability_rows),
-            "status_counts": dict(sorted(capability_statuses.items())),
-            "dependency_fail_closed_status_counts": dict(
-                sorted(dependency_statuses.items())
-            ),
-            "implementation_mutation_status_counts": dict(
-                sorted(implementation_mutation_statuses.items())
-            ),
-            "evidence": {
-                "fingerprint": capability_evidence["fingerprint"],
-                "registry_fingerprint": capability_evidence[
-                    "registry_fingerprint"
-                ],
-                "declaration_source_fingerprint": capability_evidence[
-                    "declaration_source_fingerprint"
-                ],
-                "declaration_count": len(
-                    capability_evidence["declarations"]
-                ),
-                "class_counts": dict(sorted(evidence_classes.items())),
-            },
-            "profiles": capabilities["profiles"],
-            "aggregates": aggregate_rows,
-        },
+        "rule_capabilities": _rule_capability_metrics(capabilities, capability_evidence),
     }
 
 
@@ -1479,409 +1432,384 @@ def _debt_trend_lines(architecture: Mapping[str, Any]) -> list[str]:
     return lines
 
 
+def _arch_baseline_and_engine_lines(
+    report: Mapping[str, Any],
+    architecture: Mapping[str, Any],
+    production: Mapping[str, Any],
+    engine: Mapping[str, Any],
+) -> list[str]:
+    return [
+        "# Architecture debt status",
+        "",
+        "This generated migration dashboard measures the evaluated source tree "
+        "against the durable guard baseline and preserves historical observations "
+        "as explicitly historical. It does not claim architectural completion, "
+        "rules completeness, or universal card support.",
+        "",
+        "## Baseline coordinates",
+        "",
+        "- Historical observation (not current head): "
+        f"`{report['coordinates']['historical_audit_observation']['observation_id']}`",
+        "- Historical baseline main commit: "
+        f"`{report['coordinates']['durable_program_baseline']['main_commit']}`",
+        "- Evaluated source-tree fingerprint: "
+        f"`{report['coordinates']['evaluated_source_tree']['fingerprint']}`",
+        f"- Package: `{report['coordinates']['package_version']}`",
+        "- Historical CI run: "
+        f"[{report['coordinates']['historical_audit_observation']['certification']['run_id']}]"
+        f"({report['coordinates']['historical_audit_observation']['certification']['url']}) — "
+        f"`{report['coordinates']['historical_audit_observation']['certification']['status']}`",
+        "- Live feature/main/certification/Slot A/Slot B coordinates: "
+        "`simctl architecture owners`",
+        f"- Production scope: {production['file_count']} files, "
+        f"{production['physical_lines']:,} physical lines, "
+        f"{production['logical_lines']:,} logical lines",
+        "",
+        "## Central engine debt",
+        "",
+        f"- `engine.py`: {engine['physical_lines']:,} physical / "
+        f"{engine['logical_lines']:,} logical lines",
+        f"- Methods: {engine['public_methods']} public, "
+        f"{engine['private_methods']} private, {engine['dunder_methods']} dunder",
+        f"- Cross-subsystem responsibility groups: "
+        f"{engine['cross_subsystem_responsibility_count']}",
+        f"- Direct GameState-write heuristic: "
+        f"{architecture['direct_game_state_write_heuristic']['count']} locations",
+        f"- Semantic-operation branches: "
+        f"{architecture['semantic_operation_branches']['count']}",
+        f"- Registered typed semantic handlers: "
+        f"{architecture['semantic_handlers']['registered_handler_count']} "
+        f"across {architecture['semantic_handlers']['registered_operation_count']} "
+        "operations",
+        f"- Registered typed runtime components: "
+        f"{architecture['semantic_handlers']['registered_runtime_handler_count']}",
+        f"- Remaining legacy `apply_effect` branches: "
+        f"{architecture['semantic_handlers']['legacy_apply_effect_branch_count']}",
+        f"- Registered operations still intercepted by engine string dispatch: "
+        f"{len(architecture['semantic_handlers']['registered_operations_still_in_legacy_dispatch'])}",
+        "- Prohibited fixed card-identity dispatches: "
+        f"{architecture['card_identity_flow']['counts']['prohibited_identity_dispatch_count']}",
+        "- Card identities are permitted as typed data, compiler binding, display "
+        "metadata, generated provenance, reviewed overrides, and exact historical "
+        "compatibility; they are prohibited as generic implementation authority.",
+        f"- Oracle-ID literals in Python production code: "
+        f"{architecture['oracle_id_literals']['count']}",
+        "- The Oracle-ID literal ratchet independently protects literal identity "
+        "leakage and historical debt; it is not a substitute for behavior-flow "
+        "analysis.",
+        f"- Card-named helpers: {len(architecture['card_named_helpers'])}",
+        f"- Modules above the {production['review_thresholds']['module_logical_lines_review']:,}-logical-line review threshold: "
+        f"{production['oversized_module_count']}",
+        f"- Functions/methods above the {production['review_thresholds']['function_logical_lines_review']:,}-logical-line review threshold: "
+        f"{production['oversized_function_and_method_count']}",
+        "- Identity-flow analysis is bounded to declared source and sink shapes "
+        "within one module or function; its exact limitations are serialized in "
+        "the JSON inventory.",
+    ]
+
+
+def _arch_ownership_and_queue_lines(
+    architecture: Mapping[str, Any],
+    write_ownership: Mapping[str, Any],
+    runtime_text: Mapping[str, Any],
+    interaction_baseline: Mapping[str, Any],
+) -> list[str]:
+    lines = [
+        "",
+        "## Direct GameState-write ownership",
+        "",
+        f"- Total heuristic locations: {write_ownership['total_detected_writes']}",
+        f"- Engine-local locations: {write_ownership['writes_in_commander_engine']}",
+        f"- Canonical-owner locations: {write_ownership['writes_in_canonical_owners']}",
+        f"- Grandfathered engine debt: {write_ownership['grandfathered_engine_writes']}",
+        f"- Unowned locations: {write_ownership['unowned_writes']}",
+        f"- New / removed / migrated identities versus the guard baseline: "
+        f"{len(write_ownership['newly_added_writes'])} / "
+        f"{len(write_ownership['removed_writes'])} / "
+        f"{len(write_ownership['migrated_writes'])}",
+        "",
+        "| Classification | Locations |",
+        "|---|---:|",
+        *(f"| `{classification}` | {count} |" for classification, count in write_ownership["by_classification"].items()),
+        "",
+        "## Runtime Oracle-text access",
+        "",
+        f"- Total structurally detected accesses: {runtime_text['total_accesses']}",
+        "- Prohibited production runtime interpretation: "
+        f"{runtime_text['prohibited_runtime_interpretation_count']}",
+        "",
+        "| Classification | Accesses |",
+        "|---|---:|",
+        *(f"| `{classification}` | {count} |" for classification, count in runtime_text["by_classification"].items()),
+        "",
+        "## Deterministic owner-migration queue",
+        "",
+        "| Priority | Subsystem | Score | Engine writes | Runtime-text reads |",
+        "|---:|---|---:|---:|---:|",
+        *(
+            f"| {item['priority']} | `{item['subsystem']}` | {item['score']} | "
+            f"{item['engine_direct_writes']} | {item['runtime_oracle_text_reads']} |"
+            for item in architecture["migration_queue"]
+        ),
+    ]
+    if interaction_baseline["available"]:
+        lines.extend([
+            "",
+            "## Interaction-assurance starting baseline",
+            "",
+            f"- High-risk pairs: {interaction_baseline['covered_high_risk_pairs']} covered / "
+            f"{interaction_baseline['applicable_high_risk_pairs']} applicable "
+            f"({interaction_baseline['uncovered_high_risk_pairs']} uncovered)",
+            f"- All applicable piece pairs: {interaction_baseline['covered_piece_pairs']} covered / "
+            f"{interaction_baseline['applicable_piece_pairs']} applicable",
+            f"- Source: `{interaction_baseline['source']}` "
+            f"(`{interaction_baseline['source_fingerprint']}`)",
+        ])
+    return lines
+
+
+def _arch_tables_and_footer_lines(
+    architecture: Mapping[str, Any],
+    production: Mapping[str, Any],
+    engine: Mapping[str, Any],
+    tests: Mapping[str, Any],
+    docs: Mapping[str, Any],
+) -> list[str]:
+    return [
+        "",
+        "## Largest production modules",
+        "",
+        "| File | Language | Physical | Logical |",
+        "|---|---:|---:|---:|",
+        *(
+            f"| `{module['file']}` | {module['language']} | "
+            f"{module['physical_lines']:,} | {module['logical_lines']:,} |"
+            for module in production["modules"][:15]
+        ),
+        "",
+        "## Largest functions and methods",
+        "",
+        "| Symbol | File:line | Logical | Physical |",
+        "|---|---|---:|---:|",
+        *(
+            f"| `{item['symbol']}` | `{item['file']}:{item['line']}` | "
+            f"{item['logical_lines']} | {item['physical_lines']} |"
+            for item in production["largest_functions_and_methods"][:15]
+        ),
+        "",
+        "## Engine responsibility spread",
+        "",
+        "| Responsibility | Matched methods |",
+        "|---|---:|",
+        *(f"| `{item['id']}` | {item['method_count']} |" for item in engine["responsibility_groups"]),
+        "",
+        "## Missing dedicated ownership",
+        "",
+        *(f"- `{value}`" for value in architecture["missing_dedicated_owners"]),
+        "",
+        "These are review classifications from the machine-readable source, not "
+        "automatic proof that an extraction boundary is correct.",
+        "",
+        "## Test classes",
+        "",
+        f"- Python discovered: {tests['python']['discovered_total']:,}",
+        f"- Conventional Python cases: {tests['python']['conventional_ast_cases']:,}",
+        f"- Inherited Python cases: {tests['python']['inherited_cases']:,}",
+        f"- Generated CR conformance cases: {tests['python']['generated_rule_conformance_cases']:,}",
+        f"- Playwright journeys: {tests['browser']['playwright_e2e_journeys']}",
+        f"- Browser unit cases: {tests['browser']['node_unit_cases']}",
+        f"- Dedicated property suite: {str(tests['property_and_fuzz']['dedicated_property_suite']).lower()}",
+        f"- Mutation score: {tests['mutation_testing']['mutation_score']}",
+        f"- Focused executable mutation suite: {str(tests['mutation_testing']['focused_executable_suite']).lower()}",
+        f"- Capability mutation declarations: {tests['mutation_testing']['capability_mutation_declarations']}",
+        f"- Performance baseline: `{tests['performance_benchmarks']['baseline']}` "
+        f"({tests['performance_benchmarks']['scenario_count']} scenarios; latency observational)",
+        "",
+        "## Documentation drift",
+        "",
+        f"- Required: {docs['required_count']}",
+        f"- Present after generated audit outputs: {docs['present_count']}",
+        f"- Missing: {docs['missing_count']}",
+        f"- Metadata complete: {docs['metadata_complete_count']}",
+        "",
+        "The authoritative index, metadata, internal-link, stale-claim, and "
+        "ADR policies are enforced by `scripts/validate_documentation.py`. "
+        "Detailed document records remain in `coverage/architecture-audit.json`.",
+        "",
+        "## Regeneration",
+        "",
+        "```bash",
+        "python scripts/update_architecture_audit.py --write",
+        "python scripts/update_architecture_audit.py --check",
+        "```",
+        "",
+    ]
+
+
 def render_architecture_status(report: Mapping[str, Any]) -> str:
     architecture = report["architecture"]
     production = architecture["production"]
     engine = architecture["engine"]
-    write_ownership = architecture["direct_game_state_write_ownership"]
-    runtime_text = architecture["runtime_oracle_text_access"]
-    interaction_baseline = architecture["interaction_assurance_baseline"]
-    docs = report["documentation"]
-    tests = report["tests"]
     lines = _metadata_lines(
         "Architecture debt status",
         "coverage/architecture-audit.json",
         "maintainers and rules contributors",
         report["audit"]["baseline_main_commit"],
     )
-    lines.extend(
-        [
-            "# Architecture debt status",
-            "",
-            "This generated migration dashboard measures the evaluated source tree "
-            "against the durable guard baseline and preserves historical observations "
-            "as explicitly historical. It does not claim architectural completion, "
-            "rules completeness, or universal card support.",
-            "",
-            "## Baseline coordinates",
-            "",
-            "- Historical observation (not current head): "
-            f"`{report['coordinates']['historical_audit_observation']['observation_id']}`",
-            "- Historical baseline main commit: "
-            f"`{report['coordinates']['durable_program_baseline']['main_commit']}`",
-            "- Evaluated source-tree fingerprint: "
-            f"`{report['coordinates']['evaluated_source_tree']['fingerprint']}`",
-            f"- Package: `{report['coordinates']['package_version']}`",
-            "- Historical CI run: "
-            f"[{report['coordinates']['historical_audit_observation']['certification']['run_id']}]"
-            f"({report['coordinates']['historical_audit_observation']['certification']['url']}) — "
-            f"`{report['coordinates']['historical_audit_observation']['certification']['status']}`",
-            "- Live feature/main/certification/Slot A/Slot B coordinates: "
-            "`simctl architecture owners`",
-            f"- Production scope: {production['file_count']} files, "
-            f"{production['physical_lines']:,} physical lines, "
-            f"{production['logical_lines']:,} logical lines",
-            "",
-            "## Central engine debt",
-            "",
-            f"- `engine.py`: {engine['physical_lines']:,} physical / "
-            f"{engine['logical_lines']:,} logical lines",
-            f"- Methods: {engine['public_methods']} public, "
-            f"{engine['private_methods']} private, {engine['dunder_methods']} dunder",
-            f"- Cross-subsystem responsibility groups: "
-            f"{engine['cross_subsystem_responsibility_count']}",
-            f"- Direct GameState-write heuristic: "
-            f"{architecture['direct_game_state_write_heuristic']['count']} locations",
-            f"- Semantic-operation branches: "
-            f"{architecture['semantic_operation_branches']['count']}",
-            f"- Registered typed semantic handlers: "
-            f"{architecture['semantic_handlers']['registered_handler_count']} "
-            f"across {architecture['semantic_handlers']['registered_operation_count']} "
-            "operations",
-            f"- Registered typed runtime components: "
-            f"{architecture['semantic_handlers']['registered_runtime_handler_count']}",
-            f"- Remaining legacy `apply_effect` branches: "
-            f"{architecture['semantic_handlers']['legacy_apply_effect_branch_count']}",
-            f"- Registered operations still intercepted by engine string dispatch: "
-            f"{len(architecture['semantic_handlers']['registered_operations_still_in_legacy_dispatch'])}",
-            "- Prohibited fixed card-identity dispatches: "
-            f"{architecture['card_identity_flow']['counts']['prohibited_identity_dispatch_count']}",
-            "- Card identities are permitted as typed data, compiler binding, display "
-            "metadata, generated provenance, reviewed overrides, and exact historical "
-            "compatibility; they are prohibited as generic implementation authority.",
-            f"- Oracle-ID literals in Python production code: "
-            f"{architecture['oracle_id_literals']['count']}",
-            "- The Oracle-ID literal ratchet independently protects literal identity "
-            "leakage and historical debt; it is not a substitute for behavior-flow "
-            "analysis.",
-            f"- Card-named helpers: {len(architecture['card_named_helpers'])}",
-            f"- Modules above the {production['review_thresholds']['module_logical_lines_review']:,}-logical-line review threshold: "
-            f"{production['oversized_module_count']}",
-            f"- Functions/methods above the {production['review_thresholds']['function_logical_lines_review']:,}-logical-line review threshold: "
-            f"{production['oversized_function_and_method_count']}",
-            "- Identity-flow analysis is bounded to declared source and sink shapes "
-            "within one module or function; its exact limitations are serialized in "
-            "the JSON inventory.",
-        ]
-    )
-    lines.extend(
-        [
-            "",
-            "## Direct GameState-write ownership",
-            "",
-            f"- Total heuristic locations: {write_ownership['total_detected_writes']}",
-            f"- Engine-local locations: {write_ownership['writes_in_commander_engine']}",
-            f"- Canonical-owner locations: {write_ownership['writes_in_canonical_owners']}",
-            f"- Grandfathered engine debt: {write_ownership['grandfathered_engine_writes']}",
-            f"- Unowned locations: {write_ownership['unowned_writes']}",
-            f"- New / removed / migrated identities versus the guard baseline: "
-            f"{len(write_ownership['newly_added_writes'])} / "
-            f"{len(write_ownership['removed_writes'])} / "
-            f"{len(write_ownership['migrated_writes'])}",
-            "",
-            "| Classification | Locations |",
-            "|---|---:|",
-        ]
-    )
-    for classification, count in write_ownership["by_classification"].items():
-        lines.append(f"| `{classification}` | {count} |")
-    lines.extend(
-        [
-            "",
-            "## Runtime Oracle-text access",
-            "",
-            f"- Total structurally detected accesses: {runtime_text['total_accesses']}",
-            "- Prohibited production runtime interpretation: "
-            f"{runtime_text['prohibited_runtime_interpretation_count']}",
-            "",
-            "| Classification | Accesses |",
-            "|---|---:|",
-        ]
-    )
-    for classification, count in runtime_text["by_classification"].items():
-        lines.append(f"| `{classification}` | {count} |")
-    lines.extend(
-        [
-            "",
-            "## Deterministic owner-migration queue",
-            "",
-            "| Priority | Subsystem | Score | Engine writes | Runtime-text reads |",
-            "|---:|---|---:|---:|---:|",
-        ]
-    )
-    for item in architecture["migration_queue"]:
-        lines.append(
-            f"| {item['priority']} | `{item['subsystem']}` | {item['score']} | "
-            f"{item['engine_direct_writes']} | {item['runtime_oracle_text_reads']} |"
-        )
-    if interaction_baseline["available"]:
-        lines.extend(
-            [
-                "",
-                "## Interaction-assurance starting baseline",
-                "",
-                f"- High-risk pairs: {interaction_baseline['covered_high_risk_pairs']} covered / "
-                f"{interaction_baseline['applicable_high_risk_pairs']} applicable "
-                f"({interaction_baseline['uncovered_high_risk_pairs']} uncovered)",
-                f"- All applicable piece pairs: {interaction_baseline['covered_piece_pairs']} covered / "
-                f"{interaction_baseline['applicable_piece_pairs']} applicable",
-                f"- Source: `{interaction_baseline['source']}` "
-                f"(`{interaction_baseline['source_fingerprint']}`)",
-            ]
-        )
+    lines.extend(_arch_baseline_and_engine_lines(report, architecture, production, engine))
+    lines.extend(_arch_ownership_and_queue_lines(
+        architecture,
+        architecture["direct_game_state_write_ownership"],
+        architecture["runtime_oracle_text_access"],
+        architecture["interaction_assurance_baseline"],
+    ))
     lines.extend(_debt_trend_lines(architecture))
-    lines.extend(
-        [
-            "",
-            "## Largest production modules",
-            "",
-            "| File | Language | Physical | Logical |",
-            "|---|---:|---:|---:|",
-        ]
-    )
-    for module in production["modules"][:15]:
-        lines.append(
-            f"| `{module['file']}` | {module['language']} | "
-            f"{module['physical_lines']:,} | {module['logical_lines']:,} |"
-        )
-    lines.extend(
-        [
-            "",
-            "## Largest functions and methods",
-            "",
-            "| Symbol | File:line | Logical | Physical |",
-            "|---|---|---:|---:|",
-        ]
-    )
-    for item in production["largest_functions_and_methods"][:15]:
-        lines.append(
-            f"| `{item['symbol']}` | `{item['file']}:{item['line']}` | "
-            f"{item['logical_lines']} | {item['physical_lines']} |"
-        )
-    lines.extend(
-        [
-            "",
-            "## Engine responsibility spread",
-            "",
-            "| Responsibility | Matched methods |",
-            "|---|---:|",
-        ]
-    )
-    for item in engine["responsibility_groups"]:
-        lines.append(f"| `{item['id']}` | {item['method_count']} |")
-    lines.extend(
-        [
-            "",
-            "## Missing dedicated ownership",
-            "",
-            *(
-                f"- `{value}`"
-                for value in architecture["missing_dedicated_owners"]
-            ),
-            "",
-            "These are review classifications from the machine-readable source, not "
-            "automatic proof that an extraction boundary is correct.",
-            "",
-            "## Test classes",
-            "",
-            f"- Python discovered: {tests['python']['discovered_total']:,}",
-            f"- Conventional Python cases: "
-            f"{tests['python']['conventional_ast_cases']:,}",
-            f"- Inherited Python cases: {tests['python']['inherited_cases']:,}",
-            f"- Generated CR conformance cases: "
-            f"{tests['python']['generated_rule_conformance_cases']:,}",
-            f"- Playwright journeys: {tests['browser']['playwright_e2e_journeys']}",
-            f"- Browser unit cases: {tests['browser']['node_unit_cases']}",
-            f"- Dedicated property suite: "
-            f"{str(tests['property_and_fuzz']['dedicated_property_suite']).lower()}",
-            f"- Mutation score: {tests['mutation_testing']['mutation_score']}",
-            f"- Focused executable mutation suite: "
-            f"{str(tests['mutation_testing']['focused_executable_suite']).lower()}",
-            f"- Capability mutation declarations: "
-            f"{tests['mutation_testing']['capability_mutation_declarations']}",
-            f"- Performance baseline: "
-            f"`{tests['performance_benchmarks']['baseline']}` "
-            f"({tests['performance_benchmarks']['scenario_count']} scenarios; "
-            "latency observational)",
-            "",
-            "## Documentation drift",
-            "",
-            f"- Required: {docs['required_count']}",
-            f"- Present after generated audit outputs: {docs['present_count']}",
-            f"- Missing: {docs['missing_count']}",
-            f"- Metadata complete: {docs['metadata_complete_count']}",
-            "",
-            "The authoritative index, metadata, internal-link, stale-claim, and "
-            "ADR policies are enforced by `scripts/validate_documentation.py`. "
-            "Detailed document records remain in `coverage/architecture-audit.json`.",
-            "",
-            "## Regeneration",
-            "",
-            "```bash",
-            "python scripts/update_architecture_audit.py --write",
-            "python scripts/update_architecture_audit.py --check",
-            "```",
-            "",
-        ]
-    )
+    lines.extend(_arch_tables_and_footer_lines(architecture, production, engine, report["tests"], report["documentation"]))
     return "\n".join(lines)
+
+
+def _compiler_overview_lines(compiler: Mapping[str, Any], card_program: Mapping[str, Any]) -> list[str]:
+    return [
+        "# Compiler coverage status",
+        "",
+        "This generated report describes only the pinned Oracle corpus and current "
+        "compiler. Exact compilation is not the same as complete game-behavior proof.",
+        "",
+        "## Current representation",
+        "",
+        f"- Compiler: `{compiler['compiler_version']}`",
+        f"- Runtime IR: {compiler['current_ir']}",
+        f"- CardProgram V2 present: {str(compiler['card_program_v2_present']).lower()}",
+        f"- Compiler module: {compiler['compiler_module_physical_lines']:,} physical / "
+        f"{compiler['compiler_module_logical_lines']:,} logical lines",
+        "",
+        "## Canonical CardProgram",
+        "",
+        f"- Schema version: `{card_program['schema_version']}`",
+        f"- Schema: `{card_program['schema']}`",
+        f"- Required card fields: {card_program['required_card_fields']}",
+        f"- Required per-ability fields: {card_program['required_ability_fields']}",
+        f"- Model: `{card_program['model']}`",
+        f"- Generated/reviewed adapter: `{card_program['adapter']}`",
+        f"- Runtime validator: `{card_program['validator']}`",
+        f"- Canonical reviewed registry CardPrograms: {card_program['semantic_registry_program_count']}",
+        f"- Intrinsic strict-capability-ready CardPrograms: {card_program['strict_capability_ready_count']}",
+        f"- Trust bases: `{json.dumps(card_program['trust_basis_counts'], sort_keys=True)}`",
+        "",
+        "## Stages",
+        "",
+        "| Stage | Current status | Evidence complete |",
+        "|---|---|---:|",
+        *(
+            f"| `{stage['id']}` | `{stage['current_status']}` | "
+            f"{str(stage['all_configured_evidence_present']).lower()} |"
+            for stage in compiler["stages"]
+        ),
+    ]
+
+
+def _compiler_capability_lines(capabilities: Mapping[str, Any]) -> list[str]:
+    lines = [
+        "",
+        "## Fine-grained capability registry",
+        "",
+        f"- Registry schema/version: `{capabilities['schema_version']}/{capabilities['registry_version']}`",
+        f"- Pinned rules effective date: `{capabilities['effective_date']}`",
+        f"- Registry fingerprint: `{capabilities['fingerprint']}`",
+        f"- Evidence fingerprint: `{capabilities['evidence']['fingerprint']}`",
+        f"- Explicit evidence declarations: {capabilities['evidence']['declaration_count']}",
+        f"- Capability records: {capabilities['total']}",
+        f"- Trusted records: {capabilities['status_counts'].get('trusted', 0)}",
+        f"- Blocked records: {capabilities['status_counts'].get('blocked', 0)}",
+        f"- Dependency fail-closed statuses: `{json.dumps(capabilities['dependency_fail_closed_status_counts'], sort_keys=True)}`",
+        f"- Implementation mutation statuses: `{json.dumps(capabilities['implementation_mutation_status_counts'], sort_keys=True)}`",
+        "",
+        "| Broad aggregate | Capability records | Trusted | Blocked members |",
+        "|---|---:|---:|---|",
+    ]
+    for aggregate in capabilities["aggregates"]:
+        blocked = ", ".join(f"`{value}`" for value in aggregate["blocked_capabilities"]) or "none"
+        lines.append(
+            f"| `{aggregate['mechanic_id']}` | {aggregate['capability_count']} | "
+            f"{str(aggregate['trusted']).lower()} | {blocked} |"
+        )
+    return lines
+
+
+def _compiler_corpus_and_footer_lines(
+    full: Mapping[str, Any],
+    commander: Mapping[str, Any],
+    semantics: Mapping[str, Any],
+) -> list[str]:
+    lines = [
+        "",
+        "## Pinned corpus accounting",
+        "",
+        "| Scope | Oracle IDs | Exact | Partial | Unresolved | Material residuals | Complete |",
+        "|---|---:|---:|---:|---:|---:|---:|",
+    ]
+    for label, value in (("Full Oracle", full), ("Commander legal", commander)):
+        status = value["status_counts"]
+        lines.append(
+            f"| {label} | {value['total_oracle_ids']:,} | {status['exact']:,} | "
+            f"{status['partial']:,} | {status['unresolved']:,} | "
+            f"{value['material_residuals']:,} | {str(value['current_snapshot_complete']).lower()} |"
+        )
+    lines.extend([
+        "",
+        "## Full-corpus residual kinds",
+        "",
+        "| Kind | Count |",
+        "|---|---:|",
+        *(
+            f"| `{kind}` | {count:,} |"
+            for kind, count in sorted(full["residual_kinds"].items(), key=lambda item: (-item[1], item[0]))
+        ),
+        "",
+        "## Semantic packs and implicit overrides",
+        "",
+        f"- Pack files: {semantics['pack_count']}",
+        f"- Program entries: {semantics['program_entries']}",
+        f"- Unique program keys: {semantics['unique_program_keys']}",
+        f"- Duplicate keys resolved by pack order: {semantics['duplicate_key_count']}",
+        f"- Unique Oracle IDs represented: {semantics['unique_oracle_ids']}",
+        f"- Card-specific operation names: {len(semantics['card_specific_operations'])}",
+        f"- Typed card-override boundary present: {str(semantics['typed_card_override_boundary_present']).lower()}",
+        f"- Explicit typed overrides: {semantics['explicit_typed_override_count']}",
+        "",
+        "## Snapshot fingerprints",
+        "",
+        f"- Oracle SHA-256: `{full['snapshot']['oracle_source_sha256']}`",
+        f"- Rulings SHA-256: `{full['snapshot']['rulings_source_sha256']}`",
+        f"- Oracle updated: `{full['snapshot']['scryfall_oracle_updated_at']}`",
+        f"- Rulings updated: `{full['snapshot']['scryfall_rulings_updated_at']}`",
+        "",
+        "## Boundary",
+        "",
+        "The current compiler is partial and interleaved. Full-corpus exactness is "
+        "not claimed. Fine-grained closure spans the registered typed capabilities for "
+        "represented damage, draw, continuous-effect, attachment, mana, cast-timing, and "
+        "combat families; unregistered or blocked dependencies remain residual. CardProgram "
+        "V2 provides canonical aggregation, validation, and replay pinning, while broader "
+        "typed handlers and fully distinct compiler stages remain incremental work.",
+        "",
+    ])
+    return lines
 
 
 def render_compiler_status(report: Mapping[str, Any]) -> str:
     compiler = report["compiler"]
-    full = compiler["full_oracle"]
-    commander = compiler["commander_legal_oracle"]
-    capabilities = compiler["rule_capabilities"]
-    card_program = compiler["card_program"]
-    semantics = report["semantic_packs_and_overrides"]
     lines = _metadata_lines(
         "Compiler coverage status",
         "coverage/architecture-audit.json",
         "compiler and rules contributors",
         report["audit"]["baseline_main_commit"],
     )
-    lines.extend(
-        [
-            "# Compiler coverage status",
-            "",
-            "This generated report describes only the pinned Oracle corpus and current "
-            "compiler. Exact compilation is not the same as complete game-behavior proof.",
-            "",
-            "## Current representation",
-            "",
-            f"- Compiler: `{compiler['compiler_version']}`",
-            f"- Runtime IR: {compiler['current_ir']}",
-            f"- CardProgram V2 present: "
-            f"{str(compiler['card_program_v2_present']).lower()}",
-            f"- Compiler module: {compiler['compiler_module_physical_lines']:,} physical / "
-            f"{compiler['compiler_module_logical_lines']:,} logical lines",
-            "",
-            "## Canonical CardProgram",
-            "",
-            f"- Schema version: `{card_program['schema_version']}`",
-            f"- Schema: `{card_program['schema']}`",
-            f"- Required card fields: {card_program['required_card_fields']}",
-            f"- Required per-ability fields: {card_program['required_ability_fields']}",
-            f"- Model: `{card_program['model']}`",
-            f"- Generated/reviewed adapter: `{card_program['adapter']}`",
-            f"- Runtime validator: `{card_program['validator']}`",
-            f"- Canonical reviewed registry CardPrograms: "
-            f"{card_program['semantic_registry_program_count']}",
-            f"- Intrinsic strict-capability-ready CardPrograms: "
-            f"{card_program['strict_capability_ready_count']}",
-            f"- Trust bases: `{json.dumps(card_program['trust_basis_counts'], sort_keys=True)}`",
-            "",
-            "## Stages",
-            "",
-            "| Stage | Current status | Evidence complete |",
-            "|---|---|---:|",
-        ]
-    )
-    for stage in compiler["stages"]:
-        lines.append(
-            f"| `{stage['id']}` | `{stage['current_status']}` | "
-            f"{str(stage['all_configured_evidence_present']).lower()} |"
-        )
-    lines.extend(
-        [
-            "",
-            "## Fine-grained capability registry",
-            "",
-            f"- Registry schema/version: "
-            f"`{capabilities['schema_version']}/{capabilities['registry_version']}`",
-            f"- Pinned rules effective date: `{capabilities['effective_date']}`",
-            f"- Registry fingerprint: `{capabilities['fingerprint']}`",
-            f"- Evidence fingerprint: "
-            f"`{capabilities['evidence']['fingerprint']}`",
-            f"- Explicit evidence declarations: "
-            f"{capabilities['evidence']['declaration_count']}",
-            f"- Capability records: {capabilities['total']}",
-            f"- Trusted records: "
-            f"{capabilities['status_counts'].get('trusted', 0)}",
-            f"- Blocked records: "
-            f"{capabilities['status_counts'].get('blocked', 0)}",
-            f"- Dependency fail-closed statuses: "
-            f"`{json.dumps(capabilities['dependency_fail_closed_status_counts'], sort_keys=True)}`",
-            f"- Implementation mutation statuses: "
-            f"`{json.dumps(capabilities['implementation_mutation_status_counts'], sort_keys=True)}`",
-            "",
-            "| Broad aggregate | Capability records | Trusted | Blocked members |",
-            "|---|---:|---:|---|",
-        ]
-    )
-    for aggregate in capabilities["aggregates"]:
-        blocked = ", ".join(
-            f"`{value}`" for value in aggregate["blocked_capabilities"]
-        ) or "none"
-        lines.append(
-            f"| `{aggregate['mechanic_id']}` | "
-            f"{aggregate['capability_count']} | "
-            f"{str(aggregate['trusted']).lower()} | {blocked} |"
-        )
-    lines.extend(
-        [
-            "",
-            "## Pinned corpus accounting",
-            "",
-            "| Scope | Oracle IDs | Exact | Partial | Unresolved | Material residuals | Complete |",
-            "|---|---:|---:|---:|---:|---:|---:|",
-        ]
-    )
-    for label, value in (("Full Oracle", full), ("Commander legal", commander)):
-        status = value["status_counts"]
-        lines.append(
-            f"| {label} | {value['total_oracle_ids']:,} | {status['exact']:,} | "
-            f"{status['partial']:,} | {status['unresolved']:,} | "
-            f"{value['material_residuals']:,} | "
-            f"{str(value['current_snapshot_complete']).lower()} |"
-        )
-    lines.extend(
-        [
-            "",
-            "## Full-corpus residual kinds",
-            "",
-            "| Kind | Count |",
-            "|---|---:|",
-        ]
-    )
-    for kind, count in sorted(
-        full["residual_kinds"].items(), key=lambda item: (-item[1], item[0])
-    ):
-        lines.append(f"| `{kind}` | {count:,} |")
-    lines.extend(
-        [
-            "",
-            "## Semantic packs and implicit overrides",
-            "",
-            f"- Pack files: {semantics['pack_count']}",
-            f"- Program entries: {semantics['program_entries']}",
-            f"- Unique program keys: {semantics['unique_program_keys']}",
-            f"- Duplicate keys resolved by pack order: {semantics['duplicate_key_count']}",
-            f"- Unique Oracle IDs represented: {semantics['unique_oracle_ids']}",
-            f"- Card-specific operation names: "
-            f"{len(semantics['card_specific_operations'])}",
-            f"- Typed card-override boundary present: "
-            f"{str(semantics['typed_card_override_boundary_present']).lower()}",
-            f"- Explicit typed overrides: {semantics['explicit_typed_override_count']}",
-            "",
-            "## Snapshot fingerprints",
-            "",
-            f"- Oracle SHA-256: `{full['snapshot']['oracle_source_sha256']}`",
-            f"- Rulings SHA-256: `{full['snapshot']['rulings_source_sha256']}`",
-            f"- Oracle updated: `{full['snapshot']['scryfall_oracle_updated_at']}`",
-            f"- Rulings updated: `{full['snapshot']['scryfall_rulings_updated_at']}`",
-            "",
-            "## Boundary",
-            "",
-            "The current compiler is partial and interleaved. Full-corpus exactness is "
-            "not claimed. Fine-grained closure spans the registered typed capabilities for "
-            "represented damage, draw, continuous-effect, attachment, mana, cast-timing, and "
-            "combat families; unregistered or blocked dependencies remain residual. CardProgram "
-            "V2 provides canonical aggregation, validation, and replay pinning, while broader "
-            "typed handlers and fully distinct compiler stages remain incremental work.",
-            "",
-        ]
-    )
+    lines.extend(_compiler_overview_lines(compiler, compiler["card_program"]))
+    lines.extend(_compiler_capability_lines(compiler["rule_capabilities"]))
+    lines.extend(_compiler_corpus_and_footer_lines(
+        compiler["full_oracle"], compiler["commander_legal_oracle"], report["semantic_packs_and_overrides"],
+    ))
     return "\n".join(lines)
 
 
@@ -2068,7 +1996,7 @@ def _source_readiness_errors(root: Path) -> list[str]:
     """Reject a source checkpoint before scheduling its broad matrices."""
     path = root / "coverage/architecture-audit.json"
     try:
-        report = json.loads(path.read_text(encoding="utf-8"))
+        report = read_json(path)
         observed = report["coordinates"]["evaluated_source_tree"]
     except (OSError, ValueError, KeyError, TypeError):
         return ["Architecture source receipt is missing or malformed"]
@@ -2097,7 +2025,7 @@ def main() -> int:
                 if not path.is_file() or path.stat().st_size == 0:
                     errors.append(f"Architecture output missing or empty: {path.relative_to(ROOT).as_posix()}")
             if not errors:
-                report = json.loads(JSON_OUTPUT.read_text(encoding="utf-8"))
+                report = read_json(JSON_OUTPUT)
                 if report.get("schema_version") != 3:
                     errors.append("Architecture audit schema_version is unsupported")
                 for path, expected in (

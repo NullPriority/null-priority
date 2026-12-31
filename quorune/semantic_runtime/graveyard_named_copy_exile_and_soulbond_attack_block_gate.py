@@ -8,24 +8,18 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import hashlib
-import random
-from typing import Any, Mapping, Sequence
+from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import (
-    shared_card_controller_0e92d43a as _card_controller,
-    shared_card_owner_b8fc6491 as _card_owner,
-    shared_card_record_for_1d70c5ca as _card_record_for,
-    shared_ensure_stats_list_789c30e6 as _ensure_stats_list,
-    shared_log_event_94dfe0c7 as _log_event,
-    shared_remove_from_all_zones_d4d1c28f as _remove_from_all_zones,
-    shared_resolve_state_87928090 as _resolve_state,
-)
-from .semantic_runtime_helpers_02 import (
-    shared_card_by_ref_fb1de3e9 as _card_by_ref,
-    shared_card_type_line_e0a3a392 as _card_type_line,
-)
+from .card_type_queries import card_record_for_oid_hasattr as _card_record_for
+from .event_logging import log_sink_event as _log_event
+from .state_access import card_controller as _card_controller, resolve_state as _resolve_state
+from .state_mutators import ensure_stats_list as _ensure_stats_list
+from .zone_move_intent import remove_from_all_player_zones as _remove_from_all_zones
+from .card_type_queries import card_type_line_card_ann_rec_oid_hasattr as _card_type_line
+from .card_lookup import card_by_ref as _card_by_ref
+from .library_shuffle import shuffle_library_in_place
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -122,9 +116,9 @@ def _card_name(host: Any, card: Any) -> str:
         try:
             data = eff(card)
             if isinstance(data, Mapping):
-                n = data.get("name")
-                if isinstance(n, str) and n.strip():
-                    return n.strip()
+                val = data.get("name")
+                if isinstance(val, str) and val.strip():
+                    return val.strip()
         except Exception:
             pass
     for attr in ("printed_name", "name"):
@@ -133,9 +127,9 @@ def _card_name(host: Any, card: Any) -> str:
             return val.strip()
     rec = _card_record_for(host, card)
     if rec is not None:
-        rn = getattr(rec, "name", None)
-        if isinstance(rn, str) and rn.strip():
-            return rn.strip()
+        val = getattr(rec, "name", None)
+        if isinstance(val, str) and val.strip():
+            return val.strip()
     return ""
 
 
@@ -340,19 +334,20 @@ def _shuffle_library_deterministic(host: Any, state: Any, player_id: str, source
     pstate = (getattr(state, "players", None) or {}).get(player_id)
     if pstate is None:
         return
-    zones = getattr(pstate, "zones", None) or {}
-    library = zones.get("library")
-    if not isinstance(library, list):
+    if not shuffle_library_in_place(
+        host,
+        player_id,
+        seed_fn=lambda _s, lib: int.from_bytes(
+            hashlib.sha256(
+                f"{player_id}:{source_ref}:{len(lib)}:{','.join(str(x) for x in lib)}".encode("utf-8")
+            ).digest()[:8],
+            "big",
+        ),
+        pstate_override=pstate,
+        skip_if_len_le_one=True,
+        rng_order="sink",
+    ):
         return
-    if len(library) > 1:
-        host_rng = getattr(host, "rng", None)
-        if host_rng is not None and hasattr(host_rng, "shuffle"):
-            host_rng.shuffle(library)
-        else:
-            seed_material = f"{player_id}:{source_ref}:{len(library)}:{','.join(str(x) for x in library)}"
-            digest = hashlib.sha256(seed_material.encode("utf-8")).digest()
-            seed_int = int.from_bytes(digest[:8], "big")
-            random.Random(seed_int).shuffle(library)
     stats = getattr(pstate, "stats", None)
     if not isinstance(stats, dict):
         stats = {}
@@ -400,8 +395,7 @@ def _card_is_on_battlefield(state: Any, card: Any) -> bool:
 def _card_is_creature(host: Any, card: Any) -> bool:
     if card is None:
         return False
-    types, _subtypes, _supertypes = _safe_type_parts(host, card)
-    return "creature" in types
+    return "creature" in _safe_type_parts(host, card)[0]
 
 
 def _collect_card_keywords(host: Any, card: Any) -> set[str]:

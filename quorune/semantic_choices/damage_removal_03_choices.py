@@ -31,8 +31,11 @@ from .model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    intent_completion,
+    requested_preparation,
+    shared_resolve_actor_d65c6cbd as _resolve_actor,
 )
-from .model import automatic_preparation, intent_completion, requested_preparation
 from ..semantic_runtime.damage_removal_sudden_tempt_runtime import (
     COLOR_CHOICES,
     SUDDEN_DEMISE_CAPABILITY,
@@ -46,36 +49,16 @@ from ..semantic_runtime.damage_removal_sudden_tempt_runtime import (
     SuddenDemiseIntent,
     TemptWithImmortalityFinalizeOpponentsIntent,
     TemptWithImmortalityReanimateIntent,
-    _card_by_object_id_or_ref,
     _current_turn_sequence,
     legal_graveyard_creatures,
     normalize_color,
     opponents_in_turn_order,
 )
-from .semantic_choice_helpers_01 import shared_resolve_actor_d65c6cbd as _resolve_actor
+from .response_extraction import shared_extract_optional_ref_for_keys
+from .response_ref_lists import shared_normalize_ref_list as _normalize_ref_list
 
 
 # === p2_b3_48_choices ===
-def _normalize_ref_list(raw: Any, legal_set: set[str], *, field_name: str) -> tuple[str, ...]:
-    if raw is None:
-        return ()
-    if isinstance(raw, str):
-        items = [raw]
-    elif isinstance(raw, (list, tuple)):
-        items = list(raw)
-    else:
-        raise SemanticChoiceError(f"{field_name} must be a list or tuple of object refs")
-    seen: set[str] = set()
-    result: list[str] = []
-    for item in items:
-        if type(item) is not str or not item:
-            raise SemanticChoiceError(f"{field_name} entries must be non-empty strings")
-        if item not in legal_set:
-            raise SemanticChoiceError(f"Illegal ref {item!r} in {field_name}")
-        if item not in seen:
-            seen.add(item)
-            result.append(item)
-    return tuple(result)
 
 
 # ---------------------------------------------------------------------------
@@ -532,59 +515,30 @@ P2_B3_48_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 
 # === p2_b4_55_choices ===
-def _resolve_source_ids(effect: Mapping[str, Any], context: Any) -> tuple[str, str]:
-    source_ref = str(effect.get("_source_ref") or "")
-    source_oid = str(effect.get("_source_object_id") or "")
-    if source_ref and not source_oid:
-        card = _card_by_object_id_or_ref(context, source_ref)
-        if card is not None:
-            source_oid = str(getattr(card, "object_id", "") or "")
-    elif source_oid and not source_ref:
-        card = _card_by_object_id_or_ref(context, source_oid)
-        if card is not None:
-            source_ref = str(getattr(card, "ref", "") or "")
-    return source_oid, source_ref
+from .context import shared_resolve_choice_source_ids as _resolve_source_ids
+from .response_extraction import shared_extract_normalized_mode_for_keys
 
 
 def _extract_color(response: Any) -> str:
-    if isinstance(response, str):
-        norm = normalize_color(response)
+    def _norm(value: str) -> str:
+        norm = normalize_color(value)
         if norm is None:
-            raise SemanticChoiceError(f"Illegal color for {SUDDEN_DEMISE_NAME}: {response!r}")
+            raise SemanticChoiceError(f"Illegal color for {SUDDEN_DEMISE_NAME}: {value!r}")
         return norm[0]
-    if isinstance(response, Mapping):
-        for key in ("chosen_color", "color", "value", "choice"):
-            if key in response and response[key] is not None:
-                return _extract_color(response[key])
-    raise SemanticChoiceError(f"Unsupported color response: {type(response).__name__}")
+
+    return shared_extract_normalized_mode_for_keys(
+        response, ("chosen_color", "color", "value", "choice"), _norm,
+        recursive=True, skip_none_in_mapping=True, error_template="Unsupported color response: {type}",
+    )
 
 
 def _extract_optional_ref(response: Any, field_name: str) -> str | None:
-    if response is None:
-        return None
-    if isinstance(response, str):
-        return response or None
-    if isinstance(response, (list, tuple)):
-        for item in response:
-            if item is not None and str(item):
-                return str(item)
-        return None
-    if isinstance(response, Mapping):
-        for key in (
-            field_name,
-            "chosen_ref",
-            "selected_refs",
-            "target_refs",
-            "refs",
-            "selected_ref",
-            "object_ref",
-        ):
-            if key in response:
-                return _extract_optional_ref(response[key], field_name)
-        if response.get("decline") is True or response.get("skip") is True:
-            return None
-        return None
-    raise SemanticChoiceError(f"Unsupported choice response: {type(response).__name__}")
+    return shared_extract_optional_ref_for_keys(
+        response,
+        field_name,
+        ("chosen_ref", "selected_refs", "target_refs", "refs", "selected_ref", "object_ref"),
+        check_decline=True,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -968,240 +922,276 @@ class TemptWithImmortalityChoiceHandler:
         phase = str(effect.get("phase") or "controller_first")
 
         if phase == "controller_first":
-            legal = legal_graveyard_creatures(context, controller)
-            opponents = opponents_in_turn_order(context, controller)
-            if not legal:
-                prepend = (
-                    (
-                        _next_opponent_effect(
-                            controller=controller,
-                            source_oid=source_oid,
-                            source_ref=source_ref,
-                            opponent_queue=opponents,
-                            opponent_decisions=(),
-                        ),
-                    )
-                    if opponents
-                    else ()
-                )
-                return automatic_preparation(
-                    continuation_effect=None,
-                    reason="controller_graveyard_empty",
-                    prepend_effects=prepend,
-                )
-            choice = ObjectChoice(
-                field_name="chosen_ref",
-                legal_refs=legal,
-                zones=("graveyard",),
-            )
-            request = SemanticChoiceRequest(
-                prompt=(
-                    f"{TEMPT_WITH_IMMORTALITY_NAME}: Return a creature card from "
-                    "your graveyard to the battlefield."
-                ),
-                choice=choice,
-                public_context=FrozenMap(
-                    {
-                        "card_name": TEMPT_WITH_IMMORTALITY_NAME,
-                        "source_ref": source_ref,
-                        "controller": controller,
-                        "phase": "controller_first",
-                        "deciding_player": controller,
-                        "legal_refs": legal,
-                        "prior_decisions": (),
-                        "bonus_remaining": 0,
-                    }
-                ),
-            )
-            return SemanticChoicePreparation(
-                request=request,
-                continuation_effect=FrozenMap(
-                    {
-                        "op": TEMPT_WITH_IMMORTALITY_OP,
-                        "p2_b4_55_version": 1,
-                        "_actor": controller,
-                        "_source_object_id": source_oid,
-                        "_source_ref": source_ref,
-                        "phase": "controller_first",
-                        "opponent_queue": opponents,
-                        "opponent_decisions": (),
-                    }
-                ),
+            return self._prepare_controller_first(
+                context, controller, source_oid, source_ref
             )
 
         if phase == "opponent_offer":
-            queue = tuple(str(p) for p in (effect.get("opponent_queue") or ()))
-            decisions = _freeze_decisions(effect.get("opponent_decisions"))
-            if not queue:
-                finalize_intent = _build_opponent_finalize_intent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    source_oid=source_oid,
-                    decisions=decisions,
-                    turn_seq=turn_seq,
-                )
-                accepted_count = len(finalize_intent.accepted_entries)
-                prepend = (
-                    (
-                        _next_bonus_effect(
-                            controller=controller,
-                            source_oid=source_oid,
-                            source_ref=source_ref,
-                            bonus_remaining=accepted_count,
-                        ),
-                    )
-                    if accepted_count > 0
-                    else ()
-                )
-                return automatic_preparation(
-                    continuation_effect=None,
-                    intent=finalize_intent,
-                    reason="all_opponents_decided",
-                    prepend_effects=prepend,
-                )
-            current_opp = queue[0]
-            rest = queue[1:]
-            opp_legal = legal_graveyard_creatures(context, current_opp)
-            if not opp_legal:
-                updated_decisions = decisions + (
-                    {"player": current_opp, "accepted": False, "chosen_ref": None},
-                )
-                if rest:
-                    return automatic_preparation(
-                        continuation_effect=None,
-                        reason="opponent_graveyard_empty",
-                        prepend_effects=(
-                            _next_opponent_effect(
-                                controller=controller,
-                                source_oid=source_oid,
-                                source_ref=source_ref,
-                                opponent_queue=rest,
-                                opponent_decisions=updated_decisions,
-                            ),
-                        ),
-                    )
-                finalize_intent = _build_opponent_finalize_intent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    source_oid=source_oid,
-                    decisions=updated_decisions,
-                    turn_seq=turn_seq,
-                )
-                accepted_count = len(finalize_intent.accepted_entries)
-                prepend = (
-                    (
-                        _next_bonus_effect(
-                            controller=controller,
-                            source_oid=source_oid,
-                            source_ref=source_ref,
-                            bonus_remaining=accepted_count,
-                        ),
-                    )
-                    if accepted_count > 0
-                    else ()
-                )
-                return automatic_preparation(
-                    continuation_effect=None,
-                    intent=finalize_intent,
-                    reason="opponent_graveyard_empty_finalize",
-                    prepend_effects=prepend,
-                )
-
-            choice = ObjectChoice(
-                field_name="chosen_ref",
-                legal_refs=opp_legal,
-                zones=("graveyard",),
-                minimum=0,
-            )
-            request = SemanticChoiceRequest(
-                prompt=(
-                    f"{TEMPT_WITH_IMMORTALITY_NAME}: {current_opp}, you may return "
-                    "a creature card from your graveyard to the battlefield."
-                ),
-                choice=choice,
-                public_context=FrozenMap(
-                    {
-                        "card_name": TEMPT_WITH_IMMORTALITY_NAME,
-                        "source_ref": source_ref,
-                        "controller": controller,
-                        "phase": "opponent_offer",
-                        "deciding_player": current_opp,
-                        "legal_refs": opp_legal,
-                        "prior_decisions": tuple(FrozenMap(d) for d in decisions),
-                        "bonus_remaining": 0,
-                    }
-                ),
-            )
-            return SemanticChoicePreparation(
-                request=request,
-                continuation_effect=FrozenMap(
-                    {
-                        "op": TEMPT_WITH_IMMORTALITY_OP,
-                        "p2_b4_55_version": 1,
-                        "_actor": controller,
-                        "_source_object_id": source_oid,
-                        "_source_ref": source_ref,
-                        "phase": "opponent_offer",
-                        "opponent_queue": queue,
-                        "opponent_decisions": tuple(FrozenMap(d) for d in decisions),
-                    }
-                ),
+            return self._prepare_opponent_offer(
+                effect, context, controller, source_oid, source_ref, turn_seq
             )
 
         if phase == "controller_bonus":
-            bonus_remaining = max(0, int(effect.get("bonus_remaining", 0) or 0))
-            if bonus_remaining <= 0:
-                return automatic_preparation(
-                    continuation_effect=None,
-                    reason="no_bonus_remaining",
-                )
-            legal = legal_graveyard_creatures(context, controller)
-            if not legal:
-                return automatic_preparation(
-                    continuation_effect=None,
-                    reason="controller_graveyard_empty_bonus",
-                )
-            choice = ObjectChoice(
-                field_name="chosen_ref",
-                legal_refs=legal,
-                zones=("graveyard",),
-            )
-            request = SemanticChoiceRequest(
-                prompt=(
-                    f"{TEMPT_WITH_IMMORTALITY_NAME}: Return a creature card from "
-                    f"your graveyard to the battlefield ({bonus_remaining} remaining)."
-                ),
-                choice=choice,
-                public_context=FrozenMap(
-                    {
-                        "card_name": TEMPT_WITH_IMMORTALITY_NAME,
-                        "source_ref": source_ref,
-                        "controller": controller,
-                        "phase": "controller_bonus",
-                        "deciding_player": controller,
-                        "legal_refs": legal,
-                        "prior_decisions": (),
-                        "bonus_remaining": bonus_remaining,
-                    }
-                ),
-            )
-            return SemanticChoicePreparation(
-                request=request,
-                continuation_effect=FrozenMap(
-                    {
-                        "op": TEMPT_WITH_IMMORTALITY_OP,
-                        "p2_b4_55_version": 1,
-                        "_actor": controller,
-                        "_source_object_id": source_oid,
-                        "_source_ref": source_ref,
-                        "phase": "controller_bonus",
-                        "bonus_remaining": bonus_remaining,
-                    }
-                ),
+            return self._prepare_controller_bonus(
+                effect, context, controller, source_oid, source_ref
             )
 
         raise SemanticChoiceError(
             f"Unsupported phase for {TEMPT_WITH_IMMORTALITY_NAME}: {phase!r}"
+        )
+
+    def _prepare_controller_first(
+        self,
+        context: Any,
+        controller: str,
+        source_oid: str,
+        source_ref: str,
+    ) -> SemanticChoicePreparation:
+        legal = legal_graveyard_creatures(context, controller)
+        opponents = opponents_in_turn_order(context, controller)
+        if not legal:
+            prepend = (
+                (
+                    _next_opponent_effect(
+                        controller=controller,
+                        source_oid=source_oid,
+                        source_ref=source_ref,
+                        opponent_queue=opponents,
+                        opponent_decisions=(),
+                    ),
+                )
+                if opponents
+                else ()
+            )
+            return automatic_preparation(
+                continuation_effect=None,
+                reason="controller_graveyard_empty",
+                prepend_effects=prepend,
+            )
+        choice = ObjectChoice(
+            field_name="chosen_ref",
+            legal_refs=legal,
+            zones=("graveyard",),
+        )
+        request = SemanticChoiceRequest(
+            prompt=(
+                f"{TEMPT_WITH_IMMORTALITY_NAME}: Return a creature card from "
+                "your graveyard to the battlefield."
+            ),
+            choice=choice,
+            public_context=FrozenMap(
+                {
+                    "card_name": TEMPT_WITH_IMMORTALITY_NAME,
+                    "source_ref": source_ref,
+                    "controller": controller,
+                    "phase": "controller_first",
+                    "deciding_player": controller,
+                    "legal_refs": legal,
+                    "prior_decisions": (),
+                    "bonus_remaining": 0,
+                }
+            ),
+        )
+        return SemanticChoicePreparation(
+            request=request,
+            continuation_effect=FrozenMap(
+                {
+                    "op": TEMPT_WITH_IMMORTALITY_OP,
+                    "p2_b4_55_version": 1,
+                    "_actor": controller,
+                    "_source_object_id": source_oid,
+                    "_source_ref": source_ref,
+                    "phase": "controller_first",
+                    "opponent_queue": opponents,
+                    "opponent_decisions": (),
+                }
+            ),
+        )
+
+    def _prepare_opponent_offer(
+        self,
+        effect: Mapping[str, Any],
+        context: Any,
+        controller: str,
+        source_oid: str,
+        source_ref: str,
+        turn_seq: int,
+    ) -> SemanticChoicePreparation:
+        queue = tuple(str(p) for p in (effect.get("opponent_queue") or ()))
+        decisions = _freeze_decisions(effect.get("opponent_decisions"))
+        if not queue:
+            finalize_intent = _build_opponent_finalize_intent(
+                controller=controller,
+                source_ref=source_ref,
+                source_oid=source_oid,
+                decisions=decisions,
+                turn_seq=turn_seq,
+            )
+            accepted_count = len(finalize_intent.accepted_entries)
+            prepend = (
+                (
+                    _next_bonus_effect(
+                        controller=controller,
+                        source_oid=source_oid,
+                        source_ref=source_ref,
+                        bonus_remaining=accepted_count,
+                    ),
+                )
+                if accepted_count > 0
+                else ()
+            )
+            return automatic_preparation(
+                continuation_effect=None,
+                intent=finalize_intent,
+                reason="all_opponents_decided",
+                prepend_effects=prepend,
+            )
+        current_opp = queue[0]
+        rest = queue[1:]
+        opp_legal = legal_graveyard_creatures(context, current_opp)
+        if not opp_legal:
+            updated_decisions = decisions + (
+                {"player": current_opp, "accepted": False, "chosen_ref": None},
+            )
+            if rest:
+                return automatic_preparation(
+                    continuation_effect=None,
+                    reason="opponent_graveyard_empty",
+                    prepend_effects=(
+                        _next_opponent_effect(
+                            controller=controller,
+                            source_oid=source_oid,
+                            source_ref=source_ref,
+                            opponent_queue=rest,
+                            opponent_decisions=updated_decisions,
+                        ),
+                    ),
+                )
+            finalize_intent = _build_opponent_finalize_intent(
+                controller=controller,
+                source_ref=source_ref,
+                source_oid=source_oid,
+                decisions=updated_decisions,
+                turn_seq=turn_seq,
+            )
+            accepted_count = len(finalize_intent.accepted_entries)
+            prepend = (
+                (
+                    _next_bonus_effect(
+                        controller=controller,
+                        source_oid=source_oid,
+                        source_ref=source_ref,
+                        bonus_remaining=accepted_count,
+                    ),
+                )
+                if accepted_count > 0
+                else ()
+            )
+            return automatic_preparation(
+                continuation_effect=None,
+                intent=finalize_intent,
+                reason="opponent_graveyard_empty_finalize",
+                prepend_effects=prepend,
+            )
+
+        choice = ObjectChoice(
+            field_name="chosen_ref",
+            legal_refs=opp_legal,
+            zones=("graveyard",),
+            minimum=0,
+        )
+        request = SemanticChoiceRequest(
+            prompt=(
+                f"{TEMPT_WITH_IMMORTALITY_NAME}: {current_opp}, you may return "
+                "a creature card from your graveyard to the battlefield."
+            ),
+            choice=choice,
+            public_context=FrozenMap(
+                {
+                    "card_name": TEMPT_WITH_IMMORTALITY_NAME,
+                    "source_ref": source_ref,
+                    "controller": controller,
+                    "phase": "opponent_offer",
+                    "deciding_player": current_opp,
+                    "legal_refs": opp_legal,
+                    "prior_decisions": tuple(FrozenMap(d) for d in decisions),
+                    "bonus_remaining": 0,
+                }
+            ),
+        )
+        return SemanticChoicePreparation(
+            request=request,
+            continuation_effect=FrozenMap(
+                {
+                    "op": TEMPT_WITH_IMMORTALITY_OP,
+                    "p2_b4_55_version": 1,
+                    "_actor": controller,
+                    "_source_object_id": source_oid,
+                    "_source_ref": source_ref,
+                    "phase": "opponent_offer",
+                    "opponent_queue": queue,
+                    "opponent_decisions": tuple(FrozenMap(d) for d in decisions),
+                }
+            ),
+        )
+
+    def _prepare_controller_bonus(
+        self,
+        effect: Mapping[str, Any],
+        context: Any,
+        controller: str,
+        source_oid: str,
+        source_ref: str,
+    ) -> SemanticChoicePreparation:
+        bonus_remaining = max(0, int(effect.get("bonus_remaining", 0) or 0))
+        if bonus_remaining <= 0:
+            return automatic_preparation(
+                continuation_effect=None,
+                reason="no_bonus_remaining",
+            )
+        legal = legal_graveyard_creatures(context, controller)
+        if not legal:
+            return automatic_preparation(
+                continuation_effect=None,
+                reason="controller_graveyard_empty_bonus",
+            )
+        choice = ObjectChoice(
+            field_name="chosen_ref",
+            legal_refs=legal,
+            zones=("graveyard",),
+        )
+        request = SemanticChoiceRequest(
+            prompt=(
+                f"{TEMPT_WITH_IMMORTALITY_NAME}: Return a creature card from "
+                f"your graveyard to the battlefield ({bonus_remaining} remaining)."
+            ),
+            choice=choice,
+            public_context=FrozenMap(
+                {
+                    "card_name": TEMPT_WITH_IMMORTALITY_NAME,
+                    "source_ref": source_ref,
+                    "controller": controller,
+                    "phase": "controller_bonus",
+                    "deciding_player": controller,
+                    "legal_refs": legal,
+                    "prior_decisions": (),
+                    "bonus_remaining": bonus_remaining,
+                }
+            ),
+        )
+        return SemanticChoicePreparation(
+            request=request,
+            continuation_effect=FrozenMap(
+                {
+                    "op": TEMPT_WITH_IMMORTALITY_OP,
+                    "p2_b4_55_version": 1,
+                    "_actor": controller,
+                    "_source_object_id": source_oid,
+                    "_source_ref": source_ref,
+                    "phase": "controller_bonus",
+                    "bonus_remaining": bonus_remaining,
+                }
+            ),
         )
 
     def complete(

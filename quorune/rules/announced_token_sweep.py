@@ -8,6 +8,7 @@ from ..replacement.immutable import FrozenMap, thaw_value
 from .effect_shape_walkers import contains_nested_key
 from .graveyard_arrival_order import GRAVEYARD_ARRIVAL_ORDER_CAPABILITY
 from .token_creation_capability_shapes import fixed_token_creation_node_capabilities
+from .rdup_5_common import is_closed_typed_program
 
 
 TOKEN_SWEEP_FIELD = "cast_x_created_tokens_sweep"
@@ -68,11 +69,7 @@ def token_sweep_program_dependencies(program):
 
 
 def is_closed_token_sweep_program(program):
-    try:
-        required = token_sweep_program_dependencies(program)
-    except (TypeError, ValueError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_typed_program(token_sweep_program_dependencies, program)
 
 
 def require_resolving_token_sweep(host, item):

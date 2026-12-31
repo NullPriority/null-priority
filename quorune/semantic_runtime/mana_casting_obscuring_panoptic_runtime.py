@@ -34,9 +34,9 @@ from ..trigger_participation import (
     TriggerMultiplierPredicate,
     TriggerMultiplierSpec,
 )
-from .context import ReadOnlyHandlerContext, SemanticNodeError
+from .context import ReadOnlyHandlerContext, SemanticNodeError, shared_bind_item_controller
 from .intents import IntentPlan
-from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
+from .stack_item_queries import require_current_resolving_item as _require_current_resolving_item
 
 # ---------------------------------------------------------------------------
 # Card & capability metadata
@@ -433,15 +433,11 @@ def bind_p2_b2_06_effect(host: Any, item: Any, raw_effect: Mapping[str, Any]) ->
     if op == PANOPTIC_PROJEKTOR_COST_OP:
         if item.kind not in {"activated_ability", "activated_ability_copy"} or item.context.get("currently_resolving") is not True:
             raise ValueError("Panoptic Projektor cost reduction requires a resolving activated ability")
-        bound = dict(raw_effect)
-        bound["_controller"] = item.controller
-        return bound
+        return shared_bind_item_controller(raw_effect, item)
     if op == SHOWSTOPPING_SURPRISE_OP:
         if item.kind not in {"spell", "spell_copy"} or item.context.get("currently_resolving") is not True:
             raise ValueError("Showstopping Surprise requires a resolving spell")
-        bound = dict(raw_effect)
-        bound["_controller"] = item.controller
-        return bound
+        return shared_bind_item_controller(raw_effect, item)
     return None
 
 

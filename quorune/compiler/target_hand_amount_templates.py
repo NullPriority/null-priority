@@ -10,6 +10,7 @@ from ..scalar_effect_amount_model import (
     direct_player_amount_target_is_closed,
 )
 from ..rules.target_hand_count_shapes import (
+    HAND_EXCESS_DRAW_TEMPLATE, hand_excess_draw_effect,
     UPKEEP_TARGET_HAND_LIFE_TEMPLATE, UPKEEP_TARGET_HAND_LIFE_VARIANT,
     upkeep_target_hand_life_condition, upkeep_target_hand_life_effect, upkeep_target_hand_life_schema,
 )
@@ -57,6 +58,14 @@ _DRAW_TARGET_HAND = re.compile(
 
 
 def target_hand_count_draw_template(text):
+    if text.strip().casefold() == (
+        "if target opponent has more cards in hand than you, draw cards equal to the difference."
+    ):
+        return (
+            HAND_EXCESS_DRAW_TEMPLATE, (hand_excess_draw_effect(),),
+            {"zones": ["player"], "categories": ["player"], "count": 1, "player_relation": "opponent"},
+            ("cr-121-drawing-a-card", "cr-115-targets", SCALAR_AMOUNT_MECHANIC, TARGET_HAND_COUNT_MECHANIC),
+        )
     match = _DRAW_TARGET_HAND.fullmatch(text.strip())
     if match is None:
         return None

@@ -1,5 +1,6 @@
 """Payload-derived requirements for exact cast and damage occurrence results."""
 from collections.abc import Mapping
+from importlib import import_module
 from math import isfinite
 
 from ..life_change import LIFE_LOSS_CAPABILITY, LIFE_LOSS_EVENT
@@ -362,10 +363,99 @@ def _cast_trigger_sacrifice_counter_program_dependencies(program):
     return (*required, "trigger.event.normalized_spell_cast", "trigger.effect.fixed_event", "trigger.placement.apnap")
 
 
+def bound_trigger_result_capabilities(effects, target_schema, mechanics, cost_schema):
+    """Resolve an event body, retaining the distinction between no match and an invalid price."""
+    from .bounty_counter_death_reward import (
+        MECHANIC as BOUNTY_MECH,
+        counter_bound_death_reward_node_capabilities,
+    )
+    from .colored_hand_reveal_shrink import (
+        MECHANIC as COLORED_REVEAL_MECH,
+        colored_hand_reveal_shrink_node_capabilities,
+    )
+    from .copy_single_target_all_others import (
+        MECHANIC as COPY_SINGLE_MECH,
+        node_capabilities as copy_single_node_capabilities,
+    )
+    from .cycling_gy_batch_return import (
+        MECHANIC as CYCLING_BATCH_MECH,
+        cycling_gy_batch_return_node_capabilities,
+    )
+    from .dynamic_punisher_sacrifice import (
+        MECHANIC as PUNISHER_SAC_MECH,
+        dynamic_punisher_sacrifice_node_capabilities,
+    )
+    from .each_player_reveal_mv_loss import (
+        MECHANIC as REVEAL_MV_LOSS_MECH,
+        each_player_reveal_mv_loss_node_capabilities,
+    )
+    from .extra_turn_player_protection import (
+        MECHANIC as EXTRA_TURN_PROT_MECH,
+        extra_turn_player_protection_node_capabilities,
+    )
+    from .gy_free_spell_cast_exile import (
+        MECHANIC as GY_FREE_CAST_MECH,
+        gy_free_spell_cast_exile_node_capabilities,
+    )
+    from .land_search_recipient import (
+        MECHANIC as LAND_RECIPIENT_MECH,
+        land_search_recipient_node_capabilities,
+    )
+    from .life_gained_pay_token import (
+        MECHANIC as LIFE_GAIN_TOKEN_MECH,
+        life_gained_pay_token_node_capabilities,
+    )
+    from .opponent_gy_library_reanimate import (
+        MECHANIC as OPP_GY_LIB_MECH,
+        node_dependencies as opp_gy_lib_node_capabilities,
+    )
+    from .optional_pay_x_search import (
+        MECHANIC as PAY_X_SEARCH_MECH,
+        optional_pay_x_search_node_capabilities,
+    )
+    from .sac_power_loss_or_penalty import (
+        MECHANIC as SAC_POWER_MECH,
+        sac_power_loss_or_penalty_node_capabilities,
+    )
+    from .subtype_sacrifice_reflexive import (
+        MECHANIC as SUBTYPE_SAC_MECH,
+        subtype_sacrifice_reflexive_node_capabilities,
+    )
+    from .turn_died_gy_batch_return import (
+        MECHANIC as TURN_DIED_BATCH_MECH,
+        turn_died_gy_batch_return_node_capabilities,
+    )
+    if EXTRA_TURN_PROT_MECH in mechanics:
+        return extra_turn_player_protection_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanics)
+    if GY_FREE_CAST_MECH in mechanics:
+        return gy_free_spell_cast_exile_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanics)
+    for mech, fn in (
+        (REVEAL_MV_LOSS_MECH, each_player_reveal_mv_loss_node_capabilities),
+        (OPP_GY_LIB_MECH, opp_gy_lib_node_capabilities),
+        (LIFE_GAIN_TOKEN_MECH, life_gained_pay_token_node_capabilities),
+        (SAC_POWER_MECH, sac_power_loss_or_penalty_node_capabilities),
+        (PAY_X_SEARCH_MECH, optional_pay_x_search_node_capabilities),
+        (PUNISHER_SAC_MECH, dynamic_punisher_sacrifice_node_capabilities),
+        (TURN_DIED_BATCH_MECH, turn_died_gy_batch_return_node_capabilities),
+        (BOUNTY_MECH, counter_bound_death_reward_node_capabilities),
+        (CYCLING_BATCH_MECH, cycling_gy_batch_return_node_capabilities),
+        (LAND_RECIPIENT_MECH, land_search_recipient_node_capabilities),
+        (COLORED_REVEAL_MECH, colored_hand_reveal_shrink_node_capabilities),
+        (SUBTYPE_SAC_MECH, subtype_sacrifice_reflexive_node_capabilities),
+        (COPY_SINGLE_MECH, copy_single_node_capabilities),
+    ):
+        if mech in mechanics:
+            return fn(effects, target_schema) if cost_schema is None else ()
+    return None
+
+
 def event_outcome_node_capabilities(*, effects, target_schema, mechanic_ids):
     from .combat_damage_controller_reflection import reflection_node_capabilities
     from .received_damage_watch import watched_damage_node_capabilities
+    from .creature_power_damage_capability_shapes import entry_fight_draw_node_capabilities
 
+    if required := entry_fight_draw_node_capabilities(effects, target_schema, mechanic_ids):
+        return required
     if required := reflection_node_capabilities(effects, target_schema):
         return required
     if required := watched_damage_node_capabilities(effects, target_schema):
@@ -408,182 +498,91 @@ def event_outcome_node_capabilities(*, effects, target_schema, mechanic_ids):
     return ()
 
 
+_EVENT_OUTCOME_PRE_YANGCHEN_RESOLVERS = (
+    ("first_multicolored_cast_draw", "first_multicolored_draw_runtime_dependencies"),
+    ("cast_spell_all_colors_bonus", "cast_spell_all_colors_bonus_runtime_dependencies"),
+    ("combat_point_counters", "attack_win_runtime_dependencies"),
+    ("controlled_creature_main_combat", "attacking_keywords_combat_runtime_dependencies"),
+    ("controlled_creature_main_combat", "controlled_main_combat_runtime_dependencies"),
+    ("paid_attacking_extra_combat", "paid_attacking_extra_combat_runtime_dependencies"),
+    ("apnap_library_reveals", "library_reveal_round_program_dependencies"),
+    ("airbend", "airbend_creature_set_program_dependencies"),
+    ("airbend_target_announcement", "target_announcement_airbend_program_dependencies"),
+    ("legend_of_yangchen", "airbend_other_nonland_program_dependencies"),
+    ("legend_of_yangchen", "yangchen_ch2_program_dependencies"),
+)
+_EVENT_OUTCOME_PRE_SUBTYPE_RESOLVERS = (
+    ("summon_brynhildr", "summon_brynhildr_program_dependencies"),
+    ("liliana_heretical_healer", "liliana_front_program_dependencies"),
+    ("liliana_heretical_healer", "liliana_minus_x_program_dependencies"),
+    ("liliana_heretical_healer", "liliana_emblem_program_dependencies"),
+    ("attack_trigger_copy", "program_dependencies"),
+    ("cast_or_attack_source_exile", "cast_or_attack_source_exile_runtime_dependencies"),
+    ("blocked_damage_cast", "program_dependencies"),
+    ("meld_pair_shapes", "meld_pair_runtime_dependencies"),
+    ("redoubled_stormsinger", "redoubled_stormsinger_runtime_dependencies"),
+    ("main_phase_combats", "main_phase_combat_program_dependencies"),
+    ("tap_attack_result", "tap_attack_program_dependencies"),
+    ("library_creature_arrival", "arrival_program_dependencies"),
+    ("combat_damage_controller_reflection", "reflection_runtime_dependencies"),
+    ("received_damage_watch", "watched_damage_runtime_dependencies"),
+    ("creature_power_damage_capability_shapes", "entry_fight_draw_program_dependencies"),
+    ("combat_receiving_life", "combat_receiving_life_runtime_dependencies"),
+    ("source_subtype_progression", "ring_damage_outcome_program_dependencies"),
+    ("paid_creature_library_search", "paid_creature_search_program_dependencies"),
+    ("paid_artifact_library_search", "paid_artifact_search_runtime_dependencies"),
+    ("faction_trigger_shapes", "faction_trigger_runtime_dependencies"),
+    ("opponent_draw_followup", "distinct_draw_runtime_dependencies"),
+)
+_EVENT_OUTCOME_POST_SUBTYPE_RESOLVERS = (
+    ("fixed_opponent_land_search", "opponent_land_search_program_dependencies"),
+    ("created_token_fights", "created_token_fight_program_dependencies"),
+    ("repeated_apnap_payment", "payment_round_program_dependencies"),
+    ("private_search_play", "private_search_play_program_dependencies"),
+    ("bargain_search", "bargain_search_program_dependencies"),
+    ("library_search_capability_shapes", "target_player_basic_land_search_runtime_dependencies"),
+    ("library_search_capability_shapes", "creature_subset_mana_value_search_runtime_dependencies"),
+    ("library_search_capability_shapes", "creature_stat_library_search_runtime_dependencies"),
+    ("exiled_target_search_shapes", "exiled_target_search_runtime_dependencies"),
+    ("library_search_capability_shapes", "recruiting_library_search_runtime_dependencies"),
+    ("library_search_capability_shapes", "literal_name_any_number_runtime_dependencies"),
+    ("library_search_capability_shapes", "target_name_library_search_runtime_dependencies"),
+    ("search_source_counter", "runtime_dependencies"),
+    ("dragon_graveyard_search_copy", "dragon_graveyard_copy_search_runtime_dependencies"),
+    ("extra_turn_shapes", "opponent_color_extra_turn_runtime_dependencies"),
+    ("extra_turn_shapes", "fixed_extra_turn_end_step_loss_runtime_dependencies"),
+)
+_EVENT_OUTCOME_TAIL_RESOLVERS = (
+    ("private_hand_entry_shapes", "draw_then_land_entry_runtime_dependencies"),
+    ("shared_type_library", "mandatory_shared_type_cast_program_dependencies"),
+    ("event_counter_threshold", "source_depletion_counter_program_dependencies"),
+    ("paid_noncreature_counter_transform", "paid_cast_transform_runtime_dependencies"),
+)
+
+
+def _first_runtime_dependency(program, resolvers):
+    for module_name, attr_name in resolvers:
+        resolver = getattr(import_module(f"{__package__}.{module_name}"), attr_name)
+        if dependencies := resolver(program):
+            return dependencies
+    return ()
+
+
 def event_outcome_runtime_dependencies(program):
-    from .first_multicolored_cast_draw import first_multicolored_draw_runtime_dependencies
-
-    if first_multicolored := first_multicolored_draw_runtime_dependencies(program):
-        return first_multicolored
-    from .combat_point_counters import attack_win_runtime_dependencies
-
-    if required := attack_win_runtime_dependencies(program):
-        return required
-    from .controlled_creature_main_combat import (
-        attacking_keywords_combat_runtime_dependencies, controlled_main_combat_runtime_dependencies,
-    )
-    from .paid_attacking_extra_combat import paid_attacking_extra_combat_runtime_dependencies
-
-    if dependencies := (attacking_keywords_combat_runtime_dependencies(program)
-                        or controlled_main_combat_runtime_dependencies(program)
-                        or paid_attacking_extra_combat_runtime_dependencies(program)):
+    if dependencies := _first_runtime_dependency(program, _EVENT_OUTCOME_PRE_YANGCHEN_RESOLVERS):
         return dependencies
-    from .apnap_library_reveals import library_reveal_round_program_dependencies
-    if dependencies := library_reveal_round_program_dependencies(program):
-        return dependencies
-    from .airbend import airbend_creature_set_program_dependencies
-    if dependencies := airbend_creature_set_program_dependencies(program):
-        return dependencies
-    from .airbend_target_announcement import target_announcement_airbend_program_dependencies
-    if dependencies := target_announcement_airbend_program_dependencies(program):
-        return dependencies
-    from .legend_of_yangchen import (
-        YANGCHEN_CH1_OPERATION,
-        airbend_other_nonland_program_dependencies,
-        yangchen_ch1_dependencies,
-        yangchen_ch2_program_dependencies,
-    )
-    if dependencies := airbend_other_nonland_program_dependencies(program):
-        return dependencies
-    if dependencies := yangchen_ch2_program_dependencies(program):
-        return dependencies
+    from .legend_of_yangchen import YANGCHEN_CH1_OPERATION, yangchen_ch1_dependencies
     if any(effect.get("op") == YANGCHEN_CH1_OPERATION for effect in getattr(program, "effects", ())):
         required = yangchen_ch1_dependencies(program.effects, program.target_schema)
         if not required:
             raise ValueError("Yangchen chapter I requires its exact APNAP exile choice")
         return required
-    from .summon_brynhildr import summon_brynhildr_program_dependencies
-    if dependencies := summon_brynhildr_program_dependencies(program):
-        return dependencies
-    from .liliana_heretical_healer import (
-        liliana_emblem_program_dependencies,
-        liliana_front_program_dependencies,
-        liliana_minus_x_program_dependencies,
-    )
-    if dependencies := (
-        liliana_front_program_dependencies(program)
-        or liliana_minus_x_program_dependencies(program)
-        or liliana_emblem_program_dependencies(program)
-    ):
-        return dependencies
-    from .attack_trigger_copy import program_dependencies as attack_copy_dependencies
-
-    if dependencies := attack_copy_dependencies(program):
-        return dependencies
-    from .cast_or_attack_source_exile import cast_or_attack_source_exile_runtime_dependencies
-
-    if dependencies := cast_or_attack_source_exile_runtime_dependencies(program):
-        return dependencies
-    from .blocked_damage_cast import program_dependencies as blocked_damage_dependencies
-
-    if dependencies := blocked_damage_dependencies(program):
-        return dependencies
-    from .meld_pair_shapes import meld_pair_runtime_dependencies
-
-    if dependencies := meld_pair_runtime_dependencies(program):
-        return dependencies
-    from .redoubled_stormsinger import redoubled_stormsinger_runtime_dependencies
-
-    if dependencies := redoubled_stormsinger_runtime_dependencies(program):
-        return dependencies
-    from .main_phase_combats import main_phase_combat_program_dependencies
-    if dependencies := main_phase_combat_program_dependencies(program):
-        return dependencies
-    from .tap_attack_result import tap_attack_program_dependencies
-
-    if owned := tap_attack_program_dependencies(program):
-        return owned
-    from .library_creature_arrival import arrival_program_dependencies
-
-    if dependencies := arrival_program_dependencies(program):
-        return dependencies
-    from .combat_damage_controller_reflection import reflection_runtime_dependencies
-    from .received_damage_watch import watched_damage_runtime_dependencies
-
-    if required := reflection_runtime_dependencies(program):
-        return required
-    if required := watched_damage_runtime_dependencies(program):
-        return required
-    from .combat_receiving_life import combat_receiving_life_runtime_dependencies
-
-    if required := combat_receiving_life_runtime_dependencies(program):
-        return required
-    from .source_subtype_progression import ring_damage_outcome_program_dependencies
-
-    if outcome := ring_damage_outcome_program_dependencies(program):
-        return outcome
-    from .faction_trigger_shapes import faction_trigger_runtime_dependencies
-    from .paid_creature_library_search import paid_creature_search_program_dependencies
-    if dependencies := paid_creature_search_program_dependencies(program):
-        return dependencies
-    from .paid_artifact_library_search import paid_artifact_search_runtime_dependencies
-
-    if dependencies := paid_artifact_search_runtime_dependencies(program):
-        return dependencies
-    if dependencies := faction_trigger_runtime_dependencies(program):
-        return dependencies
-    from .opponent_draw_followup import distinct_draw_runtime_dependencies
-
-    if dependencies := distinct_draw_runtime_dependencies(program):
+    if dependencies := _first_runtime_dependency(program, _EVENT_OUTCOME_PRE_SUBTYPE_RESOLVERS):
         return dependencies
     from .controlled_subtype_damage_batch import controlled_subtype_damage_runtime_dependencies
-
     if (grouped := controlled_subtype_damage_runtime_dependencies(program)) is not None:
         return grouped
-    from .fixed_opponent_land_search import opponent_land_search_program_dependencies
-
-    if dependencies := opponent_land_search_program_dependencies(program):
-        return dependencies
-    from .created_token_fights import created_token_fight_program_dependencies
-
-    if dependencies := created_token_fight_program_dependencies(program):
-        return dependencies
-    from .repeated_apnap_payment import payment_round_program_dependencies
-
-    if dependencies := payment_round_program_dependencies(program):
-        return dependencies
-    from .private_search_play import private_search_play_program_dependencies
-
-    if dependencies := private_search_play_program_dependencies(program):
-        return dependencies
-    from .bargain_search import bargain_search_program_dependencies
-
-    if dependencies := bargain_search_program_dependencies(program):
-        return dependencies
-    from .extra_turn_shapes import (
-        fixed_extra_turn_end_step_loss_runtime_dependencies, opponent_color_extra_turn_runtime_dependencies,
-    )
-    from .library_search_capability_shapes import (
-        creature_subset_mana_value_search_runtime_dependencies,
-        creature_stat_library_search_runtime_dependencies,
-        literal_name_any_number_runtime_dependencies, recruiting_library_search_runtime_dependencies,
-        target_name_library_search_runtime_dependencies, target_player_basic_land_search_runtime_dependencies,
-    )
-
-    from .exiled_target_search_shapes import exiled_target_search_runtime_dependencies
-
-    if dependencies := target_player_basic_land_search_runtime_dependencies(program):
-        return dependencies
-    if dependencies := creature_subset_mana_value_search_runtime_dependencies(program):
-        return dependencies
-    if dependencies := creature_stat_library_search_runtime_dependencies(program):
-        return dependencies
-    if dependencies := exiled_target_search_runtime_dependencies(program):
-        return dependencies
-    if dependencies := recruiting_library_search_runtime_dependencies(program):
-        return dependencies
-    if dependencies := literal_name_any_number_runtime_dependencies(program):
-        return dependencies
-    if dependencies := target_name_library_search_runtime_dependencies(program):
-        return dependencies
-    from .dragon_graveyard_search_copy import dragon_graveyard_copy_search_runtime_dependencies
-
-    from .search_source_counter import runtime_dependencies as search_counter_runtime
-    if dependencies := search_counter_runtime(program):
-        return dependencies
-    if dependencies := dragon_graveyard_copy_search_runtime_dependencies(program):
-        return dependencies
-    if dependencies := opponent_color_extra_turn_runtime_dependencies(program):
-        return dependencies
-    if dependencies := fixed_extra_turn_end_step_loss_runtime_dependencies(program):
+    if dependencies := _first_runtime_dependency(program, _EVENT_OUTCOME_POST_SUBTYPE_RESOLVERS):
         return dependencies
     controller_draw = controller_life_loss_draw_node_capabilities(
         effects=program.effects, target_schema=program.target_schema,
@@ -600,17 +599,7 @@ def event_outcome_runtime_dependencies(program):
         return _cast_event_counter_birds_program_dependencies(program)
     if required := cast_reveal_counter_program_dependencies(program):
         return required
-    from .shared_type_library import mandatory_shared_type_cast_program_dependencies
-
-    if required := mandatory_shared_type_cast_program_dependencies(program):
-        return required
-    from .event_counter_threshold import source_depletion_counter_program_dependencies
-
-    if required := source_depletion_counter_program_dependencies(program):
-        return required
-    from .paid_noncreature_counter_transform import paid_cast_transform_runtime_dependencies
-
-    if required := paid_cast_transform_runtime_dependencies(program):
+    if required := _first_runtime_dependency(program, _EVENT_OUTCOME_TAIL_RESOLVERS):
         return required
     return _conditional_event_outcome_dependencies(program)
 
@@ -662,6 +651,7 @@ def _conditional_event_outcome_dependencies(program):
 
 
 def event_outcome_program_is_closed(program):
+    from .private_hand_entry_shapes import DRAW_THEN_LAND_ENTRY_CAPABILITY
     from ..meld_model import MELD_CAPABILITY
     from .combat_receiving_life import uses_combat_receiving_life
     from .faction_trigger_model import FACTION_DRAW_CAPABILITY
@@ -676,9 +666,555 @@ def event_outcome_program_is_closed(program):
         and (len(program.effects) == 1 or MELD_CAPABILITY in required or uses_combat_receiving_life(program.effects)
              or CAST_TRIGGER_SACRIFICE_COUNTER_CAPABILITY in required
              or CAST_EVENT_COUNTER_BIRDS_CAPABILITY in required
+             or DRAW_THEN_LAND_ENTRY_CAPABILITY in required
              or SOURCE_DEPLETION_THRESHOLD_CAPABILITY in required
              or PAID_CAST_TRANSFORM_CAPABILITY in required
              or FACTION_DRAW_CAPABILITY in required
              or DISTINCT_DRAW_CAPABILITY in required)
         and set(required).issubset(program.capability_dependencies)
     )
+
+
+def activation_and_trigger_capabilities(effects, target_schema, mechanics, cost_schema):
+    from .activated_cant_be_regenerated import (
+        MECHANIC as ACTIVATED_CANT_BE_REGEN_MECHANIC,
+        OPERATION as TEMPORARY_KEYWORD_GRANT,
+        activated_cant_be_regenerated_dependencies,
+    )
+
+    # An unregenerable destruction is a different operation from granting
+    # a prohibition through the end of the turn. Let its own owner validate it.
+    if ACTIVATED_CANT_BE_REGEN_MECHANIC in mechanics and any(
+        isinstance(effect, Mapping) and effect.get("op") == TEMPORARY_KEYWORD_GRANT for effect in effects
+    ):
+        if cost_schema is not None or target_schema is None:
+            return ()
+        try:
+            return activated_cant_be_regenerated_dependencies(
+                effects, target_schema=target_schema,
+            )
+        except ValueError:
+            return ()
+    from .exile_self_and_nonflying_attacker import (
+        MECHANIC as EXILE_NONFLYING_TOP_MECH,
+        exile_self_and_nonflying_attacker_node_capabilities as _exile_nonflying_top_caps,
+    )
+
+    if EXILE_NONFLYING_TOP_MECH in mechanics:
+        return _exile_nonflying_top_caps(
+            effects=effects, target_schema=target_schema, mechanic_ids=mechanics, cost_schema=cost_schema
+        )
+
+    from .etb_mill_return_type_or_counter import (
+        MECHANIC as ETB_MILL_RETURN_MECH,
+        etb_mill_return_type_or_counter_node_capabilities,
+    )
+
+    if ETB_MILL_RETURN_MECH in mechanics:
+        if cost_schema is not None:
+            return ()
+        return etb_mill_return_type_or_counter_node_capabilities(effects, target_schema)
+
+    from .verse_counter_upkeep_enchantment import (
+        MODE_MECHANICS as VERSE_SAC_MECHANICS,
+        UPKEEP_MECHANIC as VERSE_UPKEEP_MECHANIC,
+        verse_counter_sacrifice_node_capabilities,
+        verse_counter_upkeep_node_capabilities,
+    )
+
+    if VERSE_UPKEEP_MECHANIC in mechanics:
+        return verse_counter_upkeep_node_capabilities(effects, target_schema) if cost_schema is None else ()
+    if any(m in mechanics for m in VERSE_SAC_MECHANICS.values()):
+        return verse_counter_sacrifice_node_capabilities(effects)
+
+    from .etb_each_opponent_effect import (
+        OPPONENT_TOKEN_MECHANIC as ETB_OPP_TOKEN_MECH,
+        PARTY_DRAIN_MECHANIC as ETB_PARTY_DRAIN_MECH,
+        etb_each_opponent_effect_node_capabilities,
+    )
+
+    if ETB_OPP_TOKEN_MECH in mechanics or ETB_PARTY_DRAIN_MECH in mechanics:
+        if cost_schema is not None:
+            return ()
+        return etb_each_opponent_effect_node_capabilities(effects, target_schema)
+
+    from .next_loyalty_ability_copy import (
+        MECHANIC as NEXT_LOYALTY_COPY_MECH,
+        next_loyalty_ability_copy_node_capabilities,
+    )
+
+    if NEXT_LOYALTY_COPY_MECH in mechanics:
+        return next_loyalty_ability_copy_node_capabilities(
+            effects=effects, target_schema=target_schema, cost_schema=cost_schema,
+        )
+
+    from .attack_return_linked_exile import (
+        MECHANIC as ATTACK_RETURN_LINKED_EXILE_MECH,
+        attack_return_linked_exile_node_capabilities,
+    )
+
+    if ATTACK_RETURN_LINKED_EXILE_MECH in mechanics:
+        return attack_return_linked_exile_node_capabilities(
+            effects=effects, target_schema=target_schema, cost_schema=cost_schema,
+        )
+
+    from .etb_or_attack_triggers import (
+        MECHANIC as ETB_OR_ATTACK_MECH,
+        etb_or_attack_node_capabilities,
+    )
+
+    if ETB_OR_ATTACK_MECH in mechanics:
+        return etb_or_attack_node_capabilities(
+            effects=effects, target_schema=target_schema, mechanic_ids=mechanics, cost_schema=cost_schema
+        )
+    return None
+
+
+def _entry_and_combat_capabilities(effects, target_schema, mechanics, cost_schema):
+    from .dual_opponent_offering import (
+        MECHANIC as DUAL_OFFERING_MECH,
+        dual_opponent_node_capabilities,
+    )
+    from .variable_mv_gy_exile_token import (
+        MECHANIC as VAR_MV_EXILE_MECH,
+        variable_mv_gy_exile_token_node_capabilities,
+    )
+    from .opponent_attack_treasure_trigger import (
+        MECHANIC as OPP_ATTACK_TREASURE_MECH,
+        opponent_attack_treasure_node_capabilities,
+    )
+    from .unplayed_opponent_land_entry import (
+        MECHANIC as UNPLAYED_OPP_LAND_MECH,
+        unplayed_opponent_land_entry_node_capabilities,
+    )
+    from .planeswalker_entry_loyalty_counter import (
+        MECHANIC as PW_ENTRY_LOYALTY_MECH,
+        planeswalker_entry_loyalty_node_capabilities,
+    )
+    from .graveyard_upkeep_die_roll import (
+        MECHANIC as GY_DIE_ROLL_MECH,
+        graveyard_upkeep_die_roll_node_capabilities,
+    )
+    from .alone_combat_death_exile import (
+        MECHANIC as ALONE_DEATH_EXILE_MECH,
+        alone_combat_death_exile_node_capabilities,
+    )
+    from .soulbond_death_return import (
+        MECHANIC as SELF_DEATH_UPKEEP_MECH,
+        self_death_next_upkeep_return_node_capabilities,
+    )
+    from .opponent_exile_greatest_mv import (
+        MECHANIC as OPP_EXILE_MV_MECH,
+        node_capabilities as opp_exile_mv_node_capabilities,
+    )
+    from .etb_each_kind_counter_adjust import (
+        MECHANIC as ETB_EACH_KIND_ADJUST_MECH,
+        etb_each_kind_counter_adjust_node_capabilities,
+    )
+    from .etb_sacrifice_unless_random_discard import (
+        MECHANIC as ETB_SAC_RAND_DISCARD_MECH,
+        etb_sacrifice_unless_random_discard_node_capabilities,
+    )
+    from .reveal_hand_draw_per_match import (
+        MECHANIC as REVEAL_HAND_DRAW_MECH,
+        reveal_hand_draw_per_match_node_capabilities,
+    )
+    from .prevent_all_damage_loses_ability import (
+        MECHANIC as PREVENT_LOSES_MECH,
+        prevent_all_damage_loses_ability_dependencies,
+    )
+    from .mana_activation_limit_eot_sacrifice import (
+        MECHANIC as MANA_LIMIT_SAC_MECH,
+        mana_activation_limit_eot_sacrifice_dependencies,
+    )
+    from .each_player_draw_up_to_or_gain_life import (
+        MECHANIC as EACH_DRAW_LIFE_MECH,
+        each_player_draw_up_to_or_gain_life_node_capabilities,
+    )
+    from .tap_any_number_creatures_gain_life import (
+        MECHANIC as TAP_ANY_LIFE_MECH,
+        tap_any_number_creatures_gain_life_node_capabilities,
+    )
+    from .blocked_shrink_beyond_first import (
+        MECHANIC as BLOCKED_SHRINK_MECH,
+        blocked_shrink_beyond_first_node_capabilities,
+    )
+    from .etb_any_player_sac_land_top_library import (
+        MECHANIC as ETB_ANY_SAC_LAND_MECH,
+        etb_any_player_sac_land_top_library_node_capabilities,
+    )
+    from .etb_each_may_discard_search_basic import (
+        MECHANIC as ETB_DISCARD_SEARCH_BASIC_MECH,
+        etb_each_may_discard_search_basic_node_capabilities,
+    )
+
+    if DUAL_OFFERING_MECH in mechanics:
+        return dual_opponent_node_capabilities(effects, target_schema, cost_schema)
+    if VAR_MV_EXILE_MECH in mechanics:
+        return variable_mv_gy_exile_token_node_capabilities(effects=effects, target_schema=target_schema)
+    if OPP_ATTACK_TREASURE_MECH in mechanics:
+        return opponent_attack_treasure_node_capabilities(
+            effects=effects, target_schema=target_schema, mechanic_ids=mechanics, cost_schema=cost_schema
+        )
+    if UNPLAYED_OPP_LAND_MECH in mechanics:
+        return unplayed_opponent_land_entry_node_capabilities(
+            effects, target_schema, cost_schema=cost_schema, mechanic_ids=mechanics
+        )
+    if PW_ENTRY_LOYALTY_MECH in mechanics:
+        return planeswalker_entry_loyalty_node_capabilities(
+            effects=effects, target_schema=target_schema, mechanic_ids=mechanics, cost_schema=cost_schema
+        )
+    if GY_DIE_ROLL_MECH in mechanics:
+        return graveyard_upkeep_die_roll_node_capabilities(
+            effects=effects, target_schema=target_schema, mechanic_ids=mechanics, cost_schema=cost_schema
+        )
+    if ALONE_DEATH_EXILE_MECH in mechanics:
+        return alone_combat_death_exile_node_capabilities(
+            effects=effects, target_schema=target_schema, mechanic_ids=mechanics, cost_schema=cost_schema
+        )
+    if SELF_DEATH_UPKEEP_MECH in mechanics:
+        return self_death_next_upkeep_return_node_capabilities(effects, target_schema, mechanics) if cost_schema is None else ()
+    if OPP_EXILE_MV_MECH in mechanics:
+        return (
+            opp_exile_mv_node_capabilities(
+                effects=effects, target_schema=target_schema, mechanic_ids=mechanics,
+            )
+            if cost_schema is None else ()
+        )
+    if ETB_EACH_KIND_ADJUST_MECH in mechanics:
+        return etb_each_kind_counter_adjust_node_capabilities(
+            effects=effects, target_schema=target_schema, mechanic_ids=mechanics, cost_schema=cost_schema
+        )
+    if ETB_SAC_RAND_DISCARD_MECH in mechanics:
+        return etb_sacrifice_unless_random_discard_node_capabilities(effects, target_schema) if cost_schema is None else ()
+    if REVEAL_HAND_DRAW_MECH in mechanics:
+        return reveal_hand_draw_per_match_node_capabilities(effects, target_schema) if cost_schema is None else ()
+    if PREVENT_LOSES_MECH in mechanics:
+        return prevent_all_damage_loses_ability_dependencies(effects) if target_schema is None else ()
+    if MANA_LIMIT_SAC_MECH in mechanics:
+        return mana_activation_limit_eot_sacrifice_dependencies(effects) if target_schema is None else ()
+    if EACH_DRAW_LIFE_MECH in mechanics:
+        return each_player_draw_up_to_or_gain_life_node_capabilities(effects, target_schema) if cost_schema is None else ()
+    if TAP_ANY_LIFE_MECH in mechanics:
+        return tap_any_number_creatures_gain_life_node_capabilities(effects, target_schema) if cost_schema is None else ()
+    if BLOCKED_SHRINK_MECH in mechanics:
+        return blocked_shrink_beyond_first_node_capabilities(
+            effects=effects, target_schema=target_schema, mechanic_ids=mechanics, cost_schema=cost_schema
+        )
+    if ETB_ANY_SAC_LAND_MECH in mechanics:
+        return etb_any_player_sac_land_top_library_node_capabilities(effects, target_schema) if cost_schema is None else ()
+    if ETB_DISCARD_SEARCH_BASIC_MECH in mechanics:
+        return etb_each_may_discard_search_basic_node_capabilities(effects, target_schema, cost_schema)
+    return None
+
+
+def _upkeep_and_damage_capabilities(effects, target_schema, mechanics, cost_schema):
+    from .upkeep_destroy_least_power_self_sac import (
+        MECHANIC as UPKEEP_LEAST_POWER_MECH,
+        upkeep_destroy_least_power_node_capabilities,
+    )
+    from .upkeep_counter_and_mill_copy import (
+        AVEN_MECHANIC as UPKEEP_COUNTER_PT_KW_MECH,
+        SHADOW_KIN_MECHANIC as UPKEEP_MILL_COPY_MECH,
+        upkeep_counter_set_pt_keyword_node_capabilities,
+        upkeep_each_mill_exile_copy_node_capabilities,
+    )
+    from .exile_self_and_nonflying_attacker import (
+        MECHANIC as EXILE_NONFLYING_MECH,
+        exile_self_and_nonflying_attacker_node_capabilities,
+    )
+    from .end_step_damaged_opponent_counter import (
+        DEPENDENCIES as END_STEP_DMG_CTR_DEPS,
+        MECHANIC as END_STEP_DMG_CTR_MECH,
+        validate_effect_dict as validate_end_step_dmg_ctr_effect,
+    )
+    from .end_step_combat_name_life_loss import (
+        DEPENDENCIES as END_STEP_COMBAT_NAME_LIFE_LOSS_DEPS,
+        MECHANIC as END_STEP_COMBAT_NAME_LIFE_LOSS_MECH,
+        validate_effect_dict as validate_end_step_combat_name_life_loss_effect,
+    )
+    from .etb_damage_and_tap_matching import (
+        DEPENDENCIES as ETB_DMG_TAP_MATCHING_DEPS,
+        MECHANIC as ETB_DMG_TAP_MATCHING_MECH,
+        validate_effect_dict as validate_etb_dmg_tap_matching_effect,
+    )
+    from .dies_distribute_source_counters import (
+        MECHANIC as DIES_DIST_CTR_MECH,
+        dies_distribute_source_counters_node_capabilities,
+    )
+
+    if UPKEEP_LEAST_POWER_MECH in mechanics:
+        return upkeep_destroy_least_power_node_capabilities(effects, target_schema) if cost_schema is None else ()
+    if UPKEEP_COUNTER_PT_KW_MECH in mechanics:
+        return (
+            upkeep_counter_set_pt_keyword_node_capabilities(
+                effects=effects, target_schema=target_schema, mechanic_ids=mechanics
+            )
+            if cost_schema is None
+            else ()
+        )
+    if UPKEEP_MILL_COPY_MECH in mechanics:
+        return (
+            upkeep_each_mill_exile_copy_node_capabilities(
+                effects=effects, target_schema=target_schema, mechanic_ids=mechanics
+            )
+            if cost_schema is None
+            else ()
+        )
+    if EXILE_NONFLYING_MECH in mechanics:
+        return exile_self_and_nonflying_attacker_node_capabilities(
+            effects=effects, target_schema=target_schema, mechanic_ids=mechanics, cost_schema=cost_schema
+        )
+    if END_STEP_DMG_CTR_MECH in mechanics:
+        if cost_schema is not None or target_schema is not None or len(effects) != 1:
+            return ()
+        try:
+            validate_end_step_dmg_ctr_effect(effects[0])
+            return END_STEP_DMG_CTR_DEPS
+        except (TypeError, ValueError, KeyError):
+            return ()
+    if END_STEP_COMBAT_NAME_LIFE_LOSS_MECH in mechanics:
+        if cost_schema is not None or target_schema is not None or len(effects) != 1:
+            return ()
+        try:
+            validate_end_step_combat_name_life_loss_effect(effects[0])
+            return END_STEP_COMBAT_NAME_LIFE_LOSS_DEPS
+        except (TypeError, ValueError, KeyError):
+            return ()
+    if ETB_DMG_TAP_MATCHING_MECH in mechanics:
+        if cost_schema is not None or target_schema is not None or len(effects) != 1:
+            return ()
+        try:
+            validate_etb_dmg_tap_matching_effect(effects[0])
+            return ETB_DMG_TAP_MATCHING_DEPS
+        except (TypeError, ValueError, KeyError):
+            return ()
+    if DIES_DIST_CTR_MECH in mechanics:
+        return dies_distribute_source_counters_node_capabilities(
+            effects=effects, target_schema=target_schema, mechanics=mechanics, cost_schema=cost_schema
+        )
+    return None
+
+
+def _cast_and_counter_capabilities(effects, target_schema, mechanics, cost_schema):
+    from .variable_kicker_effects import (
+        ALL_MECHANICS as VK_ALL_MECHS,
+        variable_kicker_node_capabilities,
+    )
+    from .etb_if_madness_paid_return_gy import (
+        MECHANIC as ETB_MADNESS_GY_MECH,
+        etb_if_madness_paid_return_gy_node_capabilities,
+    )
+    from .etb_grouped_target_counters import (
+        MECHANIC as ETB_GROUPED_COUNTERS_MECH,
+        etb_grouped_target_counters_node_capabilities,
+    )
+    from .etb_divided_damage_per_controller_power import (
+        MECHANIC as ETB_DIVIDED_DAMAGE_MECH,
+        etb_divided_damage_node_capabilities,
+    )
+    from .adjust_time_counter_choice import (
+        MECHANIC as ADJUST_TIME_COUNTER_MECH,
+        adjust_time_counter_choice_node_capabilities,
+    )
+    from .adjust_time_counters import (
+        MECHANIC as ADJUST_TIME_COUNTERS_MECH,
+        adjust_time_counters_node_capabilities,
+    )
+    from .return_nonland_or_suspended import (
+        MECHANIC as RETURN_NONLAND_SUSP_MECH,
+        return_nonland_or_suspended_node_capabilities,
+    )
+    from .combat_damage_remove_time_counters import (
+        MECHANIC as CDRTC_MECH,
+        combat_damage_remove_time_counters_node_capabilities,
+    )
+    from .vehicle_crew_attack_tokens import (
+        VEHICLE_ATTACK_CREW_TREASURE_MECHANIC as VACT_MECH,
+        vehicle_attack_crew_treasure_node_capabilities,
+    )
+    from .opponent_turn_spell_suspend import (
+        MECHANIC as OTSS_MECH,
+        opponent_turn_spell_suspend_node_capabilities,
+    )
+    from .commander_return_choice import (
+        COMMANDER_RETURN_MECHANIC as CMD_RET_MECH,
+        commander_return_node_capabilities,
+    )
+
+    if any(m in mechanics for m in VK_ALL_MECHS):
+        return variable_kicker_node_capabilities(effects, target_schema, cost_schema)
+    if ETB_MADNESS_GY_MECH in mechanics:
+        return etb_if_madness_paid_return_gy_node_capabilities(effects, target_schema, cost_schema)
+    if ETB_GROUPED_COUNTERS_MECH in mechanics:
+        return etb_grouped_target_counters_node_capabilities(
+            effects=effects,
+            target_schema=target_schema,
+            cost_schema=cost_schema,
+        )
+    if ETB_DIVIDED_DAMAGE_MECH in mechanics:
+        return etb_divided_damage_node_capabilities(
+            effects=effects,
+            target_schema=target_schema,
+            cost_schema=cost_schema,
+        )
+    if ADJUST_TIME_COUNTER_MECH in mechanics:
+        return adjust_time_counter_choice_node_capabilities(
+            effects=effects, target_schema=target_schema, mechanic_ids=mechanics, cost_schema=cost_schema
+        )
+    if ADJUST_TIME_COUNTERS_MECH in mechanics:
+        return adjust_time_counters_node_capabilities(
+            effects=effects, target_schema=target_schema, mechanic_ids=mechanics, cost_schema=cost_schema
+        )
+    if RETURN_NONLAND_SUSP_MECH in mechanics:
+        return return_nonland_or_suspended_node_capabilities(
+            effects=effects, target_schema=target_schema, mechanic_ids=mechanics, cost_schema=cost_schema
+        )
+    if CDRTC_MECH in mechanics:
+        return combat_damage_remove_time_counters_node_capabilities(
+            effects=effects, target_schema=target_schema, mechanic_ids=mechanics, cost_schema=cost_schema
+        )
+    if VACT_MECH in mechanics:
+        return vehicle_attack_crew_treasure_node_capabilities(
+            effects=effects, target_schema=target_schema, mechanic_ids=mechanics,
+        )
+    if OTSS_MECH in mechanics:
+        return opponent_turn_spell_suspend_node_capabilities(
+            effects=effects, target_schema=target_schema, mechanic_ids=mechanics, cost_schema=cost_schema,
+        )
+    if CMD_RET_MECH in mechanics:
+        return commander_return_node_capabilities(
+            effects=effects, target_schema=target_schema, mechanic_ids=mechanics,
+        )
+    return None
+
+
+def controller_choice_spell_capabilities(effects, target_schema, mechanics, cost_schema):
+    """Match the untargeted choice specified by a spell before any choices are supplied."""
+    from . import choose_per_power_destroy_rest, reanimate_each_player_decayed_zombie
+
+    owners = [
+        owner for owner in (choose_per_power_destroy_rest, reanimate_each_player_decayed_zombie)
+        if owner.MECHANIC in mechanics
+    ]
+    if not owners:
+        return None
+    if len(owners) != 1 or target_schema is not None or cost_schema is not None or len(effects) != 1:
+        return ()
+    owner, = owners
+    effect = effects[0]
+    if (
+        not isinstance(effect, Mapping) or set(effect) != {"op", "version", "player"}
+        or effect["op"] != owner.OPERATION
+        or type(effect["version"]) is not int or effect["version"] != owner.SCHEMA_VERSION
+        or effect["player"] != "$controller"
+    ):
+        return ()
+    return owner.DEPENDENCIES
+
+
+def _target_and_zone_capabilities(effects, target_schema, mechanics, cost_schema):
+    from .corrupted_opponent_check import (
+        MECHANIC as CORRUPTED_REANIMATE_MECH,
+        node_dependencies as corrupted_reanimate_node_capabilities,
+    )
+    from .enchanted_death_lesser_mv_hand import (
+        MECHANIC as ENCHANTED_DEATH_MECH,
+        enchanted_death_lesser_mv_node_capabilities,
+    )
+    from .reveal_top_split_hand_graveyard import (
+        MECHANIC as REVEAL_SPLIT_MECH,
+        reveal_top_split_hand_graveyard_node_capabilities,
+    )
+    from .etb_look_top_keep_one_mill_rest import (
+        MECHANIC as ETB_LOOK_KEEP_MILL_MECH,
+        etb_look_top_keep_one_mill_rest_node_capabilities,
+    )
+    from .etb_opponent_sacrifice_unless_pay import (
+        MECHANIC as ETB_OPP_SAC_PAY_MECH,
+        etb_opponent_sacrifice_unless_pay_node_capabilities,
+    )
+    from .etb_hand_exile_until_ltb import (
+        MECHANIC as ETB_HAND_EXILE_MECH,
+        etb_hand_exile_node_capabilities,
+        ltb_hand_return_node_capabilities,
+    )
+    from .kicker_sac_land_prevention import (
+        FIELD as KSLP_FIELD,
+        kicked_divided_prevention_node_capabilities,
+    )
+    from .etb_counter_on_convoke_payers import (
+        MECHANIC as ETB_CONVOKE_PAYERS_MECH,
+        etb_counter_on_convoke_payers_node_capabilities,
+    )
+    from .dies_create_token_triggers import (
+        MULTI_TOKEN_AURA_MECHANIC as DCT_MULTI_MECH,
+        TOKEN_UPKEEP_RETURN_NAMED_MECHANIC as DCT_UPKEEP_MECH,
+        dies_create_token_node_capabilities,
+    )
+    from .opponent_choose_lone_blocker import (
+        MECHANIC as OCLB_MECH,
+        opponent_choose_lone_blocker_node_capabilities,
+    )
+    from .search_opp_lib_onto_bf import (
+        MECHANIC as SEARCH_OPP_LIB_MECH,
+        search_opp_lib_onto_bf_node_capabilities,
+    )
+    from .search_lib_any_number_exile import (
+        MECHANIC as SEARCH_LIB_EXILE_MECH,
+        search_lib_any_number_exile_node_capabilities,
+    )
+
+    choice = controller_choice_spell_capabilities(effects, target_schema, mechanics, cost_schema)
+    if choice is not None:
+        return choice
+    if any(isinstance(e, dict) and KSLP_FIELD in e for e in effects):
+        return kicked_divided_prevention_node_capabilities(
+            effects=effects, target_schema=target_schema, mechanic_ids=mechanics,
+        )
+    if ETB_CONVOKE_PAYERS_MECH in mechanics:
+        return etb_counter_on_convoke_payers_node_capabilities(
+            effects=effects, target_schema=target_schema, cost_schema=cost_schema,
+        )
+    if DCT_MULTI_MECH in mechanics or DCT_UPKEEP_MECH in mechanics:
+        return dies_create_token_node_capabilities(
+            effects=effects, target_schema=target_schema, mechanic_ids=mechanics, cost_schema=cost_schema
+        )
+    if OCLB_MECH in mechanics:
+        return opponent_choose_lone_blocker_node_capabilities(
+            effects=effects, target_schema=target_schema, mechanic_ids=mechanics, cost_schema=cost_schema
+        )
+    if SEARCH_OPP_LIB_MECH in mechanics:
+        return search_opp_lib_onto_bf_node_capabilities(
+            effects, target_schema=target_schema, cost_schema=cost_schema, mechanics=mechanics
+        )
+    if SEARCH_LIB_EXILE_MECH in mechanics:
+        return (
+            search_lib_any_number_exile_node_capabilities(effects, target_schema)
+            if cost_schema is None else ()
+        )
+    for mech, fn in (
+        (CORRUPTED_REANIMATE_MECH, corrupted_reanimate_node_capabilities),
+        (ENCHANTED_DEATH_MECH, enchanted_death_lesser_mv_node_capabilities),
+        (REVEAL_SPLIT_MECH, reveal_top_split_hand_graveyard_node_capabilities),
+        (ETB_LOOK_KEEP_MILL_MECH, etb_look_top_keep_one_mill_rest_node_capabilities),
+        (ETB_OPP_SAC_PAY_MECH, etb_opponent_sacrifice_unless_pay_node_capabilities),
+        (ETB_HAND_EXILE_MECH, lambda e, ts: etb_hand_exile_node_capabilities(e, ts) or ltb_hand_return_node_capabilities(e, ts)),
+    ):
+        if mech in mechanics:
+            return fn(effects, target_schema) if cost_schema is None else ()
+    return None
+
+
+def extended_event_capabilities(effects, target_schema, mechanics, cost_schema):
+    """A closed rejection is definitive. Continue only for an unrecognized mechanic."""
+    for resolve in (
+        _entry_and_combat_capabilities,
+        _upkeep_and_damage_capabilities,
+        _cast_and_counter_capabilities,
+        _target_and_zone_capabilities,
+    ):
+        result = resolve(effects, target_schema, mechanics, cost_schema)
+        if result is not None:
+            return result
+    return bound_trigger_result_capabilities(effects, target_schema, mechanics, cost_schema)

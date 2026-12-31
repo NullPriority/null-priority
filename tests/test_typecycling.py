@@ -43,6 +43,8 @@ from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from fixture_db_support import attach_fixture_db_deck
+from engine_advance_support import start_precombat_main
 
 
 def typecycling_record(text: str) -> CardRecord:
@@ -328,10 +330,7 @@ class TypecyclingRuntimeTests(unittest.TestCase):
         engine.semantics = registry
         engine._semantic_trust_cache.clear()
         engine.state.players["A"].mana_pool["C"] = mana
-        engine.state.active_player = "A"
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        start_precombat_main(engine)
         engine.state.stack.clear()
         engine.state.priority_passes = []
         engine.state.pending_decision = None
@@ -659,18 +658,13 @@ class PairedTypecyclingRuntimeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         from common import ROOT
-        from quorune.carddb import CardDatabase
-        from quorune.deck import DeckDefinition,DeckEntry
         from scripts.build_test_database import build_fixture_database
 
         cls.temporary=tempfile.TemporaryDirectory()
         path=Path(cls.temporary.name)/'paired-typecycling.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
                               ROOT/'tests/fixtures/paired-typecycling-cards.json'],path)
-        cls.db=CardDatabase(path)
-        cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Paired Typecycling',[DeckEntry('Generic Bound Commander',1,'commander'),
-                               DeckEntry('Generic Bound Plains',10)],['Generic Bound Commander'])
+        attach_fixture_db_deck(cls, path, 'Paired Typecycling', land_count=10)
 
     tearDownClass = native_database_teardown()
 

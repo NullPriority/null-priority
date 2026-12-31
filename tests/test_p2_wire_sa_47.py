@@ -4,9 +4,7 @@ from __future__ import annotations
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
-import os
 from pathlib import Path
-import sqlite3
 import unittest
 
 from quorune.carddb import CardDatabase
@@ -14,6 +12,9 @@ from quorune.compiler.p2_face_registry import discover_p2_face_handlers
 # Constants migrated from retired quorune.compiler.p2_wire_sa_47 to p2_wire_specs/sa_43_56.json.
 import json as _sa_json
 from pathlib import Path as _sa_Path
+from capability_registry_support import registry_with_fragment_caps_from_path, registry_without_caps
+from session_fixture_support import all_blockers as _all_blockers, fetch_rulings
+from wire_assertion_support import lookup_and_assert_exact_face
 
 _SA_SPEC_HANDLERS = {h["handler_id"]: h for h in _sa_json.loads((_sa_Path(__file__).resolve().parent.parent / "quorune" / "compiler" / "p2_wire_specs" / "sa_43_56.json").read_text(encoding="utf-8"))["handlers"]}
 BETOR_NAME = "Betor, Ancestor's Voice"
@@ -44,10 +45,6 @@ from quorune.rules.p2_sa_47 import (
     resolve_expel_the_interlopers,
 )
 from common import resolve_pinned_card_db
-from capability_registry_fixture import (
-    promote_fragment_capabilities,
-    without_capabilities_preserving_missing_dependencies,
-)
 from native_database_fixture import native_database_teardown
 
 PINNED_DB = resolve_pinned_card_db()
@@ -56,44 +53,8 @@ PROFILE = "commander_review"
 CANOPY_GARGANTUA_NAME = "Canopy Gargantuan"
 
 
-def _load_raw_registry() -> dict:
-    return read_capability_registry_document(Path(__file__).resolve().parents[1] / "quorune/rules/capability-registry.json")
-
-
-def _registry_with_fragment_caps(base: CapabilityRegistry) -> CapabilityRegistry:
-    return promote_fragment_capabilities(
-        base, _load_raw_registry(),
-        json.loads(FRAGMENT_PATH.read_text(encoding="utf-8")),
-        registry_type=CapabilityRegistry,
-    )
-
-
-def _registry_without(base: CapabilityRegistry, *cap_ids: str) -> CapabilityRegistry:
-    removed = set(cap_ids)
-    return without_capabilities_preserving_missing_dependencies(
-        base, _load_raw_registry(), removed, registry_type=CapabilityRegistry,
-    )
-
-
-def _all_blockers(ir) -> set[str]:
-    return {
-        blocker
-        for residual in ir.material_residuals
-        for blocker in residual.blockers
-    }
-
-
 def _fetch_rulings(oracle_id: str) -> list[dict[str, object]]:
-    conn = sqlite3.connect(PINNED_DB)
-    conn.row_factory = sqlite3.Row
-    try:
-        rows = conn.execute(
-            "SELECT id, published_at, source, comment FROM rulings WHERE oracle_id = ? ORDER BY id",
-            (oracle_id,),
-        ).fetchall()
-        return [dict(row) for row in rows]
-    finally:
-        conn.close()
+    return fetch_rulings(PINNED_DB, oracle_id)
 
 
 class P2WireSa47CompilerTests(unittest.TestCase):
@@ -102,7 +63,7 @@ class P2WireSa47CompilerTests(unittest.TestCase):
         cls.db = CardDatabase(PINNED_DB)
         base = load_default_capability_registry()
         cls.base_registry = base
-        cls.reg_with_caps = _registry_with_fragment_caps(base)
+        cls.reg_with_caps = registry_with_fragment_caps_from_path(base, read_capability_registry_document(Path(__file__).resolve().parents[1] / "quorune/rules/capability-registry.json"), FRAGMENT_PATH)
 
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
@@ -133,15 +94,13 @@ class P2WireSa47CompilerTests(unittest.TestCase):
     ) -> None:
         rec = self.db.lookup(name, fuzzy=False)
         self.assertIsNotNone(rec, name)
-
-        ir = compile_oracle_card(
+        rec, ir = lookup_and_assert_exact_face(
+            self,
             rec,
-            capability_registry=self.reg_with_caps,
-            capability_profile=PROFILE,
+            self.reg_with_caps,
+            compile_fn=compile_oracle_card,
+            profile=PROFILE,
         )
-        self.assertEqual("exact", ir.status, f"{name} residuals={ir.material_residuals!r}")
-        self.assertEqual((), ir.material_residuals)
-        self.assertTrue(ir.faces[0].exact)
         self.assertEqual(expected_node_count, len(ir.faces[0].nodes))
 
         for idx, template_id in kept_exact_indices:
@@ -163,7 +122,7 @@ class P2WireSa47CompilerTests(unittest.TestCase):
         )
         self.assertTrue(all(p.oracle_id == rec.oracle_id and p.key for p in programs))
 
-        reg_without = _registry_without(self.base_registry, cap_id)
+        reg_without = registry_without_caps(self.base_registry, cap_id)
         ir_missing = compile_oracle_card(
             rec,
             capability_registry=reg_without,
@@ -215,7 +174,7 @@ class P2WireSa47CompilerTests(unittest.TestCase):
     def test_p2_wire_sa_47_fail_closed_missing_cap_and_none_registry(self) -> None:
         rec = self.db.lookup(COLFENORS_URN_NAME, fuzzy=False)
         self.assertIsNotNone(rec)
-        reg_missing = _registry_without(self.base_registry, COLFENORS_URN_CAPABILITY)
+        reg_missing = registry_without_caps(self.base_registry, COLFENORS_URN_CAPABILITY)
         ir_missing = compile_oracle_card(
             rec,
             capability_registry=reg_missing,

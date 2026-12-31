@@ -1457,6 +1457,168 @@ class CardImageDatabaseTests(unittest.TestCase):
 
 
 class CardImageCacheTests(unittest.IsolatedAsyncioTestCase):
+    async def test_room_detail_preload_includes_linked_token_and_emblem_without_remote_discovery(self):
+        from PIL import Image
+        from quorune.deck import DeckEntry
+        from server.deck_image_preload import deck_images, original_images
+
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        raw, rulings, path = root / "cards.jsonl", root / "rulings.jsonl", root / "catalog.sqlite3"
+        token_type = "Token Creature — Spirit"
+        token_id = "aaaaaaaa-bbbb-cccc-dddd-123456789012"
+        rows = [
+            {"name": "Caller", "layout": "normal", "type_line": "Planeswalker — Caller",
+             "all_parts": [{"component": "token", "id": token_id, "name": "Spirit", "type_line": token_type}]},
+            {"name": "Caller Emblem", "layout": "emblem", "type_line": "Emblem — Caller"},
+            {"name": "Spirit", "layout": "token", "type_line": token_type, "power": "1", "toughness": "1"},
+            {"name": "Spirit", "layout": "token", "type_line": token_type, "power": "4", "toughness": "4"},
+            {"name": "Other Emblem", "layout": "emblem", "type_line": "Emblem — Other"},
+        ]
+        for index, row in enumerate(rows):
+            printing = token_id if index == 2 else f"print-{index}"
+            row.update(oracle_id=f"0000000{index}-1234-1234-1234-1234567890ab",
+                       image_uris={"png": f"https://cards.scryfall.io/png/front/{printing}.png"})
+        raw.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+        rulings.write_text("", encoding="utf-8")
+        build_card_database(raw, rulings, path)
+        db = self.enterContext(CardDatabase(path))
+        deck = DeckDefinition("Fixture", [DeckEntry("Caller", 2)], [])
+        cards = deck_images(db, deck)
+        self.assertEqual(["Caller", "Caller Emblem", "Spirit"], [card.name for card, _ in cards])
+        urls = [img.preview_url() for card, printing in cards for img in original_images(card, printing)]
+        self.assertTrue(all("size=png&face=0&preview=true&preview_width=976" in url for url in urls))
+        self.assertIn("/token/image?", urls[2])
+        self.assertIn("token_name=Spirit+Token&token_art=", urls[2])
+        cache = CardImageCache(root / "cache", lambda: (db,))
+        fetched = []
+
+        def download(url, destination, budget):
+            fetched.append(url)
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            Image.new("RGB", (64, 80), "navy").save(destination, format="PNG")
+            return "image/png"
+
+        with patch.object(cache, "_download", side_effect=download):
+            await asyncio.gather(cache.prefetch(cards, width=976), cache.prefetch(cards, width=976))
+            await cache.prefetch(cards, width=976)
+        self.assertCountEqual([row["image_uris"]["png"] for row in rows[:3]], fetched)
+        self.assertEqual(3, len(list(cache.root.rglob("*-preview-976-v1.webp"))))
+
+        # This is an ordinary, full-detail bundle including both linked
+        # kinds. Decode using only the exact public source's individual grant.
+        from types import SimpleNamespace
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+        from server.sealed_prints import SealedPrints, BUCKET, print_identity
+        from server.sealed_print_delivery import attach_visible_prints
+
+        async def warm(room, chosen, *, wait):
+            self.assertTrue(wait)
+            self.assertIs(chosen, deck)
+            return await cache.prefetch(cards, width=976)
+
+        pool = SealedPrints(warm)
+        self.addAsyncCleanup(pool.close)
+        lists = {"B": ("deck1", deck)}
+        handle, = pool.offer("room", lists, {"A"})
+        ticket = pool.find("room", handle)
+        self.assertIsNone(pool.find("different", handle))
+        first, same = await asyncio.gather(pool.build(ticket, deck), pool.build(ticket, deck))
+        self.assertIs(first, same)
+        self.assertEqual(first.size % BUCKET, 0)
+        self.assertEqual(len(first.records), 3)
+        self.assertEqual(len({record.key for record in first.records.values()}), 3)
+        for card, printing in cards:
+            image, = original_images(card, printing)
+            grant = first.records[print_identity(image)]
+            with first.path.open("rb") as stream:
+                stream.seek(grant.offset)
+                block = stream.read(grant.length)
+            decoded = AESGCM(grant.key).decrypt(
+                block[:12], block[12:], f"np1:{handle}:{grant.offset}".encode("ascii"))
+            size = int.from_bytes(decoded[:4], "big")
+            self.assertEqual(decoded[4:4 + size], next(cache.root.rglob("*-preview-976-v1.webp")).read_bytes())
+            self.assertNotIn(image.oracle.encode(), block)
+        self.assertFalse(pool.current("room", "game", ("guest", "A")))
+        ticket.viewers.add(("guest", "A"))
+        spec = SimpleNamespace(roster=(("B", "other", "deck1", True),), decks={"B": deck})
+        pool.freeze("room", "game", spec)
+        self.assertIs(pool.current("room", "game", ("guest", "A"))["B"], first)
+        self.assertFalse(pool.current("room", "other", ("guest", "A")))
+        self.assertFalse(pool.current("room", "game", ("new", "A")))
+        runtime = SimpleNamespace(room_artwork=SimpleNamespace(sealed=pool))
+        access = SimpleNamespace(membership={"room_id": "room", "seat": "A", "spectator": False},
+                                 guest_id="guest", game_id="game", prints={})
+        identity = next(iter(first.records))
+        frame = {"packet": {"principal": "pilot:A"}}
+        capture = {"print_faces": [("mine", "A", identity), ("shown", "B", identity)]}
+        attach_visible_prints(runtime, access, capture, frame)
+        self.assertEqual(set(frame["sealed_prints"]), {"shown"})
+        spectator = {"packet": {"principal": "spectator"}}
+        attach_visible_prints(runtime, access, capture, spectator)
+        self.assertNotIn("sealed_prints", spectator)
+        # Start on a different submission, even without a new lobby poll.
+        spec.roster = (("B", "other", "deck2", True),)
+        pool.freeze("room", "new-game", spec)
+        self.assertFalse(pool.current("room", "new-game", ("guest", "A")))
+        self.assertIsNone(pool.find("room", handle))
+
+    def test_transient_full_print_failure_reuses_the_warmed_card_preview(self):
+        from PIL import Image
+        from server.app_catalog_routes import register_catalog_routes
+
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        catalog = _build_database(root / "catalog", image_uris={
+            "png": "https://cards.scryfall.io/png/front/test.png",
+            "large": "https://cards.scryfall.io/large/front/test.jpg",
+            "normal": "https://cards.scryfall.io/normal/front/test.jpg",
+        })
+        database = self.enterContext(CardDatabase(catalog))
+        oracle = json.loads((root / "catalog" / "oracle.jsonl").read_text(encoding="utf-8"))["oracle_id"]
+        folder = root / "images" / oracle
+        folder.mkdir(parents=True)
+        Image.new("RGB", (488, 680), "blue").save(folder / "0-normal.jpg")
+        app = FastAPI()
+        cache = app.state.images = CardImageCache(root / "images", lambda: (database,))
+        register_catalog_routes(app, build_id="fixture", static_dir=root, system_refresh_token=None)
+        query = "/api/v1/cards/12345678/image?size=png&face=0&preview=true&preview_width=976"
+        with TestClient(app) as client, patch.object(cache, "_download", side_effect=TimeoutError()) as fetch:
+            warm = client.get("/api/v1/cards/12345678/image?size=normal&face=0&preview=true")
+            self.assertEqual(200, warm.status_code)
+            self.assertFalse(fetch.called)
+            response = client.get(query)
+            self.assertEqual(200, response.status_code)
+            self.assertEqual(warm.content, response.content)
+            self.assertNotIn("immutable", response.headers["cache-control"])
+            self.assertEqual(["https://cards.scryfall.io/png/front/test.png"] * 2,
+                             [call.args[0] for call in fetch.call_args_list])
+            # A transient downgrade may never poison the requested full print.
+            Image.new("RGB", (744, 1040), "green").save(folder / "0-png.png")
+            recovered = client.get(query)
+            self.assertIn("immutable", recovered.headers["cache-control"])
+            with Image.open(BytesIO(recovered.content)) as image:
+                self.assertEqual((744, 1040), image.size)
+
+    def test_truncated_webp_preview_with_a_valid_signature_is_rebuilt(self):
+        from PIL import Image
+
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "0-normal.jpg"
+            Image.new("RGB", (32, 44), "blue").save(source)
+            preview = CardImageCache._preview_file(source)
+            complete = preview.read_bytes()
+            preview.write_bytes(complete[:20])
+            self.assertEqual(complete, CardImageCache._preview_file(source).read_bytes())
+
+    def test_interrupted_download_never_publishes_a_partial_original(self):
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / "0-normal.jpg"
+            partial = _ImageResponse(b"\xff\xd8\xffinterrupted")
+            partial.headers["Content-Length"] = "1000"
+            with patch("server.data.open_public_https_get", return_value=partial):
+                with self.assertRaises(ConnectionError):
+                    CardImageCache._download("https://cards.scryfall.io/normal/front/test.jpg", target)
+            self.assertEqual([], list(target.parent.iterdir()))
+
     async def test_legacy_list_image_requires_unique_oracle_language_and_number(self):
         oracle = "13575cf9-0000-0000-0000-000000000000"
         other = "d9517c5d-0000-0000-0000-000000000000"

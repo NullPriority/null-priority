@@ -6,18 +6,40 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any, Mapping
+from .op_guarded_effect_binder import make_op_guarded_host_effect_binder
 
-from ..characteristic_evaluation import type_parts
 from ..rules.die_roll_occurrence import plan_fixed_die_roll
-from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_02 import shared_card_by_ref_ed11a9b8 as _card_by_ref
-from .semantic_runtime_helpers_01 import shared_card_type_line_7f5749e7 as _card_type_line
-from .semantic_runtime_helpers_02 import shared_is_creature_b91ed467 as _is_creature
-from .semantic_runtime_helpers_01 import shared_log_event_4de3b2dd as _log_event
-from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_9b07a60a as _ensure_annotations_list
-from .semantic_runtime_helpers_01 import shared_turn_seed_e8fc1f29 as _turn_seed
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_fc903167 as _current_turn_sequence
+from .context import (
+    SemanticNodeError,
+    shared_bind_versioned_actor_source,
+    shared_player_stats,
+    shared_resolve_state_player,
+)
+from .effect_source_binding import bind_item_card_actor_source_ref as shared_bind_item_card_actor_source_ref
+from .zone_target_queries import top_n_library_cards as shared_top_n_library_cards
+from .state_access import resolve_state as _resolve_state
+from .card_lookup import card_by_ref_state_strict as _card_by_ref
+from .card_type_queries import is_creature_eff_ann_card as _is_creature
+from .event_logging import log_sink_event_no_copy as _log_event
+from .state_mutators import ensure_annotations_list_copy as _ensure_annotations_list
+def _turn_seed(state: Any) -> Any:
+    config = getattr(state, "config", None)
+    if config is not None and getattr(config, "seed", None) is not None:
+        return config.seed
+    return getattr(state, "seed", 0)
+from .state_access import state_turn_sequence as _current_turn_sequence
+def _validate_intent_actor_source_target(
+    intent: Any,
+    intent_name: str,
+    *,
+    error_cls: type[Exception],
+) -> None:
+    if type(intent.actor) is not str or not intent.actor:
+        raise error_cls(f"{intent_name} requires a valid actor")
+    if type(intent.source_ref) is not str or not intent.source_ref:
+        raise error_cls(f"{intent_name} requires a valid source_ref")
+    if type(intent.target_ref) is not str or not intent.target_ref:
+        raise error_cls(f"{intent_name} requires a valid target_ref")
 from ..turn_history import current_turn_history_events
 
 
@@ -116,16 +138,16 @@ def _active_player_seat(state: Any) -> str:
 
 def legal_battlefield_creatures(host_or_query: Any) -> tuple[str, ...]:
     """Return sorted refs of battlefield, non-phased-out creatures."""
-    state = _resolve_state(host_or_query)
-    refs: list[str] = []
-    for card in state.cards.values():
-        if card.zone != "battlefield":
-            continue
-        if getattr(card, "phased_out", False):
-            continue
-        if _is_creature(host_or_query, card):
-            refs.append(card.ref)
-    return tuple(sorted(refs))
+    cards = getattr(_resolve_state(host_or_query), "cards", None) or {}
+    out = [
+        ref for card in cards.values()
+        if getattr(card, "zone", None) == "battlefield"
+        and not bool(getattr(card, "phased_out", False))
+        and _is_creature(host_or_query, card)
+        and (ref := str(getattr(card, "ref", "") or ""))
+    ]
+    out.sort()
+    return tuple(out)
 
 
 def roll_netherese_d4(
@@ -154,17 +176,7 @@ def top_n_library_cards(
     count: int,
 ) -> tuple[Any, ...]:
     """Return up to ``count`` cards from the top of ``player``'s library, top-first."""
-    if count <= 0:
-        return ()
-    state = _resolve_state(host_or_query)
-    player_state = state.players.get(player)
-    if player_state is None:
-        return ()
-    library = tuple(player_state.zones.get("library", ()))
-    if not library:
-        return ()
-    top_oids = list(reversed(library[-count:]))
-    return tuple(card for oid in top_oids if (card := state.cards.get(oid)) is not None)
+    return shared_top_n_library_cards(host_or_query, player, count)
 
 
 def hurl_through_hell_permissions(
@@ -172,12 +184,9 @@ def hurl_through_hell_permissions(
     actor: str,
 ) -> tuple[dict[str, Any], ...]:
     """Return all recorded Hurl Through Hell exile-cast permissions for ``actor``."""
-    state = _resolve_state(state_or_host)
-    player_state = state.players.get(actor)
-    if player_state is None:
-        return ()
-    stats = getattr(player_state, "stats", None)
-    if not isinstance(stats, Mapping):
+    state, player_state = shared_resolve_state_player(state_or_host, actor, _resolve_state)
+    stats = shared_player_stats(player_state)
+    if stats is None:
         return ()
     entries = stats.get(HURL_THROUGH_HELL_STATS_KEY, ())
     if not isinstance(entries, (list, tuple)):
@@ -285,12 +294,9 @@ class HurlThroughHellIntent:
     target_ref: str
 
     def __post_init__(self) -> None:
-        if type(self.actor) is not str or not self.actor:
-            raise SemanticNodeError("HurlThroughHellIntent requires a valid actor")
-        if type(self.source_ref) is not str or not self.source_ref:
-            raise SemanticNodeError("HurlThroughHellIntent requires a valid source_ref")
-        if type(self.target_ref) is not str or not self.target_ref:
-            raise SemanticNodeError("HurlThroughHellIntent requires a valid target_ref")
+        _validate_intent_actor_source_target(
+            self, "HurlThroughHellIntent", error_cls=SemanticNodeError
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -366,33 +372,17 @@ P2_B4_15_INTENT_TYPES: tuple[type, ...] = (
 # Stack effect binder
 # ---------------------------------------------------------------------------
 
-def bind_p2_b4_15_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in P2_B4_15_OPS:
-        return None
-    if raw_effect.get("p2_b4_15_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b4_15_version for {op}")
-
-    actor = str(item.controller)
-    source_ref = ""
-    card_oid = getattr(item, "card_object_id", None)
-    if card_oid:
-        source_card = host.state.cards.get(card_oid)
-        if source_card is not None:
-            source_ref = source_card.ref
-    if not source_ref:
-        source_ref = str(
-            getattr(item, "source_ref", None) or getattr(item, "ref", "") or ""
-        )
-
-    bound = dict(raw_effect)
-    bound["_actor"] = actor
-    bound["_source_ref"] = source_ref
-    return bound
+bind_p2_b4_15_effect = make_op_guarded_host_effect_binder(
+    P2_B4_15_OPS,
+    lambda host, item, raw_effect, op: shared_bind_versioned_actor_source(
+        host,
+        item,
+        raw_effect,
+        version_key="p2_b4_15_version",
+        op=op,
+        bind_fn=shared_bind_item_card_actor_source_ref,
+    ),
+)
 
 
 # ---------------------------------------------------------------------------
@@ -577,26 +567,9 @@ def _execute_netherese_focus_beam(
 
 
 def _draw_one_card(sink: Any, actor: str) -> str | None:
-    draw_fn = getattr(sink, "draw_cards", None)
-    if callable(draw_fn):
-        before = set(sink.state.players[actor].zones.get("hand", ()))
-        draw_fn(actor, 1)
-        after = list(sink.state.players[actor].zones.get("hand", ()))
-        for oid in after:
-            if oid not in before:
-                card = sink.state.cards.get(oid)
-                return card.ref if card is not None else oid
-        return None
-    player_state = sink.state.players.get(actor)
-    if player_state is None:
-        return None
-    library = player_state.zones.get("library", ())
-    if not library:
-        return None
-    top_oid = library[-1]
-    card = sink.state.cards.get(top_oid)
-    sink.move_card(top_oid, "hand", controller=actor)
-    return card.ref if card is not None else top_oid
+    from .draw_replacements import draw_one_card
+
+    return draw_one_card(sink, actor)
 
 
 def _execute_netherese_perfect_illumination(
@@ -849,12 +822,9 @@ class WillowduskCountersIntent:
     target_ref: str
 
     def __post_init__(self) -> None:
-        if type(self.actor) is not str or not self.actor:
-            raise SemanticNodeError("WillowduskCountersIntent requires a valid actor")
-        if type(self.source_ref) is not str or not self.source_ref:
-            raise SemanticNodeError("WillowduskCountersIntent requires a valid source_ref")
-        if type(self.target_ref) is not str or not self.target_ref:
-            raise SemanticNodeError("WillowduskCountersIntent requires a valid target_ref")
+        _validate_intent_actor_source_target(
+            self, "WillowduskCountersIntent", error_cls=SemanticNodeError
+        )
 
 
 P2_B4_23_INTENT_TYPES: tuple[type, ...] = (
@@ -867,33 +837,17 @@ P2_B4_23_INTENT_TYPES: tuple[type, ...] = (
 # Stack effect binder
 # ---------------------------------------------------------------------------
 
-def bind_p2_b4_23_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in P2_B4_23_OPS:
-        return None
-    if raw_effect.get("p2_b4_23_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b4_23_version for {op}")
-
-    actor = str(item.controller)
-    source_ref = ""
-    card_oid = getattr(item, "card_object_id", None)
-    if card_oid:
-        source_card = host.state.cards.get(card_oid)
-        if source_card is not None:
-            source_ref = source_card.ref
-    if not source_ref:
-        source_ref = str(
-            getattr(item, "source_ref", None) or getattr(item, "ref", "") or ""
-        )
-
-    bound = dict(raw_effect)
-    bound["_actor"] = actor
-    bound["_source_ref"] = source_ref
-    return bound
+bind_p2_b4_23_effect = make_op_guarded_host_effect_binder(
+    P2_B4_23_OPS,
+    lambda host, item, raw_effect, op: shared_bind_versioned_actor_source(
+        host,
+        item,
+        raw_effect,
+        version_key="p2_b4_23_version",
+        op=op,
+        bind_fn=shared_bind_item_card_actor_source_ref,
+    ),
+)
 
 
 # ---------------------------------------------------------------------------

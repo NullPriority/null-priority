@@ -1,13 +1,13 @@
 //! Closed copy recipe codecs and instruction binding on the existing host models.
 
 use pyo3::prelude::*;
-use pyo3::types::{PyDict, PyInt, PyList};
+use pyo3::types::{PyDict, PyList};
 
 use crate::python_scalar_bridge::{
     Value, attr, call, exact_fields, exact_int, fields, get, map, sequence, string, truth, tuple,
     values,
 };
-use crate::python_token_copy_exceptions::{MODEL, boolean, error, flag, integer, set, word_array};
+use crate::python_token_copy_exceptions::{MODEL, error, flag, integer, set, word_array};
 
 const ABILITIES: &str = "quorune.ability_fragments";
 const GRAVEYARD: &str = "graveyard_target";

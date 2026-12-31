@@ -45,6 +45,13 @@ class CompositionDepartureSubject:
         storage=card.permanent_composition
         card_ids=({row.identity.object_id for row in storage.topology.components if not row.is_token}
             if storage is not None and card.is_token else set())
+        if (storage is not None and storage.topology.commander_designation_ids
+                and "command" in (self.requested_destination, self.destination)):
+            if (self.requested_destination != self.destination or self.transition_kind != "ordinary"
+                    or self.position != "top" or redirects or actors):
+                raise ValueError("Direct command movement has no per-component exceptions")
+            # A token parent and its stored cards share the same base destination.
+            card_ids = set()
         scoped={oid for oid,destination in redirects.items() if destination!='command'}
         # CR 903.9c command returns form a separate owner group.
         returned = {oid for oid, destination in redirects.items() if destination == 'command'}

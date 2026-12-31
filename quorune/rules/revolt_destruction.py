@@ -45,7 +45,8 @@ def revolt_destruction_program_dependencies(program):
 
 
 def bind_revolt_mana_value_destruction(host, item, effect):
-    from _quorune_rules_native import DestructionCompiler
+    from ..native_rules import native
+    DestructionCompiler = native.DestructionCompiler
 
     program = host.semantics.get(item.semantic_key) if item.semantic_key else None
     if (program is None or not host.semantic_program_is_current_trusted(program)

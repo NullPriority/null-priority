@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { expect, test, type WebSocketRoute } from "@playwright/test";
-import type { GameLifecycle, Room } from "../src/api";
+import type { GameLifecycle, Room } from "../src/api.ts";
 
 const roomId = "9".repeat(32);
 const gameId = "6".repeat(32);

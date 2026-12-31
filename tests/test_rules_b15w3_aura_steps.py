@@ -20,7 +20,6 @@ from quorune.attachments import (
     attachment_source_allowed,
 )
 from quorune.continuous_effect_model import ContinuousObjectIdentity
-from quorune.errors import GameRuleError
 from quorune.linked_ability_exile_state import (
     card_has_current_exile_link,
     current_linked_ability_exile,

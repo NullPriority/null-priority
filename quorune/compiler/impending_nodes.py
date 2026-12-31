@@ -11,6 +11,7 @@ from ..impending_model import (
 )
 from ..rules.impending import impending_end_step_condition, impending_end_step_effect, impending_time_counter_condition
 from .dependency_gate import explicit_capabilities_gate
+from .descriptor_template_common import descriptor_envelope
 from .ir_model import OracleNode
 from .static_runtime_nodes import runtime_handler_node
 
@@ -39,12 +40,11 @@ def fixed_mana_impending_nodes(*, node_id, line, material_line, span, card_types
         CREATURE_TYPE_REMOVAL_CAPABILITY, CREATURE_TYPE_REMOVAL_HANDLER,
     )
 
-    layer_descriptor = {
-        "handler_id": CREATURE_TYPE_REMOVAL_HANDLER,
-        "schema_version": 1,
-        "event": "characteristics.evaluate",
-        "source_condition": impending_time_counter_condition().to_dict(),
-    }
+    layer_descriptor = descriptor_envelope(
+        CREATURE_TYPE_REMOVAL_HANDLER,
+        "characteristics.evaluate",
+        source_condition=impending_time_counter_condition().to_dict(),
+    )
     characteristic = runtime_handler_node(
         node_id=f"{node_id}:type", line=line, span=span,
         compiled=(
@@ -69,7 +69,6 @@ def _impending_end_step_node(*, node_id, line, span, capability_registry, capabi
          "trigger.placement.apnap"),
         capability_registry=capability_registry, capability_profile=capability_profile,
     )
-    closure = gate.closure
     return OracleNode(
         node_id=f"{node_id}:end-step", kind="triggered_ability", text=line, span=span,
         active_zone="battlefield", event="step.begin", event_condition=impending_end_step_condition(),

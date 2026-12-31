@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any, Mapping
-import _quorune_rules_native as _native_codecs
+from .native_rules import native as _native_codecs
 
 
 

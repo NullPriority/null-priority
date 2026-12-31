@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from ..created_token_counter_model import (
     ANNOUNCED_X_CREATE_AND_WIPE, CREATED_TOKEN_WIPE_CAPABILITY, CREATE_THEN_COUNTER,
     COUNTER_CREATED, DEPENDENCIES, DESTROY_EXCEPT_CREATED,
+    DISTINCT_ARTIFACT_TOKEN_COUNTER_VERSION,
     validate_announced_x_token_wipe, validate_created_token_counter,
 )
 from ..affected_permanents import AffectedPermanentSetSpec
@@ -71,8 +72,18 @@ class CreatedTokenCounterHandler:
                 objects_from_result=IntentResultObjects(0,0),
             )
         refs=tuple(ref for ref in effect['cards'] if context.query.object(ref,zones=('battlefield',)) is not None)
-        intents=(PlaceCountersIntent(actor=actor,object_refs=refs,counter_name='+1/+1',amount=effect['amount'],
-            reason=context.stack_label,source_ref=effect['source']),) if refs and effect['amount'] else ()
+        amount = effect["amount"]
+        if effect["schema_version"] == DISTINCT_ARTIFACT_TOKEN_COUNTER_VERSION:
+            from ..rules.distinct_public_names import distinct_public_name_count
+
+            # CR 608.2h: the newly created tokens are already on the battlefield.
+            amount = distinct_public_name_count(
+                row.public_rules_names
+                for row in context.query.objects(zones=("battlefield",), controller=actor)
+                if row.token and "artifact" in row.types
+            )
+        intents=(PlaceCountersIntent(actor=actor,object_refs=refs,counter_name='+1/+1',amount=amount,
+            reason=context.stack_label,source_ref=effect['source']),) if refs and amount else ()
         return automatic_preparation(
             continuation_effect=FrozenMap(effect),
             intents=intents,

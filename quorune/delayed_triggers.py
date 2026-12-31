@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import copy
 from typing import Mapping, Sequence
-from _quorune_rules_native import native_same_turn_draw_schedule, native_same_turn_entry_draw_matches
+from .native_rules import native
+native_same_turn_draw_schedule = native.native_same_turn_draw_schedule
+native_same_turn_entry_draw_matches = native.native_same_turn_entry_draw_matches
 
 from .model import DelayedTrigger, StackItem
 from .turn_creature_cast_draw_model import (

@@ -10,6 +10,7 @@ from ..per_player_query_life_model import (
     OPPONENT_ACTUAL_TURN_LOSS_VERSION,OPPONENT_DIRECT_ATTACKER_COUNT_VERSION,
 )
 from ..query_effect_amount_model import PUBLIC_QUERY_AMOUNT_CAPABILITY
+from .rdup_5_common import is_closed_typed_program
 
 POISON_THRESHOLD_CAPABILITY = 'life.loss.opponent_poison_counter_threshold'
 OPPONENT_ACTUAL_TURN_LOSS_CAPABILITY = 'life.loss.per_opponent_actual_turn_loss'
@@ -111,11 +112,12 @@ def per_player_query_life_program_dependencies(program):
                 or FrozenMap(program.event_condition) != CONTROLLER_ATTACK_CONDITION):
             raise ValueError("Direct-attacker life loss needs the controller's attack declaration batch")
     elif history:
+        from .opponent_life_lost_turn import CONTROLLER_END_STEP_CONDITION
         if ((program.event, program.active_zone) != ('step.begin', 'battlefield')
                 or not str(program.ability_id).startswith('trigger:')
                 or not isinstance(program.event_condition, Mapping)
-                or FrozenMap(program.event_condition) != _EACH_END_STEP):
-            raise ValueError('Actual turn life loss requires its untargeted each-end-step frame')
+                or FrozenMap(program.event_condition) not in (_EACH_END_STEP, CONTROLLER_END_STEP_CONDITION)):
+            raise ValueError('Actual turn life loss requires its untargeted end-step frame')
     elif poison and not poison_spell:
         if ((program.event, program.active_zone) != ('permanent.tap', 'battlefield')
                 or program.event_condition != {'field': 'card', 'op': 'eq', 'value': '$source.ref'}):
@@ -142,6 +144,4 @@ def per_player_query_life_program_dependencies(program):
 
 
 def is_closed_per_player_query_life_program(program):
-    try:required=per_player_query_life_program_dependencies(program)
-    except (TypeError,ValueError):return False
-    return bool(required) and set(required)<=set(program.capability_dependencies)
+    return is_closed_typed_program(per_player_query_life_program_dependencies, program)

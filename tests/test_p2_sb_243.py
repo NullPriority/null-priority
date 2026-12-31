@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from quorune.carddb import CardDatabase
-from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, GameState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
@@ -43,48 +43,21 @@ from quorune.semantic_runtime.damage_removal_fire_necrotic_runtime import (
     should_exile_instead_of_dying_necrotic_wound,
 )
 from tests.common import resolve_pinned_card_db
+from stack_item_support import make_effect_stack_item
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card, seat_for_zone
+from runtime_assertion_support import make_basic_state
+from tests.fake_query_host_support import EventLogHost
 
 SPEC_PATH = Path(__file__).resolve().parents[1] / "quorune" / "compiler" / "p2_wire_specs" / "p2_b6_03.json"
 
 
-class _FakeHost:
+class _FakeHost(EventLogHost):
     def __init__(self, card_db: CardDatabase, state: GameState) -> None:
-        self.card_db = card_db
-        self.state = state
-
-    def _log(self, actor: str, code: str, summary: str, details: dict[str, Any]) -> None:
-        self.state.events.append(
-            Event(
-                event_id=len(self.state.events) + 1,
-                revision=len(self.state.events) + 1,
-                turn_sequence=self.state.turn_sequence,
-                active_player=self.state.active_player,
-                phase=self.state.phase,
-                step=self.state.step,
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
+        super().__init__(state, card_db, revision_mode="count")
 
 
 def _make_state() -> GameState:
-    players = {
-        "p1": PlayerState(seat="p1", name="p1", in_game=True),
-        "p2": PlayerState(seat="p2", name="p2", in_game=True),
-    }
-    return GameState(
-        game_id="test_p2_sb_243",
-        config=GameConfig(seed=243),
-        players=players,
-        turn_order=["p1", "p2"],
-        cards={},
-        deck_names={"p1": "d1", "p2": "d2"},
-        commander_oracle_ids={"p1": (), "p2": ()},
-        current_turn=None,
-        last_normal_turn_player=None,
-    )
+    return make_basic_state('test_p2_sb_243', active_player=None, seed=243, turn_sequence=None, deck_names={'p1': 'd1', 'p2': 'd2'}, commander_empty_tuple=True)
 
 
 def _add_card(
@@ -105,35 +78,29 @@ def _add_card(
     ann: dict[str, Any] = {}
     if type_line:
         ann["type_line"] = type_line
-    card = CardInstance(
+    card = _build_card_instance(
         object_id=object_id,
         ref=ref,
         oracle_id=oracle_id,
         printed_name=name,
-        marked_damage=marked_damage,
-        annotations=ann,
         zone=zone,
         owner=owner,
         controller=ctrl,
+        annotations=ann,
+        marked_damage=marked_damage,
     )
-    state.cards[object_id] = card
-    zone_list = state.players[ctrl if zone == "battlefield" else owner].zones.setdefault(zone, [])
-    if zone == "library" and position == "bottom":
-        zone_list.insert(0, object_id)
-    else:
-        zone_list.append(object_id)
-    return card
+    return place_zone_card(state, card, seat=seat_for_zone(card.owner, card.controller, card.zone, "bf_controller"), insert_front=zone == 'library' and position == 'bottom')
 
 
 def _make_stack_item(ref: str, controller: str, op: str) -> StackItem:
-    return StackItem(
+    return make_effect_stack_item(
         ref=ref,
         stack_id=f"stack_{ref}",
         label=op,
-        kind="spell",
         controller=controller,
         source_object_id=None,
-        context={"effects": [{"op": op, "player": controller}]},
+        op=op,
+        effect_fields={"player": controller},
     )
 
 

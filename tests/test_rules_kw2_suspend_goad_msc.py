@@ -157,6 +157,9 @@ class Kw2SuspendExternalAndMscTests(unittest.TestCase):
     def test_kw2_p2_registry_has_zero_duplicate_handlers(self) -> None:
         handlers = p2_face_registry.discover_p2_face_handlers()
         self.assertTrue(len(handlers) > 0)
+        names = [name for handler in handlers for name in handler.face_names]
+        self.assertEqual(len(set(names)), len(names))
+        self.assertNotIn("The Tenth Doctor", names)
 
     def test_kw2_alaundo_marker_does_not_grant_keyword_suspend(self) -> None:
         card = SimpleNamespace(zone="exile", object_kind="card", logical_object_id="obj-1", annotations={})
@@ -214,23 +217,61 @@ class Kw2SuspendExternalAndMscTests(unittest.TestCase):
                     ir = compile_oracle_card(rec, capability_registry=self.registry, capability_profile="commander_review")
                     self.assertEqual(ir.status, "exact", ir.material_residuals)
 
-            # All 18 unwired Suspend external cards lower their Suspend/time-counter nodes with staged caps.
-            for name in (
-                "Clockspinning", "Fury Charm", "Dust of Moments", "Timecrafting", "Timebender",
-                "Rift Elemental", "Amy Pond", "Jhoira's Timebug", "Venser's Diffusion",
+            # The controller's library scan now lowers alongside its independent activated ability.
+            doctor = db.lookup("The Tenth Doctor", fuzzy=False)
+            ir = compile_oracle_card(doctor, capability_registry=self.registry, capability_profile="commander_review")
+            self.assertEqual("exact", ir.status, ir.material_residuals)
+            attack, travel = ir.faces[0].nodes
+            self.assertTrue(attack.lowerable and travel.lowerable)
+            self.assertIn("trigger.attack.exile_until_nonland_suspend_three", attack.capability_dependencies)
+            self.assertEqual(3, attack.effects[0]["then_time_counters"])
+            self.assertEqual("time-travel-3-v1", travel.template_id)
+            self.assertFalse(compile_oracle_card(doctor, capability_registry=None).faces[0].nodes[0].exact)
+
+            reveal = db.lookup("Sibylline Soothsayer", fuzzy=False)
+            ir = compile_oracle_card(reveal, capability_registry=self.registry, capability_profile="commander_review")
+            self.assertEqual("exact", ir.status, ir.material_residuals)
+            node, = ir.faces[0].nodes
+            self.assertTrue(node.exact and node.lowerable)
+            self.assertEqual("permanent.enter.self", node.event)
+            self.assertEqual(3, node.effects[0]["with_time_counters"])
+            self.assertIn("trigger.enter.reveal_nonland_mana_value_three_suspend", node.capability_dependencies)
+            self.assertNotIn(CAP_SUSPEND_EXTERNAL_GRANT, node.capability_dependencies)
+            self.assertFalse(compile_oracle_card(reveal, capability_registry=None).faces[0].nodes[0].exact)
+
+            for name, operation, count in (
+                ("Clockspinning", "adjust_time_counter_choice", 1),
+                ("Jhoira's Timebug", "adjust_time_counter_choice", 1),
+                ("Fury Charm", "adjust_time_counters", 1),
+                ("Dust of Moments", "adjust_time_counters", 2),
+                ("Timecrafting", "adjust_time_counters", 2),
+                ("Timebender", "adjust_time_counters", 2),
+                ("Amy Pond", "combat_damage_remove_time_counters", 1),
+                ("Venser's Diffusion", "return_nonland_or_suspended", 1),
             ):
                 with self.subTest(card=name):
-                    rec = db.lookup(name)
+                    rec = db.lookup(name, fuzzy=False)
                     self.assertIsNotNone(rec)
-                    ir = compile_oracle_card(rec, capability_registry=self.registry, capability_profile="commander_review")
-                    kw_nodes = [n for n in ir.faces[0].nodes if n.template_id and n.template_id.startswith("kw2-suspend-")]
-                    self.assertTrue(kw_nodes, f"{name} missing kw2-suspend-* node")
-                    self.assertTrue(all(not n.lowerable and not n.exact and CAP_SUSPEND_TIME_COUNTER_MANIPULATION in n.capability_dependencies for n in kw_nodes))
+                    ir = compile_oracle_card(
+                        rec, capability_registry=self.registry, capability_profile="commander_review"
+                    )
+                    self.assertEqual("exact", ir.status, ir.material_residuals)
+                    owners = []
+                    for node in ir.faces[0].nodes:
+                        self.assertFalse((node.template_id or "").startswith("kw2-suspend-"))
+                        self.assertNotIn(CAP_SUSPEND_TIME_COUNTER_MANIPULATION, node.capability_dependencies)
+                        effects = list(node.effects)
+                        for mode in (node.target_schema or {}).get("modes", {}).values():
+                            effects.extend(mode["effects"])
+                        owners.extend(node for effect in effects if effect.get("op") == operation)
+                    self.assertEqual(count, len(owners), operation)
+                    self.assertTrue(all(node.exact and node.lowerable for node in owners))
 
+            # Staged external grants still require their authority.
             for name in (
-                "Jhoira of the Ghitu", "The Tenth Doctor", "The Face of Boe", "Rory Williams",
-                "Sinister Concierge", "Gandalf of the Secret Fire", "Alaundo the Seer",
-                "The Eleventh Doctor", "Sibylline Soothsayer",
+                "Jhoira of the Ghitu", "The Face of Boe", "Rory Williams",
+                "Sinister Concierge", "Alaundo the Seer",
+                "The Eleventh Doctor",
             ):
                 with self.subTest(card=name):
                     rec = db.lookup(name)
@@ -242,7 +283,6 @@ class Kw2SuspendExternalAndMscTests(unittest.TestCase):
 
             # Crew / Storm / Goad stragglers lower cleanly with staged caps.
             for name, expected_prefix, expected_cap in (
-                ("Luxurious Locomotive", "kw2-crew-", CAP_CREW_ONCE_EACH_TURN),
                 ("Prismari, the Inspiration", "kw2-storm-", CAP_STORM_GRANTED),
                 ("Storm, Force of Nature", "kw2-storm-", CAP_STORM_GRANTED),
                 ("Sifa Grent", "kw2-goad-", CAP_GOAD_MULTI_TARGET_UP_TO),

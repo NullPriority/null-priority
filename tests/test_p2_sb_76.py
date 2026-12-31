@@ -10,9 +10,11 @@ from pathlib import Path
 from types import SimpleNamespace
 import unittest
 
+from fake_query_host_support import filter_query_rows
+from fake_runtime_support import ConfigurableEventSink
+
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
 from quorune.model import CardInstance, Event, StackItem
-from quorune.replacement.immutable import FrozenMap
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_choices.draw_library_01_choices import (
@@ -31,14 +33,9 @@ from quorune.semantic_runtime.draw_library_plea_sail_runtime import (
     PLEA_FOR_POWER_NAME,
     PLEA_FOR_POWER_OP,
     PLEA_FOR_POWER_ORACLE_ID,
-    PleaForPowerDrawIntent,
-    PleaForPowerExtraTurnIntent,
     SAIL_INTO_THE_WEST_NAME,
     SAIL_INTO_THE_WEST_OP,
     SAIL_INTO_THE_WEST_ORACLE_ID,
-    SailEmbarkChoiceIntent,
-    SailExileSelfIntent,
-    SailReturnGraveyardIntent,
     apnap_order,
     bind_p2_b3_16_effect,
     plea_outcome,
@@ -72,9 +69,14 @@ class _FakeState:
         self.events: list[Event] = []
 
 
-class _FakeSink:
+class _FakeSink(ConfigurableEventSink):
+    _turn_seq_mode = "one"
+    _active_player_mode = "actor"
+    _phase = "main1"
+    _step = "main1"
+
     def __init__(self, seats: tuple[str, ...] = ("A", "B", "C", "D")) -> None:
-        self.state = _FakeState(seats)
+        super().__init__(_FakeState(seats))
         self.extra_turns: list[tuple[str, str | None]] = []
         self.draws: list[tuple[str, int, str]] = []
         self._seq = 0
@@ -145,35 +147,6 @@ class _FakeSink:
         if destination in owner_zones and object_id not in owner_zones[destination]:
             owner_zones[destination].append(object_id)
 
-    def _log(
-        self,
-        actor: str,
-        kind: str,
-        message: str,
-        details: dict | None = None,
-        *,
-        importance: int = 1,
-        changed_players: list[str] | None = None,
-    ) -> None:
-        self.state.events.append(
-            Event(
-                event_id=len(self.state.events) + 1,
-                revision=len(self.state.events) + 1,
-                turn_sequence=1,
-                active_player=actor,
-                phase="main1",
-                step="main1",
-                actor=actor,
-                code=kind,
-                summary=message,
-                details=details or {},
-                visibility="public",
-                importance=importance,
-                changed_objects=[],
-                changed_players=list(changed_players or []),
-            )
-        )
-
 
 class _FakeQuery:
     def __init__(self, sink: _FakeSink, seats: tuple[str, ...]) -> None:
@@ -181,24 +154,18 @@ class _FakeQuery:
         self.active_seats = seats
 
     def objects(self, *, zones: tuple[str, ...] = (), owner: str | None = None):
-        out = []
-        for card in self._sink.state.cards.values():
-            if zones and card.zone not in zones:
-                continue
-            if owner is not None and card.owner != owner:
-                continue
-            out.append(
-                SimpleNamespace(
-                    ref=card.ref,
-                    object_id=card.object_id,
-                    logical_object_id=getattr(card, "logical_object_id", card.object_id),
-                    owner=card.owner,
-                    controller=card.controller,
-                    zone=card.zone,
-                    token=bool(getattr(card, "is_token", False)),
-                )
+        return [
+            SimpleNamespace(
+                ref=card.ref,
+                object_id=card.object_id,
+                logical_object_id=getattr(card, "logical_object_id", card.object_id),
+                owner=card.owner,
+                controller=card.controller,
+                zone=card.zone,
+                token=bool(getattr(card, "is_token", False)),
             )
-        return out
+            for card in filter_query_rows(self._sink.state.cards.values(), zones=zones, owner=owner)
+        ]
 
 
 def _drive_choice(handler, sink: _FakeSink, initial_effect: dict, stack_ref: str, controller: str, responder):

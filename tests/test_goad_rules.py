@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.carddb import CardDatabase
 import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
@@ -14,7 +15,6 @@ from inherited_composition_fixture import InheritedNativeFixture
 import test_qualified_public_history as history
 from quorune.card_programs import compile_card_program
 from copy import deepcopy
-from quorune.carddb import CardDatabase
 from scripts.build_test_database import build_fixture_database
 from quorune.compiler.combat_metadata_templates import (
     static_goad_prohibition_handler,
@@ -46,6 +46,9 @@ from quorune.semantic_runtime.context import SemanticNodeError
 from test_granted_skulk import record
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from fixture_db_support import attach_fixture_db_deck
+from engine_advance_support import keep_all_and_reset_priority
+from session_fixture_support import teardown_prepared_rules_cls
 
 
 class AttachedGoadCompilerTests(unittest.TestCase):
@@ -122,9 +125,7 @@ class AttachedGoadNativeTests(InheritedNativeFixture, unittest.TestCase):
             fixtures / "attached-goad-cards.json",
         ], path)
         cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Attached goad", [DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+        attach_fixture_db_deck(cls, path, 'Attached goad', db=cls.db)
 
     def declaration(self, session, kind, seat):
         self.until(session, lambda s: s.state.pending_decision is not None
@@ -239,9 +240,8 @@ class FixedGoadInstructionRuntimeTests(unittest.TestCase):
         path=Path(cls.temporary.name)/'fixed-goad.sqlite3'
         build_fixture_database([root/'tests/fixtures/bound-effect-program-cards.json',
             root/'tests/fixtures/fixed-goad-instruction-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Generic Goad Deck',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        cls.db = CardDatabase(path)
+        attach_fixture_db_deck(cls, path, 'Generic Goad Deck', db=cls.db)
 
     tearDownClass = native_database_teardown()
 
@@ -379,9 +379,7 @@ class GoadDepartedTurnTests(InheritedNativeFixture, unittest.TestCase):
             fixtures / "activated-self-transform-cards.json",
         ], path)
         cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Goad departure", [DeckEntry("Generic Bound Commander", 1, "commander"),
-                                                      DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+        attach_fixture_db_deck(cls, path, 'Goad departure', db=cls.db)
 
     def test_resolved_goad_lasts_through_other_regular_turns_only(self):
         # CR 701.15a. A's sorcery must last past cleanup and B's attack,
@@ -688,8 +686,7 @@ class GoadRuleTests(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
-        cls._prepared_rules_by_players.clear()
-        cls.db.close()
+        teardown_prepared_rules_cls(cls)
 
     def make_combat_session(self, seed: int, *, players: int = 4):
         session = make_session(
@@ -701,12 +698,7 @@ class GoadRuleTests(unittest.TestCase):
             auto_pass_empty=False,
             prepared_rules_by_players=self._prepared_rules_by_players,
         )
-        keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
+        engine = keep_all_and_reset_priority(session, keep_all_fn=keep_all, clear_passes=True)
         engine.state.phase_index = 5
         engine.state.phase = "combat"
         engine.state.step = "declare_attackers"
@@ -1403,12 +1395,16 @@ class SubtypeGoadAnthemTests(InheritedNativeFixture, unittest.TestCase):
     def setUpClass(cls):
         from common import resolve_pinned_card_db
         from quorune.deck import DeckDefinition, DeckEntry
-        cls.db = CardDatabase(resolve_pinned_card_db())
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Subtype anthem", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+        _db_path = resolve_pinned_card_db()
+        cls.db = CardDatabase(_db_path)
+        attach_fixture_db_deck(
+            cls,
+            _db_path,
+            'Subtype anthem',
+            commander='Isamaru, Hound of Konda',
+            land='Plains',
+            db=cls.db,
+        )
 
     tearDownClass = native_database_teardown(temporary_attribute=None)
 

@@ -34,14 +34,16 @@ from ..characteristic_evaluation import type_parts
 from ..creature_subtypes import canonical_creature_subtype
 from ..entity_models import Event
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import (
-    shared_ensure_stats_list_f4d5c2a5 as _ensure_stats_list,
-    shared_log_event_94dfe0c7 as _log_event,
-    shared_resolve_state_87928090 as _resolve_state,
-)
-from .semantic_runtime_helpers_02 import (
-    shared_card_type_line_e0a3a392 as _card_type_line,
-)
+from .state_access import resolve_state as _resolve_state
+from .state_mutators import ensure_stats_list as _ensure_stats_list
+from .event_logging import log_sink_event as _log_event
+from .card_type_queries import card_type_line_card_ann_rec_oid_hasattr as _card_type_line
+from ..rules.p2_host_helpers import filtered_active_seats
+
+
+def _card_ref(card: Any) -> str:
+    return str(getattr(card, "ref", "") or getattr(card, "object_id", "") or "")
+
 
 FOR_THE_ANCESTORS_NAME = "For the Ancestors"
 FOR_THE_ANCESTORS_TEMPLATE_ID = "for-the-ancestors-choose-type-look-six-v1"
@@ -126,23 +128,11 @@ def _all_seats(host: Any, state: Any) -> list[str]:
 
 
 def _active_seats(host: Any, state: Any) -> set[str]:
-    active = getattr(host, "active_seats", None)
-    if active is not None:
-        return {str(s) for s in active}
-    players = getattr(state, "players", None) or {}
-    return {
-        str(seat)
-        for seat, pstate in players.items()
-        if getattr(pstate, "in_game", True)
-    }
+    return filtered_active_seats(host, state, filter_in_game=True, return_type=set)
 
 
 def _card_key(card: Any) -> str:
     return str(getattr(card, "object_id", "") or getattr(card, "ref", "") or "")
-
-
-def _card_ref(card: Any) -> str:
-    return str(getattr(card, "ref", "") or getattr(card, "object_id", "") or "")
 
 
 def _lookup_library_card(state: Any, token: str) -> Any | None:

@@ -65,23 +65,12 @@ from .extort_nodes import extort_keyword_node
 from .increment_nodes import increment_keyword_node
 from .player_speed_nodes import start_engines_keyword_node
 from .stack_static_keyword_nodes import split_second_keyword_node
-from .bestow_nodes import fixed_mana_bestow_keyword_node
-from .flashback_nodes import ordinary_fixed_mana_flashback_keyword_node
-from .cast_lifecycle_nodes import fixed_cast_lifecycle_keyword_node
-from .public_alternative_cost_nodes import (
-    fixed_public_alternative_cost_keyword_node,
-)
 from .echo_nodes import fixed_mana_echo_node, parse_variable_echo_cost
 from .crew_nodes import ordinary_crew_keyword_node
 from .saddle_nodes import ordinary_saddle_keyword_node
 from .station_nodes import ordinary_station_keyword_node
 from .unearth_nodes import ordinary_unearth_keyword_node
 from .transmute_nodes import fixed_transmute_keyword_node
-from .combat_entry_activation_nodes import (
-    fixed_encore_keyword_node,
-    fixed_ninjutsu_keyword_node,
-)
-from .myriad_nodes import fixed_myriad_keyword_node
 from .kicker_nodes import fixed_mana_kicker_keyword_node
 from .cycling_nodes import (
     ordinary_cycling_keyword_node,
@@ -94,9 +83,6 @@ from .casting_payment_keyword_nodes import (
     ordinary_improvise_keyword_node,
     typed_affinity_keyword_node,
 )
-from .counter_keyword_activation_nodes import (
-    fixed_counter_keyword_activation_node,
-)
 from .ability_keyword_fragments import lower_ability_keyword_fragments
 from .characteristic_definition_nodes import (
     characteristic_definition_keyword_node,
@@ -108,7 +94,9 @@ from .dependency_gate import (
     explicit_capabilities_gate,
     keyword_dependency_gate,
 )
+from .descriptor_template_common import descriptor_envelope
 from .face_keyword_nodes import face_keyword_node
+from .gated_node import build_gated_activated_node, build_gated_static_node
 from .keyword_templates import modular_sunburst_part
 from .token_production_keyword_nodes import fixed_afterlife_keyword_node, fixed_token_action_keyword_node
 from ..fixed_token_production import AFTERLIFE_MECHANIC_ID
@@ -220,12 +208,8 @@ def _gate_fields(gate: DependencyGate, *, active: bool = True) -> dict[str, Any]
             "capability_profile": None,
             "capability_fingerprint": None,
         }
-    closure = gate.closure
     return {
-        "capability_dependencies": gate.capabilities,
-        "capability_closure": closure.reachable if closure is not None else (),
-        "capability_profile": closure.profile if closure is not None else None,
-        "capability_fingerprint": closure.fingerprint if closure is not None else None,
+        **gate.node_capabilities(closure_is_not_none=True),
     }
 
 
@@ -238,17 +222,12 @@ def _blocker_residuals(
     reason: str,
     blockers: tuple[str, ...],
 ) -> tuple[str, ...]:
-    if not blockers:
-        return ()
-    return (
-        append_residual(
-            residuals,
-            kind=kind,
-            text=text,
-            span=span,
-            reason=reason,
-            blockers=blockers,
-        ),
+    return DependencyGate(blockers=blockers).blocked_residuals(
+        residuals,
+        kind=kind,
+        text=text,
+        span=span,
+        reason=reason,
     )
 
 
@@ -464,23 +443,18 @@ def _fortify_node(*, record, node_id, line, material_line, span, mechanics,
             or parsed[0].builtin_semantic_key != spec.semantic_key or parsed[0].cost_text != spec.cost_text):
         return None
     ability = replace(parsed[0], ability_id=f"ab{span.line}", line_index=span.line - 1)
-    gate = explicit_capabilities_gate(
-        ("attachment.fortify.fixed_mana", FIXED_SOURCE_ATTACHMENT_CAPABILITY,
-         "target.revalidate_resolution", *activated_ability_cost_capabilities(ability)),
-        capability_registry=capability_registry, capability_profile=capability_profile,
-    )
-    ids = _blocker_residuals(
-        residuals, kind="dependency_contract", text=line, span=span,
-        reason="Fortify requires its own activation and attachment closure", blockers=gate.blockers,
-    )
     resolution = builtin_activation_resolution(spec.semantic_key, "$controller")
-    return OracleNode(
-        node_id=node_id, kind="activated_ability", text=line, span=span,
-        active_zone="battlefield", event="activate", lowerable=True, exact=not ids,
+    return build_gated_activated_node(
+        node_id=node_id, line=line, span=span,
+        dependencies=("attachment.fortify.fixed_mana", FIXED_SOURCE_ATTACHMENT_CAPABILITY,
+                      "target.revalidate_resolution", *activated_ability_cost_capabilities(ability)),
+        capability_registry=capability_registry, capability_profile=capability_profile,
+        residuals=residuals,
+        reason="Fortify requires its own activation and attachment closure",
         template_id="fixed-fortify-activation-v1", cost=activated_ability_cost(ability),
         effects=tuple(resolution.effect_dicts()), target_schema=spec.target_schema,
         handlers=(activated_ability_catalog_descriptor(ability, requires_complete_card_program=True),),
-        mechanics=mechanics, residual_ids=ids, **_gate_fields(gate),
+        mechanics=mechanics, closure_is_not_none=True,
     )
 
 
@@ -1142,13 +1116,12 @@ def modular_keyword_nodes(
         capability_registry=capability_registry,
         capability_profile=capability_profile,
     )
-    residual_ids = _blocker_residuals(
+    residual_ids = gate.blocked_residuals(
         residuals,
         kind="dependency_contract",
         text=line,
         span=span,
         reason="Modular depends on a blocked typed lifecycle capability",
-        blockers=gate.blockers,
     )
     if sunburst:
         from ..semantic_runtime.sunburst import SunburstValue
@@ -1263,35 +1236,24 @@ def unleash_keyword_nodes(
         handler,
         runtime_coverage,
     ) in specifications:
-        gate = explicit_capabilities_gate(
-            capabilities,
-            capability_registry=capability_registry,
-            capability_profile=capability_profile,
-        )
-        residual_ids = _blocker_residuals(
-            residuals,
-            kind="dependency_contract",
-            text=line,
-            span=span,
-            reason="Unleash depends on a blocked typed capability",
-            blockers=gate.blockers,
-        )
         result.append(
-            OracleNode(
+            build_gated_static_node(
                 node_id=f"{node_id}:{suffix}",
-                kind="static_ability",
-                text=line,
+                line=line,
                 span=span,
+                dependencies=capabilities,
+                capability_registry=capability_registry,
+                capability_profile=capability_profile,
+                residuals=residuals,
                 active_zone=active_zone,
                 event=event,
-                lowerable=True,
-                exact=not gate.blockers,
+                reason="Unleash depends on a blocked typed capability",
                 template_id=template_id,
                 handlers=(handler,),
                 runtime_coverage=(runtime_coverage,),
                 mechanics=(UNLEASH_MECHANIC,),
-                residual_ids=residual_ids,
-                **_gate_fields(gate),
+                closure_is_not_none=True,
+                exact_uses_blockers=True,
             )
         )
     return tuple(result)
@@ -1488,12 +1450,11 @@ def dredge_keyword_node(
         template_id="dredge-keyword-replacement-v1",
         mechanics=mechanics,
         handlers=(
-            {
-                "handler_id": "replacement.draw.dredge.v1",
-                "schema_version": 1,
-                "event": "draw",
-                "modification": {"mill_count": int(match.group("count"))},
-            },
+            descriptor_envelope(
+                "replacement.draw.dredge.v1",
+                "draw",
+                modification={"mill_count": int(match.group("count"))},
+            ),
         ),
         residual_ids=residual_ids,
         **_gate_fields(gate),

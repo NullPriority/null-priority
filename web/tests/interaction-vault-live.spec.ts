@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
-import { projectedPacket } from "./support/playtest";
-import { captureResult, openResults, publicEvents, submitOnce, withGame } from "./support/liveInteractions";
+import { projectedPacket } from "./support/playtest.ts";
+import { captureResult, openResults, publicEvents, submitOnce, withGame } from "./support/liveInteractions.ts";
 
 const reveal = "vault11.votes.revealed";
 const choices = ["B91", "C91", "D91"];

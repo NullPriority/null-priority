@@ -29,10 +29,19 @@ from ..semantic_runtime.combat_triggers_vulpine_expand_runtime import (
 from .model import (
     ObjectChoice,
     ReferenceSetChoice,
+    ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    intent_completion,
+    reject_auto_continue_response,
+    requested_preparation,
+    require_choice_version,
+    shared_actor_source_oid,
+    shared_unpack_continuation_actor,
+    shared_validate_version_and_actor,
 )
 from ..semantic_runtime.combat_triggers_17_runtime import (
     FORTUNATE_FEW_CAPABILITY,
@@ -52,10 +61,8 @@ from ..semantic_runtime.combat_triggers_17_runtime import (
     fortunate_few_legal_refs,
     fortunate_few_player_order,
 )
-from .model import (
-    ScalarChoice,
-)
-from .semantic_choice_helpers_01 import shared_host_from_context_29cd3880 as _host_from_context
+from .context import shared_host_from_context_29cd3880 as _host_from_context
+from .response_extraction import shared_extract_flat_mapping_str
 from ..semantic_runtime.combat_triggers_atlantis_aunt_runtime import (
     ATLANTIS_ATTACKS_CAPABILITY,
     ATLANTIS_ATTACKS_HANDLER_ID,
@@ -79,15 +86,6 @@ from ..semantic_runtime.combat_triggers_atlantis_aunt_runtime import (
     legal_nonland_permanents_for_atlantis_attacks,
     legal_players_for_atlantis_attacks,
 )
-from .model import (
-    ScalarChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
-)
-from .model import automatic_preparation, intent_completion, requested_preparation
-from .model import require_choice_version
 
 
 # === p2_b3_24_choices ===
@@ -140,11 +138,7 @@ class VulpineHarvesterReanimateChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_84",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b3_24_version") != 1:
-            raise SemanticChoiceError("Vulpine Harvester effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Vulpine Harvester requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b3_24_version", "Vulpine Harvester effect version is invalid", "Vulpine Harvester requires a valid actor")
         target_ref = effect.get("_target_ref")
         expected_logical_id = effect.get("_target_logical_id")
         if (
@@ -170,16 +164,8 @@ class VulpineHarvesterReanimateChoiceHandler:
             reason="Vulpine Harvester returns target artifact if mana value <= attacking Phyrexians' total power.",
         )
 
-    def complete(
-        self,
-        continuation: Any,
-        response: Mapping[str, Any],
-        query: Any,
-    ) -> SemanticChoiceCompletion:
-        del continuation, response, query
-        raise SemanticChoiceError(
-            "Vulpine Harvester auto-continues and takes no selection"
-        )
+    def complete(self, continuation: Any, response: Mapping[str, Any], query: Any) -> SemanticChoiceCompletion:
+        reject_auto_continue_response("Vulpine Harvester auto-continues and takes no selection")
 
 
 # ---------------------------------------------------------------------------
@@ -209,14 +195,10 @@ class ExpandTheSphereChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_84",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b3_24_version") != 1:
-            raise SemanticChoiceError("Expand the Sphere effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Expand the Sphere requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b3_24_version", "Expand the Sphere effect version is invalid", "Expand the Sphere requires a valid actor")
 
         lib_rows = list(context.query.objects(zones=("library",), owner=actor))
-        # In Quorune, query.objects returns library bottom-to-top; top cards are at the end.
+        # In Null Priority, query.objects returns library bottom-to-top; top cards are at the end.
         top_rows = list(reversed(lib_rows[-EXPAND_THE_SPHERE_LOOK_COUNT:]))
         looked_refs = tuple(str(row.ref) for row in top_rows)
         legal_land_refs = tuple(
@@ -283,9 +265,7 @@ class ExpandTheSphereChoiceHandler:
         response: Mapping[str, Any],
         query: Any,
     ) -> SemanticChoiceCompletion:
-        del query
-        effect = continuation.effect
-        actor = effect.get("_actor")
+        effect, actor = shared_unpack_continuation_actor(continuation, query)
         looked_refs = tuple(str(r) for r in (effect.get("_looked_refs") or ()))
         legal_land_refs = set(str(r) for r in (effect.get("_legal_land_refs") or ()))
         if (
@@ -539,20 +519,10 @@ def _extract_selected_ref(response: Any, legal_refs: tuple[str, ...]) -> str:
 
 
 def _extract_creature_type(response: Any) -> str:
-    if isinstance(response, Mapping):
-        raw = (
-            response.get("creature_type")
-            or response.get("value")
-            or ""
-        )
-        value = str(raw).strip()
-    elif isinstance(response, str):
-        value = response.strip()
-    else:
-        raise SemanticChoiceError("Creature type choice must be a non-empty string")
-    if not value:
-        raise SemanticChoiceError("Creature type choice must be a non-empty string")
-    return value
+    return shared_extract_flat_mapping_str(
+        response, "creature_type", ("value",), strip=True, falsy_fallback=True, coerce_str=True,
+        empty_error="Creature type choice must be a non-empty string",
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -893,13 +863,8 @@ class KindredChargeDelayedExileChoiceHandler:
             reason="delayed_exile_auto_resolve",
         )
 
-    def complete(
-        self,
-        continuation: Any,
-        response: Mapping[str, Any],
-        context: Any,
-    ) -> SemanticChoiceCompletion:
-        raise SemanticChoiceError("Kindred Charge delayed exile trigger takes no choice")
+    def complete(self, continuation: Any, response: Mapping[str, Any], context: Any) -> SemanticChoiceCompletion:
+        reject_auto_continue_response("Kindred Charge delayed exile trigger takes no choice")
 
 
 P2_B4_38_CHOICE_HANDLERS: tuple[Any, ...] = (
@@ -1014,9 +979,7 @@ class AtlantisAttacksTeamworkChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_19_version for {ATLANTIS_ATTACKS_NAME} teamwork"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        source_oid = str(effect.get("_source_object_id") or "") or None
+        actor, source_ref, source_oid = shared_actor_source_oid(effect, context) or None
         threshold = int(effect.get("threshold", ATLANTIS_ATTACKS_TEAMWORK_THRESHOLD))
         turn_seq = _current_turn_sequence(context)
 
@@ -1088,9 +1051,7 @@ class AtlantisAttacksTeamworkChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_19_version for {ATLANTIS_ATTACKS_NAME} teamwork"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        source_oid = str(effect.get("_source_object_id") or "") or None
+        actor, source_ref, source_oid = shared_actor_source_oid(effect, context) or None
         threshold = int(effect.get("threshold", ATLANTIS_ATTACKS_TEAMWORK_THRESHOLD))
         if isinstance(response, Mapping):
             declared = bool(response.get("declared", False))

@@ -27,6 +27,11 @@ def fixed_resolution_mana_effect_template(text: str):
         return "fixed-restricted-resolution-mana-choice-v6", (spec.effect(),), None, (FIXED_RESOLUTION_MANA_MECHANIC,)
     if " ".join(text.replace("’", "'").split()).casefold() == PRINTED_EFFECT:
         return "fixed-turn-retained-red-mana-v1", (effect(),), None, (FIXED_RESOLUTION_MANA_MECHANIC,)
+    if text.strip().removesuffix(".").casefold() == "add {r} or {g}":
+        from ..resolution_mana_model import ResolutionManaChoiceSpec
+
+        spec = ResolutionManaChoiceSpec("one_color", 1, ("G", "R"))
+        return "fixed-resolution-mana-choice-v5", (spec.effect(),), None, (FIXED_RESOLUTION_MANA_MECHANIC,)
     choice=re.fullmatch(r'Add (?P<amount>one|two|three|four|five|six|seven|eight|nine|ten|[1-9][0-9]*) mana (?P<selection>of any (?:one )?color|in any combination of colors)\.?',text.strip(),re.I)
     if choice is not None:
         from .fixed_numbers import fixed_number

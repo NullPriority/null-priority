@@ -2,23 +2,23 @@
 
 from dataclasses import dataclass
 from ipaddress import ip_address
-import json
 import os
 from pathlib import Path
 import secrets
 import subprocess
 from tempfile import TemporaryDirectory
 from time import monotonic
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 from starlette.concurrency import run_in_threadpool
 
 from .request_auth import _csrf, _guest
 
 _MAX_PDF_BYTES = 96 * 1024 * 1024
 _PRINT_TTL = 2 * 60 * 60
+Paper = Literal["letter", "a4"]
 
 
 @dataclass(frozen=True)
@@ -35,6 +35,7 @@ class PrintSession:
     profile: PrintProfile
     sheets: int
     expires: float
+    paper: Paper
     next_page: int = 1
     checked_test: bool = False
     busy: bool = False
@@ -43,7 +44,16 @@ class PrintSession:
 
 
 class ConfirmPrinter(BaseModel):
-    sheets: Annotated[int, Field(ge=1, le=56, strict=True)]
+    sheets: Annotated[int, Field(ge=1, le=63, strict=True)]
+    paper: Paper = "letter"
+    layout: Literal["3x3", "2x4"] = "3x3"
+
+    @model_validator(mode="after")
+    def check_sheet_limit(self):
+        capacity = 8 if self.layout == "2x4" else 9
+        if (self.sheets - 1) * capacity >= 500:
+            raise ValueError("Export up to 500 cards at once.")
+        return self
 
 
 def configured_print_profile() -> PrintProfile | None:
@@ -52,7 +62,8 @@ def configured_print_profile() -> PrintProfile | None:
         return None
     config = Path(local) / "NullPriority" / "local-print.json"
     try:
-        raw = json.loads(config.read_text(encoding="utf-8"))
+        from .json_io import read_json
+        raw = read_json(config)
         executable = Path(raw["executable"])
         printer, tray, port = raw["printer"], raw["tray"], raw.get("port", 8000)
     except (OSError, ValueError, TypeError, KeyError):
@@ -129,10 +140,10 @@ def _require_ready_printer(profile: PrintProfile) -> None:
         raise HTTPException(409, message)
 
 
-def _spool_side(profile: PrintProfile, path: Path) -> None:
+def _spool_side(profile: PrintProfile, path: Path, paper: Paper = "letter") -> None:
     # One page and one copy. Driver color and matte-paper settings are kept on
     # the named queue. The browser supplies no executable or driver arguments.
-    settings = f"1,1x,noscale,simplex,color,paper=letter,bin={profile.tray}"
+    settings = f"1,1x,noscale,simplex,color,paper={paper},bin={profile.tray}"
     result = subprocess.run(
         [str(profile.executable), "-print-to", profile.printer, "-print-settings", settings, "-silent", str(path)],
         check=False, timeout=120, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
@@ -175,7 +186,7 @@ def register_local_print_routes(app: FastAPI) -> None:
         await run_in_threadpool(_require_ready_printer, profile)
         if (prior := sessions.get(owner)) is not None and prior.busy:
             raise HTTPException(409, "Wait for the current print job to finish submitting.")
-        session = PrintSession(secrets.token_urlsafe(24), profile, body.sheets, now + _PRINT_TTL)
+        session = PrintSession(secrets.token_urlsafe(24), profile, body.sheets, now + _PRINT_TTL, body.paper)
         sessions[owner] = session
         return {"token": session.token, "printer": profile.printer}
 
@@ -224,7 +235,7 @@ def register_local_print_routes(app: FastAPI) -> None:
                 await run_in_threadpool(_require_ready_printer, session.profile)
                 if session.closed:
                     raise HTTPException(409, "The print session ended before the job was submitted.")
-                await run_in_threadpool(_spool_side, session.profile, path)
+                await run_in_threadpool(_spool_side, session.profile, path, session.paper)
             session.next_page += 1
             session.expires = monotonic() + _PRINT_TTL
         except (OSError, subprocess.SubprocessError) as error:

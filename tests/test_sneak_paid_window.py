@@ -10,7 +10,7 @@ import test_fixed_combat_entry_keyword_lifecycles as combat_entries
 from quorune.cast_lifecycles import compile_fixed_cast_lifecycle
 from quorune.compiled_cast_lifecycles import sneak_window_is_current as sneak_window
 from quorune.model import CombatState
-from quorune.record import authoritative_state_hash, checkpoint_envelope, replay_record
+from quorune.record import authoritative_state_hash, checkpoint_envelope
 from quorune.rules.action_proposals import CastCostOption
 from quorune.rules.capabilities import load_default_capability_registry
 from unittest.mock import patch
@@ -73,6 +73,7 @@ class PaidTimingTests(unittest.TestCase):
                     patch.object(lifecycle_costs, "compiled_fixed_cast_lifecycle_specs", return_value=(spec,)),
                     patch("quorune.compiled_cast_lifecycles.compiled_fixed_cast_lifecycle_spec", return_value=spec),
                     patch("quorune.compiled_cast_timing.compiled_mana_surcharge_flash_spec", return_value=None),
+                    patch("quorune.rules.tap_creatures_flash_cost.compiled_tap_permanents_flash_spec", return_value=None),
                     patch("quorune.rules.casting.offering_costs.compiled_offering_spec", return_value=None),
                     patch("quorune.rules.casting.offering_costs.offering_timing_permissions", return_value=()),
                     patch("quorune.compiled_cast_timing.owned_off_battlefield_flash_permissions", return_value=()),

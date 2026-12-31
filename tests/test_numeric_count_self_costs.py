@@ -17,7 +17,7 @@ from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.card_programs.runtime_requirements import program_dynamic_runtime_requirements
 from quorune.compiler.cast_cost_modifier_templates import self_spell_cost_reduction_handler
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.self_cost_numeric_counts import CAPABILITY, self_cost_numeric_count_dependencies
 from quorune.object_predicate import ObjectQuerySpec
 from quorune.oracle_ir import compile_oracle_card

@@ -1,6 +1,8 @@
 """Versioned committed Connive creature facts with departure last-known values."""
 from collections.abc import Mapping
-from _quorune_rules_native import native_connive_creature_occurrence,native_connive_facts_valid
+from ..native_rules import native
+native_connive_creature_occurrence = native.native_connive_creature_occurrence
+native_connive_facts_valid = native.native_connive_facts_valid
 
 ACTIVE='connive_active_type_snapshot_v1'
 SOURCE_LKI='connive_source_type_lki_v1'

@@ -20,7 +20,13 @@ from dataclasses import dataclass
 from typing import Any, Iterable, Mapping
 
 from ..characteristic_evaluation import type_parts
-from .context import SemanticNodeError
+from .context import (
+    SemanticNodeError,
+    shared_bind_versioned_actor_source,
+    shared_resolve_state_cards,
+    shared_resolve_state_player,
+)
+from .card_type_queries import is_card_type_or_annotation_flag as shared_is_card_type_or_annotation_flag
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -63,22 +69,23 @@ P2_B4_49_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
+from .state_access import current_turn_sequence as _current_turn_sequence
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
+from .card_lookup import card_by_ref as _card_by_ref
 
 
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
+from .card_lookup import card_by_object_id_or_ref as _card_by_object_id_or_ref
 
 
-from .semantic_runtime_helpers_01 import shared_card_controller_0e92d43a as _card_controller
+from .state_access import card_controller as _card_controller
 
 
-from .semantic_runtime_helpers_01 import shared_card_owner_b8fc6491 as _card_owner
+from .state_access import card_owner as _card_owner
 
 
 def _zone_lower(card: Any) -> str:
@@ -97,13 +104,12 @@ def _in_hand(card: Any) -> bool:
     return _zone_lower(card) == "hand"
 
 
-from .semantic_runtime_helpers_01 import shared_resolve_card_db_d6935d21 as _resolve_card_db
 
 
-from .semantic_runtime_helpers_02 import shared_lookup_card_record_f7917812 as _lookup_card_record
+from .card_type_queries import lookup_card_record_with_attr as _lookup_card_record
 
 
-from .semantic_runtime_helpers_03 import shared_card_type_line_53d94f30 as _card_type_line
+from .card_type_queries import card_type_line_card_ann_copied_attr as _card_type_line
 
 
 def _is_land_permanent(host_or_query: Any, card: Any) -> bool:
@@ -119,42 +125,28 @@ def _is_land_permanent(host_or_query: Any, card: Any) -> bool:
 
 
 def _is_creature_card(host_or_query: Any, card: Any) -> bool:
-    tl = _card_type_line(host_or_query, card)
-    if tl:
-        types, _, _ = type_parts(tl)
-        if "creature" in types:
-            return True
-    annotations = getattr(card, "annotations", None)
-    if isinstance(annotations, Mapping) and annotations.get("is_creature") is True:
-        return True
-    return False
+    return shared_is_card_type_or_annotation_flag(host_or_query, card, "creature", "is_creature", card_type_line_fn=_card_type_line, type_parts_fn=type_parts)
 
 
 def _card_keywords(host_or_query: Any, card: Any) -> frozenset[str]:
-    kws: set[str] = set()
+    if card is None:
+        return frozenset()
+    out: list[str] = []
     raw = getattr(card, "keywords", None)
-    if raw is not None:
-        for k in raw:
-            if k:
-                kws.add(str(k).strip().lower())
-    annotations = getattr(card, "annotations", None)
-    if isinstance(annotations, Mapping):
-        ann_kws = annotations.get("keywords")
-        if isinstance(ann_kws, Iterable) and not isinstance(ann_kws, (str, bytes)):
-            for k in ann_kws:
-                if k:
-                    kws.add(str(k).strip().lower())
-        for flag in ("shroud", "hexproof", "indestructible"):
-            if annotations.get(flag) is True:
-                kws.add(flag)
+    if raw is not None and not isinstance(raw, (str, bytes)):
+        out.extend(str(k).strip().lower() for k in raw if k)
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        vals = ann.get("keywords")
+        if isinstance(vals, Iterable) and not isinstance(vals, (str, bytes, Mapping)):
+            out.extend(str(k).strip().lower() for k in vals if k)
+        out.extend(f for f in ("shroud", "hexproof", "indestructible") if ann.get(f) is True)
     rec = _lookup_card_record(host_or_query, card)
     if rec is not None:
-        rec_kws = getattr(rec, "keywords", None)
-        if rec_kws is not None:
-            for k in rec_kws:
-                if k:
-                    kws.add(str(k).strip().lower())
-    return frozenset(kws)
+        rk = getattr(rec, "keywords", None)
+        if rk is not None and not isinstance(rk, (str, bytes)):
+            out.extend(str(k).strip().lower() for k in rk if k)
+    return frozenset(out)
 
 
 def _has_keyword(host_or_query: Any, card: Any, keyword: str) -> bool:
@@ -174,48 +166,29 @@ def _is_targetable_by(
     return True
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_e1f1ea9e as _ensure_stats_list
+from .state_mutators import ensure_stats_list as _ensure_stats_list
 
 
-from .semantic_runtime_helpers_03 import shared_log_event_70ad093b as _log_event
-from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
+from .event_logging import log_event_main1 as _log_event
+from .effect_source_binding import shared_bind_actor_source_fields
 
 
 def _move_card_safe(sink: Any, card: Any, destination_zone: str) -> bool:
     """Move ``card`` to ``destination_zone`` via ZoneTransitionOwner.move_card."""
-    state = _resolve_state(sink)
-    object_id = str(getattr(card, "object_id", "") or "")
-    if not object_id:
+    if card is None:
         return False
-    try:
-        from ..zone_transitions import ZoneTransitionOwner
-
-        owner = ZoneTransitionOwner(sink)
-        owner.move_card(object_id, destination_zone)
-        return True
-    except Exception:
-        pass
-    # Fallback for minimal mock/test hosts without full ZoneTransitionOwner wiring.
-    old_zone = _zone_lower(card)
-    card_owner = _card_owner(card)
-    card_ref = getattr(card, "ref", None)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(card_owner)
-    if pstate is not None:
-        zones = getattr(pstate, "zones", None)
-        if isinstance(zones, dict):
-            src_zone = zones.get(old_zone)
-            if isinstance(src_zone, list):
-                src_zone[:] = [
-                    x for x in src_zone if x != object_id and x != card_ref
-                ]
-            dst_zone = zones.get(destination_zone)
-            if isinstance(dst_zone, list) and object_id not in dst_zone:
-                dst_zone.append(object_id)
-    card.zone = destination_zone
-    if destination_zone != "battlefield":
-        card.tapped = False
-    return True
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return False
+    return dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
+            object_id=oid,
+            destination=destination_zone,
+            tapped=False if destination_zone != "battlefield" else None,
+        ),
+    ).moved
 
 
 def _deterministic_pick_index(
@@ -255,8 +228,7 @@ def legal_own_nonland_targets(
 ) -> tuple[str, ...]:
     """Return sorted refs of nonland permanents controlled by ``controller``
     that can be targeted by ``controller`` (respects shroud)."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if not _on_battlefield(card):
@@ -279,8 +251,7 @@ def legal_opponent_nonland_targets(
 ) -> tuple[str, ...]:
     """Return sorted refs of nonland permanents not controlled by ``controller``
     that can be targeted by ``controller`` (respects hexproof and shroud)."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if not _on_battlefield(card):
@@ -303,33 +274,28 @@ def legal_opponents(
 ) -> tuple[str, ...]:
     """Return in-game opponent player IDs targetable by ``controller``."""
     state = _resolve_state(host_or_query)
+    if state is None:
+        return ()
     players = getattr(state, "players", None) or {}
-    turn_order = tuple(getattr(state, "turn_order", ()) or players.keys())
-    result: list[str] = []
-    seen: set[str] = set()
-    for pid in (*turn_order, *players.keys()):
-        if pid in seen or pid == controller:
+    raw_order = tuple(str(s) for s in (getattr(state, "turn_order", None) or players.keys()) if str(s))
+    candidates = list(dict.fromkeys((*raw_order, *(str(k) for k in players.keys()))))
+    out: list[str] = []
+    for seat in candidates:
+        pstate = players.get(seat) if seat and seat != controller else None
+        if pstate is None or not bool(getattr(pstate, "in_game", True)):
             continue
-        seen.add(pid)
-        pstate = players.get(pid)
-        if pstate is None:
-            continue
-        if not getattr(pstate, "in_game", True):
-            continue
-        stats = getattr(pstate, "stats", None)
-        if isinstance(stats, Mapping):
+        if isinstance(stats := getattr(pstate, "stats", None), Mapping):
             if stats.get("hexproof") is True or stats.get("shroud") is True:
                 continue
-        result.append(pid)
-    return tuple(result)
+        out.append(seat)
+    return tuple(out)
 
 
 def _player_creatures_on_battlefield(
     host_or_query: Any,
     player_id: str,
 ) -> tuple[Any, ...]:
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     result: list[Any] = []
     for card in cards.values():
         if not _on_battlefield(card):
@@ -371,8 +337,7 @@ def _player_hand_cards(host_or_query: Any, player_id: str) -> tuple[Any, ...]:
 
 
 def _player_graveyard_creatures(host_or_query: Any, player_id: str) -> tuple[Any, ...]:
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     result: list[Any] = []
     for card in cards.values():
         if not _in_graveyard(card):
@@ -386,9 +351,7 @@ def _player_graveyard_creatures(host_or_query: Any, player_id: str) -> tuple[Any
 
 
 def _player_library_cards(host_or_query: Any, player_id: str) -> tuple[Any, ...]:
-    state = _resolve_state(host_or_query)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(player_id)
+    state, pstate = shared_resolve_state_player(host_or_query, player_id, _resolve_state)
     ordered: list[Any] = []
     if pstate is not None:
         zones = getattr(pstate, "zones", None)
@@ -437,31 +400,32 @@ P2_B4_49_INTENT_TYPES = (
 # Stack effect binder
 # ---------------------------------------------------------------------------
 
-def bind_p2_b4_49_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = str(raw_effect.get("op") or "")
-    if op not in P2_B4_49_OPS:
-        return None
-    if raw_effect.get("p2_b4_49_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b4_49_version for {op}")
+from .op_guarded_effect_binder import (
+    ContextField,
+    OpBindRule,
+    from_versioned_actor_source,
+    make_declarative_op_effect_binder,
+)
 
-    bound, controller, source_ref = shared_bind_actor_source_fields(host, item, raw_effect)
-
-    item_ctx = getattr(item, "context", None)
-    if isinstance(item_ctx, Mapping):
-        if op == CAPRICIOUS_EFREET_OP:
-            for key in ("own_target_ref", "opponent_target_refs", "random_index"):
-                if key not in bound and key in item_ctx and item_ctx[key] is not None:
-                    bound[key] = item_ctx[key]
-        elif op == CRUEL_ULTIMATUM_OP:
-            for key in ("target_opponent", "sacrifice_ref", "discard_refs", "return_ref"):
-                if key not in bound and key in item_ctx and item_ctx[key] is not None:
-                    bound[key] = item_ctx[key]
-
-    return bound
+bind_p2_b4_49_effect = make_declarative_op_effect_binder(
+    P2_B4_49_OPS,
+    from_versioned_actor_source("p2_b4_49_version", shared_bind_actor_source_fields),
+    rules={
+        CAPRICIOUS_EFREET_OP: OpBindRule(
+            context_fields=tuple(
+                ContextField(k, when="not_none")
+                for k in ("own_target_ref", "opponent_target_refs", "random_index")
+            ),
+        ),
+        CRUEL_ULTIMATUM_OP: OpBindRule(
+            context_fields=tuple(
+                ContextField(k, when="not_none")
+                for k in ("target_opponent", "sacrifice_ref", "discard_refs", "return_ref")
+            ),
+        ),
+    },
+    coerce_op_str=True,
+)
 
 
 # ---------------------------------------------------------------------------

@@ -2,8 +2,10 @@ import { visibleCardImageUrl } from "../../CardSurface";
 import type { BoardPrint } from "../../MatchArtwork";
 import { list, record } from "../../choices";
 import { publicSpellTitle } from "./publicSpellTitle";
-import { continuesHandCast, localCastOrigin, riseDuration, spellPrintDestination, tableauSpace, tableauSpells, type Spell } from "./cardTravel";
+import { continuesCast, localCastOrigin, pileCastOrigin, riseDuration, spellContact, spellPrintDestination, tableauSpace, tableauSpells, type Spell } from "./cardTravel";
+import { commandSource } from "./zoneMotion/zoneDom";
 import { revealFromFan, type Fan } from "./fanTravel";
+import { turnPrint } from "./zoneMotion/faceFlight";
 import { flightFrames } from "./flightFrames";
 import type { BoardMotion } from "./planCues";
 import type { StackCue } from "./planStackMotion";
@@ -21,10 +23,59 @@ export function clearPickups(root: HTMLElement) {
   for (const node of root.querySelectorAll("[data-spell-pickup]")) node.remove();
 }
 
+// A simultaneous draw may await private artwork. The already-visible
+// resolving spell has its own public clock and must leave independently.
+export function retireResolved(held: Map<string, Held>, root: HTMLElement, motion: BoardMotion,
+  cues: StackCue[], matched?: ReadonlyMap<string, BoardPrint>) {
+  const prior = handoffs.get(root);
+  if (prior?.view !== motion.view) clearPickups(root);
+  const slots = prior?.view === motion.view ? prior.slots : new Map<string, DOMRect>();
+  for (const [ref, card] of held) {
+    const cue = cues.find(c => c.ref === ref && c.kind !== "enter");
+    const to = cue && spellPrintDestination(card.spell, motion, cue);
+    if (!to || (to.zone !== "gy" && to.zone !== "ex")) continue;
+    const print = matched?.get(to.ref);
+    if (root.dataset.fieldRenderer !== "webgl" || (print?.pending && print.withheld)) continue;
+    const rect = card.node.getBoundingClientRect();
+    if (!rect.width || !rect.height) continue;
+    slots.set(ref, rect);
+    card.flight?.pause();
+    const node = card.node;
+    node.inert = true;
+    node.style.pointerEvents = "none";
+    node.setAttribute("aria-hidden", "true");
+    delete node.dataset.tableauRef;
+    delete node.dataset.tableauDepth;
+    node.style.filter = "none";
+    node.dataset.spellPickup = motion.view.viewRevision + "/" + ref;
+    root.ownerDocument.defaultView?.setTimeout(() => dismiss(card), 750);
+    held.delete(ref);
+  }
+  handoffs.set(root, { view: motion.view, slots });
+}
+
 // Preserve the lift progress when confirmation beats the first animation.
 export type HandLift = { ref: string; elapsed: number; frames?: Keyframe[]; left: string; top: string; width: string };
 
-export type PendingCast = { spell: Spell; source?: DOMRect; fan?: Fan };
+export type PendingCast = { spell: Spell; source?: DOMRect; fan?: Fan; siege?: Fan };
+
+// A transforming Battle has two public prints. Only pair the unique
+// face-up departure with the matching, newly projected reverse.
+export function siegeDeparture(root: HTMLElement, previous: { motion: BoardMotion; sources: Map<string, DOMRect>;
+  prints: ReadonlyMap<string, {src: string}> }, current: BoardMotion, spell: Spell): Fan | undefined {
+  if (spell.card.face !== 1 || record(spell.card.trace).origin !== "exile") return;
+  const pile = pileCastOrigin(previous.motion, current, spell);
+  if (pile?.zone !== "ex") return;
+  const rows = (m: BoardMotion) => list(record(record(m.view.state.players)[pile.seat]).ex).map(record);
+  const kept = new Set(rows(current).map(card => card.id));
+  const card = rows(previous.motion).find(c => c.cid === spell.card.cid && !c.fd && !c.phased_out &&
+    !c.face && c.n && c.n !== "?" && typeof c.id === "string" && !kept.has(c.id));
+  if (!card || typeof card.id !== "string") return;
+  const rect = previous.sources.get(card.id) ?? root.querySelector("[data-seat='" + CSS.escape(pile.seat) +
+    "'] [data-zone-well='ex']")?.getBoundingClientRect();
+  const sleeve = previous.prints.get(card.id)?.src ?? visibleCardImageUrl(card, "png", previous.motion.view, 976);
+  if (rect?.width && sleeve) return { rect, sleeve };
+}
 export type Held = { spell: Spell; node: HTMLElement; src: string; flight?: Animation };
 
 export function dismiss(card: Held) {
@@ -48,7 +99,7 @@ export function stage(root: HTMLElement, field: DOMRect, depth: number, caster: 
 }
 
 export function presentSpells(
-  held: Map<string, Held>, layer: HTMLElement, previous: { casts?: Map<string, PendingCast>; hovering?: HandLift; motion: BoardMotion; sources: Map<string, DOMRect>; fans: Map<string, Fan> },
+  held: Map<string, Held>, layer: HTMLElement, previous: { casts?: Map<string, PendingCast>; hovering?: HandLift; motion: BoardMotion; sources: Map<string, DOMRect>; fans: Map<string, Fan>; prints: ReadonlyMap<string, {src: string}> },
   motion: BoardMotion, cues: StackCue[], matched?: ReadonlyMap<string, BoardPrint>, followed?: string,
 ) {
   const root = layer.parentElement!;
@@ -57,9 +108,9 @@ export function presentSpells(
     const r=card.node.getBoundingClientRect();
     if(r.width && r.height) slots.set(ref,r);
   }
-  const prior = handoffs.get(root);
-  if (prior?.view !== motion.view) clearPickups(root);
-  if (prior?.view !== motion.view || slots.size) handoffs.set(root,{view:motion.view,slots});
+  retireResolved(held, root, motion, cues, matched);
+  const handoff = handoffs.get(root)!;
+  for (const [ref, rect] of slots) if (!handoff.slots.has(ref)) handoff.slots.set(ref, rect);
   const stack=list(motion.view.state.stack).map(record);
   const spells = tableauSpells(motion);
   if (!spells.length && !held.size) return;
@@ -70,24 +121,7 @@ export function presentSpells(
     const live = spells.find(s => s.ref === ref);
     if (space && live && !matched?.get(ref)?.pending && card.spell.seat === live.seat && card.spell.card.n === live.card.n
       && live.card.cid===card.spell.card.cid && live.card.face===card.spell.card.face)continue;
-    const cue = cues.find(c => c.ref === ref && c.kind === "resolve");
-    const to = cue && spellPrintDestination(card.spell, motion, cue);
-    const print = to && matched?.get(to.ref);
-    if (to && (to.zone === "gy" || to.zone === "ex") && root.dataset.fieldRenderer === "webgl"
-        && !(print?.pending && print.withheld) && slots.has(ref)) {
-      // Hold the already-public face until the first submitted 3D frame.
-      // It is no longer a stack button and cannot receive input or focus.
-      card.flight?.pause();
-      const node = card.node;
-      node.inert = true;
-      node.style.pointerEvents = "none";
-      node.setAttribute("aria-hidden", "true");
-      delete node.dataset.tableauRef;
-      delete node.dataset.tableauDepth;
-      node.style.filter = "none";
-      node.dataset.spellPickup = motion.view.viewRevision + "/" + ref;
-      root.ownerDocument.defaultView?.setTimeout(() => dismiss(card), 750);
-    } else dismiss(card);
+    dismiss(card);
     held.delete(ref);
   }
   if (!space) return;
@@ -145,24 +179,47 @@ export function presentSpells(
       width: width + "px", height: width * 1.396 + "px", zIndex: String(7 - depth),
     });
     const pending = previous.casts?.get(ref);
-    const carried = pending && continuesHandCast(pending.spell, spell) ? pending : undefined;
+    const carried = pending && (continuesCast(pending.spell, spell) ||
+      pending.siege && pending.spell.seat === seat && pending.spell.card.cid === card.cid &&
+      pending.spell.card.face === card.face && pending.spell.card.n === card.n && record(card.trace).origin === "exile")
+      ? pending : undefined;
     const entering = !existing && (carried || cues.some(cue => cue.ref === ref && cue.kind === "enter"));
     if (!entering && !shifted) continue;
     const local = entering && localCastOrigin(previous.motion, motion, spell);
     const hand = record(card.trace).origin === "hand" && card.kind === "spell";
     const fan = hand && entering && motion.view.principal !== "pilot:" + seat ? carried?.fan ?? previous.fans.get(seat) : undefined;
-    const origin = shifted ? existing : fan?.rect || carried?.source || (local && previous.sources.get(local)) ||
+    const siege = entering && (carried?.siege ?? siegeDeparture(root, previous, motion, spell));
+    const pile = entering && pileCastOrigin(previous.motion, motion, spell);
+    const well = pile && (pile.zone === "cmd" ? commandSource(root, previous.sources, pile.seat)
+      : root.querySelector("[data-seat='" + CSS.escape(pile.seat) + "'] [data-zone-well='" + pile.zone + "']")?.getBoundingClientRect());
+    const copied = record(record(card.trace).source).ref;
+    const copyOrigin = card.kind === "spell_copy" && typeof copied === "string" && slots.get(copied);
+    const origin = shifted ? existing : (siege && siege.rect) || fan?.rect || carried?.source || (local && previous.sources.get(local)) ||
+      well || copyOrigin ||
       (hand ? root.querySelector("[data-seat='" + CSS.escape(seat) + "'] [data-meridian-plinth] small")?.getBoundingClientRect() : undefined);
     if (!origin?.width || !origin.height) continue;
     item.flight?.cancel();
     // The layer shares the field's origin. Re-reading the new button
     // here would flush style and layout once for every spell copy.
     const dest = new DOMRect(field.x + left, field.y + top, width, width * 1.396);
-    const from = origin.width / origin.height > 1.1
+    const from = siege ? origin : origin.width / origin.height > 1.1
       ? new DOMRect(origin.x + origin.width / 2 - origin.height * .36, origin.y, origin.height * .72, origin.height)
       : origin;
     node.dataset.flightRef = ref;
     const frames = flightFrames(from, dest, false, "cast");
+    if (siege) {
+      node.dataset.siegeFlip = ref;
+      for (const frame of frames) delete frame.boxShadow;
+      const clear = turnPrint(node, siege.sleeve, spellContact);
+      item.flight = node.animate(frames, { duration: spellContact });
+      const finish = () => {
+        clear();
+        delete node.dataset.siegeFlip;
+        delete node.dataset.flightRef;
+      };
+      void item.flight.finished.then(finish, finish);
+      continue;
+    }
     const lift = local && previous.hovering?.ref === local ? previous.hovering : undefined;
     if (lift?.frames && lift.left === node.style.left && lift.top === node.style.top && lift.width === node.style.width) {
       item.flight = node.animate(lift.frames, { duration: riseDuration });

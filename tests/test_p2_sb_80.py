@@ -16,8 +16,6 @@ Covers 2 cards:
 
 from __future__ import annotations
 
-import copy
-from dataclasses import replace
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -27,26 +25,17 @@ from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
-from quorune.compiler.program_generation import register_generated_programs
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, Event, GameConfig, StackItem
-from quorune.rules.capabilities import (
-    CapabilityRegistry,
-    read_capability_registry_document,
-)
+from quorune.model import CardInstance, Event, StackItem
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_runtime.context import SemanticNodeError
 from quorune.semantic_runtime.modal_spells_brimaz_dromoka_runtime import (
-    BRIMAZ_INCUBATE_CAPABILITY,
     BRIMAZ_INCUBATE_OP,
     BRIMAZ_NAME,
     BRIMAZ_ORACLE_ID,
-    BRIMAZ_PROLIFERATE_CAPABILITY,
     BRIMAZ_PROLIFERATE_OP,
     BrimazIncubateIntent,
     BrimazProliferateIntent,
-    DROMOKAS_COMMAND_CAPABILITY,
     DROMOKAS_COMMAND_MODAL_OP,
     DROMOKAS_COMMAND_NAME,
     DROMOKAS_COMMAND_ORACLE_ID,
@@ -61,18 +50,15 @@ from quorune.semantic_runtime.modal_spells_brimaz_dromoka_runtime import (
     is_phyrexian_or_artifact_creature_spell,
     phyrexian_died_under_control_this_turn,
 )
-from quorune.semantics import SemanticProgram, SemanticRegistry
+from quorune.semantics import SemanticProgram
+from tests.capability_registry_support import integrated_registry as _integrated_registry
+from session_fixture_support import build_registered_uniform_engine
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
 _WIRE_SPEC_PATH = _ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b3_20.json"
 _TARGET_ORACLE_IDS = (BRIMAZ_ORACLE_ID, DROMOKAS_COMMAND_ORACLE_ID)
-
-
-def _integrated_registry() -> CapabilityRegistry:
-    """Use the integrated registry with its real dependencies and evidence."""
-    from quorune.rules.capabilities import load_default_capability_registry
-    return load_default_capability_registry()
 
 
 def _is_sb80_program(prog: SemanticProgram) -> bool:
@@ -85,43 +71,15 @@ def _build_engine(
     seats: tuple[str, ...] = ("A", "B"),
     seed: int = 8001,
 ) -> CommanderEngine:
-    deck = DeckDefinition(
-        "P2 SB80 Test",
-        [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 40)],
-        ["Isamaru, Hound of Konda"],
-    )
-    decks = {seat: deck for seat in seats}
-    trusted_reg = _integrated_registry()
-    sem = SemanticRegistry()
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
-    register_generated_programs(
+    return build_registered_uniform_engine(
         db,
-        sem,
         records,
-        trust_level="provisional",
-        capability_registry=trusted_reg,
-        capability_profile="commander_review",
-    )
-    for oid in _TARGET_ORACLE_IDS:
-        for prog in list(sem.programs_for_oracle(oid)):
-            if _is_sb80_program(prog):
-                closure = dict(prog.capability_closure or {})
-                closure["trusted"] = True
-                closure["blockers"] = []
-                sem.put(
-                    replace(
-                        prog,
-                        trust_level="trusted",
-                        requires_arbiter=False,
-                        capability_closure=closure,
-                    )
-                )
-    return CommanderEngine.create(
-        db,
-        decks,
-        first_player=seats[0],
-        config=GameConfig(seed=seed),
-        semantics=sem,
+        deck_name="P2 SB80 Test",
+        seats=seats,
+        seed=seed,
+        capability_registry=_integrated_registry(),
+        promote_predicate=_is_sb80_program,
     )
 
 
@@ -136,20 +94,16 @@ def _add_card(
 ) -> CardInstance:
     rec = db.lookup(name)
     obj_id = ref or f"test:{seat}:{name.replace(' ', '_').lower()}:{len(engine.state.cards) + 1}"
-    card = CardInstance(
+    card = _build_card_instance(
         object_id=obj_id,
         ref=obj_id,
         oracle_id=rec.oracle_id,
         printed_name=rec.name,
+        zone=zone,
         owner=seat,
         controller=seat,
-        zone=zone,
     )
-    engine.state.cards[card.object_id] = card
-    zone_ids = engine.state.players[seat].zones.setdefault(zone, [])
-    if card.object_id not in zone_ids:
-        zone_ids.append(card.object_id)
-    return card
+    return place_zone_card(engine.state, card, seat=card.owner, dedup=True)
 
 
 class P2Sb80WireAndFragmentTests(unittest.TestCase):

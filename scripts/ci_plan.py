@@ -24,9 +24,9 @@ from scripts.change_impact import (
     github_event_labels,
 )
 from scripts.test_shards import (
-    BALANCED_FUNCTIONAL_SHARD_PREFIX,
     GENERATED_VALIDATION_SHARD,
     TestShardError,
+    _pack_functional_shards,
     _predicted_worker_loads,
     functional_shards,
     load_manifest,
@@ -167,40 +167,14 @@ def _pack_dynamic_shards(
     ordered_modules = tuple(sorted(set(modules)))
     if not ordered_modules:
         return [], {}
-    k = max(1, min(int(target_shard_count), len(ordered_modules)))
-    shard_names = tuple(
-        f"{BALANCED_FUNCTIONAL_SHARD_PREFIX}{index:02d}"
-        for index in range(1, k + 1)
+    shard_count = max(1, min(int(target_shard_count), len(ordered_modules)))
+    assignments, ordered_loads = _pack_functional_shards(
+        ordered_modules, timings, shard_count
     )
-    buckets: dict[str, list[str]] = {name: [] for name in shard_names}
-    for module in sorted(
-        ordered_modules, key=lambda item: (-timings[item], item)
-    ):
-        selected = min(
-            shard_names,
-            key=lambda name: (
-                max(_predicted_worker_loads((*buckets[name], module), timings)),
-                sum(timings[item] for item in buckets[name]),
-                len(buckets[name]),
-                name,
-            ),
-        )
-        buckets[selected].append(module)
-    predicted = {
-        name: _predicted_worker_loads(buckets[name], timings)
-        for name in shard_names
-        if buckets[name]
-    }
     packed = [
-        (name, tuple(sorted(buckets[name])), predicted[name])
-        for name in sorted(
-            predicted,
-            key=lambda name: (
-                -max(predicted[name]),
-                -sum(predicted[name]),
-                name,
-            ),
-        )
+        (name, assignments[name], loads)
+        for name, loads in ordered_loads.items()
+        if assignments[name]
     ]
     makespans = {name: max(loads) for name, _mods, loads in packed}
     return packed, makespans

@@ -2,7 +2,7 @@
 
 from collections.abc import Mapping
 
-from _quorune_rules_native import native_can_harvest_saga_lore, native_saga_lore_reward_count
+from ..native_rules import native
 
 from ..continuous_effect_model import ContinuousObjectIdentity
 from ..counter_removal import (
@@ -15,14 +15,14 @@ from ..rules.committed_quantity_followups import CommittedQuantityFollowup
 from ..rules.saga_lore_reward import (
     OFFERED, SagaLoreRewardIntent, saga_lore_reward_effect, saga_lore_reward_program_dependencies, validate_saga_lore_reward,
 )
-from .model import AutoContinue, ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError, SemanticChoicePreparation, SemanticChoiceRequest
+from .model import ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError
 from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 def _candidates(query, actor):
     return tuple(sorted((
         row for row in query.objects(zones=("battlefield",), controller=actor)
-        if not row.phased_out and native_can_harvest_saga_lore(row.subtypes, row.counters.get("lore", 0))
+        if not row.phased_out and native.native_can_harvest_saga_lore(row.subtypes, row.counters.get("lore", 0))
     ), key=lambda row: row.ref))
 
 
@@ -97,7 +97,7 @@ def commit_saga_lore_reward(host, intent: SagaLoreRewardIntent):
             saga = host.state.cards.get(identity.object_id)
             if (saga is None or saga.logical_object_id != identity.logical_object_id
                     or saga.zone != "battlefield" or saga.controller != intent.actor or saga.phased_out
-                    or not native_can_harvest_saga_lore(tuple(host._effective_type_parts(saga)[1]), saga.counters.get("lore", 0))):
+                    or not native.native_can_harvest_saga_lore(tuple(host._effective_type_parts(saga)[1]), saga.counters.get("lore", 0))):
                 raise GameRuleError("A selected Saga changed before Lore removal")
             plans.append(plan_counter_removal_effect(host, CounterRemoval(
                 saga.object_id, "lore", 1, expected_logical_object_id=saga.logical_object_id,
@@ -112,7 +112,7 @@ def commit_saga_lore_reward(host, intent: SagaLoreRewardIntent):
                     AllCounterRemovalResult(saga.object_id, (("lore", result.removed),)),
                     saga, actor=intent.actor, source_ref=source.ref if source is not None else None,
                 )
-        count = native_saga_lore_reward_count(removed, exact_source)
+        count = native.native_saga_lore_reward_count(removed, exact_source)
     except (CounterRemovalError, ValueError) as exc:
         raise GameRuleError(str(exc)) from exc
     return CommittedQuantityFollowup((saga_lore_reward_effect(source.ref, count),) if count else ())

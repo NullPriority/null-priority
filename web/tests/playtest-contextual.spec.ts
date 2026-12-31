@@ -1,8 +1,8 @@
 import { expect, test, type ElementHandle, type Page } from "@playwright/test";
 import path from "node:path";
-import { driveUntil, viewRevision } from "./support/progress";
-import { boardCard, castOffer, clickMove, driveTo, evidence, startPlaytestPod } from "./support/playtest";
-import { captureRealZoom, zoomContext } from "./support/browserZoom";
+import { viewRevision } from "./support/progress.ts";
+import { boardCard, castOffer, clickMove, driveTo, evidence, startPlaytestPod } from "./support/playtest.ts";
+import { captureRealZoom, zoomContext } from "./support/browserZoom.ts";
 
 const mishra = "Mishra, Eminent One";
 const yargle = "Yargle and Multani";
@@ -144,6 +144,8 @@ test("@browser-rules @mana-action declining Solemn's search still leaves a disti
     await cast(pages, opponent, "Dark Ritual", info);
     const murder = castOffer(opponent, "Murder");
     await driveTo(pages, murder, info, "Offer Murder to the active opponent");
+    await opponent.getByTestId("auto-mana-toggle").click();
+    await expect(opponent.getByTestId("auto-mana-toggle")).toHaveAttribute("aria-pressed", "false");
     const solemn = opponent.getByTestId("player-A").locator(".battlefield .card-tile").filter({ hasText: "Solemn Simulacrum" });
     const ref = await solemn.getAttribute("data-card-ref");
     await murder.click();
@@ -220,7 +222,7 @@ test("@browser-rules @combat two distinct blockers group under the same attacker
     { commander: mishra, cards: "1 Raging Goblin\n98 Mountain" },
     plainDeck, plainDeck,
   ], 2064, undefined, await zoomContext(browser, info), observeCombatArrows, undefined,
-  ["/", "/", "/tabletop", "/"]);
+  ["/", "/", "/tabletop", "/"], undefined, clickMove, "quiet");
   const [host, attacker, meridianObserver] = pages;
   try {
     await cast(pages, host, "Ornithopter", info);

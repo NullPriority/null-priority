@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
-import { boardCard, castOffer, clickMove, driveTo, projectedPacket, projectedState, startPlaytestPod } from "./support/playtest";
-import { recordOffer } from "./support/liveInteractions";
-import { driveUntil } from "./support/progress";
+import { boardCard, castOffer, clickMove, driveTo, projectedPacket, projectedState, startPlaytestPod } from "./support/playtest.ts";
+import { recordOffer } from "./support/liveInteractions.ts";
+import { driveUntil } from "./support/progress.ts";
 
 test("@browser-rules @playtest-yield Pass turn honors a scoped stop, resumes, and returns on your next turn", async ({ browser }, info) => {
   test.setTimeout(300_000);

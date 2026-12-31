@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
-import { submitOnce, withGame } from "./support/liveInteractions";
-import { projectedPacket } from "./support/playtest";
+import { submitOnce, withGame } from "./support/liveInteractions.ts";
+import { projectedPacket } from "./support/playtest.ts";
 
 test("@interaction-live creature type search grants Rally the Ranks only to matching creatures you control", async ({ browser }) => {
   test.skip(process.env.MTG_E2E_INTERACTIONS !== "1", "Requires isolated native interaction games");

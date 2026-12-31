@@ -3,11 +3,9 @@ import json,tempfile,unittest
 from pathlib import Path
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from fixture_db_support import attach_fixture_db_deck
 
 
 class ControlledKeywordTargetNativeTests(InheritedNativeFixture,unittest.TestCase):
@@ -16,9 +14,13 @@ class ControlledKeywordTargetNativeTests(InheritedNativeFixture,unittest.TestCas
         cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'controlled-keywords.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/controlled-keyword-target-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Controlled keywords',[DeckEntry('Isamaru, Hound of Konda',1,'commander'),
-            DeckEntry('Generic Bound Plains',14)],['Isamaru, Hound of Konda'])
+        attach_fixture_db_deck(
+            cls,
+            path,
+            'Controlled keywords',
+            commander='Isamaru, Hound of Konda',
+            land_count=14,
+        )
 
     def test_actual_counter_trigger_requires_current_control_and_absent_flying_after_pending_load(self):
         s=self.session(115608201);root=self.add(s.engine,'Grizzly Bears',ref='controlled-nonflyer')

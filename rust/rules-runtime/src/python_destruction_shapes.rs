@@ -403,15 +403,24 @@ fn attached_checks<'py>(
     }
     let targeted = truth(&spec.getattr("targeted")?)?;
     let expected = if targeted {
-        let land = spec
-            .getattr("scope")?
-            .is(attr(py, MODULE, "AttachedDestructionScope")?.getattr("AURAS_ON_LAND")?);
-        fields!(py, "zones" => PyList::new(py, ["battlefield"])?, "categories" => PyList::new(py, ["permanent"])?,
-            "count" => 1, "types_any" => PyList::new(py, [if land { "land" } else { "creature" }])?).into_any()
+        let scope = spec.getattr("scope")?;
+        let scopes = attr(py, MODULE, "AttachedDestructionScope")?;
+        let expected = fields!(py, "zones" => PyList::new(py, ["battlefield"])?,
+            "categories" => PyList::new(py, ["permanent"])?, "count" => 1);
+        if scope.is(scopes.getattr("FLYING_CREATURE_AND_EQUIPMENT")?) {
+            expected.set_item("types_all", PyList::new(py, ["creature"])?)?;
+            expected.set_item("keywords_all", PyList::new(py, ["flying"])?)?;
+        } else {
+            let land = scope.is(scopes.getattr("AURAS_ON_LAND")?);
+            let kind = if land { "land" } else { "creature" };
+            expected.set_item("types_any", PyList::new(py, [kind])?)?;
+        }
+        expected.into_any()
     } else {
         py.None().into_bound(py)
     };
     if !schema.eq(expected)?
+        || (targeted && !count_field(schema)?)
         || mechanics.contains(TARGETS) != targeted
         || (targeted && !spec.getattr("target_ref")?.eq("$target.0")?)
     {

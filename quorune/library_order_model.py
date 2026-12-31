@@ -9,6 +9,25 @@ TOP_ORDER_MECHANIC = 'fixed-controller-top-order'
 PAID_PRIVATE_TOP_CYCLE = "paid_private_top_cycle"
 
 
+ANNOUNCED_TOP_ORDER_CAPABILITY = "activation.announced_x.look_top_x_reorder"
+ANNOUNCED_TOP_ORDER = "announced_top_order"
+
+
+def announced_top_order_effect():
+    from .query_effect_amount_model import CastXAmountSpec
+
+    return {"op": TOP_ORDER_OPERATION, "player": "$controller",
+            "count": CastXAmountSpec().to_dict(), ANNOUNCED_TOP_ORDER: 1}
+
+
+def validate_announced_top_order(effect):
+    from .query_effect_amount_model import CastXAmountSpec
+
+    if (not isinstance(effect, Mapping) or type(effect.get(ANNOUNCED_TOP_ORDER)) is not int
+            or effect != announced_top_order_effect() or CastXAmountSpec.from_dict(effect["count"]) != CastXAmountSpec()):
+        raise ValueError("Private top order requires its controller and unscaled announced X")
+
+
 def paid_private_top_cycle_effect(player="$controller"):
     return {"op": TOP_ORDER_OPERATION, "player": player, "count": 5, PAID_PRIVATE_TOP_CYCLE: 1}
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 from . import regex_working_set as re
+from .descriptor_template_common import descriptor_envelope
 
 from ..abilities import CostChoice
 from ..activated_ability_descriptor import SOURCE_COUNTER_PLACEMENT_COST, SOURCE_MINUS_ZERO_MINUS_ONE_COST
@@ -13,6 +14,7 @@ from ..rules.selected_counter_costs import (
     SELECTED_MINUS_COUNTER_COST_KIND,
     SELECTED_PLUS_COUNTER_COST_KIND,
     SELECTED_PERMANENT_COUNTER_COST_KIND,
+    TIME_COUNTER_COST_KIND,
     blight_activation_cost_is_closed,
 )
 from ..rules.activation_counter_cost import SourceCounterRemovalCost
@@ -20,12 +22,19 @@ from ..rules.activation_counter_cost import SourceCounterRemovalCost
 
 def storage_activation(ability):
     from ..rules.activation_counter_cost import ANNOUNCED_NAMED_COUNTER_COST_VERSION
-    from ..rules.storage_mana import PREFIX
+    from ..rules.storage_mana import CHARGE_COST, PREFIX, charge_effect
 
     if len(ability.uncompiled_costs) != 1 or ability.source_counter_removal_cost is not None:
         return None
     cost_text = " ".join(ability.cost_text.split())
     effect_text = " ".join(ability.effect_text.split())
+    if cost_text == CHARGE_COST:
+        color = next((symbol for symbol in "WUBRG" if effect_text == charge_effect(symbol)), None)
+        if color is None:
+            return None
+        return replace(ability, uncompiled_costs=(), dynamic_mana_output=PREFIX + color,
+                       source_counter_removal_cost=SourceCounterRemovalCost(
+                           "charge", 0, ANNOUNCED_NAMED_COUNTER_COST_VERSION))
     if cost_text == "{1}, Remove X storage counters from this land":
         match = re.fullmatch(
             r"Add X mana in any combination of \{([WUBRG])\} and/or \{([WUBRG])\}[.]?",
@@ -54,10 +63,9 @@ def storage_activation(ability):
 
 
 def storage_node(ability, node_id, line, span, capability_registry, capability_profile, residuals):
-    from ..rules.storage_mana import CAPABILITY, HANDLER
+    from ..rules.storage_mana import CAPABILITY, CHARGE_CAPABILITY, HANDLER, is_charge_output
     from .activated_costs import activated_ability_cost, activated_ability_cost_capabilities
-    from .dependency_gate import explicit_capabilities_gate
-    from .ir_model import OracleNode, append_residual
+    from .gated_node import build_gated_mana_node
 
     if not ability.mana_ability or not ability.uncompiled_costs:
         return None
@@ -67,20 +75,26 @@ def storage_node(ability, node_id, line, span, capability_registry, capability_p
         return None
     if bound is None:
         return None
-    gate = explicit_capabilities_gate(
-        (CAPABILITY, *activated_ability_cost_capabilities(bound)),
-        capability_registry=capability_registry, capability_profile=capability_profile,
-    )
-    residual_ids = gate.blocked_residuals(
-        residuals, text=line, span=span,
+    dependencies = (CAPABILITY, *activated_ability_cost_capabilities(bound))
+    if is_charge_output(bound.dynamic_mana_output):
+        dependencies += (CHARGE_CAPABILITY,)
+    return bound, build_gated_mana_node(
+        node_id=node_id,
+        line=line,
+        span=span,
+        dependencies=dependencies,
+        capability_registry=capability_registry,
+        capability_profile=capability_profile,
+        residuals=residuals,
         reason="Storage mana requires its announced counter payment and split",
-    )
-    return bound, OracleNode(
-        node_id=node_id, kind="mana_ability", text=line, span=span, active_zone="battlefield",
-        event="activate", lowerable=True, exact=not gate.blockers, template_id="storage-split-mana-v1",
-        cost=activated_ability_cost(bound), handlers=({
-            "handler_id": HANDLER, "schema_version": 1, "event": "activate", "ability": bound.to_dict(),
-        },), mechanics=(), residual_ids=residual_ids, **gate.node_capabilities(),
+        template_id="storage-split-mana-v1",
+        cost=activated_ability_cost(bound),
+        handlers=(descriptor_envelope(
+            HANDLER,
+            "activate",
+            ability=bound.to_dict(),
+        ),),
+        exact_uses_blockers=True,
     )
 
 
@@ -124,7 +138,8 @@ def fixed_selected_counter_activation(ability):
             or ability.source_counter_removal_cost is not None or ability.choices
             or len(ability.uncompiled_costs) != 1):
         return ability
-    from _quorune_rules_native import ActivationPriceCompiler
+    from ..native_rules import native
+    ActivationPriceCompiler = native.ActivationPriceCompiler
 
     clause = ' '.join(ability.uncompiled_costs[0].strip(' .').split())
     card_type = "creature"
@@ -133,6 +148,12 @@ def fixed_selected_counter_activation(ability):
     elif distributed := ActivationPriceCompiler.distributed_plus_counter_payer(clause):
         kind = DISTRIBUTED_PLUS_COUNTER_COST_KIND
         card_type = distributed
+    elif re.fullmatch(
+        r'Remove (?:a|one|1) time counter from a permanent you control or suspended card you own',
+        clause, re.I,
+    ):
+        kind = TIME_COUNTER_COST_KIND
+        card_type = "permanent"
     elif ((permanent := ActivationPriceCompiler.selected_any_counter_payer(clause))
           and (permanent in ("other creature", "permanent:+1/+1|charge", "permanent:quest")
                or (ability.tap_source and not any(ability.mana.values())))):

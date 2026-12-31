@@ -30,14 +30,17 @@ Covers:
 
 from __future__ import annotations
 
-from tests import p2_session_fixture as p2_session
 
 import copy
 from dataclasses import replace
 import json
 from pathlib import Path
-import re
 import unittest
+
+import scenario_protocol_fixture as scenario
+from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_teardown
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 import uuid
 
 from tests.p2_engine_fixture import engine_fixture_database
@@ -46,14 +49,12 @@ import _quorune_rules_native
 from quorune import native_rules
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase, CardRecord
-from quorune.combat_relationship_state import AttackDeclarationAssignment, BlockDeclarationAssignment
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
 from quorune.compiler.program_generation import register_generated_programs
-from quorune.damage import damage_proposal, resolve_damage_batch
-from quorune.deck import DeckDefinition, DeckEntry
+from quorune.damage import damage_proposal
 from quorune.engine import CommanderEngine
 from quorune.impulse_access import expire_temporary_play_permissions, temporary_play_permission_is_current
-from quorune.model import CardInstance, GameConfig, IdentitySnapshot, StackItem
+from quorune.model import CardInstance, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry, read_capability_registry_document
@@ -78,7 +79,6 @@ from quorune.semantic_runtime.tokens_counters_08_runtime import (
     REX_NAME,
     REX_ORACLE_ID,
     REX_STATIC_CAPABILITY,
-    REX_STATIC_HANDLER_ID,
     SYNTH_ATTACK_CAPABILITY,
     SYNTH_ATTACK_DEPS,
     SYNTH_ATTACK_OP,
@@ -89,6 +89,11 @@ from quorune.semantic_runtime.tokens_counters_08_runtime import (
 )
 from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
+from session_fixture_support import (
+    build_predicate_promoted_session,
+    pass_until_choice_or_clear as _pass_until_choice_or_clear,
+)
+from tests.engine_card_fixture_support import attach_engine_record_card
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -120,50 +125,29 @@ def _cloned_registry_with_sb10_trusted() -> CapabilityRegistry:
 
 
 def _build_session(db: CardDatabase, seed: int = 101) -> tuple[CommanderSession, CapabilityRegistry]:
-    deck = DeckDefinition(
-        "P2 SB10 Test",
-        [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 40)],
-        ["Isamaru, Hound of Konda"],
-    )
-    decks = {"A": deck, "B": deck, "C": deck, "D": deck}
     cap_reg = _cloned_registry_with_sb10_trusted()
-    sem = SemanticRegistry()
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
-    register_generated_programs(
+    ops = {
+        PLASMA_CASTER_COIN_OP,
+        REX_COMBAT_OP,
+        REX_EXILE_OP,
+        SYNTH_ATTACK_OP,
+        "p2_b1_15_rex_brain_exile_activations",
+    }
+    session = build_predicate_promoted_session(
         db,
-        sem,
         records,
-        trust_level="provisional",
+        deck_name="P2 SB10 Test",
+        seed=seed,
         capability_registry=cap_reg,
-        capability_profile="commander_review",
+        promote_predicate=lambda prog: (
+            any(isinstance(e, dict) and e.get("op") in ops for e in prog.effects)
+            or REX_STATIC_CAPABILITY in (prog.capability_dependencies or ())
+            or PLASMA_CASTER_ATTACK_CAPABILITY in (prog.capability_dependencies or ())
+            or (prog.oracle_id == SYNTH_ORACLE_ID and prog.event == "activate")
+        ),
     )
-    target_keys: set[str] = set()
-    for oid in _TARGET_ORACLE_IDS:
-        for prog in list(sem.programs_for_oracle(oid)):
-            is_sb10 = (
-                any(
-                    isinstance(e, dict) and e.get("op") in {
-                        PLASMA_CASTER_COIN_OP,
-                        REX_COMBAT_OP,
-                        REX_EXILE_OP,
-                        SYNTH_ATTACK_OP,
-                        "p2_b1_15_rex_brain_exile_activations",
-                    }
-                    for e in prog.effects
-                )
-                or REX_STATIC_CAPABILITY in (prog.capability_dependencies or ())
-                or PLASMA_CASTER_ATTACK_CAPABILITY in (prog.capability_dependencies or ())
-                or (oid == SYNTH_ORACLE_ID and prog.event == "activate")
-            )
-            if is_sb10:
-                closure = dict(prog.capability_closure or {})
-                closure["trusted"] = True
-                closure["blockers"] = []
-                sem.put(replace(prog, trust_level="trusted", requires_arbiter=False, capability_closure=closure))
-                target_keys.add(prog.key)
-
-    config = GameConfig(seed=seed)
-    engine = CommanderEngine.create(db, decks, first_player="A", config=config, semantics=sem)
+    engine = session.engine
     engine._p2_sb10_synth = {}  # type: ignore[attr-defined]
     orig_card_record = engine.card_record
 
@@ -174,32 +158,21 @@ def _build_session(db: CardDatabase, seed: int = 101) -> tuple[CommanderSession,
         return orig_card_record(card)
 
     engine.card_record = _card_record  # type: ignore[method-assign]
-    p2_session.trust_program_keys(engine, target_keys)
-    session = CommanderSession._from_opening(db, decks, engine)
-    p2_session.finish_declared_mulligans(session)
     return session, cap_reg
 
 
 def _attach_card(engine: CommanderEngine, record: CardRecord, seat: str, zone: str, *, ref: str | None = None) -> CardInstance:
-    object_id = uuid.uuid4().hex
-    card_ref = ref or f"{seat}-{record.name.lower().replace(' ', '-').replace(',', '')}-{object_id[:6]}"
-    is_public = zone in {"battlefield", "graveyard", "exile", "command", "stack"}
-    card = CardInstance(
-        initial_identity=IdentitySnapshot.capture(record),
-        object_id=object_id,
-        ref=card_ref,
-        oracle_id=record.oracle_id,
-        printed_name=record.name,
-        owner=seat,
-        controller=seat,
-        zone=zone,
-        known_to=list(engine.seats) if is_public else [seat],
-        revealed_to=list(engine.seats) if is_public else [],
-        entered_battlefield_turn_sequence=max(0, engine.state.turn_sequence - 1) if zone == "battlefield" else None,
+    return attach_engine_record_card(
+        engine,
+        record,
+        seat,
+        zone,
+        object_id=uuid.uuid4().hex,
+        ref_slug_mode="simple",
+        ref_suffix_mode="id_prefix6",
+        require_zone=True,
+        ref=ref,
     )
-    engine.state.cards[object_id] = card
-    engine.state.players[seat].zones[zone].append(object_id)
-    return card
 
 
 def _add_card(engine: CommanderEngine, name_or_oid: str, seat: str = "A", zone: str = "battlefield", *, by_oid: bool = False) -> CardInstance:
@@ -217,26 +190,6 @@ def _set_energy(engine: CommanderEngine, seat: str, amount: int) -> None:
 
 def _energy(engine: CommanderEngine, seat: str) -> int:
     return int(engine.state.players[seat].energy)
-
-
-def _pass_until_choice_or_clear(session: CommanderSession, *, max_steps: int = 40):
-    for _ in range(max_steps):
-        if not session.state.stack and not session.state.pending_trigger_batches:
-            dec = session.state.pending_decision
-            if dec is None or dec.kind != "semantic.choice":
-                return None
-        dec = session.state.pending_decision
-        if dec is not None and dec.kind != "priority":
-            return dec
-        if not session.state.stack:
-            return None
-        principals = session.pending_principals()
-        if not principals:
-            return None
-        res = session.act(principals[0], {"action_id": "pass"})
-        if not res.ok:
-            raise AssertionError(f"pass failed for {principals[0]}: {res.summary}")
-    raise AssertionError("Exceeded max steps resolving stack")
 
 
 def _equip(engine: CommanderEngine, equipment: CardInstance, creature: CardInstance) -> None:
@@ -687,10 +640,129 @@ class P2Sb10RexEngineTests(unittest.TestCase):
         self.assertFalse(any("Whenever" in a.oracle_line or "Haste" in a.oracle_line for a in granted))
 
 
-class P2Sb10SynthEradicatorEngineTests(unittest.TestCase):
+class P2Sb10SynthEradicatorEngineTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.db = engine_fixture_database(cls, "p2-sb10-cards.json")
+        from common import resolve_pinned_card_db
+        from quorune.deck import DeckDefinition, DeckEntry
+        from quorune.rules.capabilities import load_default_capability_registry
+
+        cls.db = CardDatabase(resolve_pinned_card_db())
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Registered ability", [
+            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
+        ], ["Isamaru, Hound of Konda"])
+
+    tearDownClass = native_database_teardown(temporary_attribute=None)
+
+    def _registered_synth_choice(self, seed, *, empty=False):
+        game = self.session(seed)
+        source = self.add(game.engine, SYNTH_NAME)
+        source.acquired_control_turn_count = game.state.players["A"].turns_begun
+        top = self.add(game.engine, "Plains", ref="private-library-top", zone="library")
+        if empty:
+            for oid in list(game.state.players["A"].zones["library"]):
+                game.engine.move_card(oid, "graveyard", log=False)
+        scenario.prepare_checkpoint(self, game, source, mana={})
+        if not empty:
+            self.assertNotIn(top.ref, json.dumps(game.packet("pilot:B", full=True)))
+        self.attack(game, [(source, "B")])
+        self.assertEqual(1, self.trigger_count(game, source))
+        self.until(game, lambda g: g.state.pending_decision.kind == "semantic.choice")
+        self.assertEqual(["pilot:A"], game.pending_principals())
+        self.assertEqual("graveyard" if empty else "exile", game.state.cards[top.object_id].zone)
+        self.assertEqual(0, _energy(game.engine, "A"))
+        return game, top
+
+    def test_synth_registered_attack_exiles_before_energy_decision(self):
+        for empty in (False, True):
+            with self.subTest(empty=empty):
+                game, top = self._registered_synth_choice(12760201 + empty, empty=empty)
+                request = {"action_id": "choose", "get_energy": True}
+                assert_rejected_action_preserves_state_hash(self, game, "pilot:C", request)
+                assert_rejected_action_preserves_state_hash(self, game, "pilot:A", {**request, "get_energy": 1})
+                scenario.accepted_action(self, game.act, "pilot:A", request)
+                self.assertEqual(2, _energy(game.engine, "A"))
+                self.assertNotIn("temporary_play_permission", game.state.cards[top.object_id].annotations)
+                self.replay(game, load=True)
+
+    def test_synth_registered_permission_cost_timing_and_incarnation(self):
+        game, top = self._registered_synth_choice(12760204)
+        scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "get_energy": False})
+        game = self.replay(game, load=True)
+        card = game.state.cards[top.object_id]
+        permission = card.annotations["temporary_play_permission"]
+        self.assertTrue(temporary_play_permission_is_current(game.state, "A", card, permission))
+        self.assertFalse(permission["without_mana_cost"])
+        self.assertEqual(0, _energy(game.engine, "A"))
+        command = {"action_id": "play-land:" + card.ref}
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:A", command)
+        self.until(game, lambda g: g.state.phase == "postcombat_main" and g.state.priority_player == "A")
+        scenario.accepted_action(self, game.act, "pilot:A", command)
+        self.assertEqual("battlefield", game.state.cards[top.object_id].zone)
+        self.replay(game, load=True)
+
+    def test_synth_haste_energy_three_damage_and_target_recheck(self):
+        for energy in (2, 3):
+            with self.subTest(energy=energy):
+                game = self.session(12760210 + energy)
+                source = self.add(game.engine, SYNTH_NAME)
+                source.acquired_control_turn_count = game.state.players["A"].turns_begun
+                _set_energy(game.engine, "A", energy)
+                scenario.prepare_checkpoint(self, game, source, mana={})
+                command = {"action_id": "activate:" + source.ref + ":ab3", "targets": ["B"], "pay": "auto"}
+                if energy == 2:
+                    assert_rejected_action_preserves_state_hash(self, game, "pilot:A", command)
+                    continue
+                actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+                self.assertIn(command["action_id"], [a["id"] for a in actions])
+                assert_rejected_action_preserves_state_hash(self, game, "pilot:A", {**command, "targets": []})
+                scenario.accepted_action(self, game.act, "pilot:A", command)
+                self.assertTrue(game.state.cards[source.object_id].tapped)
+                self.assertEqual(0, _energy(game.engine, "A"))
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(37, game.state.players["B"].life)
+                self.replay(game, load=True)
+
+    def test_synth_exile_price_authority_and_branch_omission(self):
+        from quorune.rules.linked_landfall_play import exploration_program_dependencies
+        from quorune.semantic_runtime import tokens_counters_08_runtime as owner
+        from unittest.mock import patch
+
+        original_ir = self.assert_shared_capability_required(SYNTH_ORACLE_ID, SYNTH_ATTACK_CAPABILITY)
+        record = self.db.by_oracle_id(SYNTH_ORACLE_ID)
+        attack, = [node for node in original_ir.faces[0].nodes if node.event == "creature.attacks"]
+        self.assertTrue(attack.exact and attack.lowerable)
+        self.assertEqual(record.oracle_text.splitlines()[1], attack.text)
+        self.assertEqual("battlefield", attack.active_zone)
+        self.assertEqual({"field": "card", "op": "eq", "value": "$source.ref"}, attack.event_condition)
+        self.assertEqual(({"op": SYNTH_ATTACK_OP, "p2_b1_15_version": 1, "energy": 2},), tuple(attack.effects))
+        self.assertTrue({SYNTH_ATTACK_CAPABILITY, *SYNTH_ATTACK_DEPS} <= set(attack.capability_dependencies))
+        for altered in (attack.text.replace("{E}{E}", "{E}"), attack.text.replace("attacks,", "blocks,"),
+                        attack.text.replace("play that card", "cast that card"), attack.text + " Draw a card."):
+            self.assertNotEqual(attack.text, altered)
+            changed = replace(record, oracle_text=record.oracle_text.replace(attack.text, altered))
+            ir = compile_oracle_card(changed, capability_registry=self.registry, capability_profile="commander_review")
+            self.assertFalse(any(SYNTH_ATTACK_CAPABILITY in node.capability_dependencies
+                                 or any(effect.get("op") == SYNTH_ATTACK_OP for effect in node.effects)
+                                 for face in ir.faces for node in face.nodes), altered)
+        game, top = self._registered_synth_choice(12760220)
+        program, = game.engine.semantics.programs_for_oracle(SYNTH_ORACLE_ID, event="creature.attacks")
+        self.assertIn(SYNTH_ATTACK_CAPABILITY, exploration_program_dependencies(program))
+        for change in ({"event": "land.enter"}, {"event_condition": None},
+                       {"effects": [{**program.effects[0], "energy": 1}]}):
+            with self.assertRaises(ValueError):
+                exploration_program_dependencies(replace(program, **change))
+        original = owner.execute_synth_attack_exile_choice_intent
+        with patch.object(owner, "execute_synth_attack_exile_choice_intent", return_value={}) as omitted:
+            scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "get_energy": True})
+            self.assertEqual(1, omitted.call_count)
+            self.assertEqual(0, _energy(game.engine, "A"))
+        self.assertIs(original, owner.execute_synth_attack_exile_choice_intent)
+        self.assertNotIn("temporary_play_permission", game.state.cards[top.object_id].annotations)
+        game, _ = self._registered_synth_choice(12760220)
+        scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "get_energy": True})
+        self.assertEqual(2, _energy(game.engine, "A"))
 
     def test_attack_exiles_top_choose_energy_vs_play_this_turn(self) -> None:
         # Branch 1: choose get_energy=True -> +2 energy, NO play permission.

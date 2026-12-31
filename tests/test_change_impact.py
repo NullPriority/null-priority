@@ -14,6 +14,44 @@ from scripts.change_impact import (
 
 
 class ChangeImpactTests(unittest.TestCase):
+    def test_cast_payment_previews_select_projection_and_replay_contracts(self):
+        expected = {"test_casting_payment_keywords", "test_any_number_phase_out", "test_convoke_cast_triggers"}
+        for path in ("quorune/cast_payment_projection.py", "quorune/target_cardinality.py"):
+            with self.subTest(path=path):
+                self.assertLessEqual(expected, set(classify_changes([path]).test_modules))
+
+    def test_room_admission_sources_select_upload_and_reuse_contracts(self):
+        for path in ("server/room_admission.py", "server/room_deck_routes.py", "server/room_rules.py"):
+            with self.subTest(path=path):
+                plan = classify_changes([path])
+                self.assertLessEqual({"test_room_admission", "test_server_room_rules_reuse"}, set(plan.test_modules))
+                self.assertTrue(plan.browser_full)
+
+    def test_strategist_sources_select_the_frozen_reference(self):
+        from scripts.local_ai_gauntlet import STRATEGIST_SOURCES
+
+        for path in ("scripts/local_ai_gauntlet.py", *STRATEGIST_SOURCES):
+            with self.subTest(path=path):
+                self.assertIn("test_local_ai_gauntlet", classify_changes([path]).test_modules)
+
+    def test_persistent_alternative_sources_select_reader_discovery(self):
+        from scripts.ui_persistent_discovery import ALTERNATES
+
+        sources = {path for _, path, _, _ in ALTERNATES.values()}
+        for path in ("scripts/ui_persistent_discovery.py", *sorted(sources)):
+            with self.subTest(path=path):
+                self.assertIn("test_ui_persistent_discovery", classify_changes([path]).test_modules)
+
+    def test_promoted_declaration_and_land_animation_consumers(self):
+        cases = {
+            "quorune/compiler/public_state_queries.py": "test_b4_w1_cards",
+            "quorune/declaration_restrictions.py": "test_b4_w1_cards",
+            "quorune/compiler/static_land_animation.py": "test_fixed_basic_type_setting",
+        }
+        for path, module in cases.items():
+            with self.subTest(path=path):
+                self.assertIn(module, classify_changes([path]).test_modules)
+
     def test_shared_promotion_and_amount_owners_select_their_existing_retention_witnesses(self):
         cases = {
             'quorune/compiler/program_generation.py': {'test_support_integration_retention', 'test_qualified_quantity_retention', 'test_batch_admission_retention'},
@@ -639,6 +677,132 @@ class CommanderEngine:
             "quorune/engine.py:CommanderEngine._grant_priority",
             symbols,
         )
+
+    def test_changed_symbols_batch_both_sides_and_preserve_untracked_scope(self):
+        from unittest import mock
+
+        from scripts import change_impact, generated_owner_cache
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+
+            def git(*args):
+                return subprocess.check_output(["git", *args], cwd=root).decode("ascii").strip()
+
+            def commit(message):
+                git("add", ".")
+                git("-c", "user.name=Impact Tests", "-c", "user.email=tests@example.invalid",
+                    "commit", "--no-gpg-sign", "-qm", message)
+
+            git("init", "-q")
+            paths = [f"unit_{i}.py" for i in range(17)]
+            for path in paths:
+                (root / path).write_text("def previous(): return 'old'\n", encoding="utf-8")
+            commit("base")
+            base = git("rev-parse", "HEAD")
+            for path in paths:
+                (root / path).write_text("def upstream_only(): pass\n", encoding="utf-8")
+            commit("upstream commit outside the candidate branch")
+            upstream = git("rev-parse", "HEAD")
+            git("branch", "impact-peer", upstream)
+            git("checkout", "-q", "--detach", base)
+            for path in paths:
+                (root / path).write_text("def current(): return 'new'\n", encoding="utf-8")
+            (root / "added.py").write_text("def added(): pass\n", encoding="utf-8")
+            commit("changes")
+            (root / "untracked.py").write_text("def local(): pass\n", encoding="utf-8")
+
+            for worktree in (False, True):
+                # Worktree diffs use the supplied revision, CI diffs its merge-base.
+                historical = upstream if worktree else base
+                old_name = "upstream_only" if worktree else "previous"
+                expected = {f"{path}:{method}" for path in paths for method in (old_name, "current")}
+                expected.add("added.py:added")
+                with self.subTest(worktree=worktree), mock.patch.object(
+                    generated_owner_cache, "_run_git", wraps=generated_owner_cache._run_git,
+                ) as batch_git, mock.patch.object(
+                    change_impact, "run_git", wraps=change_impact.run_git,
+                ) as scalar_git:
+                    actual = changed_python_symbols("impact-peer", root=root, include_worktree=worktree)
+                    wanted = expected | ({"untracked.py:local"} if worktree else set())
+                    self.assertEqual(tuple(sorted(wanted)), actual)
+                    self.assertEqual(["ls-tree", "cat-file"], [c.args[1] for c in batch_git.call_args_list])
+                    self.assertEqual(historical, batch_git.call_args_list[0].args[-1])
+                    self.assertEqual([f"{historical}:added.py"], [
+                        c.args[2] for c in scalar_git.call_args_list if c.args[1] == "show"
+                    ])
+
+    def test_base_source_batches_preserve_raw_framing_and_git_text_newlines(self):
+        import hashlib
+        from unittest import mock
+
+        from scripts import change_impact, generated_owner_cache
+
+        root = Path("unused")
+        paths = [f"group {i}.py" for i in range(129)]
+        body = "# café\r\n# second\rdef f(): pass\n".encode("utf-8")
+        oid = hashlib.sha256(f"blob {len(body)}\0".encode() + body).hexdigest()
+        row = f"{oid} blob {len(body)}\n".encode("ascii") + body + b"\n"
+
+        def batch(_root, *args, input_bytes=None):
+            if args[0] == "ls-tree":
+                return b"".join(f"100644 blob {oid}\t{path}\0".encode() for path in paths)
+            self.assertEqual(("cat-file", "--batch"), args)
+            return row * len(input_bytes.splitlines())
+
+        with mock.patch.object(generated_owner_cache, "_run_git", side_effect=batch) as calls:
+            actual = list(change_impact._base_python_sources(root, "pinned", paths))
+        self.assertEqual([(p, "# café\n# second\ndef f(): pass\n") for p in paths], actual)
+        self.assertEqual([128, 1], [
+            len(c.kwargs["input_bytes"].splitlines()) for c in calls.call_args_list if c.args[1] == "cat-file"
+        ])
+
+    def test_base_source_batch_failure_retries_every_row_with_original_error_handling(self):
+        import hashlib
+        from unittest import mock
+
+        from scripts import change_impact, generated_owner_cache
+
+        root = Path("unused")
+        paths = [f"file{i}.py" for i in range(16)]
+        bodies = [f"original {i}".encode() for i in range(len(paths))]
+        oids = [hashlib.sha1(f"blob {len(b)}\0".encode() + b, usedforsecurity=False).hexdigest()
+                for b in bodies]
+        entries = b"".join(f"100644 blob {oid}\t{p}\0".encode() for oid, p in zip(oids, paths, strict=True))
+        rows = [f"{oid} blob {len(body)}\n".encode() + body + b"\n"
+                for oid, body in zip(oids, bodies, strict=True)]
+
+        def original(_root, action, spec, *, text, encoding):
+            self.assertEqual(("show", True, "utf-8"), (action, text, encoding))
+            if spec == "base:file1.py":
+                raise subprocess.CalledProcessError(128, "git show")
+            if spec == "base:file2.py":
+                return b"\xff".decode(encoding)
+            return spec
+
+        tails = b"".join(rows[2:])
+        failures = {
+            "promised blob missing": rows[0] + b"base:file1.py missing\n",
+            "truncated": rows[0] + b"truncated",
+            "bad UTF-8": rows[0] + f"{oids[1]} blob 1\n".encode() + b"\xff\n" + tails,
+            "negative size": rows[0] + f"{oids[1]} blob -1\n".encode() + tails,
+            "swapped objects": rows[1] + rows[0] + tails,
+            "replaced body": rows[0] + rows[1].replace(b"original 1", b"original 0") + tails,
+        }
+        for reason, failure in failures.items():
+            with self.subTest(reason=reason), mock.patch.object(
+                generated_owner_cache, "_run_git", side_effect=[entries, failure],
+            ), mock.patch.object(change_impact, "run_git", side_effect=original) as scalar:
+                actual = list(change_impact._base_python_sources(root, "base", paths))
+                self.assertEqual([(p, f"base:{p}") for p in paths if p not in paths[1:3]], actual)
+                self.assertEqual(len(paths), scalar.call_count)
+
+        with mock.patch.object(
+            generated_owner_cache, "_run_git",
+            side_effect=[entries, generated_owner_cache.GeneratedOwnerCacheError("promisor fetch failed")],
+        ), mock.patch.object(change_impact, "run_git", side_effect=OSError("Git unavailable")):
+            with self.assertRaisesRegex(OSError, "Git unavailable"):
+                list(change_impact._base_python_sources(root, "base", paths))
 
     def test_persistence_and_projection_still_require_complete_browser(self):
         for path in (

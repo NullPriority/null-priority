@@ -23,6 +23,7 @@ import {
 } from "./boardLayout";
 import { avatarFaceSocket, type AvatarPose } from "./SeatAvatar";
 import { ContactSparks } from "./ContactSparks";
+import { reducedMotionQuery } from "../../reducedMotion";
 
 type Flight = {
   cue: CombatCue;
@@ -119,7 +120,7 @@ export function useCombatContacts({
     if (!driver) return;
     const tracks = running.current;
     const doc = canvas.ownerDocument,
-      media = owner.matchMedia("(prefers-reduced-motion: reduce)");
+      media = reducedMotionQuery(owner);
     const stop = () => {
       tracks.clear();
       settleFrame();

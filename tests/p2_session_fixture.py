@@ -1,5 +1,7 @@
 """Shared opening and explicitly scoped trust setup for the P2 engine tests."""
 
+from engine_advance_support import keep_all_mulligans_loop, pass_until_seat_main_loop
+
 
 def trust_program_keys(engine, target_keys):
     """Keep the fixture's key set live and delegate every other program check."""
@@ -15,32 +17,9 @@ def trust_program_keys(engine, target_keys):
 
 def finish_declared_mulligans(session):
     """Keep at most sixteen pending declarations, stopping at any other choice."""
-    for _ in range(16):
-        dec = session.state.pending_decision
-        if dec is None or dec.kind == "priority":
-            break
-        principals = session.pending_principals()
-        if not principals:
-            break
-        if dec.kind == "mulligan.declare":
-            res = session.act(principals[0], {"action_id": "keep"})
-        else:
-            break
-        if not res.ok:
-            break
+    keep_all_mulligans_loop(session)
 
 
 def advance_to_a_precombat_main(engine, session):
     """Pass at most twenty-four issued priority actions toward A's main phase."""
-    for _ in range(24):
-        if engine.state.phase == "precombat_main" and engine.state.active_player == "A":
-            break
-        dec = session.state.pending_decision
-        if dec is None or dec.kind != "priority":
-            break
-        principals = session.pending_principals()
-        if not principals:
-            break
-        res = session.act(principals[0], {"action_id": "pass"})
-        if not res.ok:
-            break
+    pass_until_seat_main_loop(session, engine=engine)

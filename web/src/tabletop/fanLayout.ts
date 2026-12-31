@@ -1,3 +1,5 @@
+import { clampRange as clamp } from "./scene/atlas/motionMath.ts";
+
 export type FanBounds = Readonly<{
   width: number;
   height: number;
@@ -10,6 +12,7 @@ export type FanBounds = Readonly<{
   pageWidth?: number;
   liftInset?: number;
   desktop?: boolean;
+  opening?: boolean;
 }>;
 
 type Point = Readonly<{ x: number; y: number }>;
@@ -27,26 +30,34 @@ export type FanSlot = Readonly<{
   liftScale: number;
 }>;
 
-const clamp = (value: number, minimum: number, maximum: number) =>
-  Math.min(Math.max(value, minimum), Math.max(minimum, maximum));
-
 export function layoutFan(bounds: FanBounds, total: number, cursor: number, start: number) {
   const left = bounds.leftInset ?? 0;
   const width = Math.max(0, bounds.width - left - (bounds.rightInset ?? 0));
   const bottom = Math.max(0, bounds.height - (bounds.bottomInset ?? 0));
+  if (bounds.opening && total > 0 && total <= 7 && width > 150 && bottom > 110) {
+    return openingHand(bounds, total, left, width, bottom);
+  }
   const narrow = width < 600;
   const height = Math.min(narrow && !bounds.desktop ? 158 : Math.max(282, bounds.referenceHeight * .262), bounds.referenceHeight * (bounds.pageWidth ? .36 : .279), bottom * 0.58, width * 0.58);
   const cardWidth = height * 0.715;
-  const span = Math.max(0, (narrow ? 0.94 : 0.71) * width - cardWidth - (narrow ? 16 : 40));
-  // Before measurement there is no fan, including no virtual sweep
-  // window. Its first non-empty layout is the opening transition.
-  const capacity = cardWidth <= 0 ? 0 : Math.min(total, Math.max(1, 1 + Math.floor(span / (narrow ? 36 : 48))), narrow ? 7 : total,
-    bounds.maximumSlots ?? total);
-  const normalPitch = Math.min(cardWidth * 0.56, span / Math.max(1, capacity - 1));
   // The top edge pivots about its centre. Only that edge and the
   // first quarter are visible while a desktop card is resting.
   const overhang = bounds.desktop ? 0 : height * .44 * Math.sin(14 * Math.PI / 180);
   const cornerWidth = cardWidth / 2 + overhang;
+  // In paired landscape the commander and action rails already consume
+  // both margins. Budget the tilted corners once and keep a tappable
+  // strip per card before surrendering more space to the page arrows.
+  const maximumPitch = cardWidth * 0.56;
+  const pairedPitch = 28;
+  const paired = narrow && Boolean(bounds.pageWidth) && maximumPitch >= pairedPitch;
+  const span = Math.max(0, paired ? width - 2 * cornerWidth
+    : (narrow ? 0.94 : 0.71) * width - cardWidth - (narrow ? 16 : 40));
+  const minimumPitch = paired ? pairedPitch : narrow ? 36 : 48;
+  // Before measurement there is no fan, including no virtual sweep
+  // window. Its first non-empty layout is the opening transition.
+  const capacity = cardWidth <= 0 ? 0 : Math.min(total, Math.max(1, 1 + Math.floor(span / minimumPitch)), narrow ? 7 : total,
+    bounds.maximumSlots ?? total);
+  const normalPitch = Math.min(maximumPitch, span / Math.max(1, capacity - 1));
   // Spend spare overlap before shifting the hand away from screen centre.
   // Keep a useful strip of each card even with offers on both sides.
   const room = bounds.desktop && bounds.preferredCenter !== undefined
@@ -84,6 +95,35 @@ export function layoutFan(bounds: FanBounds, total: number, cursor: number, star
   }
 
   return { slots, first, capacity, bottom, height, width: cardWidth, engagedRise: Math.min(36, height * 0.13) };
+}
+
+// There is no battlefield to read during mulligans. Show the whole print,
+// keeping each pointer target in the same coordinate space as the card.
+function openingHand(bounds: FanBounds, total: number, left: number, width: number, bottom: number) {
+  const gap = Math.min(8, width * .009);
+  const available = width - 22;
+  const perCard = (available - gap * (total - 1)) / total;
+  const height = Math.min(bottom * .55, bounds.referenceHeight * .31, Math.max(132, perCard / .715));
+  const cardWidth = height * .715;
+  const pitch = Math.min(cardWidth + gap, (available - cardWidth) / Math.max(1, total - 1));
+  const half = (cardWidth + pitch * (total - 1)) / 2;
+  const center = clamp(bounds.preferredCenter ?? left + width / 2, left + half + 11, left + width - half - 11);
+  const inset = Math.max(24, bounds.liftInset ?? 0);
+  const liftScale = Math.min(2.1, (width - 18) / cardWidth, (bottom - inset - 20) / height);
+  const liftTop = bottom - inset - height * liftScale;
+  const radius = cardWidth * liftScale / 2 + 8;
+  const slots = Array.from({ length: total }, (_, index): FanSlot => {
+    const distance = index - (total - 1) / 2;
+    const x = center + pitch * distance;
+    const top = bottom - height - 10 - (9 - distance * distance);
+    return {
+      index, x, top, angle: .58 * distance, hitTop: top - 5,
+      hitLeft: x - (index === 0 ? cardWidth : pitch) / 2,
+      hitRight: x + (index === total - 1 ? cardWidth : pitch) / 2,
+      liftX: clamp(x, left + radius, left + width - radius), liftTop, liftScale,
+    };
+  });
+  return { slots, first: 0, capacity: total, bottom, height, width: cardWidth, engagedRise: 8 };
 }
 
 // The growing hand uses only the measured window, even with hundreds of

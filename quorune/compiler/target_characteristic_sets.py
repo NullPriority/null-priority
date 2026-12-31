@@ -24,8 +24,17 @@ def target_characteristic_set_template(text, *, include_single=False):
         return None
     singular=('another ' if match['other'] else '')+'target '+subject+' '+verb+' '+result
     template=fixed_target_characteristics_effect_template(singular,extended=True)
-    if template is None or template.target_schema is None or any(v is not None and type(v) is not int for v in (template.power,template.toughness)):return None
-    count=(match['count'] or 'one').lower();maximum=2 if count=='one or two' else _NUMBERS[count.removeprefix('up to ')]
+    return target_characteristic_set_result(template, (match['count'] or 'one').lower())
+
+
+def target_characteristic_set_result(template, count):
+    """Keep the characteristic changes together on the same announced targets."""
+    if (template is None or template.target_schema is None or type(count) is not str
+            or any(v is not None and type(v) is not int for v in (template.power, template.toughness))):
+        return None
+    maximum = 2 if count == "one or two" else _NUMBERS.get(count.removeprefix("up to "))
+    if maximum is None:
+        return None
     schema=dict(template.target_schema);schema.pop('count')
     if count.startswith('up to '):schema['up_to']=maximum
     elif count=='one or two':schema.update(min=1,max=2)

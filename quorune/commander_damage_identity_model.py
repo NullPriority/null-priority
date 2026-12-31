@@ -3,7 +3,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 
-import _quorune_rules_native as _native_codecs
+from .native_rules import native as _native_codecs
 
 @dataclass(frozen=True,slots=True)
 class PhysicalCommanderDamageIdentity:

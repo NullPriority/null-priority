@@ -3,7 +3,6 @@
 import unittest
 from unittest.mock import patch
 
-from common import ROOT  # activate the repository test imports
 import test_impl242_16 as links
 from quorune.engine import TURN_STEPS
 from quorune.errors import GameRuleError

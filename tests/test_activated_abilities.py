@@ -5,6 +5,8 @@ import unittest
 
 from common import keep_all, load_assets, make_session
 from quorune.abilities import parse_activated_abilities
+from engine_advance_support import set_phase_step
+from session_fixture_support import teardown_prepared_rules_cls
 
 
 class ActivatedAbilityAndCostTests(unittest.TestCase):
@@ -15,8 +17,7 @@ class ActivatedAbilityAndCostTests(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
-        cls._prepared_rules_by_players.clear()
-        cls.db.close()
+        teardown_prepared_rules_cls(cls)
 
     @staticmethod
     def _owned_named(engine, seat: str, name: str):
@@ -140,9 +141,7 @@ class ActivatedAbilityAndCostTests(unittest.TestCase):
         engine = session.engine
         signet = self._owned_named(engine, "A", "Arcane Signet")
         engine.move_card(signet.object_id, "graveyard", log=False)
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
         engine.state.phase_index = 3
         self._priority_for(session, "A")
         result = scenario.rejected_action_without_message(self, session.act,
@@ -159,9 +158,7 @@ class ActivatedAbilityAndCostTests(unittest.TestCase):
         signet = self._owned_named(engine, "A", "Arcane Signet")
         if signet.zone != "hand":
             engine.move_card(signet.object_id, "hand", log=False)
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
         engine.state.phase_index = 3
         self._priority_for(session, "A")
 

@@ -5,9 +5,10 @@ from collections.abc import Mapping
 from ..replacement.immutable import FrozenMap
 from ..rules.attacking_token_results import (ATTACKING_TOKEN_OPERATION, ATTACKING_TOKEN_CAPABILITY,
     ATTACKER_CONTROLLER_TOKEN_VERSION, attacking_token_result_closure)
+from ..rules.attacking_entry_copy import TEMPORARY_COPY_VERSION, copy_enters_attacking
 from ..rules.targeted_attack_die_copy import is_rolled_attacking_copy, validate_attacking_copy
 from ..semantic_runtime.intents import CreateTokenIntent
-from .model import AutoContinue, SemanticChoiceCompletion, SemanticChoiceError, SemanticChoicePreparation
+from .model import SemanticChoiceError
 from .model import automatic_preparation, intent_completion
 from .token_destination_plans import prepare_attacking_destinations, complete_attacking_destinations
 
@@ -32,7 +33,7 @@ def _validate_effect(effect, actor, query):
         if is_rolled_attacking_copy(public):
             validate_attacking_copy(public, actor)
             return
-        if effect.get('token_entry_version') == 4:
+        if effect.get('token_entry_version') in (4, TEMPORARY_COPY_VERSION):
             from ..rules.attacking_entry_copy import validate_materialized
             validate_materialized(public, actor)
             return
@@ -58,7 +59,7 @@ class FixedAttackingTokenDestinationHandler:
         'tapped', 'token_entry_version', '_choice_actor', '_token_ids', '_destinations',
         '_stack_label', '_preview_specs', '_outside_combat', 'token_cleanup', '_token_cleanup_plan',
         'opponent_scope', '_opponents', '_opponent_by_token', '_assignments',
-        '_current_opponent', '_pending_token_ids', 'copy_of', 'copy_snapshot', 'populate_identity')
+        '_current_opponent', '_pending_token_ids', 'copy_of', 'copy_snapshot', 'copy_exception', 'populate_identity')
     private_data: tuple[str, ...] = ()
     projected_fields: tuple[str, ...] = ('prompt', 'destinations',
         'legal_actions.choice_schema.legal_refs', 'legal_actions.choice_schema.legal_values')
@@ -72,7 +73,7 @@ class FixedAttackingTokenDestinationHandler:
             return prepare_per_opponent_tokens(effect, context)
         _validate_effect(effect, context.actor, context.query)
         plan = None
-        if effect.get('token_entry_version') == 2:
+        if effect.get('token_entry_version') in (2, TEMPORARY_COPY_VERSION):
             from ..created_token_cleanup import CreatedTokenCleanupPlan
             from ..created_token_cleanup_model import CreatedTokenCleanupSpec
             source = context.query.resolution_source
@@ -85,12 +86,14 @@ class FixedAttackingTokenDestinationHandler:
                 continuation_effect=FrozenMap(effect),
                 reason='the trigger controller is not attacking',
             )
-        if not context.query.attacking_token_entry_allowed and is_rolled_attacking_copy(effect):
+        if ((not context.query.attacking_token_entry_allowed and is_rolled_attacking_copy(effect))
+                or (effect.get("token_entry_version") == TEMPORARY_COPY_VERSION
+                    and (not context.query.attacking_token_entry_allowed or not copy_enters_attacking(effect)))):
             return automatic_preparation(
                 continuation_effect=FrozenMap(effect),
                 intent=CreateTokenIntent(
                     actor=context.actor, controller=context.actor, name="", quantity=1, tapped=True,
-                    copy_of=effect["copy_of"], copy_snapshot=FrozenMap(effect["copy_snapshot"]),
+                    copy_of=effect["copy_of"], copy_snapshot=FrozenMap(effect["copy_snapshot"]), token_cleanup=plan,
                     reason=str(context.stack_label or "Token creation"),
                     replacement_selections=tuple(effect.get("_replacement_selections", ())),
                 ),
@@ -125,7 +128,7 @@ class FixedAttackingTokenDestinationHandler:
         base = {key: value for key, value in effect.items() if not key.startswith('_')}
         _validate_effect(base, actor, query)
         plan = None
-        if effect.get('token_entry_version') == 2:
+        if effect.get('token_entry_version') in (2, TEMPORARY_COPY_VERSION):
             from ..created_token_cleanup import CreatedTokenCleanupPlan
             try:
                 plan = CreatedTokenCleanupPlan.from_dict(effect.get('_token_cleanup_plan'))

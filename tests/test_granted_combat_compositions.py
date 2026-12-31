@@ -1,9 +1,7 @@
 """Native inherited compositions partitioned by the existing loadfile granularity."""
-import json,unittest
-from test_qualified_zone_event_queries import query_record
+import unittest
 import inherited_composition_fixture as fixtures
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 
 class GrantedCombatCompositionNativeTests(fixtures.InheritedNativeFixture, unittest.TestCase):
     def test_actual_sinstriker_grant_uses_recipient_controller_power_and_attacking_target(self):

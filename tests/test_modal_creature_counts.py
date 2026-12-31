@@ -2,7 +2,6 @@
 import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
-from dataclasses import replace
 import json
 import unittest
 from unittest.mock import patch
@@ -12,7 +11,7 @@ from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.oracle_ir import _reviewed_effect_template, compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.evidence import validate_capability_evidence_index
 from quorune.rules.evidence_storage import read_evidence_document
 from quorune.rules.target_player_query_amounts import TARGET_PLAYER_CREATURE_TOKENS_CAPABILITY

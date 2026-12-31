@@ -18,12 +18,17 @@ from quorune.errors import GameRuleError
 from quorune.fixed_mana_abilities import HAND_EXILE_MANA_CAPABILITY, HAND_EXILE_MANA_HANDLER_ID
 from quorune.mana_source_discovery import capture_hand_mana_window
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash, checkpoint_envelope, replay_record
+from quorune.record import authoritative_state_hash, checkpoint_envelope
 from quorune.rules.capabilities import CapabilityRegistry, DEFAULT_CAPABILITY_REGISTRY, load_default_capability_registry
 from quorune.semantic_runtime.context import SemanticNodeError
 from quorune.semantic_runtime.mana_abilities import HandExileActivatedManaHandler, FixedActivatedManaAbilityHandler
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from engine_advance_support import (
+    clear_engine_priority,
+    reset_session_checkpoint_and_logs,
+    set_phase_step,
+)
 
 
 GUIDES = {"Elvish Spirit Guide": "G", "Simian Spirit Guide": "R"}
@@ -102,13 +107,8 @@ class HandExileManaNativeTests(unittest.TestCase):
         )
         keep_all(session)
         engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        engine.state.active_player = active
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        clear_engine_priority(engine, clear_passes=True)
+        set_phase_step(engine, active)
         for seat, name in (("A", "Elvish Spirit Guide"), ("B", "Simian Spirit Guide")):
             guide = self.card(session, seat, name)
             if guide.zone != "hand":
@@ -131,9 +131,7 @@ class HandExileManaNativeTests(unittest.TestCase):
         )
 
     def replay_after(self, session, action):
-        session.initial_checkpoint = checkpoint_envelope(session.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, session.state, checkpoint_envelope)
         action()
         expected = authoritative_state_hash(session.state)
         replay = assert_saved_fixture_replay(self, session, "hand-exile-mana")

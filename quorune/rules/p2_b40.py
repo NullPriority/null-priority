@@ -56,6 +56,8 @@ FAMILY_ORACLE_IDS: Mapping[str, str] = {
 
 VALID_MANA_COLORS: tuple[str, ...] = ("W", "U", "B", "R", "G")
 
+from .p2_manifest import check_manifest_turn_up, viewer_sees_hidden_identity
+
 # ---------------------------------------------------------------------------
 # Shared turn-order & replay helpers
 # ---------------------------------------------------------------------------
@@ -231,7 +233,9 @@ def project_manifested_permanent(
         "abilities": [],
         "tapped": perm.tapped,
     }
-    if viewer_seat == perm.controller:
+    if viewer_sees_hidden_identity(
+        face_down=True, controller=perm.controller, viewer=viewer_seat,
+    ):
         public["hidden_front"] = {
             "name": perm.front_name,
             "types": list(perm.front_types),
@@ -246,9 +250,14 @@ def can_turn_manifested_face_up(perm: ManifestedPermanent) -> bool:
 
     CR 701.40b: Only a manifested creature card can be turned face up this way.
     """
-    if not perm.face_down or perm.is_token:
+    if perm.is_token:
         return False
-    return any(t.casefold() == "creature" for t in perm.front_types)
+    ok, _ = check_manifest_turn_up(
+        face_down=perm.face_down,
+        is_manifested=True,
+        is_creature_card=any(t.casefold() == "creature" for t in perm.front_types),
+    )
+    return ok
 
 
 def activate_primordial_mist_exile(

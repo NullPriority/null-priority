@@ -17,6 +17,7 @@ from .util import ORDINARY_FIXED_MANA_PATTERN, mana_cost_to_vector
 
 
 SOURCE_LIBRARY_BOTTOM_FIELD = "source_library_bottom"
+FRACTIONAL_LIFE_PAYMENT_FIELD = "fractional_life_payment"
 SOURCE_HAND_RETURN_FIELD = "source_hand_return"
 SOURCE_HAND_RETURN_OFFER = "return_self_to_hand"
 SOURCE_HAND_RETURN_CAPABILITY = "activation.source_zone_change.owner_hand"
@@ -126,7 +127,7 @@ ACTIVATED_ABILITY_DESCRIPTOR_FIELDS = frozenset(
         "mana_spend_restriction",
     }
 )
-_OPTIONAL_DESCRIPTOR_FIELDS = frozenset({"exert_source", "discard_hand", "linked_exile_mana_value", "ticket_payment"}) | frozenset(
+_OPTIONAL_DESCRIPTOR_FIELDS = frozenset({"exert_source", "discard_hand", "linked_exile_mana_value", "ticket_payment", FRACTIONAL_LIFE_PAYMENT_FIELD}) | frozenset(
     {ABILITY_LOCAL_MANA_REDUCTION_FIELD, "announced_energy_reanimation", "activation_grantor", SOURCE_LIBRARY_BOTTOM_FIELD, SOURCE_HAND_RETURN_FIELD, "variable_colored_reveal_price", "announced_x_symbols", "announced_x_minimum", "loyalty_x", "boast", "forecast", "fixed_mana_result", "granting_attachment_payment", "mana_cost_options", "mill_library_cost", TOP_LIBRARY_EXILE_FIELD, "power_up", "random_discard_payment", "reconfigure", "saddle_threshold", SOURCE_COUNTER_PLACEMENT_FIELD, "source_counter_removal_cost", "waterbend"}
 )
 
@@ -239,6 +240,9 @@ def validate_activated_ability_descriptor(value: Any) -> Mapping[str, Any]:
         )
     if SOURCE_COUNTER_PLACEMENT_FIELD in value:
         decode_source_counter_placement_cost(value[SOURCE_COUNTER_PLACEMENT_FIELD])
+    if FRACTIONAL_LIFE_PAYMENT_FIELD in value:
+        from .fractional_life_payment_model import FractionalLifePaymentSpec
+        FractionalLifePaymentSpec.from_dict(value[FRACTIONAL_LIFE_PAYMENT_FIELD])
     if "power_up" in value:
         from .power_up_model import PowerUpSpec
         PowerUpSpec.from_dict(value["power_up"])

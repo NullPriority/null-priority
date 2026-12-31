@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from dataclasses import replace
 from .counter_permission import (
-    ALLOW_ALL_COUNTERS, CounterPermissionError, CounterPermissionSnapshot, CounterPlacementFact,
+    CounterPermissionError,
+    CounterPermissionSnapshot,
+    CounterPlacementFact,
 )
 from .replacement.immutable import thaw_value
 

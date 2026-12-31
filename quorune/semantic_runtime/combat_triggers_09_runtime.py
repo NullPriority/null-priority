@@ -6,19 +6,25 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any, Mapping
-import random
 
 from .context import ReadOnlyHandlerContext, SemanticNodeError
 from .intents import IntentPlan
+from .state_access import resolve_state as _resolve_state
+from .state_access import current_turn_sequence_strict as _current_turn_sequence
+from .card_lookup import card_by_key_or_ref as _card_by_object_id_or_ref
+from .state_mutators import ensure_stats_dict_if_none as _ensure_stats_dict
+from .event_logging import log_sink_event as _log_event
+from .stack_item_queries import require_current_resolving_item as _require_current_resolving_item
 from ..characteristic_evaluation import type_parts
-from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_2de45d10 as _card_by_object_id_or_ref
-from .semantic_runtime_helpers_01 import shared_ensure_stats_dict_a85c4446 as _ensure_stats_dict
-from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
-from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
+from ..target_predicates import legal_own_creature_refs
+from .card_type_queries import (
+    card_record_for as shared_card_record_for,
+    card_type_line_ordered,
+    card_type_parts_resolved,
+)
+from .library_shuffle import shuffle_library_in_place
+from ..object_query import is_battlefield_creature
+from .op_guarded_effect_binder import make_op_dispatch_binder
 
 
 # === p2_b2_19_runtime ===
@@ -77,30 +83,39 @@ def _is_creature(engine: Any, card: Any) -> bool:
 
 
 def _effective_power(engine: Any, card: Any) -> int | None:
+    if card is None or engine is None:
+        return None
+    oid = getattr(card, "object_id", None)
+    if oid is None or not callable(fn := getattr(engine, "_numeric_stat", None)):
+        return None
     try:
-        raw = engine._numeric_stat(card.object_id, "power")
+        val = fn(oid, "power")
     except Exception:
         return None
-    if isinstance(raw, bool):
+    if isinstance(val, bool) or val is None:
         return None
-    if isinstance(raw, int):
-        return raw
+    if isinstance(val, int):
+        return val
+    if isinstance(val, str) and (s := val.strip()).lstrip("-").isdigit() and s not in ("", "-"):
+        return int(s)
     return None
 
 
 def _has_keyword(engine: Any, card: Any, keyword: str) -> bool:
-    wanted = keyword.casefold()
-    for kw in getattr(card, "temporary_keywords", ()) or ():
-        if str(kw).casefold() == wanted:
-            return True
-    try:
-        effective = engine._effective_card_data(card)
-        kws = effective.get("keywords") or ()
-    except Exception:
-        kws = ()
-    for kw in kws:
-        if str(kw).casefold() == wanted:
-            return True
+    if card is None:
+        return False
+    target = str(keyword).strip().casefold()
+    if not target:
+        return False
+    raw = getattr(card, "temporary_keywords", None)
+    if isinstance(raw, (list, tuple, set, frozenset)) and any(str(k).strip().casefold() == target for k in raw):
+        return True
+    if engine is not None and callable(fn := getattr(engine, "_effective_card_data", None)):
+        try:
+            if any(str(k).strip().casefold() == target for k in (fn(card).get("keywords") or ())):
+                return True
+        except Exception:
+            pass
     return False
 
 
@@ -502,15 +517,6 @@ def execute_p2_b2_19_intent(sink: Any, intent: Any) -> tuple[str, Any]:
     raise SemanticNodeError(f"Unsupported p2-b2-19 intent type: {type(intent).__name__}")
 
 
-def bind_p2_b2_19_effect(host: Any, item: Any, raw_effect: Mapping[str, Any]) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op == MESMERIST_ACTIVATE_OP:
-        return bind_mesmerist_grant_skulk_and_goad(host, item, raw_effect)
-    if op == MESMERIST_TRIGGER_OP:
-        return bind_mesmerist_skulk_damage(host, item, raw_effect)
-    return None
-
-
 # === p2_b6_45_runtime ===
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -566,65 +572,19 @@ P2_B6_45_OPS: frozenset[str] = frozenset(
 
 
 def _card_record_for(host_or_query: Any, card: Any) -> Any | None:
-    card_db = getattr(host_or_query, "card_db", None)
-    if card_db is None:
-        return None
-    oid = getattr(card, "oracle_id", None)
-    if oid and callable(getattr(card_db, "by_oracle_id", None)):
-        try:
-            rec = card_db.by_oracle_id(oid)
-            if rec is not None:
-                return rec
-        except Exception:
-            pass
-    name = getattr(card, "printed_name", None) or getattr(card, "name", None)
-    if name and callable(getattr(card_db, "lookup", None)):
-        try:
-            return card_db.lookup(name)
-        except Exception:
-            pass
-    return None
+    return shared_card_record_for(host_or_query, card)
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    if card is None:
-        return ""
-    tl = getattr(card, "type_line", None)
-    if isinstance(tl, str) and tl:
-        return tl
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        ann_tl = ann.get("type_line")
-        if isinstance(ann_tl, str) and ann_tl:
-            return ann_tl
-    rec = _card_record_for(host_or_query, card)
-    if rec is not None:
-        rec_tl = getattr(rec, "type_line", None)
-        if isinstance(rec_tl, str) and rec_tl:
-            return rec_tl
-    return ""
+    return card_type_line_ordered(host_or_query, card, steps=("card", "ann", "rec"), record_for_fn=_card_record_for, require_card=True, require_str=True, require_strip=False)
 
 
-def _card_type_parts_lower(
-    host_or_query: Any,
-    card: Any,
-) -> tuple[frozenset[str], frozenset[str], frozenset[str]]:
-    tl = _card_type_line(host_or_query, card)
-    if not tl:
-        return (frozenset(), frozenset(), frozenset())
-    types, subtypes, supertypes = type_parts(tl)
-    return (
-        frozenset(t.lower() for t in types),
-        frozenset(s.lower() for s in subtypes),
-        frozenset(sp.lower() for sp in supertypes),
-    )
+def _card_type_parts_lower(host_or_query: Any, card: Any) -> tuple[frozenset[str], frozenset[str], frozenset[str]]:
+    return card_type_parts_resolved(host_or_query, card, steps=("type_line_fn",), type_parts_fn=type_parts, type_line_fn=_card_type_line, container="frozenset", normalize="lower")
 
 
 def _is_battlefield_creature(host_or_query: Any, card: Any) -> bool:
-    if card is None or getattr(card, "zone", None) != "battlefield":
-        return False
-    types, _, _ = _card_type_parts_lower(host_or_query, card)
-    return "creature" in types
+    return is_battlefield_creature(host_or_query, card, type_parts_fn=_card_type_parts_lower)
 
 
 def _is_basic_land(host_or_query: Any, card: Any) -> bool:
@@ -637,15 +597,9 @@ def _is_basic_land(host_or_query: Any, card: Any) -> bool:
 
 
 def _ensure_stats_list(player_state: Any, key: str) -> list[dict[str, Any]]:
-    stats = getattr(player_state, "stats", None)
-    if stats is None:
-        stats = {}
-        setattr(player_state, "stats", stats)
-    bucket = stats.get(key)
-    if not isinstance(bucket, list):
-        bucket = []
-        stats[key] = bucket
-    return bucket
+    from ..effect_runtime.state_and_permissions import ensure_stats_list
+
+    return ensure_stats_list(player_state, key, check_is_dict=False)
 
 
 def _ensure_annotations_list(state: Any) -> list[dict[str, Any]]:
@@ -657,7 +611,7 @@ def _ensure_annotations_list(state: Any) -> list[dict[str, Any]]:
         setattr(state, "annotations", new_list)
         return new_list
     if isinstance(ann, dict):
-        bucket = ann.get(RAMPAGING_GROWTH_STATS_KEY)
+        bucket = ann.setdefault(RAMPAGING_GROWTH_STATS_KEY, [])
         if not isinstance(bucket, list):
             bucket = []
             ann[RAMPAGING_GROWTH_STATS_KEY] = bucket
@@ -784,16 +738,11 @@ def opponent_lost_life_last_turn(
 
 def legal_own_creatures(host_or_query: Any, controller: str) -> tuple[str, ...]:
     """Return sorted refs of battlefield creatures controlled by ``controller``."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs = [
-        str(card.ref)
-        for card in cards.values()
-        if getattr(card, "controller", None) == controller
-        and getattr(card, "ref", None)
-        and _is_battlefield_creature(host_or_query, card)
-    ]
-    return tuple(sorted(set(refs)))
+    return legal_own_creature_refs(
+        host_or_query,
+        controller,
+        is_legal_bf_creature_fn=_is_battlefield_creature,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -803,26 +752,26 @@ def legal_own_creatures(host_or_query: Any, controller: str) -> tuple[str, ...]:
 def legal_basic_lands_in_library(host_or_query: Any, controller: str) -> tuple[str, ...]:
     """Return sorted refs of basic land cards in ``controller``'s library."""
     state = _resolve_state(host_or_query)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(controller)
+    pstate = (getattr(state, "players", None) or {}).get(controller)
     cards = getattr(state, "cards", None) or {}
-    lib_ids = list((getattr(pstate, "zones", None) or {}).get("library", ())) if pstate is not None else []
     refs: list[str] = []
-    if lib_ids:
-        for oid in lib_ids:
-            card = cards.get(oid)
-            if card is not None and getattr(card, "ref", None) and _is_basic_land(host_or_query, card):
-                refs.append(str(card.ref))
-    else:
+    seen: set[str] = set()
+    def _maybe_add(card: Any) -> None:
+        if card is None:
+            return
+        ref = str(getattr(card, "ref", "") or "")
+        if not ref or ref in seen:
+            return
+        if _is_basic_land(host_or_query, card):
+            seen.add(ref)
+            refs.append(ref)
+    for oid in (getattr(pstate, "zones", None) or {}).get("library") or () if pstate is not None else ():
+        _maybe_add(cards.get(oid))
+    if not refs:
         for card in cards.values():
-            if (
-                getattr(card, "zone", None) == "library"
-                and getattr(card, "owner", None) == controller
-                and getattr(card, "ref", None)
-                and _is_basic_land(host_or_query, card)
-            ):
-                refs.append(str(card.ref))
-    return tuple(sorted(set(refs)))
+            if getattr(card, "zone", None) == "library" and str(getattr(card, "owner", "") or "") == controller:
+                _maybe_add(card)
+    return tuple(sorted(refs))
 
 
 def _shuffle_library_deterministic(sink: Any, controller: str) -> bool:
@@ -831,23 +780,16 @@ def _shuffle_library_deterministic(sink: Any, controller: str) -> bool:
     if callable(shuffle_fn):
         shuffle_fn(controller)
         return True
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(controller)
-    if pstate is None:
-        return False
-    zones = getattr(pstate, "zones", None) or {}
-    lib = zones.get("library")
-    if not isinstance(lib, list) or len(lib) <= 1:
-        return isinstance(lib, list)
-    rng = getattr(sink, "rng", None)
-    if rng is None or not callable(getattr(rng, "shuffle", None)):
-        config = getattr(state, "config", None)
-        seed = getattr(config, "seed", 0)
-        turn_seq = _current_turn_sequence(state)
-        rng = random.Random(f"{seed}:{controller}:{turn_seq}:p2_b6_45_shuffle:{len(lib)}")
-    rng.shuffle(lib)
-    return True
+    return shuffle_library_in_place(
+        sink,
+        controller,
+        seed_fn=lambda state, lib: (
+            f"{getattr(getattr(state, 'config', None), 'seed', 0)}:{controller}:"
+            f"{_current_turn_sequence(state)}:p2_b6_45_shuffle:{len(lib)}"
+        ),
+        skip_if_len_le_one=True,
+        rng_order="sink",
+    )
 
 
 def _move_land_to_battlefield(sink: Any, card: Any, controller: str) -> None:
@@ -1256,3 +1198,11 @@ __all__ = [
     "opponent_lost_life_last_turn",
     "record_life_loss",
 ]
+
+
+bind_p2_b2_19_effect = make_op_dispatch_binder(
+    {
+        MESMERIST_ACTIVATE_OP: bind_mesmerist_grant_skulk_and_goad,
+        MESMERIST_TRIGGER_OP: bind_mesmerist_skulk_damage,
+    }
+)

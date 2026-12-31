@@ -20,7 +20,7 @@ from .source_tap_effect import SOURCE_TAP_MODIFIER_VERSION, split_source_tap_eff
 from .source_block_defender_model import SOURCE_BLOCK_DEFENDER_VERSION, SourceBlockDefenderSpec
 from .type_subtype_vocabulary import CARD_TYPE_SUBTYPES
 from .target_land_type_model import FIXED_TARGET_LAND_TYPE_VERSION, FixedTargetLandTypeSpec
-import _quorune_rules_native as _native_codecs
+from .native_rules import native as _native_codecs
 
 
 
@@ -253,10 +253,15 @@ class IndefiniteSourceAnimationSpec:
     def __post_init__(self) -> None:
         settings = self.settings
         if (not isinstance(settings, FixedResolutionCharacteristicsSpec)
-                or settings.card_types != ("Creature",) or not settings.creature_subtypes
+                or settings.card_types not in (("Creature",), ("Artifact", "Creature")) or not settings.creature_subtypes
                 or settings.retain_types != settings.retain_creature_subtypes
                 or settings.remove_all_abilities or settings.colors is not None):
             raise ValueError("Indefinite source animation requires a closed creature form")
+        if settings.card_types == ("Artifact", "Creature") and (
+            not settings.retain_types or len(settings.creature_subtypes) != 1
+            or settings.keywords or self.protection_color is not None
+        ):
+            raise ValueError("Indefinite artifact creature form retains types and adds one creature subtype")
         if self.protection_color is not None and (
             type(self.protection_color) is not str or self.protection_color not in ALL_COLORS
         ):

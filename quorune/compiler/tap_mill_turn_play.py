@@ -1,13 +1,15 @@
 """The tap-only ingress into the common committed Mill play grant."""
 
-from _quorune_rules_native import ScopedCommittedMill, native_tap_mill_turn_play_body
+from ..native_rules import native
+ScopedCommittedMill = native.ScopedCommittedMill
+native_tap_mill_turn_play_body = native.native_tap_mill_turn_play_body
 
 from ..rules.owner_library_position_shapes import has_exact_tap_price
 from ..rules.scoped_committed_mill import (
     COMMITTED_MILL_PLAY_CAPABILITY, COMMITTED_MILL_PLAY_KIND, SCOPED_COMMITTED_MILL_MECHANIC, scoped_committed_mill_effect,
 )
 from .activated_costs import activated_ability_cost
-from .dependency_gate import DependencyGate, explicit_capabilities_gate
+from .capability_gate_helpers import gate_if_closed
 
 TAP_MILL_PLAY_MECHANIC = "tap-only-committed-mill-play"
 TAP_PRICE_CAPABILITY = "activation.tap_untap_cost.haste"
@@ -37,17 +39,20 @@ def tap_mill_play_activation_gate(**scope):
     from ..rules.scoped_committed_mill import scoped_committed_mill_node_capabilities
 
     required = scoped_committed_mill_node_capabilities(scope["effects"], scope["target_schema"], scope["mechanics"])
-    if CREATURE in scope["mechanics"]:
-        if (CREATURE_CAP not in required or scope["active_zone"] != "battlefield"
-                or not ScopedCommittedMill.creature_price(scope["cost_schema"])):
-            return DependencyGate(blockers=(f"mechanic:{CREATURE}",))
-        return explicit_capabilities_gate((*required, TAP_PRICE_CAPABILITY),
-                                          capability_registry=scope["capability_registry"],
-                                          capability_profile=scope["capability_profile"])
-    if (not required or COMMITTED_MILL_PLAY_CAPABILITY not in required or scope["active_zone"] != "battlefield"
-            or not has_exact_tap_price(scope["cost_schema"])):
-        return DependencyGate(blockers=(f"mechanic:{TAP_MILL_PLAY_MECHANIC}",))
-    return explicit_capabilities_gate(
-        (*required, TAP_PRICE_CAPABILITY), capability_registry=scope["capability_registry"],
+    is_creature = CREATURE in scope["mechanics"]
+    mechanic = CREATURE if is_creature else TAP_MILL_PLAY_MECHANIC
+    allowed = (
+        scope["active_zone"] == "battlefield"
+        and (
+            CREATURE_CAP in required and ScopedCommittedMill.creature_price(scope["cost_schema"])
+            if is_creature
+            else bool(required) and COMMITTED_MILL_PLAY_CAPABILITY in required and has_exact_tap_price(scope["cost_schema"])
+        )
+    )
+    return gate_if_closed(
+        (*required, TAP_PRICE_CAPABILITY),
+        fallback_blocker=f"mechanic:{mechanic}",
+        capability_registry=scope["capability_registry"],
         capability_profile=scope["capability_profile"],
+        allowed=allowed,
     )

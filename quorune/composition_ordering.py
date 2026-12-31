@@ -93,11 +93,23 @@ def resolve_composition_departure(owner,object_id,destination,*,reason,position=
 
 
 def resolve_composition_departure_batch(owner,changes,*,reason,replacement_selections,transition_kinds,
-        prepared_replacements,damage_clears=()):
+        prepared_replacements,damage_clears=(),command_return=None):
     from .zone_trigger_events import normalized_transition_kind_map
     from .composition_state_based_order import take_prepared_composition_departures
     from .composition_departure_commit import commit_prepared_composition_departures
     kinds=normalized_transition_kind_map(changes,transition_kinds)
+    if command_return is not None:
+        from .composition_departure_batch import prepare_composition_departure_batch
+
+        if (_SELECTION.get() is not None or damage_clears or kinds or replacement_selections
+                or prepared_replacements is not None):
+            raise GameRuleError("A command return cannot consume an existing physical choice")
+        batch = prepare_composition_departure_batch(
+            owner, changes, reason=reason, command_return=command_return,
+        )
+        if batch.request.decisions:
+            raise GameRuleError("Direct command return cannot silently assign a sticker successor")
+        return list(commit_prepared_composition_departures(owner, batch.with_orders(())))
     physical=take_prepared_composition_departures(changes,reason,kinds,prepared_replacements)
     if physical is not None:
         return list(commit_prepared_composition_departures(owner,physical,damage_clears=damage_clears))
@@ -160,8 +172,17 @@ def resolve_ordered_sacrifice_batch(owner, object_ids, *, actor, reason, replace
 
 def resolve_ordered_exile_batch(owner, object_ids, *, actor, reason, replacement_selections=()):
     """Commit one composed and ordinary exile batch after its physical order choices."""
-    from .composition_departure_batch import prepare_composition_departure_batch
     from .composition_departure_commit import commit_prepared_composition_departures
+
+    batch = prepare_ordered_exile_batch(
+        owner, object_ids, actor=actor, reason=reason, replacement_selections=replacement_selections,
+    )
+    return commit_prepared_composition_departures(owner, batch)
+
+
+def prepare_ordered_exile_batch(owner, object_ids, *, actor, reason, replacement_selections=()):
+    """Seal all replacements and physical choices before any permanent leaves."""
+    from .composition_departure_batch import prepare_composition_departure_batch
     from .semantic_runtime.zone_replacements import prepare_zone_change_replacement_batch
 
     changes = tuple((oid, "exile") for oid in object_ids)
@@ -176,7 +197,7 @@ def resolve_ordered_exile_batch(owner, object_ids, *, actor, reason, replacement
     if not choices:
         if selection is not None:
             raise GameRuleError("The ordered exile no longer matches the offered departure")
-        return commit_prepared_composition_departures(owner, batch.with_orders(()))
+        return batch.with_orders(())
     anchor = batch.request.subjects[0]
     chooser = choices[0][0][0]
     request = CompositionOrderRequest(
@@ -193,7 +214,7 @@ def resolve_ordered_exile_batch(owner, object_ids, *, actor, reason, replacement
     if len(orders) < len(choices):
         chooser = choices[len(orders)][0][0]
         raise CompositionOrderChoiceRequired(replace(request, chooser=chooser, ordering_actor=chooser, orders=orders))
-    return commit_prepared_composition_departures(owner, batch.with_responses(orders))
+    return batch.with_responses(orders)
 
 
 def _matches_chosen_owner_library_move(host, item, program, retained, instruction_pointer, request):
@@ -247,6 +268,11 @@ def validate_original_composition_effect(host,item,effect,instruction_pointer,re
             or type(instruction_pointer) is not int or instruction_pointer<0):
         raise GameRuleError('Composition ordering requires its current trusted parent instruction')
     if request.schema_version == ORDERED_EXILE_REQUEST_VERSION:
+        from .rules import exile_count_reveal
+
+        if exile_count_reveal.IMMEDIATE_FIELD in effect:
+            exile_count_reveal.validate_exile_order(host, item, program, effect, instruction_pointer, request)
+            return
         from .rules.laezels_acrobatics import validate_composed_exile_order
 
         validate_composed_exile_order(host, item, program, effect, instruction_pointer, request)
@@ -256,6 +282,10 @@ def validate_original_composition_effect(host,item,effect,instruction_pointer,re
         expected=normalize_game_record_v3_effect(host._semantic_value(program.effects[instruction_pointer],item))
         if FrozenMap(expected)==FrozenMap(retained):
             return
+    from .rules.linked_exile_characteristics import matches_optional_exile_order
+
+    if matches_optional_exile_order(host, item, program, retained, instruction_pointer, request):
+        return
     # This registered owner choice inserts its single move before the next instruction.
     if _matches_chosen_owner_library_move(host,item,program,retained,instruction_pointer,request):
         return
@@ -292,6 +322,12 @@ def resume_composition_order(host,intent):
     validate_original_composition_effect(host,item,intent.original_effect,frame['instruction_pointer'],request)
     with composition_resolution_actor(request.actor),selected_composition_order(request,intent.ordered_refs):
         if request.schema_version == ORDERED_EXILE_REQUEST_VERSION:
+            from .rules import exile_count_reveal
+
+            if exile_count_reveal.IMMEDIATE_FIELD in intent.original_effect:
+                return exile_count_reveal.resume_exile_order(
+                    host, item, intent.original_effect, instruction_pointer=frame["instruction_pointer"],
+                )
             from .rules.laezels_acrobatics import commit_composed_exile_order
 
             return commit_composed_exile_order(host, item, intent.original_effect, frame["instruction_pointer"])

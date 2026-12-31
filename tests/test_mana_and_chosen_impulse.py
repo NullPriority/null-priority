@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import unittest
-from pathlib import Path
 
 from common import load_assets, make_session, resolve_pinned_card_db
 from quorune.carddb import CardDatabase

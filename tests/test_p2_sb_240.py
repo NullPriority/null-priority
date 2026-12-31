@@ -10,6 +10,7 @@ import pathlib
 import unittest
 from typing import Any
 
+from fake_runtime_support import ConfigurableEventSink
 from quorune.carddb import CardDatabase
 from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
@@ -48,16 +49,19 @@ _WIRE_SPEC_PATH = (
 )
 
 
-class _HarnessSink:
+class _HarnessSink(ConfigurableEventSink):
     """Minimal GameState sink matching CommanderEngine logging and lookup contracts."""
 
+    _counter_attr = "_next_event_id"
+    _counter_start = 1
+    _step = ""
+
     def __init__(self, card_db: CardDatabase, *, turn_sequence: int = 1) -> None:
-        self.card_db = card_db
         players = {
             "p1": PlayerState(seat="p1", name="p1", in_game=True, life=40),
             "p2": PlayerState(seat="p2", name="p2", in_game=True, life=40),
         }
-        self.state = GameState(
+        state = GameState(
             game_id="test-p2-sb-240",
             config=GameConfig(seed=240),
             turn_order=["p1", "p2"],
@@ -68,27 +72,11 @@ class _HarnessSink:
             current_turn=None,
             last_normal_turn_player=None,
         )
-        self.state.turn_sequence = turn_sequence
-        self.state.active_player = "p1"
-        self.state.phase = "main"
-        self.state.events = []
-        self._next_event_id = 1
-
-    def _log(self, actor: str, code: str, summary: str, details: dict[str, Any]) -> None:
-        ev = Event(
-            event_id=self._next_event_id,
-            revision=self._next_event_id,
-            turn_sequence=self.state.turn_sequence,
-            active_player=self.state.active_player,
-            phase=self.state.phase,
-            step="",
-            actor=actor,
-            code=code,
-            summary=summary,
-            details=dict(details),
-        )
-        self._next_event_id += 1
-        self.state.events.append(ev)
+        state.turn_sequence = turn_sequence
+        state.active_player = "p1"
+        state.phase = "main"
+        state.events = []
+        super().__init__(state, card_db)
 
     def add_creature(
         self,

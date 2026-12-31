@@ -1,6 +1,5 @@
 from __future__ import annotations
 import scenario_protocol_fixture as scenario
-from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -8,17 +7,30 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
+from capability_registry_support import registry_without_cap, build_wired_capability_registry
 # Inlined from declarative spec p2_wire_specs/sa_01_14.json
 PROMISE_OF_KAHLESS_CAPABILITY = 'spell.reanimate.optional_sac_klingon_or_warrior_return_all_other'
 PROMISE_OF_KAHLESS_CAPS = ('spell.reanimate.optional_sac_klingon_or_warrior_return_all_other', 'zone.reanimate.after_mandatory_creature_sacrifice', 'zone.reanimate.fixed_target_set')
 SWORD_OF_KAHLESS_CAPABILITY = 'static.equipped.plus2_attack_top5_klingon_or_warrior_to_battlefield'
 SWORD_OF_KAHLESS_CAPS = ('continuous.attached.fixed_characteristics', 'static.equipped.plus2_attack_top5_klingon_or_warrior_to_battlefield', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
 TRIBBLE_CLUSTER_CAPABILITY = 'trigger.dies.create_x_tribble_tokens_lki_power'
-TRIBBLE_CLUSTER_CAPS = ('token.creation.fixed_definition', 'trigger.dies.create_x_tribble_tokens_lki_power', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
+TRIBBLE_CLUSTER_CAPS = (
+    TRIBBLE_CLUSTER_CAPABILITY,
+    'quantity_expression.scalar_effect_amount',
+    'trigger.event.normalized_zone_change',
+    'trigger.event.normalized_public_action',
+    'trigger.effect.fixed_event',
+    'trigger.placement.apnap',
+    'token.creation.fixed_definition',
+    'combat.declaration.typed_components',
+)
 TUVOK_CAPABILITY = 'trigger.etb.declare_attackers_reselect_up_to_two'
 TUVOK_CAPS = ('combat.attack.reselect_batch_recipients', 'combat.attack.reselect_recipient', 'trigger.etb.declare_attackers_reselect_up_to_two', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
 USS_DEFIANT_CAPABILITY = 'trigger.etb.phase_out_self_and_up_to_one_creature'
-USS_DEFIANT_CAPS = ('permanent.phasing.fixed_phase_out', 'permanent.phasing.optional_single_creature_entry', 'trigger.etb.phase_out_self_and_up_to_one_creature', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
+USS_DEFIANT_CAPS = (
+    'permanent.phasing.fixed_phase_out', 'untap.phasing.keyword', 'target.revalidate_resolution',
+    USS_DEFIANT_CAPABILITY, 'trigger.event.normalized_zone_change', 'trigger.placement.apnap',
+)
 USS_ENTERPRISE_C_CAPABILITY = 'trigger.etb_or_dies.optional_discard_hand_draw_equal'
 USS_ENTERPRISE_C_CAPS = ('choice.hand.optional_apnap_whole_hand_redraw', 'trigger.etb_or_dies.optional_discard_hand_draw_equal', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
 from quorune.oracle_ir import compile_oracle_card, generated_programs
@@ -35,7 +47,6 @@ from quorune.rules.p2_sa_10 import (
     sword_of_kahless_pump,
 )
 from p2_wire_compiler_assertions import assert_wire_card_exact
-from capability_registry_fixture import wire_capability_entry
 from common import resolve_pinned_card_db
 from native_database_fixture import native_database_teardown
 
@@ -80,44 +91,21 @@ _WIRED_CAP_SPECS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
 
 
 def _registry_with_fragment_caps() -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    caps = list(raw["capabilities"])
-    existing_ids = {entry["id"] for entry in caps}
-    for card_name, cap_id, deps in _WIRED_CAP_SPECS:
-        if cap_id in existing_ids:
-            continue
-        caps.append(
-            wire_capability_entry(
-                cap_id=cap_id,
-                official_rules=["603.2", "608.2c", "613.1f"],
-                dependencies=list(deps),
-                implementation_components=[
-                    "quorune/compiler/p2_wire_specs/sa_01_14.json",
-                    "quorune.rules.p2_sa_10",
-                ],
-                summary=f"Dedicated sa-10 lowering for {card_name}.",
-                inputs=["oracle text matching canonical sa-10 clause"],
-                positive_tests=["test_p2_wire_sa_10_all_cards_exact_with_caps"],
-                negative_tests=["test_p2_wire_sa_10_fail_closed_without_caps_or_none"],
-                interaction_tests=["test_p2_wire_sa_10_preserves_exact_nodes_untouched"],
-                multiplayer_tests=["test_p2_wire_sa_10_ruling_tuvok_reselect"],
-                privacy_tests=["test_p2_wire_sa_10_promise_and_sword_of_kahless"],
-                replay_tests=["test_p2_wire_sa_10_all_cards_exact_with_caps"],
-                dependency_fail_closed_rationale="Verified by explicit_capabilities_gate in p2_wire_specs/sa_01_14.json.",
-            )
-        )
-    raw["capabilities"] = caps
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
-
-
-def _registry_without_cap(cap_id: str) -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    raw["capabilities"] = [entry for entry in raw["capabilities"] if entry["id"] != cap_id]
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
+    return build_wired_capability_registry(
+        _DEFAULT_REGISTRY_PATH,
+        _WIRED_CAP_SPECS,
+        official_rules=['603.2', '608.2c', '613.1f'],
+        implementation_components=['quorune/compiler/p2_wire_specs/sa_01_14.json', 'quorune.rules.p2_sa_10'],
+        summary_template='Dedicated sa-10 lowering for {card_name}.',
+        inputs=['oracle text matching canonical sa-10 clause'],
+        positive_tests=['test_p2_wire_sa_10_all_cards_exact_with_caps'],
+        negative_tests=['test_p2_wire_sa_10_fail_closed_without_caps_or_none'],
+        interaction_tests=['test_p2_wire_sa_10_preserves_exact_nodes_untouched'],
+        multiplayer_tests=['test_p2_wire_sa_10_ruling_tuvok_reselect'],
+        privacy_tests=['test_p2_wire_sa_10_promise_and_sword_of_kahless'],
+        replay_tests=['test_p2_wire_sa_10_all_cards_exact_with_caps'],
+        dependency_fail_closed_rationale='Verified by explicit_capabilities_gate in p2_wire_specs/sa_01_14.json.',
+    )
 
 
 class P2WireSA10CompilerTests(unittest.TestCase):
@@ -136,7 +124,7 @@ class P2WireSA10CompilerTests(unittest.TestCase):
             if handler.source.startswith("p2_wire_specs.sa_01_14:sa-10-")
             for name in handler.face_names
         }
-        self.assertEqual(claimed, set(FAMILY_CARDS) - {"The Sword of Kahless"})
+        self.assertEqual(claimed, set(FAMILY_CARDS) - {"The Sword of Kahless", "U.S.S. Defiant, Mirror Migrant", "Tribble Cluster"})
 
     def test_p2_wire_sa_10_all_cards_exact_with_caps(self) -> None:
         for card_name in FAMILY_CARDS:
@@ -166,14 +154,16 @@ class P2WireSA10CompilerTests(unittest.TestCase):
 
         tribble_ir = compile_oracle_card(
             self.db.lookup("Tribble Cluster"),
-            capability_registry=self.reg_with_caps,
+            capability_registry=load_default_capability_registry(),
             capability_profile="commander_review",
         )
         tribble_nodes = {n.node_id: n for n in tribble_ir.faces[0].nodes}
         self.assertEqual(tribble_nodes["front:n1"].template_id, "fixed-counter-step-trigger-v1")
         self.assertTrue(tribble_nodes["front:n1"].lowerable)
-        self.assertEqual(tribble_nodes["front:n2"].template_id, "p2-sa-10-tribble-cluster-dies-v1")
-        self.assertFalse(tribble_nodes["front:n2"].lowerable)
+        self.assertEqual(tribble_nodes["front:n2"].template_id, "source-death-power-declaration-tokens-v1")
+        self.assertTrue(tribble_nodes["front:n2"].lowerable)
+        self.assertEqual("creature.dies.self", tribble_nodes["front:n2"].event)
+        self.assertEqual(set(TRIBBLE_CLUSTER_CAPS), set(tribble_nodes["front:n2"].capability_dependencies))
 
         tuvok_ir = compile_oracle_card(
             self.db.lookup("Tuvok, Chief Tactical Officer"),
@@ -186,18 +176,33 @@ class P2WireSA10CompilerTests(unittest.TestCase):
         self.assertEqual(tuvok_nodes["front:n2"].template_id, "p2-sa-10-tuvok-reselect-v1")
         self.assertTrue(tuvok_nodes["front:n2"].lowerable)
 
-        defiant_ir = compile_oracle_card(
-            self.db.lookup("U.S.S. Defiant, Mirror Migrant"),
-            capability_registry=self.reg_with_caps,
-            capability_profile="commander_review",
-        )
+        from dataclasses import replace
+
+        defiant = self.db.lookup("U.S.S. Defiant, Mirror Migrant", fuzzy=False)
+        options = {"capability_registry": load_default_capability_registry(), "capability_profile": "commander_review"}
+        defiant_ir = compile_oracle_card(defiant, **options)
+        self.assertEqual(("exact", ()), (defiant_ir.status, defiant_ir.material_residuals))
         defiant_nodes = {n.node_id: n for n in defiant_ir.faces[0].nodes}
         self.assertEqual(defiant_nodes["front:n1:flash"].template_id, "printed-flash-cast-permission-v1")
         self.assertEqual(defiant_nodes["front:n3"].template_id, "ordinary-station-activation-v1")
         self.assertEqual(defiant_nodes["front:n4"].template_id, "printed-keyword-list-v1")
         self.assertEqual(defiant_nodes["front:station-symbol-scope"].template_id, "station-symbol-scopes-v1")
-        self.assertEqual(defiant_nodes["front:n2"].template_id, "p2-sa-10-uss-defiant-phase-out-v1")
-        self.assertFalse(defiant_nodes["front:n2"].lowerable)
+        entry = defiant_nodes["front:n2"]
+        self.assertEqual("entry-phase-out-source-and-optional-controlled-creature-v1", entry.template_id)
+        self.assertEqual(("permanent.enter.self", "battlefield", True), (entry.event, entry.active_zone, entry.lowerable))
+        self.assertEqual(defiant.oracle_text.splitlines()[1], defiant.oracle_text[entry.span.start:entry.span.end])
+        self.assertTrue(set(USS_DEFIANT_CAPS) <= set(entry.capability_dependencies))
+        self.assertEqual({"zones": ["battlefield"], "categories": ["permanent"],
+                          "controller_relation": "you", "types_any": ["creature"], "up_to": 1}, entry.target_schema)
+        self.assertEqual(({"op": "phase_out_permanent", "schema_version": 16, "subject": "target_set",
+                           "cards": "$targets", "maximum_targets": 1, "include_source": True},), entry.effects)
+        for text in ("another target creature you control", "up to two target creatures you control",
+                     "up to one target artifact you control", "up to one target creature an opponent controls"):
+            with self.subTest(neighbor=text):
+                altered = replace(defiant, oracle_text=defiant.oracle_text.replace("up to one target creature you control", text))
+                rejected = compile_oracle_card(altered, **options)
+                self.assertNotEqual("exact", rejected.status)
+                self.assertNotIn(entry.template_id, {node.template_id for node in rejected.faces[0].nodes})
 
         enterprise_ir = compile_oracle_card(
             self.db.lookup("U.S.S. Enterprise-C, Time-Tossed"),
@@ -217,7 +222,7 @@ class P2WireSA10CompilerTests(unittest.TestCase):
                 record = self.db.lookup(card_name)
                 ir_missing = compile_oracle_card(
                     record,
-                    capability_registry=_registry_without_cap(cap_id),
+                    capability_registry=registry_without_cap(_DEFAULT_REGISTRY_PATH, cap_id),
                     capability_profile="commander_review",
                 )
                 self.assertNotEqual(ir_missing.status, "exact")
@@ -238,6 +243,8 @@ class P2WireSA10CompilerTests(unittest.TestCase):
                 if cap_id == SWORD_OF_KAHLESS_CAPABILITY:
                     self.assertIn("capability:attachment.equip.fixed_mana", blockers_none)
                     self.assertIn("continuous-effect layers and dependencies", blockers_none)
+                elif cap_id == USS_DEFIANT_CAPABILITY:
+                    self.assertIn("mechanic:fixed-phase-out", blockers_none)
                 else:
                     self.assertIn(f"capability:{cap_id}", blockers_none)
 

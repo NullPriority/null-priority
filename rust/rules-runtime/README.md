@@ -31,3 +31,26 @@ These commands use the worktree's private CPython 3.12 interpreter on Windows.
 The builder records the exact Rust input checksums and stores each binary in
 its own module directory. The loaded extension must match the ABI published by
 each owner.
+
+## Reuse a verified module on the same build host
+
+For release builds, keep a single private module cache outside the
+installation. Submit an independently reviewed `--profile-sha256` digest
+covering the compiler and linker toolchain, Cargo configuration and
+dependencies, SDK, Python ABI, flags, target, host and build environment.
+Keep the original builder receipt and its independently recorded digest.
+Use the same profile and output root for a later consumer.
+
+```powershell
+& $python -B rust/migration/build_native.py --offline --output $cache --profile-sha256 $profile
+& $python -B rust/migration/build_native.py --offline --output $cache --profile-sha256 $profile --reuse $origin --receipt-sha256 $approved
+```
+
+Run the first command for a build and the second for eligible reuse.
+The consumer checks the original receipt, pinned module bytes, current
+source digests, Cargo, Rust and Python identities and environment.
+It emits a separate consumer receipt without changing builder provenance.
+A mismatch requires a fresh build. Never reuse an unprofiled build.
+Keep the installed ABI import, path and checksum tests. Ship only the
+reviewed extension with the application. Cargo targets and caches stay
+on the build host. A same-head-only certification still needs its own build.

@@ -34,6 +34,33 @@ def _land_message(reason: str, *, active: str | None) -> str:
     )
 
 
+def _hand_area(host: ActionCatalogHost, seat: str, card: Any, faces: list) -> str | None:
+    """Current access to this visible incarnation, independent of mana or priority.
+
+    This display hint has no action, cost or capability. The live action catalog
+    remains the only source of selectable commands.
+    """
+    from ..adventure import adventure_cast_permission
+    from ..cast_lifecycles import current_fixed_zone_cast_designation
+    from .activation.query import activation_actor_allowed
+    from .casting.face_queries import candidate_zone_cast_permission
+
+    if card.zone == _EXILE_ZONE:
+        designation = current_fixed_zone_cast_designation(card) if card.owner == seat else None
+        if designation is not None:
+            return designation.kind.value
+        if adventure_cast_permission(host, seat, card):
+            return "adventure"
+    if (candidate_zone_cast_permission(host, seat, card)
+            or any(host._compiled_land_play_permission(seat, card, land_face=face) for face in faces)
+            or (card.owner == seat and any(
+                activation_actor_allowed(host, seat, card, ability)
+                for ability in host._activated_abilities(card)
+            ))):
+        return card.zone
+    return None
+
+
 def projected_action_explanations(
     host: ActionCatalogHost,
     seat: str,
@@ -97,6 +124,20 @@ def projected_action_explanations(
                     active=host.state.active_player,
                 ),
             )
+    # Never reuse a prior decision here. Revocation can occur without the
+    # object moving, and a concealed card cannot disclose even a hint.
+    for owner in host.state.players.values():
+        for zone in ("graveyard", _EXILE_ZONE):
+            for object_id in owner.zones[zone]:
+                card = host.state.cards[object_id]
+                if card.face_down and (zone != _EXILE_ZONE or seat not in face_down_exile_viewers(host.state, card)):
+                    continue
+                record = host.card_record(card)
+                if record is None or card.is_token:
+                    continue
+                area = _hand_area(host, seat, card, host._land_play_faces(record))
+                if area:
+                    result.setdefault(card.ref, {})["hand_area"] = area
     for object_id in player.zones["battlefield"]:
         card = host.state.cards[object_id]
         if card.controller != seat:
@@ -205,6 +246,48 @@ def _blocked_activation_message(host, seat, card, ability, result):
     return "Activation requirements not met"
 
 
+def present_equip_payments(host, seat: str, offers: list[dict]) -> None:
+    """Annotate only a detached pilot grant. The stored offer and its form stay intact."""
+    from ..turn_priority_owner import inspection_telemetry_scope
+    from .activation.ability_kinds import activation_matches_cost_scope
+    from .activation.equip_permissions import EQUIP_PAYMENT_OPTIONS
+    from .activation.pricing import select_ordinary_activation_price
+    from .activation.proposal import unique_activation_instance
+
+    candidates = [
+        offer for offer in offers
+        if offer.get("action") == "activate" and offer.get("from") == "battlefield"
+        and not offer.get("mana_ability") and offer.get("target_schema")
+        and not any(key in offer for key in ("cost_options", "target_costs", EQUIP_PAYMENT_OPTIONS))
+        and "cost_reduction_order" not in (offer.get("choice_schema") or {})
+        and not (offer.get("form") or {}).get("variants")
+    ]
+    if not candidates:
+        return
+    with inspection_telemetry_scope(host.state):
+        controlled = (host.state.cards[key] for key in host.state.players[seat].zones["battlefield"])
+        sources = {card.ref: card for card in controlled
+                   if card.controller == seat and not card.face_down and not card.phased_out}
+        for offer in candidates:
+            source = sources.get(offer.get("source"))
+            if source is None:
+                continue
+            try:
+                ability = unique_activation_instance(host._activated_abilities(source), offer.get("ability"))
+                if (ability is None or ability.reconfigure or ability.chooses_activation_x
+                        or not activation_matches_cost_scope(host, source, ability, "equip")):
+                    continue
+                price, _, _ = select_ordinary_activation_price(host, seat, source, ability)
+            except ValueError:
+                continue  # An uncertain presentation must never suppress an offered action.
+            printed = {key: n for key, n in ability.mana.items() if n}
+            current = {key: n for key, n in price.requirements.items() if n}
+            if current != printed:
+                offer["activation_mana"] = {
+                    "kind": "equip", "printed": printed or {"GENERIC": 0}, "current": current or {"GENERIC": 0},
+                }
+
+
 def projected_activation_rows(host, card):
     """Controller-only inspection. Ask the same offer builder, without issuing a capability."""
     from ..turn_priority_owner import inspection_telemetry_scope
@@ -233,4 +316,4 @@ def _activation_rows(host, card):
     return rows
 
 
-__all__ = ["projected_action_explanations", "projected_activation_rows"]
+__all__ = ["present_equip_payments", "projected_action_explanations", "projected_activation_rows"]

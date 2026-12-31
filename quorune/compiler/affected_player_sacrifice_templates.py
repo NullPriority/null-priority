@@ -153,6 +153,8 @@ def _predicate(phrase: str, *, count: int) -> ObjectQuerySpec | None:
         return ObjectQuerySpec(zones=("battlefield",))
     if normalized == "nonland permanent":
         return ObjectQuerySpec(zones=("battlefield",), excluded_types=("land",))
+    if normalized == "nonbasic land":
+        return ObjectQuerySpec(zones=("battlefield",), types_all=("land",), excluded_supertypes=("basic",))
     if normalized.startswith("non-") and normalized.endswith(" creature"):
         excluded = canonical_creature_subtype_surface(normalized.removeprefix("non-").removesuffix(" creature"))
         if excluded is not None:
@@ -178,7 +180,8 @@ def _predicate(phrase: str, *, count: int) -> ObjectQuerySpec | None:
             zones=("battlefield",),
             types_any=tuple(normalized.split(" or ")),
         )
-    from _quorune_rules_native import EventPlayerChoiceCompiler
+    from ..native_rules import native
+    EventPlayerChoiceCompiler = native.EventPlayerChoiceCompiler
 
     if (count == 1 and normalized == "attacking creature"
             and EventPlayerChoiceCompiler.attacking_sacrifice_qualifier(" ".join(phrase.casefold().split()))):
@@ -199,7 +202,8 @@ def _predicate(phrase: str, *, count: int) -> ObjectQuerySpec | None:
             token=True,
         )
     if normalized.endswith(" token"):
-        from _quorune_rules_native import AffectedSacrificeAlternative
+        from ..native_rules import native
+        AffectedSacrificeAlternative = native.AffectedSacrificeAlternative
 
         if AffectedSacrificeAlternative.fixed_food_token_qualifier(normalized):
             return _FOOD_TOKEN_PREDICATE
@@ -250,6 +254,7 @@ _CLOSED_PREDICATES = frozenset(
         "nontoken creature or planeswalker",
         "nonartifact creature",
         "nonland permanent",
+        "nonbasic land",
         "creature with flying",
         *BASIC_LAND_MANA,
         "powerstone",
@@ -276,7 +281,8 @@ def fixed_affected_player_sacrifice_predicate_is_closed(
             and predicate == ObjectQuerySpec(zones=("battlefield",), colors_any=predicate.colors_any)):
         return True
     if predicate.permanent_mana_value_max is not None:
-        from _quorune_rules_native import EventPlayerChoiceCompiler
+        from ..native_rules import native
+        EventPlayerChoiceCompiler = native.EventPlayerChoiceCompiler
 
         limit = predicate.permanent_mana_value_max
         return EventPlayerChoiceCompiler.valid_sacrifice_limit(limit) and predicate == ObjectQuerySpec(
@@ -507,7 +513,8 @@ def counted_sacrifice_damage_template(text, *, card_name):
 
 
 def any_number_sacrifice_template(text):
-    from _quorune_rules_native import native_grouped_permanent_return_hand_text
+    from ..native_rules import native
+    native_grouped_permanent_return_hand_text = native.native_grouped_permanent_return_hand_text
 
     printed = " ".join(text.strip().casefold().split())
     if native_grouped_permanent_return_hand_text(printed):

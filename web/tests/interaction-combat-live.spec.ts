@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
-import { projectedPacket } from "./support/playtest";
-import { publicEvents, submitOnce, withGame } from "./support/liveInteractions";
+import { projectedPacket } from "./support/playtest.ts";
+import { publicEvents, submitOnce, withGame } from "./support/liveInteractions.ts";
 
 async function passAround(players: Page[]) {
   for (const player of players) {
@@ -21,8 +21,10 @@ test.describe("@interaction-live combat assignments", () => {
       const { A, B } = pages;
       const attacker = A.getByTestId("own-battlefield").getByRole("button", { name: /^Inspect Palace Sentinels/ });
       await attacker.press("Space");
-      await A.getByTestId("player-B").getByRole("button", { name: /^Seat B,/ }).press("Enter");
       const attack = A.getByRole("button", { name: "Confirm 1 attacker", exact: true });
+      await expect(attack).toBeDisabled();
+      await A.getByTestId("player-B").getByRole("button", { name: /^Seat B,/ }).press("Enter");
+      await expect(attack).toBeEnabled();
       const declaration = await submitOnce(A, () => attack.press("Enter"), true);
       expect(declaration.choices).toEqual({ attackers: { attacker: "B" } });
       await passAround(Object.values(pages));

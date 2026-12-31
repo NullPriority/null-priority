@@ -13,10 +13,57 @@ from ..private_hand_entry_model import (
 from ..replacement.immutable import FrozenMap
 from .context import SemanticChoiceContext, SemanticChoiceQuery
 from .model import (
-    AutoContinue, ObjectChoice, SemanticChoiceCompletion, SemanticChoiceContinuation,
-    SemanticChoiceError, SemanticChoicePreparation, SemanticChoiceRequest,
+    ObjectChoice,
+    ScalarChoice,
+    SemanticChoiceCompletion,
+    SemanticChoiceContinuation,
+    SemanticChoiceError,
+    SemanticChoicePreparation,
 )
 from .model import automatic_preparation, requested_preparation
+
+
+_PAYMENT = "_private_entry_payment"
+
+
+def private_hand_life_facts(host, actor, effect, rows, item):
+    """Quote optional entry costs from the actor's hand only for a resolving attack."""
+    if (effect.get("op") != PRIVATE_HAND_COLLECTION_OPERATION
+            or not isinstance(effect.get("selection"), Mapping)
+            or "resolving_attack" not in effect["selection"]):
+        return {}
+    from ..life_state import available_life_for_payment
+    from ..rules.communicator_attack import validate_attack_selection
+    from ..semantic_runtime.zone_replacements import typed_entry_life_payment_amount
+
+    try:
+        spec = validate_attack_selection(item, actor, effect["selection"])
+    except (TypeError, ValueError, KeyError) as exc:
+        raise SemanticChoiceError(str(exc)) from exc
+    costs = {}
+    for row in rows:
+        if row.owner != actor or row.zone != "hand" or not object_matches_query(row, spec.query):
+            continue
+        card = host.state.cards[row.object_id]
+        record = host.card_record(card)
+        if record is not None:
+            front = str(record.faces[0].get("name") or "") if record.faces else None
+            amount = typed_entry_life_payment_amount(host, record, card=card, prospective_name=front)
+            if amount:
+                costs[row.ref] = amount
+    return {"land_entry_life_options": costs, "land_entry_life_budget": available_life_for_payment(host, actor)}
+
+
+def _next_payment(selected, paid, start, query):
+    costs = query.land_entry_life_options
+    if (type(start) is not int or not 0 <= start <= len(selected)
+            or len(paid) != len(set(paid)) or any(ref not in selected[:start] or ref not in costs for ref in paid)):
+        raise SemanticChoiceError("The selected entry payments lost their original land group")
+    budget = query.land_entry_life_budget - sum(costs[ref] for ref in paid)
+    if budget < 0:
+        raise SemanticChoiceError("Insufficient life for the selected lands")
+    return next(((index, cost) for index in range(start, len(selected))
+                 if 0 < (cost := costs.get(selected[index], 0)) <= budget), None)
 
 
 @dataclass(frozen=True, slots=True)
@@ -26,7 +73,7 @@ class PrivateHandCollectionHandler:
     schema_version: int = 1
     rule_references: tuple[str, ...] = ("400.7", "603.6a", "608.2c", "608.2d")
     capability_dependencies: tuple[str, ...] = (PRIVATE_HAND_COLLECTION_CAPABILITY,)
-    continuation_fields: tuple[str, ...] = ("player", "selection", "_choice_actor", "_legal_identities")
+    continuation_fields: tuple[str, ...] = ("player", "selection", "_choice_actor", "_legal_identities", _PAYMENT)
     private_data: tuple[str, ...] = ("actor hand", "eligible hand identities")
     projected_fields: tuple[str, ...] = ("prompt", "objects", "legal_actions.choice_schema.legal_refs")
     mutation_path: tuple[str, ...] = ("sealed selected hand-entry effect", "ZoneTransitionOwner.move_cards_simultaneously")
@@ -35,9 +82,35 @@ class PrivateHandCollectionHandler:
 
     def prepare(self, effect: Mapping[str, Any], context: SemanticChoiceContext) -> SemanticChoicePreparation:
         try:
-            spec = decode_private_hand_collection(effect, actor=context.actor)
+            original = {key: value for key, value in effect.items() if key != _PAYMENT}
+            spec = decode_private_hand_collection(original, actor=context.actor)
+            if spec.resolving_attack is not None and (
+                    context.actor != context.stack_controller
+                    or spec.resolving_attack != (context.actor, context.stack_ref, context.semantic_program_id)):
+                raise ValueError("The land limit belongs to a different attack")
         except (TypeError, ValueError) as exc:
             raise SemanticChoiceError(str(exc)) from exc
+        if _PAYMENT in effect:
+            payment = effect[_PAYMENT]
+            if (spec.resolving_attack is None or not isinstance(payment, Mapping)
+                    or set(payment) != {"selected", "paid", "start", "step"}):
+                raise SemanticChoiceError("Entry payments require a selected attack land group")
+            selected = tuple(sorted(payment["selected"]))
+            step = _next_payment(selected, payment["paid"], payment["start"], context.query)
+            if step is None or step != tuple(payment["step"]):
+                raise SemanticChoiceError("The current land-entry price changed")
+            index, amount = step
+            ref = selected[index]
+            row = context.query.object(ref, zones=("hand",))
+            if row is None or row.owner != context.actor or row.logical_object_id != payment["selected"][ref]:
+                raise SemanticChoiceError("The selected land changed before its payment")
+            return requested_preparation(
+                prompt=f"Pay {amount} life as {row.printed_name} enters tapped?",
+                choice=ScalarChoice("pay", (True, False)),
+                public_context=FrozenMap({"stack": context.stack_ref, "operation": self.operation}),
+                continuation_effect=FrozenMap({**effect, "_choice_actor": context.actor,
+                                               "_legal_identities": payment["selected"]}),
+            )
         rows = tuple(sorted(
             (row for row in context.query.objects(zones=("hand",), owner=context.actor)
              if object_matches_query(row, spec.query)), key=lambda row: row.ref,
@@ -74,9 +147,15 @@ class PrivateHandCollectionHandler:
         try:
             spec = decode_private_hand_collection(
                 {key: effect[key] for key in ("op", "player", "selection")}, actor=actor)
+            frame = continuation.semantic_frame
+            if spec.resolving_attack is not None and (
+                    actor != frame.controller or frame.stack_object != continuation.stack_ref
+                    or spec.resolving_attack != (actor, continuation.stack_ref, frame.semantic_program_id)):
+                raise ValueError("The land limit lost its resolving attack")
         except (KeyError, TypeError, ValueError) as exc:
             raise SemanticChoiceError(str(exc)) from exc
-        selected = response.get("cards", ())
+        payment = effect.get(_PAYMENT)
+        selected = tuple(sorted(payment["selected"])) if payment else response.get("cards", ())
         identities = effect.get("_legal_identities")
         if (not isinstance(selected, (list, tuple)) or isinstance(selected, str)
                 or any(type(ref) is not str or not ref for ref in selected)
@@ -98,7 +177,28 @@ class PrivateHandCollectionHandler:
             raise SemanticChoiceError("Selected hand cards must fit distinct creature and land slots")
         if not selected:
             return SemanticChoiceCompletion()
+        paid, start = (), 0
+        if spec.resolving_attack is not None:
+            selected = tuple(sorted(selected))
+            if payment is not None:
+                paid, start = tuple(payment["paid"]), payment["start"]
+                step = _next_payment(selected, paid, start, query)
+                if (step is None or step != tuple(payment["step"]) or payment["selected"] != identities
+                        or type(response.get("pay")) is not bool):
+                    raise SemanticChoiceError("The response does not match this land's entry cost")
+                index, _ = step
+                if response["pay"]:
+                    paid = (*paid, selected[index])
+                start = index + 1
+            step = _next_payment(selected, paid, start, query)
+            if step is not None:
+                return SemanticChoiceCompletion(prepend_effects=(FrozenMap({
+                    "op": self.operation, "player": actor, "selection": spec.to_dict(),
+                    _PAYMENT: {"selected": {ref: identities[ref] for ref in selected},
+                               "paid": paid, "start": start, "step": step},
+                }),))
         return SemanticChoiceCompletion(prepend_effects=(FrozenMap({
             "op": SELECTED_HAND_ENTRY_OPERATION, "player": actor, "selection": spec.to_dict(),
+            **({"_entry_life_payment_refs": paid} if paid else {}),
             "selected": {ref: identities[ref] for ref in sorted(selected)},
         }),))

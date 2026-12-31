@@ -9,12 +9,16 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup, bound_native_database_setup
+from native_database_fixture import bound_native_database_setup
 from quorune.compiler.graveyard_return_choice_templates import graveyard_return_choice_template
 from quorune.object_query import object_matches_query
 from quorune.rules.graveyard_return_choices import (
-    CAPABILITY, MECHANIC, OPERATION, QUALIFIED_CHOICE_CAPABILITY, GraveyardReturnSelection,
-    graveyard_return_candidates, graveyard_return_choice_node_capabilities,
+    CAPABILITY,
+    OPERATION,
+    QUALIFIED_CHOICE_CAPABILITY,
+    GraveyardReturnSelection,
+    graveyard_return_candidates,
+    graveyard_return_choice_node_capabilities,
 )
 from test_graveyard_return_choices import row
 
@@ -134,21 +138,14 @@ class QualifiedGraveyardReturnNativeTests(InheritedNativeFixture, unittest.TestC
 
     def test_withdrawn_subtype_choice_keeps_the_original_positive_graveyard_choice(self):
         from quorune.oracle_ir import compile_oracle_card
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from capability_evidence_support import build_verified_capability_registry
 
         unrelated = self.db.lookup("Grapple with the Past")
         original = self.db.lookup("Overlord of the Balemurk")
         raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         entry = next(row for row in raw["capabilities"] if row["id"] == QUALIFIED_CHOICE_CAPABILITY)
         entry.update(status="blocked", blockers=["withheld subtype qualification"])
-        registry = CapabilityRegistry(raw)
-        declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
-        index = build_index(registry_value=raw, declaration_source=declarations,
-                            discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+        registry = build_verified_capability_registry(raw)
         kwargs = {"capability_registry": registry, "capability_profile": "commander_review"}
         self.assertTrue(compile_oracle_card(original, **kwargs).material_residuals)
         self.assertEqual("exact", compile_oracle_card(unrelated, **kwargs).status)

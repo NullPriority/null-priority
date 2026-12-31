@@ -64,15 +64,10 @@ class EntryXResultCompilerTests(unittest.TestCase):
     def test_verified_entry_x_withdrawal_keeps_ordinary_spell_x_and_plain_entry_damage(self):
         import json
         from common import ROOT
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from capability_evidence_support import build_verified_capability_registry
         raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(c for c in raw['capabilities'] if c['id']==CAPABILITY).update(status='blocked',blockers=['Entry X result owner withdrawn'])
-        registry=CapabilityRegistry(raw);declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
-        index=build_index(registry_value=raw,declaration_source=declarations,discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+        registry = build_verified_capability_registry(raw)
         for text,kind,cost,expected in (('When this creature enters, it deals X damage to any target.','Creature — Beast','{X}{R}',False),
                 ('When this creature enters, it deals 2 damage to any target.','Creature — Beast','{2}{R}',True),
                 ('This spell deals X damage to any target.','Sorcery','{X}{R}',True)):

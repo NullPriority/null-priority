@@ -12,6 +12,7 @@ from ..replacement.immutable import FrozenMap, thaw_value
 from ..token_copy_recipes import TokenCopyExceptionSpec, apply_copy_exception
 from ..targets import target_plan
 from .graveyard_card_targets import PublicGraveyardCardTargetKind, PublicGraveyardCardTargetSpec
+from .rdup_5_common import is_closed_native_program, is_closed_typed_program
 
 
 TEMPORARY_SELF_COPY_OPERATION = "copy_until_end_of_turn"
@@ -200,11 +201,7 @@ def temporary_self_copy_runtime_dependencies(program):
 
 
 def is_closed_temporary_self_copy_program(program):
-    try:
-        required = temporary_self_copy_runtime_dependencies(program)
-    except (TypeError, ValueError, KeyError):
-        return False
-    return bool(required) and set(required).issubset(program.capability_dependencies)
+    return is_closed_native_program(temporary_self_copy_runtime_dependencies, program)
 
 
 def validate_bound_self_copy(effect):
@@ -393,11 +390,7 @@ def temporary_creature_copy_set_runtime_dependencies(program):
 
 
 def is_closed_temporary_creature_copy_set_program(program):
-    try:
-        required = temporary_creature_copy_set_runtime_dependencies(program)
-    except (TypeError, ValueError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_typed_program(temporary_creature_copy_set_runtime_dependencies, program)
 
 
 def prepare_temporary_creature_copy_set(host, effect, actor, scope):
@@ -426,3 +419,26 @@ def prepare_temporary_creature_copy_set(host, effect, actor, scope):
     if scope.removes_legendary:
         values = apply_copy_exception(values, _NONLEGENDARY_COPY)
     return recipients, values
+
+
+def revealed_creature_copy_values(host, card):
+    """CR 707.2, 707.9. Capture the off-stack front, with a copiable flying exception."""
+    from dataclasses import replace
+
+    from ..carddb_characteristics import library_reveal_printed_identity
+    from ..defined_token_faces import single_face_copy_values
+
+    if card.zone != "library" or card.object_kind != "card":
+        raise ValueError("Expected a printed library card")
+    record = host.card_db.by_oracle_id(card.oracle_id)
+    name, type_line = library_reveal_printed_identity(record)
+    if "creature" not in host._type_parts(type_line)[0]:
+        return None
+    # Read compiled abilities and provenance from the printed object only. Do
+    # not inherit a previous zone's selected face, status or copy annotations.
+    front = replace(card, active_face=None, face_down=False, annotations={}, permanent_composition=None,
+                    shared_type_doors=None, temporary_keywords=[], counters={})
+    values = single_face_copy_values(host._copyable_characteristics(front))
+    if values["name"] != name or values["type_line"] != type_line:
+        raise ValueError("Library model disagrees with its printed reveal")
+    return apply_copy_exception(values, TokenCopyExceptionSpec(add_keywords=("Flying",)))

@@ -13,7 +13,8 @@ from quorune.compiler.damage_templates import fixed_damage_effect_template
 from quorune.compiler.fixed_public_event_trigger_bindings import fixed_public_event_binding_spec
 from quorune.compiler.program_generation import generated_programs
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
+from card_setup_support import compile_exact_card_and_programs
 
 
 class Batch11Wave2Tests(InheritedNativeFixture, unittest.TestCase):
@@ -41,18 +42,10 @@ class Batch11Wave2Tests(InheritedNativeFixture, unittest.TestCase):
         for name, program_count, required_cap in cases:
             with self.subTest(card=name):
                 record = self.db.lookup(name, fuzzy=False)
-                ir = compile_oracle_card(
-                    record,
-                    capability_registry=self.registry,
-                    capability_profile="commander_review",
-                )
-                self.assertEqual("exact", ir.status, ir.material_residuals)
-                programs = generated_programs(
-                    self.db,
-                    record,
-                    capability_registry=self.registry,
-                    capability_profile="commander_review",
-                    trust_level="trusted",
+                ir, programs = compile_exact_card_and_programs(
+                    self, record, registry=self.registry,
+                    compile_fn=compile_oracle_card, programs_fn=generated_programs,
+                    trust_level="trusted", include_residuals_msg=True,
                 )
                 self.assertEqual(program_count, len(programs))
                 self.assertTrue(all(p.trust_level == "trusted" for p in programs))

@@ -1,4 +1,4 @@
-"""Compile closed results bound to their source dealing combat damage."""
+"""Compile closed results bound to a source's combat occurrence."""
 
 from . import regex_working_set as re
 
@@ -70,6 +70,36 @@ def _equipped_counter_proliferate_result(binding, body):
             ("cr-122-counters", *proliferate.mechanics, FIXED_EFFECT_CLAUSE_SEQUENCE_MECHANIC))
 
 
+def _target_each_kind_increment_result(binding, body):
+    if (
+        (binding.event.value, binding.variant, binding.active_zone)
+        not in {
+            ("damage.dealt.self", "source_combat_damage_player", "battlefield"),
+            ("permanent.enter", "source_enters_or_dies", "battlefield"),
+        }
+        or body != binding.body
+        or " ".join(body.split()).casefold() != (
+            "for each kind of counter on target permanent or player, "
+            "give that permanent or player another counter of that kind."
+        )
+    ):
+        return None
+
+    from ..semantic_runtime.counter_placement_handlers import (
+        TARGET_EACH_KIND_INCREMENT_MECHANIC,
+        TARGET_EACH_KIND_INCREMENT_TEMPLATE_ID,
+        target_each_kind_increment_effect,
+        target_each_kind_increment_target_schema,
+    )
+
+    return (
+        TARGET_EACH_KIND_INCREMENT_TEMPLATE_ID,
+        (target_each_kind_increment_effect(),),
+        target_each_kind_increment_target_schema(),
+        ("cr-122-counters", "cr-115-targets", TARGET_EACH_KIND_INCREMENT_MECHANIC),
+    )
+
+
 def _optional_combat_creature_mill_result(binding, body):
     from ..replacement.immutable import FrozenMap
     from ..rules.combat_damage_library_access import COMBAT_DAMAGE_LIBRARY_CONDITION
@@ -89,6 +119,27 @@ def _optional_combat_creature_mill_result(binding, body):
             None, (FIXED_OPTIONAL_EFFECT_MECHANIC, "mill"))
 
 
+def _attacking_color_bonuses(binding, body):
+    if ((binding.event.value, binding.variant, binding.active_zone)
+            != ("creature.attacks", "source_attacks", "battlefield")
+            or body != binding.body
+            or binding.event_condition != {"field": "card", "op": "eq", "value": "$source.ref"}
+            or " ".join(body.casefold().split()) != (
+                "attacking red creatures get +2/+0 and attacking white creatures get +0/+2 until end of turn."
+            )):
+        return None
+    from ..rules.occurrence_object_results import attacking_color_bonus_effects
+    from .closed_effect_programs import CLOSED_EFFECT_PROGRAM_MECHANIC, ClosedEffectProgramTemplate
+    from .fixed_public_characteristic_sets import FIXED_PUBLIC_CHARACTERISTIC_SET_TEMPLATE_ID
+
+    # The trailing duration applies to both sets. A creature can belong to both.
+    return ClosedEffectProgramTemplate(
+        component_template_ids=(FIXED_PUBLIC_CHARACTERISTIC_SET_TEMPLATE_ID,) * 2,
+        component_effect_counts=(1, 1), _effects=attacking_color_bonus_effects(), _target_schema=None,
+        mechanic_ids=(CLOSED_EFFECT_PROGRAM_MECHANIC, "cr-611-continuous-effects"),
+    ).compiled()
+
+
 def _bound_source_combat_result(binding, body, *, allow_optional, card_name):
     """Lower fixed results from an original source combat occurrence."""
     from ..combat_damage_library_exile import combat_damage_cast_exile_effect, combat_damage_exile_effect
@@ -103,6 +154,8 @@ def _bound_source_combat_result(binding, body, *, allow_optional, card_name):
     from ..resolution_conditions import RESOLUTION_CONDITION_MECHANIC
     from ..rules.combat_point_counters import ATTACK_WIN_CONDITION, ATTACK_WIN_TEMPLATE, attack_counter_hand_win_effect
 
+    if bonuses := _attacking_color_bonuses(binding, body):
+        return bonuses
     if ((binding.event.value, binding.variant, binding.active_zone) == ("creature.attacks", "source_attacks", "battlefield")
             and binding.event_condition == ATTACK_WIN_CONDITION and body == binding.body
             and " ".join(body.casefold().split()) == ("you win the game if there are twenty or more counters on it "
@@ -133,12 +186,41 @@ def _bound_source_combat_result(binding, body, *, allow_optional, card_name):
         treasure = fixed_token_creation_effect_template("Create a Treasure token.")
         return ("combat-damage-recipient-treasure-and-top-cast-v1", (treasure.effect, combat_damage_cast_exile_effect()),
                 None, (*treasure.mechanics, IMPULSE_ACCESS_MECHANIC_ID))
+    if ((binding.event.value, binding.variant, binding.active_zone)
+            == ("damage.dealt.self", "source_combat_damage_player", "battlefield")
+            and body == binding.body and FrozenMap(binding.event_condition or {}) == COMBAT_DAMAGE_LIBRARY_CONDITION
+            and " ".join(body.split()).casefold() == (
+                "that player exiles a card from their hand. "
+                "you may play that card for as long as it remains exiled."
+            )):
+        from ..object_predicate import ObjectQuerySpec
+
+        return (
+            "combat-damage-recipient-hand-exile-linked-play-v1",
+            ({
+                "op": "choose_cards_apnap",
+                "actor": "$controller",
+                "players": ["$context.target"],
+                "target": "$context.target",
+                "zone": "hand",
+                "predicate": ObjectQuerySpec(zones=("hand",)).to_dict(),
+                "count": 1,
+                "then": "exile",
+                "hidden": True,
+                "prompt": "Choose a card from your hand to exile.",
+                "grant_linked_normal_play": True,
+            },),
+            None,
+            ("fixed-affected-player-hand-exile", "cr-402-hand"),
+        )
     if exiled_search := equipped_exiled_target_search_result(binding, body):
         return exiled_search
     if land_set := combat_recipient_land_tap_untap_result(binding, body):
         return land_set
     if counter_proliferate := _equipped_counter_proliferate_result(binding, body):
         return counter_proliferate
+    if target_increment := _target_each_kind_increment_result(binding, body):
+        return target_increment
     if allow_optional:
         from .optional_effect_templates import optional_entry_exempt_discard_trigger_result
         from .self_transform_templates import optional_equipped_source_transform_result
@@ -187,11 +269,19 @@ def _bound_source_combat_result(binding, body, *, allow_optional, card_name):
             effect = {**result[1][0], "players": ["$context.defending_player"]}
             return "fixed-blocked-defender-random-discard-v1", (effect,), None, result[3]
     from .affected_player_sacrifice_templates import most_lands_attack_sacrifice_result
+    from .dynamic_punisher_sacrifice_templates import dynamic_punisher_sacrifice_trigger_template
     from .event_player_choice_templates import attacked_defender_exile_result
+    from .keyword_filtered_gy_return_templates import keyword_filtered_gy_return_result
     from .next_spell_cost_templates import recurring_attack_spell_cost_template
     from .temporary_cast_restrictions import attacked_defender_cast_restriction
+    from .turn_died_gy_batch_return_templates import turn_died_gy_batch_return_trigger_template
+    from ..rules.next_loyalty_ability_copy import next_loyalty_ability_copy_result
 
     return (attacked_defender_cast_restriction(binding, body)
             or attacked_defender_exile_result(binding, body)
+            or dynamic_punisher_sacrifice_trigger_template(binding, body)
+            or keyword_filtered_gy_return_result(binding, body)
+            or turn_died_gy_batch_return_trigger_template(binding, body)
             or recurring_attack_spell_cost_template(binding, body)
-            or most_lands_attack_sacrifice_result(binding, body))
+            or most_lands_attack_sacrifice_result(binding, body)
+            or next_loyalty_ability_copy_result(binding, body))

@@ -2,6 +2,7 @@
 from collections.abc import Mapping
 
 from ..library_order_model import (
+    ANNOUNCED_TOP_ORDER, ANNOUNCED_TOP_ORDER_CAPABILITY, validate_announced_top_order,
     FixedTopLibraryOrderSpec,
     FixedHandTopOrderSpec,
     GRAVEYARD_LIBRARY_ORDER_CAPABILITY,
@@ -30,6 +31,39 @@ PAID_TOP_CYCLE_CAPABILITIES = (
     TOP_ORDER_CAPABILITY, SHUFFLE_CAPABILITY, "library.select.fixed_controller",
     FIXED_EFFECT_PAYMENT_CAPABILITY, "casting.additional_cost.fixed_life_payment",
 )
+
+
+def _announced_order_capabilities(effect):
+    from ..activation_x import ANNOUNCED_ACTIVATION_X_CAPABILITY
+    from ..query_effect_amount_model import DECLARED_AMOUNT_CAPABILITY
+
+    validate_announced_top_order(effect)
+    return (ANNOUNCED_TOP_ORDER_CAPABILITY, TOP_ORDER_CAPABILITY,
+            ANNOUNCED_ACTIVATION_X_CAPABILITY, DECLARED_AMOUNT_CAPABILITY)
+
+
+def announced_top_order_runtime_dependencies(program):
+    from ..activation_x import exact_mana_only_x_activation_cost
+
+    if (ANNOUNCED_TOP_ORDER_CAPABILITY not in getattr(program, "capability_dependencies", ())
+            and not any(ANNOUNCED_TOP_ORDER in effect for effect in nested_effects((program.effects, program.handlers)))):
+        return ()
+    if ((program.event, program.active_zone) != ("activate", "battlefield")
+            or program.target_schema is not None or program.event_condition is not None
+            or not exact_mana_only_x_activation_cost(program.cost_schema) or len(program.effects) != 1):
+        raise ValueError("Announced private ordering requires a complete mana-only X activation")
+    if len(program.handlers) != 1 or not isinstance(program.handlers[0], Mapping):
+        raise ValueError("Private order requires the bound activated ability")
+    from ..semantic_runtime.activated_abilities import activated_abilities_from_descriptors
+
+    abilities = activated_abilities_from_descriptors(program.handlers)
+    if (len(abilities) != 1 or abilities[0].cost_text != "{X}"
+            or abilities[0].announced_x_symbols != 1 or abilities[0].announced_x_minimum
+            or abilities[0].sorcery_speed or abilities[0].activation_conditions or abilities[0].activation_limit is not None
+            or abilities[0].zones != ("battlefield",) or abilities[0].target_schema is not None
+            or abilities[0].builtin_semantic_key != program.key):
+        raise ValueError("Private order activation descriptor lost its original X binding")
+    return _announced_order_capabilities(program.effects[0])
 
 
 def paid_private_top_cycle_runtime_dependencies(program):
@@ -111,6 +145,8 @@ def fixed_library_order_capabilities(*, effects, target_schema, mechanic_ids):
             )
         if target_schema is not None:
             return ()
+        if ANNOUNCED_TOP_ORDER in effect:
+            return _announced_order_capabilities(effect) if TOP_ORDER_MECHANIC in mechanic_ids else ()
         if uses_paid_private_top_cycle(effect):
             validate_paid_private_top_cycle(effect)
             return PAID_TOP_CYCLE_CAPABILITIES if {TOP_ORDER_MECHANIC, SHUFFLE_MECHANIC} <= set(mechanic_ids) else ()
@@ -136,6 +172,8 @@ def library_order_payload_dependencies(value):
         if value["position"] == "shuffle":
             return (GRAVEYARD_LIBRARY_ORDER_CAPABILITY, OWN_GRAVEYARD_SHUFFLE_CAPABILITY, SHUFFLE_CAPABILITY)
         return (GRAVEYARD_LIBRARY_ORDER_CAPABILITY,)
+    if ANNOUNCED_TOP_ORDER in value:
+        return _announced_order_capabilities(value)
     if uses_paid_private_top_cycle(value):
         validate_paid_private_top_cycle(value)
         return PAID_TOP_CYCLE_CAPABILITIES
@@ -163,6 +201,12 @@ def library_order_payload_dependencies(value):
 
 def is_closed_fixed_library_order_program(program):
     """Prove the leaf shape before provisional programs are promoted."""
+    if len(program.effects) == 1 and ANNOUNCED_TOP_ORDER in program.effects[0]:
+        try:
+            return (TOP_ORDER_MECHANIC in program.coverage
+                    and set(announced_top_order_runtime_dependencies(program)) <= set(program.capability_dependencies))
+        except (TypeError, ValueError, KeyError):
+            return False
     if len(program.effects) == 1 and uses_paid_private_top_cycle(program.effects[0]):
         try:
             return set(paid_private_top_cycle_runtime_dependencies(program)) <= set(program.capability_dependencies)

@@ -18,10 +18,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
+from .op_guarded_effect_binder import make_op_guarded_host_effect_binder
 
+from .context import card_has_semantic_capability, shared_resolve_state_player
+from .effect_source_binding import bind_controller_source_fields as _bind_source_fields
 from ..characteristic_evaluation import type_parts
-from .context import card_has_semantic_capability, SemanticNodeError
-from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -73,63 +74,74 @@ P2_B7_19_OPS: frozenset[str] = frozenset(
 # Generic helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
+from .state_access import current_turn_sequence_strict as _current_turn_sequence
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
+from .card_lookup import card_by_ref as _card_by_ref
 
 
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_3c16009b as _card_by_object_id
+from .state_access import resolve_state as shared_resolve_state_87928090
+
+def _card_by_object_id(host_or_query: Any, object_id: str) -> Any | None:
+    if not object_id:
+        return None
+    state = shared_resolve_state_87928090(host_or_query)
+    cards = getattr(state, "cards", None) or {}
+    return cards.get(object_id)
 
 
-from .semantic_runtime_helpers_01 import shared_card_record_for_1d70c5ca as _card_record_for
+
+from .card_type_queries import card_record_for_oid_hasattr as _card_record_for
 
 
-from .semantic_runtime_helpers_02 import shared_card_type_line_fc3b17f2 as _card_type_line
+from .card_type_queries import card_type_line_ordered
+
+
+def _card_type_line(host_or_query: Any, card: Any) -> str:
+    return card_type_line_ordered(host_or_query, card, steps=("ann", "rec"), record_for_fn=_card_record_for, require_card=True, require_str=True, require_strip=False)
 
 
 def _card_types_and_subtypes(
     host_or_query: Any,
     card: Any,
 ) -> tuple[frozenset[str], frozenset[str]]:
-    types_found: set[str] = set()
-    subtypes_found: set[str] = set()
+    if card is None:
+        return frozenset(), frozenset()
+    types_out: set[str] = set()
+    subs_out: set[str] = set()
     tl = _card_type_line(host_or_query, card)
     if tl:
-        types, subtypes, _ = type_parts(tl)
-        types_found.update(t.lower() for t in types)
-        subtypes_found.update(s.lower() for s in subtypes)
+        t_p, s_p, _ = type_parts(tl)
+        types_out.update(t.lower() for t in t_p)
+        subs_out.update(st.lower() for st in s_p)
     ann = getattr(card, "annotations", None)
     if isinstance(ann, Mapping):
-        added_types = ann.get("added_types")
-        if isinstance(added_types, (list, tuple, set, frozenset)):
-            types_found.update(
-                str(t).strip().lower() for t in added_types if str(t).strip()
-            )
-        added_subtypes = ann.get("added_subtypes")
-        if isinstance(added_subtypes, (list, tuple, set, frozenset)):
-            subtypes_found.update(
-                str(s).strip().lower() for s in added_subtypes if str(s).strip()
-            )
-    return frozenset(types_found), frozenset(subtypes_found)
+        for k, target in (("added_types", types_out), ("added_subtypes", subs_out)):
+            raw = ann.get(k)
+            if isinstance(raw, (list, tuple, set, frozenset)):
+                for item in raw:
+                    val = str(item).strip().lower()
+                    if val:
+                        target.add(val)
+    return frozenset(types_out), frozenset(subs_out)
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_789c30e6 as _ensure_stats_list
+from .state_mutators import ensure_stats_list as _ensure_stats_list
 
 
-from .semantic_runtime_helpers_03 import shared_log_event_1bf4bccd as _log_event
+from .event_logging import log_event_main1_strict as _log_event
 
 
-from .semantic_runtime_helpers_02 import shared_draw_one_card_dcb33937 as _draw_one_card
+from .card_movement import draw_one_card_bool as _draw_one_card
 
 
 def _discard_one_card(sink: Any, controller: str, card_oid: str) -> bool:
     """Move ``card_oid`` from ``controller``'s hand to graveyard."""
-    state = _resolve_state(sink)
-    pstate = (getattr(state, "players", None) or {}).get(controller)
+    state, pstate = shared_resolve_state_player(sink, controller, _resolve_state)
     if pstate is None:
         return False
     hand = pstate.zones.get("hand") or []
@@ -152,8 +164,7 @@ def _discard_one_card(sink: Any, controller: str, card_oid: str) -> bool:
 
 def _move_card_to_hand(sink: Any, controller: str, card_oid: str) -> bool:
     """Move ``card_oid`` from graveyard to ``controller``'s hand."""
-    state = _resolve_state(sink)
-    pstate = (getattr(state, "players", None) or {}).get(controller)
+    state, pstate = shared_resolve_state_player(sink, controller, _resolve_state)
     if pstate is None:
         return False
     graveyard = pstate.zones.get("graveyard") or []
@@ -177,45 +188,30 @@ def _move_card_to_hand(sink: Any, controller: str, card_oid: str) -> bool:
 def _move_card_to_exile(sink: Any, controller: str, card_oid: str) -> bool:
     """Exile ``card_oid`` under ``controller``'s exiling action."""
     state = _resolve_state(sink)
-    cards = getattr(state, "cards", None) or {}
-    card = cards.get(card_oid)
+    card = (getattr(state, "cards", None) or {}).get(card_oid)
     if card is None:
         return False
     if card.zone == "exile":
         return True
-    if callable(getattr(sink, "active_seats", None)):
-        from ..zone_transitions import ZoneTransitionOwner
-
-        ZoneTransitionOwner(sink).move_card(
-            card_oid,
-            "exile",
-            exiling_controller=controller,
-        )
-        return True
-    # Unit-test fake fallback: remove from owner/controller zone and place in exile.
-    owner_seat = getattr(card, "owner", controller)
-    old_zone = getattr(card, "zone", "")
-    players = getattr(state, "players", None) or {}
-    for seat in (owner_seat, getattr(card, "controller", controller), controller):
-        pstate = players.get(seat)
-        if pstate is not None and old_zone:
-            zlist = pstate.zones.get(old_zone)
-            if isinstance(zlist, list) and card_oid in zlist:
-                zlist.remove(card_oid)
-    owner_pstate = players.get(owner_seat) or players.get(controller)
-    if owner_pstate is not None:
-        exile = owner_pstate.zones.setdefault("exile", [])
-        if card_oid not in exile:
-            exile.append(card_oid)
-    card.zone = "exile"
-    card.controller = owner_seat
-    return True
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return False
+    return dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
+            object_id=oid,
+            destination="exile",
+            controller=None,
+            exiling_controller=controller or None,
+            tapped=False,
+        ),
+    ).moved
 
 
 def legal_hand_refs(host_or_query: Any, controller: str) -> tuple[str, ...]:
     """Return refs of cards currently in ``controller``'s hand."""
-    state = _resolve_state(host_or_query)
-    pstate = (getattr(state, "players", None) or {}).get(controller)
+    state, pstate = shared_resolve_state_player(host_or_query, controller, _resolve_state)
     if pstate is None:
         return ()
     cards = getattr(state, "cards", None) or {}
@@ -244,8 +240,7 @@ def graveyard_instant_sorcery_refs(
     controller: str,
 ) -> tuple[str, ...]:
     """Return refs of instant and sorcery cards in ``controller``'s graveyard."""
-    state = _resolve_state(host_or_query)
-    pstate = (getattr(state, "players", None) or {}).get(controller)
+    state, pstate = shared_resolve_state_player(host_or_query, controller, _resolve_state)
     if pstate is None:
         return ()
     cards = getattr(state, "cards", None) or {}
@@ -276,9 +271,7 @@ def _create_weird_token(
     """Create an X/X blue and red Weird creature token under ``controller``."""
     from ..entity_models import CardInstance
 
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(controller)
+    state, pstate = shared_resolve_state_player(sink, controller, _resolve_state)
     if pstate is None:
         return None
     stats = getattr(pstate, "stats", None)
@@ -377,8 +370,7 @@ def is_mutate_creature_spell(
 
 def pollywog_symbiote_count(host_or_query: Any, controller: str) -> int:
     """Return the number of Pollywog Symbiotes controlled by ``controller`` on the battlefield."""
-    state = _resolve_state(host_or_query)
-    pstate = (getattr(state, "players", None) or {}).get(controller)
+    state, pstate = shared_resolve_state_player(host_or_query, controller, _resolve_state)
     if pstate is None:
         return 0
     cards = getattr(state, "cards", None) or {}
@@ -640,14 +632,12 @@ def execute_p2_b7_19_intent(sink: Any, intent: Any) -> tuple[str, dict[str, Any]
 # Stack effect binding
 # ---------------------------------------------------------------------------
 
-def bind_p2_b7_19_effect(
+def _bind_p2_b7_19_effect_impl(
     host: Any,
     item: Any,
     raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in P2_B7_19_OPS:
-        return None
+    op: Any,
+) -> dict[str, Any]:
     controller, source_ref, bound = _bind_source_fields(item, raw_effect, op)
 
     item_ctx = getattr(item, "context", None)
@@ -675,3 +665,9 @@ def bind_p2_b7_19_effect(
                 bound[key] = item_ctx[key]
 
     return bound
+
+
+bind_p2_b7_19_effect = make_op_guarded_host_effect_binder(
+    P2_B7_19_OPS,
+    _bind_p2_b7_19_effect_impl,
+)

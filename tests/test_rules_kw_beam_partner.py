@@ -6,7 +6,6 @@ Every test method is uniquely prefixed ``test_kw_bp_``.
 from __future__ import annotations
 from quorune.rules.capabilities import read_capability_registry_document
 
-import copy
 import os
 from pathlib import Path
 import unittest
@@ -24,7 +23,6 @@ from quorune.beam_me_up import (
     BEAM_ME_UP_CAPABILITY_ID,
     BEAM_ME_UP_OPTION_ID,
     BEAM_ME_UP_STACK_ANNOTATION,
-    CANT_BE_BEAMED_UP_ANNOTATION,
     MAROONED_NAME,
     SCOTTY_NAME,
     BeamMeUpError,
@@ -34,14 +32,12 @@ from quorune.beam_me_up import (
     beam_me_up_stack_replacement,
     build_beam_me_up_option,
     commit_beam_me_up_return,
-    compile_beam_me_up,
     compile_cant_be_beamed_up_clause,
     creature_can_be_beamed_up,
     eligible_beam_me_up_creatures,
     is_admitted_beam_me_up_option,
     is_beam_me_up_stack_item,
     mark_beam_me_up_stack_item,
-    redirect_beam_me_up_stack_departure,
     remove_and_move_stack_item,
     scotty_granted_beam_me_up_spec,
     validate_beam_me_up_commit,
@@ -86,6 +82,7 @@ from quorune.rules.partner_references import (
     unearthly_child_reveal_matches,
 )
 from quorune.zone_transitions import ZoneTransitionOwner
+from engine_advance_support import set_phase_step
 
 
 def _trusted_beam_gate():
@@ -354,9 +351,7 @@ class RulesKwBeamMeUpTests(unittest.TestCase):
         keep_all(session)
         engine = session.engine
 
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
 
         scotty = _db_card(engine, self.db, SCOTTY_NAME, ref="kwbp-scotty", seat="A", zone="battlefield")
         ally = add_fixture_permanent(engine, self.db, seat="A", name="Grizzly Bears", ref="kwbp-ally")

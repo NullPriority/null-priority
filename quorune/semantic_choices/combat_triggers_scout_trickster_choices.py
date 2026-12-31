@@ -74,40 +74,20 @@ from .model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    intent_completion,
+    legal_refs_choice_context,
+    shared_actor_source_turn_seq,
 )
-from .model import automatic_preparation, intent_completion
-from .model import legal_refs_choice_context
+from .response_extraction import shared_extract_optional_ref_for_keys
 
 
 def _extract_optional_ref(response: Any, field_name: str) -> str | None:
-    if response is None:
-        return None
-    if isinstance(response, str):
-        return response or None
-    if isinstance(response, (list, tuple)):
-        for item in response:
-            if item is not None and str(item):
-                return str(item)
-        return None
-    if isinstance(response, Mapping):
-        for key in (
-            field_name,
-            "selected_refs",
-            "target_refs",
-            "refs",
-            "target_ref",
-            "target_creature_ref",
-            "connive_target_ref",
-            "discard_card_ref",
-            "card_ref",
-            "chosen_ref",
-            "object_ref",
-            "selected_ref",
-        ):
-            if key in response:
-                return _extract_optional_ref(response[key], field_name)
-        return None
-    raise SemanticChoiceError(f"Unsupported choice response: {type(response).__name__}")
+    return shared_extract_optional_ref_for_keys(
+        response,
+        field_name,
+        ("selected_refs", "target_refs", "refs", "target_ref", "target_creature_ref", "connive_target_ref", "discard_card_ref", "card_ref", "chosen_ref", "object_ref", "selected_ref"),
+    )
 
 
 def _extract_scalar(response: Any, field_name: str) -> str | None:
@@ -190,9 +170,7 @@ class ScoutTheCityChooseOneChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_17_version for {SCOUT_THE_CITY_NAME}"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
 
         if "mode" in effect and effect.get("mode") is not None:
             mode = str(effect["mode"])
@@ -324,9 +302,7 @@ class ScoutTheCityLookAroundChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_17_version for {SCOUT_THE_CITY_NAME} (Look Around)"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         intent = ScoutTheCityLookAroundIntent(
             actor=actor,
             source_ref=source_ref,
@@ -360,9 +336,7 @@ class ScoutTheCityLookAroundChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         return intent_completion(
             intent=ScoutTheCityLookAroundIntent(
                 actor=actor,
@@ -413,9 +387,7 @@ class ScoutTheCityLookAroundPickChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_17_version for {SCOUT_THE_CITY_NAME} (Look Around pick)"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         legal = last_milled_refs_for_scout(context, actor)
 
         if "card_ref" in effect:
@@ -564,9 +536,7 @@ class ScoutTheCityBringDownChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_17_version for {SCOUT_THE_CITY_NAME} (Bring Down)"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         legal = legal_flying_creatures(context)
 
         if "target_ref" in effect:
@@ -748,9 +718,7 @@ class TrickstersStratagemChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_17_version for {TRICKSTERS_STRATAGEM_NAME}"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         legal = legal_opponent_creatures(context, actor)
 
         if "target_creature_ref" in effect:
@@ -1100,9 +1068,7 @@ class TrickstersStratagemConniveChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_17_version for {TRICKSTERS_STRATAGEM_NAME} (connive)"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         legal = legal_own_creatures(context, actor)
 
         if "connive_target_ref" in effect:

@@ -19,6 +19,8 @@ from quorune.record_state_provenance import format_state_versions, validate_stat
 from quorune.rules.hand_or_top_reveal import CAPABILITY, FIELD, reveal_program_dependencies
 from quorune.turn_step_owner import TURN_STEPS
 import test_bound_effect_programs as bound_witnesses
+from engine_advance_support import start_precombat_main
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class LibrarySelectionKnowledgeOwnerTests(unittest.TestCase):
@@ -98,10 +100,7 @@ class LibrarySelectionKnowledgeNativeTests(unittest.TestCase):
         self.assertEqual('capability_closed', binding['trust_basis'])
         engine.permissions.invalidate_current()
         engine.state.pending_decision = None
-        engine.state.active_player = 'A'
-        engine.state.started = True
-        engine.state.phase = 'precombat_main'
-        engine.state.step = 'main'
+        start_precombat_main(engine)
         engine.state.phase_index = TURN_STEPS.index(('precombat_main', 'main'))
         engine.state.players['A'].mana_pool.update(G=4, U=4, C=4)
         engine._grant_priority('A')
@@ -221,9 +220,7 @@ class HandOrTopRevealTests(InheritedNativeFixture, unittest.TestCase):
         result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
 
     def reject(self, game, seat, **command):
-        prior = authoritative_state_hash(game.state)
-        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
-        self.assertEqual(prior, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, command)
 
     def actions(self, game, seat):
         ctx = (game.packet("pilot:" + seat, full=True)["decision"] or {}).get("ctx", {})

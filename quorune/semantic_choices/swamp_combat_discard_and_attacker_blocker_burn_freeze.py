@@ -32,9 +32,13 @@ from .model import (
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
+    automatic_preparation,
+    intent_completion,
+    requested_preparation,
+    shared_continuation_phase_controller_source,
+    shared_target_resolution_flags,
 )
-from .model import automatic_preparation, intent_completion, requested_preparation
-from .semantic_choice_helpers_01 import (
+from .response_extraction import (
     shared_extract_single_ref_da9b516e as _extract_single_ref,
     shared_extract_str_01e289f5 as _extract_str,
 )
@@ -224,9 +228,7 @@ class SlaveringNullsCombatDiscardChoiceHandler:
         continuation_effect: Mapping[str, Any],
         payload: Mapping[str, Any],
     ) -> SemanticChoiceCompletion:
-        phase = str(continuation_effect.get("phase") or "")
-        controller = str(continuation_effect.get("controller") or "")
-        source_ref = str(continuation_effect.get("source_ref") or "")
+        phase, controller, source_ref = shared_continuation_phase_controller_source(continuation_effect)
         damaged_player = str(continuation_effect.get("damaged_player") or "")
         is_combat_damage = bool(continuation_effect.get("is_combat_damage", True))
         target_kind = str(continuation_effect.get("target_kind") or "player")
@@ -336,9 +338,7 @@ class ArbalestEliteBurnFreezeChoiceHandler:
             or ""
         )
         damage_amount = int(effect.get("damage_amount", ARBALEST_ELITE_DAMAGE))
-        target_ref = str(effect.get("target_ref") or "")
-        had_target = bool(effect.get("had_target", True))
-        target_illegal = bool(effect.get("target_illegal", False))
+        target_ref, had_target, target_illegal = shared_target_resolution_flags(effect)
 
         # If target was already locked on activation, validate on resolution (CR 608.2b).
         if target_ref or not had_target or target_illegal:

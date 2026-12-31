@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from quorune.carddb import CardDatabase
-from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, GameState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_choices.mana_casting_kaervek_laughing_choices import (
@@ -32,7 +32,6 @@ from quorune.semantic_runtime.mana_casting_kaervek_laughing_runtime import (
     JASPER_OP,
     JASPER_ORACLE_ID,
     JASPER_STATIC_CAPABILITY,
-    KAERVEK_CAPABILITY,
     KAERVEK_CAST_COPY_OP,
     KAERVEK_DECISION_CAST,
     KAERVEK_DECISION_DECLINE,
@@ -52,6 +51,9 @@ from quorune.semantic_runtime.mana_casting_kaervek_laughing_runtime import (
 )
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from tests.common import resolve_pinned_card_db
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card, seat_for_zone
+from runtime_assertion_support import make_basic_state
+from fake_runtime_support import ConfigurableEventSink
 
 _WIRE_SPEC_PATH = (
     Path(__file__).resolve().parent.parent
@@ -62,54 +64,15 @@ _WIRE_SPEC_PATH = (
 )
 
 
-class _DummySink:
-    def __init__(self, state: GameState, card_db: CardDatabase | None = None) -> None:
-        self.state = state
-        self.card_db = card_db
-        self._event_counter = 0
-
-    def _log(self, actor: str, code: str, summary: str, details: dict[str, Any]) -> None:
-        self._event_counter += 1
-        self.state.events.append(
-            Event(
-                event_id=self._event_counter,
-                revision=self._event_counter,
-                turn_sequence=self.state.turn_sequence,
-                active_player=self.state.turn_order[0],
-                phase="main1",
-                step="main1",
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
+class _DummySink(ConfigurableEventSink):
+    _counter_attr = "_event_counter"
+    _active_player_mode = "first_seat"
+    _phase = "main1"
+    _step = "main1"
 
 
 def _make_state(seats: tuple[str, ...] = ("p1", "p2")) -> GameState:
-    players: dict[str, PlayerState] = {}
-    for seat in seats:
-        ps = PlayerState(seat=seat, name=seat, in_game=True)
-        ps.zones.setdefault("library", [])
-        ps.zones.setdefault("hand", [])
-        ps.zones.setdefault("battlefield", [])
-        ps.zones.setdefault("graveyard", [])
-        ps.zones.setdefault("exile", [])
-        ps.zones.setdefault("stack", [])
-        players[seat] = ps
-    state = GameState(
-        game_id="test_p2_sb_259",
-        config=GameConfig(seed=259),
-        players=players,
-        turn_order=list(seats),
-        cards={},
-        deck_names={seat: f"deck_{seat}" for seat in seats},
-        commander_oracle_ids={seat: () for seat in seats},
-        current_turn=None,
-        last_normal_turn_player=None,
-    )
-    state.turn_sequence = 3
-    return state
+    return make_basic_state('test_p2_sb_259', seats=seats, active_player=None, seed=259, turn_sequence=3, zones=('stack',), deck_names={seat: f'deck_{seat}' for seat in seats}, commander_empty_tuple=True)
 
 
 def _add_card(
@@ -124,21 +87,17 @@ def _add_card(
     annotations: dict[str, Any] | None = None,
 ) -> CardInstance:
     ctrl = controller if controller is not None else owner
-    card = CardInstance(
+    card = _build_card_instance(
         object_id=object_id,
-        ref=f"obj:{object_id}",
+        ref=f'obj:{object_id}',
         oracle_id=oracle_id,
         printed_name=printed_name,
-        marked_damage=0,
-        annotations=dict(annotations or {}),
         zone=zone,
         owner=owner,
         controller=ctrl,
+        annotations=dict(annotations or {}),
     )
-    state.cards[object_id] = card
-    zone_owner = ctrl if zone == "battlefield" else owner
-    state.players[zone_owner].zones.setdefault(zone, []).append(object_id)
-    return card
+    return place_zone_card(state, card, seat=seat_for_zone(card.owner, card.controller, card.zone, 'bf_controller'))
 
 
 class TestP2Sb259(unittest.TestCase):

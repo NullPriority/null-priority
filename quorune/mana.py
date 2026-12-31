@@ -3,7 +3,7 @@ from __future__ import annotations
 import re
 from collections import Counter
 from dataclasses import dataclass, field, replace
-from typing import Any, Iterable, Mapping, Sequence, TYPE_CHECKING
+from typing import Any, Callable, Iterable, Mapping, Sequence, TYPE_CHECKING
 
 if TYPE_CHECKING:
     from .activation_mana_cost import ActivationManaCostOption
@@ -940,7 +940,7 @@ def _try_unified_rust_solver(
     max_life_loss: int | None = None,
 ) -> tuple[list[tuple[ManaSource, ManaMode, dict[str, int]]], dict[str, int], dict[str, int]] | None:
     solve = getattr(_quorune_rules_native, "solve_mana_plan", None)
-    if solve is None or getattr(_quorune_rules_native, "MANA_SOLVER_ABI", None) != 1:
+    if solve is None:
         return None
     if any(src.snow or src.treasure for src in sources):
         return None
@@ -1072,6 +1072,33 @@ def _try_unified_rust_solver(
     return steps, final_pool, normalize_mana_bundle(None)
 
 
+def _direct_payment_modes(
+    sources: tuple[ManaSource, ...], pref_rank: dict[str, int], *, allow_conditional: bool
+) -> list[tuple[ManaSource, list[ManaMode]]]:
+    """Rank independently usable mana modes before considering ordered funding."""
+    grouped: list[tuple[ManaSource, list[ManaMode]]] = []
+    for source in sources:
+        modes = [
+            mode
+            for mode in source.modes
+            if mode.price is None and not mode.intermediate_only
+            and not mode.requires_choice and (allow_conditional or not mode.conditional)
+        ]
+        if modes:
+            grouped.append((source, modes))
+    providers = {provider for source in sources for mode in source.modes for output in mode.triggered_mana
+                 for provider in (output.provider_id, output.modifier_id)}
+    grouped.sort(key=lambda pair: (
+        pair[0].object_id in providers and any(mode.consumes_source for mode in pair[1]),
+        0 if (pair[0].ref in pref_rank or pair[0].object_id in pref_rank) else 1,
+        min(pref_rank.get(pair[0].ref, len(pref_rank)), pref_rank.get(pair[0].object_id, len(pref_rank))),
+        len(pair[1]),
+        -max(sum(mode.funding_output()[0].values()) for mode in pair[1]),
+        pair[0].ref,
+    ))
+    return grouped
+
+
 def auto_plan_payment(
     requirements: dict[str, int],
     sources: Iterable[ManaSource],
@@ -1133,7 +1160,10 @@ def auto_plan_payment(
                 ),
             )
         )
-    if (use_unified_solver or followups) and spending_policy is None and snow_required == 0:
+    source_budget = getattr(funding, 'source_budget', None)
+    if source_budget is not None and len({source.object_id for source in sources}) != len(sources):
+        raise ManaPlanError("A source-count quote requires distinct physical payers")
+    if source_budget is None and (use_unified_solver or followups) and spending_policy is None and snow_required == 0:
         unified = _try_unified_rust_solver(
             sources,
             starting_pool=starting_pool,
@@ -1186,27 +1216,7 @@ def auto_plan_payment(
                 available, requirements, payment=declared, spending_policy=None,
             )
             return ManaPlan(activations=activations, payment=payment, snow_payment=snow_payment)
-    grouped: list[tuple[ManaSource, list[ManaMode]]] = []
-    for source in sources:
-        modes = [
-            mode
-            for mode in source.modes
-            if mode.price is None and not mode.intermediate_only
-            and not mode.requires_choice and (allow_conditional or not mode.conditional)
-        ]
-        if modes:
-            grouped.append((source, modes))
-    providers = {provider for source in sources for mode in source.modes for output in mode.triggered_mana
-                 for provider in (output.provider_id, output.modifier_id)}
-    grouped.sort(key=lambda pair: (
-        pair[0].object_id in providers and any(mode.consumes_source for mode in pair[1]),
-        0 if (pair[0].ref in pref_rank or pair[0].object_id in pref_rank) else 1,
-        min(pref_rank.get(pair[0].ref, len(pref_rank)), pref_rank.get(pair[0].object_id, len(pref_rank))),
-        len(pair[1]),
-        -max(sum(mode.funding_output()[0].values()) for mode in pair[1]),
-        pair[0].ref,
-    ))
-
+    grouped = _direct_payment_modes(sources, pref_rank, allow_conditional=allow_conditional)
     best = _select_payment_sources(
         grouped,
         starting_pool=starting_pool,
@@ -1218,6 +1228,10 @@ def auto_plan_payment(
         spending_policy=spending_policy,
         prefer_lower_life_cost=prefer_lower_life_cost,
     )
+    if best is not None and source_budget is not None:
+        candidates, maximum = source_budget
+        if sum(source.object_id in candidates for source, _ in best) > maximum:
+            best = None
     if (best is not None and funding is not None and funding.life_budget is not None
             and sum(funding.life_debit(mode) for _, mode in best) > funding.life_budget):
         best = None
@@ -1247,6 +1261,15 @@ def auto_plan_payment(
     else:
         pool, snow_pool = _planned_output_pools(best, starting_pool, starting_snow_pool)
         steps = [(source, mode, {}) for source, mode in best]
+    if source_budget is not None:
+        candidates, maximum = source_budget
+        paid_ids = {source.object_id for source, _, _ in steps}
+        if len(paid_ids) != len(steps) or len(paid_ids & candidates) > maximum:
+            raise ManaPlanError("Selected mana plan exceeds the available source count")
+        if funding.life_budget is not None and sum(
+            funding.life_debit(mode) for _, mode, _ in steps
+        ) > funding.life_budget:
+            raise ManaPlanError("Selected mana plan exceeds the available life")
     activations = _mana_plan_steps(steps)
 
     snow_payment = _snow_payment_option(
@@ -1325,3 +1348,114 @@ def _mana_plan_step(source, mode, payment, departed):
         if selection is not None:
             activation[TRIGGERED_MANA_OPTION_FIELD] = selection
     return activation
+
+
+def shared_spend_generic_mana(
+    pstate: Any,
+    amount: int,
+    *,
+    total_fn: Callable[[Any], int],
+    key_order: Sequence[str] | None = None,
+    strict_int: bool = False,
+    return_mode: str = "bool",
+) -> str | bool | None:
+    """Spend ``amount`` generic mana from ``pstate.mana_pool``."""
+    if amount <= 0:
+        return "" if return_mode == "keys" else True
+    pool = getattr(pstate, "mana_pool", None)
+    if not isinstance(pool, dict) or total_fn(pstate) < amount:
+        return None if return_mode == "keys" else False
+    if key_order is not None:
+        ordered_keys = list(key_order) + [
+            str(k) for k in sorted(pool.keys()) if k not in key_order
+        ]
+    else:
+        ordered_keys = ["C"] + [k for k in pool.keys() if k != "C"]
+    remaining = amount
+    spent_keys: list[str] = []
+    for key in ordered_keys:
+        if remaining <= 0:
+            break
+        raw = pool.get(key, 0)
+        if strict_int:
+            if not isinstance(raw, int) or isinstance(raw, bool) or raw <= 0:
+                continue
+            avail = raw
+        else:
+            avail = int(raw or 0)
+            if avail <= 0:
+                continue
+        take = min(avail, remaining)
+        pool[key] = avail - take
+        remaining -= take
+        spent_keys.append(key)
+    if return_mode == "keys":
+        return ",".join(spent_keys) if remaining == 0 else None
+    return remaining == 0
+
+
+def shared_deduct_generic_mana_pool(
+    pool: dict[str, Any],
+    amount: int,
+    *,
+    payment_order: Sequence[str] = ("C",),
+    strict_type_int: bool = False,
+    coerce_int: bool = False,
+    allow_shortfall: bool = False,
+    rollback_on_shortfall: bool = False,
+    error_cls: type[Exception] | None = None,
+    insufficient_message: str | None = None,
+    settle_message: str | None = None,
+) -> dict[str, int]:
+    """Deterministically deduct ``amount`` generic mana from ``pool``."""
+    if amount <= 0:
+        return {}
+    if not allow_shortfall and not rollback_on_shortfall:
+        if strict_type_int:
+            available = sum(v for v in pool.values() if type(v) is int and v > 0)
+        else:
+            available = sum(
+                v for v in pool.values() if isinstance(v, int) and not isinstance(v, bool) and v > 0
+            )
+        if available < amount:
+            raise (error_cls or ValueError)(
+                insufficient_message or f"Insufficient mana to pay {{{amount}}} (have {available})"
+            )
+    ordered_keys = [k for k in payment_order if (not rollback_on_shortfall or k in pool)] + sorted(
+        k for k in pool if k not in payment_order
+    )
+    remaining = amount
+    spent: dict[str, int] = {}
+    for key in ordered_keys:
+        if remaining <= 0:
+            break
+        raw = pool.get(key, 0)
+        if coerce_int:
+            try:
+                have = int(raw)
+            except (TypeError, ValueError):
+                have = 0
+        elif strict_type_int:
+            have = raw if type(raw) is int else 0
+        elif isinstance(raw, int) and not isinstance(raw, bool):
+            have = raw
+        else:
+            have = 0
+        if have <= 0:
+            continue
+        take = min(have, remaining)
+        pool[key] = have - take
+        spent[key] = spent.get(key, 0) + take
+        remaining -= take
+    if remaining > 0:
+        if rollback_on_shortfall:
+            for sym, taken in spent.items():
+                pool[sym] = int(pool.get(sym, 0)) + taken
+            raise (error_cls or ValueError)(
+                insufficient_message or f"Insufficient mana to pay {{{amount}}}"
+            )
+        if not allow_shortfall:
+            raise (error_cls or ValueError)(
+                settle_message or f"Failed to settle generic mana cost {{{amount}}}"
+            )
+    return spent

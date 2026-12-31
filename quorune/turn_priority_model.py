@@ -6,7 +6,7 @@ from dataclasses import asdict, dataclass
 from typing import TYPE_CHECKING, Any, Literal, Mapping, Protocol, Sequence
 
 from .turn_skip_model import TurnBoundary
-import _quorune_rules_native as _native_codecs
+from .native_rules import native as _native_codecs
 
 
 if TYPE_CHECKING:
@@ -96,6 +96,32 @@ def read_post_resolution_priority_seat(value: Mapping[str, Any]) -> str | None:
     return seat
 
 
+def read_priority_checkpoint_fields(data: Mapping[str, Any]) -> dict[str, Any]:
+    """Decode the priority and elimination checkpoint in historical validation order."""
+    return {
+        PRIORITY_CONCESSION_STABILIZATION_VERSION_FIELD: read_priority_concession_stabilization_version(data),
+        PRIORITY_CONCESSION_RESUME_FIELD: read_priority_concession_resume(data),
+        ELIMINATION_EVENT_VERSION_FIELD: read_elimination_event_version(data),
+        POST_RESOLUTION_PRIORITY_VERSION_FIELD: read_post_resolution_priority_version(data),
+        POST_RESOLUTION_PRIORITY_SEAT_FIELD: read_post_resolution_priority_seat(data),
+    }
+
+
+def upkeep_completion_version(value: bool | None) -> int | None:
+    if value is not None and type(value) is not bool:
+        raise ValueError("Upkeep completion must be a Boolean")
+    return None if value is None else 1
+
+
+def read_upkeep_completion(data: dict[str, Any]) -> bool | None:
+    if "upkeep_completed" not in data:
+        return None
+    value = data["upkeep_completed"]
+    if type(value) is not bool:
+        raise ValueError("A recorded upkeep completion must be a Boolean")
+    return value
+
+
 def apnap_participants(
     turn_order: Sequence[str], participants: Sequence[str], turn_anchor: str | None,
 ) -> tuple[str, ...]:
@@ -127,10 +153,10 @@ YieldInvalidationReason = Literal[
 
 def upcoming_turn_player(state: GameState) -> str | None:
     """Read the currently scheduled next player without consuming turns or skips."""
-    skips = {
-        grant.player: grant.spec.count for grant in state.scheduled_turn_skips
-        if grant.applies(grant.player, TurnBoundary.TURN, state.turn_sequence)
-    }
+    skips: dict[str, int] = {}
+    for grant in state.scheduled_turn_skips:
+        if grant.applies(grant.player, TurnBoundary.TURN, state.turn_sequence):
+            skips[grant.player] = skips.get(grant.player, 0) + grant.spec.count
     for entry in state.extra_turns:
         if not state.players[entry.player].in_game:
             continue
@@ -140,12 +166,25 @@ def upcoming_turn_player(state: GameState) -> str | None:
             return entry.player
         skips[entry.player] -= 1
 
-    order = tuple(state.turn_order)
+    from .turn_direction import directed_roster
+
+    order = directed_roster(state)
     if not order:
         return None
     anchor = order.index(state.last_normal_turn_player or order[0])
     rotation = (*order[anchor + 1:], *order[:anchor + 1])
     active = [seat for seat in rotation if state.players[seat].in_game]
+    config = getattr(state, "config", None)
+    if getattr(config, "giant_teams", None) or getattr(config, "archenemy_seat", None):
+        from .rules.team_combat import TeamCombat
+
+        current = TeamCombat.turn_members(state, order[anchor])
+        groups = dict.fromkeys(TeamCombat.turn_members(state, seat)[0] for seat in active)
+        if current and current[0] in groups:
+            # The next turn crosses a team boundary before returning to this team.
+            del groups[current[0]]
+            groups[current[0]] = None
+        active = list(groups)
     # Each normal cycle uses one of a player's remaining whole-turn skips.
     return min(active, key=lambda seat: skips.get(seat, 0), default=None)
 
@@ -271,7 +310,9 @@ class PriorityRotation:
             anchors.append(seat if seat in members else candidate)
         if seen != set(live) or seat not in anchors:
             raise ValueError("Invalid priority seating")
-        return cls(tuple(anchors))
+        from .turn_direction import directed_cycle
+
+        return cls(directed_cycle(anchors, getattr(state, "turn_reversal_count", 0)))
 
     def _next_active_after(self, seat: str) -> str:
         return self.active_seats[(self.active_seats.index(seat) + 1) % len(self.active_seats)]
@@ -377,8 +418,12 @@ class PriorityPassPlan:
     next_seat: str | None
     round_complete: bool
     stack_waiting: bool
+    turn_reversal_count: int = 0
 
     def __post_init__(self) -> None:
+        from .turn_direction import checked_count
+
+        checked_count(self.turn_reversal_count)
         if type(self.seat) is not str or not self.seat:
             raise ValueError("Priority pass seat must be a nonempty string")
         if any(type(value) is not str or not value for value in self.passes):
@@ -400,6 +445,8 @@ class PriorityPassPlan:
 
     def to_dict(self) -> dict[str, Any]:
         payload = asdict(self)
+        if not payload["turn_reversal_count"]:
+            del payload["turn_reversal_count"]
         payload["passes"] = list(self.passes)
         return payload
 
@@ -412,6 +459,8 @@ class PriorityPassPlan:
             "round_complete",
             "stack_waiting",
         }
+        if "turn_reversal_count" in data and data["turn_reversal_count"]:
+            expected.add("turn_reversal_count")
         if set(data) != expected:
             raise ValueError("Priority pass plan has an invalid shape")
         passes = data["passes"]
@@ -423,4 +472,5 @@ class PriorityPassPlan:
             next_seat=data["next_seat"],
             round_complete=data["round_complete"],
             stack_waiting=data["stack_waiting"],
+            turn_reversal_count=data.get("turn_reversal_count", 0),
         )

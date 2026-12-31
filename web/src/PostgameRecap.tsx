@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { request } from "./api";
+import { errorMessage, request } from "./api";
 
 type RecapSettings = {
   revision: number;
@@ -43,7 +43,7 @@ export function PostgameRecapControls({ gameId, onOpen }: { gameId: string; onOp
       setSelected(data.decks.find((deck) => deck.id === data.approved_deck)?.id
         ?? (data.decks.length === 1 ? data.decks[0].id : ""));
     }).catch((error: unknown) => {
-      if (!abort.signal.aborted) setProblem(error instanceof Error ? error.message : "Couldn’t load recap settings.");
+      if (!abort.signal.aborted) setProblem(errorMessage(error, "Couldn’t load recap settings."));
     });
     return () => abort.abort();
   }, [base, expanded]);
@@ -57,7 +57,7 @@ export function PostgameRecapControls({ gameId, onOpen }: { gameId: string; onOp
         { method: "PUT", body: JSON.stringify({ revision: settings.revision, ...change }) });
       setSettings(next);
     } catch (error) {
-      setProblem(error instanceof Error ? error.message : "Couldn’t save the recap.");
+      setProblem(errorMessage(error, "Couldn’t save the recap."));
     } finally {
       setBusy(false);
     }
@@ -101,7 +101,7 @@ export function PostgameRecapPage({ gameId }: { gameId: string }) {
     void request<Recap>(recapUrl(gameId), { signal: abort.signal }).then((data) => {
       if (!abort.signal.aborted) setRecap(data);
     }).catch((error: unknown) => {
-      if (!abort.signal.aborted) setProblem(error instanceof Error ? error.message : "Couldn’t open this recap.");
+      if (!abort.signal.aborted) setProblem(errorMessage(error, "Couldn’t open this recap."));
     });
     return () => abort.abort();
   }, [gameId]);

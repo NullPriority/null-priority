@@ -15,15 +15,13 @@ from inherited_composition_fixture import InheritedNativeFixture
 from quorune.record import authoritative_state_hash
 from quorune.rules.library_selection import LibrarySelectionArrangement,LibrarySelectionObjectIdentity
 from native_database_fixture import native_database_teardown
+from fixture_db_support import attach_fixture_db_deck
 
 
 class LandCountLibraryNativeTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         from common import ROOT
-        from quorune.carddb import CardDatabase
-        from quorune.deck import DeckDefinition, DeckEntry
-        from quorune.rules.capabilities import load_default_capability_registry
         from scripts.build_test_database import build_fixture_database, read_card_fixture
 
         cls.temporary = TemporaryDirectory()
@@ -55,12 +53,13 @@ class LandCountLibraryNativeTests(InheritedNativeFixture, unittest.TestCase):
             path.write_text(json.dumps(payload), encoding="utf-8")
             paths.append(path)
         build_fixture_database(paths, database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Land-count library choice", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+        attach_fixture_db_deck(
+            cls,
+            database,
+            'Land-count library choice',
+            commander='Isamaru, Hound of Konda',
+            land='Plains',
+        )
 
     def test_sword_reequip_charges_each_activation_and_moves_grant(self):
         game = self.session(70302168)
@@ -688,16 +687,11 @@ class BattlefieldLibraryNativeTests(unittest.TestCase):
         import tempfile
         from pathlib import Path
         from common import ROOT
-        from quorune.carddb import CardDatabase
-        from quorune.deck import DeckDefinition,DeckEntry
-        from quorune.rules.capabilities import load_default_capability_registry
         from scripts.build_test_database import build_fixture_database
         cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'library-entry.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/battlefield-library-selection-cards.json',ROOT/'tests/fixtures/entry-copy-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Library entry',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        attach_fixture_db_deck(cls, path, 'Library entry')
 
     tearDownClass = native_database_teardown()
 
@@ -805,9 +799,6 @@ class GetawayBarrelNativeTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         from common import ROOT
-        from quorune.carddb import CardDatabase
-        from quorune.deck import DeckDefinition, DeckEntry
-        from quorune.rules.capabilities import load_default_capability_registry
         from scripts.build_test_database import build_fixture_database
 
         cls.temporary = TemporaryDirectory()
@@ -834,12 +825,13 @@ class GetawayBarrelNativeTests(InheritedNativeFixture, unittest.TestCase):
                 fixture_paths.append(path)
             database = folder / "getaway-barrel.sqlite3"
             build_fixture_database(fixture_paths, database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Getaway Barrel", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+        attach_fixture_db_deck(
+            cls,
+            database,
+            'Getaway Barrel',
+            commander='Isamaru, Hound of Konda',
+            land='Plains',
+        )
 
     def scene(self, seed, names, *, below=(), exile_instead=False, mirror=False):
         game = self.session(seed)
@@ -981,9 +973,6 @@ class PrivateLookLandHandNativeTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         from common import ROOT
-        from quorune.carddb import CardDatabase
-        from quorune.deck import DeckDefinition, DeckEntry
-        from quorune.rules.capabilities import load_default_capability_registry
         from scripts.build_test_database import build_fixture_database
 
         cls.temporary = TemporaryDirectory()
@@ -992,11 +981,7 @@ class PrivateLookLandHandNativeTests(InheritedNativeFixture, unittest.TestCase):
         build_fixture_database([fixtures / name for name in (
             "bound-effect-program-cards.json", "battlefield-library-selection-cards.json",
         )], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Land or hand private look", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        attach_fixture_db_deck(cls, path, 'Land or hand private look')
 
     def _genesis(self, seed):
         game = self.session(seed)

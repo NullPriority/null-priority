@@ -98,16 +98,70 @@ class FeedbackRender:
     edit_with_template: Callable[..., bytes] | None
     read_portrait: PortraitReader | None
 
+    def _run_overart_blank(self) -> bytes:
+        assert self.edit_full_card is not None and self.body.overart_source is not None
+        prompt = _overart_blank_prompt(self.body.overart_source, self.feedback, self.extended, self.source.overart_bleed)
+        if self.body.overart_source == "cropped" and self.edit_with_template is not None:
+            prompt += ("\nThe second image is the reusable Amber Overframe layout. Use its title and rules "
+                       "geometry, matte copper, and raised paper lip. Subject, lighting, and color come from "
+                       "the first image. Bring that original art across the template at selected edges.")
+            rendered = self.edit_with_template(image=self.source.png, template=amber_overart_template(), prompt=prompt)
+        else:
+            rendered = self.edit_full_card(image=self.source.png, prompt=prompt)
+        png = clean_artwork_png(rendered)
+        width, height = struct.unpack_from(">II", png, 16)
+        if width < 250 or height < 350 or not .63 <= width / height <= .80:
+            raise ValueError("The overart blank must use a portrait card canvas.")
+        return png
+
+    def _run_backing_only(self) -> bytes:
+        assert self.edit_full_card is not None
+        prompt = (
+            "Produce a text-free backing by editing the exact authorized attached card image. "
+            "Remove only the printed title and subtitle, mana and game symbols, type line, rules "
+            "and stats. Inpaint the continuous original illustration and paper where their ink "
+            "was visible. Preserve the composition, trim, title emboss, lightning, figure, wing "
+            "and frame with no repaint outside those small areas. Preserve the faint wing within "
+            "the rules paper and the panel dividers. Leave every type area blank for separate "
+            "transparent PNG overlays. Do not add lettering. " + self.feedback
+        )
+        return clean_artwork_png(self.edit_full_card(image=self.source.png, prompt=prompt))
+
+    def _full_card_prompt(self) -> str:
+        assert self.printed is not None
+        if self.body.focus is not None:
+            edit_feedback = studio_edit_direction(self.body.focus, self.adjustments) + "\nSpecific edit: " + self.feedback
+        else:
+            edit_feedback = self.feedback
+        saved_direction = ArtworkDirection.from_brief(self.theme)
+        creating_card = self.original_kind != FULL_CARD_KIND
+        recipe_context = (
+            "Recipe context for the existing image. Use it to preserve the treatment outside the requested edit.\n"
+            + self.theme + "\n\n"
+        ) if self.body.correction_recipe is not None and self.theme else ""
+        return (
+            "The attached PNG is the sole edit target. Preserve the supplied illustration and all "
+            "visual choices outside the requested changes. If the input is an illustration, build "
+            "a distinct complete card around it. Keep the visual subject central and use intentional "
+            "foreground overlap without obscuring the lettering. "
+            + PRINT_TRIM_PROMPT
+            + "Use clean edges and high title and rules contrast. Use artwork the owner "
+            "has permission to adapt.\n\nRequested visual edit: " + edit_feedback + "\n\n"
+            + recipe_context + portrait_prompt(
+                self.printed, saved_direction.for_pass() if creating_card else "", self.name,
+                allow_bracketed_type=bool(re.search(r"\bbracket(?:ed|s)?\b", self.feedback, re.I)),
+                overframe_title_band=self.body.layout == "overframe_title_band",
+                overframe_row_percent=self.body.overframe_row_percent or 12,
+                borderless=saved_direction.borderless, preserve_frame=not creating_card,
+                integrated_lettering=saved_direction.integrated_lettering,
+            )
+        )
+
     def run(self) -> None:
         store, deck, body, source = self.store, self.deck, self.body, self.source
         candidate, attempt, authorize = self.candidate, self.attempt, self.authorize
-        feedback, theme, reference = self.feedback, self.theme, self.reference
-        original_kind, kind, overart_blank = self.original_kind, self.kind, self.overart_blank
-        backing_only, extended = self.backing_only, self.extended
-        adjustments, layer_sources, placement = self.adjustments, self.layer_sources, body.foreground_placement
-        printed, name, manual_review = self.printed, self.name, self.manual_review
-        edit_illustration, edit_full_card, edit_with_template = self.edit_illustration, self.edit_full_card, self.edit_with_template
-        read_portrait = self.read_portrait
+        placement = body.foreground_placement
+        edit_illustration, edit_full_card = self.edit_illustration, self.edit_full_card
         png = None
         draft = None
         failure = "generation_failed"
@@ -115,71 +169,22 @@ class FeedbackRender:
         text_check_warning = False
         try:
             authorize()
-            if overart_blank:
-                assert edit_full_card is not None and body.overart_source is not None
-                prompt = _overart_blank_prompt(body.overart_source, feedback, extended, source.overart_bleed)
-                if body.overart_source == "cropped" and edit_with_template is not None:
-                    prompt += ("\nThe second image is the reusable Amber Overframe layout. Use its title and rules "
-                               "geometry, matte copper, and raised paper lip. Subject, lighting, and color come from "
-                               "the first image. Bring that original art across the template at selected edges.")
-                    rendered = edit_with_template(image=source.png, template=amber_overart_template(), prompt=prompt)
-                else:
-                    rendered = edit_full_card(image=source.png, prompt=prompt)
-                png = clean_artwork_png(rendered)
-                width, height = struct.unpack_from(">II", png, 16)
-                if width < 250 or height < 350 or not .63 <= width / height <= .80:
-                    raise ValueError("The overart blank must use a portrait card canvas.")
-            elif backing_only:
-                assert edit_full_card is not None
-                prompt = (
-                    "Produce a text-free backing by editing the exact authorized attached card image. "
-                    "Remove only the printed title and subtitle, mana and game symbols, type line, rules "
-                    "and stats. Inpaint the continuous original illustration and paper where their ink "
-                    "was visible. Preserve the composition, trim, title emboss, lightning, figure, wing "
-                    "and frame with no repaint outside those small areas. Preserve the faint wing within "
-                    "the rules paper and the panel dividers. Leave every type area blank for separate "
-                    "transparent PNG overlays. Do not add lettering. " + feedback
-                )
-                png = clean_artwork_png(edit_full_card(image=source.png, prompt=prompt))
-            elif kind == FULL_CARD_KIND:
-                assert edit_full_card is not None and printed is not None and (manual_review or read_portrait is not None)
-                if body.focus is not None:
-                    edit_feedback = studio_edit_direction(body.focus, adjustments) + "\nSpecific edit: " + feedback
-                else:
-                    edit_feedback = feedback
-                saved_direction = ArtworkDirection.from_brief(theme)
-                creating_card = original_kind != FULL_CARD_KIND
-                recipe_context = (
-                    "Recipe context for the existing image. Use it to preserve the treatment outside the requested edit.\n"
-                    + theme + "\n\n"
-                ) if body.correction_recipe is not None and theme else ""
-                prompt = (
-                    "The attached PNG is the sole edit target. Preserve the supplied illustration and all "
-                    "visual choices outside the requested changes. If the input is an illustration, build "
-                    "a distinct complete card around it. Keep the visual subject central and use intentional "
-                    "foreground overlap without obscuring the lettering. "
-                    + PRINT_TRIM_PROMPT
-                    + "Use clean edges and high title and rules contrast. Use artwork the owner "
-                    "has permission to adapt.\n\nRequested visual edit: " + edit_feedback + "\n\n"
-                    + recipe_context + portrait_prompt(
-                        printed, saved_direction.for_pass() if creating_card else "", name,
-                        allow_bracketed_type=bool(re.search(r"\bbracket(?:ed|s)?\b", feedback, re.I)),
-                        overframe_title_band=body.layout == "overframe_title_band",
-                        overframe_row_percent=body.overframe_row_percent or 12,
-                        borderless=saved_direction.borderless, preserve_frame=not creating_card,
-                        integrated_lettering=saved_direction.integrated_lettering,
-                    )
-                )
-                if layer_sources is not None:
+            if self.overart_blank:
+                png = self._run_overart_blank()
+            elif self.backing_only:
+                png = self._run_backing_only()
+            elif self.kind == FULL_CARD_KIND:
+                assert edit_full_card is not None and self.printed is not None and (self.manual_review or self.read_portrait is not None)
+                prompt = self._full_card_prompt()
+                if self.layer_sources is not None:
                     def authorized_edit(**kwargs) -> bytes:
                         authorize()
                         return edit_full_card(**kwargs)
 
                     failure = "layer_proof_failed"
                     result = revise_studio_layers(
-                        edit=authorized_edit, layers=layer_sources, direction=adjustments, notes=feedback,
+                        edit=authorized_edit, layers=self.layer_sources, direction=self.adjustments, notes=self.feedback,
                         focus=body.focus,
-
                         placement=(placement.opacity, placement.horizontal, placement.vertical) if placement else None,
                         save_proof=lambda role, png: store.add_studio_layer(deck, candidate, attempt, role, png),
                     )
@@ -193,13 +198,13 @@ class FeedbackRender:
                 authorize()
                 failure = "text_check_failed"
                 draft = fit_generated_portrait(draft)
-                check = typography.proof(profile, draft, printed, name, attached=attached)
-                text_check_warning = manual_review or not portrait_text_matches(draft, printed, read_portrait, name)
+                check = typography.proof(profile, draft, self.printed, self.name, attached=attached)
+                text_check_warning = self.manual_review or not portrait_text_matches(draft, self.printed, self.read_portrait, self.name)
                 png, draft = draft, None
             else:
                 assert edit_illustration is not None
-                png = clean_artwork_png(edit_illustration(image=source.png, feedback=feedback, theme=theme,
-                                                         reference=reference, subject=self.subject))
+                png = clean_artwork_png(edit_illustration(image=source.png, feedback=self.feedback, theme=self.theme,
+                                                         reference=self.reference, subject=self.subject))
             authorize()
         except HTTPException:
             png = draft = None

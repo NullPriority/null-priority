@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type Dispatch, type FormEvent, type SetStateAction } from "react";
 import {
-  ApiError, api, type PreconDetail as PreconDetailData, type PreconFacets,
+  ApiError, api, errorMessage, type PreconDetail as PreconDetailData, type PreconFacets,
   type PreconReadinessStatus, type PreconSummary, type SavedDeck,
 } from "./api";
 import { cardImageUrl } from "./CardSurface";
@@ -46,11 +46,12 @@ function ReadinessBadge({ status }: { status: PreconReadinessStatus }) {
 }
 
 export function PreconBrowser({
-  onSelect,
+  filters, setFilters, onSelect,
 }: {
-  onSelect?: (precon: PreconSummary) => void;
+  filters: PreconFilterState;
+  setFilters: Dispatch<SetStateAction<PreconFilterState>>;
+  onSelect: () => void;
 }) {
-  const [filters, setFilters] = useState<PreconFilterState>(EMPTY_PRECON_FILTERS);
   const [precons, setPrecons] = useState<PreconSummary[]>();
   const [facets, setFacets] = useState<PreconFacets>();
   const [loading, setLoading] = useState(true);
@@ -192,7 +193,8 @@ export function PreconBrowser({
             <a
               className="precon-card-link"
               href={preconDetailPath(precon.id)}
-              onClick={() => onSelect?.(precon)}
+              onClick={onSelect}
+              title={[precon.name, ...precon.commanders].join(" · ")}
             >
               <div className="precon-card-art" aria-hidden="true">
                 {precon.commander_art && precon.commander_art.length > 0
@@ -276,7 +278,7 @@ export function PreconDetail({
       setNotice("Saved a personal copy to My Decks.");
       onCopy(response.deck);
     } catch (error) {
-      setProblem(error instanceof Error ? error.message : "Couldn’t save a copy.");
+      setProblem(errorMessage(error, "Couldn’t save a copy."));
     } finally {
       pending.current = false;
       setBusy(undefined);
@@ -291,7 +293,7 @@ export function PreconDetail({
     try {
       await onPlay(detail);
     } catch (error) {
-      setProblem(error instanceof Error ? error.message : "Couldn’t open a table for this precon.");
+      setProblem(errorMessage(error, "Couldn’t open a table for this precon."));
     } finally {
       pending.current = false;
       setBusy(undefined);
@@ -300,7 +302,7 @@ export function PreconDetail({
 
   if (problem && !detail) {
     return <section className="panel deck-workspace deck-discovery" aria-label="Commander precon">
-      <a className="deck-workspace-library-link" href={preconsPath()}>Back to Precons</a>
+      <a className="deck-workspace-library-link precon-back" href={preconsPath()}>Back to Precons</a>
       <p role="alert">{problem}</p>
     </section>;
   }
@@ -314,7 +316,7 @@ export function PreconDetail({
   return <section className="panel deck-workspace deck-discovery" aria-labelledby="precon-detail-title">
     <header className="deck-workspace-header">
       <div className="deck-workspace-heading">
-        <a className="deck-workspace-library-link" href={preconsPath()}>Back to Precons</a>
+        <a className="deck-workspace-library-link precon-back" href={preconsPath()}>Back to Precons</a>
         <div className="deck-workspace-title-row">
           <h2 id="precon-detail-title">{detail.name}</h2>
           <ReadinessBadge status={detail.readiness.status} />

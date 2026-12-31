@@ -17,6 +17,7 @@ from quorune.cost_payments import pay_for_cost
 from quorune.errors import GameRuleError
 from quorune.record import authoritative_state_hash
 from quorune.rules.mana_pool_payment import MANA_POOL_PAYMENT_FIELD
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class PaymentReceiptTests(InheritedNativeFixture, unittest.TestCase):
@@ -38,9 +39,7 @@ class PaymentReceiptTests(InheritedNativeFixture, unittest.TestCase):
         game = self.replay(game, load=True)
         command = {"action_id": self.activation_id(game, source),
                    "cost_objects": [body.ref], "pay": "auto"}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:A", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:A", command)
         self.assertEqual(1, len(game.state.stack))
 
         self.activate(game, source, source)
@@ -150,9 +149,7 @@ class ElectionTests(unittest.TestCase):
                                   ["Generic Bound Commander"])
 
     def reject(self, game, actor, command):
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:" + actor, command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + actor, command)
 
     def test_zero_spell_and_activation_wait_for_separate_actions(self):
         game = self.session(2411701)

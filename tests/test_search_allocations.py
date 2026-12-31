@@ -2,13 +2,14 @@
 from copy import deepcopy
 from dataclasses import replace
 import json
-from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
+import scenario_protocol_fixture as scenario
 import test_recipient_control as recipients
 import test_opponent_greater_metrics as search_controls
-from inherited_composition_fixture import InheritedNativeFixture
+from inherited_composition_fixture import InheritedNativeFixture, SelectedCatalogFixture
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 from quorune.compiler.search_allocation_templates import search_allocation_template
 from quorune.library_search_model import FixedCountedLibrarySearchTemplate, counted_search_bound_dependencies
 from quorune.search_allocation_model import SearchAllocationSpec, SEARCH_ALLOCATION_CAPABILITY as CAP
@@ -41,6 +42,210 @@ class SearchAllocationModelTests(unittest.TestCase):
         for text in (CULTIVATE + ' Draw a card.', CULTIVATE.replace('the other into your hand', 'the other into exile'),
                 CULTIVATE.replace('basic land', 'artifact'), CULTIVATE.replace('two basic land', 'X basic land')):
             self.assertIsNone(search_allocation_template(text), text)
+
+
+class OrderedForestSearchTests(SelectedCatalogFixture, unittest.TestCase):
+    oracle_id = "66e74e8f-036e-4b26-a4a8-2365891765bc"
+
+    def setUp(self):
+        self.use_selected_catalog()
+        self.record = self.db.by_oracle_id(self.oracle_id)
+        self.assertEqual("Flourishing Bloom-Kin", self.record.name)
+
+    def test_face_up_search_requires_exact_allocation_and_registered_trigger(self):
+        from quorune.deck import DeckDefinition, DeckEntry
+        from quorune.preflight import semantic_preflight
+        from quorune.semantics import SemanticRegistry
+
+        registry = SemanticRegistry()
+        report = semantic_preflight(self.db, DeckDefinition("Ordered Forests", [DeckEntry(self.record.name)], []),
+                                    registry=registry, collect_source_diagnostics=True)
+        row, = report["cards"]
+        self.assertEqual(("fully_playable", [], True), (row["status"], row["unresolved"], row["source_hash_match"]))
+        self.assertTrue(row["card_program_strict_capability_ready"], row)
+        self.assertTrue(report["card_rules_ready"], row)
+        self.assertEqual(0, row["oracle_ir"]["material_residual_count"])
+        self.assertEqual(row["card_program_fingerprint"], registry.card_program_for_oracle(self.oracle_id).fingerprint)
+        blockers = report["strict_binding_blockers"]
+        self.assertIn(blockers, ([], ["format_profile:capability_inventory_incomplete:commander_review"]))
+        self.assertEqual(not blockers, report["trusted_only_ready"])
+        ir = self.assert_requires_capability(self.oracle_id, CAP)
+        trigger, = (n for n in ir.faces[0].nodes if n.event == "permanent.turned_face_up")
+        effect, = trigger.effects
+        self.assertEqual({"types": ["land"], "subtypes_any": ["forest"]}, effect["selector"])
+        self.assertEqual({"minimum": 0, "maximum": 2}, effect["count"])
+        self.assertTrue(effect["reveal"])
+        spec = SearchAllocationSpec.from_effect(effect)
+        self.assertEqual(("battlefield", "hand"), spec.destinations(("a", "b")))
+        for change in ({"first_tapped": False}, {"first_count": 2}):
+            with self.assertRaises(ValueError):
+                replace(spec, **change)
+        for change in ({"reveal": False}, {"optional_count": False}, {"count": 3}):
+            with self.assertRaises(ValueError):
+                replace(spec, search=replace(spec.search, **change))
+
+    def _board(self, seed, *, mana):
+        game = self.session(seed)
+        game.state.config.semantic_policy = "trusted_only"
+        source = self.add(game.engine, self.record.name, ref="masked-plant", zone="hand")
+        self.add(game.engine, "Savannah", ref="controlled-dual").tapped = True
+        self.add(game.engine, "Forest", seat="B", ref="enemy-forest")
+        cards = [self.add(game.engine, name, zone="library", ref=f"library-option-{i}")
+                 for i, name in enumerate(("Forest", "Temple Garden", "Stomping Ground", "Mountain"))]
+        reply = self.add(game.engine, "Unsummon", seat="B", zone="hand", ref="response")
+        game.state.players["B"].mana_pool.update({"U": 1})
+        scenario.prepare_checkpoint(self, game, source, cards[1], cards[2], mana=mana)
+        return game, source, cards, reply
+
+    def _disguise(self, game, source):
+        actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        cast, = (a for a in actions if a["id"] == "cast-disguise:" + source.ref)
+        command = {"action_id": cast["id"], "pay": "manual", "payment": {"C": 3}}
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
+        scenario.accepted_action(self, game.act, "pilot:A", command)
+        self.assertEqual(3, game.state.stack[-1].context["mana_spent_total"])
+        current = game.state.cards[source.object_id]
+        self.assertTrue(current.face_down)
+        data = game.engine._effective_card_data(current)
+        self.assertEqual(("", "", 0, "Creature", "2", "2"), tuple(
+            data[key] for key in ("name", "mana_cost", "mana_value", "type_line", "power", "toughness")
+        ))
+        self.assertNotIn(self.record.name, json.dumps(game.packet("pilot:B", full=True)))
+        self.assertIn(self.record.name, json.dumps(game.packet("pilot:A", full=True)["state"]))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:A",
+                                                    {"action_id": "turn-face-up:" + current.ref})
+        self.resolve_top(game)
+        self.assertFalse(game.state.stack)
+        self.assertEqual((2, 2), self._stats(game, source))
+        self.assertNotIn(self.record.name, json.dumps(game.packet("pilot:B", full=True)))
+        self.priority(game, "A")
+
+    @staticmethod
+    def _stats(game, card):
+        return tuple(game.engine._numeric_stat(card.object_id, key) for key in ("power", "toughness"))
+
+    def test_normal_entry_has_live_forest_stats_without_a_search(self):
+        game, source, _, _ = self._board(8635200, mana={"C": 1, "G": 1})
+        before = game.state.players["A"].stats.get("shuffle_count", 0)
+        self.cast_for(game, "A", source)
+        self.resolve_top(game)
+        self.assertFalse(game.state.stack)
+        self.assertFalse(game.state.cards[source.object_id].face_down)
+        self.assertEqual((1, 1), self._stats(game, source))
+        self.assertEqual(before, game.state.players["A"].stats.get("shuffle_count", 0))
+        self.replay(game, load=True)
+
+    def test_unaffordable_turn_up_preserves_disguise_and_ward(self):
+        game, source, _, reply = self._board(8635201, mana={"C": 3})
+        self._disguise(game, source)
+        current = game.state.cards[source.object_id]
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:A",
+                                                    {"action_id": "turn-face-up:" + current.ref, "pay": "auto"})
+        self.cast_for(game, "B", reply, [current.ref])
+        wards = [item for item in game.state.stack if item.semantic_key == "builtin:ward"]
+        wards.extend(item for batch in game.state.pending_trigger_batches for item in batch.items
+                     if item.semantic_key == "builtin:ward")
+        ward, = wards
+        self.assertEqual(2, ward.context["cost"]["GENERIC"])
+        self.assertTrue(game.state.cards[source.object_id].face_down)
+        self.replay(game, load=True)
+
+    def _search(self, seed):
+        game, source, cards, _ = self._board(seed, mana={"C": 7, "G": 1})
+        self._disguise(game, source)
+        current = game.state.cards[source.object_id]
+        incarnation = current.logical_object_id
+        actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        offer, = (a for a in actions if a["id"] == "turn-face-up:" + current.ref)
+        self.assertEqual((4, 1), (offer["requirements"]["GENERIC"], offer["requirements"]["G"]))
+        command = {"action_id": offer["id"], "pay": "auto"}
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:A",
+                                                    {**command, "action_id": "turn-face-up:controlled-dual"})
+        scenario.accepted_action(self, game.act, "pilot:A", command)
+        current = game.state.cards[source.object_id]
+        self.assertFalse(current.face_down)
+        self.assertFalse(current.tapped)
+        self.assertEqual(incarnation, current.logical_object_id)
+        self.assertFalse(any(game.state.players["A"].mana_pool.values()))
+        self.assertEqual((1, 1), self._stats(game, source))
+        trigger, = game.state.stack
+        self.assertEqual(source.object_id, trigger.source_object_id)
+        self.assertIn(self.record.name, json.dumps(game.packet("pilot:B", full=True)))
+        self.assertEqual("priority", game.state.pending_decision.kind)
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:A", command)
+        self.assertEqual("semantic.search", self.resolve(game).kind)
+        decision = game.packet("pilot:A", full=True)["decision"]
+        choose, = (a for a in decision["legal_actions"] if a["id"] == "choose")
+        schema = choose["choice_schema"]
+        self.assertEqual((0, 2, "destination_groups"), (schema["minimum"], schema["maximum"], schema["order"]))
+        self.assertTrue(next(f for f in choose["form"]["fields"] if f["name"] == "search_cards")["ordered"])
+        self.assertEqual({c.ref for c in cards[:3]}, set(schema["legal_refs"]))
+        for seat in "BCD":
+            public = json.dumps(game.packet("pilot:" + seat, full=True))
+            for card in cards:
+                self.assertNotIn(card.ref, public)
+        return game, source, cards
+
+    def test_zero_one_and_two_finds_always_shuffle_and_only_first_enters_tapped(self):
+        for count in range(3):
+            with self.subTest(count=count):
+                game, source, cards = self._search(8635210 + count)
+                before = game.state.players["A"].stats.get("shuffle_count", 0)
+                refs = [c.ref for c in cards[:count]]
+                command = {"action_id": "choose", "search_cards": refs}
+                assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
+                for bad in ([cards[3].ref], [cards[0].ref] * 2, [c.ref for c in cards[:3]]):
+                    assert_rejected_action_preserves_state_hash(self, game, "pilot:A", {**command, "search_cards": bad})
+                game = self.replay(game, load=True)
+                scenario.accepted_action(self, game.act, "pilot:A", command)
+                self.assertEqual(before + 1, game.state.players["A"].stats["shuffle_count"])
+                first, second = (game.state.cards[c.object_id] for c in cards[:2])
+                self.assertEqual("battlefield" if count else "library", first.zone)
+                self.assertEqual(bool(count), first.tapped)
+                self.assertEqual("hand" if count == 2 else "library", second.zone)
+                expected = 2 if count else 1
+                self.assertEqual((expected, expected), self._stats(game, source))
+                self.assertEqual(40, game.state.players["A"].life)
+                packet = json.dumps(game.packet("pilot:B", full=True))
+                for card in cards[count:]:
+                    self.assertNotIn(card.ref, packet)
+                if count == 2:
+                    self.assertIn(second.ref, packet)
+                self.replay(game, load=True)
+
+    def test_only_entering_nonbasic_offers_payment_after_reveal_and_still_enters_tapped(self):
+        for pay in (False, True):
+            with self.subTest(pay=pay):
+                game, source, cards = self._search(8635220 + int(pay))
+                before = game.state.players["A"].stats.get("shuffle_count", 0)
+                first, second = cards[2], cards[1]
+                command = {"action_id": "choose", "search_cards": [first.ref, second.ref]}
+                assert_rejected_action_preserves_state_hash(self, game, "pilot:A",
+                                                            {**command, "forest_entry_paid_refs": [second.ref]})
+                scenario.accepted_action(self, game.act, "pilot:A", command)
+                self.assertEqual("semantic.choice", game.state.pending_decision.kind)
+                self.assertEqual(before, game.state.players["A"].stats.get("shuffle_count", 0))
+                self.assertEqual(["library", "library"], [game.state.cards[c.object_id].zone for c in (first, second)])
+                observer = game.packet("pilot:B", full=True)
+                self.assertIsNone(observer["decision"])
+                for card in (first, second):
+                    self.assertIn(card.printed_name, json.dumps(observer))
+                self.assertNotIn(cards[0].ref, json.dumps(observer))
+                game = self.replay(game, load=True)
+                options = game.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
+                self.assertEqual({"Pay no life", "Pay 2 life for Stomping Ground"}, {o["label"] for o in options})
+                label = "Pay 2 life for Stomping Ground" if pay else "Pay no life"
+                answer = {"action_id": "choose", "choice": next(o["id"] for o in options if o["label"] == label)}
+                assert_rejected_action_preserves_state_hash(self, game, "pilot:B", answer)
+                scenario.accepted_action(self, game.act, "pilot:A", answer)
+                self.assertEqual(38 if pay else 40, game.state.players["A"].life)
+                self.assertEqual(before + 1, game.state.players["A"].stats["shuffle_count"])
+                self.assertEqual("battlefield", game.state.cards[first.object_id].zone)
+                self.assertTrue(game.state.cards[first.object_id].tapped)
+                self.assertEqual("hand", game.state.cards[second.object_id].zone)
+                self.assertEqual((2, 2), self._stats(game, source))
+                self.replay(game, load=True)
 
 
 class SearchAllocationNativeTests(InheritedNativeFixture, unittest.TestCase):

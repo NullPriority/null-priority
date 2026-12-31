@@ -1245,6 +1245,18 @@ fn evaluate_amount<'py>(
             (spec, item),
             None,
         ),
+        "target_opponent_hand_excess" => {
+            let controller = item.getattr("controller")?;
+            if controller.eq(hand_target)? {
+                return Err(query_amount_error(
+                    py,
+                    "Hand difference requires an opponent",
+                ));
+            }
+            let opposing = current_hand_count(host, hand_target)?;
+            let own = current_hand_count(host, &controller)?;
+            Ok(opposing.saturating_sub(own).into_pyobject(py)?.into_any())
+        }
         "target_player_hand_count" => call(
             py,
             OWNER,
@@ -1360,7 +1372,10 @@ fn resolve_amount<'py>(
     if !event_facts.is_none() {
         identity.set_item("cast_spell", &event_facts)?
     }
-    let hand_target = if origin == "target_player_hand_count" {
+    let hand_target = if matches!(
+        origin.as_str(),
+        "target_player_hand_count" | "target_opponent_hand_excess"
+    ) {
         hand_count_target(item, &spec)?
     } else {
         py.None().into_bound(py)

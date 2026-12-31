@@ -14,13 +14,12 @@ from quorune.semantic_runtime.context import SemanticNodeError
 from quorune.rules.casting.surcharge_flash_costs import mana_surcharge_flash_variants
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from dataclasses import replace
 from scripts.build_test_database import build_fixture_database
 import test_target_recipient_results as recipients
+from fixture_db_support import attach_fixture_db_deck
 
 
 class FlashSurchargeCompilerTests(unittest.TestCase):
@@ -106,9 +105,7 @@ class FlashSurchargeNativeTests(InheritedNativeFixture,unittest.TestCase):
         base['cards']=[row for row in base['cards'] if row['name']=='Generic Bound Plains'];base['rulings']=[]
         basic=Path(cls.temporary.name)/'basic.json';basic.write_text(json.dumps(base),encoding='utf-8')
         build_fixture_database([basic,ROOT/'tests/fixtures/flash-surcharge-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Surcharge timing',[DeckEntry('Sliver Hivelord',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Sliver Hivelord'])
+        attach_fixture_db_deck(cls, path, 'Surcharge timing', commander='Sliver Hivelord')
 
     def offers(self,s):
         return s.packet('pilot:A',full=True)['decision']['ctx']['legal']['actions']

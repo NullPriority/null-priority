@@ -19,6 +19,7 @@ from test_qualified_zone_event_queries import query_record
 import test_bound_effect_programs as witnesses
 import test_counter_placement_events as counter_witnesses
 from native_database_fixture import native_database_teardown, finish_bound_native_database
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 class ExtortCompilerTests(unittest.TestCase):
@@ -82,6 +83,7 @@ class ExtortCompilerTests(unittest.TestCase):
             with self.assertRaises(SemanticChoiceError):IntentResultAmount(*args)
 
 
+@bind_witness_methods(witnesses.BoundEffectProgramRuntimeTests, "session", "add", "ready", "checkpoint", "replay")
 class ExtortRuntimeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -91,11 +93,6 @@ class ExtortRuntimeTests(unittest.TestCase):
                                 ROOT/'tests/fixtures/precons-finish-cards.json'], path)
         finish_bound_native_database(cls, path, deck_name='Extort')
     tearDownClass = native_database_teardown()
-    session=witnesses.BoundEffectProgramRuntimeTests.session
-    add=witnesses.BoundEffectProgramRuntimeTests.add
-    ready=witnesses.BoundEffectProgramRuntimeTests.ready
-    checkpoint=witnesses.BoundEffectProgramRuntimeTests.checkpoint
-    replay=witnesses.BoundEffectProgramRuntimeTests.replay
     resolve=counter_witnesses.CounterPlacementEventRuntimeTests.resolve
     order_triggers=counter_witnesses.CounterPlacementEventRuntimeTests.order_triggers
 

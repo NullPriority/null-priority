@@ -356,7 +356,7 @@
           "kind": "triggered_ability",
           "active_zone": "battlefield",
           "event": null,
-          "lowerable": true,
+          "lowerable": false,
           "template_id": "kw2-judoon-chapter-one-ward-token-v1",
           "effects": [],
           "handlers": [
@@ -425,7 +425,10 @@
             "mechanics",
             "target_schema"
           ],
-          "reason": "capability pending registration for kw2-judoon-chapter-one-ward-token-v1"
+          "reason": "Execution unavailable. Unknown runtime handler ID 'token.creation.saga-chapter-ward.v1'.",
+          "runtime_coverage": [
+            "requires_effect_lowering"
+          ]
         }
       ]
     },

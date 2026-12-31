@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
-import { projectedPacket, startPlaytestPod } from "./support/playtest";
-import { openGameMenu } from "./support/startup";
+import { projectedPacket, startPlaytestPod } from "./support/playtest.ts";
+import { openGameMenu } from "./support/startup.ts";
+import { disableAutoPass } from "./support/tableAuth.ts";
 
 test("@browser-lifecycle a pilot privately bookmarks a decision while the profile history stays hidden", async ({ browser }) => {
   test.setTimeout(120_000);
@@ -10,12 +11,7 @@ test("@browser-lifecycle a pilot privately bookmarks a decision while the profil
   ], 74611, { width: 1440, height: 820 }, undefined, async (page) => {
     await page.context().route("**/api/v1/cards/*/image?*", (route) => route.abort());
   }, async (owner) => {
-    await owner.evaluate(async () => {
-      const module = "/src/api.ts";
-      const { api } = await import(module);
-      const { guest_id: guest } = await api.tableSettings();
-      await api.updateTableSettings(guest, { preferences: { autoPass: false } });
-    });
+    await disableAutoPass(owner);
   });
   try {
     const before = await projectedPacket(host);

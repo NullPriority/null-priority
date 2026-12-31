@@ -66,10 +66,14 @@
             "trigger.combat_damage.ramirez_pirates_exile_cast_while_exiled",
             "trigger.event.normalized_damage",
             "trigger.placement.apnap",
-            "zone.impulse_access.combat_damage_recipient_cast"
+            "zone.change.destination_replacement"
           ],
           "lowerable": true,
-          "reason": "Stage B runtime wired via collect_ramirez_combat_damage_triggers and RamirezPirateExileCastHandler; awaiting trust promotion of trigger.combat_damage.ramirez_pirates_exile_cast_while_exiled."
+          "reason": "Group actual Pirate combat hits by player and event batch, then grant normal spell-only access to the new exile incarnation.",
+          "runtime_coverage": [
+            "one_or_more_event_batch",
+            "current_ability_fragment_required"
+          ]
         }
       ]
     },

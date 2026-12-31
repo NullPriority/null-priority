@@ -11,12 +11,10 @@ from unittest import TestCase
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
 from quorune.compiler.program_generation import generated_programs
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.fixed_token_production import gold_token_effect, treasure_token_effect
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.mana_pool_payment import PoolManaUnit
 from quorune.source_entry_cast_information import (
     PAID_TREASURE_CONDITION_MECHANIC,
@@ -26,6 +24,7 @@ from quorune.source_entry_cast_information import (
 )
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
+from fixture_db_support import attach_fixture_db_deck
 
 
 PROFILE = "commander_review"
@@ -94,14 +93,7 @@ class TreasureEntryCardTests(InheritedNativeFixture, TestCase):
             ],
             database,
         )
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition(
-            "PRW4 Treasure Entry",
-            [DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30)],
-            [commander],
-        )
+        attach_fixture_db_deck(cls, database, 'PRW4 Treasure Entry')
 
     tearDownClass = native_database_teardown()
 

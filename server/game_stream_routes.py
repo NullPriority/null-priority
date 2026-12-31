@@ -15,6 +15,7 @@ from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from quorune.runtime import GameActor, GameActorClosed, GameActorUnavailable
 
 from .game_reconnect_presence import BrowserGameReconnect
+from .sealed_print_delivery import attach_visible_prints, pool as print_pool
 from .projection_text import DISPLAY_TEXT_PROTOCOL, projection_with_display_text
 from .request_auth import COOKIE_NAME, TAB_ID_RE, TAB_PROTOCOL_PREFIX, _tab_cookie_name, _websocket_origin_allowed
 from .store import ServerStore, StoreForbidden, StoreNotFound
@@ -38,6 +39,7 @@ class _StreamAccess:
     token: str = field(repr=False)
     guest_id: str
     membership: Mapping[str, Any]
+    prints: dict = field(default_factory=dict, compare=False, repr=False)
 
     def require_current_credential(self) -> None:
         if self.store.authenticate(self.token)["guest_id"] != self.guest_id:
@@ -103,6 +105,60 @@ async def _close_stream_access_lost(websocket: WebSocket) -> None:
     await websocket.close(code=4401, reason="Game access lost")
 
 
+async def _send_live_projection(
+    websocket: WebSocket,
+    runtime: ServerRuntime,
+    access: _StreamAccess,
+    reconnect: BrowserGameReconnect,
+    *,
+    principal: str,
+    cursor_key: str,
+    actor: GameActor | None,
+    resident: bool,
+    tab_id: str | None,
+    display_text: bool,
+    full: bool = False,
+) -> dict[str, Any]:
+    game_id, membership = access.game_id, access.membership
+    started_at_ns = perf_counter_ns()
+    access.require_current_membership()
+    observation_started_at_ns = perf_counter_ns()
+    if resident:
+        capture = await runtime.observe_resident_game(
+            game_id, access.token, access.guest_id, membership, cursor_key, full=full,
+        )
+    else:
+        assert actor is not None
+        previews = print_pool(runtime)
+        has_prints = (principal != "spectator" and previews and previews.current(
+            membership["room_id"], game_id, (access.guest_id, membership["seat"])
+        ))
+        capture = await actor.observe(
+            principal, full=full, cursor_key=cursor_key, include_lifecycle=True, include_token_art=True,
+            **({"include_print_faces": True} if has_prints else {}),
+        )
+        if runtime._game_actor(game_id) is not actor:
+            raise GameActorClosed("The match timeline changed during observation")
+    actor_observation_ns = perf_counter_ns() - observation_started_at_ns
+    game = runtime.describe_game(game_id, access.guest_id, capture["lifecycle"])
+    if game["spectator"] != membership["spectator"] or game["seat"] != membership["seat"]:
+        raise StoreForbidden("Game membership changed during the connection")
+    packet = capture["packet"]
+    art = capture.get("token_art")
+    access.require_current_credential()
+    reconnect.observe(packet["principal"])
+    decision = packet.get("decision")
+    if actor is not None and tab_id is not None and packet["principal"] == principal and isinstance(decision, Mapping):
+        decision_id = decision.get("id")
+        if isinstance(decision_id, str):
+            actor.mark_stream_send(principal, decision_id, tab_id, started_at_ns=started_at_ns,
+                                   actor_observation_ns=actor_observation_ns)
+    frame = {"type": "projection", "packet": packet, "game": game, **({"token_art": art} if art else {})}
+    attach_visible_prints(runtime, access, capture, frame)
+    await websocket.send_json(projection_with_display_text(frame, display_text))
+    return packet
+
+
 async def _serve_live_game_stream(
     websocket: WebSocket,
     runtime: ServerRuntime,
@@ -126,37 +182,11 @@ async def _serve_live_game_stream(
     version = runtime.hub.version(game_id)
 
     async def send_projection(*, full: bool = False) -> dict[str, Any]:
-        started_at_ns = perf_counter_ns()
-        access.require_current_membership()
-        observation_started_at_ns = perf_counter_ns()
-        if resident:
-            capture = await runtime.observe_resident_game(
-                game_id, access.token, access.guest_id, membership, cursor_key, full=full,
-            )
-        else:
-            assert actor is not None
-            capture = await actor.observe(
-                principal, full=full, cursor_key=cursor_key, include_lifecycle=True, include_token_art=True,
-            )
-            if runtime._game_actor(game_id) is not actor:
-                raise GameActorClosed("The match timeline changed during observation")
-        actor_observation_ns = perf_counter_ns() - observation_started_at_ns
-        game = runtime.describe_game(game_id, access.guest_id, capture["lifecycle"])
-        if game["spectator"] != membership["spectator"] or game["seat"] != membership["seat"]:
-            raise StoreForbidden("Game membership changed during the connection")
-        packet = capture["packet"]
-        art = capture.get("token_art")
-        access.require_current_credential()
-        reconnect.observe(packet["principal"])
-        decision = packet.get("decision")
-        if actor is not None and tab_id is not None and packet["principal"] == principal and isinstance(decision, Mapping):
-            decision_id = decision.get("id")
-            if isinstance(decision_id, str):
-                actor.mark_stream_send(principal, decision_id, tab_id, started_at_ns=started_at_ns,
-                                       actor_observation_ns=actor_observation_ns)
-        frame = {"type": "projection", "packet": packet, "game": game, **({"token_art": art} if art else {})}
-        await websocket.send_json(projection_with_display_text(frame, display_text))
-        return packet
+        return await _send_live_projection(
+            websocket, runtime, access, reconnect,
+            principal=principal, cursor_key=cursor_key, actor=actor,
+            resident=resident, tab_id=tab_id, display_text=display_text, full=full,
+        )
 
     receive_task = None
     hub_task = None

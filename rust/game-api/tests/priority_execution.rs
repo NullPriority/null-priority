@@ -735,3 +735,121 @@ fn exercise_http_priority(advance: bool) {
     );
     receiver.join().unwrap();
 }
+
+fn directional_checkpoint(
+    direction: Option<Value>,
+    a_live: bool,
+    waiting: bool,
+) -> null_priority_game_api::VerifiedCheckpoint {
+    use null_priority_game_api::GameRecordDirectory;
+    use serde_json::json;
+
+    let temp = tempfile::tempdir().unwrap();
+    let game = "direction-001";
+    let directory = temp.path().join(game);
+    fs::create_dir(&directory).unwrap();
+    let mut state = json!({
+        "game_id":game, "revision":2, "events":[], "capabilities":{},
+        "turn_order":["A","B","C","D"], "priority_player":"B",
+        "players":{"A":{"in_game":a_live},"B":{},"C":{},"D":{}},
+        "priority_passes":[], "stack":[], "action_opportunities":[]
+    });
+    if waiting {
+        state["stack"] = json!([{"ref":"S1"}]);
+    }
+    if let Some(value) = direction {
+        state["turn_direction"] = value;
+    }
+    let digest = ring::digest::digest(&ring::digest::SHA256, &serde_json::to_vec(&state).unwrap());
+    let hash: String = digest
+        .as_ref()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    let manifest = json!({"schema_version":3,"game_id":game,"final_state_hash":hash});
+    let checkpoint = json!({
+        "schema_version":3, "kind":"authoritative-checkpoint", "state_hash":hash, "state":state,
+    });
+    fs::write(
+        directory.join("manifest.json"),
+        serde_json::to_vec(&manifest).unwrap(),
+    )
+    .unwrap();
+    fs::write(
+        directory.join("checkpoint.json"),
+        serde_json::to_vec(&checkpoint).unwrap(),
+    )
+    .unwrap();
+    GameRecordDirectory::open(temp.path(), game)
+        .unwrap()
+        .read_verified_checkpoint()
+        .unwrap()
+}
+
+#[test]
+fn priority_uses_direction_from_verified_record_without_reseating() {
+    use null_priority_game_api::PriorityWindow;
+    use serde_json::json;
+
+    for (direction, live, expected) in [
+        (None, true, "C"),
+        (Some(json!({"version":1,"reversals":1})), true, "A"),
+        (Some(json!({"version":1,"reversals":1})), false, "D"),
+        (Some(json!({"version":1,"reversals":2})), false, "C"),
+    ] {
+        let before = directional_checkpoint(direction, live, false);
+        let mut window = PriorityWindow::from_checkpoint(&before).unwrap();
+        let outcome = window.pass("B", false).unwrap();
+        assert_eq!(
+            outcome.followup,
+            PriorityFollowup::GivePriority(expected.to_owned())
+        );
+        let physical: Value =
+            serde_json::from_str(before.state_member("turn_order").unwrap().get()).unwrap();
+        assert_eq!(physical, json!(["A", "B", "C", "D"]));
+    }
+
+    for waiting in [false, true] {
+        let checkpoint =
+            directional_checkpoint(Some(json!({"version":1,"reversals":1})), true, waiting);
+        let mut window = PriorityWindow::from_checkpoint(&checkpoint).unwrap();
+        let order = ["B", "A", "D", "C"];
+        for (index, seat) in order.iter().enumerate() {
+            assert_eq!(window.round().seat(), Some(*seat));
+            assert_eq!(window.round().passes(), &order[..index]);
+            let result = window.pass(seat, index % 2 == 1).unwrap();
+            let expected = match order.get(index + 1) {
+                Some(next) => PriorityFollowup::GivePriority((*next).to_owned()),
+                None if waiting => PriorityFollowup::ResolveStack,
+                None => PriorityFollowup::AdvanceStep,
+            };
+            assert_eq!(result.followup, expected);
+        }
+        assert_eq!(window.round().seat(), None);
+        assert!(window.round().passes().is_empty());
+    }
+}
+
+#[test]
+fn priority_rejects_noncanonical_direction_before_use() {
+    use null_priority_game_api::PriorityWindow;
+    use serde_json::json;
+
+    for bad in [
+        json!({"version":1,"reversals":9223372036854775808u64}),
+        json!({"version":true,"reversals":1}),
+        json!({"version":1,"reversals":"1"}),
+        Value::Null,
+        json!([1, 1]),
+        json!({}),
+        json!({"version":1,"reversals":true}),
+        json!({"version":2,"reversals":1}),
+        json!({"version":1,"reversals":1.5}),
+        json!({"version":1,"reversals":0}),
+        json!({"version":1,"reversals":-1}),
+        json!({"version":1,"reversals":1,"seat":"D"}),
+    ] {
+        let before = directional_checkpoint(Some(bad), true, false);
+        assert!(PriorityWindow::from_checkpoint(&before).is_err());
+    }
+}

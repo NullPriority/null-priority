@@ -56,17 +56,14 @@ class ModalKeywordCompilerTests(unittest.TestCase):
 
     def test_withdrawing_either_existing_owner_keeps_the_complete_source_closed(self):
         from copy import deepcopy
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from scripts.update_capability_evidence import discover_tests
         declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json');known=set(discover_tests(ROOT).values())
         original=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         record=replace(optional_record(MODAL+'\n'+REINFORCE),keywords=('Reinforce',))
         def compile_with(value):
-            registry=CapabilityRegistry(value)
-            index=build_index(registry_value=value,declaration_source=declarations,discovered_test_ids=known)
-            registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+            registry = build_verified_capability_registry(value, declaration_source=declarations, discovered_test_ids=known)
             return compile_oracle_card(record,capability_registry=registry)
         self.assertEqual('exact',compile_with(original).status)
         for missing in ('choice.modal.fixed_one','activation.counter_keyword.fixed','activation.source_zone_change.fixed'):

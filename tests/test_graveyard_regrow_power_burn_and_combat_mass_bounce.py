@@ -3,15 +3,15 @@ handlers, and wire specs.
 """
 from __future__ import annotations
 
-from fixture_event_log import append_mapping_fixture_event
-import json
+from stack_item_support import make_stack_item
+
 import unittest
 from pathlib import Path
 from typing import Any
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
-from quorune.model import CardInstance, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, GameState, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import (
@@ -51,6 +51,9 @@ from quorune.semantic_runtime.graveyard_regrow_power_burn_and_combat_mass_bounce
     qualifying_restore_the_peace_creatures,
 )
 from tests.common import resolve_pinned_card_db
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
+from runtime_assertion_support import make_basic_state
+from stub_state_support import MappingFixtureHost
 
 _PINNED_CANDIDATE_DB = Path(
     r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3"
@@ -64,21 +67,7 @@ def _open_card_db() -> CardDatabase:
     return CardDatabase(_PINNED_CANDIDATE_DB)
 
 
-class _FakeHost:
-    def __init__(self, state: GameState) -> None:
-        self.state = state
-        self.active_seats = tuple(state.turn_order)
-        self.events: list[dict[str, Any]] = []
-
-    def _log(
-        self,
-        actor: str,
-        code: str,
-        summary: str,
-        details: dict[str, Any] | None = None,
-    ) -> None:
-        append_mapping_fixture_event(self, actor, code, summary, details)
-
+class _FakeHost(MappingFixtureHost):
     def _effective_card_data(self, card: Any) -> dict[str, Any]:
         ann = getattr(card, "annotations", None) or {}
         tl = ann.get("type_line") or getattr(card, "type_line", "")
@@ -95,24 +84,7 @@ def _make_state(
     *,
     starting_life: int = 20,
 ) -> GameState:
-    players = {
-        seat: PlayerState(seat=seat, name=seat, in_game=True, life=starting_life)
-        for seat in seats
-    }
-    state = GameState(
-        game_id="test-regrow-burn-combat-bounce",
-        config=GameConfig(),
-        players=players,
-        turn_order=list(seats),
-        cards={},
-        deck_names={seat: f"deck-{seat}" for seat in seats},
-        commander_oracle_ids={seat: [] for seat in seats},
-        current_turn=None,
-        last_normal_turn_player=None,
-    )
-    state.active_player = seats[0]
-    state.turn_sequence = 2
-    return state
+    return make_basic_state('test-regrow-burn-combat-bounce', seats=seats, active_player=seats[0], seed=None, turn_sequence=2, life=starting_life)
 
 
 def _add_card(
@@ -138,31 +110,28 @@ def _add_card(
         ann["power"] = power
     if dealt_damage_this_turn:
         ann["dealt_damage_this_turn"] = True
-    card = CardInstance(
+    card = _build_card_instance(
         object_id=ref,
         ref=ref,
-        oracle_id=oracle_id or f"oid-{ref}",
+        oracle_id=oracle_id or f'oid-{ref}',
         printed_name=name,
+        zone=zone,
         owner=owner,
         controller=ctrl,
-        zone=zone,
-        tapped=False,
-        phased_out=phased_out,
-        marked_damage=marked_damage,
         annotations=ann,
+        marked_damage=marked_damage,
+        phased_out=phased_out,
     )
+    card = place_zone_card(state, card, seat=card.owner, if_present=True, key_by='ref')
     if loyalty:
-        setattr(card, "loyalty", loyalty)
+        setattr(card, 'loyalty', loyalty)
     if defense:
-        setattr(card, "defense", defense)
-    state.cards[ref] = card
-    if zone in state.players[owner].zones:
-        state.players[owner].zones[zone].append(ref)
+        setattr(card, 'defense', defense)
     return card
 
 
 def _stack_item(ref: str, controller: str, name: str) -> StackItem:
-    return StackItem(
+    return make_stack_item(
         stack_id=f"stack-{ref}",
         ref=ref,
         kind="spell",

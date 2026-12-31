@@ -13,6 +13,8 @@ class PriorityScopeState(Protocol):
     """Read-only rules inputs used to bind consent to native priority."""
 
     @property
+    def turn_reversal_count(self) -> int: ...
+    @property
     def active_player(self) -> str | None: ...
     @property
     def priority_player(self) -> str | None: ...
@@ -72,7 +74,11 @@ def observed_stack_targets(raw: Any) -> tuple[str, ...] | None:
 
 
 def priority_order_from(state: PriorityScopeState, first_seat: str | None) -> tuple[str, ...]:
+    from .turn_direction import directed_participants
+
     active = tuple(state.active_seats())
+    if getattr(state, "turn_reversal_count", 0):
+        _, active = directed_participants(state, active)
     if first_seat not in active:
         return ()
     offset = active.index(first_seat)
@@ -191,7 +197,7 @@ class WitnessedPassRound:
             not state.game_over
             and state.priority_epoch == self.epoch
             and (state.turn_sequence, state.phase, state.step) == self.clock
-            and set(state.active_seats()) == set(self.order)
+            and bool(self.order) and self.order == priority_order_from(state, self.order[0])
             and self.order[:len(passes) + 1] == (*passes, seat)
             and tuple(item.ref for item in state.stack) == self.stack
         )
@@ -399,6 +405,8 @@ class ObservedPriorityScope:
         order = set(self.pass_order)
         if (state.game_over or (state.turn_sequence, state.phase, state.step) != (self.turn, self.phase, self.step)
                 or (not order.issubset(active) if self.trigger_pass_prefix else active != order)
+                or not self.pass_order
+                or self.pass_order != priority_order_from(state, self.pass_order[0])[:len(self.pass_order)]
                 or self.pass_order[:len(passes) + 1] != (*passes, seat)
                 or len(state.stack) != lower_count + 1
                 or tuple(item.ref for item in state.stack[:lower_count]) != self.lower_stack):

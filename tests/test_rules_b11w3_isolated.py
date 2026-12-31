@@ -5,6 +5,8 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
+from fake_query_host_support import RecordingCardHost
+
 from quorune.defined_token_faces import (
     DEFINED_TOKEN_ACTIVE_FACE_FIELD,
     DEFINED_TOKEN_FACES_FIELD,
@@ -23,7 +25,6 @@ from quorune.life_gain_permission import LifeGainPermissionSnapshot
 from quorune.player_result_events import (
     LifeGainEvent,
     PlayerResultEventError,
-    dispatch_life_gain_event,
     dispatch_life_gain_records,
     dispatch_prevention_life_gain_event,
 )
@@ -41,6 +42,7 @@ from quorune.token_copy_faces import (
     copied_object_oracle_id,
     spell_copy_characteristics,
 )
+from stub_state_support import StubFiveZonePlayer
 
 
 def _life_gain_replacement(
@@ -74,10 +76,7 @@ class _StubTurnHistory:
     events: list[_StubTurnHistoryEvent] = field(default_factory=list)
 
 
-@dataclass
-class _StubPlayer:
-    life: int = 40
-    in_game: bool = True
+_StubPlayer = StubFiveZonePlayer
 
 
 @dataclass
@@ -94,18 +93,14 @@ class _StubState:
         return [seat for seat, p in self.players.items() if p.in_game]
 
 
-class _LifeMatrixHost:
+class _LifeMatrixHost(RecordingCardHost):
     def __init__(self, seats: tuple[str, ...] = ("A", "B", "C", "D")) -> None:
         self.seats = list(seats)
-        self.state = _StubState(players={seat: _StubPlayer() for seat in seats})
-        self.logs: list[tuple[str | None, str, str, dict]] = []
+        super().__init__(_StubState(players={seat: _StubPlayer() for seat in seats}))
         self.dispatched: list[tuple[str, dict, dict]] = []
 
     def apnap_order(self, *, start: str | None = None) -> list[str]:
         return list(self.seats)
-
-    def _log(self, actor, code, summary, details=None, *, importance=1, changed_players=()) -> None:
-        self.logs.append((actor, code, summary, dict(details or {})))
 
     def _record_turn_history(self, kind: str, *, target: str, target_kind: str = "player", **_kwargs) -> None:
         self.state.turn_history.events.append(

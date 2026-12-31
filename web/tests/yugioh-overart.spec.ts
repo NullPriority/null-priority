@@ -1,6 +1,8 @@
+import { allowArtwork } from "./support/personalModel";
 import { readFile, writeFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
-import { chooseManaOutline } from "../src/overartFinish";
+import { chooseManaOutline } from "../src/overartFinish.ts";
+import { openDeckTextImport } from "./support/tableAuth.ts";
 
 test("adapts the shared mana outline to light, dark, and mixed artwork", () => {
   const light = chooseManaOutline([[242, 224, 186], [212, 196, 170], [230, 215, 187]]);
@@ -74,14 +76,12 @@ test("extends the selected Yu-Gi-Oh! source and applies the pinned MTG face", as
   const blankFile = process.env.QUORUNE_OVERART_PROOF_BLANK;
   const extendedFile = process.env.QUORUNE_OVERART_PROOF_EXTENDED;
   await page.route("**/api/v1/cards/*/image?*", route => route.abort());
+  await allowArtwork(page);
   await page.goto("/");
   await page.getByTestId("display-name").fill("Overart reviewer");
   await page.getByTestId("create-guest").click();
   await page.getByRole("link", { name: "Decks", exact: true }).click();
-  const workspace = page.getByRole("region", { name: "Deck workspace", exact: true });
-  await workspace.getByLabel("Deck name", { exact: true }).fill(deckName);
-  await workspace.getByRole("button", { name: "Text and import", exact: true }).click();
-  await workspace.getByRole("button", { name: "Deck text or JSON", exact: true }).click();
+  const workspace = await openDeckTextImport(page, deckName);
   const leader = sourceFile ? "The First Sliver" : "Yargle and Multani";
   await workspace.getByLabel("Deck text or Null Priority JSON").fill(
     "Commander:\n1 " + leader + "\nMainboard:\n1 " + canonical + "\n98 Swamp",

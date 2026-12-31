@@ -21,6 +21,7 @@ from ..semantic_runtime.damage_removal_04_runtime import (
     HARSH_MERCY_OP,
     HarshMercyDestroyIntent,
 )
+from .handler_mixins import TeamworkKeywordCastTimeHandlerMixin
 from .model import (
     ObjectChoice,
     ScalarChoice,
@@ -28,8 +29,12 @@ from .model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    intent_completion,
+    legal_refs_choice_context,
+    requested_preparation,
+    shared_actor_source_fallback,
 )
-from .model import automatic_preparation, intent_completion, requested_preparation
 from ..semantic_runtime.damage_removal_05_runtime import (
     TEAMWORK_KEYWORD_CAPABILITY,
     VISION_OF_LOVE_CAPABILITY,
@@ -66,8 +71,8 @@ from ..semantic_runtime.damage_removal_05_runtime import (
     legal_creatures_on_battlefield,
     legal_hand_card_refs,
 )
-from .semantic_choice_helpers_01 import shared_extract_teamwork_fields_30ac214a as _extract_teamwork_fields
-from .model import legal_refs_choice_context
+from .response_extraction import shared_extract_scalar_for_keys, shared_extract_single_for_keys
+from .payments import shared_extract_teamwork_fields_30ac214a as _extract_teamwork_fields
 
 
 # === p2_b3_09_choices ===
@@ -391,36 +396,39 @@ class GuffRewritesHistoryChoiceHandler:
 # 2. Harsh Mercy
 # ---------------------------------------------------------------------------
 
-def _harsh_mercy_state(
-    effect: Mapping[str, Any],
-    query: Any,
-) -> tuple[str, str, tuple[str, ...], tuple[tuple[str, str], ...], str | None]:
-    if effect.get("p2_b3_09_version") != 1:
-        raise SemanticChoiceError("Harsh Mercy effect version is invalid")
-    caster = effect.get("_caster")
-    stack_ref = effect.get("_stack_ref")
-    raw_order = effect.get("_order", ())
-    if type(caster) is not str or type(stack_ref) is not str:
-        raise SemanticChoiceError("Harsh Mercy effect is malformed")
-    order = tuple(str(s) for s in raw_order if type(s) is str)
-    raw_chosen = effect.get("_chosen_types", ())
-    chosen: list[tuple[str, str]] = []
-    seen: set[str] = set()
-    for row in raw_chosen:
-        if (
-            not isinstance(row, (list, tuple))
-            or len(row) != 2
-            or type(row[0]) is not str
-            or type(row[1]) is not str
-            or row[1].casefold() not in CREATURE_SUBTYPES
-        ):
-            raise SemanticChoiceError("Harsh Mercy chosen creature types are malformed")
-        seen.add(row[0])
-        chosen.append((row[0], row[1].casefold()))
+def _harsh_mercy_state(effect, query, *, stack, controller, program, pending=False):
+    from .defaults import round_source
 
+    if (set(effect) != {"op", "p2_b3_09_version", "player", "_caster", "_stack_ref", "_order", "_chosen_types"}
+            or effect["op"] != HARSH_MERCY_OP or type(effect["p2_b3_09_version"]) is not int
+            or effect["p2_b3_09_version"] != 1 or effect["_caster"] != controller or effect["_stack_ref"] != stack
+            or not isinstance(effect["_order"], (list, tuple)) or not isinstance(effect["_chosen_types"], (list, tuple))):
+        raise SemanticChoiceError("Harsh Mercy lost its original resolving spell or round")
+    round_source(query, stack, controller, program)
+    order = tuple(effect["_order"])
     active = set(query.active_seats)
-    next_player = next((seat for seat in order if seat in active and seat not in seen), None)
-    return caster, stack_ref, order, tuple(chosen), next_player
+    if (controller not in active or any(type(seat) is not str or seat not in query.seats for seat in order)
+            or len(set(order)) != len(order) or not active.issubset(order)
+            or tuple(seat for seat in order if seat in active) != tuple(query.apnap_order)):
+        raise SemanticChoiceError("Creature types must be chosen in active-player, nonactive-player order")
+
+    chosen = []
+    cursor = 0
+    for row in effect["_chosen_types"]:
+        if (not isinstance(row, (list, tuple)) or len(row) != 2 or type(row[0]) is not str
+                or type(row[1]) is not str or row[1] not in CREATURE_SUBTYPES):
+            raise SemanticChoiceError("Invalid creature type or round participant")
+        # A player who left before answering is skipped. Earlier public choices stand.
+        while cursor < len(order) and order[cursor] not in active and order[cursor] != row[0]:
+            cursor += 1
+        if cursor >= len(order) or order[cursor] != row[0]:
+            raise SemanticChoiceError("A creature type choice was repeated, skipped or reordered")
+        chosen.append(tuple(row))
+        cursor += 1
+    next_player = next((seat for seat in order[cursor:] if seat in active), None)
+    if effect["player"] != (next_player if pending else controller):
+        raise SemanticChoiceError("Unexpected creature type chooser")
+    return order, tuple(chosen), next_player
 
 
 @dataclass(frozen=True, slots=True)
@@ -429,8 +437,8 @@ class HarshMercyChoiceHandler:
     handler_id: str = HARSH_MERCY_HANDLER_ID
     schema_version: int = 1
     requires_round_responder: bool = True
-    rule_references: tuple[str, ...] = ("101.4", "205.3m", "608.2c", "701.7", "701.15")
-    capability_dependencies: tuple[str, ...] = ()
+    rule_references: tuple[str, ...] = ("101.4", "205.3m", "608.2c", "701.8", "701.19")
+    capability_dependencies: tuple[str, ...] = ("permanent.destroy.fixed_set", "permanent.destroy.regeneration_prohibition")
     continuation_fields: tuple[str, ...] = (
         "p2_b3_09_version",
         "player",
@@ -449,8 +457,16 @@ class HarshMercyChoiceHandler:
     replay_fixture: str = "harsh-mercy"
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_69",)
 
+    @staticmethod
+    def _type_choice():
+        return ScalarChoice(field_name="choice", legal_values=CANONICAL_CREATURE_TYPES,
+                            value_type="string", nonempty=True)
+
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        caster, stack_ref, order, chosen, next_player = _harsh_mercy_state(effect, context.query)
+        caster, stack_ref = context.stack_controller, context.stack_ref
+        order, chosen, next_player = _harsh_mercy_state(
+            effect, context.query, stack=stack_ref, controller=caster, program=context.semantic_program_id,
+        )
         if next_player is None:
             return automatic_preparation(
                 continuation_effect=FrozenMap(dict(effect)),
@@ -460,6 +476,7 @@ class HarshMercyChoiceHandler:
                     chosen_types=chosen,
                     reason=f"{HARSH_MERCY_NAME}:{stack_ref}",
                 ),
+                committed_effects_from_result=0,
                 reason="All players chose a creature type for Harsh Mercy.",
             )
 
@@ -476,12 +493,7 @@ class HarshMercyChoiceHandler:
         )
         return requested_preparation(
             prompt=f"{HARSH_MERCY_NAME} — {next_player}: Choose a creature type.",
-            choice=ScalarChoice(
-                field_name="choice",
-                legal_values=CANONICAL_CREATURE_TYPES,
-                value_type="string",
-                nonempty=True,
-            ),
+            choice=self._type_choice(),
             public_context=FrozenMap(
                 {
                     "card_name": HARSH_MERCY_NAME,
@@ -498,12 +510,17 @@ class HarshMercyChoiceHandler:
         response: Mapping[str, Any],
         query: Any,
     ) -> SemanticChoiceCompletion:
-        caster, stack_ref, order, chosen, next_player = _harsh_mercy_state(
-            continuation.effect, query
+        from .context import round_answer
+
+        frame = continuation.semantic_frame
+        caster, stack_ref = frame.controller, continuation.stack_ref
+        order, chosen, next_player = _harsh_mercy_state(
+            continuation.effect, query, stack=stack_ref, controller=caster,
+            program=frame.semantic_program_id, pending=True,
         )
         if next_player is None:
             raise SemanticChoiceError("All Harsh Mercy choices have already been made")
-        pick = response.get("choice")
+        pick = round_answer(response, self._type_choice())
         if type(pick) is not str:
             raise SemanticChoiceError("Harsh Mercy creature type choice must be a string")
         normalized = pick.strip().casefold()
@@ -533,37 +550,18 @@ P2_B3_09_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 # === p2_b5_25_choices ===
 def _extract_single_ref(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, (list, tuple)) and len(response) == 1 and isinstance(response[0], str):
-        return response[0]
-    if isinstance(response, Mapping):
-        for key in (
-            field_name,
-            "target_ref",
-            "artifact_ref",
-            "card_ref",
-            "object_ref",
-            "selected_ref",
-            "selected_refs",
-            "target_refs",
-            "refs",
-        ):
-            if key in response:
-                return _extract_single_ref(response[key], field_name)
-    raise SemanticChoiceError(f"Unsupported single-ref response: {type(response).__name__}")
+    return shared_extract_single_for_keys(
+        response,
+        field_name,
+        ("target_ref", "artifact_ref", "card_ref", "object_ref", "selected_ref", "selected_refs", "target_refs", "refs"),
+    )
 
 
 def _extract_scalar_value(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, Mapping):
-        for key in (field_name, "value", "choice", "mode", "option"):
-            if key in response:
-                val = response[key]
-                if isinstance(val, str):
-                    return val
-    raise SemanticChoiceError(f"Unsupported scalar choice response: {type(response).__name__}")
+    return shared_extract_scalar_for_keys(
+        response, field_name, ('value', 'choice', 'mode', 'option'),
+        error_template='Unsupported scalar choice response: {type}',
+    )
 
 
 
@@ -626,8 +624,7 @@ class VisionOfLoveChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_25_version for {VISION_OF_LOVE_NAME}"
             )
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         turn_seq = int(effect.get("turn_sequence", _current_turn_sequence(context)))
 
         artifact_refs = tuple(
@@ -693,8 +690,7 @@ class VisionOfLoveChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_25_version for {VISION_OF_LOVE_NAME}"
             )
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         turn_seq = int(effect.get("turn_sequence", _current_turn_sequence(context)))
 
         option = _extract_scalar_value(response, "option")
@@ -769,8 +765,7 @@ class VisionOfLoveSacrificeArtifactChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_25_version for {VISION_OF_LOVE_NAME}"
             )
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         turn_seq = int(effect.get("turn_sequence", _current_turn_sequence(context)))
         legal = tuple(
             effect.get("legal_artifact_refs")
@@ -819,8 +814,7 @@ class VisionOfLoveSacrificeArtifactChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_25_version for {VISION_OF_LOVE_NAME}"
             )
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         turn_seq = int(effect.get("turn_sequence", _current_turn_sequence(context)))
         legal = set(
             effect.get("legal_artifact_refs")
@@ -864,8 +858,7 @@ class VisionOfLoveDiscardCardChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_25_version for {VISION_OF_LOVE_NAME}"
             )
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         turn_seq = int(effect.get("turn_sequence", _current_turn_sequence(context)))
         legal = tuple(
             effect.get("legal_hand_refs")
@@ -918,8 +911,7 @@ class VisionOfLoveDiscardCardChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_25_version for {VISION_OF_LOVE_NAME}"
             )
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         turn_seq = int(effect.get("turn_sequence", _current_turn_sequence(context)))
         legal = set(
             effect.get("legal_hand_refs")
@@ -945,7 +937,7 @@ class VisionOfLoveDiscardCardChoiceHandler:
 # ---------------------------------------------------------------------------
 
 @dataclass(frozen=True, slots=True)
-class WidowsBiteKeywordChoiceHandler:
+class WidowsBiteKeywordChoiceHandler(TeamworkKeywordCastTimeHandlerMixin):
     operation: str = WIDOWS_BITE_KEYWORD_OP
     handler_id: str = WIDOWS_BITE_KEYWORD_HANDLER_ID
     schema_version: int = 1
@@ -955,19 +947,6 @@ class WidowsBiteKeywordChoiceHandler:
     continuation_fields: tuple[str, ...] = ()
     replay_fixture: str = "widows_bite_keyword"
 
-    def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        return automatic_preparation(
-            continuation_effect=None,
-            reason="teamwork_keyword_cast_time_cost",
-        )
-
-    def complete(
-        self,
-        effect: Mapping[str, Any],
-        response: Any,
-        context: Any,
-    ) -> SemanticChoiceCompletion:
-        return SemanticChoiceCompletion()
 
 
 # ---------------------------------------------------------------------------
@@ -1001,8 +980,7 @@ class WidowsBiteChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_25_version for {WIDOWS_BITE_NAME}"
             )
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         turn_seq = int(effect.get("turn_sequence", _current_turn_sequence(context)))
         threshold, used_teamwork, teamwork_refs, already_paid = _extract_teamwork_fields(
             effect, WIDOWS_BITE_THRESHOLD
@@ -1081,8 +1059,7 @@ class WidowsBiteChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_25_version for {WIDOWS_BITE_NAME}"
             )
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         turn_seq = int(effect.get("turn_sequence", _current_turn_sequence(context)))
         threshold, used_teamwork, teamwork_refs, already_paid = _extract_teamwork_fields(
             effect, WIDOWS_BITE_THRESHOLD
@@ -1136,8 +1113,7 @@ class WidowsBiteDeathtouchChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_25_version for {WIDOWS_BITE_NAME}"
             )
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         turn_seq = int(effect.get("turn_sequence", _current_turn_sequence(context)))
         threshold, used_teamwork, teamwork_refs, already_paid = _extract_teamwork_fields(
             effect, WIDOWS_BITE_THRESHOLD
@@ -1207,8 +1183,7 @@ class WidowsBiteDeathtouchChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_25_version for {WIDOWS_BITE_NAME}"
             )
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         turn_seq = int(effect.get("turn_sequence", _current_turn_sequence(context)))
         threshold, used_teamwork, teamwork_refs, already_paid = _extract_teamwork_fields(
             effect, WIDOWS_BITE_THRESHOLD
@@ -1264,8 +1239,7 @@ class WidowsBiteMinusTwoChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_25_version for {WIDOWS_BITE_NAME}"
             )
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         turn_seq = int(effect.get("turn_sequence", _current_turn_sequence(context)))
         threshold, used_teamwork, teamwork_refs, already_paid = _extract_teamwork_fields(
             effect, WIDOWS_BITE_THRESHOLD
@@ -1335,8 +1309,7 @@ class WidowsBiteMinusTwoChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_25_version for {WIDOWS_BITE_NAME}"
             )
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         turn_seq = int(effect.get("turn_sequence", _current_turn_sequence(context)))
         threshold, used_teamwork, teamwork_refs, already_paid = _extract_teamwork_fields(
             effect, WIDOWS_BITE_THRESHOLD

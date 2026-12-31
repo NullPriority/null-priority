@@ -1,6 +1,8 @@
 """Incarnation-bound committed death copies and their registered result adapters."""
 
-from _quorune_rules_native import LegendaryDeathCopy, LinkedDeathCopy
+from ..native_rules import native
+LegendaryDeathCopy = native.LegendaryDeathCopy
+LinkedDeathCopy = native.LinkedDeathCopy
 
 from .death_battlefield_return import DEATH_BATTLEFIELD_ARRIVALS, decode_death_battlefield_arrivals
 from .destroyed_creature_copy import COMMITTED_DEATH_COPY_FIELD

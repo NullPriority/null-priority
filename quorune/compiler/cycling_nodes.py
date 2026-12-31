@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from typing import Any
 from dataclasses import replace
 
 from ..cycling_abilities import (
@@ -15,7 +14,8 @@ from ..cycling_abilities import (
 )
 from ..rules.capabilities import CapabilityRegistry
 from .activated_costs import activated_ability_cost
-from .dependency_gate import explicit_capability_gate, explicit_capabilities_gate
+from .dependency_gate import explicit_capabilities_gate
+from .gated_node import build_gated_activated_node
 from .ir_model import append_residual, OracleNode, OracleResidual, SourceSpan
 
 
@@ -49,37 +49,24 @@ def typecycling_keyword_node(
         if instance not in {"1", "2", "3", "4"}:
             return None
         spec = replace(spec, ability_id=spec.ability_id + ":typecycling-instance:" + instance)
-    gate = explicit_capability_gate(
-        TYPECYCLING_CAPABILITY_ID,
+    return build_gated_activated_node(
+        node_id=node_id,
+        line=line,
+        span=span,
+        dependencies=(TYPECYCLING_CAPABILITY_ID,),
         capability_registry=capability_registry,
         capability_profile=capability_profile,
-    )
-    residual_ids = (
-        gate.blocked_residuals(
-            residuals,
-            text=line,
-            span=span,
-            reason=(
-                "Typecycling activation lacks a trusted capability closure"
-            ),
-        )
-    )
-    return OracleNode(
-        node_id=node_id,
-        kind="activated_ability",
-        text=line,
-        span=span,
+        residuals=residuals,
+        reason=(
+            "Typecycling activation lacks a trusted capability closure"
+        ),
         active_zone="hand",
-        event="activate",
-        lowerable=True,
-        exact=not residual_ids,
         template_id="fixed-typecycling-activation-v1",
         cost=activated_ability_cost(spec.to_activated_ability()),
         effects=(spec.search_effect(),),
         handlers=(typecycling_handler_descriptor(spec),),
         mechanics=mechanics,
-        residual_ids=residual_ids,
-        **gate.node_capabilities(closure_is_not_none=True),
+        closure_is_not_none=True,
     )
 
 
@@ -141,30 +128,18 @@ def ordinary_cycling_keyword_node(
         direct = (*direct, SACRIFICE_LAND_CYCLING_CAPABILITY)
     if variable:
         direct = (*direct, VARIABLE_CYCLING_CAPABILITY, ANNOUNCED_ACTIVATION_X_CAPABILITY)
-    gate = explicit_capabilities_gate(
-        direct,
+    return build_gated_activated_node(
+        node_id=node_id,
+        line=line,
+        span=span,
+        dependencies=direct,
         capability_registry=capability_registry,
         capability_profile=capability_profile,
-    )
-    residual_ids = (
-        gate.blocked_residuals(
-            residuals,
-            text=line,
-            span=span,
-            reason=(
-                "ordinary Cycling activation lacks a trusted capability closure"
-            ),
-        )
-    )
-    return OracleNode(
-        node_id=node_id,
-        kind="activated_ability",
-        text=line,
-        span=span,
+        residuals=residuals,
+        reason=(
+            "ordinary Cycling activation lacks a trusted capability closure"
+        ),
         active_zone="hand",
-        event="activate",
-        lowerable=True,
-        exact=not residual_ids,
         template_id="ordinary-cycling-activation-v2" if variable else "ordinary-cycling-activation-v1",
         cost=activated_ability_cost(activation),
         effects=(
@@ -177,8 +152,7 @@ def ordinary_cycling_keyword_node(
         ),
         handlers=(ordinary_cycling_handler_descriptor(spec),),
         mechanics=mechanics,
-        residual_ids=residual_ids,
-        **gate.node_capabilities(closure_is_not_none=True),
+        closure_is_not_none=True,
     )
 
 
@@ -233,6 +207,5 @@ def cycling_x_token_node(
         template_id="self-cycled-announced-x-pilot-tokens-v1" if pilots else "self-cycled-announced-x-shark-token-v1",
         effects=(cycling_x_token_effect(pilots=pilots),),
         mechanics=("cr-603-handling-triggered-abilities", *binding.event_mechanics),
-        capability_dependencies=gate.capabilities, capability_closure=gate.closure.reachable,
-        capability_profile=gate.closure.profile, capability_fingerprint=gate.closure.fingerprint,
+        **gate.node_capabilities(closure_is_not_none=True),
     )

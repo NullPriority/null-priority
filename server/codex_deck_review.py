@@ -434,6 +434,42 @@ def _add_rows(
     return [DeckEntry(name, quantity) for name, quantity in added.items()], catalog
 
 
+def _resolve_review_package(
+    package: ReviewPackage, loader: DeckLoader, deck: DeckDefinition, cards: dict[str, CardRecord],
+    remaining: dict[int, int], counts: Counter[str], current_count: int, replacement_row: int | None,
+    constraints: CommanderDeckConstraints | None, designated: list[str],
+):
+    cuts = _cut_rows(package, deck.entries, remaining)
+    if replacement_row is not None and replacement_row not in cuts:
+        raise ValueError("The proposal does not replace the requested card.")
+    adjusted = counts.copy()
+    for index, quantity in cuts.items():
+        name = deck.entries[index].name
+        if name in cards:
+            adjusted[cards[name].name] -= quantity
+    if constraints is None:
+        try:
+            inventory = CommanderDeckInventory.resolve(loader.card_db, deck)
+            leaders = inventory.commanders(required=bool(package.adds))
+        except KeyError as exc:
+            raise ValueError("Incomplete starting card inventory.") from exc
+        designated = [leader.name for leader in leaders]
+        constraints = CommanderDeckConstraints.from_commanders(leaders)
+    if Counter(designated) - adjusted:
+        raise ValueError("A package cannot cut the designated commander.")
+    additions, catalog = _add_rows(package, loader, designated, adjusted, constraints=constraints)
+    cut_names = {cards[deck.entries[index].name].name for index in cuts if deck.entries[index].name in cards}
+    if cut_names.intersection(catalog):
+        raise ValueError("A package repeats the same card on both sides of the swap.")
+    cut_rows = [replace(deck.entries[index], quantity=quantity) for index, quantity in cuts.items()]
+    next_count = current_count + sum(row.quantity for row in additions) - sum(cuts.values())
+    if not (cuts or additions):
+        raise ValueError("The package does not specify any card changes.")
+    if not constraints.permits_progress(current_count, next_count):
+        raise ValueError("The package needs to keep a full list at 100 cards or move a partial list toward 100.")
+    return constraints, designated, adjusted, cut_rows, additions, catalog, next_count, cuts
+
+
 def resolve_deck_review(result: object, loader: DeckLoader, deck: DeckDefinition, replacement_row: int | None = None) -> dict:
     review = CodexDeckReview.model_validate_json(ReviewEnvelope.model_validate(result).review)
     cards = _look_up_cards(loader.card_db, deck.entries)
@@ -460,34 +496,12 @@ def resolve_deck_review(result: object, loader: DeckLoader, deck: DeckDefinition
     designated = []
     for package in review.packages:
         try:
-            cuts = _cut_rows(package, deck.entries, remaining)
-            if replacement_row is not None and replacement_row not in cuts:
-                raise ValueError("The proposal does not replace the requested card.")
-            adjusted = counts.copy()
-            for index, quantity in cuts.items():
-                name = deck.entries[index].name
-                if name in cards:
-                    adjusted[cards[name].name] -= quantity
-            if constraints is None:
-                try:
-                    inventory = CommanderDeckInventory.resolve(loader.card_db, deck)
-                    leaders = inventory.commanders(required=bool(package.adds))
-                except KeyError as exc:
-                    raise ValueError("Incomplete starting card inventory.") from exc
-                designated = [leader.name for leader in leaders]
-                constraints = CommanderDeckConstraints.from_commanders(leaders)
-            if Counter(designated) - adjusted:
-                raise ValueError("A package cannot cut the designated commander.")
-            additions, catalog = _add_rows(package, loader, designated, adjusted, constraints=constraints)
-            cut_names = {cards[deck.entries[index].name].name for index in cuts if deck.entries[index].name in cards}
-            if cut_names.intersection(catalog):
-                raise ValueError("A package repeats the same card on both sides of the swap.")
-            cut_rows = [replace(deck.entries[index], quantity=quantity) for index, quantity in cuts.items()]
-            next_count = current_count + sum(row.quantity for row in additions) - sum(cuts.values())
-            if not (cuts or additions):
-                raise ValueError("The package does not specify any card changes.")
-            if not constraints.permits_progress(current_count, next_count):
-                raise ValueError("The package needs to keep a full list at 100 cards or move a partial list toward 100.")
+            constraints, designated, adjusted, cut_rows, additions, catalog, next_count, cuts = (
+                _resolve_review_package(
+                    package, loader, deck, cards, remaining, counts, current_count,
+                    replacement_row, constraints, designated,
+                )
+            )
         except ValueError as exc:
             skipped.append({"title": package.title, "reason": str(exc)})
             continue

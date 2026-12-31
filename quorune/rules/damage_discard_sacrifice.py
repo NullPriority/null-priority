@@ -1,8 +1,11 @@
 """Damage a mixed target, then its player discards and sacrifices in order."""
-from _quorune_rules_native import native_damage_discard_sacrifice_source
+from ..native_rules import native
+native_damage_discard_sacrifice_source = native.native_damage_discard_sacrifice_source
 from ..object_predicate import ObjectQuerySpec
 from ..replacement.immutable import FrozenMap, thaw_value
+from .dependency_validators import has_prefixed_battlefield_activation
 from .source_references import SourceReferenceSpec
+from .rdup_5_common import is_closed_native_program
 
 CAPABILITY = 'resolution.damage.target_player_or_planeswalker_discard_sacrifice'
 OPERATION = 'damage_target_player_or_planeswalker_discard_sacrifice'
@@ -48,9 +51,7 @@ def runtime_dependencies(program):
     if CAPABILITY not in program.capability_dependencies and not any(e.get('op')==OPERATION for e in program.effects):
         return ()
     required=node_capabilities(program.effects,program.target_schema,program.coverage,program.cost_schema)
-    if (not required or (program.event,program.active_zone)!=('activate','battlefield')
-            or not program.ability_id.startswith('ability:') or program.cost_schema is None
-            or program.event_condition is not None or program.trigger_limit is not None or len(program.handlers)!=1):
+    if not required or not has_prefixed_battlefield_activation(program):
         raise ValueError('The mixed-target sequence requires its original activated ability')
     from .linked_loyalty_exile_shapes import has_plain_loyalty_catalog
     from ..semantic_runtime.activated_abilities import ActivatedAbilityCatalogHandler
@@ -99,6 +100,4 @@ def sacrifice(actor,recipient):
 
 
 def is_closed(program):
-    try:required=runtime_dependencies(program)
-    except (TypeError,ValueError,KeyError):return False
-    return bool(required) and set(required)<=set(program.capability_dependencies)
+    return is_closed_native_program(runtime_dependencies, program)

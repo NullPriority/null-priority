@@ -15,6 +15,7 @@ from ..untap_restraint_model import AttachedUntapRestraintSpec,UNTAP_RESTRAINT_C
 from .continuous_templates import attached_fixed_characteristics_handler
 from .fixed_characteristic_settings import fixed_characteristic_setting_handler
 from .static_runtime_nodes import runtime_handler_node
+from .descriptor_template_common import descriptor_envelope
 
 
 _ATTACHED_UNTAP_AND_COUNTER_PROHIBITION = re.compile(
@@ -66,8 +67,7 @@ def attached_untap_restraint_node(**values):
         compile_modifier = fixed_characteristic_setting_handler
     kind=match['subject'].split()[-1].casefold()
     spec=AttachedUntapRestraintSpec(mode,() if kind=='permanent' else (kind,))
-    descriptor={'handler_id':UNTAP_RESTRAINT_HANDLER,'schema_version':1,'event':'characteristics.evaluate',
-        'fragment':ability_fragment_to_dict(spec)}
+    descriptor=descriptor_envelope(UNTAP_RESTRAINT_HANDLER, 'characteristics.evaluate', fragment=ability_fragment_to_dict(spec))
     handlers=[];required={UNTAP_RESTRAINT_CAPABILITY,'untap.step.static_participation'}
     if match['modifier'] is not None:
         settings = compile_modifier(f"{match['subject']} {match['modifier']}.", source_name=values['source_name'])

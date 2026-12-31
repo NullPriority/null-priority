@@ -19,9 +19,9 @@ import re
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from ..characteristic_evaluation import type_parts
-from .context import SemanticNodeError
-from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
+from .effect_source_binding import bind_controller_source_fields as _bind_source_fields
+from .op_guarded_effect_binder import make_op_guarded_effect_binder
+from ..target_predicates import legal_own_creature_refs
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -62,22 +62,24 @@ P2_B6_40_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 
 
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
+from .state_access import current_turn_sequence_strict as _current_turn_sequence
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
 
 
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_2de45d10 as _card_by_object_id_or_ref
+from .card_lookup import card_by_key_or_ref as _card_by_object_id_or_ref
 
 
-from .semantic_runtime_helpers_01 import shared_card_record_for_53d234fe as _card_record_for
+from .card_type_queries import card_record_for_str_oid_hasattr as _card_record_for
 
 
-from .semantic_runtime_helpers_02 import shared_card_type_line_a6e0f76f as _card_type_line
+from .card_type_queries import card_type_line_card_ann_rec_str_oid as _card_type_line
+
+
+from ..characteristic_evaluation import type_parts
 
 
 def _card_types(host_or_query: Any, card: Any) -> frozenset[str]:
@@ -229,33 +231,23 @@ def _effective_int_stat(host_or_query: Any, card: Any, stat: str) -> int:
         except Exception:
             base = None
     if base is None:
-        raw = getattr(card, stat, None)
-        if isinstance(raw, int) and not isinstance(raw, bool):
-            base = raw
-        elif isinstance(raw, str) and raw.lstrip("-").isdigit():
-            base = int(raw)
-    if base is None:
-        ann = getattr(card, "annotations", None)
-        if isinstance(ann, Mapping):
-            raw = ann.get(stat)
+        for src in (card, getattr(card, "annotations", None), _card_record_for(host_or_query, card)):
+            if src is None:
+                continue
+            raw = src.get(stat) if isinstance(src, Mapping) else getattr(src, stat, None)
             if isinstance(raw, int) and not isinstance(raw, bool):
                 base = raw
-            elif isinstance(raw, str) and raw.lstrip("-").isdigit():
+                break
+            if isinstance(raw, str) and raw.lstrip("-").isdigit():
                 base = int(raw)
-    if base is None:
-        rec = _card_record_for(host_or_query, card)
-        if rec is not None:
-            raw = getattr(rec, stat, None)
-            if isinstance(raw, int) and not isinstance(raw, bool):
-                base = raw
-            elif isinstance(raw, str) and raw.lstrip("-").isdigit():
-                base = int(raw)
-    if base is None:
-        base = 0
+                break
     counters = getattr(card, "counters", None) or {}
-    plus = int(counters.get("+1/+1", 0) or 0)
-    minus = int(counters.get("-1/-1", 0) or 0)
-    return base + plus - minus + _rider_deltas(host_or_query, card, stat)
+    cnet = 0
+    if isinstance(counters, Mapping):
+        plus = counters.get("+1/+1", 0)
+        minus = counters.get("-1/-1", 0)
+        cnet = (int(plus or 0) if not isinstance(plus, bool) else 0) - (int(minus or 0) if not isinstance(minus, bool) else 0)
+    return (base if base is not None else 0) + cnet + _rider_deltas(host_or_query, card, stat)
 
 
 def _ensure_annotations_list(state: Any) -> list[dict[str, Any]]:
@@ -271,13 +263,13 @@ def _ensure_annotations_list(state: Any) -> list[dict[str, Any]]:
     return []
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_09d7b894 as _ensure_stats_list
+from .state_mutators import ensure_stats_list_setdefault as _ensure_stats_list
 
 
-from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
+from .event_logging import log_sink_event as _log_event
 
 
-from .semantic_runtime_helpers_01 import shared_is_battlefield_permanent_dba5647e as _is_battlefield_permanent
+from .state_access import is_battlefield_permanent as _is_battlefield_permanent
 
 
 def _is_legal_battlefield_creature(host_or_query: Any, card: Any) -> bool:
@@ -298,16 +290,11 @@ def _is_legal_bite_target(host_or_query: Any, card: Any) -> bool:
 # ---------------------------------------------------------------------------
 
 def legal_own_creatures(host_or_query: Any, controller: str) -> tuple[str, ...]:
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs = [
-        str(card.ref)
-        for card in cards.values()
-        if getattr(card, "controller", None) == controller
-        and getattr(card, "ref", None)
-        and _is_legal_battlefield_creature(host_or_query, card)
-    ]
-    return tuple(sorted(set(refs)))
+    return legal_own_creature_refs(
+        host_or_query,
+        controller,
+        is_legal_bf_creature_fn=_is_legal_battlefield_creature,
+    )
 
 
 def legal_tandem_takedown_targets(
@@ -370,34 +357,26 @@ def _apply_damage_to_permanent(
     has_deathtouch: bool = False,
 ) -> dict[str, int]:
     """Apply ``amount`` noncombat damage to a creature, planeswalker, or battle."""
-    applied: dict[str, int] = {}
-    if amount <= 0:
-        return applied
+    if amount <= 0 or target is None:
+        return {}
     types = _card_types(host_or_query, target)
+    results: dict[str, int] = {}
     if "creature" in types:
         target.marked_damage = int(getattr(target, "marked_damage", 0) or 0) + amount
         if has_deathtouch:
             target.deathtouch_damage = True
-        applied["marked_damage"] = amount
-    if "planeswalker" in types:
+        results["marked_damage"] = amount
+    for ptype, ckey in (("planeswalker", "loyalty"), ("battle", "defense")):
+        if ptype not in types:
+            continue
         counters = getattr(target, "counters", None)
-        if counters is None:
+        if not isinstance(counters, dict):
             counters = {}
             setattr(target, "counters", counters)
-        current = int(counters.get("loyalty", 0) or 0)
-        removed = min(current, amount)
-        counters["loyalty"] = max(0, current - amount)
-        applied["loyalty_removed"] = removed
-    if "battle" in types:
-        counters = getattr(target, "counters", None)
-        if counters is None:
-            counters = {}
-            setattr(target, "counters", counters)
-        current = int(counters.get("defense", 0) or 0)
-        removed = min(current, amount)
-        counters["defense"] = max(0, current - amount)
-        applied["defense_removed"] = removed
-    return applied
+        before = int(counters.get(ckey, 0) or 0)
+        counters[ckey] = max(0, before - amount)
+        results[f"{ckey}_removed"] = min(before, amount)
+    return results
 
 
 def _execute_tandem_takedown(
@@ -604,13 +583,4 @@ def execute_p2_b6_40_intent(sink: Any, intent: Any) -> tuple[str, dict[str, Any]
 # Stack effect binding
 # ---------------------------------------------------------------------------
 
-def bind_p2_b6_40_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in P2_B6_40_OPS:
-        return None
-    controller, source_ref, bound = _bind_source_fields(item, raw_effect, op)
-    return bound
+bind_p2_b6_40_effect = make_op_guarded_effect_binder(P2_B6_40_OPS, _bind_source_fields)

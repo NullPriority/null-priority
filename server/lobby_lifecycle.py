@@ -8,6 +8,8 @@ import sqlite3
 from typing import Literal, TypedDict
 from uuid import uuid4
 
+from . import site_controls
+
 
 LOBBY_LEASE = timedelta(minutes=2)
 LEASE_RENEWAL = timedelta(minutes=1)
@@ -88,15 +90,35 @@ def open_lobby_lease(connection: sqlite3.Connection, room_id: str, now: datetime
                        (room_id, (now + LOBBY_LEASE).isoformat()))
 
 
+def note_lobby_action(connection: sqlite3.Connection, room_id: str, now: datetime) -> None:
+    """An intentional player action, independent of the presence lease."""
+    connection.execute("""
+        UPDATE rooms SET updated_at=? WHERE room_id=? AND status='open' AND game_id IS NULL
+    """, (now.isoformat(), room_id))
+
+
 def close_expired_lobbies(connection: sqlite3.Connection, now: datetime) -> None:
+    if site_controls.handoff_pending(connection):
+        return
+    policy = site_controls.idle_configuration(connection)
+    cutoff = (now - timedelta(minutes=policy["lobby_idle_minutes"])).isoformat() if policy else None
+    # An upgrade must not close a connected room retroactively. Only rooms
+    # already open at first installation get the floor, never a new one on restart.
+    activated = connection.execute("SELECT activated_at FROM idle_policy WHERE singleton=1").fetchone()[0] if policy else None
     expired = now.isoformat()
     connection.execute("""
         UPDATE rooms SET status = 'closed', updated_at = ?
         WHERE status = 'open' AND game_id IS NULL AND room_id IN (
+            SELECT room_id FROM room_lobby_leases
+        ) AND ((CASE WHEN created_at < ? THEN max(updated_at, ?) ELSE updated_at END) <= ? OR room_id IN (
             SELECT room_id FROM room_lobby_leases WHERE expires_at <= ?
+        ))
+    """, (expired, activated, activated, cutoff, expired))
+    connection.execute("""
+        DELETE FROM room_lobby_leases WHERE expires_at <= ? OR EXISTS (
+            SELECT 1 FROM rooms WHERE rooms.room_id=room_lobby_leases.room_id AND status='closed'
         )
-    """, (expired, expired))
-    connection.execute("DELETE FROM room_lobby_leases WHERE expires_at <= ?", (expired,))
+    """, (expired,))
 
 
 def lobby_is_active(connection: sqlite3.Connection, room_id: str, now: datetime) -> bool:
@@ -104,13 +126,18 @@ def lobby_is_active(connection: sqlite3.Connection, room_id: str, now: datetime)
                               (room_id, now.isoformat())).fetchone() is not None
 
 
-def refresh_lobby_lease(connection: sqlite3.Connection, room_id: str, guest_id: str, now: datetime) -> None:
-    connection.execute("""
-        UPDATE room_lobby_leases SET expires_at = ?
-        WHERE room_id = ? AND expires_at > ? AND expires_at <= ? AND EXISTS (
+def refresh_lobby_lease(
+    connection: sqlite3.Connection, room_id: str, guest_id: str, now: datetime, *, preparing: bool = False,
+) -> None:
+    from .personal_seats import delegated_seat
+
+    delegated = delegated_seat(connection, room_id, guest_id) is not None
+    renewed = connection.execute("""
+        UPDATE room_lobby_leases SET expires_at = max(expires_at, ?)
+        WHERE room_id = ? AND expires_at > ? AND (expires_at <= ? OR ?) AND EXISTS (
             SELECT 1 FROM rooms r
             WHERE r.room_id = ? AND r.status = 'open' AND r.game_id IS NULL AND (
-                EXISTS (
+                ? OR EXISTS (
                     SELECT 1 FROM room_seats s WHERE s.room_id = r.room_id AND s.guest_id = ?
                       AND NOT EXISTS (SELECT 1 FROM room_codex_seats b WHERE b.room_id = r.room_id AND b.seat = s.seat)
                 )
@@ -121,7 +148,11 @@ def refresh_lobby_lease(connection: sqlite3.Connection, room_id: str, guest_id: 
             )
         )
     """, ((now + LOBBY_LEASE).isoformat(), room_id, now.isoformat(), (now + LEASE_RENEWAL).isoformat(),
-          room_id, guest_id, guest_id))
+          preparing, room_id, delegated, guest_id, guest_id))
+    # A seated human can be waiting for the server to finish checking a deck
+    # or opening the match, even when the configured idle interval is short.
+    if preparing and renewed.rowcount:
+        note_lobby_action(connection, room_id, now)
 
 
 def close_lobby(connection: sqlite3.Connection, room_id: str, now: datetime) -> None:

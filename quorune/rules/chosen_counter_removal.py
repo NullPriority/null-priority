@@ -5,6 +5,7 @@ from ..chosen_counter_removal_model import (
     CHOSEN_COUNTER_REMOVAL_CAPABILITY, CHOSEN_COUNTER_REMOVAL_MECHANIC,
     CHOSEN_COUNTER_QUANTITIES_CAPABILITY, CHOSEN_COUNTER_QUANTITIES_VERSION,
 )
+from .rdup_5_common import is_closed_node_capabilities_program
 
 
 def chosen_counter_removal_payload_dependencies(effect):
@@ -50,9 +51,7 @@ def chosen_counter_removal_node_capabilities(*, effects, target_schema, mechanic
 
 
 def is_closed_chosen_counter_removal_program(program):
-    required = chosen_counter_removal_node_capabilities(effects=program.effects,
-        target_schema=program.target_schema, mechanic_ids=program.coverage)
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_node_capabilities_program(chosen_counter_removal_node_capabilities, program)
 
 
 def chosen_counter_removal_runtime_dependencies(program):

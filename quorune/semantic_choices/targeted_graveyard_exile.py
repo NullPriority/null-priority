@@ -8,8 +8,10 @@ from ..rules.library_selection import LibrarySelectionObjectIdentity
 from ..rules.targeted_graveyard_exile import DEPENDENCIES
 from ..targeted_graveyard_exile_model import GraveyardExileChoiceSpec, GRAVEYARD_EXILE_CHOICE_OPERATION
 from ..semantic_runtime.intents import MoveObjectsSimultaneouslyIntent
-from .model import (AutoContinue, ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError,
-    SemanticChoicePreparation, SemanticChoiceRequest)
+from .model import (
+    ObjectChoice,
+    SemanticChoiceError,
+)
 from .model import automatic_preparation, intent_completion, requested_preparation
 
 

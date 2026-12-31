@@ -163,74 +163,6 @@
       ]
     },
     {
-      "handler_id": "lifelink-curses-archnemesis",
-      "card_name": "Archnemesis",
-      "face_name": "Archnemesis",
-      "source": "p2_wire_lifelink_curses",
-      "expected_node_count": 3,
-      "require_siblings_exact": true,
-      "nodes": [
-        {
-          "match": {
-            "exact_material": "Whenever you attack enchanted player, that player loses 2 life. You draw a card and gain 2 life."
-          },
-          "kind": "triggered_ability",
-          "active_zone": "battlefield",
-          "event": "player.attacked",
-          "template_id": "p2-archnemesis-attack-drain-draw-v1",
-          "effects": [
-            {
-              "op": "archnemesis_attack_drain_draw",
-              "p2_archnemesis_attack_version": 1
-            }
-          ],
-          "mechanics": [
-            "cr-119-life",
-            "cr-603-handling-triggered-abilities",
-            "p2-lifelink-curses"
-          ],
-          "capability_deps": [
-            "life.change.effect",
-            "trigger.attack.enchanted_opponent_lose_life_draw_gain_life",
-            "trigger.event.normalized_public_action",
-            "trigger.placement.apnap"
-          ],
-          "lowerable": false,
-          "reason": "Archnemesis requires enchanted-opponent attack trigger causing loss of 2 life, draw a card, and gain 2 life.",
-          "node_index": 1
-        },
-        {
-          "match": {
-            "exact_material": "Whenever a player attacks you, you may attach this Aura to that player."
-          },
-          "kind": "triggered_ability",
-          "active_zone": "battlefield",
-          "event": "player.attacked",
-          "template_id": "p2-archnemesis-reattach-attacker-v1",
-          "effects": [
-            {
-              "op": "archnemesis_reattach_attacker",
-              "p2_archnemesis_reattach_version": 1
-            }
-          ],
-          "mechanics": [
-            "cr-303-enchantments",
-            "cr-603-handling-triggered-abilities",
-            "p2-lifelink-curses"
-          ],
-          "capability_deps": [
-            "attachment.aura.typed_restriction",
-            "trigger.attack.attacked_player_optional_reattach_aura",
-            "trigger.event.normalized_public_action",
-            "trigger.placement.apnap"
-          ],
-          "lowerable": false,
-          "reason": "Archnemesis requires attacked-player trigger permitting optional reattachment of this Aura to the attacking opponent.",
-          "node_index": 2
-        }
-      ]
-    },
-    {
       "handler_id": "lifelink-curses-become-the-pilot",
       "card_name": "Become the Pilot",
       "face_name": "Become the Pilot",
@@ -1178,49 +1110,6 @@
           "preserve_fields": [
             "cost",
             "event"
-          ]
-        }
-      ]
-    },
-    {
-      "handler_id": "sac-source-aeon-engine",
-      "card_name": "Aeon Engine",
-      "face_name": "Aeon Engine",
-      "source": "p2_wire_sac_source",
-      "expected_node_count": 2,
-      "require_siblings_exact": true,
-      "nodes": [
-        {
-          "match": {
-            "exact_material": "{T}, Exile this artifact: Reverse the game's turn order."
-          },
-          "kind": "activated_ability",
-          "active_zone": "battlefield",
-          "event": null,
-          "template_id": "p2-aeon-engine-reverse-turn-order-v1",
-          "effects": [
-            {
-              "op": "p2_sac_source_aeon_engine_reverse_turn_order",
-              "version": 1
-            }
-          ],
-          "mechanics": [
-            "p2-sac-source",
-            "cr-101-4-turn-order-reversal",
-            "cr-602-activated-abilities"
-          ],
-          "capability_deps": [
-            "activation.source_zone_change.fixed",
-            "turn_order.reverse.effect"
-          ],
-          "lowerable": false,
-          "reason": "Aeon Engine requires turn-order reversal capability.",
-          "node_index": 1,
-          "preserve_fields": [
-            "active_zone",
-            "event",
-            "event_condition",
-            "kind"
           ]
         }
       ]
@@ -2481,55 +2370,6 @@
           ],
           "lowerable": false,
           "reason": "Tariel, Reckoner of Souls requires targeting an opponent and choosing a creature card at random from that opponent's graveyard on resolution.",
-          "node_index": 1,
-          "preserve_fields": [
-            "cost",
-            "event_condition",
-            "target_schema"
-          ]
-        }
-      ]
-    },
-    {
-      "handler_id": "vigilance-util-yennett-cryptic-sovereign",
-      "card_name": "Yennett, Cryptic Sovereign",
-      "face_name": "Yennett, Cryptic Sovereign",
-      "source": "p2_wire_vigilance_util",
-      "expected_node_count": 2,
-      "require_siblings_exact": true,
-      "nodes": [
-        {
-          "match": {
-            "exact_material": "Whenever Yennett attacks, reveal the top card of your library. You may cast it without paying its mana cost if its mana value is odd. If you don't cast it, draw a card."
-          },
-          "kind": "triggered_ability",
-          "active_zone": "battlefield",
-          "event": "creature.attacks",
-          "template_id": "p2-vigilance-yennett-attack-trigger-v1",
-          "effects": [
-            {
-              "op": "p2_vigilance_yennett_attack_trigger",
-              "p2_vigilance_util_version": 1
-            }
-          ],
-          "mechanics": [
-            "p2-vigilance-yennett-odd-free-cast",
-            "cr-107-3b-x-as-zero",
-            "cr-118-9-without-paying-mana-cost",
-            "cr-603-handling-triggered-abilities",
-            "cr-702-20-vigilance"
-          ],
-          "capability_deps": [
-            "combat.attack.vigilance",
-            "combat.block.flying",
-            "combat.block.menace",
-            "trigger.event.normalized_public_action",
-            "trigger.placement.apnap",
-            "trigger.vigilance.yennett_attack_reveal_odd_free_cast_or_draw",
-            "zone.draw.library_to_hand"
-          ],
-          "lowerable": false,
-          "reason": "Yennett, Cryptic Sovereign requires attack-time top-card reveal, optional odd-mana-value nonland free cast with X=0 and no alternative costs, or draw.",
           "node_index": 1,
           "preserve_fields": [
             "cost",

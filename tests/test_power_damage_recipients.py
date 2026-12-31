@@ -17,9 +17,8 @@ import optional_result_followup_fixture as copies
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition,DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import CapabilityRegistry,load_default_capability_registry
+from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.creature_power_damage_capability_shapes import fixed_creature_power_damage_node_capabilities
-from quorune.rules.prepared_creature_power_damage_shapes import prepared_creature_power_damage_capabilities
 from quorune.creature_power_damage_model import CREATURE_POWER_DAMAGE_CAPABILITY as CAP
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import finish_bound_native_database
@@ -78,14 +77,10 @@ class PowerDamageRecipientCompilerTests(unittest.TestCase):
             self.assertEqual((),fixed_creature_power_damage_node_capabilities(effects=e,target_schema=s,mechanic_ids=node.mechanics),change)
 
     def test_verified_owner_withdrawal_blocks_new_domains_and_preserves_plain_preparation(self):
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from capability_evidence_support import build_verified_capability_registry
         raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(r for r in raw['capabilities'] if r['id']==CAP).update(status='blocked',blockers=['Power damage withdrawn'])
-        registry=CapabilityRegistry(raw)
-        index=build_index(registry_value=raw,declaration_source=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json'),discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+        registry = build_verified_capability_registry(raw)
         for recipient in ('target player','another target creature, planeswalker, or battle','up to one other target creature'):
             self.assertNotEqual('exact',self.compile('Target creature you control deals damage equal to its power to '+recipient+'.',registry=registry).status)
         self.assertEqual('exact',self.compile('Target creature you control gets +1/+0 until end of turn.',registry=registry).status)

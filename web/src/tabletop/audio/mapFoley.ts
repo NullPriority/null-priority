@@ -1,5 +1,6 @@
 import type {World} from "../scene/worlds";
 import type {Instruments} from "./instruments";
+import {fetchAudioBytes} from "./fetchAudioBytes.ts";
 
 const clips:Partial<Record<World,URL>>={
   jade:new URL("./bamboo-stop.wav",import.meta.url),
@@ -25,10 +26,7 @@ export class MapFoley {
     }
     const url=world && clips[world];
     if(!url || this.sample || this.decoding)return;
-    const job=this.bytes??=fetch(url).then(r=>{
-      if(!r.ok)throw Error("Map audio unavailable");
-      return r.arrayBuffer();
-    });
+    const job=this.bytes??=fetchAudioBytes(url,"Map audio unavailable");
     void job.catch(()=>{if(this.bytes===job)this.bytes=undefined;});
     if(!ctx)return;
     const decoding=job.then(data=>ctx.decodeAudioData(data.slice(0))).then(buffer=>{

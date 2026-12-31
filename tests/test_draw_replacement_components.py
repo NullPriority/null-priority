@@ -28,6 +28,7 @@ from quorune.semantic_runtime import (
 )
 from quorune.semantic_runtime.context import SemanticNodeError
 from native_database_fixture import native_database_teardown
+from engine_advance_support import clear_engine_priority
 
 
 def descriptor(count: int = 3):
@@ -153,6 +154,12 @@ class DrawReplacementComponentTests(unittest.TestCase):
                 "zone.draw.replacement.controller_library_choice", "zone.draw.result_generated_ordering",
                 "library.select.reveal_until_controller", "zone.change.destination_replacement",
             ],
+            "replacement.draw.controller_library_random_bottom.v2": [
+                "replacement.draw.optional_choose_land_or_nonland_reveal_bottom_random",
+                "zone.draw.result_generated_ordering",
+                "library.select.reveal_until_controller",
+                "zone.change.destination_replacement",
+            ],
             "replacement.draw.result.exile_top_turn_play.v1": [
                 "zone.draw.replacement.exile_top_turn_play", "zone.draw.result_generated_ordering",
                 "zone.impulse_access.fixed",
@@ -161,6 +168,11 @@ class DrawReplacementComponentTests(unittest.TestCase):
                 "zone.draw.replacement.linked_exile_turn_play", "zone.draw.result_generated_ordering",
                 "zone.exile.linked_ability_pair", "zone.exile.linked_landfall_play",
                 "zone.change.destination_replacement",
+            ],
+            "replacement.draw.result.opponent_top_face_down_linked_play.v1": [
+                "replacement.draw.exile_opponent_top_face_down_linked_play",
+                "zone.draw.result_generated_ordering", "zone.exile.linked_ability_pair",
+                "zone.exile.linked_landfall_play", "zone.change.destination_replacement",
             ],
             "replacement.draw.result.multiply.empty_hand.v1": [
                 "zone.draw.replacement.controller_empty_hand",
@@ -249,9 +261,7 @@ class DrawInstructionReplacementIntegrationTests(unittest.TestCase):
                 trust_level="provisional",
             )
         )
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
+        clear_engine_priority(engine)
         hand_before = len(engine.state.players["A"].zones["hand"])
 
         with mock.patch.object(

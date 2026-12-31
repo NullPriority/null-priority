@@ -7,6 +7,8 @@ import uuid
 from quorune.engine import GameRuleError
 from quorune.model import StackItem
 from common import keep_all, load_assets, make_session, pass_current
+from engine_advance_support import keep_all_and_reset_priority
+from session_fixture_support import teardown_prepared_rules_cls
 
 
 class MultiplayerRuleTests(unittest.TestCase):
@@ -17,13 +19,11 @@ class MultiplayerRuleTests(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
-        cls._prepared_rules_by_players.clear()
-        cls.db.close()
+        teardown_prepared_rules_cls(cls)
 
     def nameless_legend_fixture(self, seed):
         session=make_session(self.db,self.mishra,self.zimone,seed=seed, prepared_rules_by_players=self._prepared_rules_by_players)
-        keep_all(session);engine=session.engine
-        engine.permissions.invalidate_current();engine.state.pending_decision=None;engine.state.priority_player=None
+        engine = keep_all_and_reset_priority(session, keep_all_fn=keep_all)
         cards=[]
         for _ in range(2):
             ref=engine.create_token('A',name='Shared display label',characteristics={

@@ -20,7 +20,8 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
-from .context import SemanticNodeError
+from .context import SemanticNodeError, shared_require_version_flag, shared_resolve_state_cards
+from .event_logging import log_event_with_id
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -70,40 +71,38 @@ P2_B5_19_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
+from .state_access import current_turn_sequence as _current_turn_sequence
 
 
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
+from .card_lookup import card_by_ref as _card_by_ref
 
 
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
+from .card_lookup import card_by_object_id_or_ref as _card_by_object_id_or_ref
 
 
-from .semantic_runtime_helpers_01 import shared_card_controller_0e92d43a as _card_controller
+from .state_access import card_controller as _card_controller
 
 
-from .semantic_runtime_helpers_01 import shared_card_owner_b8fc6491 as _card_owner
+from .state_access import card_owner as _card_owner
 
 
-from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_battlefield
+from .state_access import on_battlefield as _on_battlefield
 
 
-from .semantic_runtime_helpers_01 import shared_resolve_card_db_d6935d21 as _resolve_card_db
 
 
-from .semantic_runtime_helpers_02 import shared_lookup_card_record_f7917812 as _lookup_card_record
 
 
-from .semantic_runtime_helpers_03 import shared_card_type_line_53d94f30 as _card_type_line
+from .card_type_queries import card_type_line_card_ann_copied_attr as _card_type_line
 
 
-from .semantic_runtime_helpers_03 import shared_is_creature_card_ae813483 as _is_creature_card
+from .card_type_queries import is_creature_card_or_flag as _is_creature_card
 
 
-from .semantic_runtime_helpers_03 import shared_is_land_card_8c729111 as _is_land_card
+from .card_type_queries import is_land_card_or_flag as _is_land_card
 
 
 def _is_spider_card(host_or_query: Any, card: Any) -> bool:
@@ -121,51 +120,46 @@ def _is_spider_card(host_or_query: Any, card: Any) -> bool:
     return False
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_counters_dict_dac18e34 as _ensure_counters_dict
+from ..counter_state import ensure_card_counters_dict as _ensure_counters_dict
 
 
-from .semantic_runtime_helpers_03 import shared_log_event_cf5fe302 as _log_event
+from .state_access import (
+    current_turn_sequence as _shared_current_turn_sequence,
+    resolve_state as _shared_resolve_state,
+)
 
 
-from .semantic_runtime_helpers_02 import shared_remove_from_zone_list_70e942e6 as _remove_from_zone_list
+def _log_event(
+    sink: Any,
+    actor: str,
+    code: str,
+    summary: str,
+    details: Mapping[str, Any],
+) -> None:
+    log_event_with_id(sink, actor, code, summary, details, event_id_mode="int", revision_mode="state", active_player_mode="raw", turn_sequence_fn=_shared_current_turn_sequence, turn_seq_arg="state", default_phase="main", default_step="main")
 
 
-def _move_card_to_hand(sink: Any, card: Any) -> bool:
-    state = _resolve_state(sink)
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
+
+
+def _move_card_to_hand(sink: Any, card: Any, *, owner_seat: str | None = None) -> bool:
+    """Move ``card`` to ``owner_seat``'s hand using ``ZoneTransitionOwner``."""
+    if card is None:
+        return False
     oid = str(getattr(card, "object_id", "") or "")
     if not oid:
         return False
-    try:
-        from ..zone_transitions import ZoneTransitionOwner
-
-        owner = ZoneTransitionOwner(sink)
-        owner.move_card(oid, "hand")
-        return True
-    except Exception:
-        pass
-    players = getattr(state, "players", None) or {}
-    old_zone = str(getattr(card, "zone", "") or "").lower()
-    old_owner = _card_owner(card)
-    old_ctrl = _card_controller(card)
-    for seat_key in (old_owner, old_ctrl):
-        pstate = players.get(seat_key)
-        if pstate is None:
-            continue
-        zones = getattr(pstate, "zones", None)
-        if isinstance(zones, dict) and old_zone in zones and isinstance(zones[old_zone], list):
-            _remove_from_zone_list(zones[old_zone], card)
-    owner_pstate = players.get(old_owner)
-    if owner_pstate is not None:
-        zones = getattr(owner_pstate, "zones", None)
-        if isinstance(zones, dict):
-            hand_list = zones.get("hand")
-            if isinstance(hand_list, list):
-                _remove_from_zone_list(hand_list, card)
-                hand_list.append(oid)
-    card.zone = "hand"
-    card.controller = old_owner
-    card.tapped = False
-    return True
+    resolved_owner = _card_owner(card) if owner_seat is None else owner_seat
+    return dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
+            object_id=oid,
+            destination="hand",
+            controller=resolved_owner or None,
+            tapped=False,
+        ),
+    ).moved
 
 
 def _next_token_ids(state: Any) -> tuple[str, str]:
@@ -278,8 +272,7 @@ def legal_players_for_atlantis_attacks(host_or_query: Any) -> tuple[str, ...]:
 
 def legal_nonland_permanents_for_atlantis_attacks(host_or_query: Any) -> tuple[str, ...]:
     """Return refs of all nonland permanents currently on the battlefield."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if not _on_battlefield(card):
@@ -301,8 +294,7 @@ def legal_teamwork_creature_identities(
     """Return untapped creatures controlled by ``seat`` eligible for Teamwork."""
     from ..rules.activation_costs import FixedTapCostCandidate
 
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     result: list[FixedTapCostCandidate] = []
     for card in cards.values():
         if not _on_battlefield(card):
@@ -418,8 +410,7 @@ def bind_p2_b5_19_effect(
     op = str(raw_effect.get("op") or "")
     if op not in P2_B5_19_OPS:
         return None
-    if raw_effect.get("p2_b5_19_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b5_19_version for {op}")
+    shared_require_version_flag(raw_effect, "p2_b5_19_version", op)
 
     bound = dict(raw_effect)
     controller = str(bound.get("_actor") or getattr(item, "controller", "") or "")

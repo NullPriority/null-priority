@@ -11,7 +11,7 @@ from ..rules.target_controller_library_reveal import (
     PARTITION_OPERATION, REVEAL_OPERATION, TARGET_CONTROLLER_REVEAL_CAPABILITY,
 )
 from ..semantic_runtime.intents import RevealLibraryCardsIntent
-from .model import AutoContinue, SemanticChoiceError, SemanticChoicePreparation
+from .model import SemanticChoiceError
 from .model import automatic_preparation
 
 _FIELDS = {"op", "schema_version", "player", "spell_controller", "target_ref", "target_identity", "target_types"}

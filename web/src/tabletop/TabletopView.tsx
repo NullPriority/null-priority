@@ -1,6 +1,8 @@
 import { useCallback, useContext, useLayoutEffect, useRef, type CSSProperties } from "react";
 import { asRecord, CardArtworkThumbnail, cardName } from "../CardSurface";
 import { ManaText } from "../ManaText";
+import { visibleCardRules } from "../table/inspection/visibleCardRules";
+import { currentStats } from "../cardSurface/cardSurfaceArtwork";
 import type { ProjectedView } from "../protocol";
 import type { TableEpoch } from "../table/session/tablePort";
 import { InspectionContext } from "../table/inspection/InspectionProvider";
@@ -16,7 +18,8 @@ export interface TabletopHandProps {
   selectedRef: string;
   selectedCards?: readonly string[];
   epoch: TableEpoch;
-  view: Pick<ProjectedView, "tokenArt">;
+  view: Pick<ProjectedView, "tokenArt" | "definitions">;
+  openingHand?: boolean;
   highlightPlayable?: boolean;
   reducedMotion?: boolean;
   shortcutsEnabled?: boolean;
@@ -25,7 +28,24 @@ export interface TabletopHandProps {
   onDrop: (ref: string, epoch: TableEpoch, x: number, y: number) => boolean;
 }
 
-export default function TabletopHand({ entries, count, seat, selectedRef, selectedCards, epoch, view, highlightPlayable, reducedMotion, shortcutsEnabled, immediateSelection, onActivate, onDrop }: TabletopHandProps) {
+function HandFallback({ entry, view }: { entry: HandFanEntry; view: TabletopHandProps["view"] }) {
+  const card = asRecord(entry.card);
+  const visible = !card.fd && card.n !== "?";
+  const definition = visible && typeof card.cid === "string" ? view.definitions[card.cid] : undefined;
+  const face = Array.isArray(definition?.faces) ? asRecord(definition.faces[Number(card.face ?? 0)]) : definition;
+  const type = visible ? String(card.t ?? face?.t ?? "") : "";
+  const rules = visible ? visibleCardRules(card, definition).oracle : "";
+  const stats = visible && currentStats(card, face);
+  return <span className={styles.fallback}>
+    <strong>{cardName(entry.card)}</strong>
+    {visible && entry.manaCost && <ManaText text={entry.manaCost} />}
+    {type && <b>{type}</b>}
+    {rules && <span className={styles.rules}><ManaText text={rules} /></span>}
+    {stats && <b className={styles.stats}>{stats}</b>}
+  </span>;
+}
+
+export default function TabletopHand({ entries, openingHand, count, seat, selectedRef, selectedCards, epoch, view, highlightPlayable, reducedMotion, shortcutsEnabled, immediateSelection, onActivate, onDrop }: TabletopHandProps) {
   const inspection = useContext(InspectionContext);
   const handHover = useRef<symbol | undefined>(undefined);
   const offerHover = useRef<{ anchor: HTMLButtonElement; token: symbol } | undefined>(undefined);
@@ -67,19 +87,15 @@ export default function TabletopHand({ entries, count, seat, selectedRef, select
     style={{ "--zone-card-count": visibleWidth(zones), "--commander-card-count": visibleWidth(command) } as CSSProperties}>
     <div className={styles.hand}>
       <Fan key={JSON.stringify([epoch.game, epoch.principal, epoch.timeline, seat])}
-      leadingSpace={command.length ? alignCommand : undefined} railLayout={visibleWidth(command) + "/" + visibleWidth(zones)}
+      openingHand={openingHand} leadingSpace={command.length ? alignCommand : undefined} railLayout={visibleWidth(command) + "/" + visibleWidth(zones)}
       reorderable shortcutsEnabled={shortcutsEnabled} immediateSelection={immediateSelection} reducedMotion={reducedMotion} entries={cards} physicalCount={count} selectedCards={selectedCards} selectedId={selectedCards ? undefined : selectedRef} highlightPlayable={highlightPlayable} showSummary={false}
       epoch={JSON.stringify(epoch)} onInspect={inspectHand} onActivate={activate} onDrop={drop}
-      renderFace={entry => <span className={styles.portrait}>
-        <span className={styles.fallback}>
-          <strong>{cardName(entry.card)}</strong>
-          <span>{String(asRecord(entry.card).t ?? "")}</span>
-          {entry.costs.length === 1 && <ManaText text={entry.costs[0]} />}
-        </span>
-        <CardArtworkThumbnail value={entry.card} view={view} size="png" previewWidth={976} className={styles.image} />
+      renderFace={entry => <span className={styles.portrait} data-hand-print="">
+        <HandFallback entry={entry} view={view} />
+        <CardArtworkThumbnail handPrint value={entry.card} view={view} size="png" previewWidth={976} className={styles.image} />
       </span>} />
     </div>
-    <MeridianOfferRail groups={command} command {...rail} />
-    <MeridianOfferRail groups={zones} {...rail} />
+    <MeridianOfferRail key={JSON.stringify(["command", epoch.game, epoch.principal, epoch.timeline])} groups={command} command {...rail} />
+    <MeridianOfferRail key={JSON.stringify(["outside", epoch.game, epoch.principal, epoch.timeline])} groups={zones} {...rail} />
   </div>;
 }

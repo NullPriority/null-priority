@@ -18,7 +18,7 @@ Cards covered:
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Mapping
+from typing import Any, Iterable, Mapping
 
 from ..characteristic_evaluation import type_parts
 from ..rules.die_roll_occurrence import (
@@ -26,7 +26,7 @@ from ..rules.die_roll_occurrence import (
     plan_fixed_die_roll,
     publish_roll_event,
 )
-from .context import SemanticNodeError
+from .context import SemanticNodeError, shared_bind_actor_source, shared_require_version_flag
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -102,47 +102,50 @@ P2_B4_18_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_ed11a9b8 as _card_by_ref
+from .card_lookup import card_by_ref_state_strict as _card_by_ref
 
 
-from .semantic_runtime_helpers_01 import shared_card_type_line_7f5749e7 as _card_type_line
 
 
-from .semantic_runtime_helpers_02 import shared_is_creature_b91ed467 as _is_creature
+from .card_type_queries import is_creature_eff_ann_card as _is_creature
 
 
 def _card_keywords(host_or_query: Any, card: Any) -> tuple[str, ...]:
-    collected: list[str] = []
-    eff = getattr(host_or_query, "_effective_card_data", None)
-    if callable(eff):
-        data = eff(card)
-        if isinstance(data, Mapping):
-            kw = data.get("keywords")
-            if isinstance(kw, (list, tuple, set, frozenset)):
-                collected.extend(str(k).lower() for k in kw)
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        kw = ann.get("keywords")
-        if isinstance(kw, (list, tuple, set, frozenset)):
-            collected.extend(str(k).lower() for k in kw)
-        if ann.get("indestructible") is True:
-            collected.append("indestructible")
-    kw = getattr(card, "keywords", None)
-    if isinstance(kw, (list, tuple, set, frozenset)):
-        collected.extend(str(k).lower() for k in kw)
-    query_fn = getattr(host_or_query, "_public_object_query_result", None)
-    if callable(query_fn):
+    if card is None:
+        return ()
+    out: list[str] = []
+    fn = getattr(host_or_query, "_effective_card_data", None)
+    if callable(fn):
         try:
-            row = query_fn(card, _maximum_layer=None)
-            row_kw = getattr(row, "keywords", None) or getattr(row, "effective_keywords", None)
-            if isinstance(row_kw, (list, tuple, set, frozenset)):
-                collected.extend(str(k).lower() for k in row_kw)
+            data = fn(card)
+            kws = data.get("keywords") if isinstance(data, Mapping) else None
+            if isinstance(kws, (list, tuple, set, frozenset)):
+                out.extend(str(k).strip().lower() for k in kws if k)
         except Exception:
             pass
-    return tuple(collected)
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        vals = ann.get("keywords")
+        if isinstance(vals, Iterable) and not isinstance(vals, (str, bytes, Mapping)):
+            out.extend(str(k).strip().lower() for k in vals if k)
+        if ann.get("indestructible") is True:
+            out.append("indestructible")
+    raw = getattr(card, "keywords", None)
+    if raw is not None and not isinstance(raw, (str, bytes)):
+        out.extend(str(k).strip().lower() for k in raw if k)
+    pfn = getattr(host_or_query, "_public_object_query_result", None)
+    if callable(pfn):
+        try:
+            row = pfn(card, _maximum_layer=None)
+            seq = getattr(row, "keywords", None) or getattr(row, "effective_keywords", None)
+            if isinstance(seq, (list, tuple, set, frozenset)):
+                out.extend(str(k).strip().lower() for k in seq if k)
+        except Exception:
+            pass
+    return tuple(out)
 
 
 def _is_indestructible(host_or_query: Any, card: Any) -> bool:
@@ -185,10 +188,10 @@ def card_effective_power(host_or_query: Any, card: Any) -> int:
     return temp_bonus
 
 
-from .semantic_runtime_helpers_01 import shared_log_event_4de3b2dd as _log_event
+from .event_logging import log_sink_event_no_copy as _log_event
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_9b07a60a as _ensure_annotations_list
+from .state_mutators import ensure_annotations_list_copy as _ensure_annotations_list
 
 
 def _turn_seed(state: Any) -> int:
@@ -198,7 +201,7 @@ def _turn_seed(state: Any) -> int:
     return int(getattr(state, "seed", 0) or 0)
 
 
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_fc903167 as _current_turn_sequence
+from .state_access import state_turn_sequence as _current_turn_sequence
 
 
 def _dispatch_event(host: Any, event_name: str, payload: dict[str, Any]) -> None:
@@ -354,8 +357,7 @@ def bind_p2_b4_18_effect(
     op = raw_effect.get("op")
     if op not in P2_B4_18_OPS:
         return None
-    if raw_effect.get("p2_b4_18_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b4_18_version for {op}")
+    shared_require_version_flag(raw_effect, "p2_b4_18_version", op)
 
     actor = str(item.controller)
     source_ref = ""
@@ -375,9 +377,7 @@ def bind_p2_b4_18_effect(
             getattr(item, "source_ref", None) or getattr(item, "ref", "") or ""
         )
 
-    bound = dict(raw_effect)
-    bound["_actor"] = actor
-    bound["_source_ref"] = source_ref
+    bound = shared_bind_actor_source(raw_effect, actor, source_ref)
     return bound
 
 

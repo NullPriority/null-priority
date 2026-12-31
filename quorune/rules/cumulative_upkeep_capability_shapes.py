@@ -5,16 +5,12 @@ from __future__ import annotations
 from typing import Any, Iterable, Mapping, Sequence
 
 from .rdup_5_common import (
+    controller_upkeep_condition,
     fixed_mana_upkeep_node_capabilities,
     match_single_upkeep_effect,
 )
 
-_CONTROLLER_UPKEEP_CONDITION: dict[str, Any] = {
-    "all": [
-        {"field": "player", "op": "eq", "value": "$source.controller"},
-        {"field": "step", "op": "eq", "value": "upkeep"},
-    ]
-}
+_CONTROLLER_UPKEEP_CONDITION: dict[str, Any] = controller_upkeep_condition()
 
 
 def fixed_mana_cumulative_upkeep_node_capabilities(

@@ -9,6 +9,7 @@ from .target_numeric import TargetNumericCharacteristic, TargetNumericCharacteri
 from .type_subtype_vocabulary import CARD_TYPES
 
 EVENT_PLAYER_TARGET_REFERENCES = frozenset({
+    '$context.stack_controller',
     '$context.defending_player', '$context.target', '$context.player', '$context.defender',
 })
 

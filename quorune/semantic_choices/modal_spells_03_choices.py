@@ -15,11 +15,19 @@ from ..semantic_runtime.modal_spells_01_runtime import (
     DayOfTheMoonChapterIntent,
 )
 from .model import (
+    ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    intent_completion,
+    legal_refs_choice_context,
+    requested_preparation,
+    shared_actor_source_fallback,
+    shared_unpack_continuation_actor,
+    shared_validate_version_and_actor,
 )
 from ..semantic_runtime.modal_spells_01_runtime import (
     OBSCURA_CHARM_CAPABILITY,
@@ -47,10 +55,6 @@ from ..semantic_runtime.modal_spells_01_runtime import (
     collect_obscura_return_targets,
     collect_parnesse_opponents,
 )
-from .model import (
-    ObjectChoice,
-)
-from .model import automatic_preparation, intent_completion, requested_preparation
 from ..semantic_runtime.modal_spells_splinter_study_runtime import (
     SPLINTER_ALL_MODES,
     SPLINTER_LEO_CAPABILITY,
@@ -76,7 +80,6 @@ from ..semantic_runtime.modal_spells_splinter_study_runtime import (
     legal_creatures_on_battlefield,
     legal_players_in_game,
 )
-from .model import legal_refs_choice_context
 
 
 # === p2_b2_11_choices ===
@@ -221,11 +224,7 @@ class ObscuraCharmChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_109",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b3_49_version") != 1:
-            raise SemanticChoiceError("Obscura Charm effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Obscura Charm requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b3_49_version", "Obscura Charm effect version is invalid", "Obscura Charm requires a valid actor")
         source_ref = effect.get("_source_ref")
         qobj = _query_obj(context)
 
@@ -323,9 +322,7 @@ class ObscuraCharmChoiceHandler:
         response: Mapping[str, Any],
         query: Any,
     ) -> SemanticChoiceCompletion:
-        del query
-        effect = continuation.effect
-        actor = effect.get("_actor")
+        effect, actor = shared_unpack_continuation_actor(continuation, query)
         source_ref = effect.get("_source_ref") or None
         step = effect.get("_step")
         if effect.get("p2_b3_49_version") != 1 or type(actor) is not str or not actor:
@@ -426,11 +423,7 @@ class ParnesseTaxTriggerChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_109",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b3_49_version") != 1:
-            raise SemanticChoiceError("Parnesse tax effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Parnesse tax requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b3_49_version", "Parnesse tax effect version is invalid", "Parnesse tax requires a valid actor")
         opponent_id = effect.get("_opponent_id")
         if type(opponent_id) is not str or not opponent_id:
             raise SemanticChoiceError("Parnesse tax requires a valid opponent_id")
@@ -485,9 +478,7 @@ class ParnesseTaxTriggerChoiceHandler:
         response: Mapping[str, Any],
         query: Any,
     ) -> SemanticChoiceCompletion:
-        del query
-        effect = continuation.effect
-        actor = effect.get("_actor")
+        effect, actor = shared_unpack_continuation_actor(continuation, query)
         opponent_id = effect.get("_opponent_id")
         spell_ref = effect.get("_spell_or_ability_ref")
         source_ref = effect.get("_source_ref") or None
@@ -557,11 +548,7 @@ class ParnesseCopyTriggerChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_109",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b3_49_version") != 1:
-            raise SemanticChoiceError("Parnesse copy effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Parnesse copy requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b3_49_version", "Parnesse copy effect version is invalid", "Parnesse copy requires a valid actor")
         copied_ref = effect.get("_copied_spell_ref")
         if type(copied_ref) is not str or not copied_ref:
             raise SemanticChoiceError("Parnesse copy requires a valid copied_spell_ref")
@@ -641,9 +628,7 @@ class ParnesseCopyTriggerChoiceHandler:
         response: Mapping[str, Any],
         query: Any,
     ) -> SemanticChoiceCompletion:
-        del query
-        effect = continuation.effect
-        actor = effect.get("_actor")
+        effect, actor = shared_unpack_continuation_actor(continuation, query)
         copied_ref = effect.get("_copied_spell_ref")
         source_ref = effect.get("_source_ref") or None
         step = effect.get("_step")
@@ -723,36 +708,17 @@ P2_B3_49_CHOICE_HANDLERS = (
 
 
 # === p2_b5_41_choices ===
-def _extract_single_ref(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, (list, tuple)) and len(response) == 1 and isinstance(response[0], str):
-        return response[0]
-    if isinstance(response, Mapping):
-        for key in (
-            field_name,
-            "target_ref",
-            "object_ref",
-            "selected_ref",
-            "selected_refs",
-            "target_refs",
-            "refs",
-        ):
-            if key in response:
-                return _extract_single_ref(response[key], field_name)
-    raise SemanticChoiceError(f"Unsupported single-ref response: {type(response).__name__}")
+from .response_extraction import (
+    shared_extract_scalar_for_keys,
+    shared_extract_single_ref_object_selected as _extract_single_ref,
+)
 
 
 def _extract_scalar_value(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, Mapping):
-        for key in (field_name, "value", "choice", "mode", "option", "target_player", "player"):
-            if key in response:
-                val = response[key]
-                if isinstance(val, str):
-                    return val
-    raise SemanticChoiceError(f"Unsupported scalar choice response: {type(response).__name__}")
+    return shared_extract_scalar_for_keys(
+        response, field_name, ('value', 'choice', 'mode', 'option', 'target_player', 'player'),
+        error_template='Unsupported scalar choice response: {type}',
+    )
 
 
 def _token_followup(
@@ -820,8 +786,7 @@ class SplinterLeoChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_41_version for {SPLINTER_LEO_NAME}"
             )
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         turn_seq = int(effect.get("turn_sequence", _current_turn_sequence(context)))
         players = tuple(
             effect.get("legal_players")
@@ -874,8 +839,7 @@ class SplinterLeoChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_41_version for {SPLINTER_LEO_NAME}"
             )
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         turn_seq = int(effect.get("turn_sequence", _current_turn_sequence(context)))
         players = tuple(
             effect.get("legal_players")
@@ -951,8 +915,7 @@ class SplinterLeoTokenChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_41_version for {SPLINTER_LEO_NAME}"
             )
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         then_counters = bool(effect.get("then_counters", False))
         turn_seq = int(effect.get("turn_sequence", _current_turn_sequence(context)))
         legal = tuple(
@@ -1003,8 +966,7 @@ class SplinterLeoTokenChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_41_version for {SPLINTER_LEO_NAME}"
             )
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         then_counters = bool(effect.get("then_counters", False))
         turn_seq = int(effect.get("turn_sequence", _current_turn_sequence(context)))
         legal = set(
@@ -1064,8 +1026,7 @@ class SplinterLeoCountersChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_41_version for {SPLINTER_LEO_NAME}"
             )
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         excluded = tuple(str(s) for s in (effect.get("excluded_players") or ()) if s)
         turn_seq = int(effect.get("turn_sequence", _current_turn_sequence(context)))
         raw_legal = (
@@ -1117,8 +1078,7 @@ class SplinterLeoCountersChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_41_version for {SPLINTER_LEO_NAME}"
             )
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         excluded = tuple(str(s) for s in (effect.get("excluded_players") or ()) if s)
         turn_seq = int(effect.get("turn_sequence", _current_turn_sequence(context)))
         raw_legal = (
@@ -1173,8 +1133,7 @@ class StudyTheClassicsChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_41_version for {STUDY_CLASSICS_NAME}"
             )
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         turn_seq = int(effect.get("turn_sequence", _current_turn_sequence(context)))
         legal = tuple(
             effect.get("legal_creature_refs")
@@ -1221,8 +1180,7 @@ class StudyTheClassicsChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_41_version for {STUDY_CLASSICS_NAME}"
             )
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         turn_seq = int(effect.get("turn_sequence", _current_turn_sequence(context)))
         legal = set(
             effect.get("legal_creature_refs")

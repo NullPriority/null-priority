@@ -5,6 +5,7 @@ from __future__ import annotations
 from copy import deepcopy
 from . import regex_working_set as re
 from .closed_effect_programs import _top_level_positions
+from .descriptor_template_common import public_fact_condition
 from .public_state_queries import fixed_public_state_condition
 from ..resolution_conditions import RESOLUTION_CONDITION_OPERATION,RESOLUTION_CONDITION_MECHANIC,cast_fact_result_is_fixed,resolution_condition_is_closed,public_replacement_result_is_fixed,public_source_replacement_result_is_fixed
 
@@ -12,9 +13,8 @@ from ..resolution_conditions import RESOLUTION_CONDITION_OPERATION,RESOLUTION_CO
 def _public_replacement_condition(text,source_name):
     if text.casefold() in {'you had a land enter the battlefield under your control this turn',
             'a land entered the battlefield under your control this turn'}:
-        from ..continuous_conditions import FixedPublicStateConditionSpec,FixedPublicStateConditionKind,FixedPublicStateFact
-        return FixedPublicStateConditionSpec(FixedPublicStateConditionKind.PUBLIC_FACT_AT_LEAST,
-            amount=1,fact=FixedPublicStateFact.CONTROLLER_LANDS_ENTERED_THIS_TURN,schema_version=4)
+        from ..continuous_conditions import FixedPublicStateFact
+        return public_fact_condition(FixedPublicStateFact.CONTROLLER_LANDS_ENTERED_THIS_TURN)
     condition = fixed_public_state_condition(text, source_name=source_name)
     if condition is not None:
         return condition
@@ -110,7 +110,9 @@ def fixed_public_self_replacement_template(text,*,source_name,compile_component)
             replacement=_replacement_component(alternative,normal,compile_component,source_name)
         if replacement is None:continue
         mandatory=compile_component(prefix) if prefix else (None,(),None,())
-        if (normal[0] is None or replacement[0] is None or len(normal[1])!=1 or not 1<=len(replacement[1])<=(3 if targeted else 1)
+        if (normal[0] is None or replacement[0] is None
+                or (len(normal[1])!=1 if targeted else not 1<=len(normal[1])<=2)
+                or not 1<=len(replacement[1])<=(3 if targeted else 2)
                 or replacement[2]!=normal[2] or targeted and prefix or prefix and mandatory[0] is None):continue
         source_result=not targeted and not all(cast_fact_result_is_fixed(value[1],value[3]) for value in (normal,replacement))
         fixed=public_replacement_result_is_fixed if targeted else public_source_replacement_result_is_fixed if source_result else cast_fact_result_is_fixed

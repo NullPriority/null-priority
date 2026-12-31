@@ -1,7 +1,7 @@
 """Immutable Ripple count and cast-time public names; existing owners cast and move."""
 from collections.abc import Mapping
 from dataclasses import dataclass
-import _quorune_rules_native as _native_codecs
+from .native_rules import native as _native_codecs
 
 
 RIPPLE_CAPABILITY = 'keyword.ripple.fixed_count'

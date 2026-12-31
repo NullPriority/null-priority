@@ -12,10 +12,11 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from ..characteristic_evaluation import type_parts
-from ..entity_models import Event
+from ..characteristic_evaluation import effective_type_line, type_parts
 from ..replacement.immutable import FrozenMap, thaw_value
 from ..rules.p2_common import non_empty_str
+from .state_access import resolve_state as _resolve_state
+from .event_logging import emit_event_with_fallback
 
 # ---------------------------------------------------------------------------
 # Card, capability, op, handler, event, and annotation constants
@@ -223,42 +224,25 @@ def spell_mana_value(spec: EscalateTwoModeSpec) -> int:
 # ---------------------------------------------------------------------------
 
 
-def _resolve_state(host_or_query: Any) -> Any:
-    return getattr(host_or_query, "state", host_or_query)
-
-
 def _resolve_card_db(host_or_query: Any) -> Any | None:
     return getattr(host_or_query, "card_db", None)
 
 
 def _card_record(host_or_query: Any, card: Any) -> Any | None:
+    if card is None:
+        return None
     db = _resolve_card_db(host_or_query)
-    if db is None:
+    oracle_id = getattr(card, "oracle_id", None)
+    if db is None or not oracle_id:
         return None
-    oid = getattr(card, "oracle_id", None)
-    if not oid:
+    fn = getattr(db, "by_oracle_id", None)
+    if not callable(fn):
         return None
-    by_oid = getattr(db, "by_oracle_id", None)
-    if callable(by_oid):
-        return by_oid(oid)
-    return None
+    return fn(oracle_id)
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    annotations = getattr(card, "annotations", None) or {}
-    if isinstance(annotations, Mapping):
-        for key in ("type_line", "effective_type_line"):
-            val = annotations.get(key)
-            if isinstance(val, str) and val.strip():
-                return val
-    direct = getattr(card, "type_line", None)
-    if isinstance(direct, str) and direct.strip():
-        return direct
-    rec = _card_record(host_or_query, card)
-    rec_tl = getattr(rec, "type_line", None) if rec is not None else None
-    if isinstance(rec_tl, str) and rec_tl.strip():
-        return rec_tl
-    return ""
+    return effective_type_line(host_or_query, card)
 
 
 def is_creature_permanent(host_or_query: Any, card: Any) -> bool:
@@ -298,13 +282,9 @@ def is_legal_creature_target(host_or_query: Any, card: Any, actor: str) -> bool:
     """Return True when ``card`` can legally be targeted by ``actor``."""
     if not is_creature_permanent(host_or_query, card):
         return False
-    kws = _keywords_lower(host_or_query, card)
-    if "shroud" in kws:
-        return False
-    controller = str(getattr(card, "controller", None) or getattr(card, "owner", "") or "")
-    if "hexproof" in kws and controller != actor:
-        return False
-    return True
+    controller = getattr(card, "controller", None) or getattr(card, "owner", None)
+    kws = {str(k).strip().casefold() for k in (_keywords_lower(host_or_query, card) or ())}
+    return "shroud" not in kws and not ("hexproof" in kws and controller != actor)
 
 
 def find_card_by_ref(host_or_query: Any, ref: str | None) -> Any | None:
@@ -330,18 +310,9 @@ def legal_creature_target_refs(host_or_query: Any, actor: str) -> tuple[str, ...
 
 
 def _ensure_stats_list(state: Any, seat: str, key: str) -> list[dict[str, Any]]:
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(seat)
-    if pstate is None:
-        return []
-    stats = getattr(pstate, "stats", None)
-    if not isinstance(stats, dict):
-        return []
-    bucket = stats.get(key)
-    if not isinstance(bucket, list):
-        bucket = []
-        stats[key] = bucket
-    return bucket
+    from ..effect_runtime.state_and_permissions import ensure_stats_list
+
+    return ensure_stats_list((getattr(state, "players", None) or {}).get(seat), key, create_stats_dict=False)
 
 
 def _append_pt_modifier(
@@ -423,27 +394,7 @@ def cleanup_escalate_stat_modifiers(state: Any, *, turn_sequence: int | None = N
 
 
 def _emit_event(sink: Any, actor: str, code: str, summary: str, details: Mapping[str, Any]) -> None:
-    log_fn = getattr(sink, "_log", None)
-    if callable(log_fn):
-        log_fn(actor, code, summary, dict(details))
-        return
-    state = _resolve_state(sink)
-    events = getattr(state, "events", None)
-    if isinstance(events, list):
-        events.append(
-            Event(
-                event_id=len(events) + 1,
-                revision=int(getattr(state, "revision", 0) or 0),
-                turn_sequence=int(getattr(state, "turn_sequence", 0) or 0),
-                active_player=str(getattr(state, "active_player", actor) or actor),
-                phase="main1",
-                step="main1",
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
+    emit_event_with_fallback(sink, actor, code, summary, details, full_event=True)
 
 
 # ---------------------------------------------------------------------------

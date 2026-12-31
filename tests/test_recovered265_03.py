@@ -32,6 +32,7 @@ from quorune.rules.paired_kicker_triggers import (
 from quorune.semantic_runtime.context import SemanticNodeError
 from quorune.semantic_runtime.kicker import FixedManaKickerHandler
 from quorune.util import mana_cost_to_vector
+from engine_advance_support import reset_session_checkpoint_and_logs
 
 
 def mana(text):
@@ -1070,9 +1071,7 @@ class KeywordTransactionBoundaryTests(unittest.TestCase):
         engine = session.engine
         engine.state.players["B"].mana_pool.update({"W": 2, "C": 8})
         witness.prepare_priority(session)
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         witness.cast_face_down(session, card, method="megamorph")
         self.assertEqual(sum(engine.state.players["B"].mana_pool.values()), 7)
         self.assertEqual(card.counters.get("+1/+1", 0), 0)

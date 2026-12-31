@@ -8,11 +8,14 @@ from ..counter_names import normalized_counter_name
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..permanent_event_state_model import STATE_QUALIFIED_ZONE_CAPABILITY
 from ..replacement.immutable import FrozenMap, freeze_value, thaw_value
-from _quorune_rules_native import (
-    native_attacking_death_condition, native_attacking_death_damage, native_death_counter_condition,
-    native_death_opponent_controller, native_death_opponent_effects, native_death_opponent_operation,
-    native_sealed_death_branch,
-)
+from ..native_rules import native
+native_attacking_death_condition = native.native_attacking_death_condition
+native_attacking_death_damage = native.native_attacking_death_damage
+native_death_counter_condition = native.native_death_counter_condition
+native_death_opponent_controller = native.native_death_opponent_controller
+native_death_opponent_effects = native.native_death_opponent_effects
+native_death_opponent_operation = native.native_death_opponent_operation
+native_sealed_death_branch = native.native_sealed_death_branch
 from .effect_shape_walkers import contains_aftermath_kind, contains_nested_key
 
 

@@ -17,10 +17,10 @@ from quorune.model import CardInstance, CombatState, GameConfig, GameState
 from quorune.record import (
     authoritative_state_hash,
     checkpoint_envelope,
-    replay_record,
 )
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from engine_advance_support import reset_session_checkpoint_and_logs
 
 
 class CommanderDamageIdentityTests(unittest.TestCase):
@@ -329,9 +329,7 @@ class CommanderDamageIdentityTests(unittest.TestCase):
             engine.state.players["B"].commander_damage_received[commander.commander_designation_id] = starting_damage
         engine._begin_combat_damage()
         self.assertEqual("combat.damage", engine.state.pending_decision.kind)
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         result = session.act(
             "pilot:A",

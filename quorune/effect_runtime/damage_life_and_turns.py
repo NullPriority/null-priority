@@ -30,6 +30,7 @@ from ..effect_contracts import effect_family_contract
 from ..semantic_runtime.intents import PlaceCountersIntent
 from ..trigger_processing import schedule_delayed_trigger
 from ..zone_trigger_events import ZoneTransitionKind
+from .triggered_effects import RESOLUTION_HANDLERS
 
 
 OPERATIONS = effect_family_contract("damage-life-and-turns.v1").operations
@@ -525,15 +526,32 @@ def _apply_create_treasure(
     reason: str,
 ) -> Any:
     from ..fixed_token_production import treasure_token_identity
+    from ..rules.vehicle_crew_attack_tokens import (
+        VEHICLE_ATTACK_CREW_TREASURE_FIELD,
+        count_creatures_that_crewed_source_this_turn,
+    )
     from ..token_copy_value_model import predefined_token_name_mode
 
+    count = 1
+    if VEHICLE_ATTACK_CREW_TREASURE_FIELD in effect:
+        src_id = effect.get("source_logical_object_id")
+        if not src_id:
+            src_card = host.state.cards.get(effect.get("source_object_id"))
+            src_id = getattr(src_card, "logical_object_id", "")
+        count = count_creatures_that_crewed_source_this_turn(
+            host.state, source_logical_object_id=str(src_id or ""),
+        )
     name, characteristics = treasure_token_identity(legacy_name=predefined_token_name_mode(host) is None)
-    return host.create_token(
-        str(effect.get("controller") or actor),
-        name=name,
-        characteristics=characteristics,
-        reason=reason,
-    )
+    controller = str(effect.get("controller") or actor)
+    result = None
+    for _ in range(count):
+        result = host.create_token(
+            controller,
+            name=name,
+            characteristics=characteristics,
+            reason=reason,
+        )
+    return result
 
 
 
@@ -784,6 +802,26 @@ def _apply_counter_stack(
         countered_by=actor,
     ).ref
 
+
+
+def _apply_turn_reversal(host, effect, *, actor, operation, reason):
+    from ..compiler.extra_turn_templates import TURN_REVERSAL_OPERATION
+    from ..semantic_runtime.turn_direction import commit_turn_reversal
+    from ..turn_direction import ReverseTurnOrderIntent
+
+    fields = {"op", "version", "stack_ref", "source_id", "source_logical_id"}
+    if (operation != TURN_REVERSAL_OPERATION or set(effect) != fields or effect["op"] != operation
+            or type(effect["version"]) is not int or effect["version"] != 1
+            or type(actor) is not str or not actor
+            or type(effect["stack_ref"]) is not str or not effect["stack_ref"]
+            or (effect["source_id"] is None) != (effect["source_logical_id"] is None)
+            or any(value is not None and (type(value) is not str or not value)
+                   for value in (effect["source_id"], effect["source_logical_id"]))):
+        raise GameRuleError("Invalid bound turn reversal")
+    intent = ReverseTurnOrderIntent(
+        actor, effect["stack_ref"], effect["source_id"], effect["source_logical_id"],
+    )
+    return commit_turn_reversal(host, intent)
 
 
 def _apply_extra_turn(
@@ -1342,6 +1380,7 @@ def _apply_destroy_selected_and_reward_source(
 
 
 HANDLERS = {
+    **RESOLUTION_HANDLERS,
     'control_next_turn': _apply_control_next_turn,
     'counter_or_destroy_blue': _apply_counter_or_destroy_blue,
     'counter_stack': _apply_counter_stack,
@@ -1361,6 +1400,7 @@ HANDLERS = {
     'suppress_source_combat_damage': _apply_suppress_source_combat_damage,
     'energy': _apply_energy,
     'extra_turn': _apply_extra_turn,
+    'reverse_turn_order': _apply_turn_reversal,
     'grant_ability_marker': _apply_grant_ability_marker,
     'grant_ability_fragment': _apply_grant_ability_fragment,
     'protection_from_everything_until_next_turn': _apply_protection_from_everything_until_next_turn,

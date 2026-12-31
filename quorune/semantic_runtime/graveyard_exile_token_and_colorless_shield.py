@@ -6,26 +6,26 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
+from .op_guarded_effect_binder import make_op_guarded_host_effect_binder
 
 from ..characteristic_evaluation import type_parts
 from ..entity_models import CardInstance
 from ..util import mana_cost_to_vector
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import (
-    shared_card_controller_0e92d43a as _card_controller,
-    shared_card_owner_b8fc6491 as _card_owner,
-    shared_ensure_stats_list_789c30e6 as _ensure_stats_list,
-    shared_remove_from_all_zones_d4d1c28f as _remove_from_all_zones,
-    shared_resolve_state_87928090 as _resolve_state,
+from .state_access import (
+    card_owner as _card_owner,
+    resolve_state as _resolve_state,
 )
-from .semantic_runtime_helpers_02 import (
-    shared_card_by_ref_fb1de3e9 as _card_by_ref,
-    shared_card_type_line_e0a3a392 as _card_type_line,
-)
-from .semantic_runtime_helpers_03 import (
-    shared_log_event_1bf4bccd as _log_event,
-)
-from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
+from .state_mutators import ensure_stats_list as _ensure_stats_list
+from .zone_move_intent import remove_from_all_player_zones as _remove_from_all_zones
+from .card_lookup import card_by_ref as _card_by_ref
+from .card_type_queries import card_type_line_card_ann_rec_oid_hasattr as _card_type_line
+from .event_logging import log_event_main1_strict as _log_event
+from .effect_source_binding import bind_controller_source_fields as _bind_source_fields
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
+from .card_type_queries import card_type_parts_resolved as shared_card_type_parts_resolved
+from .zone_target_queries import iter_card_refs_for_seat_sorted as shared_iter_card_refs_for_seat_sorted
+from ..object_query import is_battlefield_creature
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -112,7 +112,7 @@ GRAVEYARD_EXILE_TOKEN_AND_COLORLESS_SHIELD_INTENT_TYPES: tuple[type[Any], ...] =
 # ---------------------------------------------------------------------------
 
 
-from .semantic_runtime_helpers_01 import shared_state_cards_list_tuple as _iter_state_cards
+from .state_access import state_cards_list as _iter_state_cards
 
 
 def _card_type_parts(
@@ -120,21 +120,7 @@ def _card_type_parts(
     card: Any,
 ) -> tuple[frozenset[str], frozenset[str], frozenset[str]]:
     """Return (types, subtypes, supertypes) in casefolded lowercase."""
-    tl = _card_type_line(host_or_query, card)
-    if not tl:
-        annotations = getattr(card, "annotations", None)
-        if isinstance(annotations, Mapping):
-            raw_types = annotations.get("types") or ()
-            raw_subtypes = annotations.get("subtypes") or ()
-            raw_supertypes = annotations.get("supertypes") or ()
-            return (
-                frozenset(str(t).casefold() for t in raw_types if str(t)),
-                frozenset(str(s).casefold() for s in raw_subtypes if str(s)),
-                frozenset(str(sp).casefold() for sp in raw_supertypes if str(sp)),
-            )
-        return (frozenset(), frozenset(), frozenset())
-    types, subtypes, supertypes = type_parts(tl)
-    return (frozenset(types), frozenset(subtypes), frozenset(supertypes))
+    return shared_card_type_parts_resolved(host_or_query, card, steps=("type_line_fn",), type_parts_fn=type_parts, type_line_fn=_card_type_line, ann_parts_fallback=True, normalize="none")
 
 
 def is_creature_card(host_or_query: Any, card: Any) -> bool:
@@ -157,26 +143,21 @@ def is_graveyard_creature_owned_by(
 
 
 def is_creature_on_battlefield(host_or_query: Any, card: Any) -> bool:
-    if card is None or str(getattr(card, "zone", "") or "") != "battlefield":
-        return False
-    return is_creature_card(host_or_query, card)
+    return is_battlefield_creature(host_or_query, card, is_creature_fn=is_creature_card)
 
 
 def legal_graveyard_creature_refs(
     host_or_query: Any,
     owner: str,
 ) -> tuple[str, ...]:
-    refs: list[str] = []
-    seen: set[str] = set()
-    for card in _iter_state_cards(host_or_query):
-        ref = str(getattr(card, "ref", "") or "")
-        if not ref or ref in seen:
-            continue
-        if is_graveyard_creature_owned_by(host_or_query, card, owner):
-            seen.add(ref)
-            refs.append(ref)
-    refs.sort()
-    return tuple(refs)
+    return shared_iter_card_refs_for_seat_sorted(
+        host_or_query,
+        owner,
+        iter_state_cards_fn=_iter_state_cards,
+        predicate_fn=is_graveyard_creature_owned_by,
+    )
+
+
 
 
 def legal_battlefield_creature_refs(host_or_query: Any) -> tuple[str, ...]:
@@ -354,20 +335,28 @@ def expire_lithomancers_focus_effects(
 # ---------------------------------------------------------------------------
 
 
-def _move_card_to_exile(state: Any, card: Any) -> None:
+def _move_card_to_exile(sink: Any, card: Any) -> None:
+    if card is None:
+        return
     oid = str(getattr(card, "object_id", "") or "")
-    if oid:
-        _remove_from_all_zones(state, oid)
-    card.zone = "exile"
-    owner = _card_owner(card)
-    pstate = (getattr(state, "players", None) or {}).get(owner)
-    if pstate is not None:
-        player_exile = getattr(pstate, "exile", None)
-        if isinstance(player_exile, list) and oid and oid not in player_exile:
-            player_exile.append(oid)
-    global_exile = getattr(state, "exile", None)
-    if isinstance(global_exile, list) and oid and oid not in global_exile:
-        global_exile.append(oid)
+    if not oid:
+        return
+    owner_seat = _card_owner(card)
+    outcome = dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(oid, "exile", controller=owner_seat or None),
+    )
+    if outcome.backend == "minimal_state":
+        state = _resolve_state(sink)
+        pstate = (getattr(state, "players", None) or {}).get(owner_seat) if owner_seat else None
+        if pstate is not None:
+            p_exile = getattr(pstate, "exile", None)
+            if isinstance(p_exile, list) and oid not in p_exile:
+                p_exile.append(oid)
+        s_exile = getattr(state, "exile", None)
+        if isinstance(s_exile, list) and oid not in s_exile:
+            s_exile.append(oid)
 
 
 def _create_tapped_zombie_horror_token(
@@ -453,7 +442,7 @@ def _execute_corpseweft(
     # Exile as activation cost; only cards exiled by THIS activation count for X.
     exiled_refs: list[str] = []
     for card in cards_to_exile:
-        _move_card_to_exile(state, card)
+        _move_card_to_exile(sink, card)
         exiled_refs.append(str(getattr(card, "ref", "") or ""))
 
     exiled_count = len(exiled_refs)
@@ -588,14 +577,12 @@ def execute_graveyard_exile_token_and_colorless_shield_intent(
 # ---------------------------------------------------------------------------
 
 
-def bind_graveyard_exile_token_and_colorless_shield_effect(
+def _bind_graveyard_exile_token_and_colorless_shield_effect_impl(
     host: Any,
     item: Any,
     raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in GRAVEYARD_EXILE_TOKEN_AND_COLORLESS_SHIELD_OPS:
-        return None
+    op: Any,
+) -> dict[str, Any]:
     controller, source_ref, bound = _bind_source_fields(item, raw_effect, op)
 
     item_ctx = getattr(item, "context", None)
@@ -618,6 +605,12 @@ def bind_graveyard_exile_token_and_colorless_shield_effect(
                 bound["target_ref"] = str(first)
                 bound.setdefault("target_explicit", True)
     return bound
+
+
+bind_graveyard_exile_token_and_colorless_shield_effect = make_op_guarded_host_effect_binder(
+    GRAVEYARD_EXILE_TOKEN_AND_COLORLESS_SHIELD_OPS,
+    _bind_graveyard_exile_token_and_colorless_shield_effect_impl,
+)
 
 
 __all__: Sequence[str] = (

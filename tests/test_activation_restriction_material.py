@@ -8,11 +8,8 @@ from unittest.mock import patch
 
 from common import ROOT
 from quorune.abilities import parse_activated_abilities
-from quorune.carddb import CardDatabase
 from quorune.compiler.activated_mana_nodes import _activated_effect_material
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.player_speed_model import player_speed
 from scripts.build_test_database import build_fixture_database
 import test_public_condition_self_replacements as controls

@@ -18,10 +18,10 @@ from quorune.event_spell_copy_model import (
     NEXT_CAST_COPY_FIELD, NextCastCopySpec,
 )
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
 from quorune.rules.announced_x_modal import LIFE_MODE
 from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from runtime_assertion_support import assert_pilot_action_result
 
 
 NAME = "Thunderclap Drake"
@@ -49,11 +49,7 @@ class NextCastCommanderCopyTests(InheritedNativeFixture, unittest.TestCase):
         return card
 
     def act(self, game, seat, command, *, accepted=True):
-        before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + seat, command)
-        self.assertEqual(accepted, result.ok, result.summary)
-        if not accepted:
-            self.assertEqual(before, authoritative_state_hash(game.state))
+        return assert_pilot_action_result(self, game, seat, command, expected_ok=accepted)
 
     def activate(self, game, drake):
         self.priority(game, "A")

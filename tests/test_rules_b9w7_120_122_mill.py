@@ -26,6 +26,7 @@ from quorune.rules.graveyard_arrival_order import GraveyardArrivalChoiceRequired
 from quorune.selected_graveyard_mill_count import SelectedGraveyardMillCount
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
+from engine_advance_support import keep_all_and_clear_pending
 
 
 def _build_db(directory: str) -> CardDatabase:
@@ -57,10 +58,7 @@ class RulesB9W7Mill70117aAndAuditTests(unittest.TestCase):
             players=players,
             seed=seed,
         )
-        keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
+        engine = keep_all_and_clear_pending(session, keep_all_fn=keep_all)
         engine.state.pending_trigger_batches.clear()
         engine.state.stack.clear()
         engine.state.priority_player = None

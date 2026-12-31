@@ -43,6 +43,8 @@ def fixed_target_color_result_template(text):
 
 def preparation_predicate(text):
     if text.casefold() in {"it's night", 'it is night'}:return PreparationCondition('night')
+    if re.fullmatch(r"(?:it|that creature|the(?: chosen)? creature you control) entered this turn", text, re.I):
+        return PreparationCondition('target', FixedPublicStateConditionSpec(FixedPublicStateConditionKind.SOURCE_ENTERED_THIS_TURN))
     numeric = re.fullmatch(r"(?:its power is|it has power) (?P<number>[0-9]+)(?P<bound> or greater)?", text, re.I)
     if numeric is not None:
         comparisons = (TargetNumericComparison.AT_LEAST,) if numeric['bound'] else (TargetNumericComparison.AT_LEAST, TargetNumericComparison.AT_MOST)
@@ -55,7 +57,10 @@ def preparation_predicate(text):
     condition = fixed_public_state_condition(text, source_name='Preparation target')
     if condition is None:return None
     try:
-        return PreparationCondition('target' if condition.kind is FixedPublicStateConditionKind.SOURCE_MATCHES_QUERY else 'controller', condition)
+        return PreparationCondition('target' if condition.kind in {
+            FixedPublicStateConditionKind.SOURCE_MATCHES_QUERY,
+            FixedPublicStateConditionKind.SOURCE_ENTERED_THIS_TURN,
+        } else 'controller', condition)
     except ValueError:return None
 
 
@@ -68,6 +73,44 @@ def _preparation_branches(text):
     match = leading or suffix
     if match is None:return None
     return match['condition'], match['result'] + '.', None
+
+
+def compile_before_fight_face(*, face_id, face_name, oracle_text, material_rows, effect_template,
+                              capability_registry, capability_profile, trusted_mechanics, residuals):
+    """Bind a trailing 'before it fights' bonus to the first of the two printed targets."""
+    if len(material_rows) != 2:
+        return None
+    fight, bonus = material_rows
+    if fight[1].casefold() != "target creature you control fights target creature you don't control.":
+        return None
+    match = re.fullmatch(
+        r"Ferocious — The creature you control (?P<bonus>gets \+[1-9][0-9]*/\+[1-9][0-9]* until end of turn) "
+        r"before it fights if (?P<condition>you control a creature with power 4 or greater)\.",
+        bonus[1], re.I,
+    )
+    if match is None:
+        return None
+    from .dependency_gate import dependency_gate
+    from .gated_node import build_gated_spell_node
+    from .ir_model import OracleFaceIR, SourceSpan
+
+    # Compile in instruction order, retaining both original paragraphs as the source.
+    ordered = (f"Target creature you control {match['bonus']} if {match['condition']}. "
+               "Then it fights target creature you don't control.")
+    template, effects, schema, mechanics = effect_template(ordered, card_name=face_name)
+    if template != 'conditional-target-power-preparation-v1':
+        return None
+    gate = dependency_gate(
+        mechanics=mechanics, effects=effects, target_schema=schema, trusted_mechanics=trusted_mechanics,
+        capability_registry=capability_registry, capability_profile=capability_profile,
+    )
+    node = build_gated_spell_node(
+        node_id=f"{face_id}:n1", line=oracle_text, span=SourceSpan(fight[2].start, bonus[2].end, fight[2].line),
+        gate=gate, residuals=residuals, template_id=template, effects=effects, target_schema=schema,
+        mechanics=mechanics, reason="A conditional bonus before a fight requires both the live condition and the fight.",
+    )
+    return OracleFaceIR(face_id=face_id, face_name=face_name, oracle_text=oracle_text,
+                        nodes=(node,), residuals=tuple(residuals))
 
 
 def conditional_prepared_power_template(text, *, source_name, compile_atomic):
@@ -91,6 +134,7 @@ def conditional_prepared_power_template(text, *, source_name, compile_atomic):
     if predicate is None:return None
     def compile_branch(body):
         body = re.sub(r'\b(?:the chosen creature you control|the creature you control)\b', 'target creature you control', body, flags=re.I)
+        body = re.sub(r'\bon it\b', 'on target creature you control', body, flags=re.I)
         return compile_atomic(body)
     prepared = compile_branch(positive)
     alternate = compile_branch(otherwise) if otherwise else (None, (), None, ())

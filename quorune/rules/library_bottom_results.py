@@ -13,6 +13,7 @@ from ..replacement.immutable import FrozenMap, thaw_value
 from ..scalar_effect_amount_model import SCALAR_AMOUNT_CAPABILITY
 from ..util import stable_json
 from .committed_quantity_followups import CommittedQuantityFollowup, fixed_followup_capabilities
+from .rdup_5_common import is_closed_typed_program
 
 
 @dataclass(frozen=True, slots=True)
@@ -68,11 +69,7 @@ def library_bottom_result_runtime_dependencies(program):
 
 
 def is_closed_library_bottom_result_program(program):
-    try:
-        required = library_bottom_result_runtime_dependencies(program)
-    except (TypeError, ValueError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_typed_program(library_bottom_result_runtime_dependencies, program)
 
 
 def _bottom_library_card(host, player):

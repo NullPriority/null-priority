@@ -29,11 +29,7 @@ from quorune.engine import CommanderEngine
 from quorune.model import (
     CONTROL_HISTORY_VERSION,
     CardInstance,
-    GameConfig,
-    GameState,
-    PlayerState,
     StackItem,
-    TurnEntry,
 )
 from quorune.permissions import CapabilityManager
 from quorune.projection import ProjectionCursor, StateProjector
@@ -64,40 +60,13 @@ from quorune.semantic_runtime.draw_library_05_runtime import (
     dont_blink_active_for_turn,
 )
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
+from session_fixture_support import create_direct_state_engine
+from stub_state_support import StubMutableCardDB as _StubCardDB
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card, seat_for_zone
 
 _ROOT = Path(__file__).resolve().parents[1]
 _SPEC_PATH = _ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b2_37.json"
 _FRAGMENT_PATH = _ROOT / "local" / "cap-fragments" / "p2_sb_52.json"
-
-
-class _StubCardDB:
-    """Minimal in-memory CardDatabase stub for synthetic CommanderEngine unit fixtures."""
-
-    def __init__(self) -> None:
-        self._by_oid: dict[str, CardRecord] = {}
-        self._by_name: dict[str, CardRecord] = {}
-        self.db_path = Path("stub.sqlite3")
-        self.source_sha256 = "0" * 64
-
-    def put(self, rec: CardRecord) -> CardRecord:
-        self._by_oid[rec.oracle_id] = rec
-        self._by_name[rec.name.casefold()] = rec
-        return rec
-
-    def get_by_oracle_id(self, oracle_id: str) -> CardRecord | None:
-        return self._by_oid.get(oracle_id)
-
-    def by_oracle_id(self, oracle_id: str) -> CardRecord | None:
-        return self._by_oid.get(oracle_id)
-
-    def get_by_name(self, name: str) -> CardRecord | None:
-        return self._by_name.get(name.casefold())
-
-    def by_name(self, name: str) -> CardRecord | None:
-        return self._by_name.get(name.casefold())
-
-    def rulings_for_oracle(self, oracle_id: str) -> tuple[object, ...]:
-        return ()
 
 
 def _make_record(
@@ -126,29 +95,18 @@ def _make_record(
 
 
 def _make_engine(seats: tuple[str, ...] = ("A", "B", "C")) -> CommanderEngine:
-    config = GameConfig(seed=52)
-    players = {seat: PlayerState(seat=seat, name=f"Player {seat}") for seat in seats}
-    state = GameState(
+    return create_direct_state_engine(
+        _StubCardDB(),
         game_id="p2-sb-52-test",
-        config=config,
-        players=players,
-        cards={},
-        deck_names={seat: f"Deck {seat}" for seat in seats},
-        commander_oracle_ids={seat: [] for seat in seats},
-        turn_order=list(seats),
-        current_turn=TurnEntry(turn_id="turn-1", player=seats[0], extra=False),
-        last_normal_turn_player=seats[0],
-        control_history_version=CONTROL_HISTORY_VERSION,
-        active_player=seats[0],
-        priority_player=seats[0],
-        turn_sequence=1,
+        seed=52,
+        seats=seats,
+        player_name_fn=lambda seat: f"Player {seat}",
+        deck_name_fn=lambda seat: f"Deck {seat}",
         phase="combat",
         step="declare_attackers",
         started=True,
+        control_history_version=CONTROL_HISTORY_VERSION,
     )
-    db = _StubCardDB()
-    engine = CommanderEngine(db, state)
-    return engine
 
 
 def _add_card(
@@ -168,33 +126,21 @@ def _add_card(
     keywords: tuple[str, ...] = (),
 ) -> CardInstance:
     actual_oid = oracle_id or f"oid-{oid}"
-    rec = _make_record(
-        actual_oid,
-        name,
-        type_line=type_line,
-        power=power,
-        toughness=toughness,
-        mana_cost=mana_cost,
-        keywords=keywords,
-    )
-    engine.card_db.put(rec)
-    card = CardInstance(
+    engine.card_db.put(_make_record(
+        actual_oid, name, type_line=type_line, power=power,
+        toughness=toughness, mana_cost=mana_cost, keywords=keywords,
+    ))
+    card = _build_card_instance(
         object_id=oid,
         ref=oid,
         oracle_id=actual_oid,
         printed_name=name,
-        owner=owner,
-        controller=controller or owner,
         zone=zone,
+        owner=owner,
+        controller=controller,
         tapped=tapped,
     )
-    engine.state.cards[card.object_id] = card
-    seat = card.controller if zone == "battlefield" else card.owner
-    if zone in engine.state.players[seat].zones:
-        zone_list = engine.state.players[seat].zones[zone]
-        if card.object_id not in zone_list:
-            zone_list.append(card.object_id)
-    return card
+    return place_zone_card(engine.state, card, seat=seat_for_zone(card.owner, card.controller, card.zone, "bf_controller"), if_present=True, dedup=True)
 
 
 def _push_trigger_stack(
@@ -243,7 +189,7 @@ def _query_for(engine: CommanderEngine):
                 continue
             if controller is not None and card.controller != controller:
                 continue
-            rec = engine.card_db.get_by_oracle_id(card.oracle_id)
+            rec = engine.card_db.by_oracle_id(card.oracle_id)
             type_line = rec.type_line if rec is not None else ""
             keywords = rec.keywords if rec is not None else ()
             types = [t.strip() for t in type_line.split("—")[0].split() if t.strip()]

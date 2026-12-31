@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from typing import Any
 import unittest
 
-from quorune.characteristic_evaluation import type_parts
+from fake_query_host_support import RecordingCardHost
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_choices.named_card_hand_discard_and_self_discard_strip import (
     CabalTherapyChoiceHandler,
@@ -19,7 +19,6 @@ from quorune.semantic_runtime.named_card_hand_discard_and_self_discard_strip imp
     CABAL_THERAPY_FLASHBACK_STATS_KEY,
     CABAL_THERAPY_OP,
     CABAL_THERAPY_STATS_KEY,
-    CabalTherapyFlashbackIntent,
     CabalTherapyIntent,
     LAST_RITES_OP,
     LAST_RITES_STATS_KEY,
@@ -28,46 +27,15 @@ from quorune.semantic_runtime.named_card_hand_discard_and_self_discard_strip imp
     exile_flashback_spell_on_leave_stack,
     execute_named_card_hand_discard_and_self_discard_strip_intent,
 )
+from stub_state_support import StubCard, StubCardDB, StubCardRecord, StubStackItem as _StubStackItem
 
 
-@dataclass
-class _StubCardRecord:
-    name: str
-    type_line: str
-    oracle_id: str = ""
-    power: str | None = None
-    toughness: str | None = None
-    keywords: tuple[str, ...] = ()
-    colors: tuple[str, ...] = ()
+StubCardRecord = StubCardRecord
 
 
-class _StubCardDB:
-    def __init__(self, records: dict[str, _StubCardRecord]) -> None:
-        self._by_name = {k.casefold(): v for k, v in records.items()}
-        self._by_oid = {v.oracle_id: v for v in records.values() if v.oracle_id}
-
-    def lookup(self, name: str) -> _StubCardRecord | None:
-        return self._by_name.get(name.strip().casefold())
-
-    def by_oracle_id(self, oracle_id: str) -> _StubCardRecord | None:
-        return self._by_oid.get(oracle_id)
+StubCardDB = StubCardDB
 
 
-@dataclass
-class _StubCard:
-    object_id: str
-    ref: str
-    printed_name: str
-    owner: str
-    controller: str
-    zone: str
-    type_line: str = ""
-    oracle_id: str = ""
-    marked_damage: int = 0
-    tapped: bool = False
-    phased_out: bool = False
-    entered_battlefield_turn_sequence: int = 0
-    annotations: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass
@@ -82,33 +50,17 @@ class _StubPlayerState:
 @dataclass
 class _StubGameState:
     players: dict[str, _StubPlayerState]
-    cards: dict[str, _StubCard]
+    cards: dict[str, StubCard]
     turn_order: tuple[str, ...]
     active_seats: tuple[str, ...]
     annotations: list[dict[str, Any]] = field(default_factory=list)
 
 
-@dataclass
-class _StubStackItem:
-    stack_id: str
-    ref: str
-    controller: str
-    label: str
-    card_object_id: str
-    source_object_id: str
-    kind: str = "spell"
-    targets: tuple[str, ...] = ()
-    context: dict[str, Any] = field(default_factory=dict)
-    mana_spent_counts: dict[str, int] | None = None
+class _StubHost(RecordingCardHost):
+    def __init__(self, state: _StubGameState, card_db: StubCardDB) -> None:
+        super().__init__(state, card_db=card_db, log_attr="events")
 
-
-class _StubHost:
-    def __init__(self, state: _StubGameState, card_db: _StubCardDB) -> None:
-        self.state = state
-        self.card_db = card_db
-        self.events: list[tuple[str, str, str, dict[str, Any]]] = []
-
-    def _effective_card_data(self, card: _StubCard) -> dict[str, Any]:
+    def _effective_card_data(self, card: StubCard) -> dict[str, Any]:
         rec = self.card_db.lookup(card.printed_name)
         type_line = card.type_line or (rec.type_line if rec is not None else "")
         return {
@@ -120,36 +72,24 @@ class _StubHost:
             "colors": list(rec.colors) if rec is not None else [],
         }
 
-    def _type_parts(self, type_line: str) -> tuple[frozenset[str], frozenset[str], frozenset[str]]:
-        return type_parts(type_line)
 
-    def _log(
-        self,
-        actor: str,
-        code: str,
-        summary: str,
-        details: dict[str, Any],
-    ) -> None:
-        self.events.append((actor, code, summary, dict(details)))
-
-
-def _make_card_db() -> _StubCardDB:
-    return _StubCardDB(
+def _make_card_db() -> StubCardDB:
+    return StubCardDB(
         {
-            "Cabal Therapy": _StubCardRecord("Cabal Therapy", "Sorcery", "018107d1-ebf7-4657-bc91-c8374af55cc5"),
-            "Last Rites": _StubCardRecord("Last Rites", "Sorcery", "3196e1f4-7f94-4eb6-ae2b-ed11ba392552"),
-            "Lightning Bolt": _StubCardRecord("Lightning Bolt", "Instant"),
-            "Brainstorm": _StubCardRecord("Brainstorm", "Instant"),
-            "Swamp": _StubCardRecord("Swamp", "Basic Land — Swamp"),
-            "Grizzly Bears": _StubCardRecord("Grizzly Bears", "Creature — Bear", power="2", toughness="2"),
-            "Thoughtseize": _StubCardRecord("Thoughtseize", "Sorcery"),
+            "Cabal Therapy": StubCardRecord("Cabal Therapy", "Sorcery", "018107d1-ebf7-4657-bc91-c8374af55cc5"),
+            "Last Rites": StubCardRecord("Last Rites", "Sorcery", "3196e1f4-7f94-4eb6-ae2b-ed11ba392552"),
+            "Lightning Bolt": StubCardRecord("Lightning Bolt", "Instant"),
+            "Brainstorm": StubCardRecord("Brainstorm", "Instant"),
+            "Swamp": StubCardRecord("Swamp", "Basic Land — Swamp"),
+            "Grizzly Bears": StubCardRecord("Grizzly Bears", "Creature — Bear", power="2", toughness="2"),
+            "Thoughtseize": StubCardRecord("Thoughtseize", "Sorcery"),
         }
     )
 
 
 def _make_host(
     seats: tuple[str, ...] = ("p1", "p2"),
-    cards: list[_StubCard] | None = None,
+    cards: list[StubCard] | None = None,
 ) -> _StubHost:
     players = {
         seat: _StubPlayerState(
@@ -157,7 +97,7 @@ def _make_host(
         )
         for seat in seats
     }
-    card_map: dict[str, _StubCard] = {}
+    card_map: dict[str, StubCard] = {}
     for card in cards or ():
         card_map[card.object_id] = card
         if card.zone in players[card.owner].zones:
@@ -209,10 +149,10 @@ class NamedCardHandDiscardAndSelfDiscardStripTests(unittest.TestCase):
         )
 
     def test_cabal_therapy_names_on_resolution_reveals_and_discards_all_copies(self) -> None:
-        spell = _StubCard("c-ct", "c-ct", "Cabal Therapy", "p1", "p1", "stack")
-        bolt1 = _StubCard("c-b1", "c-b1", "Lightning Bolt", "p2", "p2", "hand")
-        bolt2 = _StubCard("c-b2", "c-b2", "Lightning Bolt", "p2", "p2", "hand")
-        swamp = _StubCard("c-sw", "c-sw", "Swamp", "p2", "p2", "hand")
+        spell = StubCard(object_id="c-ct", ref="c-ct", printed_name="Cabal Therapy", owner="p1", controller="p1", zone="stack", entered_battlefield_turn_sequence=0)
+        bolt1 = StubCard(object_id="c-b1", ref="c-b1", printed_name="Lightning Bolt", owner="p2", controller="p2", zone="hand", entered_battlefield_turn_sequence=0)
+        bolt2 = StubCard(object_id="c-b2", ref="c-b2", printed_name="Lightning Bolt", owner="p2", controller="p2", zone="hand", entered_battlefield_turn_sequence=0)
+        swamp = StubCard(object_id="c-sw", ref="c-sw", printed_name="Swamp", owner="p2", controller="p2", zone="hand", entered_battlefield_turn_sequence=0)
         host = _make_host(("p1", "p2"), [spell, bolt1, bolt2, swamp])
         item = _make_item(controller="p1", ref="c-ct", targets=("p2",))
         handler = CabalTherapyChoiceHandler()
@@ -242,8 +182,8 @@ class NamedCardHandDiscardAndSelfDiscardStripTests(unittest.TestCase):
         self.assertEqual(len(host.state.players["p1"].stats[CABAL_THERAPY_STATS_KEY]), 1)
 
     def test_cabal_therapy_rejects_land_card_name(self) -> None:
-        spell = _StubCard("c-ct", "c-ct", "Cabal Therapy", "p1", "p1", "stack")
-        swamp = _StubCard("c-sw", "c-sw", "Swamp", "p2", "p2", "hand")
+        spell = StubCard(object_id="c-ct", ref="c-ct", printed_name="Cabal Therapy", owner="p1", controller="p1", zone="stack", entered_battlefield_turn_sequence=0)
+        swamp = StubCard(object_id="c-sw", ref="c-sw", printed_name="Swamp", owner="p2", controller="p2", zone="hand", entered_battlefield_turn_sequence=0)
         host = _make_host(("p1", "p2"), [spell, swamp])
         item = _make_item(controller="p1", ref="c-ct", targets=("p2",))
         handler = CabalTherapyChoiceHandler()
@@ -262,8 +202,8 @@ class NamedCardHandDiscardAndSelfDiscardStripTests(unittest.TestCase):
             )
 
     def test_cabal_therapy_illegal_target_fizzles_without_naming_or_reveal(self) -> None:
-        spell = _StubCard("c-ct", "c-ct", "Cabal Therapy", "p1", "p1", "stack")
-        bolt = _StubCard("c-b1", "c-b1", "Lightning Bolt", "p2", "p2", "hand")
+        spell = StubCard(object_id="c-ct", ref="c-ct", printed_name="Cabal Therapy", owner="p1", controller="p1", zone="stack", entered_battlefield_turn_sequence=0)
+        bolt = StubCard(object_id="c-b1", ref="c-b1", printed_name="Lightning Bolt", owner="p2", controller="p2", zone="hand", entered_battlefield_turn_sequence=0)
         host = _make_host(("p1", "p2"), [spell, bolt])
         host.state.players["p2"].hexproof = True
         item = _make_item(controller="p1", ref="c-ct", targets=("p2",))
@@ -289,9 +229,9 @@ class NamedCardHandDiscardAndSelfDiscardStripTests(unittest.TestCase):
         self.assertEqual(host.state.players["p2"].zones["hand"], ["c-b1"])
 
     def test_cabal_therapy_flashback_sacrifices_creature_and_exiles_on_leave_stack(self) -> None:
-        spell = _StubCard("c-ct", "c-ct", "Cabal Therapy", "p1", "p1", "graveyard")
-        bear = _StubCard("c-bear", "c-bear", "Grizzly Bears", "p1", "p1", "battlefield")
-        bolt = _StubCard("c-b1", "c-b1", "Lightning Bolt", "p2", "p2", "hand")
+        spell = StubCard(object_id="c-ct", ref="c-ct", printed_name="Cabal Therapy", owner="p1", controller="p1", zone="graveyard", entered_battlefield_turn_sequence=0)
+        bear = StubCard(object_id="c-bear", ref="c-bear", printed_name="Grizzly Bears", owner="p1", controller="p1", zone="battlefield", entered_battlefield_turn_sequence=0)
+        bolt = StubCard(object_id="c-b1", ref="c-b1", printed_name="Lightning Bolt", owner="p2", controller="p2", zone="hand", entered_battlefield_turn_sequence=0)
         host = _make_host(("p1", "p2"), [spell, bear, bolt])
         item = _make_item(controller="p1", ref="c-ct")
         fb_handler = CabalTherapyFlashbackChoiceHandler()
@@ -334,7 +274,7 @@ class NamedCardHandDiscardAndSelfDiscardStripTests(unittest.TestCase):
         )
 
     def test_cabal_therapy_flashback_exiles_when_countered(self) -> None:
-        spell = _StubCard("c-ct", "c-ct", "Cabal Therapy", "p1", "p1", "stack")
+        spell = StubCard(object_id="c-ct", ref="c-ct", printed_name="Cabal Therapy", owner="p1", controller="p1", zone="stack", entered_battlefield_turn_sequence=0)
         host = _make_host(("p1", "p2"), [spell])
         exile_res = exile_flashback_spell_on_leave_stack(
             host, spell, controller="p1", reason="flashback_countered"
@@ -344,7 +284,7 @@ class NamedCardHandDiscardAndSelfDiscardStripTests(unittest.TestCase):
         self.assertIn("c-ct", host.state.players["p1"].zones["exile"])
 
     def test_cabal_therapy_flashback_requires_creature_to_sacrifice(self) -> None:
-        spell = _StubCard("c-ct", "c-ct", "Cabal Therapy", "p1", "p1", "graveyard")
+        spell = StubCard(object_id="c-ct", ref="c-ct", printed_name="Cabal Therapy", owner="p1", controller="p1", zone="graveyard", entered_battlefield_turn_sequence=0)
         host = _make_host(("p1", "p2"), [spell])
         item = _make_item(controller="p1", ref="c-ct")
         fb_handler = CabalTherapyFlashbackChoiceHandler()
@@ -356,12 +296,12 @@ class NamedCardHandDiscardAndSelfDiscardStripTests(unittest.TestCase):
             )
 
     def test_last_rites_discards_two_and_strips_two_nonland_cards(self) -> None:
-        spell = _StubCard("c-lr", "c-lr", "Last Rites", "p1", "p1", "stack")
-        s1 = _StubCard("c-s1", "c-s1", "Swamp", "p1", "p1", "hand")
-        s2 = _StubCard("c-s2", "c-s2", "Thoughtseize", "p1", "p1", "hand")
-        t1 = _StubCard("c-t1", "c-t1", "Lightning Bolt", "p2", "p2", "hand")
-        t2 = _StubCard("c-t2", "c-t2", "Brainstorm", "p2", "p2", "hand")
-        t_land = _StubCard("c-tl", "c-tl", "Swamp", "p2", "p2", "hand")
+        spell = StubCard(object_id="c-lr", ref="c-lr", printed_name="Last Rites", owner="p1", controller="p1", zone="stack", entered_battlefield_turn_sequence=0)
+        s1 = StubCard(object_id="c-s1", ref="c-s1", printed_name="Swamp", owner="p1", controller="p1", zone="hand", entered_battlefield_turn_sequence=0)
+        s2 = StubCard(object_id="c-s2", ref="c-s2", printed_name="Thoughtseize", owner="p1", controller="p1", zone="hand", entered_battlefield_turn_sequence=0)
+        t1 = StubCard(object_id="c-t1", ref="c-t1", printed_name="Lightning Bolt", owner="p2", controller="p2", zone="hand", entered_battlefield_turn_sequence=0)
+        t2 = StubCard(object_id="c-t2", ref="c-t2", printed_name="Brainstorm", owner="p2", controller="p2", zone="hand", entered_battlefield_turn_sequence=0)
+        t_land = StubCard(object_id="c-tl", ref="c-tl", printed_name="Swamp", owner="p2", controller="p2", zone="hand", entered_battlefield_turn_sequence=0)
         host = _make_host(("p1", "p2"), [spell, s1, s2, t1, t2, t_land])
         item = _make_item(controller="p1", ref="c-lr", label="Last Rites", targets=("p2",))
         handler = LastRitesChoiceHandler()
@@ -409,11 +349,11 @@ class NamedCardHandDiscardAndSelfDiscardStripTests(unittest.TestCase):
         self.assertEqual(len(host.state.players["p1"].stats[LAST_RITES_STATS_KEY]), 1)
 
     def test_last_rites_caps_target_discard_at_available_nonland_count(self) -> None:
-        spell = _StubCard("c-lr", "c-lr", "Last Rites", "p1", "p1", "stack")
-        s1 = _StubCard("c-s1", "c-s1", "Swamp", "p1", "p1", "hand")
-        s2 = _StubCard("c-s2", "c-s2", "Thoughtseize", "p1", "p1", "hand")
-        t1 = _StubCard("c-t1", "c-t1", "Lightning Bolt", "p2", "p2", "hand")
-        t_land = _StubCard("c-tl", "c-tl", "Swamp", "p2", "p2", "hand")
+        spell = StubCard(object_id="c-lr", ref="c-lr", printed_name="Last Rites", owner="p1", controller="p1", zone="stack", entered_battlefield_turn_sequence=0)
+        s1 = StubCard(object_id="c-s1", ref="c-s1", printed_name="Swamp", owner="p1", controller="p1", zone="hand", entered_battlefield_turn_sequence=0)
+        s2 = StubCard(object_id="c-s2", ref="c-s2", printed_name="Thoughtseize", owner="p1", controller="p1", zone="hand", entered_battlefield_turn_sequence=0)
+        t1 = StubCard(object_id="c-t1", ref="c-t1", printed_name="Lightning Bolt", owner="p2", controller="p2", zone="hand", entered_battlefield_turn_sequence=0)
+        t_land = StubCard(object_id="c-tl", ref="c-tl", printed_name="Swamp", owner="p2", controller="p2", zone="hand", entered_battlefield_turn_sequence=0)
         host = _make_host(("p1", "p2"), [spell, s1, s2, t1, t_land])
         result = execute_named_card_hand_discard_and_self_discard_strip_intent(
             host,
@@ -430,9 +370,9 @@ class NamedCardHandDiscardAndSelfDiscardStripTests(unittest.TestCase):
         self.assertEqual(host.state.players["p2"].zones["hand"], ["c-tl"])
 
     def test_last_rites_targeting_self_excludes_already_discarded_cards(self) -> None:
-        spell = _StubCard("c-lr", "c-lr", "Last Rites", "p1", "p1", "stack")
-        c1 = _StubCard("c-1", "c-1", "Lightning Bolt", "p1", "p1", "hand")
-        c2 = _StubCard("c-2", "c-2", "Brainstorm", "p1", "p1", "hand")
+        spell = StubCard(object_id="c-lr", ref="c-lr", printed_name="Last Rites", owner="p1", controller="p1", zone="stack", entered_battlefield_turn_sequence=0)
+        c1 = StubCard(object_id="c-1", ref="c-1", printed_name="Lightning Bolt", owner="p1", controller="p1", zone="hand", entered_battlefield_turn_sequence=0)
+        c2 = StubCard(object_id="c-2", ref="c-2", printed_name="Brainstorm", owner="p1", controller="p1", zone="hand", entered_battlefield_turn_sequence=0)
         host = _make_host(("p1", "p2"), [spell, c1, c2])
         item = _make_item(controller="p1", ref="c-lr", label="Last Rites", targets=("p1",))
         handler = LastRitesChoiceHandler()
@@ -463,8 +403,8 @@ class NamedCardHandDiscardAndSelfDiscardStripTests(unittest.TestCase):
         self.assertEqual(host.state.players["p1"].zones["hand"], [])
 
     def test_last_rites_zero_self_discard_still_reveals_hand(self) -> None:
-        spell = _StubCard("c-lr", "c-lr", "Last Rites", "p1", "p1", "stack")
-        t1 = _StubCard("c-t1", "c-t1", "Lightning Bolt", "p2", "p2", "hand")
+        spell = StubCard(object_id="c-lr", ref="c-lr", printed_name="Last Rites", owner="p1", controller="p1", zone="stack", entered_battlefield_turn_sequence=0)
+        t1 = StubCard(object_id="c-t1", ref="c-t1", printed_name="Lightning Bolt", owner="p2", controller="p2", zone="hand", entered_battlefield_turn_sequence=0)
         host = _make_host(("p1", "p2"), [spell, t1])
         res = execute_named_card_hand_discard_and_self_discard_strip_intent(
             host,
@@ -481,8 +421,8 @@ class NamedCardHandDiscardAndSelfDiscardStripTests(unittest.TestCase):
         self.assertEqual(res["revealed_refs"], ["c-t1"])
 
     def test_multiplayer_target_player_selection_includes_all_active_seats(self) -> None:
-        spell = _StubCard("c-ct", "c-ct", "Cabal Therapy", "p1", "p1", "stack")
-        bolt = _StubCard("c-b1", "c-b1", "Lightning Bolt", "p3", "p3", "hand")
+        spell = StubCard(object_id="c-ct", ref="c-ct", printed_name="Cabal Therapy", owner="p1", controller="p1", zone="stack", entered_battlefield_turn_sequence=0)
+        bolt = StubCard(object_id="c-b1", ref="c-b1", printed_name="Lightning Bolt", owner="p3", controller="p3", zone="hand", entered_battlefield_turn_sequence=0)
         host = _make_host(("p1", "p2", "p3"), [spell, bolt])
         item = _make_item(controller="p1", ref="c-ct")
         handler = CabalTherapyChoiceHandler()
@@ -497,10 +437,10 @@ class NamedCardHandDiscardAndSelfDiscardStripTests(unittest.TestCase):
         self.assertEqual(comp.prepend_effects[0]["target_player"], "p3")
 
     def test_last_rites_rejects_land_in_target_discard(self) -> None:
-        spell = _StubCard("c-lr", "c-lr", "Last Rites", "p1", "p1", "stack")
-        s1 = _StubCard("c-s1", "c-s1", "Thoughtseize", "p1", "p1", "hand")
-        t_land = _StubCard("c-tl", "c-tl", "Swamp", "p2", "p2", "hand")
-        t1 = _StubCard("c-t1", "c-t1", "Lightning Bolt", "p2", "p2", "hand")
+        spell = StubCard(object_id="c-lr", ref="c-lr", printed_name="Last Rites", owner="p1", controller="p1", zone="stack", entered_battlefield_turn_sequence=0)
+        s1 = StubCard(object_id="c-s1", ref="c-s1", printed_name="Thoughtseize", owner="p1", controller="p1", zone="hand", entered_battlefield_turn_sequence=0)
+        t_land = StubCard(object_id="c-tl", ref="c-tl", printed_name="Swamp", owner="p2", controller="p2", zone="hand", entered_battlefield_turn_sequence=0)
+        t1 = StubCard(object_id="c-t1", ref="c-t1", printed_name="Lightning Bolt", owner="p2", controller="p2", zone="hand", entered_battlefield_turn_sequence=0)
         host = _make_host(("p1", "p2"), [spell, s1, t_land, t1])
         item = _make_item(controller="p1", ref="c-lr", label="Last Rites", targets=("p2",))
         handler = LastRitesChoiceHandler()

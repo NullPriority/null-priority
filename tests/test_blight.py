@@ -5,25 +5,20 @@ from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from quorune.abilities import CostChoice
-from quorune.carddb import CardDatabase
 from quorune.compiler.blight_templates import fixed_blight_effect_template
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.replacement.model import ReplacementEffectError
 from quorune.replacement.replay import ReplacementContinuation
 from quorune.rules.blight_model import BLIGHT_CAPABILITY, BLIGHT_CASTING_COST_CAPABILITY
 from quorune.rules.blight_shapes import fixed_blight_node_capabilities
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.selected_counter_costs import BLIGHT_ACTIVATION_COST_CAPABILITY, BLIGHT_ACTIVATION_COST_KIND
-from scripts.build_test_database import build_fixture_database
 import test_fixed_counter_additional_costs as counter_witnesses
 import test_reflexive_payments as reflexive_witnesses
 from native_database_fixture import native_database_teardown
@@ -1045,3 +1040,248 @@ class FixedBlightRuntimeTests(unittest.TestCase):
         with patch("quorune.rules.casting.commit._commit_counter_placement_additional_cost", side_effect=omit_payment):
             with self.assertRaisesRegex(AssertionError, "chosen creature must pay Blight"):
                 self.test_actual_bogslithers_embrace_reserves_one_payer_and_exiles()
+
+
+_SPIRAL_INTO_SOLITUDE = {
+    "oracle_id": "d8599f06-f030-4575-8497-307a4d7ec182",
+    "name": "Spiral into Solitude",
+    "mana_cost": "{1}{W}",
+    "cmc": 2.0,
+    "type_line": "Enchantment \u2014 Aura",
+    "oracle_text": (
+        "Enchant creature\n"
+        "Enchanted creature can't attack or block.\n"
+        "{1}{W}, Blight 1, Sacrifice this Aura: Exile enchanted creature. "
+        "(To blight 1, put a -1/-1 counter on a creature you control.)"
+    ),
+    "power": None,
+    "toughness": None,
+    "loyalty": None,
+    "defense": None,
+    "colors": ["W"],
+    "color_identity": ["W"],
+    "keywords": ["Blight", "Enchant"],
+    "produced_mana": [],
+    "layout": "normal",
+    "released_at": "2026-01-23",
+    "legalities": {
+        "alchemy": "legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "legal",
+        "paupercommander": "legal",
+        "penny": "not_legal",
+        "pioneer": "legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "legal",
+        "standardbrawl": "legal",
+        "timeless": "legal",
+        "tlr": "legal",
+        "vintage": "legal",
+    },
+}
+
+_SPIRAL_INTO_SOLITUDE_RULINGS = [
+    {
+        "oracle_id": "d8599f06-f030-4575-8497-307a4d7ec182",
+        "published_at": "2025-11-17",
+        "source": "wotc",
+        "comment": "All of the -1/-1 counters must be put on a single creature. You can't choose to split them up between multiple creatures.",
+    },
+    {
+        "oracle_id": "d8599f06-f030-4575-8497-307a4d7ec182",
+        "published_at": "2025-11-17",
+        "source": "wotc",
+        "comment": "Once you've announced that you're casting a spell or activating an ability, players can't take actions until you've finished doing so. Notably, opponents can't try to destroy or otherwise remove your creatures to stop you from blighting as part of paying the cost of that spell or ability.",
+    },
+    {
+        "oracle_id": "d8599f06-f030-4575-8497-307a4d7ec182",
+        "published_at": "2025-11-17",
+        "source": "wotc",
+        "comment": "The creature you choose to put -1/-1 counters on doesn't have to have enough toughness to survive the process. For example, if you blight 2, you can choose to put the counters on a 1/1 creature you control.",
+    },
+    {
+        "oracle_id": "d8599f06-f030-4575-8497-307a4d7ec182",
+        "published_at": "2025-11-17",
+        "source": "wotc",
+        "comment": "If a creature has +1/+1 counters and -1/-1 counters on it, state-based actions remove the same number of each so that it has only one kind of those counters on it. For example, if a creature has three +1/+1 counters on it and two -1/-1 counters are put on it, state-based actions will remove two of each of those kinds of counters, leaving the creature with just one +1/+1 counter.",
+    },
+    {
+        "oracle_id": "d8599f06-f030-4575-8497-307a4d7ec182",
+        "published_at": "2025-11-17",
+        "source": "wotc",
+        "comment": "If you can't place -1/-1 counters on any creatures you control (probably because you control no creatures), you can't choose to blight.",
+    },
+    {
+        "oracle_id": "d8599f06-f030-4575-8497-307a4d7ec182",
+        "published_at": "2025-11-17",
+        "source": "wotc",
+        "comment": "If a creature that has +1/+1 counters on it receives enough -1/-1 counters to cause it to be destroyed by lethal damage or put into its owner's graveyard for having 0 or less toughness, effects that refer to the counters on that creature when it died will see all of those +1/+1 and -1/-1 counters.",
+    },
+]
+
+
+class SpiralIntoSolitudeTests(unittest.TestCase):
+    register_fixture_cards_on_add = True
+    Witnesses = reflexive_witnesses.ReflexivePaymentRuntimeTests
+    session = Witnesses.session
+    add = Witnesses.add
+    prepare = Witnesses.prepare
+    checkpoint = Witnesses.checkpoint
+    resolve = Witnesses.resolve
+    replay = Witnesses.replay
+    assert_normal_admission = counter_witnesses.CounterCostReplacementChainTests.assert_normal_admission
+
+    @classmethod
+    def setUpClass(cls):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from scripts.build_test_database import build_fixture_database
+
+        cls.temporary = TemporaryDirectory()
+        cls.addClassCleanup(cls.temporary.cleanup)
+        root = Path(cls.temporary.name)
+        extra = root / "spiral-into-solitude.json"
+        extra.write_text(json.dumps({
+            "cards": [_SPIRAL_INTO_SOLITUDE],
+            "rulings": _SPIRAL_INTO_SOLITUDE_RULINGS,
+            "schema_version": 1,
+            "source": "Scryfall Oracle/rulings subset for offline tests",
+        }), encoding="utf-8")
+        db_path = root / "spiral-into-solitude.sqlite3"
+        build_fixture_database([
+            ROOT / "tests/fixtures/bound-effect-program-cards.json",
+            ROOT / "tests/fixtures/counter-prohibition-cards.json",
+            ROOT / "tests/fixtures/blight-cards.json",
+            extra,
+        ], db_path)
+        native_fixture.finish_native_database(
+            cls, db_path, deck_name="SpiralIntoSolitude",
+            commander="Generic Bound Commander", land="Generic Bound Plains",
+            land_count=16, cleanup_database=True,
+        )
+
+    def _activation_offer(self, session, source):
+        actions = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        return next((row for row in actions if row.get("source") == source.ref and row["id"].startswith("activate:")), None)
+
+    def _cast_aura(self, session, aura, target):
+        actions = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        action = next(row for row in actions if row.get("card") == aura.ref)
+        scenario.accepted_action(self, session.act, "pilot:A", {
+            "action_id": action["id"], "targets": [target.ref], "pay": "auto",
+        })
+        self.assertIsNone(self.resolve(session))
+
+    def test_spiral_into_solitude_compiles_with_blight_and_sacrifice_source(self):
+        from types import SimpleNamespace
+        from quorune.abilities import ActivatedAbility
+        from quorune.rules.selected_counter_costs import (
+            blight_activation_cost_is_closed,
+            selected_counter_runtime_dependencies,
+        )
+
+        card = self.db.lookup("Spiral into Solitude", fuzzy=False)
+        ir = compile_oracle_card(card, capability_registry=self.registry, capability_profile="commander_review")
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        node, = [node for face in ir.faces for node in face.nodes if node.kind == "activated_ability"]
+        self.assertIn(BLIGHT_ACTIVATION_COST_CAPABILITY, node.capability_dependencies)
+        self.assertTrue(node.cost.get("sacrifice_source"))
+        self.assertEqual("blight", node.cost["choices"][0]["k"])
+        self.assertEqual(1, node.cost["choices"][0]["amount"])
+
+        value = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
+        capability = next(row for row in value["capabilities"] if row["id"] == BLIGHT_ACTIVATION_COST_CAPABILITY)
+        capability.update(status="blocked", blockers=["test activation cost capability withdrawal"])
+        withdrawn = CapabilityRegistry(value)
+        withdrawn.mark_evidence_verified("0" * 64)
+        self.assertNotEqual("exact", compile_oracle_card(
+            card, capability_registry=withdrawn, capability_profile="commander_review",
+        ).status)
+
+        choice = CostChoice(BLIGHT_ACTIVATION_COST_KIND, card_type="creature", counter_amount=1)
+        battlefield_ability = ActivatedAbility(
+            ability_id="test_bf", line_index=0,
+            oracle_line="{1}{W}, Blight 1, Sacrifice this Aura: Exile enchanted creature.",
+            cost_text="{1}{W}, Blight 1, Sacrifice this Aura",
+            effect_text="Exile enchanted creature.", zones=("battlefield",),
+            mana={"GENERIC": 1, "W": 1}, sacrifice_source=True,
+            choices=(choice,),
+        )
+        graveyard_ability = ActivatedAbility(
+            ability_id="test_gy", line_index=0,
+            oracle_line="{1}{W}, Blight 1, Sacrifice this Aura: Exile enchanted creature.",
+            cost_text="{1}{W}, Blight 1, Sacrifice this Aura",
+            effect_text="Exile enchanted creature.", zones=("graveyard",),
+            mana={"GENERIC": 1, "W": 1}, sacrifice_source=True,
+            choices=(choice,),
+        )
+        self.assertTrue(blight_activation_cost_is_closed(battlefield_ability))
+        self.assertFalse(blight_activation_cost_is_closed(graveyard_ability))
+        graveyard_program = SimpleNamespace(
+            event="activate", active_zone="graveyard", capability_dependencies=(BLIGHT_ACTIVATION_COST_CAPABILITY,),
+            cost_schema={"sacrifice_source": True, "choices": [{"k": "blight", "n": 1, "z": "battlefield", "t": "creature", "amount": 1}]},
+        )
+        with self.assertRaises(ValueError):
+            selected_counter_runtime_dependencies(graveyard_program)
+
+    def test_spiral_into_solitude_blight_and_sacrifice_exiles_enchanted_creature(self):
+        session = self.session(741201)
+        engine = session.engine
+        aura = self.add(engine, "Spiral into Solitude", zone="hand")
+        payer = self.add(engine, "Generic Bound Body", ref="spiral-payer")
+        enemy = self.add(engine, "Generic Bound Body", seat="B", ref="spiral-enemy")
+        for card in (aura, payer, enemy):
+            self.assert_normal_admission(session, card)
+        scenario.prepare_checkpoint(self, session, mana={"C": 2, "W": 2})
+        self._cast_aura(session, aura, enemy)
+        self.assertEqual(enemy.object_id, session.state.cards[aura.object_id].attached_to)
+        action = self._activation_offer(session, aura)
+        self.assertIsNotNone(action)
+        self.assertEqual({"GENERIC": 1, "W": 1}, action["cost_summary"]["m"])
+        offer = action["choice_schema"]["cost_cards"]
+        self.assertEqual([payer.ref], offer["legal_refs"])
+        before = authoritative_state_hash(session.state)
+        for principal, changes in (
+            ("pilot:B", {"cost_cards": [payer.ref]}),
+            ("pilot:A", {"cost_cards": [enemy.ref]}),
+            ("pilot:A", {"cost_cards": []}),
+        ):
+            scenario.rejected_action(self, session.act, principal, {"action_id": action["id"], "pay": "auto", **changes})
+            self.assertEqual(before, authoritative_state_hash(session.state))
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", {
+            "action_id": action["id"], "cost_cards": [payer.ref], "pay": "auto",
+        })
+        self.assertEqual("graveyard", session.state.cards[aura.object_id].zone)
+        self.assertEqual(1, session.state.cards[payer.object_id].counters.get("-1/-1", 0))
+        self.assertIsNone(self.resolve(session))
+        self.assertEqual("exile", session.state.cards[enemy.object_id].zone)
+        self.replay(session, load=True)
+
+    def test_spiral_into_solitude_unpayable_without_eligible_blight_creature(self):
+        session = self.session(741202)
+        engine = session.engine
+        aura = self.add(engine, "Spiral into Solitude", zone="hand")
+        enemy = self.add(engine, "Generic Bound Body", seat="B")
+        self.assert_normal_admission(session, aura)
+        scenario.prepare_checkpoint(self, session, mana={"C": 2, "W": 2})
+        self._cast_aura(session, aura, enemy)
+        self.assertIsNone(self._activation_offer(session, aura))
+        payer = self.add(engine, "Generic Bound Body", ref="spiral-solemnity-payer")
+        self.add(engine, "Solemnity", seat="B")
+        engine.permissions.invalidate_current()
+        scenario.prepare_checkpoint(self, session, mana={"C": 1, "W": 1})
+        self.assertIsNone(self._activation_offer(session, aura))
+        self.assertEqual("battlefield", session.state.cards[aura.object_id].zone)
+        self.assertEqual({}, session.state.cards[payer.object_id].counters)
+        self.replay(session, load=True)

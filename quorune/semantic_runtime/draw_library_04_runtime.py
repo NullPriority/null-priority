@@ -18,11 +18,15 @@ from ..object_predicate import ObjectQuerySpec
 from ..replacement.immutable import FrozenMap
 from .context import SemanticNodeError
 from ..characteristic_evaluation import type_parts
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_f4d5c2a5 as _ensure_stats_list
-from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
-from .semantic_runtime_helpers_02 import shared_card_by_ref_cbfd3851 as _card_by_ref
+from .state_access import resolve_state as _resolve_state
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
+from .state_access import current_turn_sequence_strict as _current_turn_sequence
+from .state_mutators import ensure_stats_list as _ensure_stats_list
+from .event_logging import log_sink_event as _log_event
+from .card_lookup import card_by_ref_str as _card_by_ref
+from .card_type_queries import card_record_for as shared_card_record_for
+from .draw_replacements import draw_cards_batch
+from .library_shuffle import shuffle_library_in_place
 
 
 # === p2_b2_05_runtime ===
@@ -350,24 +354,7 @@ def _card_by_object_id_or_ref(host_or_query: Any, ident: str) -> Any | None:
 
 
 def _card_record_for(host_or_query: Any, card: Any) -> Any | None:
-    card_db = getattr(host_or_query, "card_db", None)
-    if card_db is None or card is None:
-        return None
-    oid = getattr(card, "oracle_id", None)
-    if oid and callable(getattr(card_db, "by_oracle_id", None)):
-        try:
-            rec = card_db.by_oracle_id(oid)
-            if rec is not None:
-                return rec
-        except Exception:
-            pass
-    name = getattr(card, "printed_name", None) or getattr(card, "name", None)
-    if name and callable(getattr(card_db, "lookup", None)):
-        try:
-            return card_db.lookup(name)
-        except Exception:
-            pass
-    return None
+    return shared_card_record_for(host_or_query, card, require_card=True)
 
 
 def _type_line_for(host_or_query: Any, card: Any) -> str:
@@ -483,17 +470,6 @@ def _was_put_in_graveyard_from_battlefield_this_turn(
     return False
 
 
-def _remove_from_player_zone(pstate: Any, zone_name: str, obj_id: str) -> bool:
-    zones = getattr(pstate, "zones", None)
-    if not isinstance(zones, dict):
-        return False
-    zone_list = zones.get(zone_name)
-    if isinstance(zone_list, list) and obj_id in zone_list:
-        zone_list.remove(obj_id)
-        return True
-    return False
-
-
 def _add_to_player_zone(pstate: Any, zone_name: str, obj_id: str) -> None:
     zones = getattr(pstate, "zones", None)
     if not isinstance(zones, dict):
@@ -514,30 +490,22 @@ def _move_card_to_zone(
     *,
     exiling_controller: str | None = None,
 ) -> None:
-    state = _resolve_state(sink)
-    obj_id = str(getattr(card, "object_id", "") or "")
-    from_zone = str(getattr(card, "zone", "") or "")
-    if callable(getattr(sink, "active_seats", None)):
-        from ..zone_transitions import ZoneTransitionOwner
-
-        owner = ZoneTransitionOwner(sink)
-        kwargs: dict[str, Any] = {}
-        if destination == "exile" and exiling_controller is not None:
-            kwargs["exiling_controller"] = exiling_controller
-        owner.move_card(obj_id, destination, **kwargs)
+    if card is None:
         return
-
-    players = getattr(state, "players", None) or {}
-    if from_zone and from_zone != "stack":
-        old_owner = getattr(card, "controller", None) if from_zone == "battlefield" else getattr(card, "owner", None)
-        if old_owner in players:
-            _remove_from_player_zone(players[old_owner], from_zone, obj_id)
-        if getattr(card, "owner", None) in players:
-            _remove_from_player_zone(players[card.owner], from_zone, obj_id)
-    card.zone = destination
-    owner_seat = getattr(card, "owner", None) or getattr(card, "controller", None)
-    if destination in ("graveyard", "exile", "hand", "library") and owner_seat in players:
-        _add_to_player_zone(players[owner_seat], destination, obj_id)
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return
+    owner_seat = str(getattr(card, "owner", None) or getattr(card, "controller", None) or "")
+    dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
+            oid,
+            destination,
+            controller=owner_seat or None,
+            exiling_controller=(exiling_controller or None) if destination == "exile" else None,
+        ),
+    )
 
 
 def _move_cards_to_exile(
@@ -943,47 +911,20 @@ def _execute_test_of_talents_counter(
 
 
 def _shuffle_library(sink: Any, pstate: Any, seat: str) -> None:
-    zones = getattr(pstate, "zones", None)
-    if not isinstance(zones, dict):
-        return
-    library = zones.get("library")
-    if not isinstance(library, list) or len(library) <= 1:
-        return
-    rng = getattr(sink, "rng", None) or getattr(_resolve_state(sink), "rng", None)
-    if rng is not None and callable(getattr(rng, "shuffle", None)):
-        rng.shuffle(library)
-        return
-    state = _resolve_state(sink)
-    cfg = getattr(state, "config", None)
-    seed = getattr(cfg, "seed", None) if cfg is not None else None
-    local_rng = random.Random(f"test_of_talents:{seed}:{seat}:{len(library)}")
-    local_rng.shuffle(library)
+    shuffle_library_in_place(
+        sink,
+        seat,
+        pstate_override=pstate,
+        skip_if_len_le_one=True,
+        rng_order="sink_then_state",
+        seed_fn=lambda state, lib: (
+            f"test_of_talents:{getattr(getattr(state, 'config', None), 'seed', None)}:{seat}:{len(lib)}"
+        ),
+    )
 
 
 def _draw_cards(sink: Any, seat: str, count: int) -> int:
-    if count <= 0:
-        return 0
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(seat)
-    if pstate is None:
-        return 0
-    zones = getattr(pstate, "zones", None) or {}
-    cards = getattr(state, "cards", None) or {}
-    library = zones.get("library")
-    if not isinstance(library, list):
-        return 0
-    drawn = 0
-    for _ in range(count):
-        if not library:
-            break
-        top_oid = library.pop(0)
-        card = cards.get(top_oid)
-        if card is not None:
-            card.zone = "hand"
-        _add_to_player_zone(pstate, "hand", top_oid)
-        drawn += 1
-    return drawn
+    return len(draw_cards_batch(sink, seat, count))
 
 
 def _execute_test_of_talents_exile(

@@ -69,14 +69,16 @@
             "cr-101-4",
             "cr-205-3m",
             "cr-608-2c",
-            "cr-701-7",
-            "cr-701-15"
+            "cr-701-8",
+            "cr-701-19"
           ],
           "capability_deps": [
-            "spell.harsh_mercy.each_player_creature_type_destroy_no_regen"
+            "spell.harsh_mercy.each_player_creature_type_destroy_no_regen",
+            "permanent.destroy.fixed_set",
+            "permanent.destroy.regeneration_prohibition"
           ],
           "lowerable": true,
-          "reason": "Stage B runtime wired via HarshMercyChoiceHandler prompting each active player in APNAP order to choose a canonical CR 205.3m creature type, then destroying all creatures not of any chosen type with regeneration_prohibited=True."
+          "reason": "Every active player names a creature type in turn order starting with the active player. Resolve one destruction set excluding the union of those subtypes and prohibit regeneration for that destruction."
         }
       ]
     }

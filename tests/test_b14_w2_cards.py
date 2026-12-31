@@ -2,20 +2,17 @@
 
 from __future__ import annotations
 
-from pathlib import Path
-from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
 
 from compiler_contract_fixture import assert_pinned_card_program_closed
-from common import ROOT, resolve_pinned_card_db
+from common import resolve_pinned_card_db
 from inherited_composition_fixture import InheritedNativeFixture
+from fixture_db_support import setup_bound_effect_program_cls
 from quorune import destruction
 from quorune.card_programs.adapters import compile_best_available_card_program
 from quorune.card_programs.binding import bind_card_program_runtime
-from quorune.carddb import CardDatabase
 from quorune.compiler.affected_player_discard_templates import defending_player_discard_result
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.model import StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
@@ -23,11 +20,9 @@ from quorune.rules.affected_player_discard_capability_shapes import (
     fixed_context_player_discard_node_capabilities,
     is_closed_fixed_bound_discard_program,
 )
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.occurrence_object_results import block_counterpart_zone_capabilities
 from quorune.semantic_runtime.values import resolve_semantic_value
 from quorune.semantics import SemanticRegistry
-from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
 
 PINNED_DB = resolve_pinned_card_db()
@@ -37,19 +32,7 @@ WAVE2_CARDS = ("Bereavement", "Alaborn Zealot")
 class Batch14Wave2Tests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "b14-w2.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.pinned_db = CardDatabase(PINNED_DB)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Bound", [
-            DeckEntry("Generic Bound Commander", 1),
-            DeckEntry("Generic Bound Body", 29),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        setup_bound_effect_program_cls(cls, "b14-w2.sqlite3", PINNED_DB)
 
     tearDownClass = native_database_teardown(database_attributes=('pinned_db', 'db'))
 

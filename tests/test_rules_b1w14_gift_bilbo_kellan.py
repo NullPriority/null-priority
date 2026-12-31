@@ -3,14 +3,12 @@
 from __future__ import annotations
 
 import json
-import os
-from pathlib import Path
 from types import SimpleNamespace
 import unittest
 from unittest import mock
 
-from common import keep_all, resolve_pinned_card_db
-from quorune import CommanderEngine, CommanderSession, GameConfig
+from common import resolve_pinned_card_db
+from quorune import CommanderEngine, CommanderSession
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.errors import GameRuleError
@@ -20,7 +18,7 @@ from quorune.gift_card_model import (
 )
 from quorune.model import CardInstance, GameState, StackItem
 from quorune.record import authoritative_state_hash
-from quorune.rules.action_proposals import freeze_json, thaw_json
+from quorune.rules.action_proposals import freeze_json
 from quorune.rules.bilbo_thief_in_the_night import (
     SOURCE_NAME as BILBO_NAME,
     build_bilbo_cast_option_marker,
@@ -42,41 +40,11 @@ from quorune.rules.kellan_the_kid import (
 )
 from quorune.stack_resolution import complete_stack_resolution
 from quorune.zone_trigger_processing import _committed_entry_context as real_committed_entry_context
+from runtime_assertion_support import enqueued_triggers as _enqueued_triggers, make_duel_session as _make_duel_session
+from session_fixture_support import install_pinned_db_lookup
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
 
 PINNED_DB = resolve_pinned_card_db()
-
-
-def _install_pinned_db_lookup(engine: CommanderEngine, db: CardDatabase) -> None:
-    orig_db = engine.card_db
-    orig_record = engine.card_record
-
-    def _by_oracle_id(oracle_id: str):
-        try:
-            return orig_db.by_oracle_id(oracle_id)
-        except KeyError:
-            return db.by_oracle_id(oracle_id)
-
-    def _require_oracle_id(oracle_id: str):
-        try:
-            return orig_db.require_oracle_id(oracle_id)
-        except KeyError:
-            return db.require_oracle_id(oracle_id)
-
-    def _record(card):
-        try:
-            return orig_record(card)
-        except KeyError:
-            return db.by_oracle_id(card.oracle_id)
-
-    class _CompositeCardDb:
-        def __getattr__(self, name: str):
-            return getattr(orig_db, name)
-
-        by_oracle_id = staticmethod(_by_oracle_id)
-        require_oracle_id = staticmethod(_require_oracle_id)
-
-    engine.card_db = _CompositeCardDb()
-    engine.card_record = _record
 
 
 def _make_deck(name: str, *, include_kellan=True) -> DeckDefinition:
@@ -102,27 +70,14 @@ def _make_deck(name: str, *, include_kellan=True) -> DeckDefinition:
 
 
 def _make_session(db: CardDatabase, seed: int, *, include_kellan=True) -> CommanderSession:
-    session = CommanderSession.create(
+    session = _make_duel_session(
         db,
         {seat: _make_deck("B1w14-" + seat, include_kellan=include_kellan) for seat in "AB"},
-        first_player="A",
-        seed=seed,
-        config=GameConfig(
-            seed=seed,
-            profile="commander_duel",
-            auto_pass_empty_priority=False,
-        ),
+        seed,
+        main_phase=True,
+        clear_stack=True,
     )
-    keep_all(session)
-    engine = session.engine
-    engine.permissions.invalidate_current()
-    engine.state.pending_decision = None
-    engine.state.active_player = "A"
-    engine.state.priority_player = "A"
-    engine.state.phase = "precombat_main"
-    engine.state.step = "main"
-    engine.state.stack.clear()
-    _install_pinned_db_lookup(engine, db)
+    install_pinned_db_lookup(session.engine, db)
     return session
 
 
@@ -139,43 +94,24 @@ def _place_card(
 ) -> CardInstance:
     rec = db.lookup(name, fuzzy=False)
     assert rec is not None, f"Card not found in pinned DB: {name}"
-    oid = f"b1w14:{ref}"
-    card = CardInstance(
-        object_id=oid,
+    card = _build_card_instance(
+        object_id=f"b1w14:{ref}",
         ref=ref,
         oracle_id=rec.oracle_id,
         printed_name=rec.name,
-        owner=seat,
-        controller=seat,
         zone=zone,
+        owner=seat,
         zone_timestamp=engine._next_zone_timestamp(),
         phased_out=phased_out,
         face_down=face_down,
         known_to=list(engine.seats) if zone in {"battlefield", "graveyard", "exile"} and not face_down else [seat],
         revealed_to=list(engine.seats) if zone == "battlefield" and not face_down else [],
     )
-    engine.state.cards[oid] = card
-    if zone != "stack":
-        engine.state.players[seat].zones[zone].append(oid)
-    return card
+    return place_zone_card(engine.state, card, seat=card.owner, strict=True, skip_stack=True)
 
 
 def _empty_costs() -> _AdditionalCostCommit:
     return _AdditionalCostCommit([], [], {}, {}, [], [])
-
-
-def _enqueued_triggers(engine: CommanderEngine, semantic_key: str) -> list[dict]:
-    found: list[dict] = []
-    for item in engine.state.stack:
-        if item.semantic_key == semantic_key:
-            found.append(item.to_dict())
-    for batch in getattr(engine.state, "pending_trigger_batches", ()):
-        for group in getattr(batch, "groups", ()):
-            for row in getattr(group, "items", ()):
-                tpl = thaw_json(getattr(row, "payload", None) or getattr(row, "stack_template", None) or {})
-                if tpl.get("semantic_key") == semantic_key:
-                    found.append(tpl)
-    return found
 
 
 class B1w14GiftBilboKellanTests(unittest.TestCase):

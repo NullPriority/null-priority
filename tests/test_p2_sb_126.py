@@ -22,7 +22,8 @@ from types import SimpleNamespace
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
-from quorune.model import CardInstance, Event, StackItem
+from quorune.model import CardInstance, StackItem
+from tests.engine_card_fixture_support import build_card_instance
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import (
     AutoContinue,
@@ -48,9 +49,13 @@ from quorune.semantic_runtime.tokens_counters_urge_biogenic_runtime import (
 )
 from quorune.semantic_runtime.context import SemanticNodeError
 from tests.common import resolve_pinned_card_db
+from fake_runtime_support import ConfigurableEventSink
 
 
-class _FakeSink:
+class _FakeSink(ConfigurableEventSink):
+    _phase = "main"
+    _step = "precombat_main"
+
     def __init__(self, cards: list[CardInstance], *, db: CardDatabase | None = None) -> None:
         self.db = db
         self._ref_seq = 0
@@ -79,22 +84,6 @@ class _FakeSink:
             tl = str(card.annotations.get("type_line") or "")
         return {"type_line": tl}
 
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        self.state.events.append(
-            Event(
-                event_id=len(self.state.events) + 1,
-                revision=len(self.state.events) + 1,
-                turn_sequence=self.state.turn_sequence,
-                active_player=self.state.active_player,
-                phase="main",
-                step="precombat_main",
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
-
 
 def _make_card(
     object_id: str,
@@ -110,25 +99,11 @@ def _make_card(
     toughness: str = "2",
     oracle_id: str = "00000000-0000-0000-0000-000000000001",
 ) -> CardInstance:
-    card = CardInstance(
-        object_id=object_id,
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=name,
-        owner=controller,
-        controller=controller,
-        marked_damage=0,
-        annotations={
-            "type_line": type_line,
-            "power": power,
-            "toughness": toughness,
-        },
-        zone=zone,
+    return build_card_instance(
+        object_id, ref, oracle_id, name, controller,
+        controller=controller, zone=zone, tapped=tapped, counters=counters or {},
+        type_line=type_line, power=power, toughness=toughness,
     )
-    card.tapped = tapped
-    card.counters = dict(counters or {})
-    card.phased_out = False
-    return card
 
 
 class TestP2Sb126(unittest.TestCase):

@@ -18,27 +18,29 @@ from ..rules.p2_b1_w02 import (
     FATHOM_CAPTAIN_TOKEN_HANDLER_ID,
     FATHOM_CAPTAIN_TOKEN_OP,
 )
-from .context import ReadOnlyHandlerContext, SemanticNodeError
+from .context import ReadOnlyHandlerContext, SemanticNodeError, shared_require_version_flag
+from .effect_source_binding import bind_raw_actor_source_ref as shared_bind_raw_actor_source_ref
 from .intents import IntentPlan
-from ..characteristic_evaluation import type_parts
 from ..continuous_effect_model import (
     ContinuousEffectDuration,
     ContinuousOperation,
     Layer,
 )
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
-from .semantic_runtime_helpers_02 import shared_card_by_ref_ed11a9b8 as _card_by_ref
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_f35c3c72 as _card_by_object_id_or_ref
-from .semantic_runtime_helpers_01 import shared_card_type_line_7f5749e7 as _card_type_line
-from .semantic_runtime_helpers_02 import shared_is_creature_b91ed467 as _is_creature
-from .semantic_runtime_helpers_02 import shared_on_battlefield_19a2d8a1 as _on_battlefield
-from .semantic_runtime_helpers_02 import shared_card_controller_62e1619e as _card_controller
-from .semantic_runtime_helpers_03 import shared_log_event_b0ad1a91 as _log_event
-from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_9b07a60a as _ensure_annotations_list
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_8efb1da7 as _ensure_stats_list
-from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
+from .state_access import resolve_state as _resolve_state
+from .state_access import current_turn_sequence as _current_turn_sequence
+from .card_lookup import card_by_ref_state_strict as _card_by_ref
+from .card_lookup import card_by_object_id_or_ref_strict as _card_by_object_id_or_ref
+from .card_type_queries import is_creature_eff_ann_card as _is_creature
+from .state_access import is_battlefield_permanent as _on_battlefield
+from .state_access import card_controller as _card_controller
+from .event_logging import log_event_main1_callable as _log_event
+from .state_mutators import ensure_annotations_list_copy as _ensure_annotations_list
+def _ensure_stats_list(player_state: Any, key: str) -> list[dict[str, Any]]:
+    from ..effect_runtime.state_and_permissions import ensure_stats_list
+
+    return ensure_stats_list(player_state, key, copy_mapping=True, copy_tuple_bucket=True)
+from .stack_item_queries import require_current_resolving_item as _require_current_resolving_item
 
 
 # === p2_b1_w02_runtime ===
@@ -603,14 +605,13 @@ def _combat_member_identifiers(container: Any) -> set[str]:
 
 def legal_battlefield_creatures(host_or_query: Any) -> tuple[Any, ...]:
     """Return all creature permanents currently on the battlefield."""
-    state = _resolve_state(host_or_query)
-    creatures = [
-        card
-        for card in state.cards.values()
+    cards = getattr(_resolve_state(host_or_query), "cards", None) or {}
+    out = [
+        card for card in cards.values()
         if _on_battlefield(card) and _is_creature(host_or_query, card)
     ]
-    creatures.sort(key=lambda c: str(getattr(c, "ref", "")))
-    return tuple(creatures)
+    out.sort(key=lambda c: str(getattr(c, "ref", "")))
+    return tuple(out)
 
 
 def defending_player_creatures(
@@ -831,8 +832,7 @@ def _draw_one_card(sink: Any, controller: str) -> str | None:
         move_fn(card.object_id, "hand", controller=controller)
     else:
         library.pop(0)
-        hand = zones.setdefault("hand", [])
-        hand.append(card.object_id)
+        zones.setdefault("hand", []).append(card.object_id)
         card.zone = "hand"
     return str(card.ref)
 
@@ -944,47 +944,41 @@ P2_B4_25_INTENT_TYPES: tuple[type, ...] = (
 # Stack effect binding
 # ---------------------------------------------------------------------------
 
-def bind_p2_b4_25_effect(
+from .op_guarded_effect_binder import (
+    ContextField,
+    OpBindRule,
+    make_declarative_op_effect_binder,
+)
+
+
+def _bind_p2_b4_25_base(
     host: Any,
     item: Any,
     raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in P2_B4_25_OPS:
-        return None
-    if raw_effect.get("p2_b4_25_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b4_25_version for {op}")
+    op: Any,
+) -> dict[str, Any]:
+    shared_require_version_flag(raw_effect, "p2_b4_25_version", op)
+    return shared_bind_raw_actor_source_ref(item, raw_effect)
 
-    actor = str(
-        raw_effect.get("_actor")
-        or getattr(item, "controller", None)
-        or ""
-    )
-    source_ref = str(
-        raw_effect.get("_source_ref")
-        or getattr(item, "source_object_id", None)
-        or getattr(item, "ref", None)
-        or ""
-    )
-    bound = dict(raw_effect)
-    bound["_actor"] = actor
-    bound["_source_ref"] = source_ref
 
-    if op == OPEN_INTO_WONDER_OP:
-        ctx = getattr(item, "context", None) or {}
-        if "x_value" not in bound and "x_value" in ctx:
-            bound["x_value"] = int(ctx["x_value"])
-        if "target_refs" not in bound and "target_refs" in ctx:
-            bound["target_refs"] = tuple(str(r) for r in ctx["target_refs"])
-    elif op == TROMOKRATIS_ALL_BLOCK_OP:
-        ctx = getattr(item, "context", None) or {}
-        if "defending_player" not in bound and "defending_player" in ctx:
-            bound["defending_player"] = str(ctx["defending_player"])
-        if "assigned_blocker_refs" not in bound and "assigned_blocker_refs" in ctx:
-            bound["assigned_blocker_refs"] = tuple(
-                str(r) for r in ctx["assigned_blocker_refs"]
-            )
-    return bound
+bind_p2_b4_25_effect = make_declarative_op_effect_binder(
+    P2_B4_25_OPS,
+    _bind_p2_b4_25_base,
+    rules={
+        OPEN_INTO_WONDER_OP: OpBindRule(
+            context_fields=(
+                ContextField("x_value", coerce=int),
+                ContextField("target_refs", coerce=lambda v: tuple(str(r) for r in v)),
+            ),
+        ),
+        TROMOKRATIS_ALL_BLOCK_OP: OpBindRule(
+            context_fields=(
+                ContextField("defending_player", coerce=str),
+                ContextField("assigned_blocker_refs", coerce=lambda v: tuple(str(r) for r in v)),
+            ),
+        ),
+    },
+)
 
 
 # ---------------------------------------------------------------------------

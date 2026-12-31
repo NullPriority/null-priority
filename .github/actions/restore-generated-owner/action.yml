@@ -1,0 +1,47 @@
+name: Restore generated owner
+description: Download a content-keyed generated owner artifact after a local cache miss
+inputs:
+  artifact-name:
+    description: Content-keyed cross-run artifact name
+    required: true
+  cache-path:
+    description: Owner cache directory for restore and publication
+    required: true
+  cache-hit:
+    description: Cache hit value reported by actions/cache, which may be empty
+    required: true
+  github-token:
+    description: Token for cross-run artifact lookup and download
+    required: true
+outputs:
+  cache_path:
+    description: Owner cache directory for restore and publication
+    value: ${{ inputs.cache-path }}
+  artifact_name:
+    description: Content-keyed cross-run artifact name
+    value: ${{ inputs.artifact-name }}
+  cache_hit:
+    description: Cache hit value reported by actions/cache
+    value: ${{ inputs.cache-hit }}
+  remote_run_id:
+    description: Eligible remote run ID when a cross-run artifact is found
+    value: ${{ steps.owner-remote.outputs.run_id }}
+runs:
+  using: composite
+  steps:
+    - id: owner-remote
+      if: inputs.cache-hit != 'true'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        ARTIFACT_NAME: ${{ inputs.artifact-name }}
+      run: |
+        run_id=$(python scripts/find_reusable_workflow_artifact.py --name "$ARTIFACT_NAME")
+        echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
+    - if: steps.owner-remote.outputs.run_id != ''
+      uses: actions/download-artifact@v4
+      with:
+        name: ${{ inputs.artifact-name }}
+        path: ${{ inputs.cache-path }}
+        github-token: ${{ inputs.github-token }}
+        run-id: ${{ steps.owner-remote.outputs.run_id }}

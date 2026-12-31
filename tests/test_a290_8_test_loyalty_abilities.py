@@ -1,6 +1,5 @@
 from __future__ import annotations
 import unittest
-import common
 import test_loyalty_abilities as fixtures
 from quorune.abilities import parse_activated_abilities
 

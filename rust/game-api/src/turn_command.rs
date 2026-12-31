@@ -1,6 +1,9 @@
 //! Complete a final pass through a represented step and its first decision.
 
 use crate::browser_view::ObservationEvent;
+use crate::checkpoint_io::{
+    invalid, read_draft_field, read_draft_optional as optional, unsupported,
+};
 use crate::priority_authority::TurnControls;
 use crate::priority_handoff::append_jsonl;
 use crate::priority_journal::shuffle_counts;
@@ -11,7 +14,7 @@ use crate::{
     plan_priority_window, prepare_step_entry, step_entry_target,
 };
 use serde::{Deserialize, de::DeserializeOwned};
-use serde_json::{Value, value::RawValue};
+use serde_json::Value;
 use std::{collections::BTreeMap, io};
 
 /// The Rust rules implementation supplies effects that require live
@@ -129,9 +132,12 @@ pub(crate) fn stage_turn_command(
         return Err(unsupported("Step effects require a different replay owner"));
     }
     // CR 117.3a and 800.4j grant the first live seat from the active player's
-    // physical position after the rules owner settles the step.
+    // established position in the current direction after the step settles.
     let controls = TurnControls::read_draft(&draft)?;
-    let seats: Vec<String> = field(&draft, "turn_order")?;
+    let seats = crate::priority_execution::scheduler_order(
+        field(&draft, "turn_order")?,
+        draft.state_member("turn_direction"),
+    )?;
     let anchor = seats
         .iter()
         .position(|seat| seat == &step.active_player)
@@ -290,23 +296,6 @@ fn shuffle_counts_from(draft: &CheckpointDraft<'_>) -> io::Result<BTreeMap<Strin
     crate::priority_journal::player_shuffle_counts(raw)
 }
 
-fn optional<T: DeserializeOwned>(draft: &CheckpointDraft<'_>, key: &str) -> io::Result<Option<T>> {
-    draft
-        .state_member(key)
-        .map(RawValue::get)
-        .map(serde_json::from_str)
-        .transpose()
-        .map_err(io::Error::other)
-}
-
 fn field<T: DeserializeOwned>(draft: &CheckpointDraft<'_>, key: &str) -> io::Result<T> {
-    optional(draft, key)?.ok_or_else(|| invalid("Missing step command checkpoint field"))
-}
-
-fn invalid(detail: &'static str) -> io::Error {
-    io::Error::new(io::ErrorKind::InvalidData, detail)
-}
-
-fn unsupported(detail: &'static str) -> io::Error {
-    io::Error::new(io::ErrorKind::Unsupported, detail)
+    read_draft_field(draft, key, "Missing step command checkpoint field")
 }

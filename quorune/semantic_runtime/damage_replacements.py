@@ -3,8 +3,10 @@ from ..entry_copy import copiable_oracle_id
 from ..rules import source_power_damage_floor
 
 from dataclasses import dataclass, field, replace
-from _quorune_rules_native import native_decode_damage_quantity, native_source_counter_damage_amount
+from ..native_rules import native
+native_source_counter_damage_amount = native.native_source_counter_damage_amount
 from ..counter_names import normalized_counter_name
+from ..continuous_effect_values import ContinuousObjectIdentity
 from ..replacement.immutable import freeze_value, thaw_value
 from functools import lru_cache
 from typing import Any, Mapping, Protocol, Sequence
@@ -67,6 +69,9 @@ EQUIPPED_COMBAT_DOUBLE_HANDLERS = {
 _RED_OR_ARTIFACT_BONUS_HANDLER_ID = "replacement.damage.red-or-artifact-bonus.v1"
 _FIXED_PREVENTION_HANDLER_ID = "prevention.damage.fixed.v1"
 _UNTAPPED_PREVENTION_HANDLER_ID = "prevention.damage.fixed.untapped.v3"
+EQUIPPED_PREVENTION_HANDLER = "prevention.damage.fixed.equipped.v4"
+SELF_THRESHOLD_PREVENTION_HANDLER = "prevention.damage.fixed.self_threshold.v4"
+EQUIPPED_PREVENTION_DEPENDENCIES = ("damage.prevention.static_fixed", "attachment.reference.current_or_lki")
 _ALL_PREVENTION_HANDLER_ID = "prevention.damage.all.v1"
 STATIC_INCARNATION_PREVENTION_HANDLER = "prevention.damage.static-source-incarnation-counter.v1"
 STATIC_INCARNATION_PREVENTION_CAPABILITY = "damage.prevention.static_source_incarnation_counter"
@@ -148,6 +153,7 @@ class AllDamagePreventionNode:
 @dataclass(frozen=True, slots=True)
 class StaticDamageRedirectionNode:
     condition: DamageReplacementCondition
+    requires_untapped_source: bool = False
 
 
 def attached_creature_redirection_descriptor(handler_id=ATTACHED_CREATURE_REDIRECTION_HANDLER_ID):
@@ -184,6 +190,7 @@ class DamageReplacementSourceContext:
     source_power: int | None = field(default=None, kw_only=True)
     source_counters: Mapping[str, int] | None = field(default=None, kw_only=True)
     attached_combat_logical_id: str | None = field(default=None, kw_only=True)
+    prevention_recipient: ContinuousObjectIdentity | None = field(default=None, kw_only=True)
 
     def __post_init__(self) -> None:
         if not self.source_ref or not self.source_controller:
@@ -330,17 +337,6 @@ def _condition_v2(value: Any) -> DamageReplacementCondition:
     )
 
 
-def _relation_predicate(
-    relation: str,
-    source_controller: str,
-) -> Mapping[str, Any] | None:
-    if relation == "any":
-        return None
-    if relation == "source_controller":
-        return {"eq": source_controller}
-    return {"not_in": [source_controller, None]}
-
-
 def _event_conditions(
     condition: DamageReplacementCondition,
     context: DamageReplacementSourceContext,
@@ -350,18 +346,18 @@ def _event_conditions(
     # Unpreventable damage remains positive, so CR 615.12 still applies every
     # applicable prevention effect once without reducing the amount.
     result: dict[str, Any] = {"amount": {"not_in": [0]}}
-    source = _relation_predicate(
-        condition.source_controller_relation,
-        context.source_controller,
-    )
-    if source is not None:
-        result["source_controller"] = source
-    target = _relation_predicate(
-        condition.target_controller_relation,
-        context.source_controller,
-    )
-    if target is not None:
-        result["target_controller"] = target
+    if condition.source_controller_relation != "any":
+        result["source_controller"] = (
+            {"eq": context.source_controller}
+            if condition.source_controller_relation == "source_controller"
+            else {"not_in": [context.source_controller, None]}
+        )
+    if condition.target_controller_relation != "any":
+        result["target_controller"] = (
+            {"eq": context.source_controller}
+            if condition.target_controller_relation == "source_controller"
+            else {"not_in": [context.source_controller, None]}
+        )
     if condition.target_kinds:
         result["target_kind"] = {"in": list(condition.target_kinds)}
     if condition.source_types_all:
@@ -437,7 +433,7 @@ class DamageQuantityReplacementHandler:
         exact_fields(modification, {"multiplier", "additional"}, field="damage quantity modification")
         condition = descriptor["condition"]
         try:
-            multiplier, additional, counter = native_decode_damage_quantity(
+            multiplier, additional, counter = native.native_decode_damage_quantity(
                 thaw_value(freeze_value(modification)), descriptor["schema_version"],
                 thaw_value(freeze_value(condition)) if self.schema_version == 2 else None,
                 self.handler_id, self.schema_version, normalized_counter_name,
@@ -505,14 +501,12 @@ class AttachedCombatDamageDoubleHandler(DamageQuantityReplacementHandler):
         return DamageQuantityReplacementHandler.validate(self, descriptor)
 
     def lower(self, descriptor, context):
-        from _quorune_rules_native import SourceQualifiedDamageDouble
-
         if context.attached_combat_logical_id is None:
             return ()
         replacement = self.replacement_effect(descriptor, context)
-        predicate = (SourceQualifiedDamageDouble.equipped_combat_received_predicate
+        predicate = (native.SourceQualifiedDamageDouble.equipped_combat_received_predicate
                      if self.handler_id == EQUIPPED_COMBAT_DOUBLE_HANDLERS["received"]
-                     else SourceQualifiedDamageDouble.attached_combat_predicate)
+                     else native.SourceQualifiedDamageDouble.attached_combat_predicate)
         predicates = predicate(context.attached_combat_logical_id)
         return (replace(replacement, conditions={**replacement.conditions, **predicates}),)
 
@@ -734,6 +728,55 @@ class FixedUntappedDamagePreventionHandler(FixedDamagePreventionHandler):
             self.validate(descriptor)
             return ()
         return (self.replacement_effect(descriptor, context),)
+
+
+def fixed_recipient_prevention_descriptor(handler_id, amount):
+    """One fixed prevention per event on the source or its equipped creature."""
+    if handler_id not in (EQUIPPED_PREVENTION_HANDLER, SELF_THRESHOLD_PREVENTION_HANDLER):
+        raise SemanticNodeError("Unknown fixed prevention recipient")
+    if type(amount) is not int or amount < 1:
+        raise SemanticNodeError("Fixed recipient prevention requires a positive integer")
+    return {
+        "handler_id": handler_id, "schema_version": 4, "event": "damage",
+        "condition": {
+            "source_controller_relation": "any", "target_controller_relation": "any",
+            "target_kinds": ["permanent"], "source_types_all": [], "combat": None,
+            "target_types_all": ["creature"] if handler_id == EQUIPPED_PREVENTION_HANDLER else [],
+        },
+        "modification": {"amount": amount},
+    }
+
+
+@dataclass(frozen=True, slots=True)
+class FixedRecipientPreventionHandler(FixedDamagePreventionHandler):
+    """Bind a live recipient, leaving amount comparisons to replacement ordering."""
+
+    handler_id: str = SELF_THRESHOLD_PREVENTION_HANDLER
+    schema_version: int = 4
+
+    def validate(self, descriptor):
+        node = FixedDamagePreventionHandler.validate(self, descriptor)
+        expected = fixed_recipient_prevention_descriptor(self.handler_id, node.amount)
+        if type(descriptor["schema_version"]) is not int or thaw_value(freeze_value(descriptor)) != expected:
+            raise SemanticNodeError("Fixed recipient prevention requires its original damage scope")
+        return node
+
+    def replacement_effect(self, descriptor, context):
+        effect = FixedDamagePreventionHandler.replacement_effect(self, descriptor, context)
+        recipient = context.prevention_recipient
+        if not isinstance(recipient, ContinuousObjectIdentity):
+            raise SemanticNodeError("Fixed prevention requires a current recipient incarnation")
+        conditions = {
+            **effect.conditions, "target_object_id": {"eq": recipient.object_id},
+            "target_logical_object_id": {"eq": recipient.logical_object_id},
+        }
+        if self.handler_id == SELF_THRESHOLD_PREVENTION_HANDLER:
+            # CR 616.1f. Earlier effects can bring this event into or out of range.
+            maximum = effect.operations[0].amount
+            conditions["amount"] = {"gt": 0, "lte": maximum}
+            return replace(effect, conditions=conditions,
+                           label=f"{context.source_ref}: prevent damage of {maximum} or less")
+        return replace(effect, conditions=conditions)
 
 
 @dataclass(frozen=True, slots=True)
@@ -1215,9 +1258,24 @@ class StaticDamageRedirectionHandler:
             raise SemanticNodeError(
                 "Static damage redirection only supports its source"
             )
-        return StaticDamageRedirectionNode(
-            condition=_condition(descriptor["condition"]),
-        )
+        raw = descriptor["condition"]
+        if isinstance(raw, Mapping) and "redirector_untapped" in raw:
+            fields = dict(raw)
+            if fields.pop("redirector_untapped") is not True or type(descriptor["schema_version"]) is not int:
+                raise SemanticNodeError("Untapped redirection requires its explicit current-source condition")
+            condition = _condition(fields)
+            if (condition.source_types_all not in {("artifact",), ("creature", "unblocked")}
+                    or condition != DamageReplacementCondition(
+                        "any", "source_controller", ("player",), condition.source_types_all, (), None,
+                    )):
+                raise SemanticNodeError("Untapped redirection requires qualified damage to the controller")
+            return StaticDamageRedirectionNode(condition, requires_untapped_source=True)
+        condition = _condition(raw)
+        # Both historical self-redirections match every damage source. A
+        # qualified scope without its tap condition is an incomplete program.
+        if condition.source_types_all:
+            raise SemanticNodeError("Qualified damage redirection requires the untapped-source condition")
+        return StaticDamageRedirectionNode(condition=condition)
 
     def replacement_effect(
         self,
@@ -1225,6 +1283,8 @@ class StaticDamageRedirectionHandler:
         context: DamageReplacementSourceContext,
     ) -> ReplacementEffect:
         node = self.validate(descriptor)
+        if node.requires_untapped_source and context.source_tapped is not False:
+            raise SemanticNodeError("Static redirection requires a currently untapped source")
         if context.source_destination is None:
             raise SemanticNodeError(
                 "Static damage redirection requires a current damageable "
@@ -1254,6 +1314,8 @@ class StaticDamageRedirectionHandler:
         descriptor: Mapping[str, Any],
         context: DamageReplacementSourceContext,
     ) -> tuple[ReplacementEffect, ...]:
+        if context.source_tapped is True and self.validate(descriptor).requires_untapped_source:
+            return ()
         return (self.replacement_effect(descriptor, context),)
 
 
@@ -1294,6 +1356,9 @@ def default_damage_replacement_registry() -> DamageReplacementRegistry:
             FixedDamagePreventionHandler(),
             FixedDamagePreventionV2Handler(),
             FixedUntappedDamagePreventionHandler(),
+            FixedRecipientPreventionHandler(),
+            FixedRecipientPreventionHandler(handler_id=EQUIPPED_PREVENTION_HANDLER,
+                                             capability_dependencies=EQUIPPED_PREVENTION_DEPENDENCIES),
             AllDamagePreventionHandler(),
             OtherCreatureCounterPreventionHandler(),
             StaticSelfPreventionTriggerHandler(),
@@ -1383,7 +1448,8 @@ def collect_damage_replacement_effects(
             requires_current_ability = (
                 CURRENT_ABILITY_FRAGMENT_COVERAGE in program.coverage
                 or any(handler.get("handler_id") in {
-                    _UNTAPPED_PREVENTION_HANDLER_ID, *_ATTACHED_REDIRECTION_DESTINATIONS,
+                    _UNTAPPED_PREVENTION_HANDLER_ID, _ALL_PREVENTION_HANDLER_ID, *_ATTACHED_REDIRECTION_DESTINATIONS,
+                    EQUIPPED_PREVENTION_HANDLER, SELF_THRESHOLD_PREVENTION_HANDLER,
                 } for handler in program.handlers)
             )
             if active_zone == "battlefield" and requires_current_ability and not program_has_current_ability_fragments(
@@ -1427,8 +1493,11 @@ def collect_damage_replacement_effects(
                     getattr(source, "attached_to", None) or ""
                 )
                 attached_combat_logical_id = None
-                equipped_combat = handler_id in EQUIPPED_COMBAT_DOUBLE_HANDLERS.values()
-                if handler_id == ATTACHED_COMBAT_DOUBLE_HANDLER or equipped_combat:
+                prevention_recipient = None
+                if handler_id == SELF_THRESHOLD_PREVENTION_HANDLER:
+                    prevention_recipient = ContinuousObjectIdentity(source.object_id, source.logical_object_id)
+                equipped = handler_id in EQUIPPED_COMBAT_DOUBLE_HANDLERS.values() or handler_id == EQUIPPED_PREVENTION_HANDLER
+                if handler_id == ATTACHED_COMBAT_DOUBLE_HANDLER or equipped:
                     from ..attachments import attached_object_identity
                     from ..characteristic_evaluation import type_parts
 
@@ -1437,10 +1506,13 @@ def collect_damage_replacement_effects(
                         continue
                     _, source_subtypes, _ = type_parts(str(host._effective_card_data(source).get("type_line") or ""))
                     attached_types, _, _ = type_parts(str(host._effective_card_data(attached).get("type_line") or ""))
-                    required_subtype = "equipment" if equipped_combat else "aura"
+                    required_subtype = "equipment" if equipped else "aura"
                     if required_subtype not in source_subtypes or "creature" not in attached_types:
                         continue
-                    attached_combat_logical_id = identity.logical_object_id
+                    if handler_id == EQUIPPED_PREVENTION_HANDLER:
+                        prevention_recipient = identity
+                    else:
+                        attached_combat_logical_id = identity.logical_object_id
                 effects.extend(
                     registry.lower(
                         descriptor,
@@ -1457,6 +1529,7 @@ def collect_damage_replacement_effects(
                                 else None
                             ),
                             attached_combat_logical_id=attached_combat_logical_id,
+                            prevention_recipient=prevention_recipient,
                             active_player=host.state.active_player,
                             source_tapped=getattr(source, "tapped", None),
                             linked_player=linked_player,

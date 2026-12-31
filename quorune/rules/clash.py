@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from enum import Enum
 from math import isfinite
@@ -13,9 +14,120 @@ from .library_partition import commit_ordered_library_partition, validated_libra
 from .library_selection import LibrarySelectionObjectIdentity
 
 
+CLASH_CAPABILITY = "trigger.attack.marvo_clash_and_win_free_cast"
+CLASH_MECHANIC = "cr-701-30-clash"
+CLASH_WIN_CONDITION = {"field": "player", "op": "eq", "value": "$source.controller"}
+CLASH_ATTACK_CONDITION = {"field": "card", "op": "eq", "value": "$source.ref"}
+
+
+ENTRY_CLASH_CAPABILITY = "trigger.entry.opponent_clash_self_counter"
+ENTRY_CLASH_DEPENDENCIES = (
+    ENTRY_CLASH_CAPABILITY, "counter.producer.fixed_effect", "trigger.event.normalized_zone_change",
+    "trigger.effect.fixed_event", "trigger.placement.apnap",
+)
+
+
+def entry_clash_effect():
+    return {"op": "choose_cards_apnap", "entry_clash": 1, "player": "$controller",
+            "if_win": "source_counter"}
+
+
+def entry_clash_instructions():
+    # The second instruction is dispatched only by the resolving round's winner check.
+    return (entry_clash_effect(),
+            {"op": "place_counters", "card": "$source.zone_object", "counter": "+1/+1",
+             "amount": 1, "source": "$source"})
+
+
+def validate_entry_clash(effect, *, actor=None):
+    expected = entry_clash_effect()
+    if actor is not None:
+        if type(actor) is not str or not actor.strip() or actor.startswith("$"):
+            raise ValueError("Expected a resolved clash controller")
+        expected["player"] = actor
+    if (not isinstance(effect, Mapping) or type(effect.get("entry_clash")) is not int
+            or dict(effect) != expected):
+        raise ValueError("Expected one opponent clash with a conditional source counter")
+
+
+def defender_clash_effect():
+    return {"op": "choose_cards_apnap", "defender_clash": 1, "player": "$controller",
+            "defender": "$context.defending_player"}
+
+
+def validate_defender_clash(effect, *, actor=None, defender=None):
+    expected = defender_clash_effect()
+    for field, value in (("player", actor), ("defender", defender)):
+        if value is not None:
+            if type(value) is not str or not value.strip() or value.startswith("$"):
+                raise ValueError("Expected a resolved clash seat")
+            expected[field] = value
+    if (not isinstance(effect, Mapping) or type(effect.get("defender_clash")) is not int
+            or dict(effect) != expected or actor is not None and actor == defender):
+        raise ValueError("Expected one clash with the declared defender")
+
+
+def declared_clash_defender(item) -> str:
+    """Use the original assignment even after combat or the source has changed."""
+    from .attacker_mana_payment import _original_attack
+
+    participant, assignment = _original_attack(item.context)
+    if (item.context.get("event") != "creature.attacks" or item.source_object_id != participant.object_id
+            or item.targets):
+        raise ValueError("Clash lost its source attack assignment")
+    return assignment.recipient.defending_player
+
+
+def clash_win_instructions():
+    from ..bounded_hand_cast_model import BoundedHandCastSpec
+    from ..mana_value_limit import ManaValueLimitSpec
+
+    return ({"op": "draw", "player": "$controller", "count": 1, "private": True},
+            BoundedHandCastSpec(ManaValueLimitSpec(8)).effect())
+
+
+def clash_runtime_dependencies(program):
+    """Infer clash obligations from the event, instruction or declared ownership."""
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from ..bounded_hand_cast_model import BOUNDED_HAND_CAST_CAPABILITY, BOUNDED_HAND_CAST_MECHANIC
+    from ..replacement.immutable import immutable_fingerprint
+    from .effect_shape_walkers import nested_effects
+
+    if (program.event != "clash.won" and CLASH_MECHANIC not in program.coverage
+            and ENTRY_CLASH_CAPABILITY not in program.capability_dependencies
+            and not any("defender_clash" in effect or "entry_clash" in effect
+                        for effect in nested_effects(program.effects))):
+        return ()
+    if (program.active_zone != "battlefield" or program.target_schema is not None
+            or program.cost_schema is not None or program.handlers or program.trigger_limit is not None
+            or not {CLASH_MECHANIC, CURRENT_ABILITY_FRAGMENT_COVERAGE} <= set(program.coverage)):
+        raise ValueError("Expected an unconditional untargeted battlefield clash trigger")
+    common = (CLASH_CAPABILITY, "trigger.event.normalized_public_action",
+              "trigger.effect.fixed_event", "trigger.placement.apnap")
+    if program.event == "permanent.enter.self":
+        expected = entry_clash_instructions()
+        condition = {}
+        required = ENTRY_CLASH_DEPENDENCIES
+    elif program.event == "creature.attacks":
+        expected = (defender_clash_effect(),)
+        condition = CLASH_ATTACK_CONDITION
+        required = common
+    elif program.event == "clash.won" and BOUNDED_HAND_CAST_MECHANIC in program.coverage:
+        expected = clash_win_instructions()
+        condition = CLASH_WIN_CONDITION
+        required = (*common, "zone.draw.library_to_hand", BOUNDED_HAND_CAST_CAPABILITY)
+    else:
+        raise ValueError("Unknown clash trigger")
+    if (immutable_fingerprint(program.effects) != immutable_fingerprint(expected)
+            or dict(program.event_condition or {}) != condition):
+        raise ValueError("Clash requires its original event and complete ordered instructions")
+    return required
+
+
 class ClashInstruction(Enum):
     SOLO = "Clash."
     WITH_OPPONENT = "Clash with an opponent."
+    WITH_DEFENDER = "Clash with defending player."
 
 
 @dataclass(frozen=True, slots=True)
@@ -161,6 +273,16 @@ class ClashRound:
         tops = _current_tops(host, participants)
         revealed = tuple(_reveal(host, seat, identity) for seat, identity in tops)
         return cls(actor, participants, tops, revealed)
+
+    @classmethod
+    def with_defender(cls, host, actor: str, defending_player: str) -> ClashRound:
+        """Resolve a declaration-bound pair. A departed defender is never replaced."""
+        if (type(defending_player) is not str or defending_player not in host.state.players
+                or defending_player == actor):
+            raise GameRuleError("Expected the declared defending player")
+        # CR 609.3. A player no longer in the game cannot reveal or place a card.
+        opponent = defending_player if defending_player in host.active_seats else None
+        return cls.begin(host, actor, opponent)
 
     @property
     def chooser(self) -> str | None:

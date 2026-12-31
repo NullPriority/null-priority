@@ -2,20 +2,14 @@
 
 import scenario_protocol_fixture as scenario
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from common import ROOT, packet_without_decision_capability
+from common import packet_without_decision_capability
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup, bound_native_database_setup
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import bound_native_database_setup
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.mana_pool_payment import PoolManaUnit
-from scripts.build_test_database import build_fixture_database
 
 
 class ManaContributionDrawNativeTests(InheritedNativeFixture, unittest.TestCase):
@@ -31,7 +25,7 @@ class ManaContributionDrawNativeTests(InheritedNativeFixture, unittest.TestCase)
         deck_name="Mana contribution draw",
     )
 
-    def start(self, seed, *, active="A", controller="A", pools, mana_sources=(), restricted_mana=None):
+    def start(self, seed, *, active="A", controller="A", pools, mana_sources=(), restricted_mana=None, reversals=0):
         session = self.session(seed)
         spell = self.add(session.engine, "Minds Aglow", seat=controller, zone="hand")
         self.assert_closed(session, spell)
@@ -48,6 +42,8 @@ class ManaContributionDrawNativeTests(InheritedNativeFixture, unittest.TestCase)
             session.engine._add_mana_to_pool(
                 controller, {restricted_mana.color: 1}, restriction=restricted_mana.restriction,
             )
+        if reversals:
+            session.state.turn_reversal_count = reversals
         scenario.prepare_checkpoint(self, session, active=active)
         self.cast_for(session, controller, spell)
         self.assertEqual("priority", session.state.pending_decision.kind)
@@ -97,14 +93,39 @@ class ManaContributionDrawNativeTests(InheritedNativeFixture, unittest.TestCase)
         return {seat: tuple(player.zones["hand"]) for seat, player in session.state.players.items()}
 
     def draws_since(self, session, start):
-        return [event.actor for event in session.state.events[start:] if event.code == "card.draw"]
+        # Loading a record can omit pass and response rows while retaining event IDs.
+        return [event.actor for event in session.state.events
+                if event.event_id > start and event.code == "card.draw"]
+
+    def test_minds_aglow_reverses_contributions_with_separate_active_and_controller(self):
+        session, _, lands = self.start(
+            121_608_299, active="B", controller="C", pools={"C": {"U": 1}},
+            mana_sources=("B",), reversals=1,
+        )
+        start = session.state.event_sequence
+        self.assertEqual(list("ABCD"), session.state.turn_order)
+        self.assertEqual(list("BADC"), session.engine.apnap_order())
+        self.begin_resolution(session, "C")
+        self.contribute(session, "C", 0)
+        first = self.choice(session, "B")
+        self.assert_rejected(session, "D", {"action_id": "choose", "x": 0}, pending_actor="B")
+        self.activate_mana(session, "B", self.mana_action(first))
+        self.assertTrue(session.state.cards[lands["B"].object_id].tapped)
+        session = self.replay(session, load=True)
+        for payer, amount in (("B", 1), ("A", 0), ("D", 0)):
+            self.choice(session, payer)
+            self.assertEqual([], self.draws_since(session, start))
+            self.contribute(session, payer, amount)
+        self.assertEqual(list("BADC"), self.draws_since(session, start))
+        self.assertEqual(list("ABCD"), session.state.turn_order)
+        self.replay(session, load=True)
 
     def test_minds_aglow_uses_controller_first_payments_and_apnap_draws(self):
         session, spell, _ = self.start(121_608_201, active="B", controller="C", pools={
             "A": {"G": 1}, "B": {"R": 2}, "C": {"U": 1, "C": 2}, "D": {"W": 1},
         })
         hands = self.hands(session)
-        first_event = len(session.state.events)
+        first_event = session.state.event_sequence
         self.begin_resolution(session, "C")
         observed = []
         for seat, amount in (("C", 2), ("D", 0), ("A", 1), ("B", 1)):
@@ -139,7 +160,7 @@ class ManaContributionDrawNativeTests(InheritedNativeFixture, unittest.TestCase)
         mana_action = self.mana_action(first)
         self.assert_rejected(session, "B", {"action_id": mana_action["id"]}, pending_actor="A")
         self.assert_rejected(session, "A", {"action_id": "pass"}, pending_actor="A")
-        for fields in (
+        for payment_index, fields in enumerate((
             {"x": 3},
             {"x": 4},
             {"x": -1},
@@ -148,8 +169,8 @@ class ManaContributionDrawNativeTests(InheritedNativeFixture, unittest.TestCase)
             {"x": 1, "player": "B"},
             {"x": 1, "mana_pool_payment": {PoolManaUnit("C").key: 1}},
             {"x": 1, "mana_pool_payment": {restricted.key: 1}},
-        ):
-            with self.subTest(fields=fields):
+        )):
+            with self.subTest(payment_index=payment_index):
                 self.assert_rejected(session, "A", {"action_id": "choose", **fields},
                                      pending_actor="A")
 
@@ -181,7 +202,7 @@ class ManaContributionDrawNativeTests(InheritedNativeFixture, unittest.TestCase)
             "A": {"U": 1, "G": 1}, "B": {"R": 1}, "C": {"C": 1}, "D": {"W": 1},
         }, mana_sources=("C",))
         hands = self.hands(session)
-        first_event = len(session.state.events)
+        first_event = session.state.event_sequence
         self.begin_resolution(session, "A")
         self.contribute(session, "A", 0)
         self.contribute(session, "B", 0)

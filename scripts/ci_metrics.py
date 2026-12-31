@@ -21,6 +21,18 @@ def _duration(start: str | None, end: str | None) -> float | None:
     return round((completed - started).total_seconds(), 3)
 
 
+if __package__:
+    from scripts.tooling_io import read_json, write_json
+else:
+    from pathlib import Path as _ToolingPath
+    import sys as _tooling_sys
+
+    _tooling_dir = str(_ToolingPath(__file__).resolve().parent)
+    if _tooling_dir not in _tooling_sys.path:
+        _tooling_sys.path.insert(0, _tooling_dir)
+    from tooling_io import read_json, write_json  # type: ignore[no-redef]
+
+
 def _step_rows(job: Mapping[str, Any]) -> list[dict[str, Any]]:
     steps = job.get("steps") or []
     if not isinstance(steps, Sequence):
@@ -188,7 +200,7 @@ def load_browser_reports(directory: Path | None) -> list[tuple[str, dict]]:
     reports: list[tuple[str, dict]] = []
     for path in sorted(directory.rglob("playwright-*.json")):
         group = path.stem.removeprefix("playwright-")
-        document = json.loads(path.read_text(encoding="utf-8"))
+        document = read_json(path)
         if not isinstance(document, dict):
             raise ValueError(f"Playwright report {path} must be an object")
         reports.append((group, document))
@@ -224,7 +236,7 @@ def load_windows_reports(directory: Path | None) -> list[dict]:
             "main-broad-python-windows-",
         ),
     ):
-        document = json.loads(path.read_text(encoding="utf-8"))
+        document = read_json(path)
         if not isinstance(document, dict):
             raise ValueError(f"Windows report {path} must be an object")
         if document.get("type") not in {
@@ -247,7 +259,7 @@ def load_python_reports(directory: Path | None) -> list[dict]:
             "main-broad-python-ubuntu-",
         ),
     ):
-        document = json.loads(path.read_text(encoding="utf-8"))
+        document = read_json(path)
         if not isinstance(document, dict):
             raise ValueError(f"Python report {path} must be an object")
         if document.get("type") not in {
@@ -469,6 +481,49 @@ def python_metrics(
     }
 
 
+def _generated_path(jobs: Sequence[Mapping[str, Any]]) -> dict[str, Any] | None:
+    """Separate observed dispatch waits from execution. Never infer available CPU or slots."""
+    prefix = "PR / Generated and architecture / Generated / "
+    observed = [job for job in jobs if job.get("conclusion") != "skipped"]
+    generated = [job for job in observed if str(job.get("name") or "").startswith(prefix)]
+    if not generated:
+        return None
+    standalone = [job for job in observed if str(job.get("name") or "").startswith(
+        ("PR / Python / ", "PR / Browser / ", "PR / Windows / compatibility")
+    )]
+    ends = [_time(job.get("completed_at")) for job in standalone]
+    last_test = max(t for t in ends if t is not None) if ends and all(ends) else None
+    bundle = next((job for job in generated if job["name"] == prefix + "Scheduler, verify, and bundle"), None)
+    finish = _time(bundle.get("completed_at")) if bundle else None
+    resolve = next((job for job in generated if job["name"] == prefix + "Resolve source"), None)
+    released = resolve.get("completed_at") if resolve else None
+    rows = []
+    for job in generated:
+        name = job["name"][len(prefix):]
+        created = job.get("created_at")
+        queue = _duration(created, job.get("started_at"))
+        gap = (_duration(released, created)
+               if name in ("Foundations and dungeon", "Pinned card database") else None)
+        steps = [step for step in _step_rows(job)
+                 if step["conclusion"] != "skipped" and step["duration_seconds"] is not None]
+        rows.append({
+            "job": name,
+            "job_id": job.get("id"),
+            "after_resolve_to_creation_seconds": gap if gap is not None and gap >= 0 else None,
+            "created_to_started_seconds": queue if queue is not None and queue >= 0 else None,
+            "execution_seconds": _duration(job.get("started_at"), job.get("completed_at")),
+            "longest_step": max(steps, key=lambda step: step["duration_seconds"], default=None),
+        })
+    return {
+        "jobs": sorted(rows, key=lambda row: row["job"]),
+        "observed_step_concurrency_peak": _maximum_concurrency(observed),
+        "after_last_standalone_test_seconds": (
+            max(0.0, round((finish - last_test).total_seconds(), 3))
+            if finish is not None and last_test is not None else None
+        ),
+    }
+
+
 def build_metrics(
     run: Mapping,
     jobs_document: Mapping,
@@ -539,6 +594,7 @@ def build_metrics(
         ),
         "windows": windows_metrics(run, jobs, windows_reports),
         "python": python_metrics(run, jobs, python_reports),
+        "generated_path": _generated_path(jobs),
     }
 
 
@@ -560,6 +616,27 @@ def markdown(metrics: Mapping) -> str:
             f"| {row['name']} | {row['conclusion']} | "
             f"{row['failure_classification']} | {row['duration_seconds']} |"
         )
+    generated = metrics.get("generated_path")
+    if generated:
+        lines.extend([
+            "",
+            "### PR generated verification",
+            "",
+            "Times are observed seconds. A missing timestamp is shown as n/a.",
+            "Creation to start includes scheduling and provisioning. It does not measure CPU saturation.",
+            "",
+            "| Job | Resolve end to creation | Creation to start | Job duration | Longest step |",
+            "|---|---:|---:|---:|---|",
+        ])
+        for job in generated["jobs"]:
+            step = job["longest_step"]
+            label = f"{step['name']} ({step['duration_seconds']})" if step else "n/a"
+            values = [job["job"], job["after_resolve_to_creation_seconds"],
+                      job["created_to_started_seconds"], job["execution_seconds"], label]
+            lines.append("| " + " | ".join(str(v) if v is not None else "n/a" for v in values) + " |")
+        tail = generated["after_last_standalone_test_seconds"]
+        if tail is not None:
+            lines.extend(["", f"Generated bundle tail after standalone tests finished in {tail} seconds."])
     journeys = metrics.get("browser_journeys") or []
     if journeys:
         lines.extend(
@@ -632,8 +709,8 @@ def main() -> int:
     parser.add_argument("--output", required=True)
     parser.add_argument("--summary")
     args = parser.parse_args()
-    run = json.loads(Path(args.run_json).read_text(encoding="utf-8"))
-    jobs = json.loads(Path(args.jobs_json).read_text(encoding="utf-8"))
+    run = read_json(args.run_json)
+    jobs = read_json(args.jobs_json)
     reports = load_browser_reports(
         Path(args.browser_report_dir) if args.browser_report_dir else None
     )
@@ -650,11 +727,7 @@ def main() -> int:
         windows_reports,
         python_reports,
     )
-    Path(args.output).write_text(
-        json.dumps(metrics, indent=2, sort_keys=True) + "\n",
-        encoding="utf-8",
-        newline="\n",
-    )
+    write_json(args.output, metrics, indent=2, sort_keys=True, mkdir=False)
     if args.summary:
         with Path(args.summary).open("a", encoding="utf-8", newline="\n") as stream:
             stream.write(markdown(metrics))

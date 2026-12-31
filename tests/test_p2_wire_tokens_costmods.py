@@ -1,12 +1,15 @@
 """Compiler wiring and Scryfall rulings tests for ``quorune/compiler/p2_wire_tokens_costmods.py``."""
 
 from __future__ import annotations
+from capability_registry_support import build_cap_entry
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
+from contextlib import nullcontext
 from pathlib import Path
 from typing import Any
 import unittest
+from unittest.mock import patch
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
@@ -115,43 +118,23 @@ _CAP_DEPS: dict[str, list[str]] = {
 
 
 def _cap_entry(cap_id: str, dependencies: list[str] | None = None) -> dict[str, Any]:
-    return {
-        "id": cap_id,
-        "version": 1,
-        "status": "trusted",
-        "supported_profiles": list(_PROFILES),
-        "official_rules": ["111.1", "118.7a", "118.9", "601.2f", "603.1", "613.1d", "701.38"],
-        "dependencies": list(dependencies or []),
-        "implementation_components": [
-            "quorune.rules.p2_tokens_costmods",
-            "quorune.compiler.p2_wire_tokens_costmods",
-        ],
-        "applicability": {
-            "summary": f"Bounded contract for {cap_id}.",
-            "inputs": ["card state"],
-            "outputs": ["updated state"],
-            "exclusions": ["unsupported variants"],
-        },
-        "required_evidence": [
-            "positive",
-            "negative",
-            "interaction",
-            "multiplayer",
-            "privacy",
-            "replay",
-        ],
-        "positive_tests": ["test_p2_wire_tokens_costmods_all_cards_compile_exact"],
-        "negative_tests": ["test_p2_wire_tokens_costmods_fail_closed_missing_capability"],
-        "interaction_tests": ["test_p2_wire_tokens_costmods_all_cards_compile_exact"],
-        "multiplayer_tests": ["test_p2_wire_tokens_costmods_kitt_kanto_goad_until_controller"],
-        "privacy_tests": ["test_p2_wire_tokens_costmods_all_cards_compile_exact"],
-        "replay_tests": ["test_p2_wire_tokens_costmods_all_cards_compile_exact"],
-        "implementation_mutation_status": "killed",
-        "implementation_mutation_rationale": "Fail-closed capability gate verified by negative tests.",
-        "dependency_fail_closed_status": "passed",
-        "dependency_fail_closed_rationale": "Missing capabilities emit capability:missing blockers.",
-        "blockers": [],
-    }
+    return build_cap_entry(
+        cap_id=cap_id,
+        official_rules=["111.1", "118.7a", "118.9", "601.2f", "603.1", "613.1d", "701.38"],
+        dependencies=list(dependencies or []),
+        implementation_components=[ "quorune.rules.p2_tokens_costmods", "quorune.compiler.p2_wire_tokens_costmods", ],
+        summary=f"Bounded contract for {cap_id}.",
+        inputs=["card state"],
+        positive_tests=["test_p2_wire_tokens_costmods_all_cards_compile_exact"],
+        negative_tests=["test_p2_wire_tokens_costmods_fail_closed_missing_capability"],
+        interaction_tests=["test_p2_wire_tokens_costmods_all_cards_compile_exact"],
+        multiplayer_tests=["test_p2_wire_tokens_costmods_kitt_kanto_goad_until_controller"],
+        privacy_tests=["test_p2_wire_tokens_costmods_all_cards_compile_exact"],
+        replay_tests=["test_p2_wire_tokens_costmods_all_cards_compile_exact"],
+        dependency_fail_closed_rationale="Missing capabilities emit capability:missing blockers.",
+        supported_profiles=list(_PROFILES),
+        required_evidence=[ "positive", "negative", "interaction", "multiplayer", "privacy", "replay", ],
+    )
 
 
 def _build_registry(*, include_caps: tuple[str, ...] = _ALL_CAPS) -> CapabilityRegistry:
@@ -179,6 +162,14 @@ def _registry_without_cap(cap_id: str) -> CapabilityRegistry:
     return _build_registry(include_caps=tuple(c for c in _ALL_CAPS if c != cap_id))
 
 
+def _legacy_scope(name):
+    """Exercise the registered fallback only when its production grammar is unavailable."""
+    if name == RUKARUMEL_NAME:
+        return patch("quorune.compiler.cross_zone_type_addition_templates.cross_zone_type_addition_handler",
+                     return_value=None)
+    return nullcontext()
+
+
 class TestP2WireTokensCostmodsCompiler(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
@@ -192,9 +183,21 @@ class TestP2WireTokensCostmodsCompiler(unittest.TestCase):
             self.assertIn(name, by_face)
             self.assertEqual(by_face[name].required_capabilities, (cap_id,))
 
+    def test_production_type_addition_precedes_the_legacy_spec_with_or_without_its_capability(self):
+        card = self.db.lookup(RUKARUMEL_NAME)
+        for registry in (self.reg_with_caps, _registry_without_cap(RUKARUMEL_CAPABILITY)):
+            ir = compile_oracle_card(card, capability_registry=registry, capability_profile="commander_review")
+            self.assertEqual("exact", ir.status, ir.material_residuals)
+            entry, addition, activation = ir.faces[0].nodes
+            self.assertTrue(all(node.lowerable and node.exact for node in (entry, addition, activation)))
+            self.assertEqual("static-cross-zone-chosen-subtype-and-nontoken-v1", addition.template_id)
+            self.assertNotIn(RUKARUMEL_CAPABILITY, addition.capability_dependencies)
+            self.assertIn("continuous.characteristics.cross_zone_chosen_creature_type",
+                          addition.capability_dependencies)
+
     def test_p2_wire_tokens_costmods_all_cards_compile_exact(self) -> None:
         for name, cap_id, template_id, node_count, wired_idx in _CARD_SPECS:
-            with self.subTest(card=name):
+            with self.subTest(card=name), _legacy_scope(name):
                 card = self.db.lookup(name)
                 self.assertIsNotNone(card)
                 ir = compile_oracle_card(
@@ -234,7 +237,7 @@ class TestP2WireTokensCostmodsCompiler(unittest.TestCase):
 
     def test_p2_wire_tokens_costmods_fail_closed_missing_capability(self) -> None:
         for name, cap_id, _template_id, _node_count, _wired_idx in _CARD_SPECS:
-            with self.subTest(card=name, missing_cap=cap_id):
+            with self.subTest(card=name, missing_cap=cap_id), _legacy_scope(name):
                 card = self.db.lookup(name)
                 reg = _registry_without_cap(cap_id)
                 ir = compile_oracle_card(
@@ -249,7 +252,7 @@ class TestP2WireTokensCostmodsCompiler(unittest.TestCase):
 
     def test_p2_wire_tokens_costmods_fail_closed_none_registry(self) -> None:
         for name, cap_id, _template_id, _node_count, _wired_idx in _CARD_SPECS:
-            with self.subTest(card=name):
+            with self.subTest(card=name), _legacy_scope(name):
                 card = self.db.lookup(name)
                 ir = compile_oracle_card(
                     card,

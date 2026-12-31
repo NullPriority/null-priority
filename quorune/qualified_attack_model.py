@@ -15,6 +15,7 @@ ATTACK_FACT_BOOLEANS = frozenset({'token', 'tapped', 'attacking', 'blocking', 'e
     'modified', 'monstrous', 'entered_this_turn', 'commander'})
 ATTACK_FACT_NUMBERS = frozenset({'power', 'toughness', 'total_counters'})
 QUALIFIED_ATTACK_FULL_STATS_VERSION = 2
+QUALIFIED_ATTACK_EFFECTIVE_KEYWORDS_VERSION = 3
 ATTACK_RECIPIENT_KIND_FIELD = 'attacked_recipient_kind'
 
 
@@ -72,6 +73,8 @@ def source_attacks_battle_condition():
 
 
 def qualified_attack_facts_version(value):
-    if value is not None and (type(value) is not int or value not in {1, QUALIFIED_ATTACK_FULL_STATS_VERSION}):
+    if value is not None and (type(value) is not int or value not in {
+        1, QUALIFIED_ATTACK_FULL_STATS_VERSION, QUALIFIED_ATTACK_EFFECTIVE_KEYWORDS_VERSION,
+    }):
         raise ValueError('Unsupported qualified-attack facts version')
     return value

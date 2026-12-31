@@ -6,9 +6,510 @@ import json,tempfile,unittest
 from dataclasses import replace
 from pathlib import Path
 from common import ROOT
+from fixture_db_support import attach_fixture_db_deck
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.record import authoritative_state_hash
 from scripts.build_test_database import build_fixture_database
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
+
+
+class PaidSacrificeReturnTests(InheritedNativeFixture, unittest.TestCase):
+    """One exact paid departure, an independent next-end-step trigger, then owner entry."""
+
+    @classmethod
+    def setUpClass(cls):
+        from common import DB_PATH
+
+        attach_fixture_db_deck(
+            cls, DB_PATH, "Paid sacrifice return",
+            commander="Isamaru, Hound of Konda", land="Plains", land_count=30,
+        )
+
+    tearDownClass = native_fixture.native_database_teardown(temporary_attribute=None)
+
+    def _scene(self, seed, *, zone="battlefield", creature="Grizzly Bears", seat="A"):
+        game = self.session(seed)
+        game.state.config.semantic_policy = "trusted_only"
+        source = self.add(game.engine, "The Guardian of Forever", zone=zone, ref="guardian")
+        self.assertEqual("5144361a-0308-49b8-96e6-c948d4beae09", source.oracle_id)
+        self.assert_closed(game, source)
+        paid = self.add(game.engine, creature, seat=seat, ref="traveller")
+        return game, source, paid
+
+    def _price(self, game, source, paid):
+        self.priority(game, "A")
+        actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        row, = [row for row in actions if row["id"].startswith(f"activate:{source.ref}:")]
+        self.assertFalse(row.get("target_schema"))
+        return {"action_id": row["id"], "cost_cards": [paid.ref], "pay": "auto"}
+
+    def _pay(self, game, source, paid):
+        command = self._price(game, source, paid)
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:D", command)
+        scenario.accepted_action(self, game.act, "pilot:A", command)
+
+    def _next_end(self, game, *, seat="A", count=1):
+        from runtime_assertion_support import advance_journey_until
+
+        advance_journey_until(self, game, lambda s: s.state.step == "end_step" and s.state.active_player == seat
+                              and len(s.state.stack) == count and not s.state.pending_trigger_batches)
+        self.assertTrue(all(i.context.get("delayed_trigger_ref") and i.controller == "A" for i in game.state.stack))
+        return game.state.stack[-1]
+
+    def test_guardian_original_and_defender(self):
+        for allowed in (False, True):
+            with self.subTest(attack_permission=allowed):
+                game, source, paid = self._scene(70203020 + allowed)
+                source.acquired_control_turn_count = paid.acquired_control_turn_count = -1
+                if allowed:
+                    permit = self.add(game.engine, "Wakestone Gargoyle")
+                scenario.prepare_checkpoint(self, game, source, mana={"C": 1, "W": 1})
+                self.assertEqual((0, 6), tuple(game.engine._numeric_stat(source.object_id, k)
+                                              for k in ("power", "toughness")))
+                self.assertIn("defender", game.engine._combat_keywords(source))
+                if allowed:
+                    actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+                    offer, = [a for a in actions if a["id"].startswith("activate:" + permit.ref + ":")]
+                    scenario.accepted_action(self, game.act, "pilot:A", {"action_id": offer["id"], "pay": "auto"})
+                    self.assertIsNone(self.resolve(game))
+                self.until(game, lambda s: s.state.pending_decision.kind == "combat.attackers")
+                if not allowed:
+                    assert_rejected_action_preserves_state_hash(
+                        self, game, "pilot:A", {"action_id": "attack", "attackers": {source.ref: "B"}},
+                    )
+                self.attack(game, [(source if allowed else paid, "B")])
+                self.replay(game)
+        game, source, attacker = self._scene(70203022, seat="B")
+        attacker.acquired_control_turn_count = -1
+        scenario.prepare_checkpoint(self, game, source, actor="B", active="B")
+        self.until(game, lambda s: s.state.pending_decision.kind == "combat.attackers")
+        scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "attack", "attackers": {attacker.ref: "A"}})
+        self.until(game, lambda s: s.state.pending_decision.kind == "combat.blockers")
+        scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "block", "blocks": {source.ref: attacker.ref}})
+        self.until(game, lambda s: s.state.step == "end_combat")
+        self.assertEqual((40, 2), (game.state.players["A"].life, game.state.cards[source.object_id].marked_damage))
+        self.replay(game)
+
+    def test_guardian_price_and_eligibility(self):
+        from quorune.continuous_effect_model import ContinuousObjectIdentity
+        from quorune.continuous_effect_state import commit_continuous_effect
+        from quorune.sacrifice_prohibition_model import ResolvedSacrificeProhibition
+
+        game, source, paid = self._scene(60220101, zone="hand")
+        second = self.add(game.engine, "Elvish Mystic")
+        foreign = self.add(game.engine, "Grizzly Bears", seat="B", ref="foreign")
+        other = self.add(game.engine, "Hardened Scales")
+        blocked = self.add(game.engine, "Memnite")
+        commit_continuous_effect(game.state, ResolvedSacrificeProhibition(
+            effect_id="cannot-pay", timestamp=game.engine._next_zone_timestamp(),
+            subject=ContinuousObjectIdentity(blocked.object_id, blocked.logical_object_id),
+        ))
+        token, = game.engine.create_token("A", name="Pilot Token", reason="Token control",
+            characteristics={"type_line": "Token Creature — Pilot", "power": "1", "toughness": "1"})
+        hidden = self.add(game.engine, "Murder", zone="hand", seat="C", ref="private-response")
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 11})
+        self.cast_for(game, "A", source)
+        self.assertIsNone(self.resolve(game))
+        command = self._price(game, source, paid)
+        for refs in ([], [token], [source.ref], [other.ref], [foreign.ref], [blocked.ref],
+                     [paid.ref, second.ref], [paid.ref, paid.ref], ["stale"]):
+            with self.subTest(invalid=refs):
+                assert_rejected_action_preserves_state_hash(self, game, "pilot:A", {**command, "cost_cards": refs})
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:A", {**command, "cost_objects": [second.ref]})
+        for index, body in enumerate((paid, second)):
+            before = sum(game.state.players["A"].mana_pool.values())
+            self._pay(game, source, body)
+            self.assertEqual(before - 4, sum(game.state.players["A"].mana_pool.values()))
+            self.assertEqual("graveyard", game.state.cards[body.object_id].zone)
+            self.assertFalse(game.state.cards[source.object_id].tapped)
+            self.assertFalse(game.state.stack[-1].targets)
+            self.assertEqual(index, sum(t.active for t in game.state.delayed_triggers))
+            self.assertIsNone(self.resolve(game))
+        self.assertEqual(2, sum(t.active for t in game.state.delayed_triggers))
+        self._next_end(game, count=2)
+        self.assertIsNone(self.resolve(game))
+        for body in (paid, second):
+            self.assertEqual("battlefield", game.state.cards[body.object_id].zone)
+        for principal in ("pilot:A", "pilot:B", "spectator"):
+            self.assertNotIn(hidden.ref, json.dumps(game.packet(principal, full=True)))
+        self.replay(game)
+        game, source, paid = self._scene(60220102)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 3})
+        assert_rejected_action_preserves_state_hash(
+            self, game, "pilot:A", {"action_id": command["action_id"], "cost_cards": [paid.ref], "pay": "auto"},
+        )
+
+    def test_guardian_end_step_clock_and_replay(self):
+        game, source, paid = self._scene(51320010, creature="Elvish Visionary")
+        source.tapped = True
+        for i in range(4):
+            self.add(game.engine, "Plains", ref=f"payment-{i}")
+        scenario.prepare_checkpoint(self, game, source, paid)
+        self.until(game, lambda s: s.state.active_player == "A" and s.state.step == "end_step")
+        self._pay(game, source, paid)
+        self.assertFalse(game.state.delayed_triggers)
+        self.assertTrue(game.state.cards[source.object_id].tapped)
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("graveyard", game.state.cards[paid.object_id].zone)
+        self.assertEqual(1, sum(t.active for t in game.state.delayed_triggers))
+        self._next_end(game, seat="B")
+        before = len(game.state.players["A"].draw_history)
+        game = self.replay(game, load=True)
+        self.resolve_top(game)
+        returned = game.state.cards[paid.object_id]
+        self.assertEqual(("battlefield", "A", False), (returned.zone, returned.controller, returned.tapped))
+        trigger, = game.state.stack
+        self.assertEqual(returned.object_id, trigger.source_object_id)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(before + 1, len(game.state.players["A"].draw_history))
+        self.replay(game)
+
+    def test_guardian_countered_parent_and_child(self):
+        for index, phase in enumerate(("activation", "delayed")):
+            with self.subTest(phase=phase):
+                game, source, paid = self._scene(60370230 + index)
+                stifle = self.add(game.engine, "Stifle", seat="B", zone="hand")
+                self.add(game.engine, "Island", seat="B")
+                scenario.prepare_checkpoint(self, game, source, stifle, mana={"C": 4})
+                self._pay(game, source, paid)
+                self.assertFalse(game.state.delayed_triggers)
+                self.assertEqual("graveyard", game.state.cards[paid.object_id].zone)
+                self.assertFalse(any(game.state.players["A"].mana_pool.values()))
+                if phase == "delayed":
+                    self.assertIsNone(self.resolve(game))
+                    self._next_end(game)
+                self.cast_for(game, "B", stifle, [game.state.stack[-1].ref])
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                self.assertFalse(any(t.active for t in game.state.delayed_triggers))
+                self.until(game, lambda s: s.state.active_player == "B" and s.state.step == "end_step")
+                self.assertFalse(game.state.stack)
+                self.assertEqual("graveyard", game.state.cards[paid.object_id].zone)
+                self.replay(game)
+
+    def test_guardian_departure_and_reentry(self):
+        for index, response_window in enumerate(("parent", "later", "delayed")):
+            with self.subTest(response_window=response_window):
+                game, source, paid = self._scene(40070110 + index)
+                bounce = self.add(game.engine, "Unsummon", seat="B", zone="hand")
+                revive = self.add(game.engine, "Zombify", zone="hand")
+                destroy = self.add(game.engine, "Murder", zone="hand")
+                self.add(game.engine, "Island", seat="B")
+                self.add(game.engine, "Vedalken Orrery")
+                for k in range(4):
+                    self.add(game.engine, "Swamp", ref=f"black-{k}")
+                scenario.prepare_checkpoint(self, game, source, mana={"C": 8, "B": 3})
+                self._pay(game, source, paid)
+                first = game.state.cards[paid.object_id].logical_object_id
+                self.cast_for(game, "B", bounce, [source.ref])
+                self.resolve_top(game)
+                self.assertEqual("hand", game.state.cards[source.object_id].zone)
+                if response_window != "parent":
+                    self.assertIsNone(self.resolve(game))
+                if response_window == "delayed":
+                    self._next_end(game)
+                self.cast_for(game, "A", revive, [paid.ref])
+                self.resolve_top(game)
+                self.assertEqual("battlefield", game.state.cards[paid.object_id].zone)
+                if response_window != "delayed":
+                    self.cast_for(game, "A", destroy, [paid.ref])
+                    self.resolve_top(game)
+                    self.assertEqual("graveyard", game.state.cards[paid.object_id].zone)
+                current = game.state.cards[paid.object_id].logical_object_id
+                self.assertNotEqual(first, current)
+                if response_window == "parent":
+                    self.assertIsNone(self.resolve(game))
+                if response_window != "delayed":
+                    self._next_end(game)
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(current, game.state.cards[paid.object_id].logical_object_id)
+                self.replay(game)
+
+    def test_guardian_stolen_creature_and_controller(self):
+        game, source, paid = self._scene(60370701, seat="B")
+        theft = self.add(game.engine, "Act of Treason", zone="hand")
+        transfer = self.add(game.engine, "Confiscate", seat="C", zone="hand")
+        self.add(game.engine, "Vedalken Orrery", seat="C")
+        game.state.players["C"].mana_pool.update({"C": 4, "U": 2})
+        scenario.prepare_checkpoint(self, game, source, theft, transfer, mana={"C": 6, "R": 1})
+        self.cast_for(game, "A", theft, [paid.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("A", game.state.cards[paid.object_id].controller)
+        self._pay(game, source, paid)
+        self.assertIn(paid.object_id, game.state.players["B"].zones["graveyard"])
+        self.cast_for(game, "C", transfer, [source.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("C", game.state.cards[source.object_id].controller)
+        trigger = self._next_end(game)
+        self.assertEqual("A", trigger.controller)
+        self.assertFalse(trigger.targets)
+        self.assertIsNone(self.resolve(game))
+        returned = game.state.cards[paid.object_id]
+        self.assertEqual(("B", "B", "battlefield", False, {}),
+                         (returned.owner, returned.controller, returned.zone, returned.tapped, returned.counters))
+        self.replay(game)
+
+    def test_guardian_replacement_and_merged_payment(self):
+        from quorune.delayed_object_model import PAID_RETURN_CONTEXT
+
+        game, source, paid = self._scene(73103001)
+        rest = self.add(game.engine, "Rest in Peace")
+        private = self.add(game.engine, "Murder", zone="hand", seat="C", ref="unrelated-private-card")
+        scenario.prepare_checkpoint(self, game, source, rest, mana={"C": 4})
+        self._pay(game, source, paid)
+        self.assertEqual("exile", game.state.cards[paid.object_id].zone)
+        receipt = game.state.stack[-1].context[PAID_RETURN_CONTEXT]
+        self.assertEqual(["exile"], [row["zone"] for row in receipt["arrivals"]])
+        self.assertIsNone(self.resolve(game))
+        self._next_end(game)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("battlefield", game.state.cards[paid.object_id].zone)
+        self.assertNotIn(private.ref, json.dumps(game.packet("pilot:B", full=True)))
+        self.replay(game)
+
+        game, source, paid = self._scene(73103002, creature="Triskelion")
+        paid.counters["+1/+1"] = 1
+        scales = self.add(game.engine, "Hardened Scales")
+        branch = self.add(game.engine, "Branching Evolution")
+        scenario.prepare_checkpoint(self, game, source, scales, branch, mana={"C": 4})
+        self._pay(game, source, paid)
+        self.assertIsNone(self.resolve(game))
+        self._next_end(game)
+        self.assertEqual("replacement.order", self.resolve(game).kind)
+        game = self.replay(game, load=True)
+        options = game.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
+        selected = next(row["id"] for row in options if row["source"] == scales.ref)
+        answer = {"action_id": "choose", "replacement": selected}
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B", answer)
+        scenario.accepted_action(self, game.act, "pilot:A", answer)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(8, game.state.cards[paid.object_id].counters["+1/+1"])
+        self.replay(game)
+
+        self._merged_guardian_payment(73103003, "A")
+        self._merged_guardian_payment(73103004, "B")
+
+    def test_guardian_ordered_payment_survives_later_mana_replacement(self):
+        self._merged_guardian_payment(73103005, "A", later_mana=True)
+
+    def _reject_changed_payment(self, game, principal, answer, source, *, later=False):
+        from copy import deepcopy
+        from quorune.rules.sacrifice_battlefield_return import PAID_ORDER_FIELD
+
+        # Corrupt only a disposable reload. Each rejected command restores a new state object.
+        trial = self.replay(game, load=True)
+        original = deepcopy(trial.state.pending_decision.continuation)
+        for field in ("payer", "incarnation", "payment_id", "pay", "proposal", "order" if later else "owner"):
+            with self.subTest(restored_field=field, replacement=later):
+                decision = trial.state.pending_decision
+                decision.continuation = deepcopy(original)
+                frame = decision.continuation
+                response = frame["priority_response"] if later else frame[PAID_ORDER_FIELD]["response"]
+                saved = response[PAID_ORDER_FIELD] if later else frame[PAID_ORDER_FIELD]
+                if field == "payer":
+                    saved["request"]["actor"] = "C"
+                elif field == "incarnation":
+                    trial.state.cards[source.object_id].zone_change_counter += 1
+                elif field == "payment_id":
+                    response["_mana_payment_id"] = "D999999"
+                elif field == "pay":
+                    response["reserve"] = {"C": 1}
+                elif field == "proposal":
+                    saved["proposal"] = True
+                elif field == "order":
+                    saved["cards"] = list(reversed(saved["cards"]))
+                else:
+                    saved["request"]["root_state"]["owner"] = "C"
+                assert_rejected_action_preserves_state_hash(self, trial, principal, answer)
+                if field == "incarnation":
+                    trial.state.cards[source.object_id].zone_change_counter -= 1
+
+    def _merged_guardian_payment(self, seed, owner, *, later_mana=False):
+        from quorune.delayed_object_model import PAID_RETURN_CONTEXT
+        from quorune.rules.sacrifice_battlefield_return import PAID_ORDER_FIELD
+
+        game, source, paid = self._scene(seed, seat=owner)
+        mutant = self.add(game.engine, "Sea-Dasher Octopus", zone="hand", seat=owner)
+        if later_mana:
+            kibo = self.add(game.engine, "Kibo, Uktabi Prince")
+            kibo.acquired_control_turn_count = -1
+            for index in range(2):
+                self.add(game.engine, "Boon Reflection", ref=f"guardian-boon-{index}")
+            scenario.prepare_checkpoint(self, game, source, mutant, kibo, mana={"C": 4, "U": 1})
+        elif owner == "B":
+            theft = self.add(game.engine, "Act of Treason", zone="hand")
+            game.state.players["B"].mana_pool.update({"C": 1, "U": 1})
+            scenario.prepare_checkpoint(self, game, source, mutant, theft, mana={"C": 6, "R": 1})
+            self.priority(game, "B")
+        else:
+            scenario.prepare_checkpoint(self, game, source, mutant, mana={"C": 5, "U": 1})
+        principal = "pilot:" + owner
+        action = self.action(game, owner, mutant)
+        option, = [row for row in action["cost_options"] if row["id"].startswith("mutate")]
+        scenario.accepted_action(self, game.act, principal, {
+            "action_id": action["id"], "cost_option": option["id"], "targets": [paid.ref], "pay": "auto",
+        })
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        scenario.accepted_action(self, game.act, principal, {"action_id": "choose", "choice": "bottom"})
+        self.assertIsNone(self.resolve(game))
+        if owner == "B":
+            self.cast_for(game, "A", theft, [paid.ref])
+            self.assertIsNone(self.resolve(game))
+        self.assertIsNotNone(game.state.cards[paid.object_id].permanent_composition)
+        self.assertEqual("A", game.state.cards[paid.object_id].controller)
+        if later_mana:
+            self.priority(game, "A")
+            offers = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+            offer, = [row for row in offers if row.get("source") == kibo.ref and row.get("ability") == "ab1"]
+            scenario.accepted_action(self, game.act, "pilot:A", {"action_id": offer["id"]})
+            self.resolve_top(game)
+            banana, = [c for c in game.state.cards.values() if c.zone == "battlefield" and c.is_token
+                       and c.controller == "A" and game.engine.display_name(c.object_id) == "Banana"]
+            self.assertEqual(3, game.state.players["A"].mana_pool["C"])
+        original = self._price(game, source, paid)
+        assert_rejected_action_preserves_state_hash(
+            self, game, "pilot:A", {**original, PAID_ORDER_FIELD: {}},
+        )
+        mana = dict(game.state.players["A"].mana_pool)
+        self._pay(game, source, paid)
+        pending = game.state.pending_decision
+        self.assertEqual(("permanent.composition_order", [owner]), (pending.kind, pending.actors))
+        self.assertEqual("A", pending.continuation[PAID_ORDER_FIELD]["request"]["actor"])
+        from quorune.errors import GameRuleError
+        from quorune.rules.sacrifice_battlefield_return import _payment_binding
+
+        saved = pending.continuation[PAID_ORDER_FIELD]
+        payment = saved["response"]
+        self.assertEqual(saved["binding"], _payment_binding(game.engine, "A", saved, payment))
+        for change in ({"pay": "manual"}, {"reserve": {"U": 1}}, {"_mana_payment_id": "changed"}):
+            self.assertNotEqual(saved["binding"], _payment_binding(game.engine, "A", saved, {**payment, **change}))
+        with self.assertRaises(GameRuleError):
+            _payment_binding(game.engine, "B", saved, payment)
+        with self.assertRaisesRegex(GameRuleError, "Priority changed"):
+            changed = {**saved, "priority": {**saved["priority"], "turn_sequence": True}}
+            _payment_binding(game.engine, "A", changed, payment)
+        self.assertFalse(game.state.stack)
+        self.assertEqual(mana, game.state.players["A"].mana_pool)
+        self.assertIsNotNone(game.state.cards[paid.object_id].permanent_composition)
+        self.assertNotIn(PAID_ORDER_FIELD, json.dumps(game.packet("pilot:D", full=True)))
+        refs = [paid.ref, mutant.ref] if owner == "A" else [mutant.ref, paid.ref]
+        answer = {"action_id": "order", "cards": refs}
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B" if owner == "A" else "pilot:A", answer)
+        assert_rejected_action_preserves_state_hash(self, game, principal, {**answer, "cards": [paid.ref, paid.ref]})
+        for internal in (PAID_ORDER_FIELD, "_mana_payment_id", "_mana_replacement_selections"):
+            assert_rejected_action_preserves_state_hash(self, game, principal, {**answer, internal: {}})
+        if later_mana:
+            self._reject_changed_payment(game, principal, answer, source)
+        game = self.replay(game, load=True)
+        reloaded = game.state.pending_decision.continuation[PAID_ORDER_FIELD]
+        self.assertEqual(saved["binding"], _payment_binding(game.engine, "A", reloaded, reloaded["response"]))
+        scenario.accepted_action(self, game.act, principal, answer)
+        if later_mana:
+            self.assertEqual("replacement.order", game.state.pending_decision.kind)
+            self.assertEqual(["pilot:A"], game.pending_principals())
+            self.assertIsNone(game.packet("pilot:B", full=True)["decision"])
+            self.assertEqual(mana, game.state.players["A"].mana_pool)
+            self.assertEqual(40, game.state.players["A"].life)
+            self.assertEqual("battlefield", game.state.cards[banana.object_id].zone)
+            self.assertIsNotNone(game.state.cards[paid.object_id].permanent_composition)
+            self.assertFalse(game.state.stack)
+            options = game.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
+            resume = {"action_id": "choose", "replacement": options[0]["id"]}
+            assert_rejected_action_preserves_state_hash(self, game, "pilot:B", resume)
+            self._reject_changed_payment(game, "pilot:A", resume, source, later=True)
+            game = self.replay(game, load=True)
+            scenario.accepted_action(self, game.act, "pilot:A", resume)
+            self.assertEqual(48, game.state.players["A"].life)
+            self.assertNotIn(banana.object_id, game.state.players["A"].zones["battlefield"])
+            self.assertFalse(any(game.state.players["A"].mana_pool.values()))
+        self.assertEqual(1, len(game.state.stack))
+        self.assertEqual("A", game.state.stack[-1].controller)
+        self.assertEqual(refs, [game.state.cards[oid].ref for oid in game.state.players[owner].zones["graveyard"]
+                                if oid in {paid.object_id, mutant.object_id}])
+        receipt = game.state.stack[-1].context[PAID_RETURN_CONTEXT]
+        self.assertCountEqual([paid.object_id, mutant.object_id], [r["object_id"] for r in receipt["arrivals"]])
+        self.assertIsNone(self.resolve(game))
+        self._next_end(game)
+        self.assertIsNone(self.resolve(game))
+        returned = [game.state.cards[c.object_id] for c in (paid, mutant)]
+        self.assertTrue(all(c.zone == "battlefield" and c.controller == owner and c.permanent_composition is None
+                            for c in returned))
+        self.assertEqual(1, len({c.zone_timestamp for c in returned}))
+        self.replay(game)
+
+    def test_guardian_withdrawal_and_receipt(self):
+        from unittest.mock import patch
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.delayed_object_actions import bind_delayed_object_instruction
+        from quorune.delayed_object_model import (
+            PAID_RETURN_CAPABILITY, PAID_RETURN_CONTEXT, PAID_RETURN_DEPENDENCIES, PaidSacrificeReceipt,
+        )
+        from quorune.oracle_ir import compile_oracle_card
+
+        game, source, paid = self._scene(60220123)
+        record = self.db.lookup(source.printed_name, fuzzy=False)
+        self.assertFalse(self.db.rulings(record))
+        ir = self.assert_shared_capability_required(source.oracle_id, PAID_RETURN_CAPABILITY)
+        defender, activation = ir.faces[0].nodes
+        self.assert_shared_capability_required(source.oracle_id, "combat.attack.defender")
+        self.assertIn("combat.attack.defender", defender.capability_closure)
+        self.assertNotIn(PAID_RETURN_CAPABILITY, defender.capability_closure)
+        self.assertIn(PAID_RETURN_CAPABILITY, activation.capability_closure)
+        self.assertNotIn("combat.attack.defender", activation.capability_closure)
+        self.assertEqual("printed-keyword-list-v1", defender.template_id)
+        self.assertEqual(tuple(record.oracle_text.splitlines()), (defender.text, activation.text))
+        self.assertEqual((9, len(record.oracle_text)), (activation.span.start, activation.span.end))
+        program, = [p for p in game.engine.semantics.programs_for_oracle(source.oracle_id)
+                    if p.event == "activate" and p.effects]
+        self.assertTrue(game.engine.semantic_program_is_current_trusted(program))
+        self.assertIsNone(program.target_schema)
+        self.assertLessEqual(set(PAID_RETURN_DEPENDENCIES), set(program.capability_dependencies))
+        self.assertNotIn("combat.attack.defender", program.capability_dependencies)
+        for cap in PAID_RETURN_DEPENDENCIES:
+            with self.subTest(missing=cap):
+                deps = [value for value in program.capability_dependencies if value != cap]
+                modified = replace(program, capability_dependencies=deps,
+                                   capability_closure=self.registry.closure(deps, profile="commander_review").to_dict())
+                bound = bind_semantic_program_runtime(modified, capability_registry=self.registry, profile="commander_review")
+                self.assertFalse(bound["strict"])
+                self.assertIn("capability:undeclared_runtime_dependency:" + cap, bound["blockers"])
+        for old, new in (("another nontoken creature", "a creature"), ("another nontoken creature", "this creature"),
+                         ("{4}", "{3}"), ("next end step", "next upkeep"), ("owner's", "your")):
+            changed = replace(record, oracle_text=record.oracle_text.replace(old, new))
+            result = compile_oracle_card(changed, capability_registry=self.registry, capability_profile="commander_review")
+            self.assertNotEqual("exact", result.status)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 4})
+        original = paid.logical_object_id
+        self._pay(game, source, paid)
+        item = game.state.stack[-1]
+        raw = item.context[PAID_RETURN_CONTEXT]
+        receipt = PaidSacrificeReceipt.from_dict(raw)
+        self.assertEqual(original, receipt.paid_identity)
+        arrival, = receipt.arrivals
+        self.assertEqual(game.state.cards[paid.object_id].logical_object_id, arrival.logical_object_id)
+        for invalid in ({"source": paid.object_id}, {"paid_identity": "unrelated@1"},
+                        {"arrivals": [*raw["arrivals"], *raw["arrivals"]], "owners": ["A", "A"]}):
+            with self.assertRaises(ValueError):
+                PaidSacrificeReceipt.from_dict({**raw, **invalid})
+        mutations = ({"controller": "B"}, {"owners": ["B"]},
+                     {"arrivals": [{**arrival.to_dict(), "logical_object_id": f"{paid.object_id}@77"}]})
+        for mutation in mutations:
+            forged = replace(item, context={**item.context, PAID_RETURN_CONTEXT: {**raw, **mutation}})
+            with self.assertRaises(ValueError):
+                bind_delayed_object_instruction(game.engine, program.effects[0], forged)
+        omitted = self.replay(game, load=True)
+        with patch("quorune.delayed_object_actions._schedule_paid_sacrifice_return", return_value=None) as skipped:
+            self.assertIsNone(self.resolve(omitted))
+            skipped.assert_called_once()
+        self.assertFalse(omitted.state.delayed_triggers)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(1, sum(t.active for t in game.state.delayed_triggers))
+        self._next_end(game)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("battlefield", game.state.cards[paid.object_id].zone)
+        self.replay(game)
 
 
 class DelayedObjectNativeTests(InheritedNativeFixture,unittest.TestCase):
@@ -39,8 +540,7 @@ class DelayedObjectNativeTests(InheritedNativeFixture,unittest.TestCase):
         self.assertEqual(1,len(s.state.delayed_triggers))
         self.until(s,lambda game:game.state.pending_decision is not None and game.state.pending_decision.kind=='combat.blockers')
         command={'action_id':'block','blocks':{blinked.ref:first.ref,doomed.ref:second.ref,counterpart.ref:asp.ref}}
-        before=authoritative_state_hash(s.state)
-        self.assertFalse(s.act('pilot:C',command).ok);self.assertEqual(before,authoritative_state_hash(s.state))
+        assert_rejected_action_preserves_state_hash(self, s, 'pilot:C', command)
         result=s.act('pilot:B',command);self.assertTrue(result.ok,result.summary)
         self.until(s,lambda game:len(game.state.delayed_triggers)==4 and not game.state.stack and game.state.pending_decision.kind=='priority')
         for card in (fog,blinked,doomed,asp,counterpart):self.assertEqual('battlefield',s.state.cards[card.object_id].zone)
@@ -130,9 +630,7 @@ class EarthbendNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertIn(land.ref,option["target_schema"]["groups"][0]["legal_refs"])
         self.assertNotIn(rival.ref,option["target_schema"]["groups"][0]["legal_refs"])
         command = {"action_id":option["id"],"pay":"auto","targets":[rival.ref]}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:A",command).ok)
-        self.assertEqual(before,authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:A", command)
         result = scenario.accepted_action(self, game.act, "pilot:A",{**command,"targets":[land.ref]})
         self.assertTrue(game.state.cards[source.object_id].tapped)
         game = self.replay(game,load=True)
@@ -224,9 +722,7 @@ class EarthbendNativeTests(InheritedNativeFixture, unittest.TestCase):
         options = s.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
         first = next(option["id"] for option in options if option["source"] == scales.ref)
         choice = {"action_id": "choose", "replacement": first}
-        before = authoritative_state_hash(s.state)
-        self.assertFalse(s.act("pilot:B", choice).ok)
-        self.assertEqual(before, authoritative_state_hash(s.state))
+        assert_rejected_action_preserves_state_hash(self, s, "pilot:B", choice)
         s = self.replay(s, load=True)
         result = scenario.accepted_action(self, s.act, "pilot:A", choice)
         self.assertIsNone(self.resolve(s))
@@ -438,9 +934,7 @@ class EarthbendNativeTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertIn(land.ref, offer["target_schema"]["groups"][0]["legal_refs"])
                 self.assertNotIn(foreign.ref, offer["target_schema"]["groups"][0]["legal_refs"])
                 base = {"action_id": offer["id"], "pay": "auto"}
-                before = authoritative_state_hash(game.state)
-                self.assertFalse(game.act("pilot:A", {**base, "targets": [foreign.ref]}).ok)
-                self.assertEqual(before, authoritative_state_hash(game.state))
+                assert_rejected_action_preserves_state_hash(self, game, "pilot:A", {**base, "targets": [foreign.ref]})
                 result = scenario.accepted_action(self, game.act, "pilot:A", {**base, "targets": [land.ref]})
                 self.resolve(game)
                 self.assertEqual(2, game.state.cards[land.object_id].counters["+1/+1"])

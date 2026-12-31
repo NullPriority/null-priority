@@ -12,7 +12,12 @@ from tempfile import TemporaryDirectory
 import time
 import urllib.error
 import urllib.parse
-from typing import Any, Literal
+
+from .request_auth import ORACLE_UUID_RE
+from typing import Any, Literal, TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from .deck_image_preload import OriginalImage
 
 from quorune.bulk import (
     SCRYFALL_BULK_DATA_URL,
@@ -24,7 +29,7 @@ from quorune.bulk import (
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.card_printing import CardPrinting
 from quorune.https_fetch import HttpsFetchBudget, open_public_https_get
-from quorune.record import database_fingerprint
+from .scryfall_data import ManagedScryfallData as _ManagedScryfallData, _iso, _utc_now
 
 
 SCRYFALL_IMAGE_HOSTS = frozenset({"cards.scryfall.io"})
@@ -70,291 +75,40 @@ def _transient_artwork_error(error: OSError) -> bool:
     return isinstance(error, (ConnectionError, TimeoutError))
 
 
-def _utc_now() -> datetime:
-    return datetime.now(timezone.utc)
+def _complete_preview(path: Path) -> bool:
+    """Generated WebP previews must contain the complete declared RIFF payload."""
+    try:
+        with path.open("rb") as stream:
+            header = stream.read(16)
+            return (
+                header[:4] == b"RIFF" and header[8:12] == b"WEBP"
+                and header[12:] in (b"VP8 ", b"VP8L", b"VP8X")
+                and int.from_bytes(header[4:8], "little") + 8 == stream.seek(0, 2)
+            )
+    except OSError:
+        return False
 
 
-def _iso(value: datetime | None) -> str | None:
-    return value.isoformat().replace("+00:00", "Z") if value else None
+class ManagedScryfallData(_ManagedScryfallData):
+    """Facade subclass that resolves Scryfall bulk hooks via server.data globals."""
 
+    def _fetch_bulk_manifest(self, *, url: str, timeout: int):
+        return fetch_bulk_manifest(url=url, timeout=timeout)
 
-class ManagedScryfallData:
-    """Own the local bulk-data lifecycle without touching a running game DB.
-
-    The first usable database is activated immediately. Later daily refreshes
-    are fully downloaded and built beside it, then activated on the next server
-    start. This preserves the database snapshot used by in-flight Game Records.
-    """
-
-    def __init__(
+    def _refresh_scryfall_database(
         self,
-        database: Path,
-        download_dir: Path,
-        snapshot_dir: Path,
-        game_root: Path,
+        destination: Path,
         *,
-        enabled: bool,
-        interval_seconds: int = 24 * 60 * 60,
-        manifest_url: str = SCRYFALL_BULK_DATA_URL,
-    ) -> None:
-        self.database = database
-        self.download_dir = download_dir
-        self.snapshot_dir = snapshot_dir
-        self.game_root = game_root
-        self.enabled = enabled
-        self.interval_seconds = max(60, int(interval_seconds))
-        self.manifest_url = manifest_url
-        self.phase = "starting"
-        self.detail = "Inspecting the local card database."
-        self.ready = False
-        self.updating = False
-        self.restart_required = False
-        self.last_checked_at: datetime | None = None
-        self.next_check_at: datetime | None = None
-        self.last_error: str | None = None
-        self._activation_warning: str | None = None
-        self.metadata: dict[str, str] = {}
-        self._task: asyncio.Task[None] | None = None
-        self._wake = asyncio.Event()
-        self._refresh_lock = asyncio.Lock()
-        self._on_ready: Callable[[Path], Awaitable[None]] | None = None
-        self._ready_notified = False
-
-    @property
-    def pending_database(self) -> Path:
-        return self.database.with_name(f"{self.database.stem}.next{self.database.suffix}")
-
-    def _read_metadata(self, path: Path) -> dict[str, str]:
-        with CardDatabase(path) as database:
-            return database.metadata()
-
-    def _activate_pending(self) -> None:
-        pending = self.pending_database
-        if not pending.exists():
-            return
-        self.database.parent.mkdir(parents=True, exist_ok=True)
-        if self.database.exists():
-            with CardDatabase(self.database) as current:
-                current_hash = str(database_fingerprint(current)["metadata_hash"])
-            self.snapshot_dir.mkdir(parents=True, exist_ok=True)
-            snapshot = self.snapshot_dir / f"{current_hash}.sqlite3"
-            if snapshot.exists():
-                self.database.unlink()
-            else:
-                self.database.replace(snapshot)
-        pending.replace(self.database)
-        self._prune_unreferenced_snapshots()
-
-    def _referenced_database_hashes(self) -> set[str]:
-        hashes: set[str] = set()
-        if not self.game_root.is_dir():
-            return hashes
-        for manifest_path in self.game_root.glob("*/manifest.json"):
-            try:
-                payload = json.loads(manifest_path.read_text(encoding="utf-8"))
-                value = payload.get("scryfall", {}).get("metadata_hash")
-                if isinstance(value, str) and value:
-                    hashes.add(value)
-            except (OSError, json.JSONDecodeError, AttributeError):
-                continue
-        return hashes
-
-    def _prune_unreferenced_snapshots(self) -> None:
-        if not self.snapshot_dir.is_dir():
-            return
-        retained = self._referenced_database_hashes()
-        for candidate in self.snapshot_dir.glob("*.sqlite3"):
-            if candidate.stem not in retained:
-                candidate.unlink()
-
-    async def start(self, on_ready: Callable[[Path], Awaitable[None]]) -> None:
-        self._on_ready = on_ready
-        if self.pending_database.exists():
-            try:
-                await asyncio.to_thread(self._activate_pending)
-            except PermissionError:
-                if not self.database.exists():
-                    raise
-                self._activation_warning = (
-                    "A newer card database is ready, but the active database is locked by "
-                    "another process. The existing card database remains available; close "
-                    "other Null Priority servers and restart to activate the update."
-                )
-                self.restart_required = True
-        if self.database.exists():
-            self.metadata = await asyncio.to_thread(self._read_metadata, self.database)
-            if not self.enabled or self._activation_warning is not None:
-                self.ready = True
-                if self._activation_warning is not None:
-                    self.phase = "update_ready"
-                    self.detail = self._activation_warning
-                else:
-                    self.phase = "ready"
-                    self.detail = "Local card database is ready."
-                await self._notify_ready()
-        elif not self.enabled:
-            self.phase = "error"
-            self.detail = "The configured card database does not exist and automatic setup is disabled."
-            self.last_error = self.detail
-            return
-        if not self.enabled:
-            return
-        self._task = asyncio.create_task(self._run(), name="scryfall-data-refresh")
-
-    async def _notify_ready(self) -> None:
-        if self._ready_notified or self._on_ready is None:
-            return
-        await self._on_ready(self.database)
-        self._ready_notified = True
-
-    async def close(self) -> None:
-        if self._task is None:
-            return
-        self._task.cancel()
-        try:
-            await self._task
-        except asyncio.CancelledError:
-            pass
-
-    def request_refresh(self) -> None:
-        self._wake.set()
-
-    async def _run(self) -> None:
-        while True:
-            await self.refresh()
-            self.next_check_at = _utc_now() + timedelta(seconds=self.interval_seconds)
-            self._wake.clear()
-            try:
-                await asyncio.wait_for(self._wake.wait(), timeout=self.interval_seconds)
-            except TimeoutError:
-                pass
-
-    async def refresh(self) -> None:
-        if not self.enabled:
-            return
-        async with self._refresh_lock:
-            had_database = self.database.exists()
-            self.updating = True
-            self.phase = "checking" if had_database else "downloading"
-            self.detail = (
-                "Checking Scryfall for updated Oracle and rulings exports."
-                if had_database
-                else "Downloading Scryfall Oracle cards and rulings for first-time setup."
-            )
-            self.last_error = None
-            try:
-                items, _ = await asyncio.to_thread(
-                    fetch_bulk_manifest,
-                    url=self.manifest_url,
-                    timeout=60,
-                )
-                missing = [kind for kind in ("oracle_cards", "rulings") if kind not in items]
-                if missing:
-                    raise ScryfallBulkDataError(
-                        "Scryfall manifest omitted required bulk item(s): " + ", ".join(missing)
-                    )
-                existing = self.metadata if had_database else {}
-                current = (
-                    existing.get("scryfall_oracle_updated_at") == items["oracle_cards"].updated_at
-                    and existing.get("scryfall_rulings_updated_at") == items["rulings"].updated_at
-                )
-                if current:
-                    self.phase = "ready"
-                    self.detail = "Card database is current."
-                    self.ready = True
-                    await self._notify_ready()
-                    return
-                if had_database and self.pending_database.exists():
-                    pending_metadata = await asyncio.to_thread(
-                        self._read_metadata, self.pending_database
-                    )
-                    pending_current = (
-                        pending_metadata.get("scryfall_oracle_updated_at")
-                        == items["oracle_cards"].updated_at
-                        and pending_metadata.get("scryfall_rulings_updated_at")
-                        == items["rulings"].updated_at
-                    )
-                    if pending_current:
-                        self.restart_required = True
-                        self.phase = "update_ready"
-                        self.detail = "A newer card database is ready and will activate on the next server restart."
-                        return
-
-                self.phase = "building"
-                self.detail = "Downloading exports and building an indexed SQLite database."
-                destination = self.pending_database if had_database else self.database
-                await asyncio.to_thread(
-                    refresh_scryfall_database,
-                    destination,
-                    download_dir=self.download_dir,
-                    manifest_url=self.manifest_url,
-                    timeout=120,
-                )
-                built_metadata = await asyncio.to_thread(self._read_metadata, destination)
-                if had_database:
-                    if not self._ready_notified:
-                        await asyncio.to_thread(self._activate_pending)
-                        self.metadata = await asyncio.to_thread(
-                            self._read_metadata, self.database
-                        )
-                        self.ready = True
-                        self.restart_required = False
-                        self.phase = "ready"
-                        self.detail = "Updated card database is ready."
-                        await self._notify_ready()
-                    else:
-                        self.restart_required = True
-                        self.phase = "update_ready"
-                        self.detail = "A newer card database is ready and will activate on the next server restart."
-                else:
-                    self.metadata = built_metadata
-                    self.ready = True
-                    self.phase = "ready"
-                    self.detail = "Card database is ready."
-                    await self._notify_ready()
-            except Exception as exc:
-                self.last_error = str(exc)
-                if had_database:
-                    self.ready = True
-                    self.phase = "ready_with_warning"
-                    self.detail = "The existing card database is usable, but the update check failed."
-                    await self._notify_ready()
-                else:
-                    self.ready = False
-                    self.phase = "error"
-                    self.detail = "Card-data setup failed. Retry when network access is available."
-            finally:
-                self.updating = False
-                self.last_checked_at = _utc_now()
-
-    def status(self) -> dict[str, Any]:
-        errors = tuple(
-            dict.fromkeys(
-                value
-                for value in (self._activation_warning, self.last_error)
-                if value
-            )
+        download_dir: Path,
+        manifest_url: str,
+        timeout: int,
+    ):
+        return refresh_scryfall_database(
+            destination,
+            download_dir=download_dir,
+            manifest_url=manifest_url,
+            timeout=timeout,
         )
-        return {
-            "ready": self.ready,
-            "phase": self.phase,
-            "detail": self.detail,
-            "updating": self.updating,
-            "automatic_updates": self.enabled,
-            "update_interval_hours": self.interval_seconds / 3600,
-            "restart_required": self.restart_required,
-            "last_checked_at": _iso(self.last_checked_at),
-            "next_check_at": _iso(self.next_check_at),
-            "last_error": " ".join(errors) or None,
-            "database": {
-                "cards": int(self.metadata.get("card_count", "0")),
-                "rulings": int(self.metadata.get("ruling_count", "0")),
-                "image_references": int(self.metadata.get("image_reference_count", "0")),
-                "oracle_updated_at": self.metadata.get("scryfall_oracle_updated_at"),
-                "rulings_updated_at": self.metadata.get("scryfall_rulings_updated_at"),
-                "retained_game_snapshots": len(list(self.snapshot_dir.glob("*.sqlite3"))) if self.snapshot_dir.is_dir() else 0,
-            },
-        }
 
 
 class CardImageCache:
@@ -365,6 +119,9 @@ class CardImageCache:
         self._databases = databases
         self._downloads: dict[str, asyncio.Task[tuple[Path, str]]] = {}
         self._previews: dict[tuple[Path, int], asyncio.Task[Path]] = {}
+        # Bound speculative work across seats and rooms. Visible requests can
+        # always enter get_preview directly and join an in-flight conversion.
+        self._prefetch_slots = asyncio.Semaphore(4)
         self._printing_lock = asyncio.Lock()
         self._printing_option_requests: dict[tuple[str, int, bool, str], asyncio.Task[dict[str, Any]]] = {}
         self._printing_slots = asyncio.Semaphore(4)
@@ -539,7 +296,7 @@ class CardImageCache:
         path = self._printing_path(printing)
         card = await self._metadata_for_printing(path)
         oracle = card.get("oracle_id")
-        if not isinstance(oracle, str) or not re.fullmatch(r"[0-9a-f-]{36}", oracle):
+        if not isinstance(oracle, str) or not ORACLE_UUID_RE.fullmatch(oracle):
             raise KeyError("The printing has no Oracle identity")
         return oracle
 
@@ -582,7 +339,7 @@ class CardImageCache:
         oracle_id: str, page: int, include_other_languages: bool = False, set_code: str = "", *,
         budget: HttpsFetchBudget,
     ) -> dict[str, Any]:
-        if not re.fullmatch(r"[0-9a-f-]{36}", oracle_id):
+        if not ORACLE_UUID_RE.fullmatch(oracle_id):
             raise ValueError("Invalid Oracle identity")
         language_filter = "" if include_other_languages else " lang:en"
         if set_code and not re.fullmatch(r"[a-z0-9]{2,10}", set_code):
@@ -691,6 +448,9 @@ class CardImageCache:
                         if total > limit:
                             raise ValueError("Scryfall image exceeded the 20 MiB safety limit")
                         output.write(chunk)
+                    expected = response.headers.get("Content-Length")
+                    if not total or (expected is not None and total != int(expected)):
+                        raise ConnectionError("The card image download was interrupted")
             budget.remaining()
             temporary.replace(destination)
             return content_type
@@ -702,7 +462,7 @@ class CardImageCache:
     async def get(
         self, oracle_prefix: str, *, face: int = 0, size: str = "normal",
         printing: CardPrinting | None = None, token_name: str | None = None, token_art: str | None = None,
-        legacy_preview: bool = False,
+        legacy_preview: bool = False, cached_only: bool = False,
     ) -> tuple[Path, str]:
         if printing is None:
             oracle_id, face, source = self._source(oracle_prefix, face, size, token_name=token_name, token_art=token_art)
@@ -719,6 +479,8 @@ class CardImageCache:
         destination = self.root / oracle_id / f"{face}-{size}{suffix}"
         if cached_mime := _cached_raster_mime(destination):
             return destination, cached_mime
+        if cached_only:
+            raise KeyError("This print has not been cached")
         key = str(destination)
         download = self._downloads.get(key)
         if download is None:
@@ -765,20 +527,30 @@ class CardImageCache:
         variants = ("art_crop",) if size == "art_crop" else ("normal",)
         if width == 976 and size != "art_crop":
             variants = ("png", "large", "normal") if size == "png" else ("large", "normal")
-        for variant in variants[:-1]:
+        unavailable: OSError | None = None
+        for variant in variants:
             try:
                 source, media_type = await self.get(oracle_prefix, face=face, size=variant, **identity)
-            except KeyError:
-                continue
-            except urllib.error.HTTPError as error:
-                if error.code not in (404, 410):
+                if media_type == "image/webp":
+                    return source, media_type
+                # A normal-size fallback can share the deck warmup's exact bytes.
+                return await self._preview(source, 488 if unavailable and variant == "normal" else width)
+            except (KeyError, OSError) as error:
+                if variant == variants[-1]:
+                    if unavailable is not None:
+                        raise unavailable from error
                     raise
-            else:
-                break
-        else:
-            source, media_type = await self.get(oracle_prefix, face=face, size=variants[-1], **identity)
-        if media_type == "image/webp":
-            return source, media_type
+                if isinstance(error, OSError) and not (
+                    isinstance(error, urllib.error.HTTPError) and error.code in (404, 410)
+                ):
+                    # A failed CDN or unreadable file must not displace a warm
+                    # lower resolution of this exact face. Never cascade network
+                    # retries or substitute another printing after such a failure.
+                    unavailable = error
+                    identity["cached_only"] = True
+        raise KeyError("No display image is available")
+
+    async def _preview(self, source: Path, width: Literal[488, 976]) -> tuple[Path, str]:
         key = (source, width)
         preview = self._previews.get(key)
         if preview is None:
@@ -799,7 +571,7 @@ class CardImageCache:
 
         suffix = "-preview-v1.webp" if width == 488 else "-preview-976-v1.webp"
         destination = source.with_name(source.stem + suffix)
-        if _cached_raster_mime(destination) == "image/webp":
+        if _complete_preview(destination):
             return destination
         pixels = artwork_preview_webp(source.read_bytes(), width=width)
         with TemporaryDirectory(dir=source.parent) as folder:
@@ -810,52 +582,56 @@ class CardImageCache:
                 # process may already be serving from the shared cache.
                 destination.hardlink_to(temporary)
             except OSError:
-                if _cached_raster_mime(destination) == "image/webp":
+                if _complete_preview(destination):
                     return destination
                 # Repair an invalid entry, and support filesystems without hard links.
                 try:
                     temporary.replace(destination)
                 except PermissionError:
-                    if _cached_raster_mime(destination) != "image/webp":
+                    if not _complete_preview(destination):
                         raise
         return destination
 
     async def prefetch(
         self, cards: Iterable[tuple[CardRecord, CardPrinting | None]], *, concurrency: int = 4,
-    ) -> None:
-        semaphore = asyncio.Semaphore(max(1, min(concurrency, 8)))
+        width: Literal[488, 976] = 488,
+    ) -> dict[OriginalImage, Path]:
+        from .deck_image_preload import OriginalImage, original_images
+
+        prepared: dict[OriginalImage, Path] = {}
         front = {}
         alternate = {}
         for card, printing in cards:
-            # Card tiles use the set/collector URL when the deck supplies both
-            # coordinates and a printing UUID.
-            if printing is not None and printing.set_code and printing.collector_number:
-                printing = CardPrinting(
-                    set_code=printing.set_code,
-                    collector_number=printing.collector_number,
-                    language=printing.language,
-                )
-            elif printing is not None:
-                printing = CardPrinting(scryfall_id=printing.scryfall_id) if printing.scryfall_id else None
+            for image in original_images(card, printing):
+                if image.face == 0:
+                    front[image] = None
+                elif card.layout not in SHARED_ART_LAYOUTS:
+                    alternate[image] = None
 
-            # Printed image paths include the prefix supplied by the card tile.
-            oracle = card.oracle_id[:8] if printing is not None else card.oracle_id
-            front[oracle, printing, 0] = None
-            if len(card.faces) > 1 and card.layout not in SHARED_ART_LAYOUTS:
-                for face in range(1, len(card.faces)):
-                    alternate[oracle, printing, face] = None
-
-        async def warm(oracle: str, printing: CardPrinting | None, face: int) -> None:
-            async with semaphore:
+        async def warm(image: OriginalImage) -> None:
+            oracle = "token" if image.token_name else image.oracle[:8]
+            size = "png" if width == 976 else "normal"
+            async with self._prefetch_slots:
                 try:
-                    await self.get_preview(oracle, face=face, size="normal", printing=printing)
+                    prepared[image], _ = await self.get_preview(
+                        oracle, face=image.face, size=size, width=width, printing=image.printing,
+                        token_name=image.token_name, token_art=image.token_art,
+                    )
                 except (KeyError, ValueError, OSError):
-                    if printing is not None:
+                    if image.printing is not None:
                         try:
-                            await self.get_preview(oracle, face=face, size="normal")
+                            prepared[image], _ = await self.get_preview(oracle, face=image.face, size=size, width=width)
                         except (KeyError, ValueError, OSError):
                             return
 
-        # Give opening-hand and front-face traffic a head start over flips.
+        # Queue a bounded number of jobs per seat so another deck need not
+        # wait for the first hundred images to finish.
         for group in (front, alternate):
-            await asyncio.gather(*(warm(*image) for image in group))
+            queue = iter(group)
+
+            async def worker() -> None:
+                for image in queue:
+                    await warm(image)
+
+            await asyncio.gather(*(worker() for _ in range(min(len(group), max(1, min(concurrency, 8))))))
+        return prepared

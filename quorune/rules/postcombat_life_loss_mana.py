@@ -6,7 +6,8 @@ from ..public_history_query_model import (
     OPPONENT_LIFE_LOSS_HISTORY_CAPABILITY, opponent_life_loss_including_departed_query,
     public_history_query_value,
 )
-from ..replacement.immutable import FrozenMap, thaw_value
+from ..replacement.immutable import thaw_value
+from .dependency_validators import has_plain_battlefield_event
 from .effect_shape_walkers import nested_effects
 
 
@@ -55,10 +56,8 @@ def program_dependencies(program):
     uses = any(uses_effect(value) for value in nested_effects((*program.effects, *program.handlers)))
     if not uses and CAPABILITY not in program.capability_dependencies:
         return ()
-    if ((program.event, program.active_zone) != ("step.begin", "battlefield")
-            or FrozenMap(program.event_condition or {}) != FrozenMap(condition())
-            or program.handlers or program.target_schema is not None or program.cost_schema is not None
-            or program.trigger_limit is not None or len(program.effects) != 1
+    if (not has_plain_battlefield_event(program, "step.begin", condition())
+            or program.target_schema is not None or len(program.effects) != 1
             or not effect_is_closed(program.effects[0])):
         raise ValueError("Postcombat mana needs its exact untargeted phase and historical amount")
     return REQUIREMENTS

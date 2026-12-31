@@ -20,6 +20,7 @@ from ..trigger_participation import WARD_EXPERIENCE_HANDLER_ID, WARD_MANA_AND_LI
 from .ability_keyword_fragment_model import AbilityKeywordFragmentLowering
 from .keyword_templates import printed_keyword_parts
 from .ward_cost_templates import fixed_ward_spec
+from .descriptor_template_common import descriptor_envelope
 
 
 def attacking_creature_count_bushido_handler(text, *, source_name):
@@ -34,8 +35,7 @@ def attacking_creature_count_bushido_handler(text, *, source_name):
     fragment = CombatKeywordTriggerSpec(CombatKeywordTriggerKind.BUSHIDO_ATTACKING_CREATURE_COUNT, 1)
     return (
         "attacking-creature-count-bushido-v1",
-        {"handler_id": "ability.trigger.bushido.v1", "schema_version": 1, "event": "continuous",
-         "fragment": ability_fragment_to_dict(fragment)},
+        descriptor_envelope("ability.trigger.bushido.v1", "continuous", fragment=ability_fragment_to_dict(fragment)),
         ("combat.trigger.bushido",),
     )
 
@@ -68,9 +68,8 @@ def _lower_fixed_public_ward(
         )
     return AbilityKeywordFragmentLowering(
         handlers=tuple(
-            {
-                "handler_id": (
-                    'ability.trigger.ward.fixed-waterbend.v1'
+            descriptor_envelope(
+                'ability.trigger.ward.fixed-waterbend.v1'
                     if spec.waterbend_cost is not None
                     else WARD_EXPERIENCE_HANDLER_ID
                     if spec.experience_cost
@@ -82,12 +81,10 @@ def _lower_fixed_public_ward(
                     if spec.sacrifice_scope is not None
                     else "ability.trigger.ward.v1"
                     if spec.generic_cost is not None
-                    else "ability.trigger.ward.fixed-nonmana.v1"
-                ),
-                "schema_version": 1,
-                "event": "continuous",
-                "fragment": ability_fragment_to_dict(spec),
-            }
+                    else "ability.trigger.ward.fixed-nonmana.v1",
+                "continuous",
+                fragment=ability_fragment_to_dict(spec),
+            )
             for spec in specs
             if spec is not None
         )
@@ -117,14 +114,13 @@ def _lower_toxic_fragment(
         )
     return AbilityKeywordFragmentLowering(
         handlers=(
-            {
-                "handler_id": "ability.static.toxic.v1",
-                "schema_version": 1,
-                "event": "continuous",
-                "fragment": ability_fragment_to_dict(
+            descriptor_envelope(
+                "ability.static.toxic.v1",
+                "continuous",
+                fragment=ability_fragment_to_dict(
                     ToxicSpec(value=int(matches[0].group("value")))
                 ),
-            },
+            ),
         )
     )
 
@@ -145,16 +141,15 @@ def _lower_cascade_fragment(
         )
     return AbilityKeywordFragmentLowering(
         handlers=(
-            {
-                "handler_id": "ability.trigger.cascade.v1",
-                "schema_version": 1,
-                "event": "spell.cast",
-                "fragment": ability_fragment_to_dict(
+            descriptor_envelope(
+                "ability.trigger.cascade.v1",
+                "spell.cast",
+                fragment=ability_fragment_to_dict(
                     SpellCastKeywordTriggerSpec(
                         kind=SpellCastKeywordTriggerKind.CASCADE,
                     )
                 ),
-            },
+            ),
         )
     )
 
@@ -175,16 +170,15 @@ def _lower_storm_fragment(
         )
     return AbilityKeywordFragmentLowering(
         handlers=(
-            {
-                "handler_id": "ability.trigger.storm.v1",
-                "schema_version": 1,
-                "event": "spell.cast",
-                "fragment": ability_fragment_to_dict(
+            descriptor_envelope(
+                "ability.trigger.storm.v1",
+                "spell.cast",
+                fragment=ability_fragment_to_dict(
                     SpellCastKeywordTriggerSpec(
                         kind=SpellCastKeywordTriggerKind.STORM,
                     )
                 ),
-            },
+            ),
         )
     )
 
@@ -203,16 +197,13 @@ def _lower_enchant_fragment(
         )
     return AbilityKeywordFragmentLowering(
         handlers=(
-            {
-                "handler_id": (
-                    "ability.static.enchant.typed.v2"
+            descriptor_envelope(
+                "ability.static.enchant.typed.v2"
                     if enchant_spec.schema_version in {2, 3, 4}
-                    else "ability.static.enchant.v1"
-                ),
-                "schema_version": 1,
-                "event": "continuous",
-                "fragment": ability_fragment_to_dict(enchant_spec),
-            },
+                    else "ability.static.enchant.v1",
+                "continuous",
+                fragment=ability_fragment_to_dict(enchant_spec),
+            ),
         )
     )
 
@@ -228,12 +219,11 @@ def lower_ability_keyword_fragments(
     if mechanics == (PRINTED_FLASH_MECHANIC,):
         return AbilityKeywordFragmentLowering(
             handlers=(
-                {
-                    "handler_id": "ability.static.flash.v1",
-                    "schema_version": 1,
-                    "event": "cast.permission",
-                    "permission": CastTimingPermission().to_dict(),
-                },
+                descriptor_envelope(
+                    "ability.static.flash.v1",
+                    "cast.permission",
+                    permission=CastTimingPermission().to_dict(),
+                ),
             )
         )
 
@@ -263,16 +253,15 @@ def lower_ability_keyword_fragments(
             )
         return AbilityKeywordFragmentLowering(
             handlers=(
-                {
-                    "handler_id": "ability.trigger.prowess.v1",
-                    "schema_version": 1,
-                    "event": "spell.cast",
-                    "fragment": ability_fragment_to_dict(
+                descriptor_envelope(
+                    "ability.trigger.prowess.v1",
+                    "spell.cast",
+                    fragment=ability_fragment_to_dict(
                         SpellCastKeywordTriggerSpec(
                             kind=SpellCastKeywordTriggerKind.PROWESS,
                         )
                     ),
-                },
+                ),
             )
         )
     ward = _lower_fixed_public_ward(material_line, mechanics, source_name=source_name)
@@ -345,12 +334,11 @@ def lower_ability_keyword_fragments(
         )
         handlers.extend(
             tuple(
-                {
-                    "handler_id": "ability.static.protection.v1",
-                    "schema_version": 1,
-                    "event": "continuous",
-                    "fragment": ability_fragment_to_dict(spec),
-                }
+                descriptor_envelope(
+                    "ability.static.protection.v1",
+                    "continuous",
+                    fragment=ability_fragment_to_dict(spec),
+                )
                 for spec in specs
             )
         )
@@ -371,17 +359,16 @@ def _lower_combat_keyword_fragments(
         part for part in parts if part.casefold() == "flanking"
     )
     handlers.extend(
-        {
-            "handler_id": "ability.trigger.flanking.v1",
-            "schema_version": 1,
-            "event": "continuous",
-            "fragment": ability_fragment_to_dict(
+        descriptor_envelope(
+            "ability.trigger.flanking.v1",
+            "continuous",
+            fragment=ability_fragment_to_dict(
                 CombatKeywordTriggerSpec(
                     kind=CombatKeywordTriggerKind.FLANKING,
                     amount=1,
                 )
             ),
-        }
+        )
         for _part in flanking_parts
     )
 
@@ -398,17 +385,16 @@ def _lower_combat_keyword_fragments(
         is not None
     )
     handlers.extend(
-        {
-            "handler_id": "ability.trigger.bushido.v1",
-            "schema_version": 1,
-            "event": "continuous",
-            "fragment": ability_fragment_to_dict(
+        descriptor_envelope(
+            "ability.trigger.bushido.v1",
+            "continuous",
+            fragment=ability_fragment_to_dict(
                 CombatKeywordTriggerSpec(
                     kind=CombatKeywordTriggerKind.BUSHIDO,
                     amount=int(match.group("amount")),
                 )
             ),
-        }
+        )
         for match in bushido_matches
     )
     ordinary_attack_keywords = (
@@ -454,14 +440,13 @@ def _lower_combat_keyword_fragments(
             part for part in parts if part.casefold() == keyword
         )
         handlers.extend(
-            {
-                "handler_id": handler_id,
-                "schema_version": 1,
-                "event": "continuous",
-                "fragment": ability_fragment_to_dict(
+            descriptor_envelope(
+                handler_id,
+                "continuous",
+                fragment=ability_fragment_to_dict(
                     CombatKeywordTriggerSpec(kind=kind, amount=1)
                 ),
-            }
+            )
             for _part in matching_parts
         )
         if mechanics.count(mechanic) != len(matching_parts):

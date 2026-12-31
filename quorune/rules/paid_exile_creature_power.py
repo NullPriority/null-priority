@@ -9,6 +9,7 @@ from ..object_predicate import ObjectQuerySpec
 from ..object_query import exact_numeric_characteristic
 from ..replacement.immutable import FrozenMap
 from ..scalar_effect_amount_model import PaidCreatureStatSnapshot
+from .spell_closure_common import is_unconditional_direct_spell_program
 
 
 PAID_EXILE_POWER_CONTEXT = "paid_exile_creature_stats"
@@ -74,8 +75,7 @@ def is_closed_paid_exile_power_spell(program):
         EXILE_ONE_FROM_GRAVEYARD_COST, "exile_cards",
         ObjectQuerySpec(zones=("graveyard",), owner="$actor", known_to_actor=True, types_all=("creature",)),
     )
-    if (not required or (program.event, program.active_zone) != ("resolve", "stack")
-            or not program.ability_id.startswith("spell:") or program.handlers or program.event_condition is not None
+    if (not required or not is_unconditional_direct_spell_program(program, check_cost_schema=False)
             or FrozenMap(program.cost_schema or {}) != FrozenMap({"additional_costs": [price.to_descriptor()]})):
         return False
     return {*required, "casting.additional_cost.zone_change.fixed_exile"} <= set(program.capability_dependencies)

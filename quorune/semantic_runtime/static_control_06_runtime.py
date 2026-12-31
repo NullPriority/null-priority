@@ -8,9 +8,39 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from ..replacement.immutable import FrozenMap, thaw_value
-from .context import ReadOnlyHandlerContext, SemanticNodeError
+from .context import ReadOnlyHandlerContext, SemanticNodeError, shared_bind_versioned_actor_source
+
+def _bind_actor_source_optional_ids(
+    host: Any,
+    item: Any,
+    raw_effect: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Copy an effect and conditionally bind ``_source_ref`` and ``_source_object_id``."""
+    bound = dict(raw_effect)
+    controller = str(
+        bound.get("_actor")
+        or getattr(item, "controller", "")
+        or ""
+    )
+    bound["_actor"] = controller
+    source_oid = str(
+        bound.get("_source_object_id")
+        or getattr(item, "source_object_id", "")
+        or getattr(item, "card_object_id", "")
+        or ""
+    )
+    source_ref = str(bound.get("_source_ref") or "")
+    if source_oid and not source_ref:
+        card = _card_by_object_id_or_ref(host, source_oid)
+        if card is not None:
+            source_ref = str(getattr(card, "ref", "") or "")
+    if source_ref:
+        bound["_source_ref"] = source_ref
+    if source_oid:
+        bound["_source_object_id"] = source_oid
+    return bound
+
 from .intents import IntentPlan
-from ..characteristic_evaluation import type_parts
 from ..connive import (
     CONNIVE_CAPABILITY,
     ConnivingObject,
@@ -19,20 +49,34 @@ from ..connive import (
 )
 from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
-from .semantic_runtime_helpers_01 import shared_card_controller_0e92d43a as _card_controller
-from .semantic_runtime_helpers_01 import shared_card_owner_b8fc6491 as _card_owner
-from .semantic_runtime_helpers_01 import shared_resolve_card_db_d6935d21 as _resolve_card_db
-from .semantic_runtime_helpers_02 import shared_lookup_card_record_f7917812 as _lookup_card_record
-from .semantic_runtime_helpers_03 import shared_card_type_line_53d94f30 as _card_type_line
-from .semantic_runtime_helpers_03 import shared_is_creature_card_ae813483 as _is_creature_card
-from .semantic_runtime_helpers_03 import shared_is_land_card_8c729111 as _is_land_card
-from .semantic_runtime_helpers_01 import shared_ensure_counters_dict_dac18e34 as _ensure_counters_dict
-from .semantic_runtime_helpers_03 import shared_log_event_cf5fe302 as _log_event
-from .semantic_runtime_helpers_02 import shared_remove_from_zone_list_70e942e6 as _remove_from_zone_list
+from .state_access import resolve_state as _resolve_state
+from .state_access import current_turn_sequence as _current_turn_sequence
+from .card_lookup import card_by_ref as _card_by_ref
+from .card_lookup import card_by_object_id_or_ref as _card_by_object_id_or_ref
+from .state_access import card_controller as _card_controller
+from .state_access import card_owner as _card_owner
+from .card_type_queries import lookup_card_record_with_attr as _lookup_card_record
+from .card_type_queries import is_creature_card_or_flag as _is_creature_card
+from .card_type_queries import is_land_card_or_flag as _is_land_card
+from ..counter_state import ensure_card_counters_dict as _ensure_counters_dict
+from .event_logging import log_event_with_id
+from .state_access import current_turn_sequence as _shared_current_turn_sequence, resolve_state as _shared_resolve_state
+
+
+def _log_event(
+    sink: Any,
+    actor: str,
+    code: str,
+    summary: str,
+    details: Mapping[str, Any],
+) -> None:
+    log_event_with_id(sink, actor, code, summary, details, event_id_mode="int", revision_mode="state", active_player_mode="raw", turn_sequence_fn=_shared_current_turn_sequence, turn_seq_arg="state", default_phase="main", default_step="main")
+def _remove_from_zone_list(zone_list: list[Any], card: Any) -> None:
+    oid = str(getattr(card, "object_id", "") or "")
+    ref = str(getattr(card, "ref", "") or "")
+    zone_list[:] = [x for x in zone_list if x != oid and x != ref]
+from ..target_predicates import controlled_creature_refs_unsorted
+from ..mana import shared_spend_generic_mana
 
 
 # === p2_b2_26_runtime ===
@@ -99,20 +143,8 @@ P2_B2_26_OPS: frozenset[str] = frozenset({
 # ---------------------------------------------------------------------------
 
 
-def _require_resolving_item(sink: Any, stack_ref: str, actor: str, label: str) -> Any:
-    item = next(
-        (
-            entry
-            for entry in reversed(sink.state.stack)
-            if entry.ref == stack_ref
-            and entry.controller == actor
-            and entry.context.get("currently_resolving") is True
-        ),
-        None,
-    )
-    if item is None:
-        raise SemanticNodeError(f"{label} requires its current resolving stack item")
-    return item
+from .stack_item_queries import require_matching_resolving_item as _require_resolving_item
+from .teamwork_cost import build_teamwork_declaration_explicit as shared_build_teamwork_declaration_explicit
 
 
 # ---------------------------------------------------------------------------
@@ -549,13 +581,13 @@ def _draw_one_card(sink: Any, seat: str) -> tuple[str | None, bool]:
     players = getattr(state, "players", None) or {}
     pstate = players.get(seat)
     if pstate is None:
-        return None, True
+        return (None, True)
     zones = getattr(pstate, "zones", None)
     if not isinstance(zones, dict):
-        return None, True
+        return (None, True)
     lib = zones.get("library")
     if not isinstance(lib, list) or not lib:
-        return None, True
+        return (None, True)
     top_id = str(lib[0])
     card = _card_by_object_id_or_ref(state, top_id)
     if card is None:
@@ -563,9 +595,10 @@ def _draw_one_card(sink: Any, seat: str) -> tuple[str | None, bool]:
         hand = zones.get("hand")
         if isinstance(hand, list):
             hand.append(top_id)
-        return top_id, False
+        return (top_id, False)
     _move_card_to_zone(sink, card, "hand")
-    return str(getattr(card, "ref", "") or top_id), False
+    ref = str(getattr(card, "ref", "") or top_id)
+    return (ref, False)
 
 
 def _discard_one_card(
@@ -650,26 +683,15 @@ def _total_mana_available(pstate: Any) -> int:
 
 
 def _spend_generic_mana(pstate: Any, amount: int) -> bool:
-    if amount <= 0:
-        return True
-    pool = getattr(pstate, "mana_pool", None)
-    if not isinstance(pool, dict):
-        return False
-    if _total_mana_available(pstate) < amount:
-        return False
-    remaining = amount
-    # Spend colorless/generic first, then colored mana.
-    order = ["C"] + [k for k in pool.keys() if k != "C"]
-    for key in order:
-        if remaining <= 0:
-            break
-        available = int(pool.get(key, 0) or 0)
-        if available <= 0:
-            continue
-        take = min(available, remaining)
-        pool[key] = available - take
-        remaining -= take
-    return remaining == 0
+    return bool(
+        shared_spend_generic_mana(
+            pstate,
+            amount,
+            total_fn=_total_mana_available,
+            strict_int=False,
+            return_mode="bool",
+        )
+    )
 
 
 def build_teamwork_declaration(
@@ -681,24 +703,13 @@ def build_teamwork_declaration(
     threshold: int = WE_SAY_THEE_NAY_TEAMWORK_THRESHOLD,
 ) -> Any:
     """Build a ``TeamworkDeclaration`` reusing the existing casting owner."""
-    from ..rules.activation_costs import FixedTapCostCandidate
-    from ..rules.casting.additional_tap_costs import TeamworkDeclaration
-
-    if not declared:
-        return TeamworkDeclaration(threshold=threshold, declared=False, identities=())
-    identities: list[FixedTapCostCandidate] = []
-    for ref in tap_refs:
-        card = _card_by_object_id_or_ref(host_or_query, ref)
-        if card is None:
-            raise SemanticNodeError(f"Teamwork creature not found: {ref}")
-        oid = str(getattr(card, "object_id", "") or "")
-        cref = str(getattr(card, "ref", "") or ref)
-        loid = str(getattr(card, "logical_object_id", "") or oid)
-        identities.append(FixedTapCostCandidate(oid, cref, loid))
-    return TeamworkDeclaration(
+    return shared_build_teamwork_declaration_explicit(
+        host_or_query,
+        tap_refs,
         threshold=threshold,
-        declared=True,
-        identities=tuple(identities),
+        declared=declared,
+        error_cls=SemanticNodeError,
+        error_message="Teamwork creature not found: {ref}",
     )
 
 
@@ -777,20 +788,13 @@ def legal_creatures_for_unstable_experiment(
     controller: str,
 ) -> tuple[str, ...]:
     """Return refs of phased-in creatures controlled by ``controller``."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs: list[str] = []
-    for card in cards.values():
-        if not _on_battlefield(card):
-            continue
-        if _card_controller(card) != controller:
-            continue
-        ref = str(getattr(card, "ref", "") or "")
-        if not ref:
-            continue
-        if _is_creature_card(host_or_query, card):
-            refs.append(ref)
-    return tuple(refs)
+    return controlled_creature_refs_unsorted(
+        host_or_query,
+        controller,
+        on_battlefield_fn=_on_battlefield,
+        controller_fn=_card_controller,
+        is_creature_fn=_is_creature_card,
+    )
 
 
 def legal_target_spells_on_stack(
@@ -902,32 +906,7 @@ def bind_p2_b5_18_effect(
     op = str(raw_effect.get("op") or "")
     if op not in P2_B5_18_OPS:
         return None
-    if raw_effect.get("p2_b5_18_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b5_18_version for {op}")
-
-    bound = dict(raw_effect)
-    controller = str(
-        bound.get("_actor")
-        or getattr(item, "controller", "")
-        or ""
-    )
-    bound["_actor"] = controller
-
-    source_oid = str(
-        bound.get("_source_object_id")
-        or getattr(item, "source_object_id", "")
-        or getattr(item, "card_object_id", "")
-        or ""
-    )
-    source_ref = str(bound.get("_source_ref") or "")
-    if source_oid and not source_ref:
-        card = _card_by_object_id_or_ref(host, source_oid)
-        if card is not None:
-            source_ref = str(getattr(card, "ref", "") or "")
-    if source_ref:
-        bound["_source_ref"] = source_ref
-    if source_oid:
-        bound["_source_object_id"] = source_oid
+    bound = shared_bind_versioned_actor_source(host, item, raw_effect, version_key="p2_b5_18_version", op=op, bind_fn=_bind_actor_source_optional_ids)
 
     item_ctx = getattr(item, "context", None)
     if isinstance(item_ctx, Mapping):

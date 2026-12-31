@@ -2,9 +2,9 @@
 
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
-use pyo3::types::{PyBool, PyDict, PyList};
+use pyo3::types::{PyBool, PyDict};
 
-use crate::python_scalar_bridge::{Value, attr, call, fields, get, map, truth, tuple, values};
+use crate::python_scalar_bridge::{Value, attr, call, fields, get, map, truth, tuple};
 
 const MODEL: &str = "quorune.replacement.face_status_copy";
 const TRACK: &str = "retain_linked_copy_forms";

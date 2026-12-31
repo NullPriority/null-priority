@@ -76,7 +76,14 @@ from .model import (
     SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
-from .model import require_choice_version
+from .model import reject_auto_continue_response
+from .response_ref_lists import shared_extract_recursive_strict_refs
+from .model import (
+    shared_require_version_actor_source,
+    shared_require_version_actor_source_turn_seq,
+    shared_unpack_continuation_actor,
+    shared_validate_version_and_actor,
+)
 
 
 # === p2_b3_05_choices ===
@@ -106,9 +113,12 @@ class TraverseEternityDrawChoiceHandler:
         player = effect.get("player")
         draw_count = effect.get("draw_count")
         if (
-            effect.get("p2_b3_05_version") != 1
+            set(effect) != {"op", "p2_b3_05_version", "player", "draw_count"}
+            or effect["op"] != self.operation
+            or type(effect["p2_b3_05_version"]) is not int
+            or effect["p2_b3_05_version"] != self.schema_version
             or type(player) is not str
-            or player != context.actor
+            or player != context.actor or player != context.stack_controller
             or player not in context.query.active_seats
             or type(draw_count) is not int
             or draw_count < 0
@@ -134,13 +144,8 @@ class TraverseEternityDrawChoiceHandler:
             prepend_effects=prepend,
         )
 
-    def complete(
-        self,
-        continuation: Any,
-        response: Mapping[str, Any],
-        query: Any,
-    ) -> SemanticChoiceCompletion:
-        raise SemanticChoiceError("Traverse Eternity does not accept a player choice response")
+    def complete(self, continuation: Any, response: Mapping[str, Any], query: Any) -> SemanticChoiceCompletion:
+        reject_auto_continue_response("Traverse Eternity does not accept a player choice response")
 
 
 # ---------------------------------------------------------------------------
@@ -472,15 +477,8 @@ class TruthOrConsequencesRandomDamageChoiceHandler:
             prepend_effects=prepend,
         )
 
-    def complete(
-        self,
-        continuation: Any,
-        response: Mapping[str, Any],
-        query: Any,
-    ) -> SemanticChoiceCompletion:
-        raise SemanticChoiceError(
-            "Truth or Consequences random damage does not accept a player choice response"
-        )
+    def complete(self, continuation: Any, response: Mapping[str, Any], query: Any) -> SemanticChoiceCompletion:
+        reject_auto_continue_response("Truth or Consequences random damage does not accept a player choice response")
 
 
 P2_B3_05_CHOICE_HANDLERS = (
@@ -519,11 +517,7 @@ class ZurzothDrawDevilChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_112",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b3_52_version") != 1:
-            raise SemanticChoiceError("Zurzoth draw-devil effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Zurzoth draw-devil requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b3_52_version", "Zurzoth draw-devil effect version is invalid", "Zurzoth draw-devil requires a valid actor")
         source_ref = effect.get("_source_ref")
         if type(source_ref) is not str or not source_ref:
             raise SemanticChoiceError("Zurzoth draw-devil requires a valid source_ref")
@@ -547,14 +541,8 @@ class ZurzothDrawDevilChoiceHandler:
             reason=f"{ZURZOTH_NAME}: opponent drew first card off-turn",
         )
 
-    def complete(
-        self,
-        continuation: Any,
-        response: Mapping[str, Any],
-        query: Any,
-    ) -> SemanticChoiceCompletion:
-        del continuation, response, query
-        raise SemanticChoiceError("Zurzoth draw-devil handler auto-continues and does not expect a response")
+    def complete(self, continuation: Any, response: Mapping[str, Any], query: Any) -> SemanticChoiceCompletion:
+        reject_auto_continue_response("Zurzoth draw-devil handler auto-continues and does not expect a response")
 
 
 # ---------------------------------------------------------------------------
@@ -584,11 +572,7 @@ class ZurzothDevilAttackChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_112",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b3_52_version") != 1:
-            raise SemanticChoiceError("Zurzoth devil-attack effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Zurzoth devil-attack requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b3_52_version", "Zurzoth devil-attack effect version is invalid", "Zurzoth devil-attack requires a valid actor")
         source_ref = effect.get("_source_ref")
         if type(source_ref) is not str or not source_ref:
             raise SemanticChoiceError("Zurzoth devil-attack requires a valid source_ref")
@@ -611,14 +595,8 @@ class ZurzothDevilAttackChoiceHandler:
             reason=f"{ZURZOTH_NAME}: Devils attack players",
         )
 
-    def complete(
-        self,
-        continuation: Any,
-        response: Mapping[str, Any],
-        query: Any,
-    ) -> SemanticChoiceCompletion:
-        del continuation, response, query
-        raise SemanticChoiceError("Zurzoth devil-attack handler auto-continues and does not expect a response")
+    def complete(self, continuation: Any, response: Mapping[str, Any], query: Any) -> SemanticChoiceCompletion:
+        reject_auto_continue_response("Zurzoth devil-attack handler auto-continues and does not expect a response")
 
 
 # ---------------------------------------------------------------------------
@@ -674,11 +652,7 @@ class CrookedScalesFlipChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_112",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b3_52_version") != 1:
-            raise SemanticChoiceError("Crooked Scales effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Crooked Scales requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b3_52_version", "Crooked Scales effect version is invalid", "Crooked Scales requires a valid actor")
         source_ref = effect.get("_source_ref")
         if type(source_ref) is not str or not source_ref:
             raise SemanticChoiceError("Crooked Scales requires a valid source_ref")
@@ -810,9 +784,7 @@ class CrookedScalesFlipChoiceHandler:
         response: Mapping[str, Any],
         query: Any,
     ) -> SemanticChoiceCompletion:
-        del query
-        effect = continuation.effect
-        actor = effect.get("_actor")
+        effect, actor = shared_unpack_continuation_actor(continuation, query)
         source_ref = effect.get("_source_ref")
         stage = effect.get("_choice_stage")
         if (
@@ -904,27 +876,16 @@ P2_B3_52_CHOICE_HANDLERS = (
 
 # === p2_b4_45_choices ===
 def _extract_refs_list(response: Any, field_name: str) -> tuple[str, ...]:
-    if response is None:
-        return ()
-    if isinstance(response, str):
-        return (response,) if response else ()
-    if isinstance(response, (list, tuple)):
-        return tuple(str(x) for x in response if x is not None and str(x))
-    if isinstance(response, Mapping):
-        for key in (
-            field_name,
-            "target_refs",
-            "selected_refs",
-            "chosen_refs",
-            "refs",
-        ):
-            if key in response:
-                return _extract_refs_list(response[key], field_name)
-        if response.get("decline") is True or response.get("skip") is True:
-            return ()
-        return ()
-    raise SemanticChoiceError(
-        f"Unsupported choice response: {type(response).__name__}"
+    return shared_extract_recursive_strict_refs(
+        response,
+        field_name,
+        ("target_refs", "selected_refs", "chosen_refs", "refs"),
+        allow_none=True,
+        allow_str=True,
+        strict_elements=False,
+        check_decline_flags=True,
+        return_empty_on_miss=True,
+        error_template="Unsupported choice response: {type}",
     )
 
 
@@ -1034,11 +995,7 @@ class BlatantThieveryChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        require_choice_version(effect, 'p2_b4_45_version',
-                               'Unsupported p2_b4_45_version for Blatant Thievery')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_require_version_actor_source_turn_seq(effect, context, 'p2_b4_45_version', 'Unsupported p2_b4_45_version for Blatant Thievery', _current_turn_sequence)
 
         targets_by_opp = legal_blatant_thievery_targets_by_opponent(context, actor)
         opponents_with_targets = tuple(
@@ -1150,10 +1107,7 @@ class BlatantThieveryChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        require_choice_version(effect, 'p2_b4_45_version',
-                               'Unsupported p2_b4_45_version for Blatant Thievery')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
+        actor, source_ref = shared_require_version_actor_source(effect, context, 'p2_b4_45_version', 'Unsupported p2_b4_45_version for Blatant Thievery')
         targets_by_opp = legal_blatant_thievery_targets_by_opponent(context, actor)
         chosen_refs = _extract_refs_list(response, "target_refs")
         validated = _validate_blatant_thievery_targets(targets_by_opp, chosen_refs)
@@ -1210,11 +1164,7 @@ class FiremindsForesightChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        require_choice_version(effect, 'p2_b4_45_version',
-                               "Unsupported p2_b4_45_version for Firemind's Foresight")
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_require_version_actor_source_turn_seq(effect, context, 'p2_b4_45_version', "Unsupported p2_b4_45_version for Firemind's Foresight", _current_turn_sequence)
         legal_by_mv = legal_fireminds_foresight_targets_by_mv(context, actor)
         all_legal = tuple(
             ref for mv in FIREMIND_MANA_VALUES for ref in legal_by_mv[mv]
@@ -1322,10 +1272,7 @@ class FiremindsForesightChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        require_choice_version(effect, 'p2_b4_45_version',
-                               "Unsupported p2_b4_45_version for Firemind's Foresight")
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
+        actor, source_ref = shared_require_version_actor_source(effect, context, 'p2_b4_45_version', "Unsupported p2_b4_45_version for Firemind's Foresight")
         legal_by_mv = legal_fireminds_foresight_targets_by_mv(context, actor)
 
         if isinstance(response, Mapping) and any(

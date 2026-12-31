@@ -8,28 +8,97 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
 
+from .state_access import (
+    card_controller as _card_controller,
+    card_owner as _card_owner,
+    on_battlefield as _on_battlefield,
+    resolve_state as _resolve_state,
+)
+from .state_mutators import ensure_stats_list as _ensure_stats_list
+from .card_type_queries import card_record_for_oid_hasattr as _card_record_for
+from .event_logging import log_sink_event as _log_event
+from .zone_move_intent import remove_from_all_player_zones as _remove_from_all_zones
+from .card_lookup import card_by_ref as _card_by_ref
+from .card_type_queries import card_type_line_card_ann_rec_oid_hasattr as _card_type_line
+from .effective_stats import effective_power_raw as _effective_power_raw
+
+
+def _has_indestructible(host_or_query: Any, card: Any) -> bool:
+    from .card_type_queries import lookup_card_record_with_attr as shared_lookup_card_record_f7917812
+
+    annotations = getattr(card, "annotations", None)
+    if isinstance(annotations, Mapping):
+        if annotations.get("indestructible") is True:
+            return True
+        kws = annotations.get("keywords")
+        if isinstance(kws, (list, tuple, set, frozenset)):
+            if any(str(k).lower() == "indestructible" for k in kws):
+                return True
+    rec = shared_lookup_card_record_f7917812(host_or_query, card)
+    if rec is not None:
+        kws = getattr(rec, "keywords", None) or ()
+        if any(str(k).lower() == "indestructible" for k in kws):
+            return True
+    return False
+
+def _destroy_permanent(sink: Any, card: Any) -> bool:
+    """Move ``card`` from battlefield to its owner's graveyard (CR 701.7)."""
+    from .state_access import (
+        card_controller as shared_card_controller_0e92d43a,
+        card_owner as shared_card_owner_b8fc6491,
+        on_battlefield as shared_on_battlefield_b40dc9a3,
+        resolve_state as shared_resolve_state_87928090,
+    )
+    from .card_type_queries import lookup_card_record_with_attr as shared_lookup_card_record_f7917812
+
+    if not shared_on_battlefield_b40dc9a3(card):
+        return False
+    if _has_indestructible(sink, card):
+        return False
+    state = shared_resolve_state_87928090(sink)
+    object_id = str(getattr(card, "object_id", "") or "")
+    card_owner = shared_card_owner_b8fc6491(card)
+    if not object_id or not card_owner:
+        return False
+
+    try:
+        from ..zone_transitions import ZoneTransitionOwner
+
+        owner = ZoneTransitionOwner(sink)
+        owner.move_card(object_id, "graveyard", controller=card_owner)
+        return True
+    except Exception:
+        pass
+
+    old_zone = str(getattr(card, "zone", "") or "").lower()
+    old_ctrl = shared_card_controller_0e92d43a(card)
+    players = getattr(state, "players", None) or {}
+    for seat in dict.fromkeys((old_ctrl, card_owner)):
+        pstate = players.get(seat)
+        if pstate is None:
+            continue
+        zones = getattr(pstate, "zones", None)
+        if isinstance(zones, dict):
+            src_list = zones.get(old_zone)
+            if isinstance(src_list, list):
+                src_list[:] = [
+                    x for x in src_list if x != object_id and x != getattr(card, "ref", None)
+                ]
+
+    dst_pstate = players.get(card_owner)
+    if dst_pstate is not None:
+        zones = getattr(dst_pstate, "zones", None)
+        if isinstance(zones, dict):
+            gy_list = zones.setdefault("graveyard", [])
+            if isinstance(gy_list, list) and object_id not in gy_list:
+                gy_list.append(object_id)
+
+    card.zone = "graveyard"
+    card.controller = card_owner
+    card.tapped = False
+    return True
+from .effect_source_binding import bind_controller_source_fields as _bind_source_fields
 from ..characteristic_evaluation import type_parts
-from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import (
-    shared_card_controller_0e92d43a as _card_controller,
-    shared_card_owner_b8fc6491 as _card_owner,
-    shared_card_record_for_1d70c5ca as _card_record_for,
-    shared_ensure_stats_list_789c30e6 as _ensure_stats_list,
-    shared_log_event_94dfe0c7 as _log_event,
-    shared_on_battlefield_b40dc9a3 as _on_battlefield,
-    shared_remove_from_all_zones_d4d1c28f as _remove_from_all_zones,
-    shared_resolve_state_87928090 as _resolve_state,
-)
-from .semantic_runtime_helpers_02 import (
-    shared_card_by_ref_fb1de3e9 as _card_by_ref,
-    shared_card_type_line_e0a3a392 as _card_type_line,
-)
-from .semantic_runtime_helpers_03 import (
-    shared_card_has_indestructible_fad24fe8 as _has_indestructible,
-    shared_destroy_permanent_14fb7c7d as _destroy_permanent,
-    shared_effective_power_raw_723e71c6 as _effective_power_raw,
-)
-from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -105,31 +174,24 @@ NONARTIFACT_DESTROY_MILL_AND_COMBAT_BOUNCE_INTENT_TYPES: tuple[type[Any], ...] =
 # ---------------------------------------------------------------------------
 
 
-from .semantic_runtime_helpers_01 import shared_state_cards_list_tuple as _iter_state_cards
+from .state_access import state_cards_list as _iter_state_cards
 
 
 def _card_types_normalized(host_or_query: Any, card: Any) -> frozenset[str]:
-    """Return casefolded MTG card types for ``card`` using the 3-tuple
-    ``type_parts(type_line) -> (types, subtypes, supertypes)``.
-    """
+    """Return casefolded MTG card types for ``card``."""
     if card is None:
         return frozenset()
-    type_line = _card_type_line(host_or_query, card)
-    if not type_line:
+    tl = _card_type_line(host_or_query, card)
+    if not tl:
         rec = _card_record_for(host_or_query, card)
-        type_line = str(getattr(rec, "type_line", "") or "") if rec is not None else ""
-    if not type_line:
-        ann = getattr(card, "annotations", None)
-        if isinstance(ann, Mapping):
-            type_line = str(ann.get("type_line") or "")
-    if type_line:
-        types, _subtypes, _supertypes = type_parts(type_line)
-        return frozenset(str(t).casefold() for t in types)
+        tl = str(getattr(rec, "type_line", "") or "") if rec is not None else ""
     ann = getattr(card, "annotations", None)
+    if not tl and isinstance(ann, Mapping):
+        tl = str(ann.get("type_line") or "")
+    if tl:
+        return frozenset(str(t).casefold() for t in type_parts(tl)[0] if str(t))
     if isinstance(ann, Mapping):
-        raw_types = ann.get("types") or ()
-        if raw_types:
-            return frozenset(str(t).casefold() for t in raw_types)
+        return frozenset(str(t).casefold() for t in (ann.get("types") or ()) if str(t))
     return frozenset()
 
 

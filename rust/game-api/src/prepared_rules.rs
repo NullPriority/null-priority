@@ -3,6 +3,7 @@
 mod wire;
 
 use crate::GameRecordDirectory;
+use crate::checkpoint_io::invalid;
 use serde::Deserialize;
 use serde_json::value::RawValue;
 use std::{collections::BTreeMap, io};
@@ -434,8 +435,4 @@ fn fixed_mana_shape(wire: &RawValue) -> Option<FixedManaProduction> {
             color: shape.color,
             amount: shape.amount,
         })
-}
-
-fn invalid(message: &'static str) -> io::Error {
-    io::Error::new(io::ErrorKind::InvalidData, message)
 }

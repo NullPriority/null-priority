@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
-import { boardCard, clickMove, driveTo, evidence, startPlaytestPod } from "./support/playtest";
-import { viewRevision } from "./support/progress";
+import { boardCard, clickMove, driveTo, evidence, startPlaytestPod } from "./support/playtest.ts";
+import { viewRevision } from "./support/progress.ts";
 
 test("@browser-rules a single land play is direct and its fixed activation requires review", async ({ browser }, info) => {
   test.setTimeout(150_000);

@@ -5,7 +5,6 @@ from pathlib import Path
 import tempfile
 import unittest
 from unittest import mock
-from types import SimpleNamespace
 from quorune.object_predicate import ObjectQuerySpec
 from quorune.object_query import ObjectQueryResult,object_matches_query
 from quorune.continuous_effects import CharacteristicState,ContinuousEffect,ContinuousOperation,Layer,evaluate_continuous_effects
@@ -20,6 +19,7 @@ from scripts.build_test_database import build_fixture_database
 import test_bound_effect_programs as actions
 import test_self_public_zone_casting as zone_actions
 from native_database_fixture import native_database_teardown, finish_bound_native_database
+from tests.engine_card_fixture_support import bind_witness_methods
 
 FIXTURE=ROOT/'tests/fixtures/fixed-basic-type-setting-cards.json'
 CLOSED_SETTING={'Evil Presence','Contaminated Ground','Magus of the Moon','Harbinger of the Seas',
@@ -57,13 +57,9 @@ class FixedBasicTypeSettingKernelTests(unittest.TestCase):
             with self.assertRaises(ValueError):ContinuousOperation('set_basic_land_types',value)
 
 
+@bind_witness_methods(actions.BoundEffectProgramRuntimeTests, "session", "add", "checkpoint", "resolve", "replay")
 class FixedBasicTypeSettingRuntimeTests(unittest.TestCase):
     register_fixture_cards_on_add=True
-    session=actions.BoundEffectProgramRuntimeTests.session
-    add=actions.BoundEffectProgramRuntimeTests.add
-    checkpoint=actions.BoundEffectProgramRuntimeTests.checkpoint
-    resolve=actions.BoundEffectProgramRuntimeTests.resolve
-    replay=actions.BoundEffectProgramRuntimeTests.replay
     prepare=zone_actions.SelfPublicZoneRuntimeTests.prepare
     cast=zone_actions.SelfPublicZoneRuntimeTests.cast
     assert_closed=zone_actions.SelfPublicZoneRuntimeTests.assert_closed
@@ -164,7 +160,7 @@ class FixedBasicTypeSettingRuntimeTests(unittest.TestCase):
     def test_all_setting_originals_require_complete_sibling_admission(self):
         expected=CLOSED_SETTING|{'Stormtide Leviathan','Swampbenders','Dryad of the Ilysian Grove',"Nylea's Presence",'Prismatic Omen',
             'Leyline of the Guildpact','Song of the Dryads','Living Lands','Kormus Bell','Ashaya, Soul of the Wild',
-            'Ambush Commander'}
+            'Ambush Commander','Awaken the Ancient'}
         names=[r['name'] for r in json.loads(FIXTURE.read_text(encoding='utf-8'))['cards']][:25]
         for name in names:
             with self.subTest(name=name):

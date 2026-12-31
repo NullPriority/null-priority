@@ -1,11 +1,6 @@
 """Typed rules helpers for Stage A ``sa-22`` (6 newest Commander precon cards).
 
 Cards covered with residual baseline IR (wired via ``quorune.compiler.p2_wire_sa_22``):
-- Glorious Purpose (front:n1 connive trigger; front:n2 sixth plan counter sacrifice & exile 4 free cast)
-- Hawkeye, Avenging Archer (front:n2 dies-if-damaged-by-Hawkeye draw trigger; front:n1 Reach & front:n3 ping preserved)
-- Heart-Shaped Herb (front:n2 activated sac self, optional sac creature, return w/ 3 +1/+1 counters & become monarch; front:n1 prevention preserved)
-- Helmut Zemo, Mastermind (front:n1 attack trigger GY cast MV<=power, exile rider, +1/+1 counter)
-- Hercules, Olympian Hero (front:n1 attack +1/+1 & indestructible; front:n2 first damage each turn +N +1/+1 counters)
 - Human Torch (front:n1 BoC noncreature cast -> flying, double strike, haste; front:n2 attack pay {R}{G}{W}{U} -> splash combat damage)
 
 No locked engine/compiler/registry files are modified by this module.
@@ -28,15 +23,13 @@ from .p2_common import (
 FAMILY_ID = "sa-22"
 
 RESIDUAL_CARDS: tuple[str, ...] = (
-    "Glorious Purpose",
-    "Hawkeye, Avenging Archer",
-    "Heart-Shaped Herb",
-    "Helmut Zemo, Mastermind",
-    "Hercules, Olympian Hero",
     "Human Torch",
 )
 
-ALREADY_EXACT_CARDS: tuple[str, ...] = ()
+ALREADY_EXACT_CARDS: tuple[str, ...] = (
+    "Glorious Purpose", "Hawkeye, Avenging Archer", "Heart-Shaped Herb",
+    "Helmut Zemo, Mastermind", "Hercules, Olympian Hero",
+)
 
 FAMILY_CARDS: tuple[str, ...] = tuple(sorted((*RESIDUAL_CARDS, *ALREADY_EXACT_CARDS)))
 
@@ -72,7 +65,7 @@ def resolve_glorious_purpose_connive(
     cast_indices: Iterable[int] = (),
     sacrifice_succeeded: bool = True,
 ) -> GloriousPurposeResult:
-    """Resolve Glorious Purpose's connive trigger and optional sixth-counter trigger (CR 701.50, 603.12).
+    """Historical fixture calculation only. Generated triggers own actual play.
 
     When a creature you control connives, put a +1/+1 counter on that creature and a
     plan counter on Glorious Purpose. Only when the *sixth* plan counter is put on it
@@ -129,59 +122,6 @@ def resolve_glorious_purpose_connive(
         cards_to_hand=to_hand,
         triggered_sixth=True,
     )
-
-
-# ---------------------------------------------------------------------------
-# 2. Hawkeye, Avenging Archer ({2}{U}{R}) — Legendary Creature
-# ---------------------------------------------------------------------------
-
-
-def should_hawkeye_draw_on_death(
-    *,
-    hawkeye_controller: str,
-    dying_creature_controller: str,
-    dying_creature_id: str,
-    damaged_by_hawkeye_this_turn: Iterable[str],
-    is_creature: bool = True,
-) -> bool:
-    """Return True iff Hawkeye's dies trigger fires and draws a card (CR 603.4, 700.4).
-
-    Triggers whenever a creature an opponent controls dies, if Hawkeye dealt damage
-    to it this turn (intervening-if checked both when triggering and on resolution).
-    """
-    _non_empty_str(hawkeye_controller, "hawkeye_controller")
-    _non_empty_str(dying_creature_controller, "dying_creature_controller")
-    _non_empty_str(dying_creature_id, "dying_creature_id")
-    if not is_creature:
-        return False
-    if dying_creature_controller == hawkeye_controller:
-        return False
-    damaged_ids = {str(cid) for cid in damaged_by_hawkeye_this_turn}
-    return dying_creature_id in damaged_ids
-
-
-def resolve_hawkeye_death_trigger(
-    *,
-    hawkeye_controller: str,
-    dying_creature_controller: str,
-    dying_creature_id: str,
-    damaged_by_hawkeye_this_turn: Iterable[str],
-    is_creature: bool = True,
-) -> dict[str, Any]:
-    """Resolve Hawkeye, Avenging Archer's death-draw trigger."""
-    draws = 1 if should_hawkeye_draw_on_death(
-        hawkeye_controller=hawkeye_controller,
-        dying_creature_controller=dying_creature_controller,
-        dying_creature_id=dying_creature_id,
-        damaged_by_hawkeye_this_turn=damaged_by_hawkeye_this_turn,
-        is_creature=is_creature,
-    ) else 0
-    return {
-        "triggered": bool(draws),
-        "controller": hawkeye_controller,
-        "draws": draws,
-        "dying_creature_id": dying_creature_id,
-    }
 
 
 # ---------------------------------------------------------------------------
@@ -415,13 +355,11 @@ __all__ = [
     "HeartShapedHerbResult",
     "is_helmut_zemo_legal_target",
     "resolve_glorious_purpose_connive",
-    "resolve_hawkeye_death_trigger",
     "resolve_heart_shaped_herb_activation",
     "resolve_helmut_zemo_attack",
     "resolve_hercules_attack",
     "resolve_hercules_damage_trigger",
     "resolve_human_torch_beginning_of_combat",
     "resolve_human_torch_combat_damage_splash",
-    "should_hawkeye_draw_on_death",
     "state_replay_hash",
 ]

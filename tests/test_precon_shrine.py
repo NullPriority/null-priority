@@ -4,7 +4,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup, bound_native_database_setup
+from native_database_fixture import bound_native_database_setup
 from quorune.mana_restrictions import (
     ability_mana_spend_context, mana_restriction_allows, spell_mana_spend_context,
     with_spell_spend_colors,

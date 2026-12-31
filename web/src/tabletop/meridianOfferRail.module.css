@@ -75,7 +75,9 @@
   inset: auto 4px calc(100% + 3px) auto;
   min-height: 24px;
   padding: 3px 7px;
-  color: #edc88b;
+  color: var(--accent-ink);
+  background: var(--accent);
+  letter-spacing: normal;
 }
 
 .zone {
@@ -113,7 +115,7 @@
   box-shadow: 0 0 4px #d6ac7355;
 }
 
-.offer[data-castable] .window {
+.offer[data-playable] .window {
   border-color: #8deaff;
   box-shadow: 0 0 0 var(--meridian-unit, 1px) #8deaff, 0 0 10px 2px #16afffe0, 0 -3px 24px 3px #007cffaf;
 }
@@ -128,7 +130,7 @@
   outline-offset: 0;
 }
 
-.offer[data-castable]:hover:not(:disabled) .window, .offer[data-castable]:focus-visible .window { outline-color: #87e1ff; }
+.offer[data-playable]:hover:not(:disabled) .window, .offer[data-playable]:focus-visible .window { outline-color: #87e1ff; }
 .offer[aria-pressed="true"] .window { outline: 2px solid #82e5d0; }
 
 .face, .art, .fallback {
@@ -178,7 +180,7 @@
   overflow: hidden;
 }
 
-.lifted[data-castable] .liftedFace {
+.lifted[data-playable] .liftedFace {
   border-color: #8deaff;
   box-shadow: 0 0 10px 2px #29bcff, 0 0 26px 4px #0089ffb0, 0 12px 24px #02060bc9;
 }
@@ -205,6 +207,19 @@
   text-transform: none;
   text-wrap: balance;
 }
+
+/* Only the top of a resting print is visible. Keep the title in that
+   same window while the image loads or when no printing is available. */
+.window .fallback {
+  display: block;
+  height: calc(var(--offer-size) * .41);
+  padding: 3px;
+  overflow: hidden;
+  font-size: clamp(9px, calc(var(--offer-size) * .1), 13px);
+  line-height: 1.1;
+  overflow-wrap: anywhere;
+}
+.offer:has(+ .offer) .window .fallback { width: 50%; }
 
 .cost {
   position: absolute;
@@ -261,6 +276,8 @@
   cursor: grab;
   touch-action: pan-y;
 }
+.pickerCards button[data-playable] { border-color: #8deaff; box-shadow: 0 0 8px #16afffa8; }
+.pickerCards button:not([data-playable]) { cursor: pointer; }
 .pickerCards button:hover { transform: none; background: #294754; }
 .pickerCards button span { overflow-wrap: anywhere; }
 .pickerPortrait {
@@ -294,6 +311,7 @@
 @media (max-width: 900px) {
   .command { left: 5px; }
   .zone { font-size:10px; padding:1px 0; }
+  .command .zone { font-size: clamp(8px, 2.25vw, 10px); }
   .expand { font-size:10px; padding:2px; inline-size:var(--offer-size); min-height:28px; }
   .offer { min-height:46px; }
 }

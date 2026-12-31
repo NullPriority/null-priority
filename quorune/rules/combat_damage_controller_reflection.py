@@ -5,6 +5,7 @@ from collections.abc import Mapping
 from ..continuous_effect_state import ResolutionEffectSource
 from ..replacement.immutable import thaw_value
 from .effect_shape_walkers import contains_nested_key
+from .spell_closure_common import is_unconditional_direct_spell_program
 
 
 FIELD = "combat_damage_controller_reflection_version"
@@ -60,11 +61,7 @@ def reflection_runtime_dependencies(program):
     required = reflection_node_capabilities(program.effects, program.target_schema)
     if (not required
             or (DESTROY_TOKEN_CAPABILITY in program.capability_dependencies) != (required == DESTROY_TOKEN_DEPENDENCIES)
-            or (program.event, program.active_zone) != ("resolve", "stack")
-            or not program.ability_id.startswith("spell:")
-            or program.cost_schema is not None
-            or program.event_condition is not None
-            or program.handlers):
+            or not is_unconditional_direct_spell_program(program)):
         raise ValueError("Combat-damage controller reflection requires its exact untargeted spell")
     return required
 

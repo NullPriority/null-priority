@@ -9,6 +9,7 @@ from ..life_gain_permission import LifeGainPermissionSnapshot
 from ..life_state import LifeChange
 from ..team import TeamLedger
 from ..replacement.immutable import thaw_value
+from .rdup_5_common import is_closed_typed_program
 
 
 PLAYER_LIFE_EXCHANGE_OPERATION = "exchange_two_life_totals"
@@ -107,11 +108,7 @@ def player_life_exchange_runtime_dependencies(program):
 def is_closed_optional_player_life_exchange_program(program):
     if program.event != "step.begin":
         return False
-    try:
-        required = player_life_exchange_runtime_dependencies(program)
-    except (TypeError, ValueError):
-        return False
-    return bool(required) and set(required).issubset(program.capability_dependencies)
+    return is_closed_typed_program(player_life_exchange_runtime_dependencies, program)
 
 
 def plan_player_life_exchange(

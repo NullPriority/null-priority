@@ -85,6 +85,16 @@ def apply_static_reductions(
     from .blitz import battlefield_blitz_reduction
 
     fixed_reduction += option.pop(SACRIFICE_CREDIT_AMOUNT, 0) + battlefield_blitz_reduction(host, seat, option)
+    if option.pop("_flashback_owned_commander_reduction", False):
+        from ...commander import current_commander_objects
+        from ...public_quantity_reductions import public_mana_value
+
+        # CR 601.2f: credit the total, including increases, only on this alternate price.
+        fixed_reduction += max((
+            public_mana_value(host._effective_card_data(commander))
+            for zone in ("command", "battlefield")
+            for commander in current_commander_objects(host.state, seat, zone=zone)
+        ), default=0)
     _apply_fixed_generic_increases(option, public_modifiers)
     colored_increases: dict[str, int] = {}
     colored_reductions: dict[str, int] = {}
@@ -114,6 +124,16 @@ def apply_static_reductions(
             applied=min(option['requirements']['GENERIC'],reduction)
             option['requirements']['GENERIC']-=applied
             option.setdefault('cost_reductions',[]).append({'kind':'self_target','count':applied})
+        applied_target_mana: dict[str, int] = {}
+        for key, amount in sorted(target_cost.get('mana_reduction', {}).items()):
+            applied = min(int(option['requirements'].get(key, 0)), amount)
+            if applied:
+                option['requirements'][key] -= applied
+                applied_target_mana[key] = applied
+        if applied_target_mana:
+            option.setdefault('cost_reductions', []).append(
+                {'kind': 'self_target', 'reduction': applied_target_mana}
+            )
     if fixed_reduction:
         applied = min(
             int(option["requirements"]["GENERIC"]),
@@ -162,6 +182,10 @@ def apply_static_reductions(
         option.setdefault("cost_reductions", []).append(
             {"kind": "self_public", "reduction": applied_self}
         )
+    from ..creature_type_cost_reduction import apply_creature_type_cost_reductions
+    apply_creature_type_cost_reductions(
+        host, seat, card, option, program=program, face_down_method=face_down_method,
+    )
     from .optional_life_costs import apply_optional_life_reduction
     apply_optional_life_reduction(option)
     from .declared_cost_reductions import apply_declared_cost_reductions

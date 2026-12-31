@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { artworkPreviewSource, readArtworkPreview, type ArtworkPixels } from "./artworkPreview";
-import { api, request, type CatalogDeckCard } from "./api";
+import { api, errorMessage, request, type CatalogDeckCard } from "./api";
 import type { ArtworkFace } from "./ArtworkCardFace";
 import { DeckCardSearch } from "./DeckCardSearch";
 import { ArtworkBaseControls, ArtworkSourceImage, artworkInputPrinting, studioPrintingSource } from "./ArtworkBaseSource";
+import { printingLabel } from "./CardSurface";
 import { DeckTypography, TypographyResult } from "./DeckTypography";
 import { ArtworkLetteringSlider } from "./ArtworkLetteringSlider";
 import { ArtworkTemplateRecipe } from "./ArtworkTemplateRecipe";
@@ -36,9 +37,8 @@ function sourceImage(source: TemplateSource, name: string) {
   return studioPrintingSource(name, source.oracle, source.face, { scryfall_id: source.printing.scryfall_id });
 }
 
-function printingLabel(source: TemplateSource) {
-  const { set_code, collector_number, language, scryfall_id } = source.printing;
-  return [set_code?.toUpperCase(), collector_number, language].filter(Boolean).join(" ") || scryfall_id;
+function templatePrintingLabel(source: TemplateSource) {
+  return printingLabel({ printing: source.printing }) || source.printing.scryfall_id;
 }
 
 export default function ArtworkTemplateEditor({preset, row, job, canGenerate, onGenerate, onSave, onExport, onEditingChange}: {
@@ -119,7 +119,7 @@ export default function ArtworkTemplateEditor({preset, row, job, canGenerate, on
       const next = await request<ManagedTemplate>(endpoint + suffix, {method, body:JSON.stringify(await body())});
       onSave(next, text);
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Template change failed.");
+      setMessage(errorMessage(error, "Template change failed."));
     } finally {
       locked.current = false;
       setBusy(false);
@@ -144,7 +144,7 @@ export default function ArtworkTemplateEditor({preset, row, job, canGenerate, on
         setSource({oracle:result.cid, face:0, printing, card_name:result.name});
       }
     } catch (caught) {
-      setMessage(caught instanceof Error ? caught.message : "Couldn’t choose the source card.");
+      setMessage(errorMessage(caught, "Couldn’t choose the source card."));
     } finally {
       locked.current = false;
       setBusy(false);
@@ -184,7 +184,7 @@ export default function ArtworkTemplateEditor({preset, row, job, canGenerate, on
       <div className="artwork-template-management-source">
         <ArtworkSourceImage label="Selected printing" name={sourceName} src={sourceImage(source, sourceName)} />
         <div>
-          <p className="artwork-template-source-label"><strong>{sourceName}</strong><small>{printingLabel(source)}</small></p>
+          <p className="artwork-template-source-label"><strong>{sourceName}</strong><small>{templatePrintingLabel(source)}</small></p>
           <ArtworkBaseControls key={source.oracle} name={sourceName} oracle={source.oracle} face={source.face}
             printing={source.printing} busy={busy}
             onChoose={printing => {
@@ -260,7 +260,7 @@ export default function ArtworkTemplateEditor({preset, row, job, canGenerate, on
           onLoad={() => setLoadedDraft(draft)} />}
         <div>
           <ArtworkSourceImage label="Source printing" name={reviewName} src={sourceImage(reviewSource, reviewName)} />
-          <small>{reviewName} · {printingLabel(reviewSource)}</small>
+          <small>{reviewName} · {templatePrintingLabel(reviewSource)}</small>
         </div>
         {draft && draftCurrent && canonical && <CanonicalFields card={canonical} />}
       </div>

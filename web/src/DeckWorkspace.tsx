@@ -1,18 +1,21 @@
 import { SaveVisibilityDialog } from "./SaveVisibilityDialog";
 import { DeckTabs } from "./DeckTabs";
+import { PersonalDeckTools, usePersonalModel } from "./PersonalModels";
 import { type RefObject, useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
-  api, type ArtworkCarryOutcome, type DeckBracket, type DeckCardSummary, type EditableDeckEntry, type SavedDeck,
+  api, errorMessage, type ArtworkCarryOutcome, type DeckBracket, type DeckCardSummary, type EditableDeckEntry, type SavedDeck,
   type ReviewRowTags, type SavedDeckPrimer, type SavedDeckWorkspace,
   type WorkspaceDeckCheck, type WorkspaceDeckOrigin, type WorkspaceDeckSave,
 } from "./api";
 import { deckEditorText, DeckEditor } from "./DeckEditor";
 import { useArtworkSession } from "./ArtworkSession";
 import { rowArtwork as artworkRowsFrom, readDeckArtworkRows, selectDeckArtworkFace, type DeckArtworkRow, type DeckArtworkRows } from "./deckArtworkWorkspace";
-import { blankDeckImport, DeckWorkspaceImport, workspaceDeckOrigin, type DeckImportInput } from "./DeckWorkspaceImport";
+import { blankDeckImport, DeckWorkspaceImport, workspaceDeckOrigin } from "./DeckWorkspaceImport";
+import { readLocalDraft, writeLocalDraft } from "./deckWorkspace/deckWorkspaceDraft.ts";
+import { DeckActivity, InlineDeckStyle } from "./deckWorkspace/DeckWorkspaceBits";
 import { DeckExport } from "./DeckExport";
 import { DeckAppearance } from "./tabletop/DeckStyleStudio";
-import { readLook, saveLook } from "./tabletop/deckAppearance";
+import { readLook, saveLook, useKeeperAccess } from "./tabletop/deckAppearance";
 import { DeckWorkspaceOverview, DeckCheckResults } from "./DeckWorkspaceOverview";
 import { useDeckAdviceAccess } from "./useDeckAdviceAccess";
 import { DeckRevisionSummary } from "./DeckWorkspaceComparison";
@@ -50,56 +53,10 @@ function carryResult(outcome: ArtworkCarryOutcome): string {
   ].filter(Boolean).join(" ");
 }
 
-type LocalDraft = {
-  name: string; entries: EditableDeckEntry[]; origin?: WorkspaceDeckOrigin;
-  details: Record<string, DeckCardSummary>;
-  public: boolean; bracket: DeckBracket | null; publication: NonNullable<WorkspaceDeckSave["publication"]>;
-  primer: SavedDeckPrimer; view: "visual" | "transfer"; transfer?: DeckImportInput;
-};
-
-function readLocalDraft(key: string): LocalDraft | undefined {
-  try {
-    const value = JSON.parse(localStorage.getItem(key) ?? "null");
-    if (value && typeof value.name === "string" && Array.isArray(value.entries) && value.details
-      && value.publication && typeof value.primer?.markdown === "string") return value;
-  } catch {
-    // Local drafts may be disabled by the browser or contain an older format.
-  }
-}
-
-function writeLocalDraft(key: string, draft?: LocalDraft) {
-  try {
-    if (draft) localStorage.setItem(key, JSON.stringify(draft));
-    else localStorage.removeItem(key);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 function retainedOrigin(result: SavedDeckWorkspace | undefined) {
   if (!result) return undefined;
   const value = workspaceDeckOrigin(result.deck);
   return value.source_url || value.format ? value : undefined;
-}
-
-function InlineDeckStyle({ deck, guest, name }: { deck: string; guest: string; name: string }) {
-  const [opened, setOpened] = useState(false);
-  return <details className="deck-inline-style" onToggle={event => setOpened(event.currentTarget.open)}>
-    <summary>Deck style</summary>
-    {opened && <DeckAppearance embedded deck={deck} name={name} guest={guest} />}
-  </details>;
-}
-
-function DeckActivity({ deck }: { deck: SavedDeck }) {
-  const counters = [
-    [deck.like_count ?? 0, "like"],
-    [deck.follower_count ?? 0, "follower"],
-    [deck.viewer_count ?? 0, "unique viewer"],
-  ] as const;
-  return <ul className="deck-activity" aria-label="Deck activity">
-    {counters.map(([count, label]) => <li key={label}><strong>{count.toLocaleString()}</strong> {label}{count === 1 ? "" : "s"}</li>)}
-  </ul>;
 }
 
 export function DeckWorkspace({ meridian = false, sharing = false, activity, initial, guestId, navigate, focused, navigationGuard, initialArtwork, restoreArtworkOracle, initialStatus, onRemove, onSaved,
@@ -125,6 +82,7 @@ export function DeckWorkspace({ meridian = false, sharing = false, activity, ini
   const restoredArtwork = useRef<string | undefined>(undefined);
   const [revision, setRevision] = useState(initial?.summary ?? null);
   const archived = Boolean(revision?.archived);
+  const canUseKeeper = useKeeperAccess(guestId);
   const localKey = "quorune:deck-draft:v1:" + guestId + ":" + (initial?.summary.id ?? "new");
   const [restored] = useState(() => archived ? undefined : readLocalDraft(localKey));
   const defaultPublic = !initial;
@@ -188,7 +146,9 @@ export function DeckWorkspace({ meridian = false, sharing = false, activity, ini
   const publicationDirty = publication.kind !== (revision?.publication?.kind ?? null)
     || publication.note !== (revision?.publication?.note ?? "");
   const access = useDeckAdviceAccess(guestId + ":" + (revision?.id ?? "new"));
-  const showPrimer = Boolean(access?.primer || savedPrimer.markdown.trim() || primer.markdown.trim());
+  const model = usePersonalModel();
+  const canEditPrimer = Boolean(access?.primer || model.paired);
+  const showPrimer = Boolean(canEditPrimer || savedPrimer.markdown.trim() || primer.markdown.trim());
   const primerDirty = primer.markdown !== savedPrimer.markdown || primer.visibility !== savedPrimer.visibility;
   const transferDirty = Boolean(transfer.link.trim() || (transfer.text.trim()
     && (!transfer.editingCurrentText || transfer.text !== deckEditorText(entries))));
@@ -300,7 +260,7 @@ export function DeckWorkspace({ meridian = false, sharing = false, activity, ini
       if (controller.signal.aborted) return;
       setImportCheckError({
         snapshot: importCheck.snapshot,
-        message: caught instanceof Error ? caught.message : "Could not check rules coverage.",
+        message: errorMessage(caught, "Could not check rules coverage."),
       });
       setImportCheck(undefined);
     });
@@ -332,9 +292,9 @@ export function DeckWorkspace({ meridian = false, sharing = false, activity, ini
     const message = artwork_carry ? savedMessage + " · " + carryResult(artwork_carry) : savedMessage;
     onSaved({ summary: deck, deck: definition, card_details: details, primer: committedPrimer }, revision, message);
     writeLocalDraft(localKey);
-    if (revision && revision.id !== deck.id && !Object.values(readLook(guestId, deck.id)).some(Boolean)) {
-      const previous = readLook(guestId, revision.id);
-      if (Object.values(previous).some(Boolean)) saveLook(guestId, deck.id, previous);
+    if (revision && revision.id !== deck.id && !Object.values(readLook(guestId, deck.id, canUseKeeper)).some(Boolean)) {
+      const previous = readLook(guestId, revision.id, canUseKeeper);
+      if (Object.values(previous).some(Boolean)) saveLook(guestId, deck.id, previous, canUseKeeper);
     }
     setRevision(deck);
     setName(definition.name);
@@ -378,7 +338,7 @@ export function DeckWorkspace({ meridian = false, sharing = false, activity, ini
         } else if (revision?.id !== deck.id) navigate(savedDeckPath(deck.id), true);
       }
     } catch (caught) {
-      setProblem(caught instanceof Error ? caught.message : "Could not complete the deck action.");
+      setProblem(errorMessage(caught, "Could not complete the deck action."));
     } finally {
       running.current = false;
       setBusy(undefined);
@@ -393,7 +353,7 @@ export function DeckWorkspace({ meridian = false, sharing = false, activity, ini
     try {
       await onPlay(revision);
     } catch (caught) {
-      setProblem(caught instanceof Error ? caught.message : "Couldn’t create the table.");
+      setProblem(errorMessage(caught, "Couldn’t create the table."));
     } finally {
       running.current = false;
       setBusy(undefined);
@@ -431,7 +391,7 @@ export function DeckWorkspace({ meridian = false, sharing = false, activity, ini
       setPrimerVersion((value) => value + 1);
       setStatus(next.markdown ? "Primer saved." : "Primer cleared.");
     } catch (caught) {
-      setProblem(caught instanceof Error ? caught.message : "Could not save the primer.");
+      setProblem(errorMessage(caught, "Could not save the primer."));
     } finally {
       running.current = false;
       setPrimerSaving(false);
@@ -455,7 +415,7 @@ export function DeckWorkspace({ meridian = false, sharing = false, activity, ini
         setLeave(undefined);
         leave(savedDeckPath(deck.id));
       } catch (caught) {
-        setProblem(caught instanceof Error ? caught.message : "Could not save the deck.");
+        setProblem(errorMessage(caught, "Could not save the deck."));
       } finally {
         running.current = false;
         setBusy(undefined);
@@ -496,7 +456,7 @@ export function DeckWorkspace({ meridian = false, sharing = false, activity, ini
       await onRemove(revision);
       writeLocalDraft(localKey);
     } catch (caught) {
-      setRemovalError(caught instanceof Error ? caught.message : "Could not remove this saved deck.");
+      setRemovalError(errorMessage(caught, "Could not remove this saved deck."));
     } finally {
       running.current = false;
       setBusy(undefined);
@@ -631,7 +591,7 @@ export function DeckWorkspace({ meridian = false, sharing = false, activity, ini
           onClick={() => removalDialog.current?.close()}>Cancel</button>
       </div>
     </dialog>
-    {!sharing && carryChoice && <label className="deck-artwork-check deck-artwork-carry">
+    {model.artwork && !sharing && carryChoice && <label className="deck-artwork-check deck-artwork-carry">
       <input type="checkbox" checked={carryEnabled} disabled={locked} onChange={(event) => {
         setExcludedArtwork(event.target.checked ? undefined : carryChoice.artwork_revision);
       }} />
@@ -680,10 +640,10 @@ export function DeckWorkspace({ meridian = false, sharing = false, activity, ini
           selectionStorageKey={initial && !archived ? "quorune:deck-selection:v1:" + guestId + ":" + initial.summary.id : undefined}
           rulesReviewRows={rulesReviewRows} rulesFocus={rulesFocus?.snapshot === snapshot ? rulesFocus : undefined}
           onRulesFocused={() => setRulesFocus(undefined)}
-          rowArtwork={rowArtwork} onArtwork={contentDirty ? undefined : openRowArtwork}
+          rowArtwork={rowArtwork} onArtwork={contentDirty || !model.artwork ? undefined : openRowArtwork}
           reviewTags={assignedTags}
           onSuggestReplacement={commanderFormat && access?.review && !archived ? (row, name) => setReplacement({ row, name, snapshot }) : undefined}
-          onSelectArtwork={!contentDirty && artwork?.deckRevision ? async (oracle, face, candidate) => {
+          onSelectArtwork={model.artwork && !contentDirty && artwork?.deckRevision ? async (oracle, face, candidate) => {
             setArtwork(await selectDeckArtworkFace(artwork, oracle, face, candidate));
             artSession.invalidate(artwork.deckId);
           } : undefined}
@@ -725,9 +685,15 @@ export function DeckWorkspace({ meridian = false, sharing = false, activity, ini
     </fieldset>
     {view === "visual" && revision && !archived && !contentDirty &&
       <DeckPerformancePanel key={"performance:" + revision.id} deckId={revision.id} />}
-    {showPrimer && <DeckPrimerEditor key={access?.primer ? "editor" : "reader"} deckId={revision?.id} publicDraft={revision ? Boolean(revision.public) : publicDraft}
-      value={primer} saved={!access?.primer && !savedPrimer.markdown.trim() ? primer : savedPrimer} editingOnMount={Boolean(access?.primer && restored && primerDirty)} generated={generatedPrimer}
-      dirty={primerDirty} saving={primerSaving} locked={locked} archived={archived || !access?.primer}
+    {revision && !archived && !contentDirty && <PersonalDeckTools key={revision.id} deckId={revision.id} disabled={locked}
+      onPrimer={markdown => {
+        if (primer.markdown.trim() && !window.confirm("Replace your existing primer draft? The saved primer stays unchanged until you save.")) return;
+        setPrimer(current => ({ ...current, markdown, visibility: "private" }));
+        setGeneratedPrimer(value => value + 1);
+      }} />}
+    {showPrimer && <DeckPrimerEditor key={canEditPrimer ? "editor" : "reader"} deckId={revision?.id} publicDraft={revision ? Boolean(revision.public) : publicDraft}
+      value={primer} saved={!canEditPrimer && !savedPrimer.markdown.trim() ? primer : savedPrimer} editingOnMount={Boolean(canEditPrimer && restored && primerDirty)} generated={generatedPrimer}
+      dirty={primerDirty} saving={primerSaving} locked={locked} archived={archived || !canEditPrimer}
       unknown={archived && !initial?.primer} onChange={setPrimer} onSave={() => void savePrimer()} />}
     {commanderFormat && entries.length > 0 && <DeckComboPanel entries={entries} />}
     <CodexDeckTools access={access} key={"codex:" + (revision?.id ?? "new")} guestId={guestId} draft={draft}

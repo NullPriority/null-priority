@@ -1,11 +1,6 @@
 from __future__ import annotations
-from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
-import json
-import os
-from pathlib import Path
-import tempfile
 import unittest
 
 from common import (
@@ -25,43 +20,28 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.record import checkpoint_envelope
 from quorune.rules.capabilities import (
     CapabilityRegistry,
-    DEFAULT_CAPABILITY_REGISTRY,
-    load_default_capability_registry,
 )
 from quorune.rules.resolution_condition_shapes import resolution_condition_node_capabilities
 from quorune.semantics import SemanticRegistry
 from native_database_fixture import native_database_teardown
+from capability_registry_support import (
+    registry_downgrading,
+    add_fixture_card,
+    setup_pinned_commander_fixture,
+    strict_bind_status,
+)
 
 
 PINNED_DB = resolve_pinned_card_db()
 
 
-def _registry_downgrading(capability_id: str) -> CapabilityRegistry:
-    raw = read_capability_registry_document(Path(DEFAULT_CAPABILITY_REGISTRY))
-    found = False
-    for entry in raw["capabilities"]:
-        if entry["id"] == capability_id:
-            entry["status"] = "implemented"
-            found = True
-    if not found:
-        raise AssertionError(f"Unknown capability {capability_id}")
-    return CapabilityRegistry(raw)
-
-
 class ReplacementFamilyWave3Tests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.db = CardDatabase(PINNED_DB)
-        cls.deck = DeckDefinition(
-            "Replacement Family Wave 3 Deck",
-            [
-                DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-                DeckEntry("Plains", 39),
-            ],
-            ["Isamaru, Hound of Konda"],
+        setup_pinned_commander_fixture(
+            cls, PINNED_DB, "Replacement Family Wave 3 Deck",
+            card_db_cls=CardDatabase, deck_cls=DeckDefinition, entry_cls=DeckEntry,
         )
-        cls.caps = load_default_capability_registry()
-        cls.prepared = {}
 
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
@@ -76,28 +56,11 @@ class ReplacementFamilyWave3Tests(unittest.TestCase):
         )
 
     def _add_card(self, session, name: str, *, seat: str, zone: str, ref: str) -> CardInstance:
-        engine = session.engine
-        record = self.db.lookup(name)
-        register_current_fixture_programs(
-            self.db, engine.semantics, (record,),
-            capability_registry=self.caps,
-            profile=engine.state.config.review_profile,
+        return add_fixture_card(
+            self.db, session, self.caps, self.db.lookup(name),
+            seat=seat, zone=zone, ref=ref,
+            register_programs=register_current_fixture_programs, card_cls=CardInstance,
         )
-        card = CardInstance(
-            object_id=f"fixture:{ref}",
-            ref=ref,
-            oracle_id=record.oracle_id,
-            printed_name=record.name,
-            owner=seat,
-            controller=seat,
-            zone=zone,
-            zone_timestamp=engine.state.event_sequence + 1,
-            known_to=list(engine.seats),
-            revealed_to=list(engine.seats),
-        )
-        engine.state.cards[card.object_id] = card
-        engine.state.players[seat].zones[zone].append(card.object_id)
-        return card
 
     def _ready_mana(self, session, seat: str, mana: dict[str, int]) -> None:
         pool = session.engine.state.players[seat].mana_pool
@@ -117,16 +80,11 @@ class ReplacementFamilyWave3Tests(unittest.TestCase):
                 self.fail(f"Unexpected decision kind: {dec.kind!r}")
 
     def _strict_bind_ok(self, name: str, registry: CapabilityRegistry | None = None) -> tuple[bool, tuple[str, ...]]:
-        caps = registry if registry is not None else self.caps
-        record = self.db.lookup(name)
-        program = compile_best_available_card_program(
-            self.db, record,
-            semantic_registry=SemanticRegistry(),
-            capability_registry=caps,
-            capability_profile="commander_review",
+        return strict_bind_status(
+            self.db, registry if registry is not None else self.caps, self.db.lookup(name),
+            compile_program_fn=compile_best_available_card_program,
+            semantic_registry_cls=SemanticRegistry, bind_runtime_fn=bind_card_program_runtime,
         )
-        bound = bind_card_program_runtime(program, capability_registry=caps, profile="commander_review")
-        return bool(bound["strict_capability_ready"]), tuple(bound.get("blockers") or ())
 
     def test_repl3_zukos_conviction_unkicked_returns_to_hand_and_replays(self) -> None:
         session = self._session(83101)
@@ -176,7 +134,7 @@ class ReplacementFamilyWave3Tests(unittest.TestCase):
             "target.revalidate_resolution",
         ):
             with self.subTest(cap=cap):
-                ok_missing, _ = self._strict_bind_ok("Zuko's Conviction", _registry_downgrading(cap))
+                ok_missing, _ = self._strict_bind_ok("Zuko's Conviction", registry_downgrading(cap))
                 self.assertFalse(ok_missing, cap)
 
         record = self.db.lookup("Zuko's Conviction")

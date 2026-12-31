@@ -13,10 +13,8 @@ from unittest.mock import patch
 from common import ROOT
 import test_job_select as actions
 import test_scalar_effect_amounts as combat_actions
-from quorune.carddb import CardDatabase
 from quorune.card_programs import bind_card_program_runtime
 from quorune.card_programs.adapters import compile_best_available_card_program
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantics import SemanticRegistry
@@ -217,7 +215,12 @@ class SoulbondRuntimeTests(unittest.TestCase):
             profile='commander_review')['strict_capability_ready'])
 
     def test_original_soulbond_cards_close_only_with_independent_paired_children(self):
-        boundaries = {'Breathkeeper Seraph', 'Mirage Phalanx'}
+        from capability_registry_support import registry_without_cap_transitive
+        from quorune.rules.soulbond_death_return import CAPABILITY as SELF_DEATH_RETURN
+
+        without_child = registry_without_cap_transitive(
+            ROOT/'quorune/rules/capability-registry.json', SELF_DEATH_RETURN,
+        )
         fixture = json.loads((ROOT/'tests/fixtures/soulbond-cards.json').read_text(encoding='utf-8'))
         semantics = SemanticRegistry()
         for row in fixture['cards']:
@@ -225,9 +228,16 @@ class SoulbondRuntimeTests(unittest.TestCase):
             program = compile_best_available_card_program(self.db, card, semantic_registry=semantics,
                 capability_registry=self.registry, capability_profile='commander_review')
             with self.subTest(card=card.name):
-                self.assertEqual(card.name not in boundaries,
+                self.assertEqual(card.name != 'Mirage Phalanx',
                     bind_card_program_runtime(program, capability_registry=self.registry,
                         profile='commander_review')['strict_capability_ready'])
+                if card.name == 'Breathkeeper Seraph':
+                    without_return = compile_best_available_card_program(
+                        self.db, card, semantic_registry=semantics, capability_registry=without_child,
+                        capability_profile='commander_review',
+                    )
+                    self.assertFalse(bind_card_program_runtime(without_return,
+                        capability_registry=without_child, profile='commander_review')['strict_capability_ready'])
 
     def test_paired_grant_omission_is_detected_by_real_entry_and_choice(self):
         from quorune.semantic_runtime.soulbond import SoulbondPairedGrantHandler

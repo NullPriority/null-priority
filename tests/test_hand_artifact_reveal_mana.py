@@ -9,7 +9,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from common import ROOT
+from common import ROOT, minimal_card_record
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.artifact_hand_mana_model import ARTIFACT_HAND_MANA_CAPABILITY, ARTIFACT_HAND_MANA_HANDLER_ID
 from quorune.carddb import CardDatabase
@@ -21,6 +21,53 @@ from quorune.rules.capabilities import CapabilityRegistry, load_default_capabili
 from quorune.util import normalize_mana_bundle
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
+
+
+class HandArtifactManaDiagnosticTests(unittest.TestCase):
+    def test_gate_diagnostics_preserve_prefix_identity_and_blocker_order(self):
+        from quorune.abilities import parse_activated_abilities
+        from quorune.compiler.artifact_hand_mana_nodes import artifact_hand_mana_activated_node
+        from quorune.compiler.dependency_gate import DependencyGate
+        from quorune.compiler.ir_model import OracleResidual, SourceSpan
+
+        line = "{T}: Reveal any number of artifact cards in your hand. Add {C}{C} for each card revealed this way."
+        card = minimal_card_record(
+            oracle_id="00000000-0000-4000-8000-000000006051",
+            name="Artifact diagnostic boundary", mana_cost="{3}", mana_value=3.0,
+            type_line="Artifact", oracle_text="Earlier material.\n" + line,
+        )
+        ability, = parse_activated_abilities(card_name=card.name, oracle_text=card.oracle_text)
+        span = SourceSpan(18, 18 + len(line), 2)
+        prefix = OracleResidual("r1", "unparsed", "Earlier material.", SourceSpan(0, 17, 1),
+                                True, "Earlier independent clause", ("prefix:blocker",))
+        for blockers in ((), ("capability:last", "capability:first")):
+            with self.subTest(blockers=blockers):
+                residuals = [prefix]
+                gate = DependencyGate(blockers, (ARTIFACT_HAND_MANA_CAPABILITY,))
+                with patch("quorune.compiler.gated_node.explicit_capabilities_gate", return_value=gate):
+                    compiled, node = artifact_hand_mana_activated_node(
+                        ability, "n2", line, span, None, "commander_review", residuals,
+                    )
+                self.assertIs(prefix, residuals[0])
+                self.assertEqual(not blockers, node.exact)
+                self.assertEqual(("r2",) if blockers else (), node.residual_ids)
+                expected = [prefix]
+                if blockers:
+                    expected.append(OracleResidual(
+                        "r2", "dependency_contract", line, span, True,
+                        "Private artifact hand mana requires its closed selection and immediate payment authority",
+                        blockers,
+                    ))
+                self.assertEqual(expected, residuals)
+                self.assertEqual("activated-mana-artifact-hand-reveal-v1", node.template_id)
+                self.assertEqual((ARTIFACT_HAND_MANA_CAPABILITY,), node.capability_dependencies)
+                self.assertEqual("ability.activated.mana.artifact-hand-reveal.v1", node.handlers[0]["handler_id"])
+                self.assertEqual({"kind": "artifact_hand_mana", "schema_version": 1}, compiled.dynamic_mana_output)
+                self.assertEqual((), compiled.fixed_mana_outputs)
+                self.assertTrue(compiled.tap_source)
+                self.assertEqual("{T}", node.cost["text"])
+                self.assertTrue(node.cost["tap_source"])
+                self.assertFalse(any(node.cost["mana"].values()))
 
 
 class HandArtifactRevealManaTests(InheritedNativeFixture, unittest.TestCase):

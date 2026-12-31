@@ -10,6 +10,7 @@ from ..combat_removal import (
 from ..delayed_object_model import is_forced_block_status_effect
 from .effect_shape_walkers import nested_effect_operations, nested_effects
 from .permanent_predicate_capability_shapes import direct_target_predicate_capabilities
+from .rdup_5_common import is_closed_typed_program
 
 _TARGET = {'zones': ['battlefield'], 'categories': ['permanent'], 'types_any': ['creature'], 'count': 1}
 _BLOCKED_SCOPE = (
@@ -139,8 +140,4 @@ def is_closed_combat_removal_program(program):
     if len(program.effects) == 1 and is_forced_block_status_effect(program.effects[0]):
         required = _forced_block_status_capabilities(program.effects[0], program.target_schema)
         return bool(required) and set(required).issubset(program.capability_dependencies)
-    try:
-        required = combat_removal_runtime_dependencies(program)
-    except (TypeError, ValueError):
-        return False
-    return bool(required) and set(required).issubset(program.capability_dependencies)
+    return is_closed_typed_program(combat_removal_runtime_dependencies, program)

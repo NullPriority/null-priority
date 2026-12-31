@@ -12,7 +12,7 @@ from pathlib import Path
 import unittest
 
 from quorune.carddb import CardDatabase
-from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, GameState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
@@ -35,6 +35,10 @@ from quorune.semantic_runtime.tokens_counters_04_runtime import (
     controller_has_ferocious,
 )
 from tests.common import resolve_pinned_card_db
+from stack_item_support import make_effect_stack_item as _build_effect_stack_item
+from runtime_assertion_support import make_basic_state
+from fake_runtime_support import ConfigurableEventSink
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
 
 WIRE_SPEC_PATH = (
     Path(__file__).resolve().parent.parent
@@ -45,53 +49,11 @@ WIRE_SPEC_PATH = (
 )
 
 
-class _FakeSink:
-    def __init__(self, state: GameState, card_db: CardDatabase) -> None:
-        self.state = state
-        self.card_db = card_db
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        self.state.events.append(
-            Event(
-                event_id=len(self.state.events) + 1,
-                revision=len(self.state.events) + 1,
-                turn_sequence=self.state.turn_sequence,
-                active_player=self.state.active_player,
-                phase=self.state.phase,
-                step=self.state.step,
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
+_FakeSink = ConfigurableEventSink
 
 
 def _make_state(turn_sequence: int = 1) -> GameState:
-    players = {
-        "p1": PlayerState(seat="p1", name="p1", in_game=True),
-        "p2": PlayerState(seat="p2", name="p2", in_game=True),
-    }
-    state = GameState(
-        game_id="test_p2_sb_291",
-        config=GameConfig(seed=291),
-        players=players,
-        turn_order=("p1", "p2"),
-        cards={},
-        deck_names={"p1": "d1", "p2": "d2"},
-        commander_oracle_ids={"p1": (), "p2": ()},
-        current_turn=None,
-        last_normal_turn_player=None,
-    )
-    state.turn_sequence = turn_sequence
-    state.active_player = "p1"
-    state.phase = "combat"
-    state.step = "declare_blockers"
-    for p in players.values():
-        p.zones.setdefault("battlefield", [])
-        p.zones.setdefault("graveyard", [])
-        p.zones.setdefault("stack", [])
-    return state
+    return make_basic_state('test_p2_sb_291', seed=291, turn_sequence=turn_sequence, phase='combat', step='declare_blockers', zones=('stack',), deck_names={'p1': 'd1', 'p2': 'd2'}, commander_empty_tuple=True, turn_order=('p1', 'p2'))
 
 
 def _add_card(
@@ -107,23 +69,19 @@ def _add_card(
     annotations: dict | None = None,
     counters: dict | None = None,
 ) -> CardInstance:
-    owner_seat = owner or controller
-    card = CardInstance(
+    card = _build_card_instance(
         object_id=object_id,
         ref=ref,
         oracle_id=oracle_id,
         printed_name=printed_name,
-        marked_damage=0,
-        annotations=dict(annotations or {}),
         zone=zone,
-        owner=owner_seat,
+        owner=owner or controller,
         controller=controller,
+        annotations=annotations,
     )
-    if counters:
-        card.counters = dict(counters)
-    state.cards[object_id] = card
-    state.players[owner_seat].zones.setdefault(zone, []).append(object_id)
-    return card
+    if counters is not None:
+        card.counters = dict(counters or None)
+    return place_zone_card(state, card, seat=card.owner)
 
 
 def _make_stack_item(
@@ -135,17 +93,10 @@ def _make_stack_item(
     op: str,
     extra_context: dict | None = None,
 ) -> StackItem:
-    ctx = {"effects": [{"op": op, "p2_b6_51_version": 1, "player": "$controller"}]}
-    if extra_context:
-        ctx.update(extra_context)
-    return StackItem(
-        ref=ref,
-        stack_id=ref,
-        label=label,
-        kind="triggered_ability",
-        controller=controller,
-        source_object_id=source_object_id,
-        context=ctx,
+    return _build_effect_stack_item(
+        ref=ref, stack_id=ref, label=label, kind="triggered_ability", controller=controller,
+        source_object_id=source_object_id, op=op,
+        effect_fields={"p2_b6_51_version": 1, "player": "$controller"}, extra_context=extra_context,
     )
 
 

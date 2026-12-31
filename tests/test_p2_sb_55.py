@@ -25,26 +25,17 @@ import unittest
 from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase, CardRecord
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, IdentitySnapshot, StackItem
+from quorune.model import CardInstance, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.permissions import CapabilityManager
 from quorune.projection import ProjectionCursor, StateProjector
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import (
-    CapabilityRegistry,
-    read_capability_registry_document,
-)
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_runtime import default_semantic_handler_registry
 from quorune.semantic_runtime.mana_casting_bygone_adipose_runtime import (
-    ADIPOSE_ETB_CAPABILITY,
-    ADIPOSE_ETB_DEPS,
     ADIPOSE_ETB_OP,
     ADIPOSE_ORACLE_ID,
-    BYGONE_DESCEND_COPY_CAPABILITY,
-    BYGONE_DESCEND_COPY_DEPS,
     BYGONE_DESCEND_COPY_OP,
     BYGONE_NAME,
     BYGONE_ORACLE_ID,
@@ -61,6 +52,9 @@ from quorune.semantic_runtime.mana_casting_bygone_adipose_runtime import (
     resolve_adipose_offspring_spell_item,
     resolve_bygone_marvels_spell_item,
 )
+from tests.capability_registry_support import integrated_registry as _integrated_registry
+from session_fixture_support import create_uniform_commander_engine
+from tests.engine_card_fixture_support import attach_engine_record_card
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -68,22 +62,9 @@ _FRAGMENT_PATH = _ROOT / "local" / "cap-fragments" / "p2_sb_55.json"
 _RULE_INDEX_PATH = _ROOT / "rules" / "rule-index.json"
 
 
-def _integrated_registry() -> CapabilityRegistry:
-    """Use the integrated registry with its real dependencies and evidence."""
-    from quorune.rules.capabilities import load_default_capability_registry
-    return load_default_capability_registry()
-
-
 def _make_engine(seats: tuple[str, ...] = ("A", "B")) -> CommanderEngine:
     db = CardDatabase(resolve_pinned_card_db())
-    deck = DeckDefinition(
-        "P2 SB55 Test",
-        [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 40)],
-        ["Isamaru, Hound of Konda"],
-    )
-    decks = {seat: deck for seat in seats}
-    config = GameConfig(seed=20261220)
-    return CommanderEngine.create(db, decks, first_player=seats[0], config=config)
+    return create_uniform_commander_engine(db, deck_name="P2 SB55 Test", seats=seats, seed=20261220)
 
 
 def _attach_card(
@@ -97,23 +78,15 @@ def _attach_card(
 ) -> CardInstance:
     record = engine.card_db.by_oracle_id(name_or_oid) if by_oid else engine.card_db.lookup(name_or_oid)
     object_id = ref or f"{seat}-{zone}-{len(engine.state.cards) + 1}"
-    card_ref = ref or object_id
-    is_public = zone in ("battlefield", "graveyard", "exile", "stack", "command")
-    card = CardInstance(
-        initial_identity=IdentitySnapshot.capture(record),
+    return attach_engine_record_card(
+        engine,
+        record,
+        seat,
+        zone,
         object_id=object_id,
-        ref=card_ref,
-        oracle_id=record.oracle_id,
-        printed_name=record.name,
-        owner=seat,
-        controller=seat,
-        zone=zone,
-        is_token=False,
-        known_to=list(engine.seats) if is_public else [seat],
+        ref=ref or object_id,
+        non_bf_entered_seq=None,
     )
-    engine.state.cards[object_id] = card
-    engine.state.players[seat].zones.setdefault(zone, []).append(object_id)
-    return card
 
 
 def _add_gy_permanents(engine: CommanderEngine, seat: str, count: int, prefix: str = "perm") -> list[str]:

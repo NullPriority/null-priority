@@ -7,24 +7,26 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_2de45d10 as _card_by_object_id_or_ref
-from .semantic_runtime_helpers_01 import shared_card_record_for_1d70c5ca as _card_record_for
-from .semantic_runtime_helpers_02 import shared_card_type_line_e0a3a392 as _card_type_line
-from .semantic_runtime_helpers_03 import shared_card_types_f5a10b6c as _card_types
-from .semantic_runtime_helpers_03 import shared_is_battlefield_creature_f433ba60 as _is_battlefield_creature
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_789c30e6 as _ensure_stats_list
-from .semantic_runtime_helpers_03 import shared_log_event_1bf4bccd as _log_event
+from .state_access import resolve_state as _resolve_state
+from .state_access import current_turn_sequence_strict as _current_turn_sequence
+from .card_lookup import card_by_ref as _card_by_ref
+from .card_lookup import card_by_key_or_ref as _card_by_object_id_or_ref
+from .op_guarded_effect_binder import make_op_guarded_effect_binder
+from .effect_source_binding import require_controller_and_bind_source as shared_require_controller_and_bind_source
+from .card_type_queries import card_types_oid_hasattr as _card_types
+from .card_type_queries import is_battlefield_creature as _is_battlefield_creature
+from .state_mutators import ensure_stats_list as _ensure_stats_list
+from .event_logging import log_event_main1_strict as _log_event
 from ..rules.p2_common import apnap_order
-from .semantic_runtime_helpers_03 import shared_card_types_and_subtypes_4639e64a as _card_types_and_subtypes
-from .semantic_runtime_helpers_01 import shared_remove_from_all_zones_d4d1c28f as _remove_from_all_zones
-from .semantic_runtime_helpers_01 import shared_extract_target_ref_8673c423 as _extract_target_ref
-from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
-from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
+from .card_type_queries import card_types_and_subtypes_with_added as _card_types_and_subtypes
+from .zone_move_intent import remove_from_all_player_zones as _remove_from_all_zones
+from .direct_target_fields import extract_target_ref as _extract_target_ref
+from .effect_source_binding import bind_controller_source_fields as _bind_source_fields
+from .effect_source_binding import bind_controller_source_object_fields as _bind_source_object_fields
+from .zone_target_queries import legal_battlefield_creatures_for_relation as shared_legal_battlefield_creatures_for_relation
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
+from ..mana import shared_spend_generic_mana
 
 
 # === p2_b6_47_runtime ===
@@ -94,9 +96,11 @@ def _is_battlefield_artifact(host_or_query: Any, card: Any) -> bool:
 def _next_token_object_id(state: Any, prefix: str) -> str:
     cards = getattr(state, "cards", None) or {}
     idx = len(cards) + 1
-    while f"tok-{prefix}-{idx}" in cards:
+    while True:
+        candidate = f"tok-{prefix}-{idx}"
+        if candidate not in cards:
+            return candidate
         idx += 1
-    return f"tok-{prefix}-{idx}"
 
 
 def _create_token(
@@ -147,37 +151,17 @@ def _create_token(
 
 
 def _move_card_to_graveyard(sink: Any, card: Any, actor: str) -> None:
-    state = _resolve_state(sink)
-    oid = str(getattr(card, "object_id", ""))
-    owner = str(getattr(card, "owner", None) or actor)
-    old_zone = str(getattr(card, "zone", "") or "")
-    old_controller = str(getattr(card, "controller", None) or owner)
-
-    if callable(getattr(sink, "move_card", None)):
-        from ..zone_transitions import ZoneTransitionOwner
-
-        ZoneTransitionOwner(sink).move_card(oid, "graveyard", controller=owner)
+    if card is None:
         return
-
-    players = getattr(state, "players", None) or {}
-    if old_zone and old_controller in players:
-        src_zone = players[old_controller].zones.get(old_zone, [])
-        if oid in src_zone:
-            src_zone.remove(oid)
-    elif old_zone:
-        for pstate in players.values():
-            src_zone = pstate.zones.get(old_zone, [])
-            if oid in src_zone:
-                src_zone.remove(oid)
-                break
-    card.zone = "graveyard"
-    card.controller = owner
-    card.tapped = False
-    dest_player = players.get(owner)
-    if dest_player is not None:
-        gy = dest_player.zones.setdefault("graveyard", [])
-        if oid not in gy:
-            gy.append(oid)
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return
+    owner_seat = str(getattr(card, "owner", None) or actor or "")
+    dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(oid, "graveyard", controller=owner_seat or None),
+    )
 
 
 def _mana_pool_total(pstate: Any) -> int:
@@ -193,29 +177,14 @@ def _mana_pool_total(pstate: Any) -> int:
 
 def _spend_generic_mana(pstate: Any, amount: int) -> str | None:
     """Spend ``amount`` generic mana from ``pstate.mana_pool``, preferring ``"C"``."""
-    if amount <= 0:
-        return ""
-    pool = getattr(pstate, "mana_pool", None)
-    if not isinstance(pool, dict):
-        return None
-    if _mana_pool_total(pstate) < amount:
-        return None
-    remaining = amount
-    spent_keys: list[str] = []
-    ordered_keys = list(MANA_PAYMENT_ORDER) + [
-        str(k) for k in sorted(pool.keys()) if k not in MANA_PAYMENT_ORDER
-    ]
-    for key in ordered_keys:
-        if remaining <= 0:
-            break
-        avail = pool.get(key, 0)
-        if not isinstance(avail, int) or isinstance(avail, bool) or avail <= 0:
-            continue
-        take = min(avail, remaining)
-        pool[key] = avail - take
-        remaining -= take
-        spent_keys.append(key)
-    return ",".join(spent_keys) if remaining == 0 else None
+    return shared_spend_generic_mana(
+        pstate,
+        amount,
+        total_fn=_mana_pool_total,
+        key_order=MANA_PAYMENT_ORDER,
+        strict_int=True,
+        return_mode="keys",
+    )  # type: ignore[return-value]
 
 
 # ---------------------------------------------------------------------------
@@ -244,16 +213,7 @@ def legal_controlled_artifacts(host_or_query: Any, controller: str) -> tuple[str
 
 
 def legal_controlled_creatures(host_or_query: Any, controller: str) -> tuple[str, ...]:
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs = [
-        str(card.ref)
-        for card in cards.values()
-        if getattr(card, "controller", None) == controller
-        and getattr(card, "ref", None)
-        and _is_battlefield_creature(host_or_query, card)
-    ]
-    return tuple(sorted(set(refs)))
+    return shared_legal_battlefield_creatures_for_relation(host_or_query, controller, match_controller=True, resolve_state_fn=_resolve_state, is_battlefield_creature_fn=_is_battlefield_creature)
 
 
 def pending_blessed_defiance_riders(
@@ -580,16 +540,7 @@ def execute_p2_b6_47_intent(sink: Any, intent: Any) -> tuple[str, dict[str, Any]
 # Stack effect binding
 # ---------------------------------------------------------------------------
 
-def bind_p2_b6_47_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in P2_B6_47_OPS:
-        return None
-    controller, source_ref, source_object_id, bound = _bind_source_object_fields(item, raw_effect, op)
-    return bound
+bind_p2_b6_47_effect = make_op_guarded_effect_binder(P2_B6_47_OPS, _bind_source_object_fields)
 
 
 # === p2_b7_22_runtime ===
@@ -928,40 +879,35 @@ def execute_p2_b7_22_intent(sink: Any, intent: Any) -> tuple[str, dict[str, Any]
 # Stack effect binding
 # ---------------------------------------------------------------------------
 
-def bind_p2_b7_22_effect(
+from .op_guarded_effect_binder import (
+    ContextField,
+    OpBindRule,
+    make_declarative_op_effect_binder,
+)
+
+
+def _bind_p2_b7_22_base(
     host: Any,
     item: Any,
     raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in P2_B7_22_OPS:
-        return None
-    controller = str(
-        raw_effect.get("controller") or getattr(item, "controller", "") or ""
+    op: Any,
+) -> dict[str, Any]:
+    _controller, _source_ref, bound = shared_require_controller_and_bind_source(
+        item, raw_effect, op, error_cls=SemanticNodeError
     )
-    if not controller:
-        raise SemanticNodeError(f"Missing controller for {op}")
-    source_ref = str(
-        raw_effect.get("source_ref")
-        or getattr(item, "source_object_id", "")
-        or getattr(item, "ref", "")
-        or ""
-    )
-    bound = dict(raw_effect)
-    bound["controller"] = controller
-    bound["source_ref"] = source_ref
-
-    item_ctx = getattr(item, "context", None)
-    if isinstance(item_ctx, Mapping):
-        if op == WILDWOOD_TRACKER_OP:
-            if "condition_met" not in bound and "condition_met" in item_ctx:
-                bound["condition_met"] = bool(item_ctx["condition_met"])
-        elif op == EXHUME_OP:
-            for key in ("_seat_order", "_remaining_seats", "_selections"):
-                if key not in bound and key in item_ctx:
-                    bound[key] = item_ctx[key]
-
     return bound
+
+
+bind_p2_b7_22_effect = make_declarative_op_effect_binder(
+    P2_B7_22_OPS,
+    _bind_p2_b7_22_base,
+    rules={
+        WILDWOOD_TRACKER_OP: OpBindRule(
+            context_fields=(ContextField("condition_met", coerce=bool),),
+        ),
+        EXHUME_OP: OpBindRule(copy_context_keys=("_seat_order", "_remaining_seats", "_selections")),
+    },
+)
 
 
 # === p2_b7_24_runtime ===
@@ -1195,31 +1141,27 @@ def _execute_sweep_away(
                 actual_destination = SWEEP_AWAY_DEST_HAND
 
             if actual_destination == SWEEP_AWAY_DEST_LIBRARY_TOP:
-                if callable(getattr(sink, "active_seats", None)):
-                    from ..zone_transitions import ZoneTransitionOwner
-
-                    ZoneTransitionOwner(sink).move_card(oid, "library", position="top")
-                else:
-                    _remove_from_all_zones(state, oid)
-                    owner_state.zones.setdefault("library", []).append(oid)
-                    target_card.zone = "library"
-                    target_card.controller = owner
-                    if isinstance(getattr(target_card, "annotations", None), dict):
-                        target_card.annotations.pop("attacking", None)
+                outcome = dispatch_zone_move(
+                    sink,
+                    target_card,
+                    ZoneMoveRequest(oid, "library", position="top"),
+                )
+                if outcome.backend == "minimal_state" and isinstance(
+                    getattr(target_card, "annotations", None), dict
+                ):
+                    target_card.annotations.pop("attacking", None)
                 moved = True
                 reason = "returned_to_owner_library_top"
             else:
-                if callable(getattr(sink, "active_seats", None)):
-                    from ..zone_transitions import ZoneTransitionOwner
-
-                    ZoneTransitionOwner(sink).move_card(oid, "hand")
-                else:
-                    _remove_from_all_zones(state, oid)
-                    owner_state.zones.setdefault("hand", []).append(oid)
-                    target_card.zone = "hand"
-                    target_card.controller = owner
-                    if isinstance(getattr(target_card, "annotations", None), dict):
-                        target_card.annotations.pop("attacking", None)
+                outcome = dispatch_zone_move(
+                    sink,
+                    target_card,
+                    ZoneMoveRequest(oid, "hand"),
+                )
+                if outcome.backend == "minimal_state" and isinstance(
+                    getattr(target_card, "annotations", None), dict
+                ):
+                    target_card.annotations.pop("attacking", None)
                 moved = True
                 reason = "returned_to_owner_hand"
 
@@ -1340,24 +1282,23 @@ def execute_p2_b7_24_intent(sink: Any, intent: Any) -> tuple[str, dict[str, Any]
 # Stack effect binding
 # ---------------------------------------------------------------------------
 
-def bind_p2_b7_24_effect(
+def _bind_p2_b7_24_base(
     host: Any,
     item: Any,
     raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in P2_B7_24_OPS:
-        return None
-    controller, source_ref, bound = _bind_source_fields(item, raw_effect, op)
-
+    op: Any,
+) -> dict[str, Any]:
+    _controller, _source_ref, bound = _bind_source_fields(item, raw_effect, op)
     target_ref = _extract_target_ref(item, bound)
     if target_ref:
         bound["target_ref"] = target_ref
-
-    item_ctx = getattr(item, "context", None)
-    if isinstance(item_ctx, Mapping) and op == SWEEP_AWAY_OP:
-        for key in ("is_attacking", "destination"):
-            if key not in bound and key in item_ctx:
-                bound[key] = item_ctx[key]
-
     return bound
+
+
+bind_p2_b7_24_effect = make_declarative_op_effect_binder(
+    P2_B7_24_OPS,
+    _bind_p2_b7_24_base,
+    rules={
+        SWEEP_AWAY_OP: OpBindRule(copy_context_keys=("is_attacking", "destination")),
+    },
+)

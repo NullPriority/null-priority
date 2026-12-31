@@ -1,9 +1,9 @@
 """The original targeted object's owner selects one library edge."""
 from dataclasses import dataclass
-from _quorune_rules_native import native_library_choice_answer, native_library_choice_target
+from ..native_rules import native
 from ..replacement.immutable import FrozenMap
 from ..rules.mixed_owner_library_choice import OPERATION,MOVE_FIELD,CAPABILITY
-from .model import ScalarChoice,SemanticChoiceRequest,SemanticChoicePreparation,SemanticChoiceCompletion,SemanticChoiceError
+from .model import ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError
 from .model import requested_preparation
 
 _FIELDS={'op','schema_version','player','target','card','object_id','logical_object_id','zone','stack_ref','controller'}
@@ -31,7 +31,7 @@ class MixedOwnerLibraryChoiceHandler:
     replay_fixture:str='mixed-owner-library-edge'
     test_modules:tuple[str,...]=('tests.test_endless_detour',)
     def prepare(self,effect,context):
-        ref = native_library_choice_target(effect, context.actor, context.stack_controller)
+        ref = native.native_library_choice_target(effect, context.actor, context.stack_controller)
         if ref is None:
             raise SemanticChoiceError('Library edge choice lost its target owner and resolving controller')
         card = _current(context.query, effect, ref)
@@ -44,7 +44,7 @@ class MixedOwnerLibraryChoiceHandler:
         )
     def complete(self,continuation,response,query):
         effect=continuation.effect
-        selected = native_library_choice_answer(effect, response, continuation.semantic_frame.controller)
+        selected = native.native_library_choice_answer(effect, response, continuation.semantic_frame.controller)
         if selected is None:
             raise SemanticChoiceError('Library edge response changed its original frame')
         ref, choice = selected

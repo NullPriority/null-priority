@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
+from .op_guarded_effect_binder import make_op_guarded_host_effect_binder
 
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
@@ -17,21 +18,14 @@ from .dragon_reveal_edict_and_attack_drain import (
     legal_hand_dragon_refs,
     qualifies_for_dragon_bonus,
 )
-from .semantic_runtime_helpers_01 import (
-    shared_card_controller_0e92d43a as _card_controller,
-    shared_card_owner_b8fc6491 as _card_owner,
-    shared_ensure_stats_list_789c30e6 as _ensure_stats_list,
-    shared_remove_from_all_zones_d4d1c28f as _remove_from_all_zones,
-    shared_resolve_state_87928090 as _resolve_state,
-)
-from .semantic_runtime_helpers_02 import (
-    shared_card_by_ref_fb1de3e9 as _card_by_ref,
-    shared_card_type_line_e0a3a392 as _card_type_line,
-)
-from .semantic_runtime_helpers_03 import (
-    shared_log_event_1bf4bccd as _log_event,
-)
-from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
+from .state_access import card_owner as _card_owner, resolve_state as _resolve_state
+from .state_mutators import ensure_stats_list as _ensure_stats_list
+from .zone_move_intent import remove_from_all_player_zones as _remove_from_all_zones
+from .card_lookup import card_by_ref as _card_by_ref
+from .card_type_queries import card_type_line_card_ann_rec_oid_hasattr as _card_type_line
+from .event_logging import log_event_main1_strict as _log_event
+from .effect_source_binding import bind_controller_source_fields as _bind_source_fields
+from .card_type_queries import card_type_parts_resolved as shared_card_type_parts_resolved
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -122,11 +116,7 @@ def _card_type_parts(
     host_or_query: Any,
     card: Any,
 ) -> tuple[frozenset[str], frozenset[str], frozenset[str]]:
-    type_line = _card_type_line(host_or_query, card)
-    if not type_line:
-        return (frozenset(), frozenset(), frozenset())
-    types, subtypes, supertypes = type_parts(type_line)
-    return (frozenset(types), frozenset(subtypes), frozenset(supertypes))
+    return shared_card_type_parts_resolved(host_or_query, card, steps=("type_line_fn",), type_parts_fn=type_parts, type_line_fn=_card_type_line, normalize="none")
 
 
 def _is_spell_stack_item(stack_item: Any) -> bool:
@@ -423,14 +413,12 @@ def execute_dragon_reveal_counter_and_scorn_intent(
 # ---------------------------------------------------------------------------
 
 
-def bind_dragon_reveal_counter_and_scorn_effect(
+def _bind_dragon_reveal_counter_and_scorn_effect_impl(
     host: Any,
     item: Any,
     raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in DRAGON_REVEAL_COUNTER_AND_SCORN_OPS:
-        return None
+    op: Any,
+) -> dict[str, Any]:
     controller, source_ref, bound = _bind_source_fields(item, raw_effect, op)
 
     item_ctx = getattr(item, "context", None)
@@ -469,6 +457,12 @@ def bind_dragon_reveal_counter_and_scorn_effect(
             bound["target_controller_paid"] = bool(item_ctx["target_controller_paid"])
 
     return bound
+
+
+bind_dragon_reveal_counter_and_scorn_effect = make_op_guarded_host_effect_binder(
+    DRAGON_REVEAL_COUNTER_AND_SCORN_OPS,
+    _bind_dragon_reveal_counter_and_scorn_effect_impl,
+)
 
 
 __all__: Sequence[str] = (

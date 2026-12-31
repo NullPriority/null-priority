@@ -5,8 +5,11 @@ from ..errors import GameRuleError
 from ..reflexive_trigger_model import CollectEvidenceIntent
 from ..replacement.immutable import FrozenMap
 from .model import (
-    AutoContinue, ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError,
-    SemanticChoicePreparation, SemanticChoiceRequest,
+    ObjectChoice,
+    SemanticChoiceCompletion,
+    SemanticChoiceError,
+    SemanticChoicePreparation,
+    SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion
 

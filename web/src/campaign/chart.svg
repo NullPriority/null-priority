@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 800" preserveAspectRatio="none">
+  <title>Sea chart of the Ember March</title>
+  <defs>
+    <radialGradient id="sea"><stop stop-color="#23586a"/><stop offset="1" stop-color="#0a2433"/></radialGradient>
+    <radialGradient id="land"><stop stop-color="#596c59"/><stop offset=".51" stop-color="#415e54"/><stop offset=".91" stop-color="#2a504d"/><stop offset="1" stop-color="#244949"/></radialGradient>
+    <radialGradient id="shade"><stop offset=".48" stop-color="#061321" stop-opacity="0"/><stop offset="1" stop-color="#021421" stop-opacity=".36"/></radialGradient>
+    <pattern id="grid" width="46" height="46" patternUnits="userSpaceOnUse"><path d="M46 0H0v46" stroke="#d4bb86" stroke-width=".7" opacity=".37" fill="none"/></pattern>
+    <pattern id="stripes" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(27)"><path d="M0 0v5" stroke="#a9b787" stroke-width="1.3" opacity=".22"/></pattern>
+    <pattern id="seaLines" width="141" height="63" patternUnits="userSpaceOnUse"><path d="M9 4q4-4 8 0t8 0m-2 24q4-4 8 0t8 0m37 11q4-4 8 0t8 0 8 0m13-28q4-4 8 0t8 0m-89 43q4-4 8 0t8 0" fill="none" stroke="#6dc5c0" stroke-width="1.1" opacity=".25"/></pattern>
+    <pattern id="firs" width="19" height="21" patternUnits="userSpaceOnUse"><path d="M9 2 3 12h3l-4 5h14l-4-5h3z" fill="#163e3c" stroke="#98ac76" stroke-width=".64"/><path d="M9 8v11" stroke="#98ac76" opacity=".7"/></pattern>
+    <path id="peaks" d="M-44 17l10-6 5-9 6 3 13-17 10-25 11 23 7 8 7-6 5 13 12 10 8 6-21-3-6 3-22-4-8 4-19-2z"/>
+    <g id="mountain">
+      <use href="#peaks" fill="#254844" stroke="#b7b38b" stroke-width="1.4"/>
+      <path d="M0-37l-9 26 5-2 6 7 8-8 6 7z" fill="#d9cda4"/>
+      <path d="M-2-14l-8 25M3-9l-7 21m-13-8-2 6M4-5l-2 15m5-17 4 15m0-19 6 21m9-17 1 13" fill="none" stroke="#aea47b"/>
+    </g>
+    <path id="coast" d="M96 476l17-27 37-11 12 8 35-32 10-25-21-16-22 4-14-14 14-15-2-18-36-10-17-29-24-6 18-25 37-11-9-27-27-18 14-26 24 9 6-21-18-7 12-34 40-6 2-22 36-4 7-16 33 18 57-5 33 22 30-28 4-27 34 9 11 20 22-5 3-36 23-16 27 21 26-11 53 6 21-17 52 16 18-13 17 36 31-22 25 9 42-8 13 23 27-11 13 29 50-12 47 27 58-13 38 18 18-35 22 23-11 33 22 29 34-4 16 19-31 20 31 39-16 32 26 38-15 46-29-4 3 19-29 8-15 22 6 21-27 17-27 2-8 19 26 18 31-12 5 39 24 11-31 30 5 23 14 14-28 6 2 33-22 29-35 5-20 24-51-7-11 21-46-6-19 29-39 5 14 21-34 29-12-24-39 16-26-19-42 13-24 51-32-6-25 20-47-8-30 19-12-21-26 2-4-27-44-8-19-21-20 18-41-26-23 16-77-21-15-23-57-5-11-15-24-15-27 3 18-35-16-11-6-42-23-21 8-30z"/>
+    <g id="pinehill">
+      <path fill="url(#firs)" d="M0 0l69-26 19 23 52 20-16 45-52 25L-2 46z"/>
+    </g>
+    <g id="rose" stroke="#dbbd79" fill="none">
+      <circle r="77" stroke-width="1.4"/><circle r="69"/><circle r="93" stroke-dasharray="1 8" stroke-width="4"/>
+      <path d="M0-101V101M-101 0h202M-71-71L71 71M-71 71 71-71"/>
+      <g fill="#a3844b">
+        <path d="M0-81l10 69L81 0 10 10 0 81-10 10-81 0l71-12z"/>
+        <path d="M0-81 0 0l10-12M81 0H0l10 10M0 81V0l-10 10M-81 0H0l-10-12" fill="#e9ca89"/>
+      </g>
+      <circle r="11" fill="#254b47"/>
+    </g>
+    <path id="routes" d="M600 607Q503 635 458 580T282 546M600 607Q718 569 787 593T926 547M282 546Q331 502 281 438T271 235M926 547Q899 451 938 402T919 218M271 235Q397 178 455 208T600 126M919 218Q866 146 775 165T600 126M458 580Q411 535 462 467T417 195M787 593Q817 521 753 472T774 165"/>
+  </defs>
+  <path fill="url(#sea)" d="M0 0h1200v800H0z"/>
+  <path fill="url(#seaLines)" d="M0 0h1200v800H0z"/>
+  <g transform="translate(21 6)">
+    <use href="#coast" transform="translate(-16 -13) scale(1.03)" fill="none" stroke="#80baae" stroke-width="1.4" opacity=".5"/>
+    <use href="#coast" transform="translate(-8 -7) scale(1.015)" fill="none" stroke="#80baae" stroke-width="1.5" opacity=".68"/>
+    <use href="#coast" fill="url(#land)" stroke="#c6bb86" stroke-width="3" stroke-linejoin="round"/>
+    <use href="#coast" fill="url(#stripes)"/>
+  </g>
+  <g fill="none" stroke="#0b3447" stroke-linecap="round">
+    <path d="M470 116C508 169 430 253 488 303S549 372 489 406 456 517 557 546 491 636 530 684s54 34 61 94" stroke-width="10"/>
+    <path d="M352 197C329 245 365 279 411 300S460 346 519 345M484 407Q545 436 633 350T746 310 865 256 1003 337 1116 316M527 594Q604 546 697 561T847 509 1049 506" stroke-width="4.5"/>
+  </g>
+  <path d="M470 116C508 169 430 253 488 303S549 372 489 406 456 517 557 546 491 636 530 684s54 34 61 94" fill="none" stroke="#6aafaa" stroke-width="2.8"/>
+  <g opacity=".81">
+    <use href="#pinehill" transform="translate(181 127) scale(.86)"/><use href="#pinehill" transform="translate(379 313) scale(.66)"/>
+    <use href="#pinehill" transform="translate(191 459) scale(.76)"/><use href="#pinehill" transform="translate(307 506) scale(.86)"/>
+    <use href="#pinehill" transform="translate(212 596) scale(.82)"/><use href="#pinehill" transform="translate(453 658) scale(.96)"/>
+    <use href="#pinehill" transform="translate(678 208) scale(.66)"/><use href="#pinehill" transform="translate(712 326) scale(.81)"/>
+    <use href="#pinehill" transform="translate(840 408) scale(.9)"/><use href="#pinehill" transform="translate(897 177) scale(.61)"/>
+    <use href="#pinehill" transform="translate(722 603) scale(.88)"/>
+  </g>
+  <g opacity=".87">
+    <use href="#mountain" transform="translate(387 150) scale(.94)"/><use href="#mountain" transform="translate(446 152) scale(.79)"/>
+    <use href="#mountain" transform="translate(545 110) scale(1.44)"/><use href="#mountain" transform="translate(667 108) scale(1.2)"/>
+    <use href="#mountain" transform="translate(719 133) scale(.83)"/><use href="#mountain" transform="translate(509 165) scale(.91)"/>
+    <use href="#mountain" transform="translate(405 403) scale(.99)"/><use href="#mountain" transform="translate(351 417) scale(.79)"/>
+    <use href="#mountain" transform="translate(356 456) scale(1.28)"/><use href="#mountain" transform="translate(426 457) scale(.65)"/>
+    <use href="#mountain" transform="translate(803 415) scale(1.05)"/><use href="#mountain" transform="translate(848 444) scale(.8)"/>
+    <use href="#mountain" transform="translate(762 456) scale(1.1)"/><use href="#mountain" transform="translate(787 503) scale(.78)"/>
+    <use href="#mountain" transform="translate(434 624) scale(.9)"/><use href="#mountain" transform="translate(701 666) scale(.82)"/>
+  </g>
+  <path d="M0 0h1200v800H0z" fill="url(#grid)"/>
+  <g fill="none" stroke-linecap="round">
+    <use href="#routes" stroke="#352b21" stroke-width="8" opacity=".61"/>
+    <use href="#routes" stroke="#edc378" stroke-width="3.5" stroke-dasharray="4 8"/>
+  </g>
+  <g transform="translate(600 380)">
+    <circle r="104" fill="#102939" opacity=".67" stroke="#c5a16a" stroke-width="1.5"/>
+    <use href="#rose"/>
+  </g>
+  <use href="#rose" transform="translate(1124 684) scale(.53)"/>
+  <g fill="#937451" stroke="#e0c18a" stroke-width="2">
+    <path d="M563 32l37-20 37 20-37-8zM563 768l37 20 37-20-37 8z"/>
+    <path d="M29 118 12 12l106 17-83 6zm1142 0 17-106-106 17 83 6zM29 682 12 788l106-17-83-6zm1142 0 17 106-106-17 83-6z"/>
+    <rect x="12" y="12" width="1176" height="776" fill="none"/>
+    <rect x="19" y="19" width="1162" height="762" fill="none" stroke-dasharray="2 6"/>
+  </g>
+  <path fill="url(#shade)" d="M0 0h1200v800H0z"/>
+</svg>

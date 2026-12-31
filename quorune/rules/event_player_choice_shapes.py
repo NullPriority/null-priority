@@ -133,6 +133,7 @@ def is_typed_defender_exile(effect):
     return (
         effect.get("op") == "choose_cards_apnap" and effect.get("zone") == "battlefield"
         and effect.get("then") == "exile"
+        and "opponent_exile_greatest_mv" not in effect
         and (effect.get("predicate") is not None
              or effect.get("players") == ["$context.defending_player"])
     )

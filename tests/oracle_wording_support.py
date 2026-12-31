@@ -11,7 +11,7 @@ from quorune.carddb import _combined_faces
 
 
 # Binds the reviewed subset only. This is not the bulk database digest.
-_CARD_ROWS_SHA256 = "f34cd50cc8b5f0c3372bd5213a56a8f55933c8d8654edd5908ff8ac2333a17eb"
+_CARD_ROWS_SHA256 = "9ba400896f565e27f6236f530e3ae80b04d40d210223149fb9c1279297db6522"
 _LEGACY = {
     "battlefield": re.compile(r"\b(?:in play|from play|into play)\b", re.I),
     "exile": re.compile(r"\b(?:remove(?:d|s)?\b[^.\n]*?\bfrom the game|set(?:s|ting)? aside)\b", re.I),

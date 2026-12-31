@@ -2,21 +2,14 @@
 
 import native_database_fixture as native_fixture
 from dataclasses import replace
-from pathlib import Path
-import tempfile
 import unittest
 
 from attachment_damage_fixture import AttachmentDamageFixture
-from common import ROOT
-from quorune.carddb import CardDatabase
 from quorune.continuous_effect_model import ContinuousObjectIdentity
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.transform_opponent_designation import ANNOTATION, CAPABILITY, EVENT, current_transform_opponent
 from quorune.transform_order_model import TransformTimestampContinuation, TransformTimestampModelError
-from scripts.build_test_database import build_fixture_database
 
 
 class TransformOpponentDesignationTests(AttachmentDamageFixture, unittest.TestCase):

@@ -12,6 +12,7 @@ from .turn_creature_target_prohibition_model import current_turn_creature_target
 
 
 TARGET_RESTRICTION_CAPABILITY='target.prohibition.fixed_source_quality'
+OTHER_AURA_EXCLUSION_CAPABILITY = 'attachment.aura.excludes_other_auras'
 TARGET_RESTRICTION_HANDLER='ability.static.target-prohibition.v1'
 
 
@@ -24,6 +25,7 @@ class TargetRestrictionSpec:
     colors_none: tuple[str,...]=()
     types_all: tuple[str,...]=()
     subtypes_all: tuple[str,...]=()
+    excludes_other_auras: bool = False
 
     def __post_init__(self):
         if type(self.affected) is not str or self.affected not in {'source','attached_creature','creatures','controlled_creatures','graveyard_cards'}:
@@ -41,19 +43,34 @@ class TargetRestrictionSpec:
             raise ValueError('Target prohibition colors must be canonical')
         if set(self.colors_any)&set(self.colors_none):raise ValueError('Target prohibition colors conflict')
         if set(self.types_all)-{'artifact'} or set(self.subtypes_all)-{'aura'}:raise ValueError('Target prohibition type predicates are closed')
+        if type(self.excludes_other_auras) is not bool or self.excludes_other_auras and (
+            self.affected != 'attached_creature' or self.kinds != ('spell',)
+            or self.controller_relation != 'any'
+            or any((self.colors_any, self.colors_none, self.types_all, self.subtypes_all))
+        ):
+            raise ValueError('Other Aura exclusion requires the complete attached-creature spell restriction')
 
     def to_dict(self):
-        return {'schema_version':1,'affected':self.affected,'kinds':list(self.kinds),'controller_relation':self.controller_relation,
+        return {'schema_version':2 if self.excludes_other_auras else 1,
+            **({'excludes_other_auras': True} if self.excludes_other_auras else {}),
+            'affected':self.affected,'kinds':list(self.kinds),'controller_relation':self.controller_relation,
             'colors_any':list(self.colors_any),'colors_none':list(self.colors_none),'types_all':list(self.types_all),'subtypes_all':list(self.subtypes_all)}
 
     @classmethod
     def from_dict(cls,value):
         fields={'schema_version','affected','kinds','controller_relation','colors_any','colors_none','types_all','subtypes_all'}
-        if (not isinstance(value,Mapping) or set(value)!=fields or type(value['schema_version']) is not int or value['schema_version']!=1
+        if not isinstance(value, Mapping) or type(value.get('schema_version')) is not int:
+            raise ValueError('Target prohibition requires an integer schema version')
+        excludes = value['schema_version'] == 2
+        if excludes:
+            fields.add('excludes_other_auras')
+        if (set(value)!=fields or value['schema_version'] not in (1, 2)
+                or excludes and value['excludes_other_auras'] is not True
                 or any(type(value[k]) not in (list,tuple) for k in ('kinds','colors_any','colors_none','types_all','subtypes_all'))):
             raise ValueError('Target prohibition fields are closed')
         return cls(value['affected'],tuple(value['kinds']),value['controller_relation'],
-            *(tuple(value[k]) for k in ('colors_any','colors_none','types_all','subtypes_all')))
+            *(tuple(value[k]) for k in ('colors_any','colors_none','types_all','subtypes_all')),
+            excludes_other_auras=excludes)
 
     def blocks(self,facts,*,acting_controller,observer_controller):
         if facts is None:return True
@@ -79,10 +96,15 @@ class TargetProhibitionSnapshot:
 
 def current_target_prohibitions(host):
     """Capture one query's effective static inputs, never a cross-query cache."""
+    return _prohibitions_from_sources(host, tuple(host.state.cards.values()))
+
+
+def _prohibitions_from_sources(host, sources):
+    from .attachments import attached_object_identity
     from .ability_fragments import StaticComponentSpec
     from .semantic_runtime.target_restrictions import TargetRestrictionHandler
     handler=TargetRestrictionHandler();values=[]
-    for source in tuple(host.state.cards.values()):
+    for source in sources:
         if source.zone!='battlefield' or source.phased_out or source.controller not in host.active_seats:continue
         for fragment in host._effective_ability_fragments(source):
             if not isinstance(fragment,StaticComponentSpec):continue
@@ -90,9 +112,24 @@ def current_target_prohibitions(host):
             if program is None or not host.semantic_program_is_current_trusted(program):continue
             for descriptor in program.handlers:
                 if descriptor.get('handler_id')!=TARGET_RESTRICTION_HANDLER:continue
-                values.extend(TargetProhibitionSnapshot(spec,source.object_id,source.controller,source.attached_to)
-                    for spec in handler.validate(descriptor))
+                for spec in handler.validate(descriptor):
+                    if spec.excludes_other_auras and attached_object_identity(
+                        host.state.cards, source, players=host.state.players,
+                    ) is None:
+                        continue
+                    values.append(TargetProhibitionSnapshot(spec,source.object_id,source.controller,source.attached_to))
     return tuple(values)
+
+
+def other_aura_prohibited(host, aura, target):
+    """CR 303.4. Enchant legality also applies when no spell is targeting the recipient."""
+    sources = [host.state.cards[oid] for oid in target.attachments
+               if oid != aura.object_id and oid in host.state.cards]
+    if not sources:
+        return False
+    return any(row.specification.excludes_other_auras and _affected_target_matches(
+        host, row.specification, row, target, {'zone': 'battlefield'},
+    ) for row in _prohibitions_from_sources(host, sources))
 
 
 def current_target_prohibition(host,*,row,acting_controller,acting_source,prohibitions=None):

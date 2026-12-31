@@ -9,7 +9,7 @@ from ..rules.capabilities import CapabilityRegistry
 from ..affected_permanents import KickedEntryDestructionScope, KickedEntryDestructionSpec
 from ..rules.source_references import SourceReferenceSpec, source_self_permanent_type
 from .dependency_gate import dependency_gate
-from .ir_model import OracleNode, OracleResidual, SourceSpan, append_residual
+from .ir_model import OracleNode, OracleResidual, SourceSpan
 
 
 KICKED_ENTRY_TRIGGER_CAPABILITY = 'trigger.entry.fixed_kicked_result'
@@ -35,6 +35,14 @@ def fixed_source_entry_or_step_trigger_node(**kwargs: Any) -> OracleNode | None:
         name: value for name, value in kwargs.items()
         if name not in {"effect_template", "trusted_mechanics"}
     }
+    from .clash import entry_clash_node
+    from .owner_library_position_templates import owner_library_position_entry_node
+
+    if (entry_clash := entry_clash_node(**fixed_args)) is not None:
+        return entry_clash
+
+    if (owner_position := owner_library_position_entry_node(**fixed_args)) is not None:
+        return owner_position
     if (owner_library_choice := entry_trigger_node(**fixed_args)) is not None:
         return owner_library_choice
     from ..rules.graveyard_attached_return import attached_graveyard_return_compiler_node
@@ -59,7 +67,20 @@ def fixed_source_entry_or_step_trigger_node(**kwargs: Any) -> OracleNode | None:
         return counterparts
     from .paid_alternative_cast_results import paid_alternative_entry_trigger_node
     paid_alternative=paid_alternative_entry_trigger_node(**kwargs)
-    return paid_alternative if paid_alternative is not None else fixed_kicked_entry_trigger_node(**kwargs)
+    if paid_alternative is not None:
+        return paid_alternative
+    from .variable_kicker_effects_templates import variable_kicker_effect_node
+    vk_trig = variable_kicker_effect_node(
+        node_id=kwargs['node_id'], line=kwargs['line'], material_line=kwargs['material_line'],
+        span=kwargs['span'], card_name=kwargs.get('card_name'),
+        capability_registry=kwargs['capability_registry'],
+        capability_profile=kwargs['capability_profile'],
+        residuals=kwargs['residuals'],
+        trusted_mechanics=kwargs.get('trusted_mechanics', frozenset()),
+    )
+    if vk_trig is not None:
+        return vk_trig
+    return fixed_kicked_entry_trigger_node(**kwargs)
 
 
 def fixed_kicked_entry_trigger_node(
@@ -119,14 +140,10 @@ def fixed_kicked_entry_trigger_node(
                                 "trigger.event.normalized_zone_change", "target.revalidate_resolution")
                                if entry_return else (KICKED_ENTRY_TRIGGER_CAPABILITY,)),
     )
-    residual_ids = ()
-    if gate.blockers:
-        residual_ids = (append_residual(
-            residuals, kind='dependency_contract', text=line, span=span,
-            reason='Kicked entry requires sealed cast facts and independently closed result owners',
-            blockers=gate.blockers,
-        ),)
-    closure = gate.closure
+    residual_ids = gate.blocked_residuals(
+        residuals, text=line, span=span,
+        reason='Kicked entry requires sealed cast facts and independently closed result owners',
+    )
     return OracleNode(
         node_id=node_id, kind='triggered_ability', text=line, span=span,
         active_zone='battlefield', event='permanent.enter.self',

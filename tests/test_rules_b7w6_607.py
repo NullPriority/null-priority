@@ -46,6 +46,7 @@ from quorune.semantics import SemanticProgram
 from quorune.session import CommanderSession
 from quorune.tap_state import exert_permanent
 from scripts.build_test_database import build_fixture_database
+from engine_advance_support import keep_all_and_clear_pending, reset_session_checkpoint_and_logs
 
 
 class RulesB7w6CR607Tests(unittest.TestCase):
@@ -85,10 +86,7 @@ class RulesB7w6CR607Tests(unittest.TestCase):
             players=2,
             seed=seed,
         )
-        keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
+        engine = keep_all_and_clear_pending(session, keep_all_fn=keep_all)
         engine.state.priority_player = "A"
         engine.state.stack.clear()
         return session, engine
@@ -333,9 +331,7 @@ class RulesB7w6CR607Tests(unittest.TestCase):
 
         # Replay: checkpoint current state (including pending trigger batch) and verify
         # save/load/replay preserves exact authoritative state hash.
-        session.initial_checkpoint = checkpoint_envelope(session.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, session.state, checkpoint_envelope)
         with tempfile.TemporaryDirectory() as directory:
             save_path = Path(directory) / "b7w6-607-2h"
             session.save(save_path)

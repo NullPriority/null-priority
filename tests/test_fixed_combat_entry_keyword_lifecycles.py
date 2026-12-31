@@ -69,9 +69,15 @@ from quorune.trigger_processing import (
     schedule_delayed_trigger,
 )
 from quorune.zone_trigger_events import ZoneTransitionKind
-from scripts.build_test_database import build_fixture_database
+from fixture_db_support import build_fixture_card_database
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from engine_advance_support import (
+    clear_engine_priority,
+    reset_session_checkpoint_and_logs,
+    start_precombat_main,
+)
+from session_fixture_support import teardown_prepared_rules_cls
 
 
 FIXTURE_PATH = (
@@ -105,18 +111,66 @@ def token_multiplier_record(oracle_text: str, suffix: int) -> CardRecord:
     )
 
 
+LEADER = "Captain America, Team Leader"
+LEADER_TEXT = ("Whenever another Hero you control enters, it gains vigilance and haste until end of turn. "
+               "Put a +1/+1 counter on that Hero and a +1/+1 counter on Captain America.")
+ENTRY_ABILITIES = {"vigilance", "haste"}
+
+
+def entry_fixtures(directory):
+    from fixture_db_support import write_fixture_card_subset
+
+    leader = write_fixture_card_subset(FIXTURE_PATH.parent, directory,
+                                       "pinned-ci-backfill-part-01-cards.json", {LEADER})
+    prevention = write_fixture_card_subset(FIXTURE_PATH.parent, directory,
+                                           "awaken-cards.json", {"Solemnity"})
+    path = Path(directory) / "entry-objects.json"
+    variants = [
+        ("Hero Recruit", "Creature — Human Hero", "{T}: Add {G}.", []),
+        ("Soldier Recruit", "Creature — Soldier", "", []),
+        ("Hero Banner", "Kindred Artifact — Hero", "", []),
+        ("Veiled Hero", "Creature — Hero", "Shroud", ["Shroud"]),
+        ("Changing Recruit", "Creature — Shapeshifter", "Changeling", ["Changeling"]),
+        ("Watchful Recruit", "Creature — Hero", "Vigilance", ["Vigilance"]),
+        ("Hero Defender", "Creature — Hero", "Defender", ["Defender"]),
+        ("Hero Mentor", "Creature — Hero", LEADER_TEXT.replace("Captain America", "Hero Mentor"), []),
+    ]
+    rows = [
+        dict(oracle_id=f"834f0766-1f5f-4d11-a888-{index:012d}", name=name, mana_cost="{1}", cmc=1.0,
+             type_line=kind, oracle_text=text, keywords=keywords, layout="normal", colors=[], color_identity=[],
+             legalities={"commander": "legal"}, released_at="2026-06-26",
+             **({"power": "2", "toughness": "2"} if "Creature" in kind else {}))
+        for index, (name, kind, text, keywords) in enumerate(variants)
+    ]
+    path.write_text(json.dumps({"schema_version": 1, "cards": rows, "rulings": []}), encoding="utf-8")
+    return leader, prevention, path
+
+
+def entry_game(case, *, name="Hero Recruit", seat="A", observers=(), players=2, seed=603612):
+    from common import add_fixture_permanent, prepare_fixture_main_phase
+
+    game = case.session(seed, players=players)
+    engine = game.engine
+    leader = add_fixture_permanent(engine, case.db, seat="A", name=LEADER, ref="leader")
+    for index, (owner, observer) in enumerate(observers):
+        add_fixture_permanent(engine, case.db, seat=owner, name=observer, ref=f"observer-{index}")
+    entrant = add_fixture_permanent(engine, case.db, seat=seat, name=name, ref="entrant")
+    engine.move_card(entrant.object_id, "hand", reason="Arrange entrant")
+    game.state.players[seat].mana_pool["C"] = 1
+    prepare_fixture_main_phase(game, seat)
+    game.initial_checkpoint = checkpoint_envelope(game.state)
+    pilot = f"pilot:{seat}"
+    legal = game.packet(pilot, full=True)["decision"]["ctx"]["legal"]["actions"]
+    action = next(row for row in legal if row.get("action") == "cast" and row["card"] == entrant.ref)
+    scenario.accepted_action(case, game.act, pilot, {"action_id": action["id"], "pay": "auto"})
+    for _ in engine.seats:
+        scenario.accepted_action(case, game.act, game.pending_principals()[0], {"action_id": "pass"})
+    case.assertEqual("battlefield", game.state.cards[entrant.object_id].zone)
+    return game, game.state.cards[leader.object_id], game.state.cards[entrant.object_id]
+
+
 def focused_database(directory: str) -> CardDatabase:
-    database = Path(directory) / "fixed-combat-entry-keyword-lifecycles.sqlite3"
-    build_fixture_database(
-        [
-            ROOT / "tests" / "fixtures" / "scryfall-exact-lists.json",
-            ROOT / "tests" / "fixtures" / "counter-replacement-cards.json",
-            ROOT / "tests" / "fixtures" / "fixed-typed-event-trigger-cards.json",
-            FIXTURE_PATH,
-        ],
-        database,
-    )
-    return CardDatabase(database)
+    return build_fixture_card_database(directory, "fixed-combat-entry-keyword-lifecycles.sqlite3", ('scryfall-exact-lists.json', 'counter-replacement-cards.json', 'fixed-typed-event-trigger-cards.json', FIXTURE_PATH, *entry_fixtures(directory)))
 
 
 class FixedCombatEntryKeywordLifecycleCompilerTests(unittest.TestCase):
@@ -127,6 +181,48 @@ class FixedCombatEntryKeywordLifecycleCompilerTests(unittest.TestCase):
         cls.capabilities = load_default_capability_registry()
 
     tearDownClass = native_database_teardown()
+
+    def test_heroentry_syntax_clause_mutations(self):
+        record = minimal_card_record(
+            name="First Marshal, Defender", oracle_id="834f0766-1f5f-4d11-a888-000000000100",
+            mana_cost="{1}", mana_value=1.0, type_line="Creature — Soldier",
+            oracle_text=LEADER_TEXT.replace("Captain America", "First Marshal"),
+        )
+
+        def admitted(text):
+            ir = compile_oracle_card(replace(record, oracle_text=text), capability_registry=self.capabilities,
+                                     capability_profile="commander_review")
+            return ir.status == "exact" and any(n.lowerable and len(n.effects) == 4 for n in ir.faces[0].nodes)
+
+        text = record.oracle_text
+        self.assertTrue(admitted(text))
+        first, second = text.split(". ", 1)
+        for mutation in (first + ".", second, text + " " + second, text + " Draw a card.",
+                         text.replace("another Hero", "another Soldier"), text.replace("another Hero", "a Hero"),
+                         text.replace("you control", "an opponent controls"), text.replace("that Hero", "target Hero"),
+                         text.replace("that Hero", "that creature"), text.replace("it gains", "it may gain"),
+                         text.replace("vigilance and haste", "haste and vigilance"),
+                         text.replace("end of turn", "your next turn"), text.replace("a +1/+1", "two +1/+1"),
+                         text.replace("First Marshal", "Captain America")):
+            with self.subTest(mutation=mutation):
+                self.assertFalse(admitted(mutation))
+
+    def test_heroentry_syntax_signature_guards(self):
+        record = self.db.lookup(LEADER)
+        self.assertEqual(("916cf34a-fd2c-47fe-bebb-f7b52b3dabed", LEADER_TEXT, "{R}{W}{U}",
+                          "Legendary Creature — Human Soldier Hero", "3", "3", "normal"),
+                         (record.oracle_id, record.oracle_text, record.mana_cost, record.type_line,
+                          record.power, record.toughness, record.layout))
+        ir = compile_oracle_card(record, capability_registry=self.capabilities, capability_profile="commander_review")
+        node, = ir.faces[0].nodes
+        self.assertTrue(node.exact and node.lowerable, ir.material_residuals)
+        self.assertEqual(("front:n1", 0, 162, 1, "permanent.enter", "battlefield", None, None),
+                         (node.node_id, node.span.start, node.span.end, node.span.line, node.event,
+                          node.active_zone, node.cost, node.target_schema))
+        self.assertEqual(["Vigilance", "Haste"], [e["keyword"] for e in node.effects[:2]])
+        self.assertEqual(["$event.entry_object"] * 3 + ["$source.zone_object"], [e["card"] for e in node.effects])
+        self.assertEqual([("place_counters", "+1/+1", 1)] * 2,
+                         [(e["op"], e["counter"], e["amount"]) for e in node.effects[2:]])
 
     def test_fixed_combat_entry_keyword_contract_matrix(self):
         for name, template_id in EXPECTED_TEMPLATES.items():
@@ -311,9 +407,7 @@ class FixedCombatEntryKeywordLifecycleRuntimeTests(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls) -> None:
-        cls.prepared_rules_by_players.clear()
-        cls.db.close()
-        cls.temporary.cleanup()
+        teardown_prepared_rules_cls(cls, rules_attr="prepared_rules_by_players", cleanup_temporary=True)
 
     def session(self, seed: int, *, players: int = 2):
         session = make_session(
@@ -327,10 +421,7 @@ class FixedCombatEntryKeywordLifecycleRuntimeTests(unittest.TestCase):
         )
         keep_all(session)
         engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
+        clear_engine_priority(engine, clear_passes=True)
         engine.state.stack.clear()
         engine.state.pending_trigger_batches.clear()
         session.commands.clear()
@@ -402,9 +493,7 @@ class FixedCombatEntryKeywordLifecycleRuntimeTests(unittest.TestCase):
 
     @staticmethod
     def resolve_top(engine) -> None:
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
+        clear_engine_priority(engine)
         engine._prepare_stack_resolution()
 
     def declare_attack(self, session, source: CardInstance, target: str = "B"):
@@ -422,10 +511,7 @@ class FixedCombatEntryKeywordLifecycleRuntimeTests(unittest.TestCase):
     @staticmethod
     def prepare_main(session, seat: str = "A") -> None:
         engine = session.engine
-        engine.state.active_player = seat
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        start_precombat_main(engine, seat)
         engine.state.stack.clear()
         engine.state.priority_passes = []
         engine.state.pending_decision = None
@@ -590,6 +676,311 @@ class FixedCombatEntryKeywordLifecycleRuntimeTests(unittest.TestCase):
             item for item in engine.state.stack if item.context.get("blitz") is True
         ]
 
+    def test_heroentry_negative_boundary(self):
+        for name, seat in (("Soldier Recruit", "A"), ("Hero Recruit", "B")):
+            with self.subTest(name=name, seat=seat):
+                game, leader, entrant = entry_game(self, name=name, seat=seat, players=4)
+                self.assertFalse(game.state.stack or game.state.pending_trigger_batches)
+                self.assertFalse(leader.counters or entrant.counters)
+                self.assertTrue(ENTRY_ABILITIES.isdisjoint(game.engine._combat_keywords(entrant)))
+
+    def test_heroentry_subtype_and_changeling(self):
+        for name in ("Hero Banner", "Changing Recruit", "Veiled Hero"):
+            with self.subTest(name=name):
+                game, leader, entrant = entry_game(self, name=name)
+                self.assertEqual(1, len(game.state.stack))
+                self.resolve_stack_with_passes(game)
+                self.assertEqual([{"+1/+1": 1}] * 2, [leader.counters, entrant.counters])
+                self.assertTrue(ENTRY_ABILITIES <= set(game.engine._combat_keywords(entrant)))
+
+    def test_heroentry_stack_interaction(self):
+        game, leader, entrant = entry_game(self)
+        trigger, = game.state.stack
+        self.assertFalse(trigger.targets or trigger.context.get("target_groups"))
+        self.assertEqual("priority", game.state.pending_decision.kind)
+        game.engine._counter_stack_item(trigger.ref, reason="Counter trigger", countered_by="B")
+        self.assertFalse(game.state.stack or leader.counters or entrant.counters)
+        self.assertTrue(ENTRY_ABILITIES.isdisjoint(game.engine._combat_keywords(entrant)))
+
+    def test_heroentry_copy_control(self):
+        game, leader, entrant = entry_game(self)
+        trigger, = game.state.stack
+        copy = game.engine._copy_stack_item(controller="B", target=trigger, targets=(), target_groups={},
+                                            reason="Copy an untargeted occurrence")
+        self.assertEqual("B", copy.controller)
+        self.assertEqual(trigger.context["card_object_identity"], copy.context["card_object_identity"])
+        self.resolve_top(game.engine)
+        self.assertEqual([{"+1/+1": 1}] * 2, [leader.counters, entrant.counters])
+        self.assertTrue(ENTRY_ABILITIES <= set(game.engine._combat_keywords(entrant)))
+        self.resolve_top(game.engine)
+        self.assertEqual([{"+1/+1": 2}] * 2, [leader.counters, entrant.counters])
+
+    def test_heroentry_controller_and_incarnation(self):
+        game, leader, entrant = entry_game(self, players=4)
+        game.engine.change_control(leader.object_id, "B")
+        game.engine.change_control(entrant.object_id, "C")
+        self.remove_blitz_abilities(game.engine, leader, suffix="leader")
+        self.assertEqual("A", game.state.stack[-1].controller)
+        self.resolve_top(game.engine)
+        self.assertEqual([{"+1/+1": 1}] * 2, [leader.counters, entrant.counters])
+        self.assertTrue(ENTRY_ABILITIES <= set(game.engine._combat_keywords(entrant)))
+
+    def _depart_recipients(self, source_leaves, entrant_leaves):
+        for mode in ("exile", "blink", "phase"):
+            with self.subTest(mode=mode):
+                game, leader, entrant = entry_game(self)
+                for card, leaves in ((leader, source_leaves), (entrant, entrant_leaves)):
+                    if not leaves:
+                        continue
+                    if mode == "phase":
+                        card.phased_out = True
+                    else:
+                        original = card.logical_object_id
+                        game.engine.move_card(card.object_id, "exile", reason="Respond to trigger")
+                        if mode == "blink":
+                            game.engine.move_card(card.object_id, "battlefield", controller="A", reason="Return")
+                            self.assertNotEqual(original, card.logical_object_id)
+                self.resolve_top(game.engine)
+                self.assertEqual({} if source_leaves else {"+1/+1": 1}, leader.counters)
+                self.assertEqual({} if entrant_leaves else {"+1/+1": 1}, entrant.counters)
+                if entrant.zone == "battlefield" and not entrant.phased_out:
+                    self.assertEqual(not entrant_leaves, ENTRY_ABILITIES <= set(game.engine._combat_keywords(entrant)))
+
+    def test_heroentry_source_departure(self):
+        self._depart_recipients(True, False)
+
+    def test_heroentry_entrant_departure(self):
+        self._depart_recipients(False, True)
+
+    def test_heroentry_both_departed(self):
+        self._depart_recipients(True, True)
+
+    def test_heroentry_original_binding(self):
+        game, leader, entrant = entry_game(self)
+        replacement = self.add_card(game.engine, name="Hero Recruit", ref="same-name", zone="battlefield")
+        game.engine.move_card(entrant.object_id, "exile", reason="Only original may receive effects")
+        self.resolve_top(game.engine)
+        self.assertEqual({"+1/+1": 1}, leader.counters)
+        self.assertFalse(replacement.counters)
+        self.assertTrue(ENTRY_ABILITIES.isdisjoint(game.engine._combat_keywords(replacement)))
+
+    def test_heroentry_keyword_layers(self):
+        game, _, entrant = entry_game(self)
+        self.remove_blitz_abilities(game.engine, entrant, suffix="earlier")
+        entrant.tapped = True
+        self.resolve_top(game.engine)
+        self.assertTrue(entrant.tapped)
+        self.assertTrue(ENTRY_ABILITIES <= set(game.engine._combat_keywords(entrant)))
+        self.remove_blitz_abilities(game.engine, entrant, suffix="later")
+        self.assertTrue(ENTRY_ABILITIES.isdisjoint(game.engine._combat_keywords(entrant)))
+
+    def test_heroentry_cleanup_and_blink(self):
+        for blink in (True, False):
+            game, leader, entrant = entry_game(self, name="Watchful Recruit")
+            self.resolve_stack_with_passes(game)
+            self.assertTrue(ENTRY_ABILITIES <= set(game.engine._combat_keywords(entrant)))
+            if blink:
+                original = entrant.logical_object_id
+                game.engine.move_card(entrant.object_id, "exile", reason="End old incarnation")
+                game.engine.move_card(entrant.object_id, "battlefield", controller="A", semantic_events=True,
+                                      reason="New entry has a distinct trigger")
+                self.assertNotEqual(original, entrant.logical_object_id)
+                self.assertTrue(game.state.pending_trigger_batches or game.state.stack)
+            else:
+                expire_end_of_turn_continuous_effects(game.state)
+            self.assertEqual({"vigilance"}, ENTRY_ABILITIES.intersection(game.engine._combat_keywords(entrant)))
+            self.assertEqual({} if blink else {"+1/+1": 1}, entrant.counters)
+            self.assertEqual({"+1/+1": 1}, leader.counters)
+
+    def test_heroentry_attack_and_tap(self):
+        game, _, attacker = entry_game(self)
+        self.resolve_stack_with_passes(game)
+        clear_engine_priority(game.engine)
+        self.declare_attack(game, attacker)
+        self.assertFalse(attacker.tapped)
+
+        game, _, recruit = entry_game(self)
+        def tap_actions():
+            legal = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+            return [row for row in legal if row.get("source") == recruit.ref and row["action"] == "activate"]
+        self.assertFalse(tap_actions())
+        self.resolve_stack_with_passes(game)
+        action, = tap_actions()
+        scenario.accepted_action(self, game.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
+        self.assertTrue(recruit.tapped)
+        self.assertEqual(1, game.state.players["A"].mana_pool["G"])
+
+    def test_heroentry_cast_payment_and_timing(self):
+        for commander, tax in ((False, 0), (True, 0), (True, 2)):
+            with self.subTest(commander=commander, tax=tax):
+                game = self.session(603843 + tax + commander)
+                card = self.add_card(game.engine, name=LEADER, ref="leader",
+                                     zone="command" if commander else "hand", is_commander=commander)
+                player = game.state.players["A"]
+                if tax:
+                    player.commander_casts[card.oracle_id] = 1
+                player.mana_pool.update({"R": 1, "U": 1, "W": 1, "C": tax})
+                self.prepare_main(game)
+                action, options = self.henzie_cast_options(game, card)
+                expected = {"R": 1, "U": 1, "W": 1}
+                if tax:
+                    expected["GENERIC"] = tax
+                self.assertEqual(expected, options["normal"])
+                command = {"action_id": action["id"], "pay": "auto"}
+                scenario.rejected_action(self, game.act, "pilot:B", command)
+                scenario.accepted_action(self, game.act, "pilot:A", command)
+                self.assertEqual(0, sum(player.mana_pool.values()))
+                scenario.rejected_action(self, game.act, "pilot:A", command)
+                if commander and not tax:
+                    game.engine._counter_stack_item(game.state.stack[-1].ref, reason="Counter spell", countered_by="B")
+                    self.assertNotEqual("battlefield", card.zone)
+                else:
+                    self.resolve_stack_with_passes(game)
+                    self.assertEqual("battlefield", card.zone)
+                    self.assertFalse(card.counters or game.state.stack)
+        for mana in ({"R": 1, "W": 1}, {"R": 1, "W": 1, "C": 1}):
+            game = self.session(603848)
+            card = self.add_card(game.engine, name=LEADER, ref="leader")
+            game.state.players["A"].mana_pool.update(mana)
+            self.prepare_main(game)
+            before = authoritative_state_hash(game.state)
+            scenario.rejected_action(self, game.act, "pilot:A", {"action_id": f"cast:{card.ref}", "pay": "auto"})
+            self.assertEqual(before, authoritative_state_hash(game.state))
+
+    def test_heroentry_duplicate_sources(self):
+        game, leader, entrant = entry_game(self, observers=(("A", "Hero Mentor"),))
+        decision = game.state.pending_decision
+        self.assertEqual("trigger.order", decision.kind)
+        ids = [row["id"] for row in decision.payload_by_actor["A"]["triggers"]]
+        self.assertEqual(2, len(ids))
+        scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "order", "order": ids[::-1]})
+        self.assertEqual({leader.object_id, "fixture:observer-0"}, {i.source_object_id for i in game.state.stack})
+        self.resolve_stack_with_passes(game)
+        self.assertEqual({"+1/+1": 2}, entrant.counters)
+        for card in (leader, game.state.cards["fixture:observer-0"]):
+            self.assertEqual({"+1/+1": 1}, card.counters)
+
+    def test_heroentry_simultaneous_and_apnap(self):
+        game = self.session(603849, players=4)
+        engine = game.engine
+        engine.state.active_player = "A"
+        sources = [self.add_card(engine, name=LEADER, ref=f"leader-{seat}", seat=seat) for seat in "AB"]
+        entrants = [self.add_card(engine, name="Hero Recruit", ref=f"hero-{seat}", seat=seat) for seat in "AB"]
+        engine._move_cards_simultaneously([(card.object_id, "battlefield") for card in (*entrants, *sources)],
+                                          reason="Simultaneous controlled arrivals")
+        engine._stabilize()
+        self.assertEqual(["A", "B"], [i.controller for i in game.state.stack])
+        self.assertEqual([e.logical_object_id for e in entrants], [i.context["card_object_identity"]
+                                                                  for i in game.state.stack])
+        self.resolve_top(engine)
+        self.assertFalse(entrants[0].counters or sources[0].counters)
+        self.assertEqual({"+1/+1": 1}, entrants[1].counters)
+        self.resolve_top(engine)
+        self.assertEqual([{"+1/+1": 1}] * 4, [c.counters for c in (*sources, *entrants)])
+
+    def test_heroentry_extra_turn(self):
+        game, _, entrant = entry_game(self)
+        self.resolve_stack_with_passes(game)
+        engine = game.engine
+        engine.schedule_extra_turn("A", source="fixture")
+        self.assertTrue(ENTRY_ABILITIES <= set(engine._combat_keywords(entrant)))
+        original = game.state.turn_sequence
+        engine._end_turn_now(actor="A", reason="Proceed to extra turn")
+        self.assertGreater(game.state.turn_sequence, original)
+        self.assertEqual("A", game.state.active_player)
+        self.assertTrue(ENTRY_ABILITIES.isdisjoint(engine._combat_keywords(entrant)))
+        self.assertEqual({"+1/+1": 1}, entrant.counters)
+
+    def test_heroentry_forged_occurrences(self):
+        game, leader, entrant = entry_game(self)
+        program = game.engine.semantics.get(game.state.stack[-1].semantic_key)
+        from quorune.rules.counter_placement_capability_shapes import entrant_source_runtime_dependencies
+        for field, value in (("card", leader.ref), ("source", entrant.ref), ("player", "B"),
+                             ("event", "creature.enter"), ("counter", "shield"), ("paid_x", 2),
+                             ("keyword", "Flying"), ("targets", [leader.ref])):
+            with self.subTest(field=field):
+                before = authoritative_state_hash(game.state)
+                forged = ({**program.effects[0], field: value}, *program.effects[1:])
+                with self.assertRaises(ValueError):
+                    entrant_source_runtime_dependencies(replace(program, effects=forged))
+                scenario.rejected_action(self, game.act, "pilot:A", {"action_id": "choose", field: value})
+                self.assertEqual(before, authoritative_state_hash(game.state))
+
+    def test_heroentry_privacy_rollback_replay(self):
+        game, leader, entrant = entry_game(self, players=4)
+        private = next(c for c in game.state.cards.values() if c.zone == "hand" and c.owner == "B")
+        before = authoritative_state_hash(game.state)
+        scenario.rejected_action(self, game.act, "pilot:D", {"action_id": "pass"})
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "trigger"
+            game.save(path)
+            loaded = CommanderSession.load(self.db, path)
+        self.assertEqual(before, authoritative_state_hash(loaded.state))
+        for session in (game, loaded):
+            self.resolve_stack_with_passes(session)
+            for principal in ("pilot:A", "pilot:C", "pilot:D", "spectator"):
+                packet = json.dumps(session.packet(principal, full=True))
+                self.assertNotIn(private.object_id, packet)
+                self.assertIn(leader.ref, packet)
+                self.assertIn(entrant.ref, packet)
+        self.assertEqual(authoritative_state_hash(game.state), authoritative_state_hash(loaded.state))
+        replay = assert_saved_fixture_replay(self, game, "hero-entry")
+        self.assertEqual(authoritative_state_hash(game.state), replay["final_state_hash"])
+
+    def test_heroentry_dependency_withdrawal(self):
+        from quorune.rules.counter_placement_capability_shapes import (
+            ENTRANT_REWARD_MECHANICS, fixed_counter_placement_node_capabilities,
+        )
+
+        record = self.db.lookup(LEADER)
+
+        def compile_for(registry, profile="commander_review"):
+            return compile_oracle_card(record, capability_registry=registry, capability_profile=profile)
+        node, = compile_for(self.capabilities).faces[0].nodes
+        self.assertNotEqual("exact", compile_for(None).status)
+        with self.assertRaisesRegex(ValueError, "Unknown capability profile"):
+            compile_for(self.capabilities, "unsupported")
+        for mechanic in ENTRANT_REWARD_MECHANICS:
+            self.assertFalse(fixed_counter_placement_node_capabilities(
+                effects=node.effects, target_schema=None, mechanic_ids=set(node.mechanics) - {mechanic},
+            ))
+        for capability in node.capability_dependencies:
+            with self.subTest(capability=capability):
+                closure = self.capabilities.closure
+
+                def withdraw(requested, *, profile):
+                    return closure((*requested, "missing." + capability) if capability in requested else requested,
+                                   profile=profile)
+                with patch.object(self.capabilities, "closure", withdraw):
+                    self.assertNotEqual("exact", compile_for(self.capabilities).status)
+
+    def test_heroentry_positive_resolution(self):
+        game, leader, entrant = entry_game(self)
+        trigger, = game.state.stack
+        self.assertEqual(("triggered_ability", "A", leader.object_id, entrant.logical_object_id),
+                         (trigger.kind, trigger.controller, trigger.source_object_id, trigger.context["card_object_identity"]))
+        self.assertFalse(trigger.targets)
+        self.assertFalse(leader.counters or entrant.counters)
+        self.assertTrue(ENTRY_ABILITIES.isdisjoint(game.engine._combat_keywords(entrant)))
+        self.resolve_stack_with_passes(game)
+        self.assertTrue(ENTRY_ABILITIES <= set(game.engine._combat_keywords(entrant)))
+        self.assertTrue(ENTRY_ABILITIES.isdisjoint(game.engine._combat_keywords(leader)))
+        from quorune.continuous_effect_state import active_resolution_effects
+
+        effects = active_resolution_effects(game.state, entrant)
+        self.assertEqual(2, len(effects))
+        for effect in effects:
+            self.assertEqual((ContinuousEffectOrigin.RESOLUTION, Layer.ABILITY, "6",
+                              ContinuousEffectDuration.UNTIL_END_OF_TURN, leader.object_id),
+                             (effect.origin, effect.layer, effect.sublayer, effect.duration, effect.source_id))
+            self.assertEqual((ContinuousObjectIdentity(entrant.object_id, entrant.logical_object_id),),
+                             effect.locked_objects)
+        for card, size in ((leader, 4), (entrant, 3)):
+            self.assertEqual({"+1/+1": 1}, card.counters)
+            self.assertEqual((size, size), tuple(game.engine._numeric_stat(card.object_id, k)
+                                                 for k in ("power", "toughness")))
+
     def test_silver_fur_ninjutsu_reduction_is_one_exact_static_cost_scope(self):
         from dataclasses import replace
         from quorune.activation_cost_modifiers import ACTIVATION_GENERIC_COST_CAPABILITY, FixedActivationCostModifierSpec
@@ -650,9 +1041,7 @@ class FixedCombatEntryKeywordLifecycleRuntimeTests(unittest.TestCase):
         engine.state.priority_player = None
         engine._grant_priority("A")
         engine.pump()
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         return session, lord, ninja, attacker, farmland, shock
 
     def _silver_fur_offer_ids(self, session):
@@ -965,10 +1354,7 @@ class FixedCombatEntryKeywordLifecycleRuntimeTests(unittest.TestCase):
             ref="encore-source",
             zone="graveyard",
         )
-        engine.state.active_player = "A"
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        start_precombat_main(engine)
         engine.state.players["A"].mana_pool["B"] = 1
         engine.state.players["A"].mana_pool["C"] = 2
         engine.permissions.invalidate_current()
@@ -1261,9 +1647,7 @@ class FixedCombatEntryKeywordLifecycleRuntimeTests(unittest.TestCase):
                 for card in engine.state.cards.values()
             )
         )
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         option = engine.state.pending_decision.payload_by_actor["A"][
             "options"
         ][0]["id"]
@@ -1323,9 +1707,7 @@ class FixedCombatEntryKeywordLifecycleRuntimeTests(unittest.TestCase):
         )
         self.begin_end_step(engine)
         self.assertEqual(1, len(engine.state.stack))
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         self.resolve_stack_with_passes(session)
         self.assertEqual("battlefield", stolen.zone)
         self.assertEqual("B", stolen.controller)
@@ -1555,9 +1937,7 @@ class FixedCombatEntryKeywordLifecycleRuntimeTests(unittest.TestCase):
         self.begin_end_step(engine)
         engine._grant_priority("A")
         engine.pump()
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         for _ in range(8):
             decision = engine.state.pending_decision
             if decision is not None and decision.kind == "replacement.order":
@@ -1684,10 +2064,7 @@ class FixedCombatEntryKeywordLifecycleRuntimeTests(unittest.TestCase):
         self.assertEqual(walker_ref, copy.attacking)
         self.assertEqual(1, len(engine.state.delayed_triggers))
 
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
+        clear_engine_priority(engine, clear_passes=True)
         engine.state.phase = "combat"
         engine.state.step = "end_combat"
         engine.state.phase_index = 8
@@ -1829,10 +2206,7 @@ class FixedCombatEntryKeywordLifecycleRuntimeTests(unittest.TestCase):
         # CR 702.116a-b, 603.7e: one delayed trigger exiles the whole Myriad batch.
         self.assertEqual(1, len(engine.state.delayed_triggers))
 
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
+        clear_engine_priority(engine, clear_passes=True)
         engine.state.phase = "combat"
         engine.state.step = "end_combat"
         engine.state.phase_index = 8
@@ -1903,9 +2277,7 @@ class FixedCombatEntryKeywordLifecycleRuntimeTests(unittest.TestCase):
             )
         )
 
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         option = engine.state.pending_decision.payload_by_actor["A"]["options"][0][
             "id"
         ]
@@ -2612,9 +2984,7 @@ class FixedCombatEntryKeywordLifecycleRuntimeTests(unittest.TestCase):
         engine.permissions.invalidate_current()
         engine._grant_priority("A")
         engine.pump()
-        session.initial_checkpoint = checkpoint_envelope(session.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, session.state, checkpoint_envelope)
 
         def known(seat):
             player = session.packet(f"pilot:{seat}", full=True)["state"]["players"]["A"]
@@ -2785,9 +3155,7 @@ class FixedCombatEntryKeywordLifecycleRuntimeTests(unittest.TestCase):
         engine.state.priority_player = None
         engine._grant_priority("A")
         engine.pump()
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         activated = scenario.accepted_action(self, session.act,
             "pilot:A",

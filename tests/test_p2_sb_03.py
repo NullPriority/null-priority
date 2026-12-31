@@ -7,7 +7,6 @@
 from __future__ import annotations
 import unittest
 
-from dataclasses import replace
 import json
 from pathlib import Path
 
@@ -20,7 +19,7 @@ from quorune.carddb import CardDatabase
 from quorune.compiler.program_generation import register_generated_programs
 from quorune.engine import CommanderEngine
 from quorune.errors import GameRuleError
-from quorune.model import CardInstance, GameConfig, GameState, PlayerState, StackItem, TurnEntry
+from quorune.model import CardInstance, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rad_counter_model import RAD_COUNTER, RAD_TRIGGER_VERSION
 from quorune.rad_counters import collect_rad_trigger
@@ -48,6 +47,8 @@ from quorune.semantic_runtime.life_replacements import (
 )
 from quorune.semantics import SemanticRegistry
 from tests.common import resolve_pinned_card_db
+from session_fixture_support import build_registered_direct_engine
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card, seat_for_zone
 
 _ROOT = Path(__file__).resolve().parent.parent
 _DEFAULT_REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -103,49 +104,22 @@ def _make_engine(
     starting_life: int = 20,
     rad_trigger_version: int | None = RAD_TRIGGER_VERSION,
 ) -> tuple[CommanderEngine, SemanticRegistry]:
-    cap_reg = cap_registry or load_default_capability_registry()
-    sem = SemanticRegistry()
     records = [card_db.lookup(name) for name in cards_to_register]
-    if records:
-        register_generated_programs(
-            card_db,
-            sem,
-            records,
-            capability_registry=cap_reg,
-            capability_profile="commander_review",
-            promote_exact_trigger_programs=True,
-            promote_exact_effect_programs=True,
-        )
-        # Ensure programs generated against the in-memory promoted registry are marked trusted for test execution.
-        for rec in records:
-            for prog in list(sem.programs_for_oracle(rec.oracle_id)):
-                if prog.trust_level != "trusted":
-                    closure = dict(prog.capability_closure or {})
-                    closure["trusted"] = True
-                    closure["blockers"] = []
-                    sem.put(replace(prog, trust_level="trusted", requires_arbiter=False, capability_closure=closure))
-
-    seats = [f"p{i}" for i in range(1, seat_count + 1)]
-    players = {seat: PlayerState(seat=seat, name=seat, life=starting_life) for seat in seats}
-    state = GameState(
+    return build_registered_direct_engine(
+        card_db,
+        records,
         game_id=f"p2-sb-03-{seed}",
-        config=GameConfig(seed=seed, review_profile="commander_review"),
-        players=players,
-        cards={},
-        deck_names={seat: seat for seat in seats},
-        commander_oracle_ids={seat: [] for seat in seats},
-        turn_order=seats,
-        current_turn=TurnEntry(turn_id="turn-1", player=seats[0]),
-        last_normal_turn_player=seats[0],
-        active_player=seats[0],
-        priority_player=seats[0],
+        seed=seed,
+        seats=[f"p{i}" for i in range(1, seat_count + 1)],
+        capability_registry=cap_registry,
+        promote_exact_trigger_programs=True,
+        promote_exact_effect_programs=True,
+        promote_all_provisional=True,
+        starting_life=starting_life,
         phase=phase,
         step=step,
-        turn_sequence=1,
         rad_trigger_version=rad_trigger_version,
     )
-    engine = CommanderEngine(card_db, state, sem)
-    return engine, sem
 
 
 def _put_card(
@@ -159,26 +133,22 @@ def _put_card(
     suffix: str = "1",
 ) -> CardInstance:
     rec = engine.card_db.lookup(card_name)
-    ctrl = controller or owner
     slug = card_name.lower().replace(" ", "-").replace(":", "").replace(",", "")
     oid = f"{owner}-{zone}-{slug}-{suffix}"
-    card = CardInstance(
+    target = getattr(engine, "state", engine)
+    card = _build_card_instance(
         object_id=oid,
         ref=oid,
         oracle_id=rec.oracle_id,
         printed_name=rec.name,
         owner=owner,
-        controller=ctrl,
+        controller=controller,
         zone=zone,
         zone_change_counter=1,
-        counters=dict(counters or {}),
+        counters=counters,
+        entered_battlefield_turn_sequence=engine.state.turn_sequence if zone == "battlefield" else None,
     )
-    if zone == "battlefield":
-        card.entered_battlefield_turn_sequence = engine.state.turn_sequence
-    engine.state.cards[oid] = card
-    zone_owner = ctrl if zone == "battlefield" else owner
-    engine.state.players[zone_owner].zones.setdefault(zone, []).append(oid)
-    return card
+    return place_zone_card(target, card, seat=seat_for_zone(card.owner, card.controller, card.zone, "bf_controller"))
 
 
 def _resolve_top_stack_rad_trigger(engine: CommanderEngine) -> None:

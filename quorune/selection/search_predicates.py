@@ -25,8 +25,8 @@ def search_leaf_matches(row, record, query: ObjectQuerySpec, selector: Mapping[s
     if excluded_name is not None:
         from ..carddb_characteristics import library_card_rules_names
 
-        rules_names = {name.casefold().replace("Ã¢â‚¬â„¢", "'") for name in library_card_rules_names(record)}
-        if excluded_name.casefold().replace("Ã¢â‚¬â„¢", "'") in rules_names:
+        rules_names = {name.casefold().replace("\u2019", "'") for name in library_card_rules_names(record)}
+        if excluded_name.casefold().replace("\u2019", "'") in rules_names:
             return False
     mana_value = selector.get("mana_value")
     if mana_value is not None:

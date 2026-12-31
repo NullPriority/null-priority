@@ -16,11 +16,12 @@ from quorune.morph import MORPH_FACE_DOWN_ANNOTATION, face_down_characteristics,
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.replacement.face_status_copy import COPY_HISTORY_FIELD, CopyExpiry
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.evidence import validate_capability_evidence_index
 from quorune.rules.evidence_storage import read_evidence_document
 from quorune.zone_transitions import ZoneTransitionOwner
 from scripts.update_capability_evidence import build_index, discover_tests
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class FaceStatusCopyTests(InheritedNativeFixture, unittest.TestCase):
@@ -43,9 +44,7 @@ class FaceStatusCopyTests(InheritedNativeFixture, unittest.TestCase):
         choice = next(row for row in options if row.get("decline")) if target is None else next(
             row for row in options if not row.get("decline") and row["id"].endswith(":" + target.ref))
         command = {"action_id": "choose", "replacement": choice["id"]}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:D", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:D", command)
         answer = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
         return self.resolve(game)
 

@@ -1,7 +1,9 @@
 """One original end-step creature target bounded by committed life gain."""
 
 from collections.abc import Mapping
-from _quorune_rules_native import native_life_gain_for_mana_value, native_positive_life_gain_for_mana_value
+from ..native_rules import native
+native_life_gain_for_mana_value = native.native_life_gain_for_mana_value
+native_positive_life_gain_for_mana_value = native.native_positive_life_gain_for_mana_value
 
 from ..continuous_conditions import (
     FIXED_PUBLIC_STATE_INTERVENING_CONDITION_FIELD,
@@ -45,12 +47,14 @@ def _life_gained_threshold(amount):
     )
 
 
-def end_step_life_gained_condition():
+def end_step_life_gained_condition(*, each=False):
+    if type(each) is not bool:
+        raise ValueError("End-step scope must be explicit")
+    schedule = [{"field": "step", "op": "eq", "value": "end_step"}]
+    if not each:
+        schedule.insert(0, {"field": "player", "op": "eq", "value": "$source.controller"})
     return {"all": [
-        {"all": [
-            {"field": "player", "op": "eq", "value": "$source.controller"},
-            {"field": "step", "op": "eq", "value": "end_step"},
-        ]},
+        {"all": schedule},
         {"field": FIXED_PUBLIC_STATE_INTERVENING_CONDITION_FIELD, "op": "truthy",
          "value": True, "condition": _life_gained_threshold(1).to_dict()},
     ]}

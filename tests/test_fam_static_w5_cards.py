@@ -24,42 +24,30 @@ from quorune.semantic_runtime.artifact_equipment_grants import (
 )
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
+from capability_registry_support import extend_registry_with_templates
 
 
 def _synthetic_registry(default_registry):
-    raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
-    template_row = deepcopy(
-        next(r for r in raw["capabilities"] if r["id"] == "continuous.ability.fixed_subtype_composite_grant")
+    return extend_registry_with_templates(
+        ROOT / "quorune/rules/capability-registry.json",
+        [(
+            ARTIFACT_EQUIPMENT_CONVERSION_CAPABILITY,
+            "continuous.ability.fixed_subtype_composite_grant",
+            {
+                "status": "trusted",
+                "official_rules": ["205.1b", "205.3g", "301.5", "611.3a", "611.3b", "613.1d", "613.1f", "613.6", "702.6a"],
+                "dependencies": [
+                    "continuous.characteristics.fixed_public_setting",
+                    "continuous.ability.fixed_query_grant",
+                    "continuous.attached.fixed_characteristics",
+                    "attachment.equip.fixed_mana",
+                ],
+                "blockers": [],
+            },
+        )],
+        evidence_fingerprint=default_registry.evidence_fingerprint,
+        deep_copy=True,
     )
-    template_row.update(
-        {
-            "id": ARTIFACT_EQUIPMENT_CONVERSION_CAPABILITY,
-            "status": "trusted",
-            "official_rules": [
-                "205.1b",
-                "205.3g",
-                "301.5",
-                "611.3a",
-                "611.3b",
-                "613.1d",
-                "613.1f",
-                "613.6",
-                "702.6a",
-            ],
-            "dependencies": [
-                "continuous.characteristics.fixed_public_setting",
-                "continuous.ability.fixed_query_grant",
-                "continuous.attached.fixed_characteristics",
-                "attachment.equip.fixed_mana",
-            ],
-            "blockers": [],
-        }
-    )
-    raw["capabilities"] = [r for r in raw["capabilities"] if r["id"] != ARTIFACT_EQUIPMENT_CONVERSION_CAPABILITY]
-    raw["capabilities"].append(template_row)
-    synth = CapabilityRegistry(raw)
-    synth.mark_evidence_verified(default_registry.evidence_fingerprint)
-    return synth
 
 
 class FamilyStaticWave5Tests(unittest.TestCase):

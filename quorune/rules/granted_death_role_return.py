@@ -2,7 +2,7 @@
 
 from collections.abc import Mapping
 
-from ..continuous_effect_state import ResolutionEffectSource
+from .scope_store_common import resolving_stack_item
 from ..errors import GameRuleError
 from ..replacement.immutable import FrozenMap, thaw_value
 from .committed_quantity_followups import CommittedQuantityFollowup
@@ -162,8 +162,7 @@ def _validate_aura_arrivals(effect, arrivals):
 
 
 def _validate_resolving_death(host, effect, actor, arrivals, events):
-    source = ResolutionEffectSource.from_effect(effect)
-    item = next((candidate for candidate in host.state.stack if candidate.ref == source.stack_ref), None)
+    source, item = resolving_stack_item(host, effect)
     if (item is None or item.controller != actor or effect["source"] != item.ref
             or item.context.get("currently_resolving") is not True
             or item.context.get("event") not in events

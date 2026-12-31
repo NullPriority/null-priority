@@ -1,5 +1,6 @@
 """Independent target/query/result ownership for a target-player public quantity."""
 from collections.abc import Mapping
+from ..native_rules import native
 from ..target_player_query_amount_model import (
     TargetPlayerQueryAmountSpec,TARGET_PLAYER_QUERY_AMOUNT_KIND as KIND,
     TARGET_PLAYER_QUERY_AMOUNT_CAPABILITY as CAP, SCOPED_TARGET_PLAYER_QUERY_VERSION, target_player_creature_count_amount,
@@ -7,6 +8,11 @@ from ..target_player_query_amount_model import (
 from ..query_effect_amount_model import PUBLIC_QUERY_AMOUNT_CAPABILITY
 from ..characteristic_fragments import characteristic_quantity_capabilities
 from ..replacement.immutable import FrozenMap, thaw_value
+from .condition_schema_common import (
+    controller_step_condition,
+    opponent_player_target_schema,
+)
+from .rdup_5_common import is_closed_typed_program
 
 
 TARGET_PLAYER_CREATURE_TOKENS_CAPABILITY = "token.creation.target_player_creature_count"
@@ -20,14 +26,11 @@ _BASIC_LAND_SUBTYPES = frozenset({"plains", "island", "swamp", "mountain", "fore
 
 
 def main_phase_opponent_mana_condition():
-    return {"all": [
-        {"field": "player", "op": "eq", "value": "$source.controller"},
-        {"field": "step", "op": "eq", "value": "main"},
-    ]}
+    return controller_step_condition("main")
 
 
 def main_phase_opponent_mana_target_schema():
-    return {"zones": ["player"], "categories": ["player"], "player_relation": "opponent", "count": 1}
+    return opponent_player_target_schema()
 
 
 def main_phase_opponent_mana_effect(subtype):
@@ -105,6 +108,45 @@ def _player_schema_is_closed(schema):
         for relation in ('any','opponent'))
 
 
+def _target_player_damage_capabilities(effect, schema):
+    """The same player supplies the public count and receives one damage event."""
+    value = effect.get("amount")
+    if (not isinstance(value, Mapping) or value.get("kind") != KIND
+            or set(effect) != {"op", "source", "target", "amount"}
+            or effect["source"] != "$source" or effect["target"] != "$target.0"):
+        return ()
+    from ..external_entry_state_model import PERMANENT_CARD_TYPES
+    from ..object_predicate import ObjectQuerySpec
+    from .damage_capability_shapes import fixed_damage_node_capabilities
+
+    target = thaw_value(schema)
+    if (not isinstance(target, Mapping) or type(target.get("count")) is not int
+            or target.get("categories") != ["player"]):
+        return ()
+    try:
+        spec = TargetPlayerQueryAmountSpec.from_dict(value)
+    except (KeyError, TypeError, ValueError):
+        return ()
+    quantity = spec.amount.quantity
+    query = quantity.query
+    if (spec.schema_version != 1 or spec.amount.coefficient != 2 or quantity.schema_version != 1
+            or (len(query.colors_all), len(query.colors_any)) not in {(1, 0), (0, 2)}
+            or not set(query.colors_all or query.colors_any) <= set("WUBRG")):
+        return ()
+    colors = dict(colors_all=query.colors_all, colors_any=query.colors_any)
+    if query not in (
+        ObjectQuerySpec(zones=("battlefield",), types_all=("creature",), **colors),
+        ObjectQuerySpec(zones=("battlefield",), **colors),
+        ObjectQuerySpec(zones=("battlefield",), types_any=tuple(sorted(PERMANENT_CARD_TYPES)), **colors),
+    ):
+        return ()
+    base = fixed_damage_node_capabilities(
+        effects=({**effect, "amount": spec.amount.coefficient},), target_schema=target,
+        mechanic_ids=("cr-120-damage", "cr-115-targets"),
+    )
+    return tuple(sorted({*base, *target_player_query_value_dependencies(value)})) if base else ()
+
+
 def _target_player_creature_token_capabilities(effect, schema):
     from .token_creation_capability_shapes import fixed_token_creation_node_capabilities
 
@@ -125,7 +167,7 @@ def _target_player_creature_token_capabilities(effect, schema):
 
 
 def creature_loss_wipe_target_schema():
-    return {"zones": ["player"], "categories": ["player"], "player_relation": "opponent", "count": 1}
+    return opponent_player_target_schema()
 
 
 def creature_loss_wipe_effects():
@@ -174,6 +216,10 @@ def target_player_query_node_capabilities(*,effects,target_schema,mechanic_ids=(
     if len(effects) == 2:
         from .graveyard_draw_loss import dependencies
         return dependencies(effects, target_schema) or _creature_loss_wipe_dependencies(effects, target_schema)
+    if len(effects) == 1 and effects[0].get("op") == "damage":
+        if kwargs.get("cost_schema") is not None:
+            return ()
+        return _target_player_damage_capabilities(effects[0], target_schema)
     if len(effects)!=1 or not _player_schema_is_closed(target_schema):return ()
     from ..variable_resolution_mana_model import is_optional_target_mana_choice
     effect=effects[0]
@@ -193,11 +239,9 @@ def target_player_query_node_capabilities(*,effects,target_schema,mechanic_ids=(
         if spec.schema_version != 1:
             return ()
         if op == "lose_life":
-            from _quorune_rules_native import native_turn_result_fields
-
             kind, = spec.amount.quantity.query.types_all
             _, expected, schema, _ = tapped_permanent_loss(kind)
-            if not native_turn_result_fields(effects, target_schema, expected, schema):
+            if not native.native_turn_result_fields(effects, target_schema, expected, schema):
                 return ()
         projected={**effect,slot:2*spec.amount.coefficient}
         recipient=effect.get('player')
@@ -222,6 +266,11 @@ def target_player_query_program_dependencies(program):
     found=[effect for effect in program.effects if isinstance(effect,Mapping)
         and any(isinstance(value,Mapping) and value.get('kind')==KIND for value in effect.values())]
     if not found:return ()
+    if any(effect.get("op") == "damage" for effect in found):
+        from .spell_closure_common import is_unconditional_direct_spell_program
+
+        if not is_unconditional_direct_spell_program(program):
+            raise ValueError("A targeted color count requires its original resolving damage spell")
     from .graveyard_draw_loss import dependencies
     if any(isinstance(v, Mapping) and v.get("kind") == KIND and v.get("schema_version") == 3
            for effect in found for v in effect.values()):
@@ -239,6 +288,4 @@ def target_player_query_program_dependencies(program):
 
 
 def is_closed_target_player_query_program(program):
-    try:required=target_player_query_program_dependencies(program)
-    except (ValueError,TypeError):return False
-    return bool(required) and set(required)<=set(program.capability_dependencies)
+    return is_closed_typed_program(target_player_query_program_dependencies, program)

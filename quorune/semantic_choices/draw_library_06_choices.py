@@ -17,7 +17,6 @@ from ..semantic_runtime.draw_library_arcane_bag_runtime import (
     ARCANE_ENDEAVOR_OP,
     BAG_OF_TRICKS_CAPABILITY,
     BAG_OF_TRICKS_HANDLER_ID,
-    BAG_OF_TRICKS_NAME,
     BAG_OF_TRICKS_OP,
     ArcaneEndeavorCastIntent,
     ArcaneEndeavorDrawIntent,
@@ -25,7 +24,6 @@ from ..semantic_runtime.draw_library_arcane_bag_runtime import (
     legal_arcane_endeavor_cast_refs,
     roll_arcane_endeavor_d8s,
 )
-from .model import prepare_choice_request
 from .model import (
     AutoContinue,
     ObjectChoice,
@@ -34,6 +32,15 @@ from .model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    intent_completion,
+    prepare_choice_request,
+    reject_auto_continue_response,
+    requested_preparation,
+    require_choice_version,
+    shared_actor_source_fallback,
+    shared_require_version_actor_source,
+    shared_validate_version_and_actor,
 )
 from ..semantic_runtime.draw_library_08_runtime import (
     HURL_THROUGH_HELL_CAPABILITY,
@@ -54,16 +61,8 @@ from ..semantic_runtime.draw_library_08_runtime import (
     roll_netherese_d4,
     top_n_library_cards,
 )
-from .model import (
-    AutoContinue,
-    ObjectChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
-)
-from .model import automatic_preparation, intent_completion, requested_preparation
-from .semantic_choice_helpers_01 import shared_extract_selected_refs_895a3c83 as _extract_selected_refs
+from .response_extraction import shared_extract_nonempty_str_for_keys
+from .response_ref_lists import shared_extract_coerced_ref_tuple_for_keys, shared_extract_selected_refs_895a3c83 as _extract_selected_refs
 from ..semantic_runtime.draw_library_08_runtime import (
     MANA_COLORS,
     SPECTRAL_SEARCHLIGHT_CAPABILITY,
@@ -97,7 +96,6 @@ from ..semantic_runtime.draw_library_doomsday_doorman_runtime import (
     legal_creatures_on_battlefield,
     legal_doomsday_pool,
 )
-from .model import require_choice_version
 
 
 # === p2_b4_11_choices ===
@@ -127,11 +125,7 @@ class ArcaneEndeavorRollChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_131",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b4_11_version") != 1:
-            raise SemanticChoiceError("Arcane Endeavor effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Arcane Endeavor requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b4_11_version", "Arcane Endeavor effect version is invalid", "Arcane Endeavor requires a valid actor")
         source_ref = effect.get("_source_ref")
         if type(source_ref) is not str or not source_ref:
             raise SemanticChoiceError("Arcane Endeavor requires a valid source_ref")
@@ -242,11 +236,7 @@ class ArcaneEndeavorCastChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_131",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b4_11_version") != 1:
-            raise SemanticChoiceError("Arcane Endeavor cast effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Arcane Endeavor cast requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b4_11_version", "Arcane Endeavor cast effect version is invalid", "Arcane Endeavor cast requires a valid actor")
         source_ref = effect.get("_source_ref")
         if type(source_ref) is not str or not source_ref:
             raise SemanticChoiceError("Arcane Endeavor cast requires a valid source_ref")
@@ -373,11 +363,7 @@ class BagOfTricksChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_131",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b4_11_version") != 1:
-            raise SemanticChoiceError("Bag of Tricks effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Bag of Tricks requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b4_11_version", "Bag of Tricks effect version is invalid", "Bag of Tricks requires a valid actor")
         source_ref = effect.get("_source_ref")
         if type(source_ref) is not str or not source_ref:
             raise SemanticChoiceError("Bag of Tricks requires a valid source_ref")
@@ -392,15 +378,8 @@ class BagOfTricksChoiceHandler:
             reason="bag_of_tricks_roll_and_reveal",
         )
 
-    def complete(
-        self,
-        continuation: Any,
-        response: Mapping[str, Any],
-        query: Any,
-    ) -> SemanticChoiceCompletion:
-        raise SemanticChoiceError(
-            "Bag of Tricks handler auto-continues and does not accept responses"
-        )
+    def complete(self, continuation: Any, response: Mapping[str, Any], query: Any) -> SemanticChoiceCompletion:
+        reject_auto_continue_response("Bag of Tricks handler auto-continues and does not accept responses")
 
 
 P2_B4_11_CHOICE_HANDLERS: tuple[Any, ...] = (
@@ -713,15 +692,8 @@ class NetheresePerfectIlluminationChoiceHandler:
             reason="perfect_illumination_auto_draw",
         )
 
-    def complete(
-        self,
-        effect: Mapping[str, Any],
-        context: Any,
-        response: Any,
-    ) -> SemanticChoiceCompletion:
-        raise SemanticChoiceError(
-            "Netherese Puzzle-Ward (Perfect Illumination) has no interactive choice step"
-        )
+    def complete(self, effect: Mapping[str, Any], context: Any, response: Any) -> SemanticChoiceCompletion:
+        reject_auto_continue_response("Netherese Puzzle-Ward (Perfect Illumination) has no interactive choice step")
 
 
 P2_B4_15_CHOICE_HANDLERS = (
@@ -733,22 +705,13 @@ P2_B4_15_CHOICE_HANDLERS = (
 
 # === p2_b4_23_choices ===
 def _extract_scalar(response: Any, field_name: str) -> str:
-    if isinstance(response, Mapping):
-        if field_name in response:
-            val = response[field_name]
-        elif "choice" in response:
-            val = response["choice"]
-        elif "value" in response:
-            val = response["value"]
-        else:
-            val = None
-    elif isinstance(response, str):
-        val = response
-    else:
-        val = None
-    if not isinstance(val, str) or not val:
-        raise SemanticChoiceError(f"Expected non-empty string for {field_name}; got {response!r}")
-    return val
+    return shared_extract_nonempty_str_for_keys(
+        response,
+        (field_name, "choice", "value"),
+        first_present_key=True,
+        error_template="Expected non-empty string for {field}; got {response!r}",
+        field_name=field_name,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -941,10 +904,7 @@ class WillowduskChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation | AutoContinue:
-        require_choice_version(effect, 'p2_b4_23_version',
-                               'Unsupported p2_b4_23_version for Willowdusk, Essence Seer')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
+        actor, source_ref = shared_require_version_actor_source(effect, context, 'p2_b4_23_version', 'Unsupported p2_b4_23_version for Willowdusk, Essence Seer')
         if not actor:
             raise SemanticChoiceError("Willowdusk, Essence Seer requires an actor")
 
@@ -978,10 +938,7 @@ class WillowduskChoiceHandler:
         context: Any,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        require_choice_version(effect, 'p2_b4_23_version',
-                               'Unsupported p2_b4_23_version for Willowdusk, Essence Seer')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
+        actor, source_ref = shared_require_version_actor_source(effect, context, 'p2_b4_23_version', 'Unsupported p2_b4_23_version for Willowdusk, Essence Seer')
         candidates = set(legal_other_battlefield_creatures(context, source_ref))
 
         selected = _extract_selected_refs(response, "target_ref")
@@ -1007,27 +964,11 @@ P2_B4_23_CHOICE_HANDLERS = (
 
 # === p2_b5_27_choices ===
 def _extract_refs(response: Any, field_name: str) -> tuple[str, ...]:
-    if response is None:
-        return ()
-    if isinstance(response, str):
-        return (response,) if response else ()
-    if isinstance(response, (list, tuple)):
-        return tuple(str(item) for item in response if item is not None and str(item))
-    if isinstance(response, Mapping):
-        for key in (
-            field_name,
-            "selected_refs",
-            "chosen_refs",
-            "target_refs",
-            "refs",
-            "target_ref",
-            "object_ref",
-            "selected_ref",
-        ):
-            if key in response:
-                return _extract_refs(response[key], field_name)
-        return ()
-    raise SemanticChoiceError(f"Unsupported choice response: {type(response).__name__}")
+    return shared_extract_coerced_ref_tuple_for_keys(
+        response,
+        field_name,
+        ("selected_refs", "chosen_refs", "target_refs", "refs", "target_ref", "object_ref", "selected_ref"),
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -1061,8 +1002,7 @@ class DoomsdayChoiceHandler:
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
         if effect.get("p2_b5_27_version") != 1:
             raise SemanticChoiceError(f"Unsupported p2_b5_27_version for {DOOMSDAY_NAME}")
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         turn_seq = int(effect.get("turn_sequence", _current_turn_sequence(context)))
         choose_count = int(effect.get("choose_count", DOOMSDAY_CHOOSE_COUNT))
         pool = tuple(effect.get("legal_pool_refs") or legal_doomsday_pool(context, actor))
@@ -1127,8 +1067,7 @@ class DoomsdayChoiceHandler:
     ) -> SemanticChoiceCompletion:
         if effect.get("p2_b5_27_version") != 1:
             raise SemanticChoiceError(f"Unsupported p2_b5_27_version for {DOOMSDAY_NAME}")
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         turn_seq = int(effect.get("turn_sequence", _current_turn_sequence(context)))
         choose_count = int(effect.get("choose_count", DOOMSDAY_CHOOSE_COUNT))
         pool = tuple(effect.get("legal_pool_refs") or legal_doomsday_pool(context, actor))
@@ -1183,8 +1122,7 @@ class DoormanChoiceHandler:
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
         if effect.get("p2_b5_27_version") != 1:
             raise SemanticChoiceError(f"Unsupported p2_b5_27_version for {DOORMAN_NAME}")
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         turn_seq = int(effect.get("turn_sequence", _current_turn_sequence(context)))
         max_power = int(effect.get("max_blocker_power", DOORMAN_MAX_BLOCKER_POWER))
         forbidden_subtypes = tuple(
@@ -1250,8 +1188,7 @@ class DoormanChoiceHandler:
     ) -> SemanticChoiceCompletion:
         if effect.get("p2_b5_27_version") != 1:
             raise SemanticChoiceError(f"Unsupported p2_b5_27_version for {DOORMAN_NAME}")
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         turn_seq = int(effect.get("turn_sequence", _current_turn_sequence(context)))
         max_power = int(effect.get("max_blocker_power", DOORMAN_MAX_BLOCKER_POWER))
         forbidden_subtypes = tuple(

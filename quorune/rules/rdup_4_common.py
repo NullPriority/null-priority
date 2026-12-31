@@ -76,6 +76,31 @@ def bind_ordinal_effects(
     return branch_effects_fn(record_ordinal(host, item))
 
 
+def validate_bound_trigger_program(
+    host,
+    item,
+    effects,
+    *,
+    program_dependencies_fn,
+    expected_effects: tuple[dict, ...],
+    error_message: str,
+):
+    program = host.semantics.get(item.semantic_key) if item.semantic_key else None
+    try:
+        required = program_dependencies_fn(program) if program is not None else ()
+        if (
+            not required
+            or not set(required).issubset(program.capability_dependencies)
+            or not host.semantic_program_is_current_trusted(program)
+            or item.kind not in {"triggered_ability", "triggered_ability_copy"}
+            or tuple(thaw_value(FrozenMap(eff)) for eff in effects) != expected_effects
+        ):
+            raise ValueError(error_message)
+    except (TypeError, ValueError, KeyError) as exc:
+        raise GameRuleError(str(exc)) from exc
+    return program
+
+
 def free_cast_pairs(
     host,
     actor,

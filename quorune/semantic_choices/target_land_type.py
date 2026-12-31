@@ -5,8 +5,11 @@ from ..target_land_type_model import (
     decode_target_land_type,target_land_type_choice_fields,target_land_type_options,TargetLandTypeSettingIntent,
 )
 from ..replacement.immutable import FrozenMap
-from .model import (AutoContinue,ScalarChoice,SemanticChoiceCompletion,SemanticChoiceError,
-    SemanticChoicePreparation,SemanticChoiceRequest)
+from .model import (
+    ScalarChoice,
+    SemanticChoiceCompletion,
+    SemanticChoiceError,
+)
 from .model import automatic_preparation, intent_completion, requested_preparation
 
 _FIELDS={'op','schema_version','card','player'}

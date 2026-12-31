@@ -10,10 +10,9 @@ from __future__ import annotations
 import json
 import unittest
 from pathlib import Path
-from types import SimpleNamespace
 
 from quorune.carddb import CardDatabase
-from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, GameConfig, GameState, PlayerState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import CREATION_INTENT_TYPES, execute_creation_intent
@@ -41,6 +40,9 @@ from quorune.semantic_runtime.modal_spells_glorfindel_gorbag_runtime import (
     glorfindel_pt_bonus,
 )
 from tests.common import resolve_pinned_card_db
+from stack_item_support import make_effect_stack_item as _build_effect_stack_item
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card, seat_for_zone
+from fake_runtime_support import ConfigurableEventSink
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b6_28.json"
@@ -66,28 +68,12 @@ def _make_player(seat: str) -> PlayerState:
     return p
 
 
-class _FakeSink:
-    def __init__(self, state: GameState, card_db: CardDatabase) -> None:
-        self.state = state
-        self.card_db = card_db
-        self._event_seq = 0
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        self._event_seq += 1
-        self.state.events.append(
-            Event(
-                event_id=f"ev-{self._event_seq}",
-                revision=self._event_seq,
-                turn_sequence=self.state.turn_sequence,
-                active_player="p1",
-                phase="main1",
-                step="main1",
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
+class _FakeSink(ConfigurableEventSink):
+    _counter_attr = "_event_seq"
+    _event_id_prefix = "ev-"
+    _active_player_mode = "p1"
+    _phase = "main1"
+    _step = "main1"
 
 
 def _make_env(turn_sequence: int = 3) -> _FakeSink:
@@ -122,20 +108,17 @@ def _add_card(
     type_line: str = "",
 ) -> CardInstance:
     annotations = {"type_line": type_line} if type_line else {}
-    card = CardInstance(
+    card = _build_card_instance(
         object_id=object_id,
         ref=ref,
         oracle_id=oracle_id,
         printed_name=printed_name,
-        marked_damage=0,
-        annotations=annotations,
         zone=zone,
         owner=owner,
         controller=controller,
+        annotations=annotations,
     )
-    sink.state.cards[object_id] = card
-    sink.state.players[controller if zone == "battlefield" else owner].zones[zone].append(object_id)
-    return card
+    return place_zone_card(sink.state, card, seat=seat_for_zone(card.owner, card.controller, card.zone, 'bf_controller'), strict=True)
 
 
 def _make_stack_item(
@@ -147,18 +130,10 @@ def _make_stack_item(
     effects: list[dict],
     context_extra: dict | None = None,
 ) -> StackItem:
-    ctx = {"effects": effects}
-    if context_extra:
-        ctx.update(context_extra)
-    return StackItem(
-        ref=ref,
-        stack_id=stack_id,
-        label=ref,
-        kind="triggered_ability",
-        controller=controller,
-        source_object_id=source_object_id,
-        card_object_id=None,
-        context=ctx,
+    return _build_effect_stack_item(
+        ref=ref, stack_id=stack_id, label=ref, kind="triggered_ability",
+        controller=controller, source_object_id=source_object_id,
+        card_object_id=None, effects=effects, extra_context=context_extra,
     )
 
 

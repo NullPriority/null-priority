@@ -11,6 +11,7 @@ from ..declaration_fragments import (
 )
 from ..rules.source_references import SourceReferenceSpec
 from .public_state_queries import fixed_public_state_parts
+from .descriptor_template_common import descriptor_envelope
 
 
 CAPABILITY = 'combat.requirement.bound_static_all_blockers'
@@ -23,8 +24,7 @@ def _requirement(scope,condition):
 
 
 def _component(requirement):
-    return {'handler_id':HANDLER,'schema_version':1,'event':'characteristics.evaluate',
-        'fragment':ability_fragment_to_dict(requirement)}
+    return descriptor_envelope(HANDLER, 'characteristics.evaluate', fragment=ability_fragment_to_dict(requirement))
 
 
 def static_all_blocker_requirement_handler(text, *, source_name):
@@ -67,8 +67,7 @@ def static_all_blocker_requirement_handler(text, *, source_name):
         compiled=_conditional_target(body+'.',source_name=source_name)
         if compiled is None:return None
         target,modifier,dependencies=compiled
-        descriptor={'handler_id':FIXED_PUBLIC_STATE_CHARACTERISTICS_HANDLER_ID,'schema_version':1,
-            'event':'characteristics.evaluate','source_condition':condition.to_dict(),'target':target,'modifier':modifier}
+        descriptor=descriptor_envelope(FIXED_PUBLIC_STATE_CHARACTERISTICS_HANDLER_ID, 'characteristics.evaluate', source_condition=condition.to_dict(), target=target, modifier=modifier)
         required={*dependencies,'continuous.characteristics.fixed_public_state'}
     requirement=_requirement('attached',condition)
     return 'static-characteristics-bound-all-blocker-requirement-v2',(descriptor,_component(requirement)),tuple(sorted({

@@ -25,7 +25,6 @@ from tests.common import resolve_pinned_card_db
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
 from quorune.continuous_effect_state import expire_end_of_turn_continuous_effects
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
 from quorune.model import CardInstance, GameConfig, StackItem
 from quorune.oracle_ir import compile_oracle_card
@@ -42,7 +41,6 @@ from quorune.semantic_runtime.damage_removal_07_runtime import (
     CRUEL_REVIVAL_OP,
     CRUEL_REVIVAL_ORACLE_ID,
     P2_B3_26_INTENT_TYPES,
-    P2_B3_26_OPS,
     PHYRESIS_OUTBREAK_NAME,
     PHYRESIS_OUTBREAK_OP,
     PHYRESIS_OUTBREAK_ORACLE_ID,
@@ -51,18 +49,13 @@ from quorune.semantic_runtime.damage_removal_07_runtime import (
     bind_p2_b3_26_effect,
     execute_p2_b3_26_intent,
 )
+from session_fixture_support import make_filler_deck as _make_deck
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
+from stack_item_support import make_engine_stack_item
 
 _ROOT = Path(__file__).resolve().parents[1]
 _SPEC_PATH = _ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b3_26.json"
 _FRAGMENT_PATH = _ROOT / "local" / "cap-fragments" / "p2_sb_86.json"
-
-
-def _make_deck(name: str, commander_name: str, fill_name: str) -> DeckDefinition:
-    return DeckDefinition(
-        name,
-        [DeckEntry(commander_name, 1, "commander"), DeckEntry(fill_name, 40)],
-        [commander_name],
-    )
 
 
 def _make_3p_engine(card_db: CardDatabase) -> CommanderEngine:
@@ -85,21 +78,19 @@ def _put_card(
 ) -> CardInstance:
     rec = engine.card_db.lookup(name)
     ref = engine._next_ref("C")
-    oid = engine._stable_runtime_id("card", ref)
-    card = CardInstance(
-        object_id=oid,
+    target = getattr(engine, "state", engine)
+    card = _build_card_instance(
+        object_id=engine._stable_runtime_id("card", ref),
         ref=ref,
         oracle_id=rec.oracle_id,
         printed_name=rec.name,
         owner=owner,
-        controller=controller or owner,
+        controller=controller,
         zone=zone,
         known_to=list(engine.seats),
         revealed_to=[],
     )
-    engine.state.cards[oid] = card
-    engine.state.players[owner].zones[zone].append(oid)
-    return card
+    return place_zone_card(target, card, seat=card.owner, strict=True)
 
 
 def _make_stack_item(
@@ -110,14 +101,11 @@ def _make_stack_item(
     targets: tuple[str, ...] = (),
     source_object_id: str | None = None,
 ) -> StackItem:
-    ref = engine._next_ref("S")
-    item = StackItem(
-        stack_id=engine._stable_runtime_id("stack", ref),
-        ref=ref,
+    item = make_engine_stack_item(
+        engine,
         kind="spell",
         controller=controller,
         label=label,
-        visibility=list(engine.seats),
         targets=list(targets),
         source_object_id=source_object_id,
         card_object_id=source_object_id,

@@ -3,7 +3,7 @@
 from ..rules.depleted_pilot_tokens import (
     CAPABILITY, FIELD, MECHANIC, TEMPLATE, depleted_pilot_effects, node_capabilities, removal_cost_is_closed,
 )
-from .dependency_gate import DependencyGate, explicit_capabilities_gate
+from .capability_gate_helpers import gate_if_closed
 
 
 _TEXT = (
@@ -23,7 +23,10 @@ def depleted_pilot_token_gate(*, effects, target_schema, mechanics, active_zone,
     if not any(FIELD in effect for effect in effects):
         return None
     dependencies = node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanics)
-    if not dependencies or active_zone != "battlefield" or not removal_cost_is_closed(cost_schema):
-        return DependencyGate(blockers=(f"capability:{CAPABILITY}",))
-    return explicit_capabilities_gate(dependencies, capability_registry=capability_registry,
-                                      capability_profile=capability_profile)
+    return gate_if_closed(
+        dependencies,
+        fallback_blocker=f"capability:{CAPABILITY}",
+        capability_registry=capability_registry,
+        capability_profile=capability_profile,
+        allowed=active_zone == "battlefield" and removal_cost_is_closed(cost_schema),
+    )

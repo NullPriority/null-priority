@@ -14,9 +14,9 @@ from quorune.loyalty_usage import (
     committed_loyalty_uses, loyalty_usage_after_payment,
 )
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
 from quorune.semantic_runtime.action_permissions import CONTROLLED_LOYALTY_TWICE_CAPABILITY
 from scripts.build_test_database import build_fixture_database
+from runtime_assertion_support import assert_pilot_action_result
 
 
 OATH = "Oath of Teferi"
@@ -36,11 +36,7 @@ class OathLoyaltyUsageTests(InheritedNativeFixture, unittest.TestCase):
         native_fixture.finish_native_database(cls, db, deck_name='Loyalty usage')
 
     def act(self, game, seat, command, *, accepted=True):
-        state = authoritative_state_hash(game.state)
-        result = game.act("pilot:"+seat,command)
-        self.assertEqual(accepted,result.ok,result.summary)
-        if not accepted:
-            self.assertEqual(state,authoritative_state_hash(game.state))
+        return assert_pilot_action_result(self, game, seat, command, expected_ok=accepted)
 
     def ready(self, game, *sources, mana=None):
         for player in game.state.players.values():

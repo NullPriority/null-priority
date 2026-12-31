@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..drawing.scheduled_draw_results import schedule_next_draw_replacement
 from ..errors import GameRuleError
 from ..next_draw_replacement_model import (
@@ -11,8 +10,9 @@ from ..next_draw_replacement_model import (
     NextDrawResult,
     ResolvedNextDrawReplacement,
 )
-from ..replacement.immutable import FrozenMap, thaw_value
 from .effect_shape_walkers import nested_effects
+from .rdup_2_common import validate_field_trigger_program
+from .rdup_4_common import validate_bound_trigger_program
 
 
 FIELD = "opponent_upkeep_impulse_draw_replacement"
@@ -37,45 +37,40 @@ def instruction() -> dict:
 
 
 def program_dependencies(program) -> tuple[str, ...]:
-    if not any(FIELD in effect for effect in nested_effects((program.effects, program.handlers))):
-        return ()
-    if (
-        (program.event, program.active_zone) != (EVENT, "battlefield")
-        or thaw_value(FrozenMap(program.event_condition or {})) != CONDITION
-        or not isinstance(program.ability_id, str)
-        or not program.ability_id.startswith("trigger:")
-        or program.handlers
-        or program.trigger_limit is not None
-        or program.target_schema is not None
-        or program.cost_schema is not None
-        or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage
-        or tuple(thaw_value(FrozenMap(effect)) for effect in program.effects) != (instruction(),)
-    ):
-        raise ValueError("Opponent upkeep impulse draw replacement requires its exact untargeted upkeep trigger")
-    return DEPENDENCIES
+    return validate_field_trigger_program(
+        program,
+        field=FIELD,
+        event=EVENT,
+        event_condition=CONDITION,
+        expected_effects=(instruction(),),
+        dependencies=DEPENDENCIES,
+        error="Opponent upkeep impulse draw replacement requires its exact untargeted upkeep trigger",
+    )
 
 
 def bind_opponent_upkeep_impulse_draw_replacement(host, item, effects) -> list[dict] | None:
     if not any(FIELD in effect for effect in nested_effects(effects)):
         return None
-    program = host.semantics.get(item.semantic_key) if item.semantic_key else None
+    error_message = "Opponent upkeep impulse draw replacement lost its original ability or committed upkeep event"
+    validate_bound_trigger_program(
+        host,
+        item,
+        effects,
+        program_dependencies_fn=program_dependencies,
+        expected_effects=(instruction(),),
+        error_message=error_message,
+    )
     try:
-        required = program_dependencies(program) if program is not None else ()
         target_player = item.context.get("player")
         if (
-            not required
-            or not set(required).issubset(program.capability_dependencies)
-            or not host.semantic_program_is_current_trusted(program)
-            or item.kind not in {"triggered_ability", "triggered_ability_copy"}
-            or item.targets
+            item.targets
             or item.context.get("event") != EVENT
             or item.context.get("step") != "upkeep"
-            or tuple(thaw_value(FrozenMap(effect)) for effect in effects) != (instruction(),)
             or type(target_player) is not str
             or target_player not in host.state.players
             or target_player == item.controller
         ):
-            raise ValueError("Opponent upkeep impulse draw replacement lost its original ability or committed upkeep event")
+            raise ValueError(error_message)
     except (TypeError, ValueError, KeyError) as exc:
         raise GameRuleError(str(exc)) from exc
 

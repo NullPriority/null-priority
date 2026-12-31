@@ -3,7 +3,7 @@
 from ..replacement.immutable import FrozenMap
 from ..spell_caster_sacrifice_payment import spell_caster_sacrifice_payment_spec
 from .fixed_effect_payment import complete_fixed_payment_cost, prepare_fixed_payment_cost
-from .model import AutoContinue, SemanticChoiceCompletion, SemanticChoiceError, SemanticChoicePreparation
+from .model import SemanticChoiceCompletion, SemanticChoiceError
 from .model import automatic_preparation
 
 

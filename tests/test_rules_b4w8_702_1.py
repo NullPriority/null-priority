@@ -52,6 +52,7 @@ from quorune.rules.echo_capability_shapes import (
 )
 from quorune.rules.keyword_meta import GrantedKeywordVariableSpec, KeywordMetaError
 from native_database_fixture import native_database_teardown
+from capability_registry_support import extend_registry_with_templates
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -74,25 +75,11 @@ def _echo_record(text: str, suffix: int) -> CardRecord:
 
 
 def _registry_with_variable_echo_trusted() -> CapabilityRegistry:
-    raw = read_capability_registry_document(REGISTRY_PATH)
-    existing = next((row for row in raw["capabilities"] if row["id"] == VARIABLE_ECHO_CAPABILITY), None)
-    if existing is None:
-        template = dict(
-            next(
-                row
-                for row in raw["capabilities"]
-                if row["id"] == "trigger.keyword.echo.fixed_mana"
-            )
-        )
-        template["id"] = VARIABLE_ECHO_CAPABILITY
-        template["official_rules"] = ["702.1b", "702.30a"]
-        raw["capabilities"].append(template)
-    else:
-        existing["status"] = "trusted"
-        existing["blockers"] = []
-    registry = CapabilityRegistry(raw)
-    registry.mark_evidence_verified(load_default_capability_registry().evidence_fingerprint)
-    return registry
+    return extend_registry_with_templates(
+        REGISTRY_PATH,
+        [(VARIABLE_ECHO_CAPABILITY, "trigger.keyword.echo.fixed_mana", {"official_rules": ["702.1b", "702.30a"], "status": "trusted", "blockers": []})],
+        evidence_fingerprint=load_default_capability_registry().evidence_fingerprint,
+    )
 
 
 class VariableEchoCostTests(unittest.TestCase):

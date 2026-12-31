@@ -17,6 +17,7 @@ from .continuous_templates import (
     fixed_query_keyword_grant_handler, attached_fixed_characteristics_handler,
     fixed_public_state_characteristics_handler,
 )
+from .descriptor_template_common import descriptor_envelope
 from .fixed_resolution_characteristics import _subject
 from .fixed_target_effect_sequences import _keyword_list
 
@@ -39,10 +40,11 @@ def static_defender_permission_handler(text: str, *, source_name: str):
         return late
     fragment = ability_fragment_to_dict(DefenderAttackPermission())
     if normalized == "this creature can attack as though it didn't have defender.":
-        return ('static-defender-attack-permission-v1', {
-            'handler_id': DEFENDER_PERMISSION_HANDLER, 'schema_version': 1,
-            'event': 'continuous', 'fragment': fragment,
-        }, (DEFENDER_PERMISSION_CAPABILITY,))
+        return ('static-defender-attack-permission-v1', descriptor_envelope(
+            DEFENDER_PERMISSION_HANDLER,
+            'continuous',
+            fragment=fragment,
+        ), (DEFENDER_PERMISSION_CAPABILITY,))
     if 'until end' in text.casefold() or len(_PERMISSION.findall(text)) != 1:
         return None
     # Existing fixed keyword grammar determines subject, condition and any
@@ -93,10 +95,12 @@ def attachment_defender_permission_handler(normalized: str):
         scope = DefenderAttachmentScope.EQUIPPED_CREATURE
     else:
         return None
-    return 'declaration-current-attachment-defender-permission-v1', {
-        'handler_id': DEFENDER_ATTACHMENT_HANDLER, 'schema_version': 1,
-        'event': DEFENDER_DECLARATION_EVENT, 'permission': 'ignore_defender', 'scope': scope.value,
-    }, DEFENDER_ATTACHMENT_CAPABILITIES
+    return 'declaration-current-attachment-defender-permission-v1', descriptor_envelope(
+        DEFENDER_ATTACHMENT_HANDLER,
+        DEFENDER_DECLARATION_EVENT,
+        permission='ignore_defender',
+        scope=scope.value,
+    ), DEFENDER_ATTACHMENT_CAPABILITIES
 
 
 def declaration_defender_permission_handler(text: str, *, source_name: str):
@@ -117,11 +121,12 @@ def declaration_defender_permission_handler(text: str, *, source_name: str):
         DefenderDeclarationRule(condition)
     except ValueError:
         return None
-    return 'declaration-current-numeric-defender-permission-v1', {
-        'handler_id': DEFENDER_DECLARATION_HANDLER, 'schema_version': 1,
-        'event': DEFENDER_DECLARATION_EVENT, 'permission': 'ignore_defender',
-        'source_condition': condition.to_dict(),
-    }, (DEFENDER_DECLARATION_CAPABILITY,)
+    return 'declaration-current-numeric-defender-permission-v1', descriptor_envelope(
+        DEFENDER_DECLARATION_HANDLER,
+        DEFENDER_DECLARATION_EVENT,
+        permission='ignore_defender',
+        source_condition=condition.to_dict(),
+    ), (DEFENDER_DECLARATION_CAPABILITY,)
 
 
 def temporary_defender_permission_template(text: str, *, source_name: str,

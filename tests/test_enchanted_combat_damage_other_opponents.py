@@ -9,13 +9,11 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.event_damage_source_model import EVENT_DAMAGE_SOURCE_CONTEXT
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.event_damage_sources import ATTACHED_COMBAT_DAMAGE_CAPABILITY
 from scripts.build_test_database import build_fixture_database
+from fixture_db_support import attach_fixture_db_deck
 
 CARD = "Super State"
 PROFILE = "commander_review"
@@ -33,12 +31,7 @@ class EnchantedCombatDamageOtherOpponentsTests(InheritedNativeFixture, TestCase)
         cls.temporary = TemporaryDirectory()
         database = Path(cls.temporary.name) / "enchanted-combat-damage.sqlite3"
         build_fixture_database([ROOT / "tests" / "fixtures" / path for path in FIXTURES], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Enchanted creature damage", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+        attach_fixture_db_deck(cls, database, 'Enchanted creature damage')
 
     def lives(self, game):
         return tuple(game.state.players[seat].life for seat in "ABCD")

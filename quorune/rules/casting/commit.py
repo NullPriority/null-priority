@@ -12,7 +12,7 @@ from .zone_cost_commit import (
     _resolve_fixed_zone_change_additional_cost,
 )
 from .whole_zone_costs import commit_whole_zone_costs
-from .colored_hand_credit import commit_hand_credit_payment, hand_credit_reserved_ids, selected_hand_credit_objects
+from .colored_hand_credit import commit_hand_credit_payment, selected_hand_credit_objects
 from ...impending_model import impending_payment_context
 from ..paid_alternative_cast_facts import paid_alternative_cast_context
 from ...scalar_effect_amount_model import (
@@ -236,6 +236,7 @@ class _AdditionalCostCommit:
     paid_sacrifice_characteristics: PaidSacrificeCharacteristics | None = None
     paid_discard_reveals: set[str] = field(default_factory=set)
     beheld_linked_exile: tuple[str, Any] | None = None
+    delve_linked_exile: list[Any] = field(default_factory=list)
     deferred_event_arrivals: dict[tuple[str, str], tuple[str, int, str, dict[str, int]]] = field(default_factory=dict)
 
 
@@ -1096,6 +1097,14 @@ def _mark_compleated_choices(card, record, option):
         }
 
 
+def _spell_mana_colors(spent: Mapping[str, int]) -> tuple[str, ...]:
+    return tuple(
+        color
+        for color in "WUBRG"
+        if type(spent.get(color, 0)) is int and spent.get(color, 0) > 0
+    )
+
+
 def _create_spell_item(
     host: CastCommitHost,
     proposal: CastProposal,
@@ -1115,6 +1124,9 @@ def _create_spell_item(
         card.annotations.pop("temporary_play_permission", None)
     if existing_item is None:
         from ...opponent_library_exile import consume_free_one_batch
+        from ..random_hand_exile_cast import commit_cast as commit_random_hand_exile_cast
+        if card.zone == "exile":
+            commit_random_hand_exile_cast(host.state, proposal.seat, card)
         consume_free_one_batch(host.state, proposal.seat, card)
         from ..memory_vampire import (
             MEMORY_VAMPIRE_MARKER_FIELD,
@@ -1238,11 +1250,7 @@ def _create_spell_item(
         notes=str(details.get("note") or ""),
         default_destination=destination,
         visibility=list(host.seats),
-        mana_colors_spent=tuple(
-            color
-            for color in "WUBRG"
-            if type(spent.get(color, 0)) is int and spent.get(color, 0) > 0
-        ),
+        mana_colors_spent=_spell_mana_colors(spent),
         mana_spent_counts=capture_spell_mana_counts(host.state.spell_mana_counts_version,card,spent),
         context={**declared_spell_context(proposal,details,selected_option,costs,
             provenance=_cast_provenance_context(proposal,spent,state=host.state,record=record,card=card),
@@ -1491,6 +1499,9 @@ def _dispatch_cast_events(
         host.state.players[proposal.seat].stats, host.state.turn_sequence,
         type_line=cast_type_line, object_kind=card.object_kind,
     )
+    from ..convoke_cast_triggers import committed_keywords
+
+    cast_keywords = committed_keywords(host, proposal, card, program, item, effective_spell, cast_type_line)
     cast_colors = tuple(effective_spell.get("colors") or ())
     mana_cost = str(effective_spell.get("mana_cost") or "")
     has_x_cost = "{X}" in mana_cost.upper()
@@ -1523,8 +1534,7 @@ def _dispatch_cast_events(
     from ..x_cost_spell_history import X_COST_SPELL_NUMBER_CONTEXT, record_x_cost_spell_cast
 
     x_cost_spell_ordinal = record_x_cost_spell_cast(host.state, proposal.seat, mana_cost)
-    from ...semantic_runtime.draw_library_03_runtime import record_peri_brown_historic_cast
-    record_peri_brown_historic_cast(host.state, proposal.seat, cast_type_line)
+    _record_spell_characteristic_history(host, proposal, cast_type_line)
     lifecycle = item.context.get(FIXED_CAST_LIFECYCLE_CONTEXT_FIELD)
     if isinstance(lifecycle, Mapping) and lifecycle.get("kind") == FixedCastLifecycleKind.WARP.value:
         from ...turn_history import record_warped_spell
@@ -1572,7 +1582,7 @@ def _dispatch_cast_events(
         has_x_cost="{X}" in mana_cost.upper(),
         has_adventure=getattr(host.card_record(card), "layout", None)
         == "adventure",
-        keywords=tuple(effective_spell.get("keywords") or ()),
+        keywords=cast_keywords,
         phase=host.state.phase,
         targets=tuple(item.targets),
         creature_target_controllers=cast_creature_target_controllers(host, item),
@@ -1959,7 +1969,7 @@ def _revalidate_cast_contracts(
     except ValueError as exc:
         raise CastProposalError(str(exc), reason='stale_multikicker_contract') from exc
     try:
-        validate_replicate_commit(host, card, selected_option)
+        validate_replicate_commit(host, card, selected_option, seat=proposal.seat, cast_type_line=proposal.type_line)
     except ValueError as exc:
         raise CastProposalError(str(exc), reason='stale_replicate_contract') from exc
     try:
@@ -2077,11 +2087,9 @@ def _revalidate_cast_contracts(
         fixed_taps=validate_fixed_tap_payment(host,proposal.seat,card,selected_option)
         if not {c.ref for c in fixed_taps}<=set(proposal.tap_cost_refs):raise ValueError('Fixed tap reservation changed')
     except ValueError as exc:raise CastProposalError(str(exc),reason='stale_fixed_tap_cost') from exc
-    from .waterbend_costs import validate_cast_waterbend
-    try:
-        waterbend_cards=validate_cast_waterbend(host,proposal.seat,card,selected_option)
-        if not {c.ref for c in waterbend_cards}<=set(proposal.tap_cost_refs):raise ValueError('Waterbend reservation changed')
-    except ValueError as exc:raise CastProposalError(str(exc),reason='stale_waterbend_cost') from exc
+    from .payment_finalization import revalidate_cast_tap_reservations
+
+    revalidate_cast_tap_reservations(host, proposal, card, selected_option)
     return selected_option
 
 
@@ -2264,7 +2272,8 @@ def _prepare_cast_announcement(host, proposal, card, record, program, selected_o
         prepared_item.context.update(foretell_context or {})
         host.state.stack.append(prepared_item)
         pending_effects = PendingNextSpellReservation.reserve(host, proposal, card, type_line=proposal.type_line)
-        pending_effects.attach(host, proposal, card, consume=False)
+        from ...next_spell_costs import attach_reserved_spell_grants
+        attach_reserved_spell_grants(pending_effects, host, proposal, card, consume=False)
         placement = _PlacedSpell(prepared_item, card.logical_object_id, prepared_item.stack_id,
                                  _PlacedSpell.capture(prepared_item), payment)
         observe_cast_source_placement(host, prepared_item)
@@ -2451,7 +2460,9 @@ def _commit_cast_costs_and_stack_body(
     spend_context = spell_payment_colors(host, proposal.seat, card, spend_context, option=selected_option, origin=payment_origin)
     from .splice_costs import announce_splice_sources
     spliced_cards = announce_splice_sources(host, proposal, card, selected_option)
-    excluded = {card.object_id, *(payment_card.object_id for payment_card in tap_cards)} | hand_credit_reserved_ids(selected_option)
+    from .payment_finalization import bind_paid_zone_and_convoke_costs, cast_payment_exclusions, commit_cast_flash_taps
+
+    excluded = cast_payment_exclusions(host, proposal, card, selected_option, tap_cards)
     blight_payment = prepare_blight_cast_payment(host, proposal, selected_option, response)
     prior_next_spell_uncounterable = bool(
         host.state.players[proposal.seat].stats.get("next_spell_uncounterable", False)
@@ -2470,6 +2481,7 @@ def _commit_cast_costs_and_stack_body(
     from ..convoked_connive import committed_convoker_context
 
     committed_taps = _commit_tap_costs(host, proposal, card)
+    commit_cast_flash_taps(host, proposal, card, selected_option)
     convoked_connive_context = committed_convoker_context(host, program, selected_option, committed_taps, proposal.seat)
     _pay_cast_choice_life_costs(host, proposal, card, selected_option)
     validate_payment()
@@ -2559,10 +2571,7 @@ def _commit_cast_costs_and_stack_body(
     )
     current_payment = _StackPayment.capture(item)
     commit_reveal_additional_costs(host,proposal,card,item,selected_option)
-    if costs.beheld_linked_exile is not None:
-        from ...beheld_exile_state import bind_paid_beheld_exile
-
-        bind_paid_beheld_exile(item, card, costs.beheld_linked_exile)
+    bind_paid_zone_and_convoke_costs(host, item, card, selected_option, committed_taps, proposal.seat, costs)
     from .behold_costs import commit_behold_additional_costs
     beheld = commit_behold_additional_costs(host, proposal, card, item, selected_option)
     if beheld is not None:
@@ -2584,9 +2593,9 @@ def _commit_cast_costs_and_stack_body(
     if prepared_item is None:
         host.state.stack.append(item)
         from .spell_context import PendingNextSpellReservation
-        PendingNextSpellReservation.reserve(host, proposal, card, type_line=proposal.type_line).attach(
-            host, proposal, card, consume=True,
-        )
+        from ...next_spell_costs import attach_reserved_spell_grants
+        reserved = PendingNextSpellReservation.reserve(host, proposal, card, type_line=proposal.type_line)
+        attach_reserved_spell_grants(reserved, host, proposal, card, consume=True)
     commit_cast_permissions(host, item, card, proposal, selected_option)
     if 'waterbend_payment' in selected_option:
         from ...waterbend import WaterbendPayment
@@ -2634,3 +2643,15 @@ __all__ = [
     "project_process_draw_for_viewer",
     "queue_deferred_process_draw_event",
 ]
+
+
+def _record_spell_characteristic_history(host, proposal, cast_type_line):
+    from ...semantic_runtime.draw_library_03_runtime import record_peri_brown_historic_cast
+    record_peri_brown_historic_cast(host.state, proposal.seat, cast_type_line)
+    from ..first_face_down_cast_discount import record_face_down_creature_spell_cast
+    record_face_down_creature_spell_cast(
+        host.state,
+        proposal.seat,
+        cast_method=thaw_json(proposal.details).get("cast_method"),
+        type_line=cast_type_line,
+    )

@@ -1,13 +1,11 @@
 """Compile one complete controller cast-triggered public opponent prefix."""
 
-from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..native_rules import native
 from ..rules import opponent_land_prefix as rules
 from ..rules.source_references import SourceReferenceSpec
 from . import regex_working_set as re
-from .dependency_gate import explicit_capabilities_gate
 from .fixed_numbers import fixed_number
-from .ir_model import OracleNode, append_residual
+from .gated_node import build_gated_triggered_node
 
 _COMBAT_TARGET_LAND_PREFIX = re.compile(
     r"^Whenever (?P<subject>.+?) deals combat damage to a player, that player reveals cards from the top "
@@ -20,16 +18,14 @@ _COMBAT_TARGET_LAND_PREFIX = re.compile(
 def opponent_land_prefix_node(*, node_id, line, material_line, span, card_name="",
                               capability_registry, capability_profile, residuals):
     if native.matches_opponent_land_prefix_trigger(material_line):
-        gate = explicit_capabilities_gate(rules.DEPENDENCIES, capability_registry=capability_registry,
-                                         capability_profile=capability_profile)
-        blockers = gate.blocked_residuals(residuals, text=line, span=span,
-            reason="All opponent prefixes require their complete public reveal and simultaneous movement authority",)
-        closure = gate.closure
-        return OracleNode(node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
-            event="spell.cast", event_condition=rules.condition(), effects=(rules.effect(),), lowerable=True,
-            exact=not blockers, template_id=rules.TEMPLATE, runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
-            residual_ids=blockers, capability_dependencies=gate.capabilities, capability_closure=closure.reachable if closure else (),
-            capability_profile=closure.profile if closure else None, capability_fingerprint=closure.fingerprint if closure else None)
+        return build_gated_triggered_node(
+            node_id=node_id, line=line, span=span,
+            dependencies=rules.DEPENDENCIES, capability_registry=capability_registry,
+            capability_profile=capability_profile, residuals=residuals,
+            event="spell.cast", event_condition=rules.condition(),
+            reason="All opponent prefixes require their complete public reveal and simultaneous movement authority",
+            template_id=rules.TEMPLATE, effects=(rules.effect(),),
+        )
     match = _COMBAT_TARGET_LAND_PREFIX.fullmatch(" ".join(material_line.split()))
     if match is None:
         return None
@@ -39,17 +35,11 @@ def opponent_land_prefix_node(*, node_id, line, material_line, span, card_name="
     land_count = fixed_number(match["count"])
     if land_count is None or land_count < 1:
         return None
-    gate = explicit_capabilities_gate(rules.TARGET_DEPENDENCIES, capability_registry=capability_registry,
-                                      capability_profile=capability_profile)
-    blockers = gate.blocked_residuals(residuals, text=line, span=span,
-        reason="Combat target land prefix requires complete public reveal and simultaneous movement authority",)
-    closure = gate.closure
-    return OracleNode(node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
+    return build_gated_triggered_node(
+        node_id=node_id, line=line, span=span,
+        dependencies=rules.TARGET_DEPENDENCIES, capability_registry=capability_registry,
+        capability_profile=capability_profile, residuals=residuals,
         event="damage.dealt.self", event_condition=rules.target_condition(),
-        effects=(rules.target_effect(land_count),), lowerable=True,
-        exact=not blockers, template_id=rules.TARGET_TEMPLATE,
-        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
-        residual_ids=blockers, capability_dependencies=gate.capabilities,
-        capability_closure=closure.reachable if closure else (),
-        capability_profile=closure.profile if closure else None,
-        capability_fingerprint=closure.fingerprint if closure else None)
+        reason="Combat target land prefix requires complete public reveal and simultaneous movement authority",
+        template_id=rules.TARGET_TEMPLATE, effects=(rules.target_effect(land_count),),
+    )

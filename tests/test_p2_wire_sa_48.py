@@ -1,5 +1,4 @@
 from __future__ import annotations
-from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -10,6 +9,10 @@ from quorune.compiler.p2_face_registry import discover_p2_face_handlers
 # Constants migrated from retired quorune.compiler.p2_wire_sa_48 to p2_wire_specs/sa_43_56.json.
 import json as _sa_json
 from pathlib import Path as _sa_Path
+from wire_assertion_support import (
+    assert_expected_node_capability_dependencies,
+    assert_missing_and_none_registry_fail_closed,
+)
 
 _SA_SPEC_HANDLERS = {h["handler_id"]: h for h in _sa_json.loads((_sa_Path(__file__).resolve().parent.parent / "quorune" / "compiler" / "p2_wire_specs" / "sa_43_56.json").read_text(encoding="utf-8"))["handlers"]}
 HAMMERHEAD_BOUNCE_CAPS: tuple[str, ...] = tuple(_SA_SPEC_HANDLERS["sa-48-hammerhead-tyrant"]["nodes"][0]["capability_deps"])
@@ -29,7 +32,7 @@ LIER_FLASHBACK_CAPS: tuple[str, ...] = tuple(_SA_SPEC_HANDLERS["sa-48-lier-disci
 LIER_FLASHBACK_DEPS = ('casting.flashback.target_printed_mana_until_cleanup', 'stack.counter.prohibition.fixed_query_static', 'zone.change.destination_replacement')
 from quorune.errors import GameRuleError
 from quorune.oracle_ir import compile_oracle_card, generated_programs
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.p2_sa_48 import (
     ALREADY_EXACT_CARDS,
     CAPABILITY_HAMMERHEAD_BOUNCE,
@@ -52,8 +55,8 @@ from quorune.rules.p2_sa_48 import (
     resolve_myriad_tokens,
     spell_mana_value,
 )
-from capability_registry_fixture import wire_capability_entry
 from common import resolve_pinned_card_db
+from capability_registry_support import build_wired_capability_registry
 
 _PINNED_DB = resolve_pinned_card_db()
 _DEFAULT_REGISTRY_PATH = (
@@ -72,69 +75,38 @@ _NEW_CAPS: tuple[tuple[str, str, tuple[str, ...], tuple[str, ...]], ...] = (
 
 
 def _registry_with_fragment_caps() -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    caps = list(raw["capabilities"])
-    existing_ids = {entry["id"] for entry in caps}
-    for card_name, cap_id, deps, rules in _NEW_CAPS:
-        if cap_id in existing_ids:
-            continue
-        caps.append(
-            wire_capability_entry(
-                cap_id=cap_id,
-                official_rules=list(rules),
-                dependencies=list(deps),
-                implementation_components=[
-                    "quorune.compiler.p2_wire_sa_48",
-                    "quorune.rules.p2_sa_48",
-                ],
-                summary=f"Dedicated p2-sa-48 lowering for {card_name}.",
-                inputs=["oracle text matching canonical p2-sa-48 clause"],
-                positive_tests=["test_p2_wire_sa_48_all_cards_exact_with_caps"],
-                negative_tests=["test_p2_wire_sa_48_fail_closed_without_caps_or_none"],
-                interaction_tests=["test_p2_wire_sa_48_preserves_already_exact_nodes_and_card"],
-                multiplayer_tests=["test_p2_wire_sa_48_rulings_ironwill_forger"],
-                privacy_tests=["test_p2_wire_sa_48_rulings_lier"],
-                replay_tests=["test_p2_wire_sa_48_generated_programs_contract"],
-                dependency_fail_closed_rationale="Verified by explicit_capabilities_gate in p2_wire_sa_48.",
-            )
-        )
-    raw["capabilities"] = caps
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
+    return build_wired_capability_registry(
+        _DEFAULT_REGISTRY_PATH,
+        _NEW_CAPS,
+        implementation_components=['quorune.compiler.p2_wire_sa_48', 'quorune.rules.p2_sa_48'],
+        summary_template='Dedicated p2-sa-48 lowering for {card_name}.',
+        inputs=['oracle text matching canonical p2-sa-48 clause'],
+        positive_tests=['test_p2_wire_sa_48_all_cards_exact_with_caps'],
+        negative_tests=['test_p2_wire_sa_48_fail_closed_without_caps_or_none'],
+        interaction_tests=['test_p2_wire_sa_48_preserves_already_exact_nodes_and_card'],
+        multiplayer_tests=['test_p2_wire_sa_48_rulings_ironwill_forger'],
+        privacy_tests=['test_p2_wire_sa_48_rulings_lier'],
+        replay_tests=['test_p2_wire_sa_48_generated_programs_contract'],
+        dependency_fail_closed_rationale='Verified by explicit_capabilities_gate in p2_wire_sa_48.',
+    )
 
 
 def _registry_without_cap(missing_cap: str) -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    caps = [entry for entry in raw["capabilities"] if entry["id"] != missing_cap]
-    existing_ids = {entry["id"] for entry in caps}
-    for card_name, cap_id, deps, rules in _NEW_CAPS:
-        if cap_id == missing_cap or cap_id in existing_ids:
-            continue
-        caps.append(
-            wire_capability_entry(
-                cap_id=cap_id,
-                official_rules=list(rules),
-                dependencies=list(deps),
-                implementation_components=[
-                    "quorune.compiler.p2_wire_sa_48",
-                    "quorune.rules.p2_sa_48",
-                ],
-                summary=f"Dedicated p2-sa-48 lowering for {card_name}.",
-                inputs=["oracle text matching canonical p2-sa-48 clause"],
-                positive_tests=["test_p2_wire_sa_48_all_cards_exact_with_caps"],
-                negative_tests=["test_p2_wire_sa_48_fail_closed_without_caps_or_none"],
-                interaction_tests=["test_p2_wire_sa_48_preserves_already_exact_nodes_and_card"],
-                multiplayer_tests=["test_p2_wire_sa_48_rulings_ironwill_forger"],
-                privacy_tests=["test_p2_wire_sa_48_rulings_lier"],
-                replay_tests=["test_p2_wire_sa_48_generated_programs_contract"],
-                dependency_fail_closed_rationale="Verified by explicit_capabilities_gate in p2_wire_sa_48.",
-            )
-        )
-    raw["capabilities"] = caps
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
+    return build_wired_capability_registry(
+        _DEFAULT_REGISTRY_PATH,
+        _NEW_CAPS,
+        implementation_components=['quorune.compiler.p2_wire_sa_48', 'quorune.rules.p2_sa_48'],
+        summary_template='Dedicated p2-sa-48 lowering for {card_name}.',
+        inputs=['oracle text matching canonical p2-sa-48 clause'],
+        positive_tests=['test_p2_wire_sa_48_all_cards_exact_with_caps'],
+        negative_tests=['test_p2_wire_sa_48_fail_closed_without_caps_or_none'],
+        interaction_tests=['test_p2_wire_sa_48_preserves_already_exact_nodes_and_card'],
+        multiplayer_tests=['test_p2_wire_sa_48_rulings_ironwill_forger'],
+        privacy_tests=['test_p2_wire_sa_48_rulings_lier'],
+        replay_tests=['test_p2_wire_sa_48_generated_programs_contract'],
+        dependency_fail_closed_rationale='Verified by explicit_capabilities_gate in p2_wire_sa_48.',
+        exclude=missing_cap,
+    )
 
 
 class P2WireSA48Tests(unittest.TestCase):
@@ -162,15 +134,9 @@ class P2WireSA48Tests(unittest.TestCase):
             "Kaya, Geist Hunter": (0, KAYA_PLUS_ONE_CAPS),
             "Lier, Disciple of the Drowned": (1, LIER_FLASHBACK_CAPS),
         }
-        for name, (node_idx, caps) in expected_caps.items():
-            ir = self._compile(name, self.reg_with_caps)
-            face = ir.faces[0]
-            self.assertTrue(face.exact, f"{name} should be exact with fragment caps")
-            self.assertEqual(face.residuals, ())
-            node = face.nodes[node_idx]
-            self.assertTrue(node.exact)
-            self.assertFalse(node.lowerable)
-            self.assertEqual(set(node.capability_dependencies), set(caps))
+        assert_expected_node_capability_dependencies(
+            self, self._compile, self.reg_with_caps, expected_caps
+        )
         kaya = self._compile("Kaya, Geist Hunter", self.reg_with_caps).faces[0]
         self.assertEqual(set(kaya.nodes[1].capability_dependencies), set(KAYA_MINUS_TWO_CAPS))
         self.assertEqual(set(kaya.nodes[2].capability_dependencies), set(KAYA_MINUS_SIX_CAPS))
@@ -206,18 +172,9 @@ class P2WireSA48Tests(unittest.TestCase):
             ("Kaya, Geist Hunter", CAPABILITY_KAYA_MINUS_SIX),
             ("Lier, Disciple of the Drowned", CAPABILITY_LIER_FLASHBACK),
         )
-        for name, missing_cap in checks:
-            ir_missing = self._compile(name, _registry_without_cap(missing_cap))
-            face_missing = ir_missing.faces[0]
-            self.assertFalse(face_missing.exact, f"{name} must fail closed when {missing_cap} is missing")
-            blockers = {b for r in face_missing.residuals for b in r.blockers}
-            self.assertIn(f"capability:missing:{missing_cap}", blockers)
-
-            ir_none = self._compile(name, None)
-            face_none = ir_none.faces[0]
-            self.assertFalse(face_none.exact, f"{name} must fail closed when registry is None")
-            none_blockers = {b for r in face_none.residuals for b in r.blockers}
-            self.assertIn(f"capability:{missing_cap}", none_blockers)
+        assert_missing_and_none_registry_fail_closed(
+            self, self._compile, _registry_without_cap, checks
+        )
 
         self.assertTrue(CAPABILITY_KAYA_PLUS_ONE in KAYA_ALL_CAPS)
         self.assertTrue(CAPABILITY_KAYA_MINUS_TWO in KAYA_ALL_CAPS)

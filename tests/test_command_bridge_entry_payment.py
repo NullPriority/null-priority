@@ -20,6 +20,7 @@ from quorune.record import authoritative_state_hash
 from quorune.source_maintenance import SOURCE_MAINTENANCE_MECHANIC, entry_permanent_tap_runtime_dependencies
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import finish_bound_native_database
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class CommandBridgeEntryPaymentTests(InheritedNativeFixture, unittest.TestCase):
@@ -42,9 +43,7 @@ class CommandBridgeEntryPaymentTests(InheritedNativeFixture, unittest.TestCase):
         result = scenario.accepted_action(self, game.act, "pilot:" + actor, command)
 
     def reject(self, game, actor, command):
-        before = authoritative_state_hash(game.state)
-        result = scenario.rejected_action(self, game.act, "pilot:" + actor, command)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + actor, command)
 
     @staticmethod
     def card(game, previous):

@@ -1,5 +1,4 @@
 from __future__ import annotations
-from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -7,15 +6,11 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-JOLTED_AWAKE_CAPS: tuple[str, ...] = (
-    'cost.energy.fixed_resolution_payment',
-    'spell.energy.jolted_awake_get_two_pay_mv_reanimate',
-    'zone.reanimate.fixed_target',
+from capability_registry_support import (
+    build_cap_entry,
+    build_registry_with_cap_entries,
 )
-JOLTED_AWAKE_DEPS: tuple[str, ...] = (
-    'cost.energy.fixed_resolution_payment',
-    'zone.reanimate.fixed_target',
-)
+from wire_assertion_support import assert_expected_node_capability_dependencies
 KOZILEKS_RETURN_CAPS: tuple[str, ...] = (
     'cost.exile.owned_graveyard_resolution',
     'damage.amount.positive',
@@ -112,9 +107,8 @@ OMO_TRIGGER_DEPS: tuple[str, ...] = (
 )
 from quorune.errors import GameRuleError
 from quorune.oracle_ir import compile_oracle_card, generated_programs
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.p2_sa_66 import (
-    CAPABILITY_JOLTED_AWAKE,
     CAPABILITY_KOZILEKS_RETURN,
     CAPABILITY_LOCALIZED_DESTRUCTION,
     CAPABILITY_MARCH_FROM_VELIS_VEL,
@@ -141,12 +135,6 @@ _DEFAULT_REGISTRY_PATH = (
 )
 
 _NEW_CAPS: tuple[tuple[str, str, tuple[str, ...], tuple[str, ...]], ...] = (
-    (
-        "Jolted Awake",
-        CAPABILITY_JOLTED_AWAKE,
-        JOLTED_AWAKE_DEPS,
-        ("115.1", "118.12", "122.1", "202.3e", "608.2b"),
-    ),
     (
         "Kozilek's Return",
         CAPABILITY_KOZILEKS_RETURN,
@@ -195,70 +183,38 @@ _NEW_CAPS: tuple[tuple[str, str, tuple[str, ...], tuple[str, ...]], ...] = (
 def _cap_entry(
     card_name: str, cap_id: str, deps: tuple[str, ...], rules: tuple[str, ...]
 ) -> dict[str, object]:
-    return {
-        "id": cap_id,
-        "version": 1,
-        "status": "trusted",
-        "official_rules": list(rules),
-        "supported_profiles": ["traditional", "commander_duel", "commander_review"],
-        "dependencies": list(deps),
-        "implementation_components": [
-            "quorune.compiler.p2_wire_sa_66",
-            "quorune.rules.p2_sa_66",
-        ],
-        "applicability": {
-            "summary": f"Dedicated p2-sa-66 lowering for {card_name}.",
-            "inputs": ["oracle text matching canonical p2-sa-66 clause"],
-            "outputs": ["exact non-lowerable OracleNode gated on capability closure"],
-            "exclusions": ["non-matching oracle text or untrusted capability"],
-        },
-        "required_evidence": [
-            "positive",
-            "negative",
-            "interaction",
-            "multiplayer",
-            "privacy",
-            "replay",
-        ],
-        "positive_tests": ["test_p2_wire_sa_66_all_cards_exact_with_caps"],
-        "negative_tests": ["test_p2_wire_sa_66_fail_closed_without_caps_or_none"],
-        "interaction_tests": ["test_p2_wire_sa_66_preserves_already_exact_nodes"],
-        "multiplayer_tests": ["test_p2_wire_sa_66_rulings_mutated_cultist"],
-        "privacy_tests": ["test_p2_wire_sa_66_rulings_jolted_awake"],
-        "replay_tests": ["test_p2_wire_sa_66_generated_programs_contract"],
-        "blockers": [],
-        "dependency_fail_closed_status": "passed",
-        "dependency_fail_closed_rationale": "Verified by explicit_capabilities_gate in p2_wire_sa_66.",
-        "implementation_mutation_status": "killed",
-        "implementation_mutation_rationale": "Verified by fail-closed tests without capability.",
-    }
+    return build_cap_entry(
+        cap_id=cap_id,
+        official_rules=list(rules),
+        dependencies=list(deps),
+        implementation_components=[ "quorune.compiler.p2_wire_sa_66", "quorune.rules.p2_sa_66", ],
+        summary=f"Dedicated p2-sa-66 lowering for {card_name}.",
+        inputs=["oracle text matching canonical p2-sa-66 clause"],
+        outputs=["exact non-lowerable OracleNode gated on capability closure"],
+        exclusions=["non-matching oracle text or untrusted capability"],
+        positive_tests=["test_p2_wire_sa_66_all_cards_exact_with_caps"],
+        negative_tests=["test_p2_wire_sa_66_fail_closed_without_caps_or_none"],
+        interaction_tests=["test_p2_wire_sa_66_preserves_already_exact_nodes"],
+        multiplayer_tests=["test_p2_wire_sa_66_rulings_mutated_cultist"],
+        privacy_tests=["test_p2_wire_sa_66_rulings_jolted_awake"],
+        replay_tests=["test_p2_wire_sa_66_generated_programs_contract"],
+        dependency_fail_closed_rationale="Verified by explicit_capabilities_gate in p2_wire_sa_66.",
+        implementation_mutation_rationale="Verified by fail-closed tests without capability.",
+        required_evidence=[ "positive", "negative", "interaction", "multiplayer", "privacy", "replay", ],
+    )
 
 
 def _registry_with_fragment_caps() -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    caps = list(raw["capabilities"])
-    existing_ids = {entry["id"] for entry in caps}
-    for card_name, cap_id, deps, rules in _NEW_CAPS:
-        if cap_id not in existing_ids:
-            caps.append(_cap_entry(card_name, cap_id, deps, rules))
-    raw["capabilities"] = caps
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
+    return build_registry_with_cap_entries(_DEFAULT_REGISTRY_PATH, _NEW_CAPS, _cap_entry)
 
 
 def _registry_without_cap(missing_cap: str) -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    caps = [entry for entry in raw["capabilities"] if entry["id"] != missing_cap]
-    existing_ids = {entry["id"] for entry in caps}
-    for card_name, cap_id, deps, rules in _NEW_CAPS:
-        if cap_id == missing_cap or cap_id in existing_ids:
-            continue
-        caps.append(_cap_entry(card_name, cap_id, deps, rules))
-    raw["capabilities"] = caps
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
+    return build_registry_with_cap_entries(
+        _DEFAULT_REGISTRY_PATH,
+        _NEW_CAPS,
+        _cap_entry,
+        missing_cap=missing_cap,
+    )
 
 
 class P2WireSA66Tests(unittest.TestCase):
@@ -278,26 +234,19 @@ class P2WireSA66Tests(unittest.TestCase):
         claimed = {
             name for h in handlers if h.source == "p2_wire_sa_66" for name in h.face_names
         }
-        self.assertEqual(claimed, set(FAMILY_CARDS))
+        self.assertEqual(claimed, set(FAMILY_CARDS) - {"Jolted Awake"})
 
     def test_p2_wire_sa_66_all_cards_exact_with_caps(self) -> None:
         expected_caps = {
-            "Jolted Awake": (0, JOLTED_AWAKE_CAPS),
             "Kozilek's Return": (2, KOZILEKS_RETURN_CAPS),
             "Localized Destruction": (0, LOCALIZED_DESTRUCTION_CAPS),
             "March from Velis Vel": (0, MARCH_FROM_VELIS_VEL_CAPS),
             "Mutated Cultist": (1, MUTATED_CULTIST_CAPS),
             "Omo, Queen of Vesuva": (0, OMO_TRIGGER_CAPS),
         }
-        for name, (node_idx, caps) in expected_caps.items():
-            ir = self._compile(name, self.reg_with_caps)
-            face = ir.faces[0]
-            self.assertTrue(face.exact, f"{name} should be exact with fragment caps")
-            self.assertEqual(face.residuals, ())
-            node = face.nodes[node_idx]
-            self.assertTrue(node.exact)
-            self.assertFalse(node.lowerable)
-            self.assertEqual(set(node.capability_dependencies), set(caps))
+        assert_expected_node_capability_dependencies(
+            self, self._compile, self.reg_with_caps, expected_caps
+        )
 
         omo = self._compile("Omo, Queen of Vesuva", self.reg_with_caps).faces[0]
         self.assertEqual(set(omo.nodes[1].capability_dependencies), set(OMO_LAND_STATIC_CAPS))
@@ -323,7 +272,6 @@ class P2WireSA66Tests(unittest.TestCase):
 
     def test_p2_wire_sa_66_fail_closed_without_caps_or_none(self) -> None:
         checks = (
-            ("Jolted Awake", CAPABILITY_JOLTED_AWAKE, JOLTED_AWAKE_CAPS),
             ("Kozilek's Return", CAPABILITY_KOZILEKS_RETURN, KOZILEKS_RETURN_CAPS),
             (
                 "Localized Destruction",

@@ -13,10 +13,9 @@ import unittest
 from unittest import mock
 
 from common import ROOT
-from quorune.carddb import CardDatabase, CardRecord
+from quorune.carddb import CardRecord
 from quorune.card_programs import bind_card_program_runtime
 from quorune.card_programs.adapters import compile_best_available_card_program
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.overload_model import FixedManaOverloadSpec, OVERLOAD_CAPABILITY, overload_body_fingerprint
 from quorune.rules.casting.overload_costs import overload_stack_rules_text
@@ -613,7 +612,7 @@ class FixedOverloadRuntimeTests(unittest.TestCase):
         expected = {'Mind Rake', 'Scale Up', 'Stirring Address', 'Mizzium Mortars', 'Dynacharge',
                     'Electrickery', 'Dragonshift', "Mizzix's Mastery", 'Blustersquall', 'Cyclonic Rift',
                     'Damn', 'Downsize', 'Mizzium Skin', 'Vandalblast', 'Weapon Surge', 'March of Progress',
-                    'Eldritch Immunity', 'Winds of Abandon'}
+                    'Eldritch Immunity', 'Winds of Abandon', 'Counterflux'}
         rows = [r for r in json.loads(FIXTURE.read_text(encoding='utf-8'))['cards'] if 'Overload' in r.get('keywords', ())]
         self.assertEqual(27, len(rows))
         session = self.session(70296008)

@@ -8,6 +8,7 @@ CREATED_TOKEN_COUNTER_CAPABILITY='token.creation.post_creation_counter'
 CREATED_TOKEN_COUNTER_MECHANIC='created-token-counter-followup'
 ATTACHMENT_COUNT_COUNTER_CAPABILITY = "ability.grant.attacking_creature_attachment_count"
 ATTACHMENT_COUNT_COUNTER_VERSION = 2
+DISTINCT_ARTIFACT_TOKEN_COUNTER_VERSION = 3
 CREATE_THEN_COUNTER='create_token_then_counters'
 COUNTER_CREATED='place_created_token_counters'
 ANNOUNCED_X_CREATE_AND_WIPE = 'announced_x_create_and_destroy_other_creatures'
@@ -50,10 +51,13 @@ def validate_created_token_counter(effect:Mapping[str,Any],*,resolved:bool=False
     fields|={'token','token_mechanics'} if effect.get('op')==CREATE_THEN_COUNTER else {'cards'}
     if (not isinstance(effect,Mapping) or set(effect)!=fields or effect.get('op') not in {CREATE_THEN_COUNTER,COUNTER_CREATED}
             or type(effect.get('schema_version')) is not int
-            or effect['schema_version'] not in {1, ATTACHMENT_COUNT_COUNTER_VERSION}
+            or effect['schema_version'] not in {1, ATTACHMENT_COUNT_COUNTER_VERSION, DISTINCT_ARTIFACT_TOKEN_COUNTER_VERSION}
             or any(type(effect[k]) is not str or not effect[k] for k in ('controller','source'))):
         raise ValueError('Created-token counter instruction has a closed schema')
     amount=effect['amount']
+    if effect['schema_version'] == DISTINCT_ARTIFACT_TOKEN_COUNTER_VERSION:
+        if type(amount) is not int or amount != 0:
+            raise ValueError("Distinct artifact token names are counted only after creation")
     if uses_attachment_count_counters(effect):
         if type(amount) is not int or (not resolved and amount != 0) or (effect['op'] == CREATE_THEN_COUNTER and amount != 0):
             raise ValueError("Attachment counters are quantified only after token creation")
@@ -123,6 +127,12 @@ def created_token_counter_payload_dependencies(value):
     if operation not in {CREATE_THEN_COUNTER, COUNTER_CREATED}:
         return ()
     validate_created_token_counter(value)
+    if value['schema_version'] == DISTINCT_ARTIFACT_TOKEN_COUNTER_VERSION:
+        from .characteristic_fragment_models import DISTINCT_PUBLIC_NAMES_CAPABILITY
+
+        if operation != CREATE_THEN_COUNTER:
+            raise ValueError("Artifact token counts require the original creation instruction")
+        return (*DEPENDENCIES, DISTINCT_PUBLIC_NAMES_CAPABILITY)
     if uses_attachment_count_counters(value):
         if operation != CREATE_THEN_COUNTER:
             raise ValueError("Attachment counts may be evaluated only within their creation continuation")

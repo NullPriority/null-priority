@@ -1,6 +1,6 @@
 import { Group, Mesh, MeshStandardMaterial, PointLight, SphereGeometry, AdditiveBlending, ShaderMaterial } from "three";
 import { Sculpt, enamel, satin, metal, shine, sides } from "../characters/sculpt";
-import { ease } from "./motionMath";
+import { ease } from "./motionMath.ts";
 
 const tawny=satin("#8f4b2f"), russet="#61311e",cream="#eac294",soot="#1b161f",dark="#331f23";
 const horn=satin("#d6b68a"),brown="#73442c",bronze=metal("#d7a149");

@@ -13,6 +13,14 @@ if str(ROOT) not in sys.path:
 
 from quorune.bulk import build_pinned_scryfall_database, refresh_scryfall_database
 
+if __package__:
+    from .tooling_io import read_json
+else:
+    _SCRIPTS_DIR = str(Path(__file__).resolve().parent)
+    if _SCRIPTS_DIR not in sys.path:
+        sys.path.insert(0, _SCRIPTS_DIR)
+    from tooling_io import read_json
+
 
 def main() -> int:
     parser = argparse.ArgumentParser(
@@ -66,9 +74,7 @@ def main() -> int:
         print(json.dumps(result, indent=2, sort_keys=True))
         return 0
     if args.from_rules_manifest:
-        manifest = json.loads(
-            Path(args.rules_manifest).read_text(encoding="utf-8")
-        )
+        manifest = read_json(args.rules_manifest)
         result = build_pinned_scryfall_database(
             manifest.get("card_data_snapshot") or {},
             output,

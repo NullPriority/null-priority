@@ -6,12 +6,13 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from common import reset_rules_fixture_session
-from common import keep_all, load_assets, make_session
+from common import load_assets
 from quorune.engine import TURN_STEPS
 from quorune.record import checkpoint_envelope, replay_record
 from quorune.semantics import SemanticProgram
 from native_database_fixture import native_database_teardown
+from stack_item_support import make_rules_fixture_session
+from engine_advance_support import clear_engine_priority
 
 
 class UpkeepStepRuleTests(unittest.TestCase):
@@ -22,16 +23,9 @@ class UpkeepStepRuleTests(unittest.TestCase):
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def make_session(self, seed: int, *, players: int = 2):
-        session = make_session(
-            self.db,
-            self.mishra,
-            self.zimone,
-            players=players,
-            seed=seed,
-            auto_pass_empty=False,
+        return make_rules_fixture_session(
+            self.db, self.mishra, self.zimone, players=players, seed=seed, reset_mode="base",
         )
-        keep_all(session)
-        return reset_rules_fixture_session(session)
 
     @staticmethod
     def card(session, owner: str, name: str):
@@ -283,10 +277,7 @@ class UpkeepStepRuleTests(unittest.TestCase):
         self.assertTrue(delayed.active)
         self.assertEqual("A", engine.state.priority_player)
 
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
+        clear_engine_priority(engine, clear_passes=True)
         self.enter_step(session, "upkeep")
 
         self.assertEqual(

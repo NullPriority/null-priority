@@ -1,7 +1,6 @@
 """Independent CR702.166/607/601.2/400.7 declaration and price boundaries."""
 from dataclasses import replace
 import unittest
-from unittest.mock import patch
 import test_zone_trigger_events as zone_witnesses
 from quorune.bargain_model import FixedBargainSpec
 from quorune.declared_cast_cost_model import DeclaredCastCostFacts, DeclaredCastCostChoice, DeclaredCastCostKind

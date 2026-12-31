@@ -1,7 +1,7 @@
 import { Vector3 } from "three";
 import { halo } from "./light";
 import type { Figure } from "../../motion/figureCatalog";
-import { gold, ink, metal, type Paint, type Sculpt, shine, sides, silver } from "./sculpt";
+import { gold, metal, type Sculpt, shine, sides, silver } from "./sculpt";
 import { basalt } from "./wanderers";
 
 export function pieces(guard:Sculpt,upper:Sculpt,lower:Sculpt,palm:Sculpt,digits:Sculpt,s:number){
@@ -100,6 +100,8 @@ export function hooves(id:Figure,guard:Sculpt,upper:Sculpt,lower:Sculpt,palm:Scu
     upper.bezel(gold,[0,-.17,0],.091,.092,.009,[1.57,0,0],18);
   }
   lower.bezel(stag?silver:gold,[0,-.192,0],.053,.049,.007,[Math.PI*.5,0,0],12);
+  // Continue the ram's longer cannon bone through the fetlock.
+  if(!stag)lower.loft(dark,[[-.365,.021,.019],[-.334,.045,.044],[-.282,.044,.043],[-.257,.04,.04]]);
   palm.loft(pelt,[[-.093,.048,.06],[-.046,.056,.068],[0,.046,.044],[.032,.009,.011]]);
   for(const i of sides)digits.sweep(toes,[[i*.022,.012,.007,.023,.039],[i*.027,-.033,.021,.031,.046],
     [i*.033,-.088,.041,.034,.059],[i*.034,-.104,.05,.031,.056],[i*.034,-.108,.05,.001,.002]],1,10);

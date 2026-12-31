@@ -2,7 +2,7 @@ from __future__ import annotations
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..rules.extort import EXTORT_CAPABILITY,EXTORT_OPERATION
 from .dependency_gate import explicit_capability_gate
-from .ir_model import OracleNode,append_residual
+from .ir_model import OracleNode
 
 
 def extort_keyword_node(*,node_id,line,material_line,span,mechanics,capability_registry,capability_profile,residuals):

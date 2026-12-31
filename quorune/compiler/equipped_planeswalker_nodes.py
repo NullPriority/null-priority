@@ -11,6 +11,7 @@ from ..rules.equipped_planeswalker import (
 from . import regex_working_set as re
 from .ir_model import OracleNode
 from .static_runtime_nodes import runtime_handler_node
+from .descriptor_template_common import descriptor_envelope
 
 
 def loyalty_attachment_template(text, *, source_name):
@@ -51,10 +52,11 @@ def equipped_planeswalker_nodes(*, record, face_id, node_id, line, material_line
     fragment = GrantedTriggeredAbilitySpec(
         ability_id=child_id, semantic_key=f"{record.oracle_id}:{child_id}", event="damage.dealt", label=quote,
     )
-    descriptor = {
-        "handler_id": EQUIPPED_PLANESWALKER_HANDLER, "schema_version": 1, "event": "characteristics.evaluate",
-        "fragment": ability_fragment_to_dict(fragment),
-    }
+    descriptor = descriptor_envelope(
+        EQUIPPED_PLANESWALKER_HANDLER,
+        "characteristics.evaluate",
+        fragment=ability_fragment_to_dict(fragment),
+    )
     child_dependencies = EQUIPPED_DAMAGE_DEPENDENCIES
     outer = runtime_handler_node(
         node_id=node_id, line=line, span=span,

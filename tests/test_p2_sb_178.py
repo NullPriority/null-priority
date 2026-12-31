@@ -10,6 +10,7 @@ from types import SimpleNamespace
 import unittest
 
 from quorune.model import CardInstance, PlayerState, StackItem
+from tests.engine_card_fixture_support import build_card_instance
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.damage_removal_lash_martyr_choices import (
     LashOutChoiceHandler,
@@ -53,20 +54,10 @@ def _make_card(
     mana_value: int = 0,
     marked_damage: int = 0,
 ) -> CardInstance:
-    anns: dict[str, object] = {}
-    if type_line:
-        anns["type_line"] = type_line
-    anns["mana_value"] = mana_value
-    return CardInstance(
-        object_id=object_id,
-        ref=ref,
-        oracle_id=oracle_id or f"oid-{object_id}",
-        printed_name=name,
-        marked_damage=marked_damage,
-        annotations=anns,
-        zone=zone,
-        owner=owner,
-        controller=controller or owner,
+    return build_card_instance(
+        object_id, ref, oracle_id or f"oid-{object_id}", name, owner,
+        controller=controller, zone=zone, marked_damage=marked_damage,
+        type_line=type_line or None, mana_value=mana_value,
     )
 
 

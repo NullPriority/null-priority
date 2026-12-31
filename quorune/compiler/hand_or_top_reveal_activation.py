@@ -4,7 +4,7 @@ from ..rules.hand_or_top_reveal import (
     CAPABILITY, MECHANIC, TEXT, exact_reveal_activation, exact_reveal_effect, exact_reveal_price, reveal_effect,
 )
 from .activated_costs import activated_ability_cost
-from .dependency_gate import DependencyGate, explicit_capabilities_gate
+from .capability_gate_helpers import gate_if_closed
 
 
 def hand_or_top_reveal_activation(ability, text, *, public_timing):
@@ -18,9 +18,16 @@ def hand_or_top_reveal_gate(**scope):
     if MECHANIC not in scope["mechanics"]:
         return None
     effects = scope["effects"]
-    if (scope["active_zone"] != "battlefield" or scope["target_schema"] is not None
-            or len(effects) != 1 or not exact_reveal_effect(effects[0]) or not exact_reveal_price(scope["cost_schema"])):
-        return DependencyGate(blockers=(f"capability:{CAPABILITY}",))
-    return explicit_capabilities_gate(
-        (CAPABILITY,), capability_registry=scope["capability_registry"], capability_profile=scope["capability_profile"],
+    return gate_if_closed(
+        (CAPABILITY,),
+        fallback_blocker=f"capability:{CAPABILITY}",
+        capability_registry=scope["capability_registry"],
+        capability_profile=scope["capability_profile"],
+        allowed=(
+            scope["active_zone"] == "battlefield"
+            and scope["target_schema"] is None
+            and len(effects) == 1
+            and exact_reveal_effect(effects[0])
+            and exact_reveal_price(scope["cost_schema"])
+        ),
     )

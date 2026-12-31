@@ -117,10 +117,8 @@ class EmblemCapabilityClosureTests(unittest.TestCase):
         import json
         from pathlib import Path
         from quorune.oracle_ir import compile_oracle_card
-        from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from capability_evidence_support import build_verified_capability_registry
+        from quorune.rules.capabilities import load_default_capability_registry
         from test_granted_skulk import record
         root = Path(__file__).resolve().parents[1]
         registry = load_default_capability_registry()
@@ -129,10 +127,6 @@ class EmblemCapabilityClosureTests(unittest.TestCase):
         raw = read_capability_registry_document(root / 'quorune/rules/capability-registry.json')
         next(row for row in raw['capabilities'] if row['id'] == 'object.emblem.creation').update(
             status='blocked', blockers=['omitted immutable emblem creation owner'])
-        changed = CapabilityRegistry(raw)
-        index = build_index(registry_value=raw,
-            declaration_source=read_evidence_document(root / 'platform/capability-evidence-declarations.json'),
-            discovered_test_ids=set(discover_tests(root).values()))
-        changed.mark_evidence_verified(validate_capability_evidence_index(index, registry=changed))
+        changed = build_verified_capability_registry(raw, root=root)
         self.assertNotEqual('exact', compile_oracle_card(ring, capability_registry=changed).status)
         self.assertEqual('exact', compile_oracle_card(record('Draw a card.', 'Instant'), capability_registry=changed).status)

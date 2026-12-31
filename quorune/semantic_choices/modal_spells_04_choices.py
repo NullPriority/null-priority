@@ -45,6 +45,9 @@ from .model import (
     ScalarChoice,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
+from .response_extraction import shared_extract_mapping_scalar
+from .response_ref_lists import shared_extract_validated_ref_list
+from .model import shared_bind_continuation_source
 from ..semantic_runtime.modal_spells_lorehold_meteor_runtime import (
     LOREHOLD_COMMAND_CAPABILITY,
     LOREHOLD_COMMAND_HANDLER_ID,
@@ -404,21 +407,15 @@ class DoomsdayConfluenceChoiceHandler:
 
 # === p2_b4_40_choices ===
 def _extract_selected_refs(response: Any, field_name: str) -> tuple[str, ...]:
-    if isinstance(response, Mapping):
-        raw = response.get(field_name, ())
-    else:
-        raw = response
-    if isinstance(raw, str):
-        return (raw,) if raw else ()
-    if isinstance(raw, (list, tuple)):
-        return tuple(str(r) for r in raw if r)
-    return ()
+    return shared_extract_validated_ref_list(
+        response, field_name, source_mode="mapping_or_self", seq_mode="coerced", return_empty_on_bad_type=True,
+    )
 
 
 def _extract_scalar(response: Any, field_name: str) -> str:
-    if isinstance(response, Mapping):
-        return str(response.get(field_name) or "")
-    return str(response or "")
+    return shared_extract_mapping_scalar(
+        response, field_name, allow_non_mapping=True, coerce_str=True, falsy_as_empty=True, missing_value="",
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -919,9 +916,7 @@ class LoreholdCommandChoiceHandler:
                 intent=intent,
             )
 
-        continuation = dict(effect)
-        continuation["controller"] = controller
-        continuation["source_ref"] = source_ref
+        continuation = shared_bind_continuation_source(effect, controller, source_ref)
         request = SemanticChoiceRequest(
             prompt=(
                 f"{LOREHOLD_COMMAND_NAME}: Choose two distinct modes "
@@ -1082,9 +1077,7 @@ class MeteorSwarmChoiceHandler:
                 reason="meteor_swarm_insufficient_targets",
             )
 
-        continuation = dict(effect)
-        continuation["controller"] = controller
-        continuation["source_ref"] = source_ref
+        continuation = shared_bind_continuation_source(effect, controller, source_ref)
         continuation["x_value"] = x_value
         request = SemanticChoiceRequest(
             prompt=(

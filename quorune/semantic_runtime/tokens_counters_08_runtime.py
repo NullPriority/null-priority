@@ -5,29 +5,45 @@ Bundles: p2_b1_15_runtime, p2_b5_52_runtime
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
-from hashlib import sha256
 from typing import Any, Mapping
 from dataclasses import dataclass
 
-from .context import card_has_semantic_capability, ReadOnlyHandlerContext, SemanticNodeError
+from .context import (
+    card_has_semantic_capability,
+    ReadOnlyHandlerContext,
+    SemanticNodeError,
+    shared_bind_versioned_actor_source,
+    shared_resolve_state_cards,
+    shared_resolve_state_player,
+)
 from .intents import IntentPlan, PlacePlayerCountersIntent, ZoneMoveIntent
-from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
-from .semantic_runtime_helpers_01 import shared_card_controller_0e92d43a as _card_controller
-from .semantic_runtime_helpers_01 import shared_card_owner_b8fc6491 as _card_owner
-from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_battlefield
-from .semantic_runtime_helpers_01 import shared_resolve_card_db_d6935d21 as _resolve_card_db
-from .semantic_runtime_helpers_02 import shared_lookup_card_record_f7917812 as _lookup_card_record
-from .semantic_runtime_helpers_03 import shared_card_type_line_53d94f30 as _card_type_line
-from .semantic_runtime_helpers_03 import shared_is_creature_a9791df8 as _is_creature
-from .semantic_runtime_helpers_03 import shared_log_event_69e6ee2a as _log_event
-from .semantic_runtime_helpers_02 import shared_get_player_stats_5cb5fe5f as _get_player_stats
-from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
-from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
+from .state_access import resolve_state as _resolve_state
+from .state_access import current_turn_sequence as _current_turn_sequence
+from .card_lookup import card_by_object_id_or_ref as _card_by_object_id_or_ref
+from .state_access import card_controller as _card_controller
+from .state_access import on_battlefield as _on_battlefield
+from .card_type_queries import card_type_line_card_ann_copied_attr as _card_type_line
+from .card_type_queries import is_creature_card_or_flag as _is_creature
+from .event_logging import log_event_raw_active as _log_event
+
+
+def _get_player_stats(state: Any, seat: str) -> dict[str, Any] | None:
+    players = getattr(state, "players", None) or {}
+    pstate = players.get(seat)
+    if pstate is None:
+        return None
+    stats = getattr(pstate, "stats", None)
+    if not isinstance(stats, dict):
+        stats = {}
+        pstate.stats = stats
+    return stats
+
+
+from .stack_item_queries import require_current_resolving_item as _require_current_resolving_item
+from .effect_source_binding import shared_bind_actor_source_fields
+from ..characteristic_evaluation import type_parts
+from .draw_replacements import draw_one_card
 
 
 # === p2_b1_15_runtime ===
@@ -85,7 +101,8 @@ SYNTH_ATTACK_TEMPLATE_ID = "p2-b1-15-synth-attack-exile-energy-or-play-v1"
 SYNTH_ATTACK_DEPS: tuple[str, ...] = (
     "counter.producer.fixed_player_effect",
     "trigger.placement.apnap",
-    "zone.exile.linked_landfall_play",
+    "zone.change.destination_replacement",
+    "trigger.event.normalized_public_action",
 )
 
 P2_B1_15_OPS = frozenset(
@@ -176,15 +193,19 @@ def bind_rex_exile_brain_counter_effect(host: Any, item: Any, raw_effect: Mappin
     return bound
 
 
-def bind_p2_b1_15_effect(host: Any, item: Any, raw_effect: Mapping[str, Any]) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op == PLASMA_CASTER_COIN_OP:
-        return bind_plasma_caster_effect(host, item, raw_effect)
-    if op == REX_COMBAT_OP:
-        return bind_rex_combat_damage_effect(host, item, raw_effect)
-    if op == REX_EXILE_OP:
-        return bind_rex_exile_brain_counter_effect(host, item, raw_effect)
-    return None
+from .op_guarded_effect_binder import (
+    ContextField,
+    OpBindRule,
+    from_versioned_actor_source,
+    make_declarative_op_effect_binder,
+    make_op_dispatch_binder,
+)
+
+bind_p2_b1_15_effect = make_op_dispatch_binder({
+    PLASMA_CASTER_COIN_OP: bind_plasma_caster_effect,
+    REX_COMBAT_OP: bind_rex_combat_damage_effect,
+    REX_EXILE_OP: bind_rex_exile_brain_counter_effect,
+})
 
 
 # ---------------------------------------------------------------------------
@@ -667,8 +688,8 @@ class SynthAttackExileChoiceIntent:
             raise SemanticNodeError("Synth Eradicator intent requires nonempty identities")
         if self.choice not in {"get_energy", "play_card"}:
             raise SemanticNodeError(f"Unsupported Synth Eradicator choice {self.choice!r}")
-        if type(self.energy_amount) is not int or self.energy_amount < 1:
-            raise SemanticNodeError("Synth Eradicator energy amount must be positive")
+        if type(self.energy_amount) is not int or self.energy_amount != 2:
+            raise SemanticNodeError("The attack grants exactly two energy")
 
 
 def execute_synth_attack_exile_choice_intent(
@@ -705,7 +726,8 @@ def execute_synth_attack_exile_choice_intent(
         card is None
         or card.zone != "exile"
         or card.face_down
-        or card.owner != intent.actor
+        or not card.is_card_object
+        or card.logical_object_id != intent.exiled_logical_object_id
     ):
         return {"choice": "play_card", "energy_gained": 0, "play_granted": False}
 
@@ -861,7 +883,7 @@ def _is_human(host_or_query: Any, card: Any) -> bool:
     if isinstance(annotations, Mapping):
         subtypes = annotations.get("subtypes")
         if isinstance(subtypes, (list, tuple, set, frozenset)):
-            if any(str(s).lower() == "human" for s in subtypes):
+            if any(str(st).lower() == "human" for st in subtypes):
                 return True
     return False
 
@@ -882,42 +904,8 @@ def _is_token(card: Any) -> bool:
 
 def _draw_one_card(sink: Any, actor: str) -> tuple[bool, str]:
     """Draw the top card of ``actor``'s library into their hand (CR 121.1)."""
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(actor)
-    if pstate is None:
-        return False, ""
-    zones = getattr(pstate, "zones", None)
-    if not isinstance(zones, dict):
-        return False, ""
-    library = zones.get("library")
-    if not isinstance(library, list) or not library:
-        return False, ""
-
-    top_id = str(library[-1])
-    card = _card_by_object_id_or_ref(state, top_id)
-    if card is None:
-        return False, ""
-
-    object_id = str(getattr(card, "object_id", top_id))
-    card_ref = str(getattr(card, "ref", object_id))
-
-    try:
-        from ..zone_transitions import ZoneTransitionOwner
-
-        owner = ZoneTransitionOwner(sink)
-        owner.move_card(object_id, "hand", controller=actor)
-        return True, card_ref
-    except Exception:
-        pass
-
-    library.pop()
-    hand = zones.setdefault("hand", [])
-    if isinstance(hand, list) and object_id not in hand:
-        hand.append(object_id)
-    card.zone = "hand"
-    card.controller = actor
-    return True, card_ref
+    drawn = draw_one_card(sink, actor)
+    return (drawn is not None, drawn or "")
 
 
 def _add_mana_to_pool(state: Any, actor: str, color: str) -> None:
@@ -944,10 +932,10 @@ def _add_mana_to_pool(state: Any, actor: str, color: str) -> None:
 
 def _add_plus_one_counter(card: Any, amount: int = 1) -> None:
     counters = getattr(card, "counters", None)
-    if isinstance(counters, dict):
-        counters["+1/+1"] = int(counters.get("+1/+1", 0)) + amount
-    else:
-        card.counters = {"+1/+1": amount}
+    if not isinstance(counters, dict):
+        counters = {}
+        setattr(card, "counters", counters)
+    counters["+1/+1"] = int(counters.get("+1/+1", 0)) + amount
 
 
 # ---------------------------------------------------------------------------
@@ -976,8 +964,7 @@ def is_non_human_creature(host_or_query: Any, card: Any) -> bool:
 
 def controls_the_blue_spirit(host_or_query: Any, actor: str) -> bool:
     """Return True if ``actor`` controls The Blue Spirit on the battlefield."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     for card in cards.values():
         if not _on_battlefield(card):
             continue
@@ -1056,9 +1043,7 @@ def pending_animal_attendant_riders(
     actor: str,
 ) -> tuple[dict[str, Any], ...]:
     """Return pending Animal Attendant mana riders stored on ``actor``'s stats."""
-    state = _resolve_state(host_or_query)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(actor)
+    state, pstate = shared_resolve_state_player(host_or_query, actor, _resolve_state)
     if pstate is None:
         return ()
     stats = getattr(pstate, "stats", None)
@@ -1141,36 +1126,25 @@ P2_B5_52_INTENT_TYPES = (
 # Stack effect binder
 # ---------------------------------------------------------------------------
 
-def bind_p2_b5_52_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = str(raw_effect.get("op") or "")
-    if op not in P2_B5_52_OPS:
-        return None
-    if raw_effect.get("p2_b5_52_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b5_52_version for {op}")
-
-    bound, controller, source_ref = shared_bind_actor_source_fields(host, item, raw_effect)
-
-    item_ctx = getattr(item, "context", None)
-    if isinstance(item_ctx, Mapping):
-        if op == THE_BLUE_SPIRIT_FLASH_OP:
-            if "creature_spells_cast" not in bound and "creature_spells_cast" in item_ctx:
-                bound["creature_spells_cast"] = int(item_ctx["creature_spells_cast"])
-        elif op == THE_BLUE_SPIRIT_DRAW_OP:
-            for key in ("entering_ref", "is_combat", "is_nontoken"):
-                if key not in bound and key in item_ctx:
-                    bound[key] = item_ctx[key]
-        elif op == ANIMAL_ATTENDANT_OP:
-            if "color" not in bound and "color" in item_ctx:
-                bound["color"] = str(item_ctx["color"])
-        elif op == ANIMAL_ATTENDANT_SPEND_OP:
-            if "target_ref" not in bound and "target_ref" in item_ctx:
-                bound["target_ref"] = str(item_ctx["target_ref"])
-
-    return bound
+bind_p2_b5_52_effect = make_declarative_op_effect_binder(
+    P2_B5_52_OPS,
+    from_versioned_actor_source("p2_b5_52_version", shared_bind_actor_source_fields),
+    rules={
+        THE_BLUE_SPIRIT_FLASH_OP: OpBindRule(
+            context_fields=(ContextField("creature_spells_cast", coerce=int),),
+        ),
+        THE_BLUE_SPIRIT_DRAW_OP: OpBindRule(
+            copy_context_keys=("entering_ref", "is_combat", "is_nontoken"),
+        ),
+        ANIMAL_ATTENDANT_OP: OpBindRule(
+            context_fields=(ContextField("color", coerce=str),),
+        ),
+        ANIMAL_ATTENDANT_SPEND_OP: OpBindRule(
+            context_fields=(ContextField("target_ref", coerce=str),),
+        ),
+    },
+    coerce_op_str=True,
+)
 
 
 # ---------------------------------------------------------------------------

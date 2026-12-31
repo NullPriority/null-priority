@@ -22,6 +22,7 @@ from quorune.semantic_runtime.action_permissions import (
 )
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 PROFILE = "commander_review"
@@ -36,8 +37,8 @@ ORIGINALS = {
 }
 
 
+@bind_witness_methods(OptionalResultFollowupFixture, "finish_turn")
 class SelfLoyaltyInstantPermissionTests(InheritedNativeFixture, unittest.TestCase):
-    finish_turn = OptionalResultFollowupFixture.finish_turn
 
     @classmethod
     def setUpClass(cls):
@@ -235,10 +236,9 @@ class SelfLoyaltyInstantPermissionTests(InheritedNativeFixture, unittest.TestCas
                 self.assertEqual("static/continuous text has no exact typed contract", residual.reason)
 
     def test_genuine_self_loyalty_timing_withdrawal_denies_both_complete_originals(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from scripts.update_capability_evidence import discover_tests
 
         raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
@@ -246,9 +246,7 @@ class SelfLoyaltyInstantPermissionTests(InheritedNativeFixture, unittest.TestCas
         document = deepcopy(raw)
         next(row for row in document["capabilities"] if row["id"] == ACTION).update(
             status="blocked", blockers=["Scoped self loyalty timing permission authority withdrawal"])
-        registry = CapabilityRegistry(document)
-        index = build_index(registry_value=document, declaration_source=declarations, discovered_test_ids=known)
-        registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+        registry = build_verified_capability_registry(document, declaration_source=declarations, discovered_test_ids=known)
         closure = registry.closure((ACTION,), profile=PROFILE)
         self.assertIn(f"status:{ACTION}:blocked", closure.blockers)
         self.assertFalse(any("unverified" in blocker for blocker in closure.blockers))

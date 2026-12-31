@@ -16,6 +16,7 @@ from .rules.next_creature_cast_entry import (
 )
 from .errors import GameRuleError, StateInvariantError
 from .model import CardInstance, DelayedTrigger, StackItem
+from .trigger_occurrence_observations import trigger_occurrence_observations as trigger_occurrence_observations
 from .trigger_participation import WardSpec
 from .trigger_targeting import begin_pending_trigger_target_selection
 from .trigger_batches import (
@@ -407,7 +408,14 @@ class TriggerProcessingOwner:
         self.state.delayed_triggers.append(trigger)
         from .rules.watched_combat_draw import WATCHED_COMBAT_DRAW_FIELD
 
-        public_condition = ({WATCHED_COMBAT_DRAW_FIELD: 1} if WATCHED_COMBAT_DRAW_FIELD in condition
+        from .rules.delayed_counter_shapes import MONARCH_ATTACK_FIELD, WATCH_FIELD
+
+        from .rules.monarch_transition import DEATH_MONARCH_FIELD
+
+        public_condition = ({DEATH_MONARCH_FIELD: 1} if DEATH_MONARCH_FIELD in condition
+                            else {MONARCH_ATTACK_FIELD: 1} if MONARCH_ATTACK_FIELD in condition
+                            else {WATCH_FIELD: 1} if WATCH_FIELD in condition
+                            else {WATCHED_COMBAT_DRAW_FIELD: 1} if WATCHED_COMBAT_DRAW_FIELD in condition
                             else copy.deepcopy(frozen_condition))
         self.host._log(
             controller,
@@ -424,6 +432,9 @@ class TriggerProcessingOwner:
         event_kind: str,
         context: Mapping[str, Any],
     ) -> bool:
+        # Only committed damage or attack batches can deliver these events.
+        if "declared_combat_counter" in trigger.condition or "watched_attack_on_monarch" in trigger.condition:
+            return False
         if not trigger.active or trigger.event_kind != event_kind:
             return False
         if (
@@ -442,6 +453,17 @@ class TriggerProcessingOwner:
             if result is False:
                 trigger.active = False
             return result is True
+        from .rules.random_hand_exile_cast import DELAYED_MARKER as HAND_EXILE_DUE, check_end_step
+
+        if HAND_EXILE_DUE in trigger.condition:
+            try:
+                due = check_end_step(self.state, trigger, context)
+            except (KeyError, TypeError, ValueError) as exc:
+                raise GameRuleError(str(exc)) from exc
+            if due is False:
+                trigger.active = False
+            return due is True
+
         from .rules.opponents_graveyards_exile_cast import DELAYED_MARKER, check_exile_pool_end_step
 
         if DELAYED_MARKER in trigger.condition:
@@ -730,6 +752,9 @@ class TriggerProcessingOwner:
 
         if REFLECTION_FIELD in trigger.condition:
             bind_reflection_occurrence(self.host, trigger, item, event_context)
+        from .rules.eot_subtype_combat_damage import FIELD as EOT_SUBTYPE_FIELD, bind_eot_subtype_combat_damage_occurrence
+        if EOT_SUBTYPE_FIELD in trigger.condition:
+            bind_eot_subtype_combat_damage_occurrence(self.host, trigger, item, event_context)
         return item
 
     def issue_trigger_order(
@@ -1024,9 +1049,14 @@ def _intrinsic_trigger_items(
         return ()
     from .suspend import suspend_upkeep_trigger_items
     from .initiative_runtime import initiative_upkeep_triggers
+    from .rules.dies_create_token_triggers import discover_token_upkeep_return_triggers
 
     player = str(context.get("player") or "")
-    return (*suspend_upkeep_trigger_items(host, active_player=player), *initiative_upkeep_triggers(host, player))
+    return (
+        *suspend_upkeep_trigger_items(host, active_player=player),
+        *initiative_upkeep_triggers(host, player),
+        *discover_token_upkeep_return_triggers(host, active_player=player),
+    )
 
 
 def collect_trigger_items(
@@ -1157,65 +1187,6 @@ def pin_same_turn_cast_keyword_source_departures(host, departures):
                                   "context": {**context, TARGETING_SOURCE_CONTEXT: current.to_dict()}}))
     for trigger, template in updates:
         trigger.stack_template = template
-
-
-def _cast_spell_x_trigger_context(host, program, event, context):
-    if event != "spell.cast":
-        return {}
-    from .scalar_effect_amount_model import ScalarAmountOrigin, scalar_amount_specs
-
-    if not any(
-        spec.origin is ScalarAmountOrigin.CAST_SPELL_X_VALUE
-        for spec in scalar_amount_specs(program.effects)
-    ):
-        return {}
-    if context.get("has_x_cost") is not True:
-        raise ValueError("Cast-X scalar requires a spell with {X} in its mana cost")
-    spell = next((item for item in host.state.stack if item.ref == context.get("stack")), None)
-    if spell is None or spell.kind != "spell":
-        raise ValueError("Cast-X scalar lost its committed triggering spell")
-    from .rules.casting_additional_costs import announced_cost_x
-
-    return {"committed_cast_spell_x_value": announced_cost_x(spell.x_value)}
-
-
-def trigger_occurrence_observations(host, program, event, context):
-    from .token_copy_references import triggered_copy_reference_context
-    from .target_controller_information import occurrence_controller_context
-    from .rules.entry_type_return import landfall_return_trigger_context, shared_entry_return_trigger_context
-    from .rules.entry_creature_type_mana import entry_creature_type_trigger_context
-    from .rules.entrant_power_branch import entrant_power_trigger_context
-    from .rules.entrant_name_absence import entrant_name_trigger_context
-    from .rules.defended_attack_draw import defended_attack_draw_trigger_context
-    from .rules.entry_control_exchange import entry_exchange_trigger_context
-    from .rules.discarded_card_exile import discarded_card_exile_trigger_context
-    from .saga_lifecycle import final_saga_life_drain_context
-    from .rules.optional_counter_capability_shapes import death_object_power_counter_trigger_context
-    from .rules.combat_receiving_life import combat_receiving_life_trigger_context
-    from .rules.event_player_result_shapes import damaged_player_artifact_treasure_context
-    from .rules.combat_damaged_player_metrics import trigger_context as combat_damage_metric_context
-
-    try:
-        return {
-            **triggered_copy_reference_context(host, program, event, context),
-            **occurrence_controller_context(host, program, event, context),
-            **shared_entry_return_trigger_context(program, event, context),
-            **landfall_return_trigger_context(program, event, context),
-            **entry_creature_type_trigger_context(program, event, context),
-            **entrant_power_trigger_context(program, event, context),
-            **entrant_name_trigger_context(program, event, context),
-            **defended_attack_draw_trigger_context(program, event, context),
-            **entry_exchange_trigger_context(program, event, context),
-            **discarded_card_exile_trigger_context(program, event),
-            **final_saga_life_drain_context(program, event, context, host.state.cards.values()),
-            **death_object_power_counter_trigger_context(program, event, context, host.state.cards.values()),
-            **combat_receiving_life_trigger_context(host, program, event, context),
-            **damaged_player_artifact_treasure_context(program, event, context),
-            **combat_damage_metric_context(program, event, context),
-            **_cast_spell_x_trigger_context(host, program, event, context),
-        }
-    except (TypeError, ValueError, KeyError) as exc:
-        raise GameRuleError(str(exc)) from exc
 
 
 def pin_trigger_context_entry(host, field, capture):
@@ -1465,6 +1436,20 @@ def validate_delayed_receipt(state: Any, item: StackItem) -> None:
     copied = "copied_from_stack" in item.context
     if copied:
         _require_copy_parent(item)
+    if "watched_attack_on_monarch" in row.condition:
+        from .rules.delayed_counter_shapes import validate_monarch_attack_item
+
+        try:
+            validate_monarch_attack_item(row, item)
+        except (KeyError, TypeError, ValueError) as exc:
+            raise GameRuleError(str(exc)) from exc
+    if "declared_combat_counter" in row.condition:
+        from .rules.delayed_counter_shapes import validate_combat_counter_item
+
+        try:
+            validate_combat_counter_item(row, item)
+        except (KeyError, TypeError, ValueError) as exc:
+            raise GameRuleError(str(exc)) from exc
     expected_key = row.stack_template.get("semantic_key")
     if expected_key is None and row.event_kind == "spell.cast":
         from .event_spell_copy_model import (
@@ -1528,6 +1513,15 @@ def place_trigger_items(
         if ("target_schema_override" in item.context and not item.targets
                 and item.context.get("targets_chosen_at_creation") is not True):
             item.context["trigger_target_selection_pending"] = True
+        if item.context.get("trigger_target_selection_pending") is True and not item.targets:
+            from .trigger_targeting import random_trigger_targets
+
+            selected = random_trigger_targets(host, item)
+            if selected is not None:
+                if not selected:
+                    continue
+                item.targets = selected
+                item.context.pop("trigger_target_selection_pending", None)
         items.append(item)
     from .rules.general_actions import committed_trigger_modes
     for item in items:
@@ -1914,14 +1908,23 @@ def _delay_expired(expires_turn_sequence: int | None, turn_sequence: int, *, inc
 
 def expire_watched_combat_draw_triggers(host: TriggerProcessingHost, *, include_current_turn: bool = False) -> None:
     from .rules.combat_damage_controller_reflection import FIELD as REFLECTION_FIELD
+    from .rules.eot_subtype_combat_damage import FIELD as EOT_SUBTYPE_FIELD
     from .rules.watched_combat_draw import WATCHED_COMBAT_DRAW_FIELD
 
     for trigger in host.state.delayed_triggers:
         if (trigger.active
-                and (WATCHED_COMBAT_DRAW_FIELD in trigger.condition or REFLECTION_FIELD in trigger.condition)
+                and (WATCHED_COMBAT_DRAW_FIELD in trigger.condition or REFLECTION_FIELD in trigger.condition
+                     or EOT_SUBTYPE_FIELD in trigger.condition
+                     or "watched_attack_on_monarch" in trigger.condition)
                 and _delay_expired(trigger.expires_turn_sequence, host.state.turn_sequence,
                                    include_current_turn=include_current_turn)):
             trigger.active = False
+
+
+def collect_eot_subtype_combat_damage_triggers(host, context, trigger_batch):
+    from .rules.eot_subtype_combat_damage import collect_eot_subtype_combat_damage_triggers as _collect
+
+    _collect(host, context, trigger_batch)
 
 
 def collect_combat_damage_controller_reflection_triggers(host, context, trigger_batch):
@@ -1994,9 +1997,12 @@ expire_next_cast_copy_triggers = expire_same_turn_spell_cast_triggers
 def expire_target_death_return_triggers(host: TriggerProcessingHost, *, include_current_turn: bool = False) -> None:
     from .delayed_object_model import TARGET_DEATH_RETURN_EVENT
     from .rules.experience_target_death import EVENT as TARGET_DEATH_EXPERIENCE_EVENT
-    from .rules.watched_death_counter_draw import EVENT as WATCHED_DEATH_COUNTER_DRAW_EVENT
+    from .rules.watched_death_counter_draw import EVENT as WATCHED_DEATH_COUNTER_DRAW_EVENT, FIGHT_EVENT
 
-    events = {TARGET_DEATH_RETURN_EVENT, TARGET_DEATH_EXPERIENCE_EVENT, WATCHED_DEATH_COUNTER_DRAW_EVENT}
+    from .rules.monarch_transition import DEATH_MONARCH_EVENT
+
+    events = {TARGET_DEATH_RETURN_EVENT, TARGET_DEATH_EXPERIENCE_EVENT, WATCHED_DEATH_COUNTER_DRAW_EVENT,
+              FIGHT_EVENT, DEATH_MONARCH_EVENT}
     for trigger in host.state.delayed_triggers:
         if (trigger.active and trigger.event_kind in events
                 and _delay_expired(trigger.expires_turn_sequence, host.state.turn_sequence,

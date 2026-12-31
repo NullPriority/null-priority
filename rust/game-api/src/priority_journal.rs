@@ -1,5 +1,6 @@
 //! The browser's accepted manual pass journal rows in Game Record v3.
 
+use crate::checkpoint_io::invalid;
 use crate::priority_handoff::append_jsonl;
 use crate::{PreparedPriorityPass, RequestFingerprint, StagedPriorityHandoff, VerifiedCheckpoint};
 use serde::{Deserialize, Serialize};
@@ -210,8 +211,4 @@ fn selected_references(payload: &Map<String, Value>) -> io::Result<Vec<&str>> {
         }
     }
     Ok(selected)
-}
-
-fn invalid(message: &'static str) -> io::Error {
-    io::Error::new(io::ErrorKind::InvalidData, message)
 }

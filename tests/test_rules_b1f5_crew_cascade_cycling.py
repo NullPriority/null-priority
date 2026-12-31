@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import native_database_fixture as native_fixture
 import scenario_protocol_fixture as scenario
+from engine_advance_support import set_phase_step
 """Focused live conformance tests for CR 702.122 (Crew), 702.85 (Cascade), and 702.29 (Cycling).
 
 All test method names use the globally unique ``test_b1f5_`` prefix.
@@ -15,17 +16,14 @@ import unittest
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.crew import (
     CrewAbilityError,
-    CrewCostPlan,
     CrewPaymentReceipt,
     has_crewed_source_this_turn,
-    prepare_crew_cost,
 )
-from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantic_runtime.static_cast_rules import default_static_cast_rule_registry
 from quorune.tap_state import set_permanent_tapped
-from quorune.turn_history_model import CREW_PAYMENT_HISTORY, CREW_RESOLVED_HISTORY
+from quorune.turn_history_model import CREW_PAYMENT_HISTORY
 import test_cascade_rules as cascade_cases
 import test_cycle_or_discard_events as cycle_discard_cases
 import test_impl241_37 as crew_payments
@@ -206,9 +204,7 @@ class RulesB1F5CascadeTests(unittest.TestCase):
         engine = session.engine
         self.register(engine, "Apex Devastator")
         source = self.add_card(engine, seat="A", name="Apex Devastator", ref="b1f5-apex", zone="hand")
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
         engine.state.priority_player = "A"
         engine.state.players["A"].mana_pool.update({"C": 8, "G": 2})
 

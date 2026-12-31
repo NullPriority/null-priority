@@ -23,8 +23,12 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from ..characteristic_evaluation import type_parts
-from .context import SemanticNodeError
+from .context import SemanticNodeError, shared_resolve_state_cards
+from .card_type_queries import (
+    card_record_for as shared_card_record_for,
+    card_type_line_ordered,
+)
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -84,53 +88,29 @@ P2_B6_13_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 
 
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
+from .state_access import current_turn_sequence_strict as _current_turn_sequence
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
 
 
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_2de45d10 as _card_by_object_id_or_ref
+from .card_lookup import card_by_key_or_ref as _card_by_object_id_or_ref
 
 
 def _card_record_for(host_or_query: Any, card: Any) -> Any | None:
-    card_db = getattr(host_or_query, "card_db", None)
-    if card_db is None:
-        return None
-    oid = getattr(card, "oracle_id", None)
-    if oid and hasattr(card_db, "by_oracle_id"):
-        try:
-            rec = card_db.by_oracle_id(oid)
-            if rec is not None:
-                return rec
-        except Exception:
-            pass
-    name = getattr(card, "printed_name", None) or getattr(card, "name", None)
-    if name and hasattr(card_db, "lookup"):
-        try:
-            return card_db.lookup(name)
-        except Exception:
-            return None
-    return None
+    return shared_card_record_for(host_or_query, card, by_oid_mode="hasattr", lookup_mode="hasattr")
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    if card is None:
-        return ""
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        ann_tl = ann.get("type_line")
-        if isinstance(ann_tl, str) and ann_tl:
-            return ann_tl
-    rec = _card_record_for(host_or_query, card)
-    if rec is not None:
-        rec_tl = getattr(rec, "type_line", None)
-        if isinstance(rec_tl, str) and rec_tl:
-            return rec_tl
-    return ""
+    return card_type_line_ordered(
+        host_or_query, card, steps=("ann", "rec"), record_for_fn=_card_record_for,
+        require_card=True, require_str=True, require_strip=False,
+    )
+
+
+from ..characteristic_evaluation import type_parts
 
 
 def _card_types(host_or_query: Any, card: Any) -> frozenset[str]:
@@ -173,18 +153,23 @@ def _is_indestructible(host_or_query: Any, card: Any) -> bool:
 
 
 def _card_mana_value(host_or_query: Any, card: Any) -> float | None:
+    if card is None:
+        return None
     ann = getattr(card, "annotations", None)
     if isinstance(ann, Mapping):
         for key in ("mana_value", "cmc"):
-            val = ann.get(key)
-            if isinstance(val, (int, float)) and not isinstance(val, bool):
-                return float(val)
-    rec = _card_record_for(host_or_query, card)
+            raw = ann.get(key)
+            if raw is not None and not isinstance(raw, bool) and isinstance(raw, (int, float)):
+                return float(raw)
+    try:
+        rec = _card_record_for(host_or_query, card)
+    except Exception:
+        rec = None
     if rec is not None:
         for attr in ("mana_value", "cmc"):
-            val = getattr(rec, attr, None)
-            if isinstance(val, (int, float)) and not isinstance(val, bool):
-                return float(val)
+            raw = getattr(rec, attr, None)
+            if raw is not None and not isinstance(raw, bool) and isinstance(raw, (int, float)):
+                return float(raw)
     return None
 
 
@@ -229,60 +214,30 @@ def _move_card_zone(
     controller: str | None = None,
     tapped: bool | None = None,
 ) -> None:
-    """Move a card using engine.move_card if available, else mutate zones."""
-    oid = str(getattr(card, "object_id", ""))
+    """Move a card via ``dispatch_zone_move``."""
+    if card is None:
+        return
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return
     target_controller = controller or getattr(card, "owner", None) or getattr(card, "controller", None)
-    move_fn = getattr(sink, "move_card", None)
-    if callable(move_fn):
-        kwargs: dict[str, Any] = {}
-        if target_controller is not None:
-            kwargs["controller"] = target_controller
-        if tapped is not None:
-            kwargs["tapped"] = tapped
-        try:
-            move_fn(oid, destination, **kwargs)
-            return
-        except TypeError:
-            if controller is not None:
-                try:
-                    move_fn(oid, destination, controller=target_controller)
-                    return
-                except TypeError:
-                    pass
-            move_fn(oid, destination)
-            return
-
-    state = _resolve_state(sink)
-    old_zone = getattr(card, "zone", None)
-    old_ctrl = getattr(card, "controller", None)
-    old_owner = getattr(card, "owner", None)
-    players = getattr(state, "players", None) or {}
-    if old_zone:
-        for seat in (old_ctrl, old_owner):
-            if seat and seat in players:
-                zlist = players[seat].zones.get(old_zone)
-                if isinstance(zlist, list) and oid in zlist:
-                    zlist.remove(oid)
-    dest_seat = target_controller if destination == "battlefield" else (old_owner or target_controller)
-    if dest_seat and dest_seat in players:
-        zmap = players[dest_seat].zones
-        if destination not in zmap:
-            zmap[destination] = []
-        if oid not in zmap[destination]:
-            zmap[destination].append(oid)
-    card.zone = destination
-    if dest_seat is not None:
-        card.controller = dest_seat
-    if tapped is not None and hasattr(card, "tapped"):
-        card.tapped = tapped
-    if destination == "battlefield":
-        if hasattr(card, "marked_damage"):
-            card.marked_damage = 0
-        if hasattr(card, "entered_battlefield_turn_sequence"):
-            card.entered_battlefield_turn_sequence = _current_turn_sequence(sink)
+    outcome = dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
+            oid,
+            destination,
+            controller=str(target_controller) if target_controller else None,
+            tapped=tapped,
+        ),
+    )
+    if outcome.backend == "minimal_state" and destination == "battlefield":
+        turn_seq = _current_turn_sequence(sink)
+        if turn_seq is not None and hasattr(card, "entered_battlefield_turn_sequence"):
+            card.entered_battlefield_turn_sequence = turn_seq
 
 
-from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
+from .event_logging import log_sink_event as _log_event
 
 
 def _next_object_id(state: Any, prefix: str = "tok") -> str:
@@ -303,8 +258,7 @@ def legal_blood_on_the_snow_return_refs(
     max_mana_value: int,
 ) -> tuple[str, ...]:
     """Return refs of creature or planeswalker cards in controller's graveyard with MV <= max_mana_value."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if getattr(card, "zone", None) != "graveyard":
@@ -437,8 +391,7 @@ def bind_p2_b6_13_effect(host: Any, item: Any, raw_effect: Mapping[str, Any]) ->
 def _execute_blood_on_the_snow_destroy(sink: Any, intent: BloodOnTheSnowDestroyIntent) -> tuple[str, dict[str, Any]]:
     if intent.mode not in BOTS_MODES:
         raise SemanticNodeError(f"Invalid Blood on the Snow mode: {intent.mode}")
-    state = _resolve_state(sink)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(sink, _resolve_state)
     matcher = _is_creature if intent.mode == BOTS_MODE_CREATURES else _is_planeswalker
 
     to_destroy = [
@@ -508,8 +461,8 @@ def _apply_damage_to_permanent(sink: Any, card: Any, amount: int) -> None:
     if _is_planeswalker(sink, card):
         counters = getattr(card, "counters", None)
         if isinstance(counters, dict):
-            cur = int(counters.get("loyalty", 0))
-            counters["loyalty"] = max(0, cur - amount)
+            before = int(counters.get("loyalty", 0) or 0)
+            counters["loyalty"] = max(0, before - amount)
             return
     if hasattr(card, "marked_damage"):
         cur = getattr(card, "marked_damage", 0)

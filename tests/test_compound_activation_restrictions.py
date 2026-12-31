@@ -11,12 +11,13 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT
+from inherited_composition_fixture import InheritedNativeFixture
+from quorune.record import authoritative_state_hash
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
+import scenario_protocol_fixture as scenario
 from quorune.activation_condition_model import activation_restriction_spec,ActivationConditionKind
 from quorune.activation_usage import ActivationLimit,activation_usage_verdict,commit_activation_usage,ActivationUsageError
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 import test_activation_restriction_material as controls
 from quorune.rules.evidence_storage import read_evidence_document
@@ -393,15 +394,12 @@ class CompoundActivationRestrictionTests(unittest.TestCase):
             self.private_replay(s,private)
 
     def test_verified_withdrawals_and_fresh_composition_usage_omissions_fail_closed(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from capability_evidence_support import build_verified_capability_registry
         raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         for cap,name in [(ONCE,'Thought Shucker'),(HISTORY,'Hall of Oracles')]:
             value=deepcopy(raw);next(c for c in value['capabilities'] if c['id']==cap).update(status='blocked',blockers=['withdrawn compound activation authority'],dependency_fail_closed_status='not_run')
-            registry=CapabilityRegistry(value);index=build_index(registry_value=value,declaration_source=declarations,discovered_test_ids=set(discover_tests(ROOT).values()))
-            registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+            registry = build_verified_capability_registry(value, declaration_source=declarations)
             ir=compile_oracle_card(self.db.lookup(name),capability_registry=registry,capability_profile='commander_review')
             self.assertNotEqual('exact',ir.status);blocks=[b for n in ir.material_residuals for b in n.blockers]
             self.assertTrue(any('status:'+cap+':blocked' in b for b in blocks),blocks);self.assertFalse(any('evidence_index:unverified' in b for b in blocks))
@@ -414,3 +412,399 @@ class CompoundActivationRestrictionTests(unittest.TestCase):
         method='test_gutterbones_return_reads_actual_opponent_life_loss_not_own_damage'
         with patch('quorune.rules.activation.turn_event_conditions.activation_turn_event_status',return_value=('payable',None)):
             with self.assertRaises(AssertionError):getattr(type(self)(method),method)()
+
+
+class LiveBattlefieldActivationTests(InheritedNativeFixture, unittest.TestCase):
+    cards = [
+        {"oracle_id": "f695a073-7235-45c8-bc42-f1e29bb086ee", "name": "Groundling Pouncer",
+         "mana_cost": "{1}{G/U}", "cmc": 2, "type_line": "Creature — Faerie",
+         "oracle_text": ("{G/U}: This creature gets +1/+3 and gains flying until end of turn. "
+                         "Activate only once each turn and only if an opponent controls a creature with flying."),
+         "power": "2", "toughness": "1", "loyalty": None, "defense": None,
+         "colors": ["G", "U"], "color_identity": ["G", "U"], "keywords": [], "produced_mana": [],
+         "layout": "normal", "released_at": "2008-07-25", "faces": [],
+         "legalities": {
+             "alchemy": "not_legal", "brawl": "not_legal", "commander": "legal", "competitivebrawl": "not_legal",
+             "duel": "legal", "future": "not_legal", "gladiator": "not_legal", "historic": "not_legal",
+             "legacy": "legal", "modern": "legal", "oathbreaker": "legal", "oldschool": "not_legal",
+             "pauper": "not_legal", "paupercommander": "not_legal", "penny": "legal", "pioneer": "not_legal",
+             "predh": "legal", "premodern": "not_legal", "standard": "not_legal", "standardbrawl": "not_legal",
+             "timeless": "not_legal", "tlr": "legal", "vintage": "legal",
+         }},
+        {"oracle_id": "9360d30c-4556-4b41-bd50-08b4367e5efb", "name": "Sawback Manticore",
+         "mana_cost": "{3}{R}{G}", "cmc": 5, "type_line": "Creature — Manticore",
+         "oracle_text": ("{4}: This creature gains flying until end of turn.\n"
+                         "{1}: This creature deals 2 damage to target attacking or blocking creature. "
+                         "Activate only if this creature is attacking or blocking and only once each turn."),
+         "power": "2", "toughness": "4", "loyalty": None, "defense": None,
+         "colors": ["G", "R"], "color_identity": ["G", "R"], "keywords": [], "produced_mana": [],
+         "layout": "normal", "released_at": "1996-10-08", "faces": [],
+         "legalities": {
+             "alchemy": "not_legal", "brawl": "not_legal", "commander": "legal", "competitivebrawl": "not_legal",
+             "duel": "legal", "future": "not_legal", "gladiator": "not_legal", "historic": "not_legal",
+             "legacy": "legal", "modern": "not_legal", "oathbreaker": "legal", "oldschool": "not_legal",
+             "pauper": "not_legal", "paupercommander": "not_legal", "penny": "legal", "pioneer": "not_legal",
+             "predh": "legal", "premodern": "legal", "standard": "not_legal", "standardbrawl": "not_legal",
+             "timeless": "not_legal", "tlr": "not_legal", "vintage": "legal",
+         }},
+    ]
+    rulings = [
+        {"oracle_id": "f695a073-7235-45c8-bc42-f1e29bb086ee", "published_at": "2008-08-01", "source": "wotc",
+         "comment": ("It matters that an opponent controls a creature with flying only as you activate this "
+                     "ability. Once you've activated it, Groundling Pouncer will still get +1/+3 and gain "
+                     "flying, even if all of your opponents' creatures with flying leave the battlefield in "
+                     "response to the ability or after the ability resolves.")},
+    ]
+    pouncer, manticore = (row["name"] for row in cards)
+    actions = CompoundActivationRestrictionTests.actions
+    activation = CompoundActivationRestrictionTests.action
+
+    @classmethod
+    def setUpClass(cls):
+        from fixture_db_support import write_fixture_card_subset
+
+        cls.temporary = tempfile.TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        fixtures = ROOT / "tests/fixtures"
+        source = folder / "live-battlefield-activation.json"
+        source.write_text(json.dumps({
+            "schema_version": 1, "source": "pinned Oracle 0ec26cce4105ca96083453d98cfa50974b149de096aeb276f4844394bfd9a813",
+            "cards": cls.cards, "rulings": cls.rulings,
+        }), encoding="utf-8")
+        support = [
+            write_fixture_card_subset(fixtures, folder, basename + "-cards.json", names)
+            for basename, names in (
+                ("activation-target-view", {"Island", "Mountain"}),
+                ("announced-x-activation", {"Wind Drake"}),
+                ("activation-public-state", {"Security Detail", "Thought Shucker", "Vampire Bats", "Duskwielder"}),
+            )
+        ]
+        database = folder / "live-battlefield-activation.sqlite3"
+        build_fixture_database([fixtures / "bound-effect-program-cards.json", source, *support], database)
+        finish_bound_native_database(cls, database, deck_name="Live battlefield activations")
+
+    def _lands(self, game, seat, *names):
+        return [self.add(game.engine, name, seat=seat, ref=f"{seat}-land-{index}")
+                for index, name in enumerate(names)]
+
+    def _reload(self, game, private):
+        for seat in "BCD":
+            self.assertNotIn(private.ref, json.dumps(game.packet("pilot:" + seat, full=True)))
+        resumed = self.replay(game, load=True)
+        self.assertEqual(authoritative_state_hash(game.state), authoritative_state_hash(resumed.state))
+        return resumed
+
+    def _flying(self, game, card):
+        return "flying" in game.engine._combat_keywords(game.state.cards[card.object_id])
+
+    def _activate(self, game, seat, source, ability, *, targets=(), **fields):
+        self.priority(game, seat)
+        row = self.activation(game, game.state.cards[source.object_id], ability, seat)
+        self.assertIsNotNone(row, (source.printed_name, ability))
+        command = {"action_id": row["id"], "targets": list(targets), "pay": "auto", **fields}
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:D", command)
+        scenario.accepted_action(self, game.act, "pilot:" + seat, command)
+        return command
+
+    def _unavailable(self, game, seat, source, ability, command):
+        self.priority(game, seat)
+        self.assertIsNone(self.activation(game, game.state.cards[source.object_id], ability, seat))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, command)
+
+    def _hybrid_options(self, game, source):
+        self.priority(game, "A")
+        offer = self.activation(game, game.state.cards[source.object_id], "ab1")
+        self.assertIsNotNone(offer)
+        options = {option["label"]: option["id"] for option in offer["cost_options"]}
+        self.assertEqual({"Pay {G}", "Pay {U}"}, set(options))
+        return options
+
+    def _assert_runtime_requirement(self, program, missing):
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.rules.activation.restriction_requirements import activation_restriction_runtime_dependencies
+
+        self.assertIn(missing, program.capability_dependencies)
+        deps = tuple(key for key in program.capability_dependencies if key != missing)
+        closure = self.registry.closure(deps, profile="commander_review")
+        self.assertTrue(closure.trusted, closure.blockers)
+        stripped = replace(program, capability_dependencies=deps, capability_closure=closure.to_dict())
+        self.assertIn(missing, activation_restriction_runtime_dependencies(stripped))
+        denied = bind_semantic_program_runtime(stripped, capability_registry=self.registry, profile="commander_review")
+        self.assertFalse(denied["strict"])
+        self.assertNotIn("capability:closure_binding_mismatch", denied["blockers"])
+        self.assertIn("capability:undeclared_runtime_dependency:" + missing, denied["blockers"])
+
+    def test_exact_restrictions_and_independent_ability_bindings(self):
+        from quorune.activation_condition_model import ActivationCondition, ACTIVATION_PUBLIC_STATE_CAPABILITY
+        from quorune.activation_usage import ACTIVATION_ONCE_PER_TURN_CAPABILITY
+        from quorune.compiler.activated_mana_nodes import _activated_effect_material
+        from quorune.compiler.public_state_queries import fixed_public_state_condition
+        from quorune.continuous_conditions import FixedPublicStateConditionKind
+
+        self.assertIsNone(fixed_public_state_condition(
+            "an opponent controls a creature with flying", source_name=self.pouncer,
+        ))
+        withdraw = self.verified_dependency_withdrawal()
+        for index, row in enumerate(self.cards):
+            with self.subTest(name=row["name"]):
+                game = self.session(612501200 + index)
+                record = self.db.lookup(row["name"], fuzzy=False)
+                self.assertEqual(row["oracle_id"], record.oracle_id)
+                self.assertEqual([r["comment"] for r in self.rulings if r["oracle_id"] == record.oracle_id],
+                                 [r.comment for r in self.db.rulings(record)])
+                ir = compile_oracle_card(record, capability_registry=self.registry, capability_profile="commander_review")
+                self.assertEqual("exact", ir.status, ir.material_residuals)
+                self.assertFalse(ir.material_residuals)
+                lines = row["oracle_text"].splitlines()
+                self.assertEqual(lines, [record.oracle_text[node.span.start:node.span.end] for node in ir.faces[0].nodes])
+                source = self.add(game.engine, row["name"])
+                self.assert_closed(game, source)
+                abilities = game.engine._activated_abilities(source)
+                self.assertEqual(["ab1", "ab2"] if index else ["ab1"], [ability.ability_id for ability in abilities])
+                restricted = abilities[-1]
+                self.assertIs(ActivationLimit.ONCE_PER_TURN, restricted.activation_limit)
+                self.assertEqual(lines[-1].split(": ", 1)[1].split(" Activate only ")[0],
+                                 _activated_effect_material(restricted, source_name=record.name))
+                condition, = restricted.activation_conditions
+                self.assertIs(ActivationConditionKind.FIXED_PUBLIC_STATE, condition.kind)
+                self.assertEqual(condition, ActivationCondition.from_dict(condition.to_dict()))
+                if index:
+                    self.assertIsNone(abilities[0].activation_limit)
+                    self.assertFalse(abilities[0].activation_conditions)
+                    self.assertIs(FixedPublicStateConditionKind.SOURCE_MATCHES_QUERY, condition.public_state.kind)
+                    self.assertTrue(condition.public_state.predicate.state_predicate.attacking_or_blocking)
+                else:
+                    self.assertIs(FixedPublicStateConditionKind.QUERY_COUNT_AT_LEAST, condition.public_state.kind)
+                    self.assertEqual(1, condition.public_state.amount)
+                    quantity = condition.public_state.quantity
+                    self.assertEqual(("opponent_zones", 6), (quantity.scope.value, quantity.schema_version))
+                    self.assertEqual(("creature",), quantity.query.types_all)
+                    self.assertEqual(("flying",), quantity.query.keywords_all)
+                programs = game.engine.semantics.programs_for_oracle(record.oracle_id)
+                self.assertEqual(len(lines), len(programs))
+                program, = (p for p in programs if p.ability_id == "ability:" + restricted.ability_id)
+                self.assertTrue(game.engine.semantic_program_is_current_trusted(program))
+                if not index:
+                    self.assertIn("activation.mana_cost.fixed_complex", program.capability_dependencies)
+                for required in (ACTIVATION_PUBLIC_STATE_CAPABILITY, ACTIVATION_ONCE_PER_TURN_CAPABILITY):
+                    with self.subTest(missing=required):
+                        self.assert_shared_capability_required(record.oracle_id, required, withdraw=withdraw)
+                        self._assert_runtime_requirement(program, required)
+
+    def test_runtime_limits_distinguish_ordinary_boast_object_twice_and_unrestricted_activations(self):
+        from quorune.activation_usage import (
+            ACTIVATION_ONCE_PER_OBJECT_CAPABILITY as per_object,
+            ACTIVATION_ONCE_PER_TURN_CAPABILITY as per_turn,
+            ACTIVATION_TWICE_PER_TURN_CAPABILITY as twice_per_turn,
+        )
+        from quorune.boast import BOAST_CAPABILITY
+        from quorune.rules.activation.restriction_requirements import activation_restriction_runtime_dependencies
+
+        family = {per_turn, twice_per_turn, per_object, BOAST_CAPABILITY}
+        cases = (
+            ("Security Detail", ActivationLimit.ONCE_PER_TURN, {per_turn}),
+            ("Duskwielder", ActivationLimit.ONCE_PER_TURN, {per_turn, BOAST_CAPABILITY}),
+            ("Thought Shucker", ActivationLimit.ONCE_PER_OBJECT, {per_object}),
+            ("Vampire Bats", ActivationLimit.TWICE_PER_TURN, {twice_per_turn}),
+            (self.manticore, None, set()),
+        )
+        for index, (name, limit, expected) in enumerate(cases):
+            with self.subTest(name=name):
+                game = self.session(612501250 + index)
+                source = self.add(game.engine, name)
+                self.assert_closed(game, source)
+                ability, = (a for a in game.engine._activated_abilities(source) if a.activation_limit is limit)
+                program, = (p for p in game.engine.semantics.programs_for_oracle(source.oracle_id)
+                            if p.ability_id == "ability:" + ability.ability_id)
+                required = activation_restriction_runtime_dependencies(program)
+                self.assertCountEqual(expected, [key for key in required if key in family])
+                self.assertEqual(expected, family.intersection(program.capability_dependencies))
+                for missing in sorted(expected):
+                    with self.subTest(missing=missing):
+                        self._assert_runtime_requirement(program, missing)
+
+    def test_incomplete_compound_and_unowned_qualifiers_stay_unresolved(self):
+        for row, phrase, alteration in (
+            (self.cards[0], "a creature with flying", "a creature with flying and ward"),
+            (self.cards[1], "attacking or blocking and", "attacking or blocking alone and"),
+        ):
+            record = self.db.lookup(row["name"], fuzzy=False)
+            tail = row["oracle_text"].split("Activate only ")[1].rstrip(".")
+            for changed in (tail.replace(phrase, alteration), tail + " and only once each turn",
+                            tail.replace(" and only ", " or only "), tail + " and only if you own a comet"):
+                with self.subTest(name=record.name, restriction=changed):
+                    self.assertIsNone(activation_restriction_spec(changed, source_name=record.name))
+                    bad = replace(record, oracle_text=record.oracle_text.replace(tail, changed))
+                    ir = compile_oracle_card(bad, capability_registry=self.registry, capability_profile="commander_review")
+                    self.assertNotEqual("exact", ir.status)
+                    self.assertTrue(ir.material_residuals)
+
+    def test_pouncer_sees_gained_opposing_flying_only_at_activation_and_pays_either_color(self):
+        for index, color in enumerate(("G", "U")):
+            with self.subTest(color=color):
+                game = self.session(612501210 + index)
+                source = self.add(game.engine, self.pouncer)
+                opponent = self.add(game.engine, self.manticore, seat="B")
+                self.add(game.engine, "Wind Drake")
+                bounce = self.add(game.engine, "Unsummon", seat="C", zone="hand")
+                private = self.add(game.engine, "Grizzly Bears", zone="hand", ref="private-bear")
+                green, blue = self._lands(game, "A", "Forest", "Island")
+                self._lands(game, "B", *(["Mountain"] * 4))
+                self._lands(game, "C", "Island")
+                scenario.prepare_checkpoint(self, game, source, opponent, bounce)
+                command = {"action_id": f"activate:{source.ref}:ab1", "pay": "auto"}
+                self._unavailable(game, "A", source, "ab1", command)
+                self._activate(game, "B", opponent, "ab1")
+                self._unavailable(game, "A", source, "ab1", command)
+                self.assertIsNone(self.resolve(game))
+                self.assertTrue(self._flying(game, opponent))
+                options = self._hybrid_options(game, source)
+                assert_rejected_action_preserves_state_hash(self, game, "pilot:A", {**command, "cost_option": "invalid"})
+                self._activate(game, "A", source, "ab1", cost_option=options["Pay {" + color + "}"])
+                self.assertEqual((color == "G", color == "U"),
+                                 tuple(game.state.cards[card.object_id].tapped for card in (green, blue)))
+                game = self._reload(game, private)
+                if index:
+                    self.assertIsNone(self.resolve(game))
+                    self.assertTrue(self._flying(game, source))
+                self.cast_for(game, "C", bounce, [opponent.ref])
+                self.resolve_top(game)
+                self.assertEqual("hand", game.state.cards[opponent.object_id].zone)
+                if not index:
+                    self.assertFalse(self._flying(game, source))
+                    self.assertEqual(1, len(game.state.stack))
+                self.assertIsNone(self.resolve(game))
+                self.assertTrue(self._flying(game, source))
+                self.assertEqual((3, 4), tuple(game.engine._numeric_stat(source.object_id, stat)
+                                              for stat in ("power", "toughness")))
+                self._reload(game, private)
+
+    def test_pouncer_rechecks_a_stale_offer_when_the_only_opposing_flier_changes_control(self):
+        game = self.session(612501220)
+        source = self.add(game.engine, self.pouncer)
+        flyer = self.add(game.engine, "Wind Drake", seat="C")
+        control = self.add(game.engine, "Control Magic", zone="hand")
+        private = self.add(game.engine, "Grizzly Bears", zone="hand", ref="private-bear")
+        self._lands(game, "A", *(["Island"] * 5), "Forest")
+        scenario.prepare_checkpoint(self, game, source, control)
+        options = self._hybrid_options(game, source)
+        command = {"action_id": f"activate:{source.ref}:ab1", "pay": "auto", "cost_option": options["Pay {U}"]}
+        self.cast_for(game, "A", control, [flyer.ref])
+        self.assertIsNone(self.resolve(game))
+        current = game.state.cards[flyer.object_id]
+        self.assertEqual(("C", "A"), (current.owner, current.controller))
+        self.assertTrue(self._flying(game, flyer))
+        self._unavailable(game, "A", source, "ab1", command)
+        self.assertFalse(self._flying(game, source))
+        self._reload(game, private)
+
+    def test_pouncer_uses_once_per_turn_before_resolution_and_resets_on_the_next_players_turn(self):
+        from runtime_assertion_support import advance_journey_until
+
+        game = self.session(612501221)
+        source = self.add(game.engine, self.pouncer, zone="hand")
+        self.add(game.engine, "Wind Drake", seat="B")
+        private = self.add(game.engine, "Grizzly Bears", zone="hand", ref="private-bear")
+        self._lands(game, "A", *(["Forest", "Island"] * 4))
+        scenario.prepare_checkpoint(self, game, source)
+        offer = self.action(game, "A", source)
+        choice = next(option for option in offer["cost_options"] if option["requirements"].get("G"))
+        scenario.accepted_action(self, game.act, "pilot:A", {
+            "action_id": offer["id"], "cost_option": choice["id"], "pay": "auto",
+        })
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("battlefield", game.state.cards[source.object_id].zone)
+        options = self._hybrid_options(game, source)
+        command = self._activate(game, "A", source, "ab1", cost_option=options["Pay {G}"])
+        self._unavailable(game, "A", source, "ab1", command)
+        self.assertIsNone(self.resolve(game))
+        self.assertTrue(self._flying(game, source))
+        self._unavailable(game, "A", source, "ab1", command)
+        advance_journey_until(self, game, lambda s: s.state.active_player == "B" and s.state.phase == "precombat_main")
+        game = self._reload(game, private)
+        self.assertFalse(self._flying(game, source))
+        self.assertEqual((2, 1), tuple(game.engine._numeric_stat(source.object_id, stat)
+                                      for stat in ("power", "toughness")))
+        options = self._hybrid_options(game, source)
+        self._activate(game, "A", source, "ab1", cost_option=options["Pay {U}"])
+        self.assertIsNone(self.resolve(game))
+        self.assertTrue(self._flying(game, source))
+        self.assertEqual(4, game.engine._numeric_stat(source.object_id, "toughness"))
+        self._reload(game, private)
+
+    def _combat(self, seed, *, blocking):
+        game = self.session(seed)
+        seat = "B" if blocking else "A"
+        source = self.add(game.engine, self.manticore, seat=seat)
+        target = self.add(game.engine, "Generic Bound Body", seat="A" if blocking else "B")
+        attacker, blocker = (target, source) if blocking else (source, target)
+        attacker.acquired_control_turn_count = -1
+        private = self.add(game.engine, "Wind Drake", zone="hand", ref="hidden-drake")
+        other = self.add(game.engine, "Grizzly Bears", seat="C")
+        bounce = self.add(game.engine, "Unsummon", seat="C", zone="hand")
+        self._lands(game, "C", "Island")
+        self._lands(game, seat, *(["Mountain"] * 10))
+        scenario.prepare_checkpoint(self, game, source, target, bounce)
+        self.priority(game, seat)
+        self.assertIsNotNone(self.activation(game, source, "ab1", seat))
+        self.assertIsNone(self.activation(game, source, "ab2", seat))
+        self.attack(game, [(attacker, "B")])
+        self.priority(game, seat)
+        if blocking:
+            self._unavailable(game, seat, source, "ab2", {
+                "action_id": f"activate:{source.ref}:ab2", "targets": [attacker.ref], "pay": "auto",
+            })
+        else:
+            self.assertEqual([attacker.ref], self.activation(game, source, "ab2", seat)["target_schema"]["legal_refs"])
+        self.until(game, lambda s: s.state.pending_decision.kind == "combat.blockers")
+        scenario.accepted_action(self, game.act, "pilot:B", {
+            "action_id": "block", "blocks": {blocker.ref: attacker.ref},
+        })
+        self.priority(game, seat)
+        damage = self.activation(game, source, "ab2", seat)
+        self.assertCountEqual([attacker.ref, blocker.ref], damage["target_schema"]["legal_refs"])
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, {
+            "action_id": damage["id"], "targets": [other.ref], "pay": "auto",
+        })
+        return game, seat, source, target, private, bounce
+
+    def test_manticore_attacking_or_blocking_limits_only_damage_and_keeps_both_target_roles(self):
+        for index, blocking in enumerate((False, True)):
+            with self.subTest(blocking=blocking):
+                game, seat, source, target, private, _ = self._combat(612501230 + index, blocking=blocking)
+
+                def spent():
+                    return sum(card.tapped for card in game.state.cards.values()
+                               if card.controller == seat and card.zone == "battlefield" and card.printed_name == "Mountain")
+
+                command = self._activate(game, seat, source, "ab2", targets=[target.ref])
+                self.assertEqual(1, spent())
+                self._unavailable(game, seat, source, "ab2", command)
+                game = self._reload(game, private)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(2, game.state.cards[target.object_id].marked_damage)
+                self.assertEqual(0, game.state.cards[source.object_id].marked_damage)
+                self._unavailable(game, seat, source, "ab2", command)
+                for total in (5, 9):
+                    self._activate(game, seat, source, "ab1")
+                    self.assertEqual(total, spent())
+                    self.assertIsNone(self.resolve(game))
+                    self.assertTrue(self._flying(game, source))
+                self._unavailable(game, seat, source, "ab2", command)
+                self._reload(game, private)
+
+    def test_manticore_source_departure_preserves_damage_but_target_departure_stops_it(self):
+        for index, departing in enumerate(("source", "target")):
+            with self.subTest(departing=departing):
+                game, seat, source, target, private, bounce = self._combat(612501240 + index, blocking=False)
+                command = self._activate(game, seat, source, "ab2", targets=[target.ref])
+                returned = source if departing == "source" else target
+                self.cast_for(game, "C", bounce, [returned.ref])
+                self.resolve_top(game)
+                self.assertEqual("hand", game.state.cards[returned.object_id].zone)
+                game = self._reload(game, private)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(2 if departing == "source" else 0, game.state.cards[target.object_id].marked_damage)
+                if departing == "target":
+                    self._unavailable(game, seat, source, "ab2", {**command, "targets": [source.ref]})
+                self._reload(game, private)

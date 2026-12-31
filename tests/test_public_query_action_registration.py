@@ -14,7 +14,7 @@ import unittest
 
 from common import ROOT
 import test_bound_effect_programs as helpers
-from quorune.carddb import CardDatabase, CardRecord
+from quorune.carddb import CardRecord
 from quorune.compiler.program_generation import generated_programs, _is_closed_effect_program
 from quorune.continuous_effect_state import expire_end_of_turn_continuous_effects
 from quorune.permissions import CapabilityManager
@@ -23,6 +23,7 @@ from quorune.compiler.fixed_target_effect_sequences import FixedSourceCharacteri
 from quorune.effect_runtime.objects_stack_and_tokens import _apply_source_characteristics_until_end_of_turn
 from quorune.record import authoritative_state_hash, replay_record
 from native_database_fixture import native_database_teardown
+from tests.engine_card_fixture_support import bind_witness_methods
 
 FIXTURE = ROOT / "tests/fixtures/public-query-action-cards.json"
 
@@ -102,13 +103,8 @@ class PublicQueryRegistrationShapeTests(unittest.TestCase):
                 self.assertIsNone(_source_characteristic_amount_base(effects))
 
 
+@bind_witness_methods(helpers.BoundEffectProgramRuntimeTests, "session", "add", "ready", "checkpoint", "resolve", "replay")
 class PublicQueryActionRegistrationTests(unittest.TestCase):
-    session = helpers.BoundEffectProgramRuntimeTests.session
-    add = helpers.BoundEffectProgramRuntimeTests.add
-    ready = helpers.BoundEffectProgramRuntimeTests.ready
-    checkpoint = helpers.BoundEffectProgramRuntimeTests.checkpoint
-    resolve = helpers.BoundEffectProgramRuntimeTests.resolve
-    replay = helpers.BoundEffectProgramRuntimeTests.replay
 
     setUpClass = native_fixture.bound_native_database_setup(
         filename='query-action.sqlite3',

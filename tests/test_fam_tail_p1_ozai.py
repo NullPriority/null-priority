@@ -1,14 +1,10 @@
 """Complete P1 Ozai, the Phoenix King and bonus Omnath, Locus of the Void (total unspent mana)."""
-from quorune.rules.capabilities import read_capability_registry_document
 
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
 from quorune.characteristic_fragments import (
     CharacteristicFragmentError,
     CharacteristicQuantityScope,
@@ -17,38 +13,25 @@ from quorune.characteristic_fragments import (
     QueryCharacteristicModifierSpec,
 )
 from quorune.compiler.program_generation import generated_programs
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
+from quorune.rules.capabilities import CapabilityRegistry
 from native_database_fixture import native_database_teardown
+from session_fixture_support import setup_fixture_db_cls
+from capability_registry_support import registry_downgrading
 
 
 class FamTailP1OzaiTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "fam-tail-p1-ozai.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/fam-tail-p1-ozai.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition(
-            "fam-tail-p1-ozai fixture",
-            [DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 10), DeckEntry("Mountain", 10), DeckEntry("Swamp", 10)],
-            [commander],
+        setup_fixture_db_cls(
+            cls,
+            fixture_paths=[ROOT / 'tests/fixtures/fam-tail-p1-ozai.json'],
+            db_filename='fam-tail-p1-ozai.sqlite3',
+            deck_name='fam-tail-p1-ozai fixture',
+            fillers=(('Plains', 10), ('Mountain', 10), ('Swamp', 10)),
         )
 
     tearDownClass = native_database_teardown()
-
-    def _demoted_registry(self, capability_id):
-        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
-        for entry in raw["capabilities"]:
-            if entry["id"] == capability_id:
-                entry["status"] = "implemented"
-        demoted = CapabilityRegistry(raw)
-        demoted.mark_evidence_verified(self.registry.evidence_fingerprint)
-        return demoted
 
     def _keywords(self, game, card):
         data = game.engine._effective_card_data(game.state.cards[card.object_id])
@@ -67,7 +50,7 @@ class FamTailP1OzaiTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertEqual(expected_count, len(progs))
                 self.assertTrue(all(p.trust_level == "trusted" for p in progs))
                 for cap in ("continuous.characteristics.query_count_modifier", "mana.pool.static_color_retention", "quantity_expression.controller_unspent_green_mana"):
-                    demoted = self._demoted_registry(cap)
+                    demoted = registry_downgrading(cap, verified_fingerprint=self.registry.evidence_fingerprint)
                     self.assertNotEqual("exact", compile_oracle_card(rec, capability_registry=demoted, capability_profile="commander_review").status)
 
     def test_fam_tail_p1_ozai_negative_quantity_guards(self):

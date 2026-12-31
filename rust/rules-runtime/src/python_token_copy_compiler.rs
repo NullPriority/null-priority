@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use pyo3::prelude::*;
-use pyo3::types::{PyBool, PyDict, PyList};
+use pyo3::types::{PyBool, PyDict};
 
 use crate::python_scalar_bridge::{
     Optional, Value, attr, call, dict_copy, fields, get, optional, string, truth, tuple, values,
@@ -360,7 +360,10 @@ fn batch_recipe<'py>(
     )?;
     let mut mechanics = vec![attr(py, MODEL, "TOKEN_COPY_BATCH_MECHANIC")?];
     mechanics.extend(base_mechanics(py)?);
-    if variant == "BOUNDED_OPPOSING_COPIES" {
+    if matches!(
+        variant,
+        "BOUNDED_OPPOSING_COPIES" | "OPPOSING_PERMANENT_PAIR"
+    ) {
         mechanics.push(string(py, "cr-115-targets"));
     } else if variant == "ANNOUNCED_PERMANENT_MULTICOPIES" {
         mechanics.extend([
@@ -428,6 +431,9 @@ fn batch<'py>(py: Python<'py>, text: &str) -> Optional<'py> {
         }
         "choose up to two target creatures you don't control. for each of those creatures, create a token that's a copy of that creature. those tokens gain haste. exile them at the beginning of the next end step." => {
             ("BOUNDED_OPPOSING_COPIES", 9)
+        }
+        "create two tokens that are copies of target permanent an opponent controls. they gain haste. at the beginning of the next end step, sacrifice them." => {
+            ("OPPOSING_PERMANENT_PAIR", 10)
         }
         "for each of x target permanents, create x tokens that are copies of it."
         | "for each of x target permanents, create x tokens that are copies of that permanent." => {

@@ -5,14 +5,15 @@ import { publicClashes } from "../motion/combatClash.ts";
 import { contactArrival, strikeTiming } from "../motion/contactPose.ts";
 import { defaultFigure, gestures, isFigure } from "../motion/figureCatalog.ts";
 import type { SeatAvatarObservation } from "../motion/seatAvatarMotion";
-import { pacing, styleFor, type Family, type Loadout } from "../motion/effectLibrary.ts";
+import { contactSpacing, pacing, styleFor, type Family, type Loadout } from "../motion/effectLibrary.ts";
 import { landContact } from "../motion/cardTravel.ts";
 import { combatCueEntities, consecutiveMotion, planCombatCues, recentPublicEvents, type BoardMotion } from "../motion/planCues.ts";
 import { planOutcomeCues } from "../motion/planOutcomeMotion.ts";
-import { planPermanentArrivals, arrivalContact } from "../motion/planPermanentArrivals.ts";
+import { planPermanentArrivals, arrivalContact, tokenContact } from "../motion/planPermanentArrivals.ts";
 import { planStackCues } from "../motion/planStackMotion.ts";
 import { changedBattlefieldTaps } from "../motion/planTapMotion.ts";
 import { resolutionPlan } from "../motion/resolutionPlan.ts";
+import { libraryShuffles, riffleStart } from "../motion/libraryShuffle.ts";
 import type { Cue } from "./effects";
 
 export type Hearing = {
@@ -21,6 +22,7 @@ export type Hearing = {
   layout: BoardLayout;
   width: number;
   animated: boolean;
+  motionEnabled?: boolean;
   contacts: boolean;
   effects?: Loadout;
 };
@@ -109,13 +111,37 @@ export function planAudio(before: Hearing, next: Hearing, now: number): Cue[] {
     for (const s of sequences) {
       const target = s.targets.find(t => t.kind === "seat" && t.amount) ?? s.targets[0];
       const wide = isWave(s.family);
-      const nominal = s.family === "pulse" || s.family === "drain" ? pacing[s.family] :
-        s.source ? (wide ? pacing.sweepStart : pacing.impact) : (wide ? 82 : 142);
+      const nominal = s.family === "pulse" ? pacing.pulse :
+        s.family === "restore" || s.family === "drain" ? s.source ? pacing.impact : s.lifeSource ? pacing.drain : 142 :
+        s.source || s.emitter ? (wide ? pacing.sweepStart : s.source ? pacing.impact : pacing.abilityImpact) : (wide ? 82 : 142);
       const delay = s.copy ? nominal / pacing.copySpeed : nominal;
       const contact = animated ? "effect:" + s.key : undefined;
+      // A dead recipient is absent from motion.hits. Use the physical
+      // departure sound at clash contact without inventing a damage value.
+      if (s.combat && !out.some(cue => cue.bus === "combat")) {
+        const pair = publicClashes(previous, current).find(p =>
+          s.targets.some(t => t.ref === p.attacker || t.ref === p.blocker));
+        if (pair) out.push({ bus: "cards", action: "leave", pan: pan(pair.blocker),
+          delay: animated && contacts ? contactArrival : 0,
+          ...(animated && contacts ? { contact: "effect:clash-" + pair.event } : {}) });
+      }
+      if (s.emitter && s.family === "damage" && s.targets.length > 1) {
+        // Each independently resolved trigger has a physical contact, even
+        // when several are delivered together. The mixer still limits voices.
+        for (const [index, mark] of s.targets.entries()) {
+          const at = delay + index * contactSpacing(s.targets.length);
+          const landed = contact && index ? contact + "/" + index : contact;
+          spell("damage", at, mark.ref, mark.amount, undefined, landed);
+          if (mark.kind === "seat" && mark.amount) react(mark.seat, mark.amount, animated ? at : 0, landed);
+          covered.add(mark.ref);
+        }
+        continue;
+      }
       if (s.family === "drain") spell("drain", delay, target.ref, target.loss, s.seat, contact);
       else if (s.family === "pulse") spell("pulse", delay, s.seat, target.amount, target.ref, contact);
       else if (s.family !== "leave") spell(s.family, delay, target?.ref ?? s.seat, target?.amount ?? s.total, undefined, contact);
+      const recovery = s.targets.find(t => t.gain);
+      if (recovery && s.family !== "restore") spell("restore", delay, recovery.seat, recovery.gain, undefined, contact);
       for (const mark of s.targets) {
         covered.add(mark.ref);
         if (mark.kind === "seat" && mark.amount) react(mark.seat, mark.amount, animated ? delay : 0, contact);
@@ -133,45 +159,35 @@ export function planAudio(before: Hearing, next: Hearing, now: number): Cue[] {
         spell(item.kind === "counter" ? "counter" : "fizzle", 0, item.ref);
       }
     }
-    // Only public sacrifice records justify a sacrifice cue. An ordinary
-    // battlefield-to-graveyard departure is silent in the mixer.
-    const sacrificed = new Set<string>();
-    for (const event of events) {
-      if (event.c !== "cost.sacrifice" && event.c !== "choice.sacrifice") continue;
-      for (const value of list(event.cards)) {
-        const card = record(value);
-        if (typeof card.id === "string" && typeof card.n === "string" && card.n && card.n !== "?" && !card.fd) {
-          sacrificed.add(card.id);
-        }
-      }
-    }
+    let sacrifice: string | undefined;
     const arrivals = planPermanentArrivals(previous, current, layout);
     const damage: { ref: string; amount: number; seat: boolean }[] = [];
-    const crushed: string[] = [], exiled: string[] = [], left: string[] = [];
+    const crushed: string[] = [], left: string[] = [];
+    let exileCount = 0, exileOrigin = "";
     for (const item of outcomes) {
       if (item.kind === "values" && item.damage && !covered.has(item.ref ?? item.seat)) {
         damage.push({ ref: item.ref ?? item.seat, amount: item.damage, seat: !item.ref });
       } else if (item.kind === "destroy" && !covered.has(item.ref)) {
         crushed.push(item.ref);
       } else if (item.kind === "leave" && item.pile === "gy") {
+        if (sequences.some(s => s.combat && s.targets.some(t => t.ref === item.ref))) continue;
+        if (item.sacrifice) sacrifice ??= item.ref;
         left.push(item.ref);
+      } else if (item.kind === "leave" && item.pile === "ex" && !covered.has(item.ref)) {
+        exileOrigin ||= item.ref;
+        exileCount++;
+      } else if (item.kind === "pile" && item.to === "ex") {
+        exileOrigin ||= item.seat;
+        exileCount += item.count;
+      } else if (item.kind === "bottom" || item.kind === "return" || item.kind === "pile" || item.kind === "tuck"
+          || (item.kind === "leave" && (item.pile === "cmd" || item.stateDeath))) {
+        out.push({ bus: "cards", action: "transfer", pan: pan(item.seat ?? ""), delay: 0 });
       } else if (item.kind === "transfer" && item.to.zone === "ex") {
-        exiled.push(item.ref);
+        exileOrigin ||= item.ref;
+        exileCount++;
       } else if (item.kind === "mill" || (item.kind === "transfer" && !arrivals.some(a => a.ref === item.ref))) {
         out.push({ bus: "cards", action: item.kind, pan: pan(item.kind === "mill" ? item.seat : item.to.seat), delay: 0 });
       }
-    }
-    // A public sacrifice may have its own record in place of a zone.move.
-    // Corroborate it against the visible battlefield and graveyard.
-    let sacrifice = left.find(ref => sacrificed.has(ref));
-    if (!sacrifice && sacrificed.size) {
-      const old = Object.values(record(previous.view.state.players)).flatMap(player => list(record(player).bf));
-      const graveyard = Object.values(participants).flatMap(player => list(record(player).gy));
-      const visible = (ref: string, rows: JsonValue[]) => rows.some(value => {
-        const card = record(value);
-        return card.id === ref && typeof card.n === "string" && card.n && card.n !== "?" && !card.fd && !card.phased_out;
-      });
-      sacrifice = [...sacrificed].find(ref => visible(ref, old) && visible(ref, graveyard));
     }
     if (sacrifice || left.length) out.push({ bus: "cards", action: sacrifice ? "sacrifice" : "leave", pan: pan(sacrifice ?? left[0]), delay: 0 });
     // Collapse unattributed contacts and any unsampled tail of a large
@@ -184,12 +200,12 @@ export function planAudio(before: Hearing, next: Hearing, now: number): Cue[] {
         if (hit.seat) react(hit.ref, hit.amount, animated ? 74 : 0);
       }
       if (crushed.length) spell(crushed.length > 1 ? "sweep" : "destroy", 142, crushed[0], crushed.length);
-      if (exiled.length) spell(exiled.length > 1 ? "banish" : "exile", 142, exiled[0], exiled.length);
+      if (exileCount) spell(exileCount > 1 ? "banish" : "exile", 142, exileOrigin, exileCount);
     }
     for (const item of arrivals) {
       out.push({ bus: "cards", action: item.landing?.kind === "land" ? "land" : "enter", pan: pan(item.ref),
         contact: animated ? "drop:" + item.ref : undefined,
-        delay: animated ? item.delay + arrivalContact : 0, weight: item.landing?.power,
+        delay: animated ? (item.token ? tokenContact : item.delay + arrivalContact) : 0, weight: item.landing?.power,
         mana: item.landing?.mana[0], commander: item.landing?.commander });
     }
     for (const e of events) {
@@ -206,6 +222,16 @@ export function planAudio(before: Hearing, next: Hearing, now: number): Cue[] {
           contact: animated ? "drop:" + motion.ref : undefined, delay: animated ? landContact : 0 });
       }
     }
+    for (const { seat, delay } of libraryShuffles(previous, current, outcomes)) {
+      out.push({ bus: "cards", action: "shuffle", pan: pan(seat), delay: (next.motionEnabled ?? animated) ? delay + riffleStart : 0 });
+    }
+  }
+  if (!out.some(c => c.bus === "cards")) {
+    const old = new Map(before.layout.cards.filter(c => c.card && !c.zone && !c.card.faceDown)
+      .map(c => [c.card!.id, c.relation?.placement === "side" ? c.relation.host : undefined]));
+    const moved = layout.cards.find(c => c.card && !c.zone && !c.card.faceDown && old.has(c.card.id) &&
+      old.get(c.card.id) !== (c.relation?.placement === "side" ? c.relation.host : undefined));
+    if (moved) out.push({ bus: "cards", action: "transfer", pan: pan(moved.seat), delay: 0 });
   }
   if (!out.some(c => c.bus === "cards")) {
     for (const [ref, tap] of changedBattlefieldTaps(previous, current)) {

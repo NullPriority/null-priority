@@ -20,6 +20,7 @@ from dataclasses import dataclass
 import random
 from typing import Any
 from .p2_common import apnap_order, is_creature, is_instant_or_sorcery, split_type_line, state_replay_hash
+from .p2_equip_token import can_equip_target
 from .p2_manifest import (
     can_turn_manifest_face_up,
     manifest_public_view,
@@ -239,15 +240,11 @@ def can_equip_sword_of_hours(
     is_sorcery_timing: bool,
 ) -> tuple[bool, str | None]:
     """Validate Equip {2} activation for Sword of Hours."""
-    if not is_sorcery_timing:
-        return False, "not_sorcery_timing"
-    if str(target_creature.get("zone", "battlefield")).strip().casefold() != "battlefield":
-        return False, "not_on_battlefield"
-    if target_creature.get("controller") != controller_seat:
-        return False, "not_controlled_by_player"
-    if not is_creature(target_creature):
-        return False, "not_a_creature"
-    return True, None
+    return can_equip_target(
+        target_creature,
+        controller_seat,
+        is_sorcery_timing=is_sorcery_timing,
+    )
 
 
 def resolve_sword_attack_trigger(

@@ -12,6 +12,14 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+if __package__:
+    from .tooling_io import read_json
+else:
+    _scripts_dir = str(Path(__file__).resolve().parent)
+    if _scripts_dir not in sys.path:
+        sys.path.insert(0, _scripts_dir)
+    from tooling_io import read_json
+
 from quorune.rule_conformance import (
     build_rule_conformance,
     discover_unittest_ids,
@@ -49,7 +57,7 @@ OUTPUTS = (
 
 
 def _load(relative: str) -> dict[str, Any]:
-    value = json.loads((ROOT / relative).read_text(encoding="utf-8"))
+    value = read_json(ROOT / relative)
     if not isinstance(value, dict):
         raise RulesDerivedError(f"{relative} must contain an object")
     return value

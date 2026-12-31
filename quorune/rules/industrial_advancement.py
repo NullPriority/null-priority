@@ -3,19 +3,17 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-import re
 
 from ..errors import GameRuleError
 from ..public_quantity_reductions import public_mana_value
 from ..sacrifice_prohibition_model import sacrifice_is_prohibited
 from ..zone_trigger_events import ZoneTransitionKind
-from .effect_shape_walkers import nested_effects
 from .rdup_2_common import (
+    clause_matches,
     clean_effect,
     move_rest_to_library_bottom,
-    normalize_clause,
+    validate_op_trigger_program,
     validate_resolving_trigger,
-    validate_trigger_program,
 )
 
 
@@ -47,33 +45,25 @@ def instruction(player: str = "$controller") -> dict:
 
 
 def matches_clause(text: str) -> bool:
-    normalized = normalize_clause(text)
-    return re.fullmatch(
+    return clause_matches(
+        text,
         r"at the beginning of your end step, you may sacrifice a creature\. if you do, "
         r"look at the top x cards of your library, where x is that creature's mana value\. "
         r"you may put a creature card from among them onto the battlefield\. "
         r"put the rest on the bottom of your library in a random order\.",
-        normalized,
-        re.IGNORECASE,
-    ) is not None
+    )
 
 
 def program_dependencies(program) -> tuple[str, ...]:
-    if not any(
-        effect.get("op") in {OPERATION, SELECT_OPERATION}
-        or SACRIFICE_FIELD in effect
-        or APPLY_FIELD in effect
-        for effect in nested_effects((program.effects, program.handlers))
-    ):
-        return ()
-    return validate_trigger_program(
+    return validate_op_trigger_program(
         program,
+        ops=(OPERATION, SELECT_OPERATION),
+        fields=(SACRIFICE_FIELD, APPLY_FIELD),
         event=EVENT,
         event_condition=EVENT_CONDITION,
         expected_effects=(instruction(),),
         dependencies=DEPENDENCIES,
         error="Industrial Advancement requires its exact own end-step trigger",
-        check_schema_version_index=0,
     )
 
 

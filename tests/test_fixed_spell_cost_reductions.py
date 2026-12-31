@@ -21,7 +21,6 @@ from quorune.compiler.cast_cost_modifier_templates import (
     self_spell_cost_reduction_handler,
     static_fixed_spell_cost_reduction_handler,
 )
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.errors import GameRuleError
 from quorune.life_state import (
     LifeChange,
@@ -38,9 +37,7 @@ from quorune.oracle_ir import compile_oracle_card, register_generated_programs
 from quorune.record import (
     authoritative_state_hash,
     checkpoint_envelope,
-    replay_record,
 )
-from inherited_composition_fixture import InheritedNativeFixture
 from test_controller_creature_keyword_absence import register_card
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.self_cast_reductions import (
@@ -66,6 +63,8 @@ from quorune.semantics import SemanticRegistry
 from quorune.zone_trigger_events import ZoneTransitionKind
 from scripts.build_test_database import build_fixture_database
 from common import assert_saved_fixture_replay
+from fixture_db_support import attach_fixture_db_deck
+from session_fixture_support import teardown_prepared_rules_cls
 
 
 FIXTURE_PATH = (
@@ -94,7 +93,6 @@ PROFILE = "commander_review"
 class CavernHoardDragonTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        from quorune.deck import DeckDefinition, DeckEntry
 
         cls.temporary = tempfile.TemporaryDirectory()
         path = Path(cls.temporary.name) / "cavern-hoard-dragon.sqlite3"
@@ -542,6 +540,15 @@ class FixedSpellCostReductionCompilerTests(unittest.TestCase):
         promoted = self.compile('Spells you cast cost {1} less to cast for each target.', 601502299)
         self.assertEqual('exact', promoted.status, promoted.material_residuals)
         self.assertIn('casting.cost.distinct_target_generic', promoted.faces[0].nodes[0].capability_dependencies)
+        bounded = self.compile(
+            "This spell costs {1} less to cast for each creature type among creatures you control. "
+            "This effect can't reduce the amount of mana this spell costs by more than {5}.",
+            601502300,
+        )
+        self.assertEqual("exact", bounded.status, bounded.material_residuals)
+        bounded_node, = bounded.faces[0].nodes
+        self.assertIn("casting.cost.self_creature_type_reduction", bounded_node.capability_dependencies)
+        self.assertEqual(5, bounded_node.handlers[0]["reduction"]["max_generic_reduction"])
         excluded = (
             (
                 "This spell costs {X} less to cast, where X is the total power "
@@ -551,7 +558,7 @@ class FixedSpellCostReductionCompilerTests(unittest.TestCase):
             "Spells you cast of the chosen type cost {1} less to cast for each opponent.",
             (
                 "This spell costs {1} less to cast for each creature type among "
-                "creatures you control. This effect can't reduce the amount of "
+                "creature cards in your graveyard. This effect can't reduce the amount of "
                 "mana this spell costs by more than {5}."
             ),
         )
@@ -816,9 +823,7 @@ class FixedSpellCostReductionRuntimeTests(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
-        cls.prepared_rules_by_players.clear()
-        cls.db.close()
-        cls.temporary.cleanup()
+        teardown_prepared_rules_cls(cls, rules_attr="prepared_rules_by_players", cleanup_temporary=True)
 
     def session(self, seed: int, *, players: int = 2):
         return make_rules_fixture_session(
@@ -2573,7 +2578,6 @@ class HistoricValueAndEquipTests(InheritedNativeFixture, unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        from quorune.deck import DeckDefinition, DeckEntry
 
         cls.temporary = tempfile.TemporaryDirectory()
         folder = Path(cls.temporary.name)
@@ -2598,11 +2602,7 @@ class HistoricValueAndEquipTests(InheritedNativeFixture, unittest.TestCase):
             pieces.append(part)
         database = folder / "historic-value-and-equip.sqlite3"
         build_fixture_database(pieces, database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Historic Equipment", [DeckEntry(commander, 1, "commander"),
-                                  DeckEntry("Generic Bound Plains", 30)], [commander])
+        attach_fixture_db_deck(cls, database, 'Historic Equipment')
 
     def equip_offer(self, game, equipment):
         self.priority(game, "A")

@@ -20,7 +20,7 @@ from quorune.compiler.public_cast_cost_modifiers import (
     public_cast_cost_modifier_v2_template,
 )
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 
 
 class FamilyStaticWave2Tests(InheritedNativeFixture, unittest.TestCase):

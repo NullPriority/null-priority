@@ -20,7 +20,6 @@ from quorune.semantic_runtime.creation_execution import (
 from quorune.semantic_runtime.combat_triggers_atlantis_aunt_runtime import (
     ATLANTIS_ATTACKS_OP,
     ATLANTIS_ATTACKS_ORACLE_ID,
-    ATLANTIS_ATTACKS_TEAMWORK_OP,
     ATLANTIS_ATTACKS_TEAMWORK_THRESHOLD,
     AUNT_MAY_OP,
     AUNT_MAY_ORACLE_ID,
@@ -35,31 +34,27 @@ from quorune.semantic_runtime.combat_triggers_atlantis_aunt_runtime import (
     should_trigger_aunt_may,
     validate_atlantis_attacks_teamwork,
 )
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card, seat_for_zone
+from tests.fake_query_host_support import EventLogHost
+from tests.stub_state_support import StubExtendedState
 
 
-class _DummyState:
+def _dummy_state() -> StubExtendedState:
+    return StubExtendedState(
+        players={
+            "seat_a": PlayerState(seat="seat_a", name="seat_a", in_game=True, life=40),
+            "seat_b": PlayerState(seat="seat_b", name="seat_b", in_game=True, life=40),
+        },
+        turn_order=["seat_a", "seat_b"],
+        active_player="seat_a",
+        phase="main",
+        step="main",
+    )
+
+
+class _DummyHost(EventLogHost):
     def __init__(self) -> None:
-        self.players: dict[str, PlayerState] = {
-            "seat_a": PlayerState(seat="seat_a", name="seat_a", in_game=True),
-            "seat_b": PlayerState(seat="seat_b", name="seat_b", in_game=True),
-        }
-        self.players["seat_a"].life = 40
-        self.players["seat_b"].life = 40
-        self.turn_order: list[str] = ["seat_a", "seat_b"]
-        self.active_player: str = "seat_a"
-        self.turn_sequence: int = 1
-        self.revision: int = 1
-        self.phase: str = "main"
-        self.step: str = "main"
-        self.cards: dict[str, CardInstance] = {}
-        self.events: list[Event] = []
-        self.annotations: list[dict] = []
-
-
-class _DummyHost:
-    def __init__(self) -> None:
-        self.state = _DummyState()
-        self.card_db = None
+        super().__init__(_dummy_state())
 
     def _numeric_stat(self, object_id: str, stat: str) -> int:
         card = self.state.cards[object_id]
@@ -82,22 +77,6 @@ class _DummyHost:
 
         return type_parts(type_line)
 
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        self.state.events.append(
-            Event(
-                event_id=len(self.state.events) + 1,
-                revision=self.state.revision,
-                turn_sequence=self.state.turn_sequence,
-                active_player=self.state.active_player,
-                phase=self.state.phase,
-                step=self.state.step,
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
-
 
 def _add_card(
     host: _DummyHost,
@@ -114,30 +93,21 @@ def _add_card(
     toughness: int = 2,
     tapped: bool = False,
 ) -> CardInstance:
-    ctrl = controller or owner
-    card = CardInstance(
+    card = _build_card_instance(
         object_id=object_id,
         ref=ref,
         oracle_id=oracle_id,
         printed_name=name,
-        marked_damage=0,
-        annotations={
-            "type_line": type_line,
-            "power": power,
-            "toughness": toughness,
-            "is_creature": "creature" in type_line.lower(),
-            "is_land": "land" in type_line.lower(),
-        },
         zone=zone,
         owner=owner,
-        controller=ctrl,
+        controller=controller,
+        annotations={
+            "type_line": type_line, "power": power, "toughness": toughness,
+            "is_creature": "creature" in type_line.lower(), "is_land": "land" in type_line.lower(),
+        },
         tapped=tapped,
     )
-    host.state.cards[object_id] = card
-    host.state.players[ctrl if zone == "battlefield" else owner].zones.setdefault(
-        zone, []
-    ).append(object_id)
-    return card
+    return place_zone_card(host.state, card, seat=seat_for_zone(card.owner, card.controller, card.zone, "bf_controller"))
 
 
 class TestP2Sb199(unittest.TestCase):

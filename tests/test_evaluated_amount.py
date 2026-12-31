@@ -4,7 +4,7 @@ from types import SimpleNamespace as Row
 import unittest
 from unittest.mock import patch
 
-from quorune.effect_runtime.fractional_life import apply_fractional_life_loss
+from quorune.effect_runtime.life_effects import apply_fractional_life_loss
 from quorune.errors import GameRuleError
 from quorune.fixed_damage_set_model import PlayerDamageRelation
 from quorune.fractional_quantity_model import HalfQuantitySpec

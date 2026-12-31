@@ -27,7 +27,7 @@ from .attachment_actions import (
     FixedEquipAbilitySpec,
     fixed_equip_ability_spec,
 )
-from .p2_common import normalize_tokens
+from .p2_common import is_creature, normalize_tokens, split_type_line
 
 FAMILY_ID = "p2-equip-token"
 
@@ -207,6 +207,49 @@ def _merge_subtypes(existing: tuple[str, ...] | list[str], added: tuple[str, ...
     return tuple(merged)
 
 
+def can_equip_target(
+    target_creature: Mapping[str, Any],
+    controller_seat: str,
+    *,
+    is_sorcery_timing: bool,
+) -> tuple[bool, str | None]:
+    """Validate standard Equip activation legality (CR 702.6a)."""
+    if not is_sorcery_timing:
+        return False, "not_sorcery_timing"
+    if str(target_creature.get("zone", "battlefield")).strip().casefold() != "battlefield":
+        return False, "not_on_battlefield"
+    if target_creature.get("controller") != controller_seat:
+        return False, "not_controlled_by_player"
+    if not is_creature(target_creature):
+        return False, "not_a_creature"
+    return True, None
+
+
+def conditional_legendary_equip_cost(
+    target_creature: Mapping[str, Any],
+    *,
+    legendary_cost: str,
+    default_cost: str,
+) -> str:
+    """Return ``legendary_cost`` if ``target_creature`` is legendary, else ``default_cost``."""
+    is_legendary = (
+        bool(target_creature.get("is_legendary", False))
+        or "legendary" in split_type_line(str(target_creature.get("type_line", "")))[0]
+    )
+    return legendary_cost if is_legendary else default_cost
+
+
+def _job_select_static_fields(
+    spec: EquipTokenCardSpec,
+    existing_subtypes: tuple[str, ...] | list[str],
+) -> dict[str, Any]:
+    return {
+        "subtypes": _merge_subtypes(existing_subtypes, spec.added_subtypes),
+        "has_job_select": spec.has_job_select,
+        "token_profile": JOB_SELECT_TOKEN_PROFILE,
+    }
+
+
 # ---------------------------------------------------------------------------
 # 1. Assault Suit (#194)
 # ---------------------------------------------------------------------------
@@ -359,11 +402,7 @@ def evaluate_planisphere_static(
 ) -> dict[str, Any]:
     """Evaluate Astrologian's Planisphere's Wizard subtype addition."""
     spec = FAMILY_SPECS["Astrologian's Planisphere"]
-    return {
-        "subtypes": _merge_subtypes(existing_subtypes, spec.added_subtypes),
-        "has_job_select": spec.has_job_select,
-        "token_profile": JOB_SELECT_TOKEN_PROFILE,
-    }
+    return _job_select_static_fields(spec, existing_subtypes)
 
 
 def evaluate_planisphere_trigger(
@@ -403,9 +442,7 @@ def evaluate_blue_mages_cane_static(
     return {
         "power": base_power + spec.power_bonus,
         "toughness": base_toughness + spec.toughness_bonus,
-        "subtypes": _merge_subtypes(existing_subtypes, spec.added_subtypes),
-        "has_job_select": spec.has_job_select,
-        "token_profile": JOB_SELECT_TOKEN_PROFILE,
+        **_job_select_static_fields(spec, existing_subtypes),
     }
 
 
@@ -496,14 +533,12 @@ def evaluate_dancers_chakrams_static(
     return {
         "power": base_power + spec.power_bonus,
         "toughness": base_toughness + spec.toughness_bonus,
-        "subtypes": _merge_subtypes(existing_subtypes, spec.added_subtypes),
         "keywords": keywords,
         "anthem_power_bonus": 2,
         "anthem_toughness_bonus": 2,
         "anthem_keywords": ("lifelink",),
         "buffed_other_commander_ids": tuple(sorted(buffed_commanders)),
-        "has_job_select": spec.has_job_select,
-        "token_profile": JOB_SELECT_TOKEN_PROFILE,
+        **_job_select_static_fields(spec, existing_subtypes),
     }
 
 
@@ -550,8 +585,10 @@ __all__ = [
     "JOB_SELECT_TOKEN_PROFILE",
     "PLANISPHERE_CAPABILITY",
     "PSYCHIC_PAPER_CAPABILITY",
+    "can_equip_target",
     "canonical_state_hash",
     "choose_psychic_paper_identity",
+    "conditional_legendary_equip_cost",
     "evaluate_assault_suit_static",
     "evaluate_assault_suit_upkeep_trigger",
     "evaluate_blue_mages_cane_attack",

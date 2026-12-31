@@ -24,14 +24,11 @@ Covers:
 
 from __future__ import annotations
 
-from tests import p2_session_fixture as p2_session
 
 import scenario_protocol_fixture as scenario
 import copy
-from dataclasses import replace
 import json
 from pathlib import Path
-import re
 import unittest
 
 from tests.common import resolve_pinned_card_db
@@ -41,7 +38,6 @@ from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.characteristic_evaluation import type_parts
 from quorune.combat_evasion_engine_adapter import engine_combat_evasion_verdict
-from quorune.compiler.program_generation import register_generated_programs
 from quorune.continuous_effect_model import (
     ContinuousEffect,
     ContinuousEffectDuration,
@@ -56,7 +52,7 @@ from quorune.destruction import destroy_permanent_refs
 from quorune.engine import CommanderEngine
 from quorune.entry_copy import copiable_oracle_id
 from quorune.menace import current_menace_restriction
-from quorune.model import CardInstance, GameConfig, IdentitySnapshot
+from quorune.model import CardInstance
 from quorune.object_predicate import ObjectQuerySpec
 from quorune.oracle_ir import compile_oracle_card
 from quorune.permissions import CapabilityManager
@@ -65,31 +61,27 @@ from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import (
     CapabilityRegistry,
     load_default_capability_registry,
-    read_capability_registry_document,
 )
 from quorune.saga_progression import (
     dispatch_saga_chapters,
     represented_chapter_numbers,
 )
 from quorune.semantic_runtime.tokens_counters_13_runtime import (
-    FLOOD_OF_MARS_CAPABILITY,
     FLOOD_OF_MARS_ISLAND_EFFECT_PREFIX,
     FLOOD_OF_MARS_ORACLE_ID,
-    FLOOD_OF_MARS_RUNTIME_DEPS,
     FLOOD_OF_MARS_TEMPLATE_ID,
-    GENESIS_CH4_CAPABILITY,
-    GENESIS_CH4_RUNTIME_DEPS,
     GENESIS_CH4_TEMPLATE_ID,
     GENESIS_ORACLE_ID,
     P2_B2_30_CAPABILITIES,
-    P2_B2_30_OPS,
 )
 from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
-from quorune.trigger_processing import begin_pending_trigger_batch, enqueue_trigger_batch
+from quorune.trigger_processing import enqueue_trigger_batch
 from quorune.zone_transitions import ZoneTransitionOwner
 from quorune.zone_trigger_events import ZoneTransitionKind
 from native_database_fixture import native_database_teardown
+from session_fixture_support import create_uniform_commander_session
+from tests.engine_card_fixture_support import attach_engine_record_card
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -99,22 +91,13 @@ _TARGET_ORACLE_IDS = (GENESIS_ORACLE_ID, FLOOD_OF_MARS_ORACLE_ID)
 
 
 def _build_session(db: CardDatabase, seed: int) -> tuple[CommanderSession, CapabilityRegistry]:
-    deck = DeckDefinition(
-        "P2 SB45 Test",
-        [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 40)],
-        ["Isamaru, Hound of Konda"],
-    )
-    decks = {"A": deck, "B": deck, "C": deck, "D": deck}
     default_reg = load_default_capability_registry()
     from common import register_current_fixture_programs
 
     sem = SemanticRegistry()
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
     register_current_fixture_programs(db, sem, records, capability_registry=default_reg)
-    config = GameConfig(seed=seed)
-    engine = CommanderEngine.create(db, decks, first_player="A", config=config, semantics=sem)
-    session = CommanderSession._from_opening(db, decks, engine)
-    p2_session.finish_declared_mulligans(session)
+    session = create_uniform_commander_session(db, deck_name="P2 SB45 Test", seed=seed, semantics=sem)
     return session, default_reg
 
 
@@ -128,32 +111,17 @@ def _attach_card(
     is_token: bool = False,
     owner: str | None = None,
 ) -> CardInstance:
-    if not hasattr(engine, "_p2_sb45_seq"):
-        engine._p2_sb45_seq = 0  # type: ignore[attr-defined]
-    engine._p2_sb45_seq += 1  # type: ignore[attr-defined]
-    object_id = f"sb45obj{engine._p2_sb45_seq:08d}"  # type: ignore[attr-defined]
-    safe_name = re.sub(r"[^a-z0-9]+", "-", record.name.lower()).strip("-")
-    card_ref = ref or f"{seat}-{safe_name}-{object_id[-6:]}"
-    is_public = zone in {"battlefield", "graveyard", "exile", "command", "stack"}
-    owner_seat = owner or seat
-    card = CardInstance(
-        initial_identity=IdentitySnapshot.capture(record),
-        object_id=object_id,
-        ref=card_ref,
-        oracle_id=record.oracle_id,
-        printed_name=record.name,
-        owner=owner_seat,
-        controller=seat,
-        zone=zone,
+    return attach_engine_record_card(
+        engine, record, seat, zone,
+        seq_attr="_p2_sb45_seq",
+        id_format="sb45obj{seq:08d}",
+        ref=ref,
+        ref_suffix_mode="id_suffix6",
+        owner=owner,
         is_token=is_token,
-        known_to=list(engine.seats) if is_public else [owner_seat],
-        revealed_to=list(engine.seats) if is_public else [],
-        entered_battlefield_turn_sequence=max(0, engine.state.turn_sequence - 1) if zone == "battlefield" else None,
+        require_zone=True,
+        zone_seat_is_controller_on_bf=True,
     )
-    engine.state.cards[object_id] = card
-    if zone != "stack":
-        engine.state.players[seat].zones[zone].append(object_id)
-    return card
 
 
 def _add_card(
@@ -221,8 +189,6 @@ def _resolve_stack_with_choices(
         if engine.state.pending_trigger_batches and (
             engine.state.pending_decision is None or engine.state.pending_decision.kind == "priority"
         ):
-            # These fixtures injected a batch after the engine offered priority.
-            # Retire that offer before stabilization issues trigger placement.
             if engine.state.pending_decision is not None:
                 engine.permissions.close_decision()
                 engine.state.pending_decision = None

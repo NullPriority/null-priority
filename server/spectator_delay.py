@@ -16,7 +16,7 @@ from fastapi import HTTPException, WebSocket, WebSocketDisconnect
 
 from quorune.runtime import GameActor, GameActorClosed, GameActorUnavailable
 
-from .lobby_lifecycle import lobby_is_active, lobby_time
+from .lobby_lifecycle import lobby_is_active, lobby_time, note_lobby_action
 from .projection_text import projection_with_display_text
 
 if TYPE_CHECKING:
@@ -91,6 +91,7 @@ def configure_spectator_delay(store: ServerStore, room_id: str, guest_id: str, d
             raise SpectatorDelayError(409, "Spectator delay applies to public rooms.")
         if room["status"] != "open" or room["game_id"] is not None or not lobby_is_active(connection, room_id, lobby_time()):
             raise SpectatorDelayError(409, "Set the spectator delay before starting the game.")
+        note_lobby_action(connection, room_id, lobby_time())
         if delay_seconds is None:
             connection.execute("DELETE FROM room_spectator_delay WHERE room_id = ?", (room_id,))
         else:
@@ -197,8 +198,10 @@ class SpectatorDelayBuffer:
 
 
 def _warming() -> HTTPException:
+    from .request_auth import PRIVATE_NO_STORE
+
     return HTTPException(425, {"code": "spectator_delay_waiting", "message": "Waiting for the delayed spectator view."},
-                         headers={"Cache-Control": "private, no-store"})
+                         headers={"Cache-Control": PRIVATE_NO_STORE})
 
 
 class SpectatorDelay:

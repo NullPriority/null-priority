@@ -21,6 +21,7 @@ from .modal_selection import (
     COMMANDER_CAST_BOTH_MODES_CAPABILITY,
     COMMANDER_CAST_MODE_LIMIT_FIELD,
     WIZARD_CAST_TWO_MODES_CAPABILITY,
+    PLAYER_PAIR_CAPABILITY, PLAYER_PAIR_DEPENDENCIES, PLAYER_PAIR_FIELD, PLAYER_PAIR_TEMPLATE, distinct_player_pair_matches,
     OPTIONAL_CAST_TRIGGER_MODAL_CAPABILITY,
     OPTIONAL_COMBAT_TRIGGER_MODAL_CAPABILITY,
     distinct_turn_trigger_context_matches,
@@ -117,7 +118,17 @@ def attached_attack_modal_counter_dependencies(program):
 
 def _optional_trigger_mode_dependencies(program, schema):
     capability = optional_trigger_mode_capability(schema)
-    declared = {OPTIONAL_CAST_TRIGGER_MODAL_CAPABILITY, OPTIONAL_COMBAT_TRIGGER_MODAL_CAPABILITY,
+    from .effect_shape_walkers import contains_nested_key
+
+    if (capability == PLAYER_PAIR_CAPABILITY or program.provenance.get("template_id") == PLAYER_PAIR_TEMPLATE
+            or contains_nested_key((schema, program.effects, program.handlers), PLAYER_PAIR_FIELD)):
+        from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+
+        if (capability != PLAYER_PAIR_CAPABILITY or not program.ability_id.startswith("trigger:")
+                or program.trigger_limit is not None or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage
+                or FIXED_NONREPEATING_MODAL_MECHANIC not in program.coverage):
+            raise ValueError("Combat player modes require the entire original battlefield trigger")
+    declared = {PLAYER_PAIR_CAPABILITY, OPTIONAL_CAST_TRIGGER_MODAL_CAPABILITY, OPTIONAL_COMBAT_TRIGGER_MODAL_CAPABILITY,
                 'choice.modal.optional_entry_target'}.intersection(
         program.capability_dependencies,
     )
@@ -135,12 +146,15 @@ def _optional_trigger_mode_dependencies(program, schema):
 
 def modal_event_runtime_dependencies(program):
     """Retain primitive event authority when current modal coverage is removed."""
+    from .balor import distinct_opponent_program_dependencies
     from .conditional_target_preparation import resolution_target_color_program_dependencies
 
     from ..spree_model import tiered_runtime_dependencies
 
     from .plunge_into_darkness import program_dependencies as sacrifice_look_program_dependencies
 
+    if distinct_opponents := distinct_opponent_program_dependencies(program):
+        return distinct_opponents
     if sacrifice_look := sacrifice_look_program_dependencies(program):
         return sacrifice_look
     required = set(resolution_target_color_program_dependencies(program))
@@ -229,25 +243,11 @@ def modal_event_runtime_dependencies(program):
     return tuple(sorted(required))
 
 
-def fixed_modal_capability_dependencies(
-    *,
-    effects: Sequence[Mapping[str, Any]],
-    target_schema: Mapping[str, Any] | None,
-    mechanics: Iterable[str],
-    allow_pawprint_draw: bool = False,
-) -> tuple[str, ...]:
-    from .p2_b39 import DRAGON_MODES_DEPENDENCIES, uses_dragon_combat_modes
-
-    if uses_dragon_combat_modes(target_schema):
-        if effects or not valid_distinct_turn_trigger_modes(target_schema):
-            return ()
-        return DRAGON_MODES_DEPENDENCIES
-    from .bound_effect_program_shapes import has_target_controller_recipient, has_target_controller_search_role
-    from .capabilities import capability_dependencies_for_node, capability_covered_mechanics, MECHANIC_CAPABILITY_DEPENDENCIES
-
-    mechanic_values = tuple(str(value).casefold() for value in mechanics)
+def _specialized_modal_dependencies(effects, target_schema, mechanic_values) -> tuple[str, ...] | None:
+    """Return None only when the ordinary modal branch checks must run."""
     from .announced_x_modal import announced_x_modal_dependencies, uses_announced_x_modal
     from .announced_x_ordered_modes import uses_ordered_x_modal
+    from .modal_command_leaves import uses_shared_x_command_modal
     from ..semantic_choices.controlled_counter_action import dependencies
     try:
         from .commander_mode_pairs import dependencies as paired, marked
@@ -269,14 +269,87 @@ def fixed_modal_capability_dependencies(
         return (FIXED_NONREPEATING_MODAL_CAPABILITY, *counters) if not effects and set(mechanic_values) == expected else ()
 
     if uses_announced_x_modal(target_schema):
-        expected_mechanic = (FIXED_NONREPEATING_MODAL_MECHANIC if uses_ordered_x_modal(target_schema)
-                             else FIXED_CHOOSE_ONE_MODAL_MECHANIC)
+        expected_mechanic = (
+            FIXED_NONREPEATING_MODAL_MECHANIC
+            if uses_ordered_x_modal(target_schema) or uses_shared_x_command_modal(target_schema)
+            else FIXED_CHOOSE_ONE_MODAL_MECHANIC
+        )
         if effects or expected_mechanic not in mechanic_values:
             return ()
         try:
             return announced_x_modal_dependencies(target_schema)
         except (TypeError, ValueError, KeyError):
             return ()
+    return None
+
+
+def _allowed_modal_target_controller_effect(
+    effect: Mapping[str, Any],
+    *,
+    branch,
+    preceding_targeted: bool,
+    allow_pawprint_draw: bool,
+) -> bool:
+    """Permit only explicitly audited modal target-controller/owner shapes."""
+    from ..compiler.target_recipient_results import TARGET_RECIPIENT_RESULT_MECHANIC
+    from ..target_controller_reference import (
+        TARGET_CONTROLLER_INFORMATION_KIND,
+        controller_reference_index,
+    )
+    from .bound_effect_program_shapes import (
+        has_target_controller_recipient,
+        has_target_controller_search_role,
+    )
+
+    if has_target_controller_search_role(effect):
+        if preceding_targeted or effect.get("op") != "offer_optional_effect":
+            return False
+        nested = effect.get("effects")
+        return (
+            isinstance(nested, (list, tuple))
+            and len(nested) == 1
+            and isinstance(nested[0], Mapping)
+            and nested[0].get("op") == "search"
+        )
+    if not has_target_controller_recipient(effect):
+        return True
+    if allow_pawprint_draw and effect.get("op") == "draw":
+        return True
+    if effect.get("op") == "choose_owner_library_position":
+        return True
+    if (
+        not preceding_targeted
+        and effect.get("op") == "create_token"
+        and TARGET_RECIPIENT_RESULT_MECHANIC in branch.mechanics
+        and isinstance(effect.get("controller"), Mapping)
+        and effect["controller"].get("kind") == TARGET_CONTROLLER_INFORMATION_KIND
+    ):
+        try:
+            return controller_reference_index(effect["controller"]) == 0
+        except ValueError:
+            return False
+    return False
+
+
+def fixed_modal_capability_dependencies(
+    *,
+    effects: Sequence[Mapping[str, Any]],
+    target_schema: Mapping[str, Any] | None,
+    mechanics: Iterable[str],
+    allow_pawprint_draw: bool = False,
+) -> tuple[str, ...]:
+    from .p2_b39 import DRAGON_MODES_DEPENDENCIES, uses_dragon_combat_modes
+
+    if uses_dragon_combat_modes(target_schema):
+        if effects or not valid_distinct_turn_trigger_modes(target_schema):
+            return ()
+        return DRAGON_MODES_DEPENDENCIES
+    from .capabilities import capability_dependencies_for_node, capability_covered_mechanics, MECHANIC_CAPABILITY_DEPENDENCIES
+
+    mechanic_values = tuple(str(value).casefold() for value in mechanics)
+    specialized = _specialized_modal_dependencies(effects, target_schema, mechanic_values)
+    if specialized is not None:
+        return specialized
     nonrepeating = FIXED_NONREPEATING_MODAL_MECHANIC in mechanic_values
     branches = (
         fixed_nonrepeating_modal_branches(
@@ -292,16 +365,26 @@ def fixed_modal_capability_dependencies(
         )
     )
     # The Pawprint cast path binds the draw recipient to each selected target slot.
+    # Unrebased target-controller search/token branches are only allowed when no
+    # earlier nonrepeating branch declared targets (so target_offset is guaranteed 0).
     if branches is None or any(
-        has_target_controller_search_role(effect)
-        or (
-            has_target_controller_recipient(effect)
-            and not (allow_pawprint_draw and effect.get("op") == "draw")
-            and effect.get("op") != "choose_owner_library_position"
+        not _allowed_modal_target_controller_effect(
+            effect,
+            branch=branch,
+            preceding_targeted=nonrepeating and any(prev.target_schema is not None for prev in branches[:idx]),
+            allow_pawprint_draw=allow_pawprint_draw,
         )
-        for branch in branches for effect in branch.effects
+        for idx, branch in enumerate(branches) for effect in branch.effects
     ):
         return ()
+    if nonrepeating and target_schema.get("globally_distinct") is True:
+        if distinct_player_pair_matches(target_schema):
+            return PLAYER_PAIR_DEPENDENCIES
+        # The branch extractor checked the complete closed shape, including
+        # all four instructions and their mode-local targets.
+        from .balor import DEPENDENCIES as distinct_opponent_dependencies
+
+        return distinct_opponent_dependencies
     if target_schema.get("max_modes", 1) > 1:
         if any(
             effect.get("op") == GRAVEYARD_LIBRARY_ORDER_OPERATION
@@ -356,7 +439,14 @@ def fixed_modal_capability_dependencies(
     for branch in branches:
         resolver = capability_dependencies_for_node
         from .modal_zone_choices import uses_modal_zone_choice, modal_zone_dependencies
-        if uses_modal_zone_choice(branch.effects):
+        if any("empower_jace" in effect for effect in branch.effects):
+            from .token_creation_reflexive import draw_empower_jace_capabilities
+
+            if (not nonrepeating or len(branches) != 3 or branch is not branches[0]
+                    or (target_schema["min_modes"], target_schema["max_modes"]) != (1, 1)):
+                return ()
+            resolver = draw_empower_jace_capabilities
+        elif uses_modal_zone_choice(branch.effects):
             resolver = modal_zone_dependencies
         elif any(is_equipped_stat_mode_effect(effect) for effect in branch.effects):
             if target_schema.get("max_modes", 1) != 1:

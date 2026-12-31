@@ -15,6 +15,14 @@ def life_total_setting_template(text):
             {"op": "set_life_total", "schema_version": 1, "player": "$target.0",
              "value": LifeTotalValueSpec(DOUBLE_TARGET_LIFE_KIND).to_dict()},
             _player_target_schema("any"), (LIFE_MECHANIC, "cr-115-targets"))
+    if re.fullmatch(r"Double your life total\.?", text, re.I):
+        return FixedLifeEffectTemplate(
+            "double-controller-life-total-v1",
+            {"op": "set_life_total", "schema_version": 1, "player": "$controller",
+             "value": LifeTotalValueSpec(DOUBLE_TARGET_LIFE_KIND).to_dict()},
+            None,
+            (LIFE_MECHANIC,),
+        )
     counted=re.fullmatch(r'Count the number of (?P<objects>cards in your library|permanents you control)\. Your life total becomes that number\.?',text,re.I)
     if counted is not None:
         value=LifeTotalValueSpec('library' if counted['objects'].casefold().startswith('cards') else 'permanents')

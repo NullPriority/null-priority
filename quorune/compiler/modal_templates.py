@@ -184,6 +184,20 @@ class FixedNonrepeatingModalTemplate(EffectTemplate[Mapping[str, Any] | None]):
         return self.mechanic_ids
 
 
+def combat_player_pair_template(lines: Sequence[str]):
+    """Recognize the complete optional instruction, including its targeting sentence."""
+    if tuple(" ".join(line.split()).casefold() for line in lines) != (
+        "at the beginning of combat on your turn, you may choose two. each mode must target a different player.",
+        "\u2022 target player creates a 2/1 white and black inkling creature token with flying.",
+        "\u2022 target player draws a card and loses 1 life.",
+        "\u2022 target player puts a +1/+1 counter on each creature they control.",
+    ):
+        return None
+    from ..rules.modal_selection import distinct_player_pair_schema
+
+    return distinct_player_pair_schema()
+
+
 def _mode_body(material_line: str) -> str | None:
     if not material_line.startswith(_BULLET_PREFIX):
         return None

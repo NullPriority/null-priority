@@ -1,4 +1,5 @@
 from __future__ import annotations
+from .rdup_5_common import is_closed_native_program
 
 """Closed resolution choice and turn-scoped play permission for an exiled card."""
 
@@ -94,11 +95,7 @@ def runtime_dependencies(program):
 
 
 def is_closed_void_counter_play_program(program):
-    try:
-        required = runtime_dependencies(program)
-    except (TypeError, ValueError, KeyError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_native_program(runtime_dependencies, program)
 
 
 def is_eligible_exile_card(card, actor, active_seats):

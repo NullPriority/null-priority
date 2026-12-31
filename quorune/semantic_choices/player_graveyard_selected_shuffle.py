@@ -1,11 +1,11 @@
 """Move surviving original cards and shuffle the targeted player's library."""
 from dataclasses import dataclass
-from _quorune_rules_native import native_selected_graveyard_shuffle
+from ..native_rules import native
 from ..replacement.immutable import FrozenMap
 from ..rules.player_graveyard_selected_shuffle import CAPABILITY,OPERATION
 from ..semantic_runtime.intents import ShuffleLibraryIntent
 from ..semantic_runtime.zone_move_intent import MoveObjectsSimultaneouslyIntent
-from .model import AutoContinue,SemanticChoiceError,SemanticChoicePreparation
+from .model import SemanticChoiceError
 from .model import automatic_preparation
 
 @dataclass(frozen=True,slots=True)
@@ -23,7 +23,7 @@ class PlayerGraveyardSelectedShuffleChoice:
     test_modules:tuple[str,...]=('tests.test_quandrix_command_c9',)
     def prepare(self,effect,context):
         actor = context.stack_controller
-        selected = native_selected_graveyard_shuffle(effect, context.actor, actor)
+        selected = native.native_selected_graveyard_shuffle(effect, context.actor, actor)
         if selected is None or selected[0] not in context.query.active_seats:
             raise SemanticChoiceError('The targeted shuffle lost its player or selected cards')
         player, refs = selected

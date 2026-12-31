@@ -11,6 +11,7 @@ import unittest
 from pathlib import Path
 from typing import Any
 
+from fake_runtime_support import FakeTupleLogSink
 from quorune.carddb import CardDatabase
 from quorune.model import CardInstance, GameConfig, GameState, PlayerState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
@@ -38,16 +39,17 @@ from quorune.semantic_runtime.static_control_judgment_sahagin_runtime import (
 from tests.common import resolve_pinned_card_db
 
 
-class _FakeSink:
+class _FakeSink(FakeTupleLogSink):
     """Minimal host/sink matching GameState + CardDatabase + _log."""
 
+    _log_attr = "events"
+
     def __init__(self, card_db: CardDatabase, seats: tuple[str, ...] = ("p1", "p2")) -> None:
-        self.card_db = card_db
         players = {
             seat: PlayerState(seat=seat, name=seat, in_game=True)
             for seat in seats
         }
-        self.state = GameState(
+        state = GameState(
             game_id="test_p2_sb_238",
             config=GameConfig(seed=238),
             turn_order=list(seats),
@@ -58,7 +60,7 @@ class _FakeSink:
             current_turn=None,
             last_normal_turn_player=None,
         )
-        self.events: list[tuple[str, str, str, dict[str, Any]]] = []
+        super().__init__(state, card_db)
         self._next_id = 1
 
     def add_card(
@@ -119,9 +121,6 @@ class _FakeSink:
             card_object_id=None if kind == "trigger" else source_object_id,
             context=ctx,
         )
-
-    def _log(self, actor: str, code: str, summary: str, details: dict[str, Any]) -> None:
-        self.events.append((actor, code, summary, dict(details)))
 
 
 class TestP2Sb238(unittest.TestCase):

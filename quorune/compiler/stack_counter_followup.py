@@ -166,6 +166,11 @@ def stack_counter_followup_template(text, *, compile_component, source_name=None
     if (mana_result is None and normalized.startswith("counter target spell. if ")
             and native.native_counter_mana_value_proliferate_text(normalized)):
         mana_result = StackManaValueResult.PROLIFERATE_AT_MOST_THREE
+    if (mana_result is None and normalized in {
+        "when this creature enters, counter target spell. put x +1/+1 counters on this creature, where x is that spell's mana value.",
+        "counter target spell. put x +1/+1 counters on this creature, where x is that spell's mana value.",
+    }):
+        mana_result = StackManaValueResult.SOURCE_PLUS_ONE_COUNTERS
     if mana_result is not None:
         effect, schema = stack_mana_value_followup(mana_result)
         mechanics = ("counter", "cr-115-targets")
@@ -177,6 +182,8 @@ def stack_counter_followup_template(text, *, compile_component, source_name=None
             mechanics += ("cr-122-counters",)
         elif mana_result is StackManaValueResult.PROLIFERATE_AT_MOST_THREE:
             mechanics += ("proliferate",)
+        elif mana_result is StackManaValueResult.SOURCE_PLUS_ONE_COUNTERS:
+            mechanics += ("cr-122-counters",)
         return "fixed-stack-counter-mana-value-followup-v1", (effect,), schema, mechanics
     mode = _ACTIVATION_LOCK_FOLLOWUPS.get(normalized)
     if mode is not None:

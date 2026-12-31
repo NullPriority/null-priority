@@ -18,8 +18,8 @@ from quorune.counter_placement_sets import PAIRED_PLANESWALKER_LOYALTY_CAPABILIT
 from quorune.emblem_program_model import EMBLEM_PROGRAM_ANNOTATION
 from quorune.oracle_ir import compile_oracle_card
 from quorune.received_damage_model import FIXED_DAMAGE_REMAINDER_CAPABILITY, FixedDamageRemainderScope
-from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class FixedDamageRemainderPreventionTests(InheritedNativeFixture, unittest.TestCase):
@@ -47,9 +47,7 @@ class FixedDamageRemainderPreventionTests(InheritedNativeFixture, unittest.TestC
         offered, = [row for row in actions if row["id"] == f"activate:{source.ref}:{ability}"]
         command = {"action_id": offered["id"], "pay": "auto"}
         self.assertIsNone(game.packet("pilot:B", full=True)["decision"])
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:B", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
         result = scenario.accepted_action(self, game.act, "pilot:A", command)
 
     def _bolt(self, game, source, target, *, seat="B"):
@@ -63,9 +61,7 @@ class FixedDamageRemainderPreventionTests(InheritedNativeFixture, unittest.TestC
         command = {"action_id": "choose", "replacement": chosen}
         if reject_foreign:
             self.assertIsNone(game.packet("pilot:B", full=True)["decision"])
-            before = authoritative_state_hash(game.state)
-            self.assertFalse(game.act("pilot:B", command).ok)
-            self.assertEqual(before, authoritative_state_hash(game.state))
+            assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
         result = scenario.accepted_action(self, game.act, "pilot:A", command)
 
     def test_altisaur_caps_only_other_current_controlled_dinosaurs_and_respects_unpreventable_damage(self):

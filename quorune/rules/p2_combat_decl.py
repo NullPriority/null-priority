@@ -53,6 +53,7 @@ from ..combat import (
 from ..combat_constraints import DeclarationRequirement
 from ..errors import GameRuleError
 from ..manifest import CLOAK_MARKER, MANIFEST_MARKER
+from .p2_common import apnap_order_active as _apnap_order
 from .p2_manifest import (
     can_turn_up_manifested,
     manifest_pile_to_battlefield,
@@ -113,18 +114,6 @@ def replay_digest(events: Sequence[Mapping[str, Any]], state_snapshot: Mapping[s
     """Return a deterministic SHA-256 hex digest for replay verification."""
     payload = _canonical_json({"events": list(events), "state": dict(state_snapshot)})
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
-
-
-def _apnap_order(active_seats: Sequence[str], active_player: str, eliminated: Iterable[str] = ()) -> tuple[str, ...]:
-    """Return active non-eliminated seats starting at ``active_player`` in turn order."""
-    elim = set(eliminated)
-    seats = [s for s in active_seats if s not in elim]
-    if not seats:
-        return ()
-    if active_player not in seats:
-        return tuple(seats)
-    idx = seats.index(active_player)
-    return tuple(seats[idx:] + seats[:idx])
 
 
 def _are_opponents(seat_a: str, seat_b: str, teams: Mapping[str, str] | None = None) -> bool:

@@ -278,10 +278,9 @@ class DamageTriggeredExtraCombatTests(InheritedNativeFixture, unittest.TestCase)
             self.assertTrue(control["strict_capability_ready"], control["blockers"])
 
     def test_genuine_combat_phase_authority_withdrawal_denies_both_complete_originals(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from scripts.update_capability_evidence import discover_tests
 
         registry_data = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
@@ -289,9 +288,7 @@ class DamageTriggeredExtraCombatTests(InheritedNativeFixture, unittest.TestCase)
         document = deepcopy(registry_data)
         next(row for row in document["capabilities"] if row["id"] == EXTRA_COMBAT_CAPABILITY).update(
             status="blocked", blockers=["Scoped extra combat authority withdrawal"])
-        registry = CapabilityRegistry(document)
-        index = build_index(registry_value=document, declaration_source=declarations, discovered_test_ids=known)
-        registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+        registry = build_verified_capability_registry(document, declaration_source=declarations, discovered_test_ids=known)
         closure = registry.closure((EXTRA_COMBAT_CAPABILITY,), profile=PROFILE)
         self.assertIn(f"status:{EXTRA_COMBAT_CAPABILITY}:blocked", closure.blockers)
         self.assertFalse(any("unverified" in blocker for blocker in closure.blockers))
@@ -1335,3 +1332,213 @@ class EquippedFirstCombatPhaseTests(InheritedNativeFixture, unittest.TestCase):
         for case in ('empty-first','moved','departed','foreign'):
             with self.subTest(case=case):
                 self._case(case)
+
+
+_RESPONSE_RESURGENCE_RECORD = {
+    "oracle_id": "ae93854b-c808-44cb-b0be-7d1035c597d7",
+    "name": "Response // Resurgence",
+    "mana_cost": "{R/W}{R/W} // {3}{R}{W}",
+    "type_line": "Instant // Sorcery",
+    "oracle_text": (
+        "Response: Response deals 5 damage to target attacking or blocking creature.\n"
+        "//\n"
+        "Resurgence: Creatures you control gain first strike and vigilance until end of turn. "
+        "After this main phase, there is an additional combat phase followed by an additional main phase."
+    ),
+    "power": None,
+    "toughness": None,
+    "loyalty": None,
+    "defense": None,
+    "colors": ["R", "W"],
+    "color_identity": ["R", "W"],
+    "keywords": [],
+    "produced_mana": [],
+    "layout": "split",
+    "released_at": "2024-01-12",
+    "card_faces": [
+        {
+            "defense": None,
+            "loyalty": None,
+            "mana_cost": "{R/W}{R/W}",
+            "name": "Response",
+            "oracle_text": "Response deals 5 damage to target attacking or blocking creature.",
+            "power": None,
+            "toughness": None,
+            "type_line": "Instant",
+        },
+        {
+            "defense": None,
+            "loyalty": None,
+            "mana_cost": "{3}{R}{W}",
+            "name": "Resurgence",
+            "oracle_text": (
+                "Creatures you control gain first strike and vigilance until end of turn. "
+                "After this main phase, there is an additional combat phase followed by an additional main phase."
+            ),
+            "power": None,
+            "toughness": None,
+            "type_line": "Sorcery",
+        },
+    ],
+    "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "legal",
+        "pioneer": "legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "legal",
+        "tlr": "not_legal",
+        "vintage": "legal",
+    },
+}
+
+_RESURGENCE_TEXT = _RESPONSE_RESURGENCE_RECORD["card_faces"][1]["oracle_text"]
+
+
+class ControlledKeywordsMainCombatTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        support = {
+            "activation-restriction-material-cards.json": {"Grizzly Bears", "Plains"},
+            "activation-paid-creature-subtype-cards.json": {"Isamaru, Hound of Konda"},
+            "bound-effect-program-cards.json": {"Generic Bound Plains"},
+        }
+        pieces = []
+        resurgence_doc = {
+            "schema_version": 1,
+            "fixture_kind": "public_exact-list_card_data",
+            "source": "Pinned Response // Resurgence split record",
+            "cards": [_RESPONSE_RESURGENCE_RECORD],
+            "rulings": [],
+        }
+        resurgence_path = folder / "response-resurgence-cards.json"
+        resurgence_path.write_text(json.dumps(resurgence_doc), encoding="utf-8")
+        pieces.append(resurgence_path)
+        for name, names in support.items():
+            document = json.loads((FIXTURES / name).read_bytes())
+            document["cards"] = [row for row in document["cards"] if row["name"] in names]
+            assert names == {row["name"] for row in document["cards"]}, name
+            ids = {row["oracle_id"] for row in document["cards"]}
+            document["rulings"] = [row for row in document.get("rulings", ()) if row["oracle_id"] in ids]
+            piece = folder / name
+            piece.write_text(json.dumps(document), encoding="utf-8")
+            pieces.append(piece)
+        path = folder / "controlled-keywords-main-combat.sqlite3"
+        build_fixture_database(pieces, path)
+        native_fixture.finish_native_database(cls, path, deck_name="Resurgence", land="Generic Bound Plains")
+
+    def _keywords(self, game, card):
+        data = game.engine._effective_card_data(game.state.cards[card.object_id])
+        return {value.casefold() for value in data.get("keywords", ())}
+
+    def test_resurgence_compiler_and_model_keep_exact_keyword_and_phase_contract(self):
+        from quorune.compiler.main_phase_combat_templates import main_phase_combat_template
+        from quorune.extra_combat_model import (
+            CONTROLLED_KEYWORDS_MAIN_PAIR_VERSION,
+            EXTRA_COMBAT_MAIN_CAPABILITY,
+            extra_combat_node_capabilities,
+        )
+
+        compiled = main_phase_combat_template(_RESURGENCE_TEXT)
+        self.assertIsNotNone(compiled)
+        template_id, effects, target_schema, mechanics = compiled
+        self.assertEqual("controlled-keywords-main-combat-v1", template_id)
+        self.assertIsNone(target_schema)
+        effect, = effects
+        self.assertEqual(CONTROLLED_KEYWORDS_MAIN_PAIR_VERSION, effect[EXTRA_COMBAT_FOLLOWUP_FIELD]["schema_version"])
+        self.assertIs(ExtraCombatUntap.CONTROLLED_KEYWORDS_MAIN_PAIR, decode_extra_combat_effect(effect))
+        required = extra_combat_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanics)
+        self.assertIn(EXTRA_COMBAT_MAIN_CAPABILITY, required)
+        self.assertIn("continuous.resolution.fixed_characteristics_until_end_of_turn", required)
+        self.assertIn("combat.damage.participation.strike_steps", required)
+        self.assertIn("combat.attack.vigilance", required)
+        for neighbor in (
+            _RESURGENCE_TEXT.replace("first strike and vigilance", "haste and vigilance"),
+            _RESURGENCE_TEXT.replace("After this main phase,", "Untap them. After this main phase,"),
+            _RESURGENCE_TEXT.replace(" followed by an additional main phase", ""),
+        ):
+            self.assertIsNone(main_phase_combat_template(neighbor), neighbor)
+        record = self.db.lookup("Response // Resurgence", fuzzy=False)
+        ir = compile_oracle_card(record, capability_registry=self.registry, capability_profile=PROFILE)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        report, _ = register_card(self.db, self.registry, "Response // Resurgence")
+        self.assertTrue(report["strict_capability_ready"], report["blockers"])
+
+    def _cast_resurgence(self, game, spell):
+        self.priority(game, "A")
+        offers = [
+            action for action in game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+            if action.get("card") == spell.ref
+        ]
+        resurgence = next(action for action in offers if action.get("face") == "Resurgence")
+        result = game.act("pilot:A", {"action_id": resurgence["id"], "pay": "auto"})
+        self.assertTrue(result.ok, result.summary)
+
+    def test_resurgence_grants_keywords_without_untapping_and_schedules_main_phase_combat(self):
+        game = self.session(934301)
+        spell = self.add(game.engine, "Response // Resurgence", zone="hand")
+        untapped = self.add(game.engine, "Grizzly Bears", ref="resurgence-untapped")
+        tapped = self.add(game.engine, "Grizzly Bears", ref="resurgence-tapped")
+        opponent = self.add(game.engine, "Grizzly Bears", seat="B", ref="resurgence-opponent")
+        tapped.tapped = True
+        self.assert_closed(game, spell)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3, "R": 1, "W": 1})
+        self.assertEqual(("precombat_main", "main"), (game.state.phase, game.state.step))
+        self._cast_resurgence(game, spell)
+        self.assertIsNone(self.resolve(game))
+        for own in (untapped, tapped):
+            keywords = self._keywords(game, own)
+            self.assertIn("first strike", keywords)
+            self.assertIn("vigilance", keywords)
+        opponent_keywords = self._keywords(game, opponent)
+        self.assertNotIn("first strike", opponent_keywords)
+        self.assertNotIn("vigilance", opponent_keywords)
+        self.assertTrue(game.state.cards[tapped.object_id].tapped)
+        self.assertFalse(game.state.cards[untapped.object_id].tapped)
+        schedule = game.state.main_phase_combat_schedule
+        self.assertIsNotNone(schedule)
+        self.assertEqual(("combat", "postcombat_main"), schedule.pending)
+        game = self.replay(game, load=True)
+        turn = game.state.turn_sequence
+        self.until(game, lambda current: current.state.turn_sequence > turn)
+        for own in (untapped, tapped):
+            keywords = self._keywords(game, own)
+            self.assertNotIn("first strike", keywords)
+            self.assertNotIn("vigilance", keywords)
+
+    def test_resurgence_outside_main_phase_grants_keywords_without_extra_phases(self):
+        from engine_advance_support import set_phase_step
+
+        game = self.session(934302)
+        spell = self.add(game.engine, "Response // Resurgence", zone="hand")
+        own = self.add(game.engine, "Grizzly Bears", ref="resurgence-nonmain-own")
+        own.tapped = True
+        self.assert_closed(game, spell)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3, "R": 1, "W": 1})
+        self._cast_resurgence(game, spell)
+        set_phase_step(game.engine, "A", phase="combat", step="beginning_combat")
+        self.checkpoint(game)
+        self.assertIsNone(self.resolve(game))
+        keywords = self._keywords(game, own)
+        self.assertIn("first strike", keywords)
+        self.assertIn("vigilance", keywords)
+        self.assertTrue(game.state.cards[own.object_id].tapped)
+        self.assertIsNone(game.state.main_phase_combat_schedule)
+        self.replay(game, load=True)

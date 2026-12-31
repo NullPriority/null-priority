@@ -1,7 +1,6 @@
 """CR701.9/121: one private subset discard precedes its same-count draw."""
 import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
-from copy import deepcopy
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -24,6 +23,7 @@ from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.discard_result_shapes import discard_result_node_capabilities
 from quorune.semantic_choices.library_and_hand import DiscardDrawChoiceHandler
 from scripts.build_test_database import build_fixture_database
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class FixedSubsetDiscardDrawCompilerTests(unittest.TestCase):
@@ -71,16 +71,10 @@ class FixedSubsetDiscardDrawCompilerTests(unittest.TestCase):
                 handler.prepare({'op':'discard_draw_up_to','schema_version':2,'maximum':2,**altered},context)
 
     def test_verified_subset_owner_withdrawal_preserves_independent_controller_draw(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from capability_evidence_support import build_verified_capability_registry
         raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(r for r in raw['capabilities'] if r['id']==CAPABILITY).update(status='blocked',blockers=['subset owner withdrawn'])
-        registry=CapabilityRegistry(raw)
-        index=build_index(registry_value=raw,declaration_source=read_evidence_document(
-            ROOT/'platform/capability-evidence-declarations.json'),discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+        registry = build_verified_capability_registry(raw)
         for text,expected in (('Discard up to two cards, then draw that many cards.',False),('Draw a card.',True)):
             ir=compile_oracle_card(replace(query_record(text),type_line='Sorcery'),capability_registry=registry)
             self.assertEqual(expected,ir.status=='exact')
@@ -206,9 +200,7 @@ class FableMirrorBreakerNativeTests(InheritedNativeFixture, unittest.TestCase):
     )
 
     def reject(self, game, seat, command):
-        before = authoritative_state_hash(game.state)
-        result = scenario.rejected_action(self, game.act, f"pilot:{seat}", command)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, f"pilot:{seat}", command)
 
     def select(self, game, cards):
         result = game.act("pilot:A", {"action_id": "choose", "cards": [card.ref for card in cards]})

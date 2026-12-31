@@ -78,11 +78,13 @@ def bound_graveyard_return_target_snapshot(effect, item, resolve_reference):
     """Retain the original target identity across resolution-time prefixes."""
     from ..event_card_return import DEATH_SOURCE_RETURN_TARGET_FIELD
     from ..rules.reanimation_toughness_life import uses_returned_toughness_life
+    from ..rules.keyword_counter_choice import uses_reanimation_keyword_counter_choice
 
     if (effect.get('op') != 'return_graveyard_card_to_owner_hand'
             and not (effect.get('op')=='reanimate' and effect.get('schema_version') in (*REANIMATION_ENTRY_COUNTER_VERSIONS, *REANIMATION_FOLLOWUP_VERSIONS))
             and not (effect.get('op') == 'reanimate' and DEATH_SOURCE_RETURN_TARGET_FIELD in effect)
             and not uses_returned_toughness_life(effect)
+            and not uses_reanimation_keyword_counter_choice(effect)
             and not (effect.get('op') == 'move' and effect.get('from') == 'graveyard' and 'attacking_entry' in effect)):
         return {}
     reference = effect.get('card')
@@ -183,4 +185,27 @@ def validate_direct_target_effect(
     )
 
 
-__all__ = ["DirectTargetFields", "validate_direct_target_effect"]
+def extract_target_ref(item: Any, effect: Mapping[str, Any]) -> str:
+    for key in ("target_ref", "selected_target_ref"):
+        val = effect.get(key)
+        if isinstance(val, str) and val:
+            return val
+    item_ctx = getattr(item, "context", None)
+    if isinstance(item_ctx, Mapping):
+        for key in ("target_ref", "selected_target_ref"):
+            val = item_ctx.get(key)
+            if isinstance(val, str) and val:
+                return val
+        targets = item_ctx.get("targets")
+        if isinstance(targets, (list, tuple)) and targets:
+            first = targets[0]
+            if isinstance(first, str) and first:
+                return first
+            if isinstance(first, Mapping):
+                ref = first.get("ref") or first.get("target_ref")
+                if isinstance(ref, str) and ref:
+                    return ref
+    return ""
+
+
+__all__ = ["DirectTargetFields", "extract_target_ref", "validate_direct_target_effect"]

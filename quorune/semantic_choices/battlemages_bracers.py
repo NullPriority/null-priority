@@ -48,19 +48,14 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
     TargetAssignmentChoice,
+    automatic_preparation,
+    intent_completion,
+    shared_resolve_controller_from_effect_or_item as _resolve_controller,
+    shared_resolve_source_ref as _resolve_source_ref,
 )
-from .model import automatic_preparation, intent_completion
 
 
-def _resolve_controller(effect: Mapping[str, Any], item: Any) -> str:
-    raw = str(effect.get("controller") or getattr(item, "controller", "") or "")
-    if raw == "$controller":
-        return str(getattr(item, "controller", "") or "")
-    return raw
-
-
-def _resolve_source_ref(effect: Mapping[str, Any], item: Any) -> str:
-    return str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+from .response_ref_lists import shared_extract_dedup_coerced_refs
 
 
 def _snapshot_from_effect(effect: Mapping[str, Any]) -> dict[str, Any]:
@@ -113,15 +108,9 @@ def _intent_from_snapshot(
 
 
 def _extract_legal_targets(effect: Mapping[str, Any], original_targets: tuple[str, ...]) -> tuple[str, ...]:
-    raw = effect.get("legal_targets")
-    if isinstance(raw, (list, tuple)):
-        seen: list[str] = []
-        for entry in raw:
-            val = str(entry)
-            if val and val not in seen:
-                seen.append(val)
-        return tuple(seen)
-    return original_targets
+    return shared_extract_dedup_coerced_refs(
+        effect.get("legal_targets"), skip_none=False, allow_str=False, fallback=original_targets,
+    )
 
 
 def _prepare_payment(

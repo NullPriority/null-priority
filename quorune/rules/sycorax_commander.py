@@ -3,16 +3,14 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-import re
 
 from ..errors import GameRuleError
 from ..zone_trigger_events import ZoneTransitionKind
-from .effect_shape_walkers import nested_effects
 from .rdup_2_common import (
+    clause_matches,
     clean_effect,
-    normalize_clause,
+    validate_op_trigger_program,
     validate_resolving_trigger,
-    validate_trigger_program,
 )
 
 
@@ -40,30 +38,25 @@ def instruction(player: str = "$controller") -> dict:
 
 
 def matches_clause(text: str) -> bool:
-    normalized = normalize_clause(text, strip_prefix=True)
-    return re.fullmatch(
+    return clause_matches(
+        text,
         r"when this creature enters, each opponent faces a villainous choice [—-] "
         r"that opponent discards all the cards in their hand, then draws that many cards minus one, "
         r"or this creature deals damage to that player equal to the number of cards in their hand\.",
-        normalized,
-        re.IGNORECASE,
-    ) is not None
+        strip_prefix=True,
+    )
 
 
 def program_dependencies(program) -> tuple[str, ...]:
-    if not any(
-        effect.get("op") == OPERATION or APPLY_FIELD in effect
-        for effect in nested_effects((program.effects, program.handlers))
-    ):
-        return ()
-    return validate_trigger_program(
+    return validate_op_trigger_program(
         program,
+        ops=(OPERATION,),
+        fields=(APPLY_FIELD,),
         event=EVENT,
         event_condition=EVENT_CONDITION,
         expected_effects=(instruction(),),
         dependencies=DEPENDENCIES,
         error="Sycorax Commander requires its exact ETB villainous choice trigger",
-        check_schema_version_index=0,
     )
 
 

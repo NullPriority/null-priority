@@ -1,11 +1,8 @@
 import { BufferGeometry, DoubleSide, Float32BufferAttribute, Group, Mesh, ShaderMaterial, Vector3 } from "three";
 import { Sculpt, enamel, brass, shine, tau, sides, type Paint } from "../characters/sculpt";
 import type { LivingSet } from "./livingTypes";
-
-function ease(x: number) {
-  const u = Math.max(0, Math.min(1, x));
-  return u * u * (3 - 2 * u);
-}
+import { ease } from "./ease.ts";
+import { createSeededRng } from "../../../seededRng.ts";
 
 // Each layer follows the same broken outline. Keep sharp faces at the
 // faults and a narrow rolled rim of snow above the blue compression bands.
@@ -156,8 +153,7 @@ function bank(root: Group, receiving: boolean) {
 // depend on the fraction of the board crossed.
 function fractures(root: Group, route: NonNullable<LivingSet["route"]>) {
   const positions: number[] = [], marks: number[] = [], indices: number[] = [];
-  let seed = 17391;
-  const random = () => ((seed = Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
+  const random = createSeededRng(17391);
   type Joint = { x: number; z: number; at: number; radius: number };
   function ribbon(path: Joint[]) {
     path.forEach(({x,z,at,radius}, i) => {

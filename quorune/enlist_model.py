@@ -3,7 +3,7 @@ from __future__ import annotations
 """One printed CR 702.154 Enlist instance."""
 
 from dataclasses import dataclass
-import _quorune_rules_native as _native_codecs
+from .native_rules import native as _native_codecs
 
 
 ENLIST_CAPABILITY='combat.attack.enlist'

@@ -5,13 +5,12 @@ from dataclasses import replace
 import json
 import unittest
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.combat_removal import OPTIONAL_BLOCKED_ATTACKER_RETURN_VERSION
-from quorune.record import authoritative_state_hash
 from test_controller_creature_keyword_absence import register_card
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 ORIGINAL = "Grazilaxx, Illithid Scholar"
@@ -74,9 +73,7 @@ class OptionalBlockedAttackerReturnTests(InheritedNativeFixture, unittest.TestCa
         self.attack(game, [(attacker, "B")])
         self.until(game, lambda current: current.state.pending_decision.kind == "combat.blockers")
         command = {"action_id": "block", "blocks": {blocker.ref: attacker.ref for blocker in blockers}}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:C", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:C", command)
         result = scenario.accepted_action(self, game.act, "pilot:B", command)
         self.until(game, lambda current: self.trigger_count(current, source) == 1)
         self.assertFalse(game.state.stack[-1].targets)
@@ -92,9 +89,7 @@ class OptionalBlockedAttackerReturnTests(InheritedNativeFixture, unittest.TestCa
         private = game.state.cards[game.state.players["D"].zones["hand"][0]].ref
         self.assertNotIn(private, json.dumps(game.packet("pilot:A", full=True)))
         command = {"action_id": "choose", "choice": "apply"}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:B", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
         game = self.replay(game, load=True)
         result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertIsNone(self.resolve(game))

@@ -19,10 +19,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from ..characteristic_evaluation import type_parts
+from ..characteristic_evaluation import effective_type_line, type_parts
 from ..rules.p2_common import apnap_order
-from .context import SemanticNodeError
-from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
+from .context import SemanticNodeError, shared_resolve_state_cards, shared_resolve_state_player
+from .effect_source_binding import bind_controller_source_object_fields as _bind_source_object_fields
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -76,43 +76,31 @@ _PLAYER_TARGET_PREFIX = "player:"
 # Generic helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_f4d5c2a5 as _ensure_stats_list
+from .state_mutators import ensure_stats_list as _ensure_stats_list
 
 
-from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
+from .event_logging import log_sink_event as _log_event
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_a5850602 as _card_by_ref
+from .card_lookup import card_by_ref_str_unchecked as _card_by_ref
 
 
-from .semantic_runtime_helpers_01 import shared_card_db_entry_39b59279 as _card_db_entry
+from .card_type_queries import card_db_entry_by_oracle_id as _card_db_entry
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    if card is None:
-        return ""
-    annotations = getattr(card, "annotations", None) or {}
-    if isinstance(annotations, Mapping):
-        ann_tl = annotations.get("type_line")
-        if isinstance(ann_tl, str) and ann_tl.strip():
-            return ann_tl
-    entry = _card_db_entry(host_or_query, card)
-    if entry is not None:
-        tl = getattr(entry, "type_line", None)
-        if isinstance(tl, str) and tl.strip():
-            return tl
-    return ""
+    return effective_type_line(host_or_query, card)
 
 
 def _card_types(host_or_query: Any, card: Any) -> frozenset[str]:
     tl = _card_type_line(host_or_query, card)
     if not tl:
         return frozenset()
-    types, _subtypes, _supertypes = type_parts(tl)
-    return frozenset(types)
+    types, _, _ = type_parts(tl)
+    return frozenset(t.lower() for t in types)
 
 
 def _is_creature(host_or_query: Any, card: Any) -> bool:
@@ -130,21 +118,27 @@ def _card_power(host_or_query: Any, card: Any, explicit_power: int | None = None
         return explicit_power
     if card is None:
         return None
-    annotations = getattr(card, "annotations", None) or {}
+    base: int | None = None
+    annotations = getattr(card, "annotations", None)
     if isinstance(annotations, Mapping):
-        raw_ann = annotations.get("power")
-        if isinstance(raw_ann, int) and not isinstance(raw_ann, bool):
-            return raw_ann
-        if isinstance(raw_ann, str) and raw_ann.strip().lstrip("-").isdigit():
-            return int(raw_ann.strip())
-    entry = _card_db_entry(host_or_query, card)
-    if entry is not None:
-        raw_p = getattr(entry, "power", None)
-        if isinstance(raw_p, int) and not isinstance(raw_p, bool):
-            return raw_p
-        if isinstance(raw_p, str) and raw_p.strip().lstrip("-").isdigit():
-            return int(raw_p.strip())
-    return None
+        raw = annotations.get("power")
+        if isinstance(raw, int) and not isinstance(raw, bool):
+            base = raw
+        elif isinstance(raw, str):
+            text = raw.strip()
+            if text.lstrip("-").isdigit():
+                base = int(text)
+    if base is None:
+        entry = _card_db_entry(host_or_query, card)
+        if entry is not None:
+            raw = getattr(entry, "power", None)
+            if isinstance(raw, int) and not isinstance(raw, bool):
+                base = raw
+            elif isinstance(raw, str):
+                text = raw.strip()
+                if text.lstrip("-").isdigit():
+                    base = int(text)
+    return base
 
 
 def matches_sarkhans_unsealing_power_4_6(
@@ -223,8 +217,7 @@ def _legal_any_targets(host_or_query: Any) -> tuple[str, ...]:
 
 
 def _legal_controlled_planeswalker_refs(host_or_query: Any, controller: str) -> tuple[str, ...]:
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if getattr(card, "zone", None) != "battlefield":
@@ -255,20 +248,15 @@ def _deal_damage_to_permanent(
     if "creature" in types:
         card.marked_damage = int(getattr(card, "marked_damage", 0) or 0) + amount
         record["marked_damage"] = card.marked_damage
-    if "planeswalker" in types:
+    for ptype, ckey in (("planeswalker", "loyalty"), ("battle", "defense")):
+        if ptype not in types:
+            continue
         counters = _ensure_counters(card)
-        before = int(counters.get("loyalty", 0) or 0)
+        before = int(counters.get(ckey, 0) or 0)
         after = max(0, before - amount)
-        counters["loyalty"] = after
-        record["loyalty_before"] = before
-        record["loyalty_after"] = after
-    if "battle" in types:
-        counters = _ensure_counters(card)
-        before = int(counters.get("defense", 0) or 0)
-        after = max(0, before - amount)
-        counters["defense"] = after
-        record["defense_before"] = before
-        record["defense_after"] = after
+        counters[ckey] = after
+        record[f"{ckey}_before"] = before
+        record[f"{ckey}_after"] = after
     return record
 
 
@@ -377,9 +365,8 @@ def _execute_sarkhans_unsealing_power_4_6(
     sink: Any,
     intent: SarkhansUnsealingPower4To6DamageIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
+    state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
     players = getattr(state, "players", None) or {}
-    pstate = players.get(intent.controller)
     if pstate is None:
         raise SemanticNodeError(
             f"Unknown controller for {SARKHANS_UNSEALING_NAME}: {intent.controller!r}"
@@ -505,9 +492,7 @@ def _execute_settle_the_score_resolve(
     sink: Any,
     intent: SettleTheScoreResolveIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(intent.controller)
+    state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
     if pstate is None:
         raise SemanticNodeError(
             f"Unknown controller for {SETTLE_THE_SCORE_NAME}: {intent.controller!r}"

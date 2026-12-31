@@ -29,10 +29,9 @@ class FaceUpEffectCompilerTests(unittest.TestCase):
             self.assertNotEqual('exact',compile_oracle_card(replace(record,oracle_text=bad),capability_registry=registry).status,bad)
 
     def test_targeted_face_up_withdrawn_dependencies_and_producer_remain_residual(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from scripts.update_capability_evidence import discover_tests
         record=replace(query_record('Turn target face-down creature an opponent controls face up.'),type_line='Instant')
         raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
@@ -41,9 +40,7 @@ class FaceUpEffectCompilerTests(unittest.TestCase):
             changed=deepcopy(raw)
             next(row for row in changed['capabilities'] if row['id']==capability).update(
                 status='blocked',blockers=['Face-up dependency withdrawn'])
-            registry=CapabilityRegistry(changed)
-            index=build_index(registry_value=changed,declaration_source=declarations,discovered_test_ids=discovered)
-            registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+            registry = build_verified_capability_registry(changed, declaration_source=declarations, discovered_test_ids=discovered)
             with self.subTest(capability=capability):
                 self.assertNotEqual('exact',compile_oracle_card(record,capability_registry=registry).status)
                 self.assertEqual('exact',compile_oracle_card(replace(query_record('Draw a card.'),type_line='Instant'),capability_registry=registry).status)

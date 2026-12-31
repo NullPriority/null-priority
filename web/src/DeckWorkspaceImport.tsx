@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { readDeckArtworkRows } from "./deckArtworkWorkspace";
-import { readLook, saveLook } from "./tabletop/deckAppearance";
+import { readLook, saveLook, useKeeperAccess } from "./tabletop/deckAppearance";
 import "./deck-import-match.css";
-import { api, deckProviderHint, deckProviderNames, type DeckImportPreview, type SavedDeckWorkspace, type EditableDeckEntry, type WorkspaceDeck, type WorkspaceDeckOrigin } from "./api";
+import { api, deckProviderHint, deckProviderNames, errorMessage, type DeckImportPreview, type SavedDeckWorkspace, type EditableDeckEntry, type WorkspaceDeck, type WorkspaceDeckOrigin } from "./api";
 import { printingLabel } from "./CardSurface";
 import { deckBoardLabels, deckEditorText } from "./DeckEditor";
+import { copyTextToClipboard } from "./clipboard";
 
 type ImportReview = DeckImportPreview;
 
@@ -136,7 +137,7 @@ export function DeckWorkspaceImport({ compact = false, name, entries, origin, ex
         else setReview(incoming);
       }
     } catch (problem) {
-      if (active.current) setError(problem instanceof Error ? problem.message : "Could not review the import.");
+      if (active.current) setError(errorMessage(problem, "Could not review the import."));
     } finally {
       if (active.current) setBusy(false);
     }
@@ -159,7 +160,7 @@ export function DeckWorkspaceImport({ compact = false, name, entries, origin, ex
       if (file.size > 2_000_000) throw new Error("The deck file exceeds the supported import size.");
       setInput("text", await file.text());
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Could not read the deck file.");
+      setError(errorMessage(caught, "Could not read the deck file."));
     } finally {
       setBusy(false);
     }
@@ -175,12 +176,13 @@ export function DeckWorkspaceImport({ compact = false, name, entries, origin, ex
         onClick={() => { setInput("mode", "text"); setReview(undefined); }}>Deck text or JSON</button>
     </div></>}
     {mode === "text" ? <>
-      <label>Open text or JSON file<input type="file" accept=".txt,.json,text/plain,application/json" disabled={busy}
+      <label>Open text or JSON file<input type="file" accept=".txt,.csv,.json,text/plain,text/csv,application/json" disabled={busy}
         onChange={(event) => {
           const file = event.currentTarget.files?.[0];
           event.currentTarget.value = "";
           if (file) void readDeckFile(file);
         }} /></label>
+      <small>ManaBox text keeps commander and partner assignments. For a single ManaBox CSV list, choose commanders after importing.</small>
       <label>Deck text or Null Priority JSON<textarea rows={10} value={text} onChange={(event) => {
         setInput("text", event.target.value);
         setReview(undefined);
@@ -189,9 +191,16 @@ export function DeckWorkspaceImport({ compact = false, name, entries, origin, ex
         <button type="button" className="secondary-button" disabled={busy || entries.length === 0}
           onClick={() => { setInput("text", deckEditorText(entries)); setReview(undefined); setInput("editingCurrentText", true); }}>Edit current deck text</button>
         <button type="button" className="link-button" disabled={entries.length === 0}
-          onClick={() => { void navigator.clipboard.writeText(deckEditorText(entries))
-            .then(() => { setMessage("Deck text copied."); setError(""); })
-            .catch(() => setError("Clipboard unavailable. Use Edit current deck text to copy the list.")); }}>
+          onClick={() => {
+            void copyTextToClipboard(deckEditorText(entries)).then((copied) => {
+              if (copied) {
+                setMessage("Deck text copied.");
+                setError("");
+              } else {
+                setError("Clipboard unavailable. Use Edit current deck text to copy the list.");
+              }
+            });
+          }}>
           Copy deck text
         </button>
       </div>}
@@ -247,6 +256,7 @@ export function ExistingDeckImport({ incoming, guestId, onCancel, onMatched, onC
   match?: boolean;
   copyVisibility?: "public" | "private" | "session";
 }) {
+  const canUseKeeper = useKeeperAccess(guestId);
   const choices = incoming.matches!;
   const [id, setId] = useState(choices[0].id);
   const [saved, setSaved] = useState<SavedDeckWorkspace>();
@@ -305,12 +315,12 @@ export function ExistingDeckImport({ incoming, guestId, onCancel, onMatched, onC
         ...(selection ? {carry_artwork: {deck_revision:selection.deck_revision, artwork_revision:selection.artwork_revision}} : {}),
       });
       if (original && result.deck.id !== id) {
-        const look = readLook(guestId, id);
-        if (Object.values(look).some(Boolean)) saveLook(guestId, result.deck.id, look);
+        const look = readLook(guestId, id, canUseKeeper);
+        if (Object.values(look).some(Boolean)) saveLook(guestId, result.deck.id, look, canUseKeeper);
       }
       onMatched({summary:result.deck,deck:result.definition,primer:original?.primer ?? null,card_details:incoming.card_details}, original?.summary.id ?? "");
     } catch (error) {
-      setProblem(error instanceof Error ? error.message : "Unable to save this list.");
+      setProblem(errorMessage(error, "Unable to save this list."));
     } finally { setWorking(false); }
   }
 

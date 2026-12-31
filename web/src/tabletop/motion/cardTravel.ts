@@ -1,6 +1,6 @@
 import { list, record } from "../../choices.ts";
 import type { JsonValue } from "../../generated/protocol.ts";
-import type { BoardMotion } from "./planCues.ts";
+import { consecutiveMotion, type BoardMotion } from "./planCues.ts";
 import type { StackCue } from "./planStackMotion.ts";
 
 export const landContact = 620;
@@ -25,17 +25,42 @@ export function tableauSpells(motion: BoardMotion): Spell[] {
   });
 }
 
+// A public pile may belong to a different seat than the caster. Only use
+// a unique visible departure corroborated by the public spell trace. A
+// transforming Siege keeps its printed id, even if its face has changed.
+export function pileCastOrigin(previous: BoardMotion, current: BoardMotion, spell: Spell) {
+  const origin = record(spell.card.trace).origin;
+  const zone = origin === "command" ? "cmd" : origin === "exile" ? "ex" : origin === "graveyard" ? "gy"
+    : origin === "library" ? "known_top" : undefined;
+  if (!zone || !consecutiveMotion(previous, current) || spell.card.kind !== "spell" || !spell.card.cid
+    || spell.card.fd || spell.card.phased_out || !spell.card.n || spell.card.n === "?") return;
+  const after = record(current.view.state.players);
+  const lost = Object.entries(record(previous.view.state.players)).flatMap(([seat, value]) => {
+    const old = record(value), live = record(after[seat]);
+    if (!after[seat] || old.in === 0 || old.in === false || live.in === 0 || live.in === false) return [];
+    if (zone === "known_top" && (old.public_top !== true || typeof old.lib_n !== "number" || live.lib_n !== old.lib_n - 1)) return [];
+    const kept = new Set(list(live[zone]).map(item => record(item).id));
+    const source = zone === "known_top" ? list(old[zone]).slice(0, 1) : list(old[zone]);
+    return source.map(record).flatMap(card =>
+      typeof card.id === "string" && card.cid === spell.card.cid && card.n && card.n !== "?"
+        && !card.fd && !card.phased_out && !kept.has(card.id)
+        ? [{ seat, zone: zone === "known_top" ? "lib" : zone }] : []);
+  });
+  return lost.length === 1 ? lost[0] : undefined;
+}
+
 function sameFace(a: Row, b: Row) {
   return !a.fd && !b.fd && !b.phased_out && a.n === b.n && a.cid === b.cid
     && Number(a.face ?? 0) === Number(b.face ?? 0);
 }
 
 // A priority pass may arrive before the stack print decodes. Carry geometry
-// only while the same public hand cast is still displayed.
-export function continuesHandCast(previous: Spell, live: Spell) {
+// only while the same public cast and its verified origin are still displayed.
+export function continuesCast(previous: Spell, live: Spell) {
+  const origin = record(previous.card.trace).origin;
   return previous.ref === live.ref && previous.seat === live.seat
     && previous.card.kind === "spell" && live.card.kind === "spell"
-    && record(previous.card.trace).origin === "hand" && record(live.card.trace).origin === "hand"
+    && (origin === "hand" || origin === "command") && record(live.card.trace).origin === origin
     && Boolean(previous.card.cid) && sameFace(previous.card, live.card);
 }
 

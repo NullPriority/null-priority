@@ -31,7 +31,7 @@ from quorune.rad_counter_model import (
     defending_player_rad_effect,
     is_defending_player_rad_effect,
 )
-from quorune.record import authoritative_state_hash, replay_record
+from quorune.record import authoritative_state_hash
 from quorune.rules.activation.conditions import activation_condition_status
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.casting.proposal import build_cast_offer
@@ -39,6 +39,7 @@ from quorune.session import CommanderSession
 from quorune.turn_priority_owner import inspection_telemetry_scope
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
 
 
 _FIXTURE_CARDS = [
@@ -223,7 +224,8 @@ def _put_permanent(
     tapped: bool = False,
     phased_out: bool = False,
 ) -> CardInstance:
-    inst = CardInstance(
+    target = getattr(engine, "state", engine)
+    card = _build_card_instance(
         object_id=oid,
         ref=f"card:{oid}",
         oracle_id=record.oracle_id,
@@ -234,9 +236,7 @@ def _put_permanent(
         tapped=tapped,
         phased_out=phased_out,
     )
-    engine.state.cards[oid] = inst
-    engine.state.players[seat].zones["battlefield"].append(oid)
-    return inst
+    return place_zone_card(target, card, seat=card.owner, strict=True)
 
 
 class Batch2Wave1CardTests(unittest.TestCase):

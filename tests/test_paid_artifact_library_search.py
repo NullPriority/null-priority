@@ -17,7 +17,7 @@ from quorune.card_programs.adapters import compile_best_available_card_program
 from quorune.library_search_model import project_semantic_search_result_publication
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import CapabilityRegistry, DEFAULT_CAPABILITY_REGISTRY, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry, DEFAULT_CAPABILITY_REGISTRY
 from quorune.rules.evidence import validate_capability_evidence_index
 from quorune.rules.evidence_storage import read_evidence_document
 from quorune.rules.paid_artifact_library_search import (
@@ -27,6 +27,7 @@ from quorune.rules.paid_artifact_library_search import (
 )
 from quorune.semantics import SemanticRegistry
 from scripts.update_capability_evidence import build_index, discover_tests
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 PROFILE = "commander_review"
@@ -171,9 +172,7 @@ class PaidArtifactLibrarySearchTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual([green], [option["id"] for option in action["cost_options"]])
         command = {"action_id": action["id"], "cost_option": green, "cost_objects": [paid.ref],
                    "pay": "manual", "payment": {"C": 1, "G": 1}}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:A", {**command, "cost_option": life, "payment": {"C": 1}}).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:A", {**command, "cost_option": life, "payment": {"C": 1}})
         shuffles = sum(event.code == "library.shuffle" for event in game.state.events)
         result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual(1, game.state.players["A"].life)
@@ -239,9 +238,7 @@ class PaidArtifactLibrarySearchTests(InheritedNativeFixture, unittest.TestCase):
         activation = offered(source)
         self.assertEqual({"W": 1}, activation["cost_summary"]["m"])
         command = {"action_id": activation["id"], "cost_objects": [source.ref], "pay": "auto"}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:A", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:A", command)
         coat = game.act("pilot:A", {"action_id": offered(coating)["id"], "targets": [source.ref], "pay": "auto"})
         self.assertTrue(coat.ok, coat.summary)
         self.assertIsNone(self.resolve(game))
@@ -341,9 +338,7 @@ class PaidArtifactLibrarySearchTests(InheritedNativeFixture, unittest.TestCase):
         activation = f"activate:{source.ref}:ab1"
         self.assertIn(activation, {row["id"] for row in game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]})
         attempted = {"action_id": activation, "cost_objects": [source.ref], "pay": "auto"}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:A", attempted).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:A", attempted)
         chosen = {"action_id": activation, "cost_objects": [paid.ref], "pay": "auto"}
         original = game.state.cards[paid.object_id].logical_object_id
         result = scenario.accepted_action(self, game.act, "pilot:A", chosen)
@@ -422,9 +417,7 @@ class PaidArtifactLibrarySearchTests(InheritedNativeFixture, unittest.TestCase):
         orb = next(row["id"] for row in options if "bay-entry-orb" in row["id"])
         game = self.replay(game, load=True)
         command = {"action_id": "choose", "replacement": orb}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:B", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
         result = scenario.accepted_action(self, game.act, "pilot:A", command)
         arrival = game.state.cards[good.object_id]
         self.assertEqual(("A", "battlefield", False), (arrival.controller, arrival.zone, arrival.tapped))

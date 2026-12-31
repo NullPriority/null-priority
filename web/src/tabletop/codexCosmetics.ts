@@ -1,4 +1,4 @@
-import { defaultFigure, figures, isFigure, type Figure } from "./motion/figureCatalog";
+import { availableFigures, defaultFigure, isFigure, type Figure } from "./motion/figureCatalog";
 import { sleeveStyles, type SleeveStyle } from "./sleeveArt";
 
 // Cosmetic randomness only. Rank the choices per game and seat so that even
@@ -37,7 +37,7 @@ export function codexCosmetics(game: string, seats: string[], roster: string[],
   const reserved = people.map(seat => isFigure(shared[seat]) ? shared[seat] : defaultFigure(seat));
   const backs = people.map(seat => sleeveStyles["ABCD".indexOf(seat)] ?? "Meridian");
   return {
-    figures: { ...shared, ...assign(game, bots, figures, reserved, localFigure) },
+    figures: { ...shared, ...assign(game, bots, availableFigures(), reserved, localFigure) },
     sleeves: assign(game, bots, sleeveStyles, backs, localSleeve === "Custom" ? undefined : localSleeve),
   };
 }

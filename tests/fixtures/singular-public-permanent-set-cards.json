@@ -1,5 +1,58 @@
 {
   "cards": [
+    {
+      "all_parts": [
+        {
+          "component": "token",
+          "id": "5868190d-18f6-43b6-af83-9e0ef585687d",
+          "name": "Mowu",
+          "object": "related_card",
+          "type_line": "Token Legendary Creature — Dog",
+          "uri": "https://api.scryfall.com/cards/5868190d-18f6-43b6-af83-9e0ef585687d"
+        }
+      ],
+      "cmc": 4.0,
+      "color_identity": ["G"],
+      "colors": ["G"],
+      "defense": null,
+      "keywords": [],
+      "layout": "normal",
+      "legalities": {
+        "alchemy": "legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "legal",
+        "pioneer": "legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "legal",
+        "standardbrawl": "legal",
+        "timeless": "legal",
+        "tlr": "not_legal",
+        "vintage": "legal"
+      },
+      "loyalty": null,
+      "mana_cost": "{3}{G}",
+      "name": "Jiang Yanggu, Never Alone",
+      "oracle_id": "4ba661d7-1cb8-4fec-bfaa-5f2797235fcf",
+      "oracle_text": "When Jiang Yanggu enters, create Mowu, a legendary 3/3 green Dog creature token.\nAt the beginning of your end step, untap all tokens you control.",
+      "power": "2",
+      "produced_mana": [],
+      "released_at": "2026-10-02",
+      "toughness": "2",
+      "type_line": "Legendary Creature — Human Druid"
+    },
     {"fixture_card": "Sliver Hivelord"},
     {"fixture_card": "Vandalblast"},
     {

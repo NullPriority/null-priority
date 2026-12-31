@@ -43,7 +43,6 @@ def lower_station_attack_tokens(nodes, *, card_name, context, residuals, capabil
                             if row.residual_id in old else row for row in residuals]
         else:
             residuals[:] = [row for row in residuals if row.residual_id not in old]
-        closure = gate.closure
         result[index] = OracleNode(
             node_id=node.node_id, kind="triggered_ability", text=node.text, span=node.span,
             active_zone="battlefield", event="creature.attacks",

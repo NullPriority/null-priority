@@ -9,6 +9,7 @@ from ..phasing_model import (
 )
 from ..replacement.immutable import FrozenMap
 from .next_personal_turn_protection import PROTECTION_OPERATION, next_personal_turn_protection_effect
+from .spell_closure_common import is_unconditional_direct_spell_program
 
 
 CAPABILITY = "protection.player.opponent_until_next_turn_nonland_phasing"
@@ -61,9 +62,7 @@ def uses_targeted_opponent_protection(effect):
 
 def program_dependencies(program):
     required = node_capabilities(effects=program.effects, target_schema=program.target_schema, mechanics=program.coverage)
-    if (not required or (program.event, program.active_zone) != ("resolve", "stack")
-            or not program.ability_id.startswith("spell:") or program.handlers
-            or program.cost_schema is not None or program.event_condition is not None):
+    if not required or not is_unconditional_direct_spell_program(program):
         raise ValueError("Next-turn opponent protection requires the complete targeted resolving spell")
     return required
 

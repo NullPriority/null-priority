@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 
-import _quorune_rules_native as _native_codecs
+from ..native_rules import native as _native_codecs
 
 
 REQUIRES_COMPLETE_CARD_PROGRAM_FIELD = "requires_complete_card_program"

@@ -183,9 +183,12 @@ def _validate_activation_catalog(program):
 
 def fixed_counter_movement_program_dependencies(program):
     from .departure_counter_copy import departure_counter_copy_program_dependencies
+    from .planeswalker_entry_loyalty_counter import planeswalker_entry_loyalty_program_dependencies
 
     if departure := departure_counter_copy_program_dependencies(program):
         return departure
+    if pw_loyalty := planeswalker_entry_loyalty_program_dependencies(program):
+        return pw_loyalty
     effects = tuple(program.effects)
     marked = tuple(effect for effect in nested_effects((*effects, *program.handlers))
                    if effect.get("op") == FIXED_COUNTER_MOVEMENT_OPERATION or uses_source_counter_distribution(effect))

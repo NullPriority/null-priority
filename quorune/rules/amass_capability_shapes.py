@@ -1,4 +1,5 @@
 from __future__ import annotations
+from .rdup_5_common import is_closed_native_program
 
 """Closed CardProgram capability shape for ordinary fixed Amass."""
 
@@ -44,11 +45,7 @@ def amass_then_hexproof_program_dependencies(program):
 
 
 def is_closed_amass_then_hexproof_program(program):
-    try:
-        required = amass_then_hexproof_program_dependencies(program)
-    except (TypeError, ValueError, KeyError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_native_program(amass_then_hexproof_program_dependencies, program)
 
 
 def cast_amass_condition():

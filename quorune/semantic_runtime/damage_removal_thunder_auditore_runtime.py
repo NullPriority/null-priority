@@ -22,7 +22,14 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
-from .context import card_has_rules_name, SemanticNodeError
+from .context import (
+    card_has_rules_name,
+    SemanticNodeError,
+    shared_bind_controller_source,
+    shared_resolve_state_player,
+)
+from ..target_predicates import battlefield_creature_refs_from_cards
+from .card_type_queries import card_record_for as shared_card_record_for, card_type_line_ordered
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -84,56 +91,26 @@ P2_B6_22_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 
 
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
+from .state_access import current_turn_sequence_strict as _current_turn_sequence
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
 
 
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_2de45d10 as _card_by_object_id_or_ref
+from .card_lookup import card_by_key_or_ref as _card_by_object_id_or_ref
 
 
 def _card_record_for(host_or_query: Any, card: Any) -> Any | None:
-    card_db = getattr(host_or_query, "card_db", None)
-    if card_db is None:
-        return None
-    oid = getattr(card, "oracle_id", None)
-    by_oid = getattr(card_db, "by_oracle_id", None)
-    if oid and callable(by_oid):
-        try:
-            rec = by_oid(oid)
-            if rec is not None:
-                return rec
-        except Exception:
-            pass
-    name = getattr(card, "printed_name", None) or getattr(card, "name", None)
-    if name:
-        lookup = getattr(card_db, "lookup", None)
-        if callable(lookup):
-            try:
-                return lookup(name)
-            except Exception:
-                return None
-    return None
+    return shared_card_record_for(host_or_query, card)
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    if card is None:
-        return ""
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        ann_tl = ann.get("type_line")
-        if isinstance(ann_tl, str) and ann_tl:
-            return ann_tl
-    rec = _card_record_for(host_or_query, card)
-    if rec is not None:
-        rec_tl = getattr(rec, "type_line", None)
-        if isinstance(rec_tl, str) and rec_tl:
-            return rec_tl
-    return ""
+    return card_type_line_ordered(
+        host_or_query, card, steps=("ann", "rec"), record_for_fn=_card_record_for,
+        require_card=True, require_str=True, require_strip=False,
+    )
 
 
 def _card_types(host_or_query: Any, card: Any) -> frozenset[str]:
@@ -150,13 +127,14 @@ def _is_legal_battlefield_creature(host_or_query: Any, card: Any) -> bool:
     return "creature" in _card_types(host_or_query, card)
 
 
-from .semantic_runtime_helpers_01 import shared_is_in_game_player_22edccac as _is_in_game_player
+from .state_access import is_in_game_player as _is_in_game_player
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_09d7b894 as _ensure_stats_list
+from .state_mutators import ensure_stats_list_setdefault as _ensure_stats_list
 
 
-from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
+from .event_logging import log_sink_event as _log_event
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 
 def _move_card_to_zone(
@@ -165,36 +143,23 @@ def _move_card_to_zone(
     destination_zone: str,
     controller: str,
 ) -> None:
-    """Move ``card`` to ``destination_zone`` using ZoneTransitionOwner when available."""
-    state = _resolve_state(sink)
-    oid = str(getattr(card, "object_id", ""))
-    old_zone = str(getattr(card, "zone", "") or "")
-    old_controller = str(getattr(card, "controller", None) or getattr(card, "owner", None) or controller)
-
-    if callable(getattr(sink, "move_card", None)):
-        from ..zone_transitions import ZoneTransitionOwner
-
-        ZoneTransitionOwner(sink).move_card(oid, destination_zone, controller=controller)
+    if card is None:
         return
-
-    players = getattr(state, "players", None) or {}
-    if old_zone and old_controller in players:
-        src_zone = players[old_controller].zones.get(old_zone, [])
-        if oid in src_zone:
-            src_zone.remove(oid)
-    elif old_zone:
-        for p in players.values():
-            src_zone = p.zones.get(old_zone, [])
-            if oid in src_zone:
-                src_zone.remove(oid)
-                break
-    dest_player = players.get(controller)
-    if dest_player is not None:
-        dest_list = dest_player.zones.setdefault(destination_zone, [])
-        if oid not in dest_list:
-            dest_list.append(oid)
-    card.zone = destination_zone
-    card.controller = controller
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return
+    owner = str(getattr(card, "owner", None) or controller)
+    dest_seat = controller if destination_zone != "hand" else owner
+    dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
+            object_id=oid,
+            destination=destination_zone,
+            controller=dest_seat or None,
+            tapped=False if destination_zone != "battlefield" else None,
+        ),
+    )
     if destination_zone == "hand":
         card.marked_damage = 0
 
@@ -208,9 +173,7 @@ def _shuffle_player_library(sink: Any, player_seat: str, source_ref: str) -> Non
             return
         except TypeError:
             pass
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(player_seat)
+    state, pstate = shared_resolve_state_player(sink, player_seat, _resolve_state)
     if pstate is None:
         return
     library = pstate.zones.get("library")
@@ -230,15 +193,10 @@ def _shuffle_player_library(sink: Any, player_seat: str, source_ref: str) -> Non
 # ---------------------------------------------------------------------------
 
 def legal_battlefield_creatures(host_or_query: Any) -> tuple[str, ...]:
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs = [
-        str(card.ref)
-        for card in cards.values()
-        if getattr(card, "ref", None)
-        and _is_legal_battlefield_creature(host_or_query, card)
-    ]
-    return tuple(sorted(set(refs)))
+    return battlefield_creature_refs_from_cards(
+        host_or_query,
+        is_bf_creature_fn=_is_legal_battlefield_creature,
+    )
 
 
 def legal_in_game_players(host_or_query: Any) -> tuple[str, ...]:
@@ -359,9 +317,7 @@ def legal_ezio_candidates(
     search_zones: str,
 ) -> tuple[str, ...]:
     """Return sorted refs of cards named Ezio, Blade of Vengeance in chosen zones."""
-    state = _resolve_state(host_or_query)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(player_seat)
+    state, pstate = shared_resolve_state_player(host_or_query, player_seat, _resolve_state)
     if pstate is None:
         return ()
     zones_to_search: tuple[str, ...]
@@ -630,9 +586,7 @@ def bind_p2_b6_22_effect(
         or ""
     )
     source_object_id = str(getattr(item, "source_object_id", None) or "")
-    bound = dict(raw_effect)
-    bound["controller"] = controller
-    bound["source_ref"] = source_ref
+    bound = shared_bind_controller_source(raw_effect, controller, source_ref)
     if source_object_id:
         bound["source_object_id"] = source_object_id
     return bound

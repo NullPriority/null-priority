@@ -70,9 +70,7 @@
   box-shadow: inset .16rem 0 var(--accent);
 }
 .deck-rail-tile:focus-visible { outline-offset: -.19rem; }
-.deck-rail-art { z-index: -2; position: absolute; inset: 0; display: flex; background: linear-gradient(115deg, #253629, #1a251d); }
-.deck-rail-art img { flex: 1 1 0; min-width: 0; height: 100%; object-fit: cover; object-position: center 40%; }
-.deck-rail-art img[hidden] { display: none; }
+.deck-rail-art { z-index: -2; }
 .deck-rail-tile::before {
   z-index: -1;
   position: absolute;
@@ -153,9 +151,9 @@
   .deck-rail { position: static; max-block-size: none; }
   .deck-rail-scroll { overflow: visible; }
   .deck-rail-list { grid-template-columns: repeat(auto-fill, minmax(min(100%, 10rem), 1fr)); }
-  .deck-library-workspace:not([data-pane="discover"]) .deck-discover-rail,
-  .deck-library-workspace:not([data-pane="library"]) .deck-library-rail,
-  .deck-library-workspace:not([data-pane="workspace"]) .deck-workspace-main:not(:has(dialog[open])) { display: none; }
+  .deck-library-workspace:not([data-pane="discover"]) > .deck-discover-rail,
+  .deck-library-workspace:not([data-pane="library"]) > .deck-library-rail,
+  .deck-library-workspace:not([data-pane="workspace"]) > .deck-workspace-main:not(:has(dialog[open])) { display: none; }
 }
 @media (max-width: 36rem) {
   .deck-library-workspace { gap: .55rem; }
@@ -172,10 +170,12 @@
 
 [data-meridian-lobby] .deck-library-rail .deck-rail-library-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 [data-meridian-lobby] .deck-directory .deck-rail-library-tabs {
-  grid-template-columns: repeat(4, minmax(0, 1fr)); max-inline-size: 42rem;
+  grid-template-columns: repeat(5, minmax(0, 1fr)); max-inline-size: 42rem;
 }
-@media (max-width: 38rem) {
-  [data-meridian-lobby] .deck-directory .deck-rail-library-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (max-width: 42rem) {
+  [data-meridian-lobby] .deck-directory .deck-rail-library-tabs { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  [data-meridian-lobby] .deck-directory .deck-rail-library-tabs button { grid-column: span 2; }
+  [data-meridian-lobby] .deck-directory .deck-rail-library-tabs button:nth-last-child(-n+2) { grid-column: span 3; }
 }
 .deck-like-button[aria-pressed=true] span { color: #ff9eab; }
 .deck-like-count { font-size: .8rem; color: var(--accent); }

@@ -6,7 +6,6 @@ from quorune.rules.capabilities import read_capability_registry_document
 import copy
 from dataclasses import replace
 import json
-from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -32,8 +31,9 @@ from quorune.rules.capabilities import (
 )
 from quorune.rules.modal_selection import canonical_modes
 from quorune.targets import mode_effects, target_plan
-from scripts.build_test_database import build_fixture_database
+from fixture_db_support import build_fixture_card_database
 from native_database_fixture import native_database_teardown
+from engine_advance_support import reset_session_checkpoint_and_logs, start_precombat_main
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -50,15 +50,7 @@ def current_capabilities() -> CapabilityRegistry:
 
 
 def focused_database(directory: str) -> CardDatabase:
-    database = Path(directory) / "fixed-nonrepeating-modal.sqlite3"
-    build_fixture_database(
-        [
-            ROOT / "tests" / "fixtures" / "scryfall-exact-lists.json",
-            FIXTURE_PATH,
-        ],
-        database,
-    )
-    return CardDatabase(database)
+    return build_fixture_card_database(directory, "fixed-nonrepeating-modal.sqlite3", ('scryfall-exact-lists.json', FIXTURE_PATH))
 
 
 class FixedNonrepeatingModalCompilerTests(unittest.TestCase):
@@ -329,16 +321,11 @@ class FixedNonrepeatingModalRuntimeTests(unittest.TestCase):
     @staticmethod
     def prepare_priority(session, *, mana: dict[str, int]):
         engine = session.engine
-        engine.state.active_player = "A"
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        start_precombat_main(engine)
         engine.state.players["A"].mana_pool.update(mana)
         engine._grant_priority("A")
         engine.pump()
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
     @staticmethod
     def pass_stack(session):
@@ -455,10 +442,7 @@ class FixedNonrepeatingModalRuntimeTests(unittest.TestCase):
             controller="B",
             log=False,
         )
-        engine.state.active_player = "A"
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        start_precombat_main(engine)
         self.assertTrue(engine._stabilize())
         self.assertEqual(
             "state.commander_zone",
@@ -601,10 +585,7 @@ class FixedNonrepeatingModalRuntimeTests(unittest.TestCase):
             controller="B",
             log=False,
         )
-        engine.state.active_player = "A"
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        start_precombat_main(engine)
         engine.move_card(
             source.object_id,
             "battlefield",
@@ -625,9 +606,7 @@ class FixedNonrepeatingModalRuntimeTests(unittest.TestCase):
             self.assertIsNone(
                 session.packet(f"pilot:{seat}", full=True)["decision"]
             )
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         before = authoritative_state_hash(engine.state)
         rejected = scenario.rejected_action_without_message(self, session.act,

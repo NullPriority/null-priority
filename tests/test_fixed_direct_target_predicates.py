@@ -26,6 +26,7 @@ from quorune.semantics import SemanticProgram
 from quorune.targets import TargetGroup
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
+from fixture_db_support import attach_fixture_db_deck
 
 
 def record(
@@ -49,6 +50,25 @@ def record(
 
 
 class FixedDirectTargetCompilerTests(unittest.TestCase):
+    def test_tapped_nonland_requires_the_exact_defending_player_role(self):
+        from dataclasses import replace
+        from quorune.object_predicate import PermanentStatePredicateSpec
+
+        spec = DirectPermanentTargetSpec(
+            types_none=("land",), controller_seat="$context.defending_player",
+            state_predicate=PermanentStatePredicateSpec(tapped=True),
+        )
+        self.assertEqual(spec, DirectPermanentTargetSpec.from_target_schema(spec.to_target_schema()))
+        for change in (
+            {"types_none": ()},
+            {"controller_seat": None},
+            {"source_exclusion": True},
+            {"state_predicate": PermanentStatePredicateSpec(tapped=False)},
+            {"state_predicate": PermanentStatePredicateSpec(tapped=True, entered_this_turn=True)},
+        ):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                replace(spec, **change)
+
     def test_flying_qualifies_only_the_creature_in_the_three_alternative_target(self):
         from quorune.target_characteristics import TargetCharacteristicSnapshot
 
@@ -711,11 +731,9 @@ if __name__ == "__main__":
 class NoncreatureSubtypeTargetRuntimeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        from quorune.deck import DeckDefinition,DeckEntry
         cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'subtype-target.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/noncreature-subtype-targets.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Subtype target',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        attach_fixture_db_deck(cls, path, 'Subtype target')
     tearDownClass = native_database_teardown()
     from test_bound_effect_programs import BoundEffectProgramRuntimeTests as _Witnesses
     session=_Witnesses.session
@@ -811,7 +829,6 @@ class DirectTokenTargetRuntimeTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        from quorune.deck import DeckDefinition, DeckEntry
 
         cls.temporary = tempfile.TemporaryDirectory()
         path = Path(cls.temporary.name) / "direct-token-targets.sqlite3"
@@ -819,10 +836,7 @@ class DirectTokenTargetRuntimeTests(unittest.TestCase):
             "bound-effect-program-cards.json", "direct-token-target-cards.json",
             "copied-aura-token-entry-cards.json",
         )], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Direct token targets", [DeckEntry("Generic Bound Commander", 1, "commander"),
-                                  DeckEntry("Generic Bound Plains", 20)], ["Generic Bound Commander"])
+        attach_fixture_db_deck(cls, path, 'Direct token targets', land_count=20)
 
     tearDownClass = native_database_teardown()
 

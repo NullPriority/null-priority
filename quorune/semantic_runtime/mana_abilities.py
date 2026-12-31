@@ -354,6 +354,39 @@ def fixed_mana_specs_from_descriptors(
     return tuple(result)
 
 
+def charge_mana_runtime_dependencies(program):
+    """Require the exact announced charge price and result on both activation carriers."""
+    if storage_mana.CHARGE_CAPABILITY not in program.capability_dependencies and not any(
+        isinstance(row.get("ability"), Mapping)
+        and storage_mana.is_charge_output(row["ability"].get("dynamic_mana_output"))
+        for row in program.handlers
+    ):
+        return ()
+    from dataclasses import replace
+
+    from ..compiler.activated_costs import activated_ability_cost
+    from ..replacement.immutable import thaw_value
+    from ..rules.activation_counter_cost import ANNOUNCED_NAMED_COUNTER_CAPABILITY
+    from ..util import stable_json
+    from .activated_abilities import ACTIVATED_ABILITY_CATALOG_HANDLER_ID, activated_ability_catalog_descriptor
+
+    catalog = [row for row in program.handlers if row.get("handler_id") == ACTIVATED_ABILITY_CATALOG_HANDLER_ID]
+    results = [row for row in program.handlers if row.get("handler_id") == storage_mana.HANDLER]
+    if (len(catalog) != 1 or len(results) != 1 or len(program.handlers) != 2
+            or program.event != "activate" or program.active_zone != "battlefield"
+            or program.target_schema is not None or program.event_condition is not None or program.effects):
+        raise ValueError("Charge mana requires one battlefield activation and its paired catalog")
+    spec, = fixed_mana_specs_from_descriptors(results)
+    expected = replace(spec.to_activated_ability(), builtin_semantic_key=program.key)
+    if (not storage_mana.is_charge_output(expected.dynamic_mana_output)
+            or program.ability_id != "ability:" + expected.ability_id
+            or stable_json(thaw_value(catalog[0])) != stable_json(
+                activated_ability_catalog_descriptor(expected, requires_complete_card_program=True))
+            or stable_json(thaw_value(program.cost_schema)) != stable_json(activated_ability_cost(expected))):
+        raise ValueError("Charge mana changed its printed output or counter price")
+    return (storage_mana.CAPABILITY, ANNOUNCED_NAMED_COUNTER_CAPABILITY, storage_mana.CHARGE_CAPABILITY)
+
+
 def fixed_mana_life_runtime_dependencies(program):
     """Require the exact result in both the fixed handler and runtime catalog."""
     from dataclasses import replace

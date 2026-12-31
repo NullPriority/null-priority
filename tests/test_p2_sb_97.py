@@ -16,8 +16,6 @@ Covers 2 cards:
 
 from __future__ import annotations
 
-import copy
-from pathlib import Path
 import unittest
 
 from tests.common import resolve_pinned_card_db
@@ -25,9 +23,9 @@ from tests.common import resolve_pinned_card_db
 from quorune.carddb import CardDatabase
 from quorune.characteristic_evaluation import type_parts
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
-from quorune.deck import DeckDefinition, DeckEntry
+from quorune.deck import DeckDefinition
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, StackItem
+from quorune.model import CardInstance, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_choices.model import AutoContinue, SemanticChoiceError
@@ -38,11 +36,9 @@ from quorune.semantic_runtime.bounce_exile_ruinous_number_runtime import (
     THEIR_NUMBER_IS_LEGION_OP,
     THEIR_NUMBER_IS_LEGION_ORACLE_ID,
     THEIR_NUMBER_IS_LEGION_PERMISSION_OP,
-    THEIR_NUMBER_IS_LEGION_RESOLVED_EVENT,
     THE_RUINOUS_POWERS_CAPABILITY,
     THE_RUINOUS_POWERS_CAST_TRIGGER_OP,
     THE_RUINOUS_POWERS_EXILED_EVENT,
-    THE_RUINOUS_POWERS_LIFE_LOSS_EVENT,
     THE_RUINOUS_POWERS_NAME,
     THE_RUINOUS_POWERS_OP,
     THE_RUINOUS_POWERS_ORACLE_ID,
@@ -54,29 +50,18 @@ from quorune.semantic_runtime.bounce_exile_ruinous_number_runtime import (
     execute_p2_b3_37_intent,
     has_ruinous_powers_play_permission,
 )
+from session_fixture_support import create_seeded_engine, make_deck
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card, seat_for_zone
 
 
 def _make_deck(name: str, commander: str = "Isamaru, Hound of Konda") -> DeckDefinition:
-    return DeckDefinition(
-        name=name,
-        commanders=(commander,),
-        entries=(
-            DeckEntry(name=commander, quantity=1, board="commander"),
-            DeckEntry(name="Plains", quantity=40),
-        ),
-    )
+    return make_deck(name, commander, [("Plains", 40)])
 
 
 def _make_engine(seed: int = 42, seats: tuple[str, ...] = ("p1", "p2", "p3")) -> tuple[CardDatabase, CommanderEngine]:
     db = CardDatabase(resolve_pinned_card_db())
     decks = {seat: _make_deck(f"deck-{seat}") for seat in seats}
-    engine = CommanderEngine.create(
-        db,
-        decks,
-        first_player=seats[0],
-        config=GameConfig(seed=seed),
-    )
-    return db, engine
+    return db, create_seeded_engine(db, decks, seed=seed, first_player=seats[0])
 
 
 def _add_card(
@@ -93,20 +78,18 @@ def _add_card(
     oid = f"obj-{card_name.lower().replace(' ', '-')}-{len(engine.state.cards) + 1}"
     ref = f"card-{len(engine.state.cards) + 1}"
     ctrl = owner if controller is None else controller
-    card = CardInstance(
+    card = _build_card_instance(
         object_id=oid,
         ref=ref,
         oracle_id=rec.oracle_id,
         printed_name=rec.name,
+        zone=zone,
         owner=owner,
         controller=ctrl,
-        zone=zone,
     )
-    card.annotations["type_line"] = rec.type_line
-    card.annotations["mana_cost"] = rec.mana_cost or ""
-    engine.state.cards[oid] = card
-    if zone != "stack":
-        engine.state.players[ctrl if zone == "battlefield" else owner].zones[zone].append(oid)
+    place_zone_card(engine.state, card, seat=seat_for_zone(card.owner, card.controller, card.zone, "bf_controller"), strict=True, skip_stack=True)
+    card.annotations['type_line'] = rec.type_line
+    card.annotations['mana_cost'] = rec.mana_cost or ''
     return card
 
 

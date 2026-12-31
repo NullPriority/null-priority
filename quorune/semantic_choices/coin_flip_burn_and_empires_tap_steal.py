@@ -33,11 +33,11 @@ from .model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    intent_completion,
+    shared_continuation_phase_controller_source,
 )
-from .model import automatic_preparation, intent_completion
-from .semantic_choice_helpers_01 import (
-    shared_extract_str_01e289f5 as _extract_str,
-)
+from .response_extraction import shared_extract_str_01e289f5 as _extract_str
 
 
 # ---------------------------------------------------------------------------
@@ -208,9 +208,7 @@ class GoblinBangchuckersChoiceHandler:
         response: Any,
     ) -> SemanticChoiceCompletion:
         del host_or_query, request
-        phase = str(continuation_effect.get("phase") or "")
-        controller = str(continuation_effect.get("controller") or "")
-        source_ref = str(continuation_effect.get("source_ref") or "")
+        phase, controller, source_ref = shared_continuation_phase_controller_source(continuation_effect)
         target_ref = str(continuation_effect.get("target_ref") or "")
         target_player = str(continuation_effect.get("target_player") or "")
         instruction_key = str(continuation_effect.get("instruction_key") or "")

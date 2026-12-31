@@ -22,8 +22,10 @@ ATTACKING_TOKEN_DESTINATION_OPERATION = "choose_attacking_token_destinations"
 MYRIAD_TOKEN_DESTINATION_OPERATION = "choose_myriad_token_destinations"
 
 
-from .token_destination_plans import (legal_attacking_destinations as _legal_destinations,
-    prepare_attacking_destinations, complete_attacking_destinations)
+from .token_destination_plans import (
+    prepare_attacking_destinations,
+    complete_attacking_destinations
+)
 
 
 @dataclass(frozen=True, slots=True)

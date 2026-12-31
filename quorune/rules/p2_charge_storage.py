@@ -14,6 +14,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 
 from ..errors import GameRuleError
+from .p2_common import require_nonneg_int
 
 MANA_ORDER = "WUBRGC"
 COLORS = "WUBRG"
@@ -104,9 +105,7 @@ class StorageManaOutput:
 
 
 def _require_nonneg_int(value: object, label: str) -> int:
-    if type(value) is not int or value < 0:
-        raise GameRuleError(f"{label} must be a nonnegative integer")
-    return value
+    return require_nonneg_int(value, label, error_cls=GameRuleError, noun="a nonnegative integer")
 
 
 def _empty_pool() -> dict[str, int]:

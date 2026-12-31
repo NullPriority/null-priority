@@ -18,21 +18,16 @@ Covers 2 Doctor Who (WHO) cards:
 
 from __future__ import annotations
 
-from tests import p2_session_fixture as p2_session
 
 import copy
-from dataclasses import replace
 from pathlib import Path
-import re
 import unittest
 
 from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase, CardRecord
-from quorune.compiler.program_generation import register_generated_programs
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, IdentitySnapshot, StackItem
+from quorune.model import CardInstance, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.permissions import CapabilityManager
 from quorune.projection import ProjectionCursor, StateProjector
@@ -41,7 +36,6 @@ from quorune.zone_transition_model import ZoneTransitionKind
 from quorune.rules.capabilities import (
     CapabilityRegistry,
     load_default_capability_registry,
-    read_capability_registry_document,
 )
 from quorune.rules.land_play_permissions import consume_land_play_permission, selected_land_play_permission
 from quorune.rules.source_land_plays import source_land_offer_variants
@@ -53,7 +47,6 @@ from quorune.semantic_runtime.static_control_07_runtime import (
     EIGHTH_DOCTOR_LTB_EXILE_ANNOTATION,
     EIGHTH_DOCTOR_NAME,
     EIGHTH_DOCTOR_ORACLE_ID,
-    EIGHTH_DOCTOR_RUNTIME_DEPS,
     EIGHTH_DOCTOR_TEMPLATE_ID,
     EIGHTH_DOCTOR_USAGE_ANNOTATION,
     GALLIFREY_CAPABILITY,
@@ -61,13 +54,11 @@ from quorune.semantic_runtime.static_control_07_runtime import (
     GALLIFREY_ORACLE_ID,
     GALLIFREY_PUT_HANDLER_ID,
     GALLIFREY_PUT_OP,
-    GALLIFREY_RUNTIME_DEPS,
     GALLIFREY_TEMPLATE_ID,
     GALLIFREY_WIN_HANDLER_ID,
     GALLIFREY_WIN_OP,
     P2_B2_36_CAPABILITIES,
     EighthDoctorLandPlayChoice,
-    commit_eighth_doctor_spell_cast,
     count_controlled_doctors,
     eighth_doctor_land_play_permission,
     eighth_doctor_ltb_exile_replacements,
@@ -78,19 +69,20 @@ from quorune.semantic_runtime.static_control_07_runtime import (
     is_historic_permanent_spell_type_line,
     is_historic_type_line,
 )
-from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
 from quorune.trigger_processing import begin_pending_trigger_batch
+from tests.capability_registry_support import integrated_registry as _integrated_registry
+from runtime_assertion_support import refresh_priority as _refresh_priority
+from session_fixture_support import (
+    build_registered_semantics,
+    create_uniform_commander_session,
+)
+from tests.engine_card_fixture_support import attach_engine_record_card
+from engine_advance_support import set_phase_step
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
 _TARGET_ORACLE_IDS = (GALLIFREY_ORACLE_ID, EIGHTH_DOCTOR_ORACLE_ID)
-
-
-def _integrated_registry() -> CapabilityRegistry:
-    """Use the integrated registry with its real dependencies and evidence."""
-    from quorune.rules.capabilities import load_default_capability_registry
-    return load_default_capability_registry()
 
 
 def _is_sb51_program(prog) -> bool:
@@ -106,44 +98,31 @@ def _lookup_optional(db: CardDatabase, name: str):
 
 
 def _build_session(db: CardDatabase, seed: int = 5101) -> tuple[CommanderSession, CapabilityRegistry]:
-    deck = DeckDefinition(
-        "P2 SB51 Test",
-        [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 40)],
-        ["Isamaru, Hound of Konda"],
-    )
-    decks = {"A": deck, "B": deck, "C": deck, "D": deck}
     trusted_reg = _integrated_registry()
-    sem = SemanticRegistry()
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
-    register_generated_programs(
+    sem, target_keys = build_registered_semantics(
         db,
-        sem,
         records,
-        trust_level="provisional",
         capability_registry=trusted_reg,
         capability_profile="commander_review",
+        trust_level="provisional",
+        promote_predicate=lambda prog: (
+            _is_sb51_program(prog)
+            or (
+                bool(prog.capability_dependencies)
+                and trusted_reg.closure(tuple(prog.capability_dependencies), profile="commander_review").trusted
+            )
+        ),
     )
-
-    target_keys: set[str] = set()
-    for oid in _TARGET_ORACLE_IDS:
-        for prog in list(sem.programs_for_oracle(oid)):
-            deps = tuple(prog.capability_dependencies or ())
-            if _is_sb51_program(prog) or (
-                deps and trusted_reg.closure(deps, profile="commander_review").trusted
-            ):
-                closure = dict(prog.capability_closure or {})
-                closure["trusted"] = True
-                closure["blockers"] = []
-                sem.put(replace(prog, trust_level="trusted", requires_arbiter=False, capability_closure=closure))
-                target_keys.add(prog.key)
     target_keys.add(ensure_eighth_doctor_program(sem, trust_level="trusted"))
 
-    config = GameConfig(seed=seed)
-    engine = CommanderEngine.create(db, decks, first_player="A", config=config, semantics=sem)
-
-    p2_session.trust_program_keys(engine, target_keys)
-    session = CommanderSession._from_opening(db, decks, engine)
-    p2_session.finish_declared_mulligans(session)
+    session = create_uniform_commander_session(
+        db,
+        deck_name="P2 SB51 Test",
+        seed=seed,
+        semantics=sem,
+        trust_keys=target_keys,
+    )
     return session, trusted_reg
 
 
@@ -156,31 +135,18 @@ def _attach_card(
     ref: str | None = None,
     is_token: bool = False,
 ) -> CardInstance:
-    if not hasattr(engine, "_p2_sb51_seq"):
-        engine._p2_sb51_seq = 0  # type: ignore[attr-defined]
-    engine._p2_sb51_seq += 1  # type: ignore[attr-defined]
-    object_id = f"sb51obj{engine._p2_sb51_seq:08d}"  # type: ignore[attr-defined]
-    safe_name = re.sub(r"[^a-z0-9]+", "-", record.name.lower()).strip("-")
-    card_ref = ref or f"{seat}-{safe_name}-{object_id}"
-    is_public = zone in {"battlefield", "graveyard", "exile", "command", "stack"}
-    card = CardInstance(
-        initial_identity=IdentitySnapshot.capture(record),
-        object_id=object_id,
-        ref=card_ref,
-        oracle_id=record.oracle_id,
-        printed_name=record.name,
-        owner=seat,
-        controller=seat,
-        zone=zone,
+    return attach_engine_record_card(
+        engine,
+        record,
+        seat,
+        zone,
+        seq_attr="_p2_sb51_seq",
+        id_format="sb51obj{seq:08d}",
+        ref_suffix_mode="full_id",
+        require_zone=True,
+        ref=ref,
         is_token=is_token,
-        known_to=list(engine.seats) if is_public else [seat],
-        revealed_to=list(engine.seats) if is_public else [],
-        entered_battlefield_turn_sequence=max(0, engine.state.turn_sequence - 1) if zone == "battlefield" else None,
     )
-    engine.state.cards[object_id] = card
-    if zone != "stack":
-        engine.state.players[seat].zones[zone].append(object_id)
-    return card
 
 
 def _add_card(
@@ -241,15 +207,6 @@ def _resolve_until_choice_or_empty(session: CommanderSession, max_steps: int = 4
             raise AssertionError(f"pass failed for {principals[0]}: {res.summary}")
 
 
-def _refresh_priority(session: CommanderSession, seat: str) -> None:
-    eng = session.engine
-    if eng.state.pending_decision is not None and eng.state.pending_decision.kind == "priority":
-        eng.permissions.close_decision()
-        eng.state.pending_decision = None
-    eng.state.priority_player = seat
-    eng._issue_priority(seat)
-
-
 def _cast_from_graveyard(
     session: CommanderSession,
     seat: str,
@@ -258,9 +215,7 @@ def _cast_from_graveyard(
     priority_window_holds: dict | None = None,
 ) -> None:
     eng = session.engine
-    eng.state.active_player = seat
-    eng.state.phase = "precombat_main"
-    eng.state.step = "main"
+    set_phase_step(eng, seat)
     _refresh_priority(session, seat)
     res = session.act(
         f"pilot:{seat}",
@@ -497,9 +452,7 @@ class P2Sb51EighthDoctorTests(unittest.TestCase):
             self.skipTest("No historic land fixture card in pinned catalog")
         session, _ = _build_session(self.db, seed=5111)
         engine = session.engine
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
         engine.state.players["A"].land_plays_remaining = 2
 
         doctor = _add_card(engine, EIGHTH_DOCTOR_NAME, "A", "battlefield")
@@ -552,9 +505,7 @@ class P2Sb51EighthDoctorTests(unittest.TestCase):
             self.skipTest("Missing Sol Ring or Grizzly Bears in pinned catalog")
         session, _ = _build_session(self.db, seed=5112)
         engine = session.engine
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
 
         doctor = _add_card(engine, EIGHTH_DOCTOR_NAME, "A", "battlefield")
         sol_ring = _add_card(engine, self.historic_spell, "A", "graveyard")
@@ -638,9 +589,7 @@ class P2Sb51EighthDoctorTests(unittest.TestCase):
             self.skipTest("Missing Sol Ring in pinned catalog")
         session, _ = _build_session(self.db, seed=5115)
         engine = session.engine
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
         _add_card(engine, EIGHTH_DOCTOR_NAME, "A", "battlefield")
         sol_ring = _add_card(engine, self.historic_spell, "A", "graveyard")
         secret_hand = _add_card(engine, "Plains", "A", "hand")

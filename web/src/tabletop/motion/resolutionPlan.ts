@@ -1,9 +1,11 @@
 import { list, record } from "../../choices.ts";
 import type { JsonValue } from "../../generated/protocol.ts";
-import { consecutiveMotion, recentPublicEvents, type BoardMotion } from "./planCues.ts";
+import { consecutiveMotion, departedRef, recentPublicEvents, type BoardMotion } from "./planCues.ts";
+import { resolutionCredits } from "./resolutionCredits.ts";
 import { planOutcomeCues, zoneShowsTransferCard, type TransferEndpoint } from "./planOutcomeMotion.ts";
 import { departureSet } from "./publicDepartures.ts";
 import { planStackCues } from "./planStackMotion.ts";
+import { attachLife, lifeSequence, type LifeSource } from "./lifeMotion.ts";
 import { type Family, pacing } from "./effectLibrary.ts";
 
 export type PublicCard = Record<string, JsonValue>;
@@ -15,20 +17,31 @@ export type Target = {
   effect: Family;
   amount?: number;
   loss?: number;
+  gain?: number;
   to?: Destination;
   card?: PublicCard;
 };
 export type Sequence = {
+  combat?: boolean;
+  lifeSource?: LifeSource;
   key: string;
   family: Family;
   seat: string;
   sourceRef: string;
   source?: PublicCard;
+  emitter?: Destination;
   copy?: boolean;
   to?: Destination;
   targets: Target[];
   total: number;
 };
+
+// Keep scene and DOM ownership identical for solitary and grouped moves.
+// An unqualified departure (including a sacrifice) stays with the outcome layer.
+export function carriesDeparture(plan: Sequence, target: Target) {
+  return target.kind === "card" && !!target.to && (plan.combat === true ||
+    target.effect === "destroy" || target.effect === "exile" || !!target.amount);
+}
 
 export function faceIn(view: BoardMotion["view"], to: Destination) {
   if (!zoneShowsTransferCard(view.state.players, to, to.ref)) return;
@@ -142,14 +155,27 @@ export function resolutionPlan(previous: BoardMotion, current: BoardMotion, slot
   const publicRows = recentPublicEvents(previous, current);
   const participants = record(current.view.state.players);
   const result: Sequence[] = [];
-  const grouped = new Set<PublicCard>();
+  const credits = resolutionCredits(previous, current, publicRows);
+  const grouped = new Set(credits.flatMap(group => group.damage));
+  const ended = planStackCues(previous, current).filter((cue) => cue.kind !== "enter");
+  const resolved = new Set(ended.filter(cue => cue.kind === "resolve").map(cue => cue.ref));
+  const life: Sequence[] = [];
+  const confirmed = new Set<string>();
   for (const row of publicRows) {
+    const changed = lifeSequence(row, previous, current, resolved);
+    if (changed) {
+      life.push(changed);
+      for (const t of changed.targets) confirmed.add(t.seat);
+      continue;
+    }
+    if (grouped.has(row)) continue;
     const effect = opponentEffect(row, participants, current.view.viewRevision);
     if (effect) { result.push(effect); grouped.add(row); }
   }
-  const ended = planStackCues(previous, current).filter((cue) => cue.kind !== "enter");
   if (
-    !result.length && !ended.length &&
+    !result.length && !credits.length && !ended.length && !life.length &&
+    !publicRows.some(e => record(e.motion).kind === "effect_damage") &&
+    !(publicRows.some(e => e.c === "combat.damage") && publicRows.some(e => e.c === "state.creatures_died")) &&
     !publicRows.some((e) => e.departure_cues || record(e.motion).kind === "depart" || e.c === "life.gain" || e.c === "counter.add")
   )
     return [];
@@ -160,7 +186,7 @@ export function resolutionPlan(previous: BoardMotion, current: BoardMotion, slot
   const objects = new Map<string, Target>();
   for (const cue of changes) {
     if (cue.kind === "values" && !cue.damage && !cue.commander) {
-      if (!cue.ref && cue.changes.some((row) => row.name === "life" && row.delta > 0)) {
+      if (!cue.ref && !confirmed.has(cue.seat) && cue.changes.some((row) => row.name === "life" && row.delta > 0)) {
         objects.set(cue.seat, { ref: cue.seat, kind: "seat", seat: cue.seat, effect: "restore" });
       } else if (cue.ref && cue.changes.some((row) => row.delta > 0 && row.name !== "marked damage")) {
         const old = before.get(cue.ref),
@@ -218,6 +244,63 @@ export function resolutionPlan(previous: BoardMotion, current: BoardMotion, slot
   const used = new Set<string>(),
     consumed = new Set<string>();
   const key = (ref: string) => current.view.viewRevision + "-" + ref;
+  // Spend a departure exactly once, even when several separate spells or
+  // abilities contributed damage to it in the same delivered packet.
+  const lastHit = new Map<string, PublicCard>();
+  for (const group of credits) for (const event of group.damage)
+    for (const hit of publicDamage(event)) lastHit.set(hit.ref, event);
+  const creditedStacks = new Set<string>();
+  const salvos = new Map<string, Sequence>();
+  for (const group of credits) {
+    const marks = new Map<string, Target>();
+    for (const event of group.damage) for (const hit of publicDamage(event)) {
+      const { ref } = hit;
+      const moved = objects.get(ref);
+      if (hit.kind === "card") {
+        const start = before.get(ref), end = after.get(ref);
+        if (!start || !(moved?.to || end && matches(start.card, end.card))) continue;
+      } else if (!Object.hasOwn(participants, ref) ||
+          (record(participants[ref]).in === 0 && !publicRows.some(e => e.c === "player.eliminated" && e.a === ref))) continue;
+      const kill = moved?.to && lastHit.get(ref) === event ? moved : undefined;
+      const amount = (marks.get(ref)?.amount ?? 0) + hit.amount;
+      if (!Number.isSafeInteger(amount)) continue;
+      marks.set(ref, kill ? { ...kill, amount } : {
+        ref, kind: hit.kind === "seat" ? "seat" : "card", seat: before.get(ref)?.seat ?? ref, effect: "damage", amount,
+      });
+    }
+    for (const row of group.departures) {
+      const ids = row.departure_cues ? departureSet(row, current.view.state.players).map(move => move.ref)
+        : [departedRef(row)];
+      for (const ref of ids) {
+        const target = ref ? objects.get(ref) : undefined;
+        if (!target?.to || marks.has(target.ref) || used.has(target.ref)) continue;
+        marks.set(target.ref, target);
+      }
+    }
+    if (!marks.size) continue;
+    for (const ref of marks.keys()) used.add(ref);
+    creditedStacks.add(group.stack);
+    const targets = [...marks.values()];
+    const plan: Sequence = {
+      key: key(group.stack), seat: group.seat, sourceRef: group.stack,
+      ...(group.kind === "spell" ? { source: group.face, to: group.location }
+        : { emitter: group.location }),
+      family: familyOf(targets), total: targets.length, targets: sample(targets, slots),
+    };
+    // Repeated triggered hits need one contact each. They share one emitter
+    // and one clock rather than competing for the three simultaneous slots.
+    if (plan.emitter && plan.family === "damage" && targets.length === 1 && targets[0].kind === "seat") {
+      const salvoKey = JSON.stringify([plan.seat, plan.emitter]);
+      const salvo = salvos.get(salvoKey);
+      if (salvo) {
+        salvo.total++;
+        if (salvo.targets.length < pacing.maxRows) salvo.targets.push(targets[0]);
+        continue;
+      }
+      salvos.set(salvoKey, plan);
+    }
+    result.push(plan);
+  }
   // The ordinary effect event carries no damage source. For copies, use
   // only the public event IDs joined by the projector to that exact row.
   for(const cue of ended){
@@ -243,6 +326,7 @@ export function resolutionPlan(previous: BoardMotion, current: BoardMotion, slot
       seat:old.ctl,copy:true,targets:sample(marks, slots),total:marks.length});
   }
   for (const { old, card, to, cue } of spells.filter((row) => row.cue.kind === "resolve")) {
+    if (creditedStacks.has(cue.ref)) continue;
     const refs = list(old.targets).filter((ref): ref is string => typeof ref === "string");
     const targets: Target[] = [];
     const counter = spells.find((other) => other.cue.kind === "counter" && refs.includes(other.cue.ref));
@@ -307,13 +391,28 @@ export function resolutionPlan(previous: BoardMotion, current: BoardMotion, slot
   // Effects without an attributed source start at the affected objects only.
   // Never animate a card move as a kill solely because it went to a graveyard.
   const groups = new Map<Family, Target[]>();
+  // Simultaneous lethal combat damage is still combat, not a destruction
+  // spell. Only an actual public combat receipt can take this branch.
+  const combatants = new Set(publicRows.filter(row => row.c === "combat.damage")
+    .flatMap(row => list(row.cards).map(card => record(card).id)));
+  const combat: Target[] = [];
   for (const t of objects.values()) {
-    if (used.has(t.ref) || t.effect === "leave" || (!t.to && t.effect !== "restore" && t.effect !== "enhance"))
+    if (!used.has(t.ref) && t.to?.zone === "gy" && combatants.has(t.ref) &&
+        (t.effect === "destroy" || (t.effect === "leave" && changes.some(cue =>
+          cue.kind === "leave" && cue.ref === t.ref && cue.stateDeath)))) {
+      combat.push(t);
+      continue;
+    }
+    if (used.has(t.ref) || t.effect === "leave" || (!t.to && !t.amount && t.effect !== "restore" && t.effect !== "enhance"))
       continue;
     const group = groups.get(t.effect) ?? [];
     group.push(t);
     groups.set(t.effect, group);
   }
+  if (combat.length) result.push({
+    key: key("combat"), sourceRef: "", targets: sample(combat, slots), total: combat.length,
+    seat: combat[0].seat, family: "leave", combat: true,
+  });
   for (const [effect, targets] of groups) {
     result.push({
       key: key(effect),
@@ -324,5 +423,6 @@ export function resolutionPlan(previous: BoardMotion, current: BoardMotion, slot
       family: familyOf(targets),
     });
   }
+  attachLife(result, life);
   return result.slice(0, 3);
 }

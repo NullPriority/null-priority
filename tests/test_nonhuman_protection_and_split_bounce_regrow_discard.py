@@ -29,12 +29,13 @@ Covers:
 """
 from __future__ import annotations
 
+from fake_query_host_support import RecordingCardHost
+
 import unittest
 
 from dataclasses import dataclass, field
 from typing import Any
 
-from quorune.characteristic_evaluation import type_parts
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_choices.nonhuman_protection_and_split_bounce_regrow_discard import (
@@ -68,6 +69,11 @@ from quorune.semantic_runtime.nonhuman_protection_and_split_bounce_regrow_discar
     has_spare_from_evil_protection,
     is_nonhuman_creature,
     spare_from_evil_blocks_source,
+)
+from stub_state_support import (
+    StubTurnState,
+    StubPlayer as _StubPlayer,
+    StubStackItem as _StubStackItem,
 )
 
 
@@ -117,57 +123,22 @@ class _StubCard:
 
 
 @dataclass
-class _StubPlayer:
-    seat: str
-    zones: dict[str, list[str]] = field(
-        default_factory=lambda: {
-            "hand": [],
-            "graveyard": [],
-            "exile": [],
-            "library": [],
-        }
-    )
-    stats: dict[str, Any] = field(default_factory=dict)
-
-
-@dataclass
-class _StubState:
-    players: dict[str, _StubPlayer]
-    cards: dict[str, _StubCard]
-    turn_order: tuple[str, ...] = ("p1", "p2")
-    turn_sequence: int = 1
-    annotations: list[dict[str, Any]] = field(default_factory=list)
+class _StubState(StubTurnState):
     seed: str = "test-seed-42"
 
 
-@dataclass
-class _StubStackItem:
-    stack_id: str
-    ref: str
-    controller: str
-    label: str
-    card_object_id: str
-    source_object_id: str
-    kind: str = "spell"
-    targets: tuple[str, ...] = ()
-    context: dict[str, Any] = field(default_factory=dict)
-    mana_spent_counts: Any = None
-
-
-class _StubHost:
+class _StubHost(RecordingCardHost):
     def __init__(
         self,
         state: _StubState,
         active_seats: tuple[str, ...] | None = None,
         card_db: _StubCardDb | None = None,
     ) -> None:
-        self.state = state
-        self.active_seats = active_seats or state.turn_order
-        self.card_db = card_db or _StubCardDb()
-        self.logs: list[tuple[str, str, str, dict[str, Any]]] = []
-
-    def _log(self, actor: str, code: str, summary: str, details: dict[str, Any]) -> None:
-        self.logs.append((actor, code, summary, dict(details)))
+        super().__init__(
+            state,
+            card_db=card_db or _StubCardDb(),
+            active_seats=active_seats or state.turn_order,
+        )
 
     def _effective_card_data(self, card: _StubCard) -> dict[str, Any]:
         rec = self.card_db.lookup(card.printed_name)
@@ -185,9 +156,6 @@ class _StubHost:
             "oracle_text": oracle_text,
             "keywords": keywords,
         }
-
-    def _type_parts(self, type_line: str) -> tuple[frozenset[str], frozenset[str], frozenset[str]]:
-        return type_parts(type_line)
 
 
 def _make_state(

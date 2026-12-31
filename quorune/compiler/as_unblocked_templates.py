@@ -7,6 +7,7 @@ from ..as_unblocked import AS_UNBLOCKED_CAPABILITY, AS_UNBLOCKED_HANDLER, CONDIT
 from ..ability_fragments import ability_fragment_to_dict
 from ..rules.source_references import SourceReferenceSpec
 from .continuous_templates import fixed_query_keyword_grant_handler,attached_fixed_characteristics_handler,fixed_public_state_characteristics_handler
+from .descriptor_template_common import descriptor_envelope
 
 
 def static_as_unblocked_handler(text: str, *, source_name: str):
@@ -14,7 +15,7 @@ def static_as_unblocked_handler(text: str, *, source_name: str):
     match=re.fullmatch(rf"You may have {source} assign (?:its|his|her|their) combat damage as though (?:it|he|she|they) weren't blocked\.?",text.strip(),re.I)
     fragment=ability_fragment_to_dict(AsUnblockedAssignmentPermission())
     if match is not None:
-        return ('static-as-unblocked-assignment-v1',{'handler_id':AS_UNBLOCKED_HANDLER,'schema_version':1,'event':'characteristics.evaluate','fragment':fragment},(AS_UNBLOCKED_CAPABILITY,))
+        return ('static-as-unblocked-assignment-v1',descriptor_envelope(AS_UNBLOCKED_HANDLER, 'characteristics.evaluate', fragment=fragment),(AS_UNBLOCKED_CAPABILITY,))
     attached=re.fullmatch(r"Enchanted creature's controller may have it assign its combat damage as though it weren't blocked\.?",text.strip(),re.I)
     query=re.fullmatch(r"(?P<prefix>As long as .+?, )?For each (?P<subject>.+?), you may have that creature assign its combat damage as though it weren't blocked\.?",text.strip(),re.I)
     quoted=re.fullmatch(r'(?P<subject>.+?) have "You may have this creature assign its combat damage as though it weren\'t blocked\."\.?',text.strip(),re.I)

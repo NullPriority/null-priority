@@ -117,7 +117,11 @@ class QualifiedAttackBatchSpec:
     schema_version:int=1
 
     def __post_init__(self):
-        if type(self.schema_version) is not int or self.schema_version!=1:raise ValueError('Attack batch version must be1')
+        if type(self.schema_version) is not int or self.schema_version not in (1, 2):
+            raise ValueError("Unknown attack batch version")
+        if self.schema_version == 2 and (self.grouping != "declaration" or self.exclude_source
+                                         or self.query != ObjectQuerySpec(zones=("battlefield",), types_all=("creature",))):
+            raise ValueError("Exact declarations count all declared creatures including the source")
         if type(self.minimum) is not int or not 1<=self.minimum<=10:raise ValueError('Attack batch minimum must be1through10')
         if self.grouping not in {'declaration','player','player_or_planeswalker','opponent_or_their_planeswalker'}:raise ValueError('Unknown attack recipient grouping')
         if type(self.exclude_source) is not bool:raise ValueError('Attack source exclusion must be boolean')
@@ -130,13 +134,17 @@ class QualifiedAttackBatchSpec:
             raise ValueError('Attack numeric predicates require one characteristic')
 
     def to_dict(self):
-        return {'schema_version':1,'query':self.query.to_dict(),'minimum':self.minimum,'grouping':self.grouping,'exclude_source':self.exclude_source}
+        count = "exactly" if self.schema_version == 2 else "minimum"
+        return {"schema_version": self.schema_version, "query": self.query.to_dict(), count: self.minimum,
+                "grouping": self.grouping, "exclude_source": self.exclude_source}
 
     @classmethod
     def from_dict(cls,value):
-        if not isinstance(value,Mapping) or set(value)!={'schema_version','query','minimum','grouping','exclude_source'}:
+        count = "exactly" if isinstance(value, Mapping) and value.get("schema_version") == 2 else "minimum"
+        if not isinstance(value, Mapping) or set(value) != {"schema_version", "query", count, "grouping", "exclude_source"}:
             raise ValueError('Attack batch specification has a closed field set')
-        return cls(**{**value,'query':ObjectQuerySpec.from_dict(value['query'])})
+        return cls(ObjectQuerySpec.from_dict(value["query"]), value[count], value["grouping"],
+                   value["exclude_source"], value["schema_version"])
 
 
 def attack_batch_conditions(value):
@@ -144,9 +152,11 @@ def attack_batch_conditions(value):
     def visit(node):
         if isinstance(node,Mapping):
             if node.get('field')==ATTACK_BATCH_CONDITION:
-                if set(node)!={'field','op','value','attack_batch'} or node['op']!='gte' or type(node['value']) is not int:
+                if set(node)!={'field','op','value','attack_batch'} or type(node['value']) is not int:
                     raise ValueError('Attack count conditions require one closed numeric comparison')
                 spec=QualifiedAttackBatchSpec.from_dict(node['attack_batch'])
+                if node["op"] != ("eq" if spec.schema_version == 2 else "gte"):
+                    raise ValueError("Attack comparison differs from its immutable specification")
                 if node['value']!=spec.minimum:raise ValueError('Attack threshold differs from its immutable specification')
                 result.append(spec)
             for child in node.values():visit(child)

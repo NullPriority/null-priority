@@ -11,7 +11,7 @@ from ..rules.event_counter_threshold import (
     SOURCE_DEPLETION_THRESHOLD_VERSION,
     validate_event_counter_threshold,
 )
-from .model import AutoContinue, SemanticChoiceError, SemanticChoicePreparation
+from .model import AutoContinue, SemanticChoiceError
 from .model import automatic_preparation
 
 

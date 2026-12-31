@@ -8,6 +8,11 @@ from common import keep_all, load_assets, make_session
 from quorune.model import StackItem
 from quorune.rules.activation import activation_condition_status
 from native_database_fixture import native_database_teardown
+from card_setup_support import find_owned_printed_card
+from engine_advance_support import (
+    resolve_top_stack_item,
+    set_phase_step,
+)
 
 
 class ExactDeckInteractionFamilyTests(unittest.TestCase):
@@ -33,18 +38,7 @@ class ExactDeckInteractionFamilyTests(unittest.TestCase):
 
     @staticmethod
     def card(engine, owner: str, name: str):
-        return next(
-            card
-            for card in engine.state.cards.values()
-            if card.owner == owner and card.printed_name == name
-        )
-
-    @staticmethod
-    def resolve_top(engine):
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine._prepare_stack_resolution()
+        return find_owned_printed_card(engine, owner, name)
 
     def test_bojuka_bog_targets_and_exiles_one_graveyard(self):
         session = self.make_session(830)
@@ -79,7 +73,7 @@ class ExactDeckInteractionFamilyTests(unittest.TestCase):
                 "reason": "Exile A's graveyard with Bojuka Bog.",
             },
         )
-        self.resolve_top(engine)
+        resolve_top_stack_item(engine)
         self.assertEqual("exile", opposing_card.zone)
         self.assertEqual("graveyard", own_card.zone)
 
@@ -121,7 +115,7 @@ class ExactDeckInteractionFamilyTests(unittest.TestCase):
                 "reason": "Reanimate the six-mana artifact creature.",
             },
         )
-        self.resolve_top(engine)
+        resolve_top_stack_item(engine)
         self.assertEqual("battlefield", target.zone)
         self.assertEqual("B", target.controller)
         self.assertEqual(
@@ -141,9 +135,7 @@ class ExactDeckInteractionFamilyTests(unittest.TestCase):
                 "battlefield",
                 controller="B",
             )
-        engine.state.active_player = "B"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'B')
         engine.state.priority_player = "B"
         engine._issue_priority("B")
         packet = session.packet("pilot:B", full=True)
@@ -163,7 +155,7 @@ class ExactDeckInteractionFamilyTests(unittest.TestCase):
             },
         )
         self.assertEqual("graveyard", land.zone)
-        self.resolve_top(engine)
+        resolve_top_stack_item(engine)
         self.assertIn(
             "Shroud",
             engine._effective_card_data(creature)["keywords"],
@@ -185,9 +177,7 @@ class ExactDeckInteractionFamilyTests(unittest.TestCase):
             )
         ]
         engine.state.players["A"].mana_pool["C"] = 1
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
         engine.state.priority_player = "A"
         engine._issue_priority("A")
         packet = session.packet("pilot:A", full=True)
@@ -205,7 +195,7 @@ class ExactDeckInteractionFamilyTests(unittest.TestCase):
                 "reason": "Inspect and reorder the top three cards.",
             },
         )
-        self.resolve_top(engine)
+        resolve_top_stack_item(engine)
         choice = session.packet("pilot:A", full=True)
         self.assertEqual("semantic.choice", choice["decision"]["kind"])
         options = [
@@ -250,7 +240,7 @@ class ExactDeckInteractionFamilyTests(unittest.TestCase):
                 "reason": "Draw the arranged card and put Top on the library.",
             },
         )
-        self.resolve_top(engine)
+        resolve_top_stack_item(engine)
         self.assertIn(
             next(
                 card.object_id
@@ -305,7 +295,7 @@ class ExactDeckInteractionFamilyTests(unittest.TestCase):
             "A",
             {"source": idol.ref, "ability": "ab1"},
         )
-        self.resolve_top(engine)
+        resolve_top_stack_item(engine)
         self.assertEqual(
             before_draws + 1,
             len(engine.state.players["A"].draw_history),
@@ -328,7 +318,7 @@ class ExactDeckInteractionFamilyTests(unittest.TestCase):
                 "payment": {"C": 8},
             },
         )
-        self.resolve_top(engine)
+        resolve_top_stack_item(engine)
         self.assertEqual("graveyard", idol.zone)
         eldrazi = next(
             card
@@ -374,7 +364,7 @@ class ExactDeckInteractionFamilyTests(unittest.TestCase):
                 "targets": [target.ref],
             },
         )
-        self.resolve_top(engine)
+        resolve_top_stack_item(engine)
         self.assertIn(
             "artifact",
             engine._type_parts(
@@ -442,7 +432,7 @@ class ExactDeckInteractionFamilyTests(unittest.TestCase):
                         }
                     )
                 engine._activate("B", response)
-                self.resolve_top(engine)
+                resolve_top_stack_item(engine)
 
                 if outcome == "mana":
                     packet = session.packet("pilot:B", full=True)

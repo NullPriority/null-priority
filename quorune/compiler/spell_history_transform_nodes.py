@@ -15,7 +15,8 @@ from ..spell_history_transform_model import (
     SpellHistoryTransformSpec,
 )
 from .dependency_gate import explicit_capabilities_gate, explicit_capability_gate
-from .ir_model import OracleNode, OracleResidual, SourceSpan, append_residual
+from .gated_node import build_gated_triggered_node
+from .ir_model import OracleNode, OracleResidual, SourceSpan
 
 
 def previous_turn_transform_trigger_node(
@@ -40,15 +41,15 @@ def previous_turn_transform_trigger_node(
         )
         if gate.blockers:
             return None
-        return OracleNode(
-            node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
-            event="step.begin", lowerable=True, exact=True, template_id="upkeep-all-life-threshold-transform-v1",
+        return build_gated_triggered_node(
+            node_id=node_id, line=line, span=span, gate=gate, residuals=residuals,
+            event="step.begin", reason="Upkeep life threshold transform requires trusted capabilities",
+            template_id="upkeep-all-life-threshold-transform-v1",
             effects=({"op": "transform", "card": "$source.zone_object",
                       "expected_transform_count": "$source.transform_count"},),
             event_condition={"field": "controller_upkeep_each_life_at_most_ten", "op": "eq", "value": True},
             runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE, "intervening_condition", SPELL_HISTORY_TRANSFORM_COVERAGE),
             mechanics=("cr-603-handling-triggered-abilities", "upkeep-all-life-threshold-transform"),
-            residual_ids=(), **gate.node_capabilities(),
         )
     source_name = SourceReferenceSpec(card_name).regex_pattern
     match = re.fullmatch(
@@ -72,27 +73,17 @@ def previous_turn_transform_trigger_node(
         capability_registry=capability_registry,
         capability_profile=capability_profile,
     )
-    residual_ids = (
-        gate.blocked_residuals(
-            residuals,
-            text=line,
-            span=span,
-            reason=(
-                "Previous-turn self-transform requires its typed history "
-                "and transform owners"
-            ),
-        )
-    )
-    closure = gate.closure
-    return OracleNode(
+    return build_gated_triggered_node(
         node_id=node_id,
-        kind="triggered_ability",
-        text=line,
+        line=line,
         span=span,
-        active_zone="battlefield",
+        gate=gate,
+        residuals=residuals,
         event="step.begin",
-        lowerable=True,
-        exact=not residual_ids,
+        reason=(
+            "Previous-turn self-transform requires its typed history "
+            "and transform owners"
+        ),
         template_id=spec.template_id,
         effects=(spec.effect(),),
         event_condition=spec.event_condition(),
@@ -105,8 +96,7 @@ def previous_turn_transform_trigger_node(
             "cr-603-handling-triggered-abilities",
             SPELL_HISTORY_TRANSFORM_MECHANIC_ID,
         ),
-        residual_ids=residual_ids,
-        **gate.node_capabilities(closure_is_not_none=True),
+        closure_is_not_none=True,
     )
 
 
@@ -116,32 +106,34 @@ def paid_noncreature_counter_transform_node(
 ):
     from ..rules.paid_noncreature_counter_transform import (
         COVERAGE, DEPENDENCIES, MECHANIC, TEMPLATE, event_condition, ordered_effects,
+        TREASURE_COVERAGE, TREASURE_DEPENDENCIES, TREASURE_MECHANIC, TREASURE_TEMPLATE,
     )
+    from ..fixed_token_production import treasure_token_effect
+    from .oracle_source_text import without_ability_word_label
 
     source = SourceReferenceSpec(card_name).regex_pattern
-    if re.fullmatch(
-        rf"Whenever you cast a noncreature spell, if at least four mana was spent to cast it, "
-        rf"put a \+1/\+1 counter on {source}\. Then if it has three or more \+1/\+1 counters on it, transform it\.",
+    body = without_ability_word_label(material_line) or ""
+    prefix = "Whenever you cast a noncreature spell, if at least four mana was spent to cast it, "
+    if body.casefold() == (prefix + "create a Treasure token.").casefold():
+        template, dependencies, coverage = TREASURE_TEMPLATE, TREASURE_DEPENDENCIES, TREASURE_COVERAGE
+        effects = (treasure_token_effect(1),)
+        mechanics = (TREASURE_MECHANIC, "cr-111-tokens")
+    elif re.fullmatch(
+        prefix + rf"put a \+1/\+1 counter on {source}\. Then if it has three or more \+1/\+1 counters on it, transform it\.",
         material_line, re.IGNORECASE,
-    ) is None:
+    ):
+        template, dependencies, coverage = TEMPLATE, DEPENDENCIES, COVERAGE
+        effects, mechanics = ordered_effects(), (MECHANIC,)
+    else:
         return None
-    gate = explicit_capabilities_gate(
-        DEPENDENCIES, capability_registry=capability_registry, capability_profile=capability_profile,
-    )
-    rejected = ()
-    if gate.blockers:
-        rejected = (append_residual(
-            residuals, kind="dependency_contract", text=line, span=span,
-            reason="The paid noncreature cast requires the committed occurrence and its ordered transform",
-            blockers=gate.blockers,
-        ),)
-    closure = gate.closure
-    return OracleNode(
-        node_id=node_id, kind="triggered_ability", text=line, span=span,
-        active_zone="battlefield", event="spell.cast", lowerable=True, exact=not rejected,
-        template_id=TEMPLATE, effects=ordered_effects(), event_condition=event_condition(),
-        runtime_coverage=COVERAGE, mechanics=(MECHANIC,), residual_ids=rejected,
-        **gate.node_capabilities(),
+
+    return build_gated_triggered_node(
+        node_id=node_id, line=line, span=span, dependencies=dependencies,
+        capability_registry=capability_registry, capability_profile=capability_profile,
+        residuals=residuals, event="spell.cast",
+        reason="The paid noncreature cast requires the committed occurrence and its complete result",
+        template_id=template, effects=effects, event_condition=event_condition(),
+        mechanics=mechanics, runtime_coverage=coverage,
     )
 
 

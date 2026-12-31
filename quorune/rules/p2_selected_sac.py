@@ -122,10 +122,7 @@ def _source_matches(candidate: str, *, card_name: str, generic_nouns: tuple[str,
     return SourceReferenceSpec(card_name).matches(candidate.strip())
 
 
-def match_p2_selected_sac_clause(text: str, *, card_name: str) -> ClauseMatch | None:
-    """Match any Oracle ability clause belonging to the ``p2-sel-sac`` family."""
-    norm = _normalize_clause(text)
-
+def _match_audacious_reshapers_clause(norm: str, *, card_name: str) -> ClauseMatch | None:
     # Audacious Reshapers: {T}, Sacrifice an artifact: Reveal until artifact...
     m = re.fullmatch(
         r"\{T\}, Sacrifice an artifact: Reveal cards from the top of your library until you reveal an "
@@ -143,7 +140,10 @@ def match_p2_selected_sac_clause(text: str, *, card_name: str) -> ClauseMatch | 
                 "cost": SelectedSacrificeCostSpec(required_types=("artifact",), tap_source=True),
             },
         )
+    return None
 
+
+def _match_grimoire_of_the_dead_clause(norm: str, *, card_name: str) -> ClauseMatch | None:
     # Grimoire of the Dead (1): {1}, {T}, Discard a card: Put a study counter on <source>.
     m = re.fullmatch(
         r"\{1\}, \{T\}, Discard a card: Put a study counter on (?P<src>.+?)\.",
@@ -184,7 +184,10 @@ def match_p2_selected_sac_clause(text: str, *, card_name: str) -> ClauseMatch | 
                 ),
             },
         )
+    return None
 
+
+def _match_mercurial_chemister_clause(norm: str, *, card_name: str) -> ClauseMatch | None:
     # Mercurial Chemister (1): {U}, {T}: Draw two cards.
     if re.fullmatch(r"\{U\}, \{T\}: Draw two cards\.", norm, re.IGNORECASE):
         return ClauseMatch(
@@ -210,7 +213,10 @@ def match_p2_selected_sac_clause(text: str, *, card_name: str) -> ClauseMatch | 
                 "cost": SelectedDiscardCostSpec(mana_cost="{R}", tap_source=True, count=1),
             },
         )
+    return None
 
+
+def _match_titan_hunter_clause(norm: str, *, card_name: str) -> ClauseMatch | None:
     # Titan Hunter (1): At the beginning of each player's end step, if no creatures died this turn, ...
     m = re.fullmatch(
         r"At the beginning of each player's end step, if no creatures died this turn, "
@@ -241,7 +247,10 @@ def match_p2_selected_sac_clause(text: str, *, card_name: str) -> ClauseMatch | 
                 "life_gain": 4,
             },
         )
+    return None
 
+
+def _match_turntimber_sower_clause(norm: str, *, card_name: str) -> ClauseMatch | None:
     # Turntimber Sower (1): Whenever one or more land cards are put into your graveyard from anywhere, ...
     if re.fullmatch(
         r"Whenever one or more land cards are put into your graveyard from anywhere, "
@@ -274,7 +283,10 @@ def match_p2_selected_sac_clause(text: str, *, card_name: str) -> ClauseMatch | 
                 ),
             },
         )
+    return None
 
+
+def _match_bag_of_devouring_clause(norm: str, *, card_name: str) -> ClauseMatch | None:
     # Bag of Devouring (1): Whenever you sacrifice another nontoken artifact or creature, exile it.
     if re.fullmatch(
         r"Whenever you sacrifice another nontoken artifact or creature, exile it\.",
@@ -329,7 +341,23 @@ def match_p2_selected_sac_clause(text: str, *, card_name: str) -> ClauseMatch | 
                 "die_sides": 10,
             },
         )
+    return None
 
+
+def match_p2_selected_sac_clause(text: str, *, card_name: str) -> ClauseMatch | None:
+    """Match any Oracle ability clause belonging to the ``p2-sel-sac`` family."""
+    norm = _normalize_clause(text)
+    for matcher in (
+        _match_audacious_reshapers_clause,
+        _match_grimoire_of_the_dead_clause,
+        _match_mercurial_chemister_clause,
+        _match_titan_hunter_clause,
+        _match_turntimber_sower_clause,
+        _match_bag_of_devouring_clause,
+    ):
+        matched = matcher(norm, card_name=card_name)
+        if matched is not None:
+            return matched
     return None
 
 

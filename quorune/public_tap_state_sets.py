@@ -12,6 +12,7 @@ from .affected_permanents import (
     target_opponent_nonland_snapshot_spec,
     target_player_creature_snapshot_spec,
     target_unspent_mana_tap_spec,
+    untargeted_controller_untap_snapshot_spec_valid,
 )
 from .mana_provenance import lose_all_unspent_mana
 from .mana_undo import clear_mana_undo_stack
@@ -33,10 +34,16 @@ def _validate_snapshot_restraint(flag, spec, tapped, untap_restraint, lose_unspe
         raise PublicTapStateSetError("The next-player untap restriction requires the exact original creature set")
     if type(controller_bound) is not bool or controller_bound and (
         not tapped or untap_restraint is not None or lose_unspent_mana or flag
-        or spec.target_controller is None or spec.target_controller == actor
-        or spec != target_opponent_nonland_snapshot_spec(spec.target_controller)
+        or not (
+            (spec.target_controller is not None and spec.target_controller != actor
+             and spec == target_opponent_nonland_snapshot_spec(spec.target_controller))
+            or untargeted_controller_untap_snapshot_spec_valid(spec)
+        )
     ):
-        raise PublicTapStateSetError("The next-controller untap restriction requires the original opponent's nonland set")
+        raise PublicTapStateSetError(
+            "The next-controller untap restriction requires the original opponent's nonland set "
+            "or an untargeted typed permanent set"
+        )
 
 
 @dataclass(frozen=True, slots=True)

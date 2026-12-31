@@ -11,10 +11,9 @@ import json
 import pathlib
 import re
 import unittest
-from typing import Any
 
 from quorune.carddb import CardDatabase
-from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, GameState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
@@ -39,6 +38,9 @@ from quorune.semantic_runtime.combat_triggers_storm_foray_runtime import (
 )
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from tests.common import resolve_pinned_card_db
+from stack_item_support import make_effect_stack_item
+from runtime_assertion_support import make_basic_state as _make_basic_state
+from fake_runtime_support import ConfigurableEventSink
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[1]
 SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b6_30.json"
@@ -51,50 +53,22 @@ def _strip_reminder_text(text: str) -> str:
     return re.sub(r"\s*\([^)]*\)", "", text).strip()
 
 
-class _FakeSink:
-    def __init__(self, state: GameState, card_db: CardDatabase | None = None) -> None:
-        self.state = state
-        self.card_db = card_db
-
-    def _log(self, actor: str, code: str, summary: str, details: dict[str, Any]) -> None:
-        eid = len(self.state.events) + 1
-        self.state.events.append(
-            Event(
-                event_id=eid,
-                revision=eid,
-                turn_sequence=self.state.turn_sequence,
-                active_player=self.state.active_player,
-                phase=self.state.phase,
-                step=self.state.step,
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=details,
-            )
-        )
+class _FakeSink(ConfigurableEventSink):
+    _copy_details = False
 
 
 def _make_state(turn_sequence: int = 3) -> GameState:
-    p1 = PlayerState(seat="p1", name="p1", in_game=True)
-    p2 = PlayerState(seat="p2", name="p2", in_game=True)
-    p1.zones.setdefault("battlefield", [])
-    p2.zones.setdefault("battlefield", [])
-    state = GameState(
-        game_id="test_p2_sb_270",
-        config=GameConfig(seed=42),
-        players={"p1": p1, "p2": p2},
-        turn_order=["p1", "p2"],
-        cards={},
+    return _make_basic_state(
+        "test_p2_sb_270",
+        active_player="p1",
+        seed=42,
+        turn_sequence=turn_sequence,
+        phase="main",
+        step="main1",
+        zones=("battlefield",),
         deck_names={"p1": "d1", "p2": "d2"},
         commander_oracle_ids={"p1": (), "p2": ()},
-        current_turn=None,
-        last_normal_turn_player=None,
     )
-    state.turn_sequence = turn_sequence
-    state.active_player = "p1"
-    state.phase = "main"
-    state.step = "main1"
-    return state
 
 
 def _add_creature(
@@ -137,14 +111,14 @@ def _make_stack_item(
     op: str,
     source_object_id: str = "src_1",
 ) -> StackItem:
-    return StackItem(
+    return make_effect_stack_item(
         ref=stack_id,
         stack_id=stack_id,
         label=label,
-        kind="spell",
         controller=controller,
         source_object_id=source_object_id,
-        context={"effects": [{"op": op, "player": "$controller"}]},
+        op=op,
+        effect_fields={"player": "$controller"},
     )
 
 

@@ -6,6 +6,7 @@ from itertools import combinations
 
 from ..errors import GameRuleError
 from ..life_state import LifeStateError, prepare_life_payment
+from ..search_allocation_model import is_ordered_forest_search
 from ..zone_transitions import ZoneTransitionOwner
 
 
@@ -31,14 +32,22 @@ def _valid_payment_groups(host, seat, priced):
 
 
 def begin_forest_entry_payment_choice(host, context, selected_refs, *, choice_id):
-    if FOREST_ENTRY_PAID_REFS in context.response:
+    ordered = is_ordered_forest_search(context.effect)
+    if FOREST_ENTRY_PAID_REFS in context.response or (ordered and (
+            {"entry_pay_life", "pay_life", LAND_ENTRY_PENDING_PAID_REFS} & context.response.keys())):
         raise GameRuleError("Forest entry payments require the private entry choice")
     selected = [host._resolve_object(context.seat, ref, zones={"library"}, owned_only=True)
                 for ref in selected_refs]
-    priced = [(card, price) for card in selected if (price := _entry_price(host, card)) > 0]
+    entrants = selected[:1] if ordered else selected
+    priced = [(card, price) for card in entrants if (price := _entry_price(host, card)) > 0]
     payment_groups = tuple(_valid_payment_groups(host, context.seat, priced))
     if len(payment_groups) == 1:
         return False
+    if ordered:
+        # Both results are revealed before the first card's entry decision.
+        ZoneTransitionOwner(host).reveal_library_search_results(
+            context.seat, tuple(card.object_id for card in selected), public=True, announce_public_results=True,
+        )
     options, branches = [], {}
     for index, payment in enumerate(payment_groups):
         option = f"entry-{index}"
@@ -110,6 +119,14 @@ def forest_entry_payment_refs(value, selected_refs):
     return tuple(value)
 
 
+def forest_entry_payments(host, entrants, response):
+    paid = forest_entry_payment_refs(response.get(FOREST_ENTRY_PAID_REFS, ()), (card.ref for card in entrants))
+    pay_cards = [card for card in entrants if card.ref in paid]
+    if any(not _entry_price(host, card) for card in pay_cards):
+        raise GameRuleError("A paid Forest no longer has its original optional entry price")
+    return {card.object_id: True for card in pay_cards}
+
+
 def move_up_to_two_forests(host, selected, *, seat, reason, destination, response, replacement_selections,
                            enters_tapped=None):
     if destination != "battlefield" or "entry_pay_life" in response or "pay_life" in response:
@@ -117,14 +134,10 @@ def move_up_to_two_forests(host, selected, *, seat, reason, destination, respons
     if not selected:
         return []
     controllers = {card.object_id: seat for card in selected}
-    paid = forest_entry_payment_refs(response.get(FOREST_ENTRY_PAID_REFS, ()), (card.ref for card in selected))
-    pay_cards = [card for card in selected if card.ref in paid]
-    if any(not _entry_price(host, card) for card in pay_cards):
-        raise GameRuleError("A paid Forest no longer has its original optional entry price")
     return ZoneTransitionOwner(host).move_cards_simultaneously(
         tuple((card.object_id, destination) for card in selected),
         reason=reason, log=False, tapped=enters_tapped, destination_controllers=controllers, putting_players=controllers,
-        entry_pay_life={card.object_id: True for card in pay_cards}, replacement_selections=replacement_selections,
+        entry_pay_life=forest_entry_payments(host, selected, response), replacement_selections=replacement_selections,
     )
 
 

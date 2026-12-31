@@ -1,4 +1,4 @@
-"""Validate the fixed ordinary activation that exiles its controller's current top."""
+"""Validate activated and triggered instructions exiling the controller's current top."""
 
 from collections.abc import Mapping
 
@@ -6,15 +6,102 @@ from ..replacement.immutable import thaw_value
 from ..util import stable_json
 from .effect_shape_walkers import nested_effects
 from .owner_library_position_shapes import has_exact_tap_price
+from .rdup_5_common import is_closed_typed_program
 
 
 CONTROLLER_TOP_EXILE_CAPABILITY = "activation.resolution.controller_top_exile"
 CONTROLLER_TOP_EXILE_MECHANIC = "activation-controller-top-exile"
 _TOP_EXILE_OPERATION = "exile_top_library_card"
+LATEST_EXILE_TEMPLATE = "tap-energy-exile-until-next-linked-exile-v1"
+LATEST_EXILE_FIELD = "play_until_next_exile_by_actor"
+LATEST_EXILE_CAPABILITY = "activation.energy.exile_top_play_until_next_exile"
+LATEST_PLAY_CAPABILITY = "zone.exile.latest_linked_normal_play"
+LATEST_EXILE_REQUIRED = (
+    LATEST_EXILE_CAPABILITY, LATEST_PLAY_CAPABILITY, "activation.energy.fixed_payment",
+    "activation.tap_untap_cost.haste", "zone.exile.linked_ability_pair", "zone.change.destination_replacement",
+)
 
 
 def controller_top_exile_effect():
     return {"op": _TOP_EXILE_OPERATION, "player": "$controller"}
+
+
+def latest_exile_effect():
+    return {**controller_top_exile_effect(), LATEST_EXILE_FIELD: 1}
+
+
+CAST_LATEST_TEMPLATE = "controller-cast-mv-four-optional-latest-exile-v1"
+CAST_LATEST_CAPABILITY = "trigger.cast_mv_four_or_more.optional_exile_top_play_until_next_exile"
+CAST_LATEST_FIELD = "optional_latest_cast_exile_version"
+CAST_LATEST_REQUIRED = (
+    CAST_LATEST_CAPABILITY, "trigger.event.normalized_spell_cast", "trigger.effect.fixed_event",
+    "trigger.placement.apnap", "effect.choice.optional_fixed", LATEST_PLAY_CAPABILITY,
+    "zone.exile.linked_ability_pair", "zone.change.destination_replacement",
+)
+
+
+def cast_latest_condition():
+    return {"all": [
+        {"field": "controller", "op": "eq", "value": "$source.controller"},
+        {"field": "mana_value", "op": "gte", "value": 4},
+    ]}
+
+
+def cast_latest_offer(player="$controller"):
+    # The activation retains v1. The new child can only follow a cast choice.
+    child = {**controller_top_exile_effect(), "player": player, LATEST_EXILE_FIELD: 2}
+    return {"op": "offer_optional_effect", "player": player, CAST_LATEST_FIELD: 1, "effects": [child]}
+
+
+def cast_latest_node_dependencies(effects, target_schema):
+    if (target_schema is not None or len(effects) != 1
+            or stable_json(thaw_value(effects)) != stable_json([cast_latest_offer()])):
+        return ()
+    return CAST_LATEST_REQUIRED
+
+
+def _cast_latest_requirements(program):
+    from .dependency_validators import require_exact_trigger_effects
+
+    require_exact_trigger_effects(
+        program, "spell.cast", cast_latest_condition(), (cast_latest_offer(),),
+        "Latest exile needs one optional top after its controller casts a spell of mana value four or greater",
+    )
+    required = cast_latest_node_dependencies(program.effects, program.target_schema)
+    if (not required or program.provenance.get("template_id") != CAST_LATEST_TEMPLATE
+            or "fixed-optional-effect-choice" not in program.coverage
+            or type(program.event_condition["all"][1]["value"]) is not int
+            or {"intervening_condition", "one_or_more_event_batch"}.intersection(program.coverage)
+            or LATEST_EXILE_CAPABILITY in program.capability_dependencies):
+        raise ValueError("The optional library top must retain its original ungrouped cast and permission")
+    return required
+
+
+def require_latest_cast(host, item, actor):
+    import math
+
+    facts = item.context if item is not None else {}
+    amount = facts.get("mana_value")
+    if (item is None or item.kind not in {"triggered_ability", "triggered_ability_copy"}
+            or item.controller != actor or actor not in host.active_seats or item.targets or item.modes
+            or facts.get("currently_resolving") is not True or facts.get("event") != "spell.cast"
+            or not facts.get("source_logical_object_id") or not item.source_object_id or not facts.get("stack")
+            or type(amount) not in (int, float) or not math.isfinite(amount) or amount < 4
+            or item.kind == "triggered_ability" and facts.get("controller") != actor):
+        raise ValueError("The original cast, controller or source incarnation is unavailable")
+    program = host.semantics.get(item.semantic_key)
+    if (program is None or not host.semantic_program_is_current_trusted(program)
+            or not set(_cast_latest_requirements(program)) <= set(program.capability_dependencies)):
+        raise ValueError("The optional exile lost its original cast permission")
+    return program
+
+
+def _latest_exile_price(cost):
+    if (not isinstance(cost, Mapping) or cost.get("text") != "{T}, Pay {E}{E}"
+            or type(cost.get("energy_payment")) is not int or cost["energy_payment"] != 2):
+        return False
+    # Delegate every other cost fact, including tap, to the ordinary closed price.
+    return has_exact_tap_price({**cost, "text": "{T}", "energy_payment": 0})
 
 
 def _has_exact_controller_exile_price(cost):
@@ -37,6 +124,11 @@ def _has_exact_controller_exile_price(cost):
 
 
 def controller_top_exile_activation_dependencies(effects, target_schema, active_zone, cost_schema):
+    if len(effects) == 1 and LATEST_EXILE_FIELD in effects[0]:
+        if (target_schema is not None or active_zone != "battlefield" or not _latest_exile_price(cost_schema)
+                or stable_json(thaw_value(effects)) != stable_json([latest_exile_effect()])):
+            return ()
+        return LATEST_EXILE_REQUIRED
     if (
         active_zone != "battlefield" or target_schema is not None
         or not _has_exact_controller_exile_price(cost_schema)
@@ -52,6 +144,10 @@ def controller_top_exile_runtime_dependencies(program):
     from .linked_exile_play import LINKED_EXILE_PLAY_FIELD
     from .linked_landfall_play import EXPLORE_EXILE_FIELD
 
+    if (CAST_LATEST_CAPABILITY in program.capability_dependencies
+            or (getattr(program, "provenance", None) or {}).get("template_id") == CAST_LATEST_TEMPLATE
+            or any(CAST_LATEST_FIELD in effect for effect in program.effects)):
+        return _cast_latest_requirements(program)
     carries_result = any(
         effect.get("op") == _TOP_EXILE_OPERATION
         and (
@@ -64,7 +160,11 @@ def controller_top_exile_runtime_dependencies(program):
         )
         for effect in nested_effects((program.effects, program.handlers))
     )
-    if not carries_result and CONTROLLER_TOP_EXILE_CAPABILITY not in program.capability_dependencies:
+    latest = ((getattr(program, "provenance", None) or {}).get("template_id") == LATEST_EXILE_TEMPLATE
+              or LATEST_EXILE_CAPABILITY in program.capability_dependencies
+              or LATEST_PLAY_CAPABILITY in program.capability_dependencies
+              or any(LATEST_EXILE_FIELD in e for e in nested_effects((program.effects, program.handlers))))
+    if not carries_result and not latest and CONTROLLER_TOP_EXILE_CAPABILITY not in program.capability_dependencies:
         return ()
 
     from ..compiler.activated_costs import activated_ability_cost
@@ -73,6 +173,9 @@ def controller_top_exile_runtime_dependencies(program):
     required = controller_top_exile_activation_dependencies(
         program.effects, program.target_schema, program.active_zone, program.cost_schema,
     )
+    if latest and (required != LATEST_EXILE_REQUIRED or program.provenance.get("template_id") != LATEST_EXILE_TEMPLATE
+                   or CONTROLLER_TOP_EXILE_MECHANIC not in program.coverage):
+        raise ValueError("Latest-exile play requires the complete paid top-card instruction")
     if (
         not required or program.event != "activate" or program.event_condition is not None
         or program.trigger_limit is not None or program.provenance.get("granted_only")
@@ -93,11 +196,7 @@ def controller_top_exile_runtime_dependencies(program):
 
 
 def is_closed_controller_top_exile_program(program):
-    try:
-        required = controller_top_exile_runtime_dependencies(program)
-    except (TypeError, ValueError):
-        return False
-    return bool(required) and set(required).issubset(program.capability_dependencies)
+    return is_closed_typed_program(controller_top_exile_runtime_dependencies, program)
 
 
 PAID_TOP_EXILE_COUNTER_CAPABILITY = "activation.library_top_exile.source_mana_value_counters"
@@ -197,11 +296,7 @@ def paid_top_exile_runtime_dependencies(program):
 
 
 def is_closed_paid_top_exile_counter_program(program):
-    try:
-        required = paid_top_exile_runtime_dependencies(program)
-    except (TypeError, ValueError):
-        return False
-    return bool(required) and set(required).issubset(program.capability_dependencies)
+    return is_closed_typed_program(paid_top_exile_runtime_dependencies, program)
 
 
 def lower_paid_top_exile_counters(handler, effect, context):

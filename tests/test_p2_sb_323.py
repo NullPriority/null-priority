@@ -5,14 +5,8 @@ from pathlib import Path
 import unittest
 
 from quorune.carddb import CardDatabase
-from quorune.model import (
-    CardInstance,
-    Event,
-    GameConfig,
-    GameState,
-    PlayerState,
-    StackItem,
-)
+from quorune.model import CardInstance, GameConfig, GameState, StackItem
+from tests.engine_card_fixture_support import build_card_instance
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
@@ -31,6 +25,8 @@ from quorune.semantic_runtime.damage_removal_draconic_riddle_runtime import (
 )
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from tests.common import resolve_pinned_card_db
+from runtime_assertion_support import make_basic_state as _make_basic_state
+from fake_runtime_support import ConfigurableEventSink
 
 OID_DRACONIC_ROAR = "843af5d3-447e-40e4-a562-f5a7ed09ca3e"
 OID_RIDDLE = "ea480035-9f1b-40c9-a3a5-ce7cd093dfcf"
@@ -44,26 +40,11 @@ OID_FIREBALL = "aa7714b0-2bfb-458a-8ebf-37ec2c53383e"
 WIRE_SPEC_PATH = Path(__file__).resolve().parents[1] / "quorune" / "compiler" / "p2_wire_specs" / "p2_b7_23.json"
 
 
-class _FakeSink:
-    def __init__(self, state: GameState, card_db: CardDatabase) -> None:
-        self.state = state
-        self.card_db = card_db
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        event = Event(
-            event_id=len(self.state.events) + 1,
-            revision=self.state.revision,
-            turn_sequence=self.state.turn_sequence,
-            active_player="p1",
-            phase=self.state.phase,
-            step=self.state.step,
-            actor=actor,
-            code=code,
-            summary=summary,
-            details=details,
-            visibility=list(self.state.turn_order),
-        )
-        self.state.events.append(event)
+class _FakeSink(ConfigurableEventSink):
+    _revision_mode = "state"
+    _active_player_mode = "p1"
+    _copy_details = False
+    _include_visibility = True
 
 
 def _make_card(
@@ -77,40 +58,22 @@ def _make_card(
     annotations: dict | None = None,
     counters: dict | None = None,
 ) -> CardInstance:
-    card = CardInstance(
-        object_id=object_id,
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=printed_name,
-        marked_damage=0,
-        annotations=dict(annotations) if annotations is not None else {},
-        zone=zone,
-        owner=owner,
-        controller=controller if controller is not None else owner,
+    return build_card_instance(
+        object_id, ref, oracle_id, printed_name, owner,
+        controller=controller, zone=zone, annotations=annotations, counters=counters,
     )
-    if counters is not None:
-        card.counters = dict(counters)
-    return card
 
 
 def _make_state() -> GameState:
-    p1 = PlayerState(seat="p1", name="p1", in_game=True)
-    p2 = PlayerState(seat="p2", name="p2", in_game=True)
-    p1.life = 40
-    p2.life = 40
-    for seat_state in (p1, p2):
-        for zone_name in ("library", "hand", "battlefield", "graveyard", "exile", "stack", "command"):
-            seat_state.zones.setdefault(zone_name, [])
-    return GameState(
-        game_id="test-p2-sb-323",
-        config=GameConfig(),
-        players={"p1": p1, "p2": p2},
-        turn_order=["p1", "p2"],
-        cards={},
+    return _make_basic_state(
+        "test-p2-sb-323",
+        active_player=None,
+        turn_sequence=None,
+        life=40,
+        zones=("library", "hand", "battlefield", "graveyard", "exile", "stack", "command"),
         deck_names={"p1": "D1", "p2": "D2"},
         commander_oracle_ids={"p1": (), "p2": ()},
-        current_turn=None,
-        last_normal_turn_player=None,
+        config=GameConfig(),
     )
 
 

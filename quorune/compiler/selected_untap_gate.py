@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from ..rules.selected_untap_price import WIN_CAPABILITY, selected_untap_win_node_capabilities
-from .dependency_gate import DependencyGate, explicit_capabilities_gate
+from .capability_gate_helpers import gate_if_closed
 
 
 def selected_untap_win_gate(**scope):
@@ -9,8 +9,10 @@ def selected_untap_win_gate(**scope):
                                                     scope["mechanics"], scope["cost_schema"])
     if required is None:
         return None
-    if not required or scope["active_zone"] != "battlefield":
-        return DependencyGate(blockers=(f"capability:{WIN_CAPABILITY}",))
-    return explicit_capabilities_gate(
-        required, capability_registry=scope["capability_registry"], capability_profile=scope["capability_profile"],
+    return gate_if_closed(
+        required,
+        fallback_blocker=f"capability:{WIN_CAPABILITY}",
+        capability_registry=scope["capability_registry"],
+        capability_profile=scope["capability_profile"],
+        allowed=scope["active_zone"] == "battlefield",
     )

@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
-import { projectedPacket } from "./support/playtest";
-import { submitOnce, withGame } from "./support/liveInteractions";
+import { projectedPacket } from "./support/playtest.ts";
+import { submitOnce, withGame } from "./support/liveInteractions.ts";
 
 type Option = { id: string; label: string; decline: boolean };
 

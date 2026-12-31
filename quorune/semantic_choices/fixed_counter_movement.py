@@ -5,9 +5,12 @@ from dataclasses import dataclass
 from ..counter_snapshot import permanent_counter_snapshot
 
 from ..fixed_counter_movement_model import (
-    CHOSEN_OPPONENT_CREATURE_TO_CONTROLLED, FIXED_COUNTER_MOVEMENT_CAPABILITY,
-    FIXED_COUNTER_MOVEMENT_OPERATION, FixedCounterMovementSpec,
-    OPTIONAL_CHOSEN_CONTROLLED_CREATURES, SOURCE_GIVES_COUNTERS_THEN_DRAW, SOURCE_RECEIVES_MISSING_KINDS,
+    CHOSEN_OPPONENT_CREATURE_TO_CONTROLLED,
+    FIXED_COUNTER_MOVEMENT_CAPABILITY,
+    FIXED_COUNTER_MOVEMENT_OPERATION,
+    FixedCounterMovementSpec,
+    OPTIONAL_CHOSEN_CONTROLLED_CREATURES,
+    SOURCE_RECEIVES_MISSING_KINDS,
 )
 from ..replacement.immutable import FrozenMap
 from ..semantic_runtime.counter_movement_intent import MoveCountersIntent, MoveCounterSetIntent

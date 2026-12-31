@@ -22,8 +22,9 @@ from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
 
 from ..characteristic_evaluation import type_parts
-from .context import SemanticNodeError
-from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
+from .context import SemanticNodeError, shared_resolve_state_cards, shared_resolve_state_player
+from .effect_source_binding import bind_controller_source_fields as _bind_source_fields
+from .card_type_queries import card_type_line_ordered
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -87,19 +88,22 @@ P2_B7_13_OPS: frozenset[str] = frozenset(
 # Generic helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 
 
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
+from .state_access import current_turn_sequence_strict as _current_turn_sequence
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
+from .card_lookup import card_by_ref as _card_by_ref
 
 
-from .semantic_runtime_helpers_01 import shared_card_record_for_1d70c5ca as _card_record_for
 
 
-from .semantic_runtime_helpers_02 import shared_card_type_line_fc3b17f2 as _card_type_line
+from .card_type_queries import card_record_for_oid_hasattr as _card_record_for
+
+
+def _card_type_line(host_or_query: Any, card: Any) -> str:
+    return card_type_line_ordered(host_or_query, card, steps=("ann", "rec"), record_for_fn=_card_record_for, require_card=True, require_str=True, require_strip=False)
 
 
 def _card_types(host_or_query: Any, card: Any) -> frozenset[str]:
@@ -116,7 +120,7 @@ def _card_types(host_or_query: Any, card: Any) -> frozenset[str]:
     return frozenset(types_found)
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_789c30e6 as _ensure_stats_list
+from .state_mutators import ensure_stats_list as _ensure_stats_list
 
 
 def _log_event(
@@ -126,32 +130,11 @@ def _log_event(
     summary: str,
     details: Mapping[str, Any],
 ) -> None:
-    if hasattr(sink, "_log"):
-        sink._log(actor, code, summary, dict(details))
-        return
-    state = _resolve_state(sink)
-    events = getattr(state, "events", None)
-    if not isinstance(events, list):
-        return
-    from ..entity_models import Event
-
-    events.append(
-        Event(
-            event_id=len(events) + 1,
-            revision=int(getattr(state, "revision", 0) or 0),
-            turn_sequence=_current_turn_sequence(state),
-            active_player=str(getattr(state, "active_player", actor) or actor),
-            phase=str(getattr(state, "phase", "main1") or "main1"),
-            step=str(getattr(state, "step", "main1") or "main1"),
-            actor=actor,
-            code=code,
-            summary=summary,
-            details=dict(details),
-        )
-    )
+    log_event_with_defaults(sink, actor, code, summary, details, turn_sequence_fn=_current_turn_sequence, default_phase="main1", default_step="main1")
 
 
-from .semantic_runtime_helpers_02 import shared_draw_one_card_dcb33937 as _draw_one_card
+from .card_movement import draw_one_card_bool as _draw_one_card
+from .event_logging import log_event_with_defaults
 
 
 def _deal_damage_to_permanent(
@@ -160,8 +143,9 @@ def _deal_damage_to_permanent(
     amount: int,
 ) -> dict[str, Any]:
     """Deal ``amount`` damage to a creature, planeswalker, or battle (CR 120.3)."""
+    ref = str(getattr(card, "ref", ""))
     if amount <= 0:
-        return {"ref": str(getattr(card, "ref", "")), "amount": 0, "kind": "none"}
+        return {"ref": ref, "amount": 0, "kind": "none"}
     types = _card_types(host_or_query, card)
     if "planeswalker" in types:
         counters = getattr(card, "counters", None)
@@ -170,20 +154,19 @@ def _deal_damage_to_permanent(
             after = max(0, before - amount)
             counters["loyalty"] = after
             return {
-                "ref": str(getattr(card, "ref", "")),
+                "ref": ref,
                 "amount": amount,
                 "kind": "planeswalker_loyalty",
                 "loyalty_before": before,
                 "loyalty_after": after,
             }
-        # Fallback if loyalty is tracked in annotations.
         ann = getattr(card, "annotations", None)
         if isinstance(ann, dict) and "loyalty" in ann:
             before = int(ann.get("loyalty", 0) or 0)
             after = max(0, before - amount)
             ann["loyalty"] = after
             return {
-                "ref": str(getattr(card, "ref", "")),
+                "ref": ref,
                 "amount": amount,
                 "kind": "planeswalker_loyalty",
                 "loyalty_before": before,
@@ -192,7 +175,7 @@ def _deal_damage_to_permanent(
     before_dmg = int(getattr(card, "marked_damage", 0) or 0)
     card.marked_damage = before_dmg + amount
     return {
-        "ref": str(getattr(card, "ref", "")),
+        "ref": ref,
         "amount": amount,
         "kind": "marked_damage",
         "marked_damage_before": before_dmg,
@@ -203,14 +186,15 @@ def _deal_damage_to_permanent(
 def _next_token_object_id(state: Any, prefix: str = "tok_spirit") -> str:
     cards = getattr(state, "cards", None) or {}
     idx = 1
-    while f"{prefix}_{idx}" in cards:
+    while True:
+        candidate = f"{prefix}_{idx}"
+        if candidate not in cards:
+            return candidate
         idx += 1
-    return f"{prefix}_{idx}"
 
 
 def _controlled_permanents(host_or_query: Any, controller: str) -> list[Any]:
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     result: list[Any] = []
     for card in cards.values():
         if (
@@ -231,8 +215,7 @@ def _controlled_creatures(host_or_query: Any, controller: str) -> list[Any]:
 
 def legal_meteor_swarm_target_refs(host_or_query: Any) -> tuple[str, ...]:
     """Return all legal creature/planeswalker refs on the battlefield."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if getattr(card, "zone", None) != "battlefield":
@@ -358,13 +341,156 @@ P2_B7_13_INTENT_TYPES: tuple[type, ...] = (
 # Intent executors
 # ---------------------------------------------------------------------------
 
+def _lorehold_create_spirit(state: Any, pstate: Any, controller: str, turn_seq: int) -> str | None:
+    if pstate is None:
+        return None
+    from ..entity_models import CardInstance
+
+    token_oid = _next_token_object_id(state)
+    token_ref = f"ref:{token_oid}"
+    token = CardInstance(
+        object_id=token_oid,
+        ref=token_ref,
+        oracle_id=LOREHOLD_SPIRIT_TOKEN_ORACLE_ID,
+        printed_name="Spirit",
+        marked_damage=0,
+        annotations={
+            "type_line": "Token Creature — Spirit",
+            "colors": ["R", "W"],
+            "power": 3,
+            "toughness": 2,
+            "base_power": 3,
+            "base_toughness": 2,
+            "is_token": True,
+        },
+        zone="battlefield",
+        owner=controller,
+        controller=controller,
+        entered_battlefield_turn_sequence=turn_seq,
+        is_token=True,
+    )
+    state.cards[token_oid] = token
+    pstate.zones.setdefault("battlefield", []).append(token_oid)
+    return token_ref
+
+
+def _lorehold_pump_team(sink: Any, controller: str, source_ref: str, turn_seq: int) -> list[str]:
+    pumped_refs: list[str] = []
+    for creature in _controlled_creatures(sink, controller):
+        ann = getattr(creature, "annotations", None)
+        if not isinstance(ann, dict):
+            ann = {}
+            creature.annotations = ann
+        ann["power_bonus_eot"] = int(ann.get("power_bonus_eot", 0) or 0) + 1
+        if "power" in ann and isinstance(ann["power"], int):
+            ann["power"] = ann["power"] + 1
+        kws = list(ann.get("added_keywords", []))
+        for kw in ("indestructible", "haste"):
+            if kw not in kws:
+                kws.append(kw)
+        ann["added_keywords"] = kws
+        eot_list = list(ann.get("eot_modifiers", []))
+        eot_list.append(
+            {
+                "source_ref": source_ref,
+                "turn_sequence": turn_seq,
+                "power": 1,
+                "toughness": 0,
+                "keywords": ["indestructible", "haste"],
+            }
+        )
+        ann["eot_modifiers"] = eot_list
+        pumped_refs.append(str(getattr(creature, "ref", "")))
+    return pumped_refs
+
+
+def _lorehold_damage_and_life(
+    sink: Any,
+    players: dict[str, Any],
+    intent: LoreholdCommandIntent,
+    details: dict[str, Any],
+) -> None:
+    dmg_target = intent.damage_target_ref
+    if dmg_target in players:
+        target_player = players[dmg_target]
+        before = int(getattr(target_player, "life", 0) or 0)
+        target_player.life = before - 3
+        details["damage_result"] = {
+            "target": dmg_target,
+            "kind": "player",
+            "amount": 3,
+            "life_before": before,
+            "life_after": target_player.life,
+        }
+    else:
+        target_card = _card_by_ref(sink, dmg_target)
+        if (
+            target_card is not None
+            and getattr(target_card, "zone", None) == "battlefield"
+            and (_card_types(sink, target_card) & _DAMAGEABLE_PERMANENT_TYPES)
+        ):
+            details["damage_result"] = _deal_damage_to_permanent(sink, target_card, 3)
+        else:
+            details["damage_result"] = {
+                "target": dmg_target,
+                "kind": "illegal",
+                "amount": 0,
+            }
+
+    life_seat = intent.life_target_seat
+    if life_seat in players:
+        life_player = players[life_seat]
+        life_player.life = int(getattr(life_player, "life", 0) or 0) + 3
+        details["life_gained_seat"] = life_seat
+        details["life_gained_amount"] = 3
+
+
+def _lorehold_sacrifice_draw(
+    sink: Any,
+    players: dict[str, Any],
+    intent: LoreholdCommandIntent,
+    details: dict[str, Any],
+) -> None:
+    sac_card = _card_by_ref(sink, intent.sacrifice_ref)
+    if (
+        sac_card is not None
+        and getattr(sac_card, "zone", None) == "battlefield"
+        and getattr(sac_card, "controller", None) == intent.controller
+    ):
+        sac_oid = str(getattr(sac_card, "object_id", ""))
+        ctrl_pstate = players.get(intent.controller)
+        owner_pstate = players.get(getattr(sac_card, "owner", intent.controller))
+        if callable(getattr(sink, "active_seats", None)):
+            from ..zone_transitions import ZoneTransitionOwner
+
+            ZoneTransitionOwner(sink).move_card(sac_oid, "graveyard")
+        else:
+            if ctrl_pstate is not None:
+                bf = ctrl_pstate.zones.get("battlefield")
+                if isinstance(bf, list) and sac_oid in bf:
+                    bf.remove(sac_oid)
+            if getattr(sac_card, "is_token", False):
+                sac_card.zone = "removed"
+            elif owner_pstate is not None:
+                owner_pstate.zones.setdefault("graveyard", []).append(sac_oid)
+                sac_card.zone = "graveyard"
+            else:
+                sac_card.zone = "graveyard"
+        details["sacrificed_ref"] = str(getattr(sac_card, "ref", ""))
+
+    drawn = 0
+    for _ in range(2):
+        if _draw_one_card(sink, intent.controller):
+            drawn += 1
+    details["cards_drawn"] = drawn
+
+
 def _execute_lorehold_command(
     sink: Any,
     intent: LoreholdCommandIntent,
 ) -> tuple[str, dict[str, Any]]:
     state = _resolve_state(sink)
     players = getattr(state, "players", None) or {}
-    cards = getattr(state, "cards", None) or {}
     pstate = players.get(intent.controller)
     modes = normalize_lorehold_modes(intent.modes)
     turn_seq = _current_turn_sequence(state)
@@ -381,140 +507,19 @@ def _execute_lorehold_command(
         "cards_drawn": 0,
     }
 
-    # Execute chosen modes strictly in printed order (CR 700.2f).
     for mode in modes:
         if mode == LOREHOLD_MODE_CREATE_SPIRIT:
-            if pstate is None:
-                continue
-            from ..entity_models import CardInstance
-
-            token_oid = _next_token_object_id(state)
-            token_ref = f"ref:{token_oid}"
-            token = CardInstance(
-                object_id=token_oid,
-                ref=token_ref,
-                oracle_id=LOREHOLD_SPIRIT_TOKEN_ORACLE_ID,
-                printed_name="Spirit",
-                marked_damage=0,
-                annotations={
-                    "type_line": "Token Creature — Spirit",
-                    "colors": ["R", "W"],
-                    "power": 3,
-                    "toughness": 2,
-                    "base_power": 3,
-                    "base_toughness": 2,
-                    "is_token": True,
-                },
-                zone="battlefield",
-                owner=intent.controller,
-                controller=intent.controller,
-                entered_battlefield_turn_sequence=turn_seq,
-                is_token=True,
-            )
-            state.cards[token_oid] = token
-            pstate.zones.setdefault("battlefield", []).append(token_oid)
-            details["created_token_ref"] = token_ref
-
+            token_ref = _lorehold_create_spirit(state, pstate, intent.controller, turn_seq)
+            if token_ref is not None:
+                details["created_token_ref"] = token_ref
         elif mode == LOREHOLD_MODE_PUMP_TEAM:
-            creatures = _controlled_creatures(sink, intent.controller)
-            pumped_refs: list[str] = []
-            for creature in creatures:
-                ann = getattr(creature, "annotations", None)
-                if not isinstance(ann, dict):
-                    ann = {}
-                    creature.annotations = ann
-                ann["power_bonus_eot"] = int(ann.get("power_bonus_eot", 0) or 0) + 1
-                if "power" in ann and isinstance(ann["power"], int):
-                    ann["power"] = ann["power"] + 1
-                kws = list(ann.get("added_keywords", []))
-                for kw in ("indestructible", "haste"):
-                    if kw not in kws:
-                        kws.append(kw)
-                ann["added_keywords"] = kws
-                eot_list = list(ann.get("eot_modifiers", []))
-                eot_list.append(
-                    {
-                        "source_ref": intent.source_ref,
-                        "turn_sequence": turn_seq,
-                        "power": 1,
-                        "toughness": 0,
-                        "keywords": ["indestructible", "haste"],
-                    }
-                )
-                ann["eot_modifiers"] = eot_list
-                pumped_refs.append(str(getattr(creature, "ref", "")))
-            details["pumped_creature_refs"] = pumped_refs
-
+            details["pumped_creature_refs"] = _lorehold_pump_team(
+                sink, intent.controller, intent.source_ref, turn_seq
+            )
         elif mode == LOREHOLD_MODE_DAMAGE_AND_LIFE:
-            dmg_target = intent.damage_target_ref
-            if dmg_target in players:
-                target_player = players[dmg_target]
-                before = int(getattr(target_player, "life", 0) or 0)
-                target_player.life = before - 3
-                details["damage_result"] = {
-                    "target": dmg_target,
-                    "kind": "player",
-                    "amount": 3,
-                    "life_before": before,
-                    "life_after": target_player.life,
-                }
-            else:
-                target_card = _card_by_ref(sink, dmg_target)
-                if (
-                    target_card is not None
-                    and getattr(target_card, "zone", None) == "battlefield"
-                    and (_card_types(sink, target_card) & _DAMAGEABLE_PERMANENT_TYPES)
-                ):
-                    details["damage_result"] = _deal_damage_to_permanent(
-                        sink, target_card, 3
-                    )
-                else:
-                    details["damage_result"] = {
-                        "target": dmg_target,
-                        "kind": "illegal",
-                        "amount": 0,
-                    }
-
-            life_seat = intent.life_target_seat
-            if life_seat in players:
-                life_player = players[life_seat]
-                life_player.life = int(getattr(life_player, "life", 0) or 0) + 3
-                details["life_gained_seat"] = life_seat
-                details["life_gained_amount"] = 3
-
+            _lorehold_damage_and_life(sink, players, intent, details)
         elif mode == LOREHOLD_MODE_SACRIFICE_DRAW:
-            sac_card = _card_by_ref(sink, intent.sacrifice_ref)
-            if (
-                sac_card is not None
-                and getattr(sac_card, "zone", None) == "battlefield"
-                and getattr(sac_card, "controller", None) == intent.controller
-            ):
-                sac_oid = str(getattr(sac_card, "object_id", ""))
-                ctrl_pstate = players.get(intent.controller)
-                owner_pstate = players.get(getattr(sac_card, "owner", intent.controller))
-                if callable(getattr(sink, "active_seats", None)):
-                    from ..zone_transitions import ZoneTransitionOwner
-
-                    ZoneTransitionOwner(sink).move_card(sac_oid, "graveyard")
-                else:
-                    if ctrl_pstate is not None:
-                        bf = ctrl_pstate.zones.get("battlefield")
-                        if isinstance(bf, list) and sac_oid in bf:
-                            bf.remove(sac_oid)
-                    if getattr(sac_card, "is_token", False):
-                        sac_card.zone = "removed"
-                    elif owner_pstate is not None:
-                        owner_pstate.zones.setdefault("graveyard", []).append(sac_oid)
-                        sac_card.zone = "graveyard"
-                    else:
-                        sac_card.zone = "graveyard"
-                details["sacrificed_ref"] = str(getattr(sac_card, "ref", ""))
-
-            drawn = 0
-            for _ in range(2):
-                if _draw_one_card(sink, intent.controller):
-                    drawn += 1
-            details["cards_drawn"] = drawn
+            _lorehold_sacrifice_draw(sink, players, intent, details)
 
     if pstate is not None:
         _ensure_stats_list(pstate, LOREHOLD_COMMAND_STATS_KEY).append(dict(details))
@@ -532,9 +537,7 @@ def _execute_meteor_swarm(
     sink: Any,
     intent: MeteorSwarmIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(intent.controller)
+    state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
     division = validate_meteor_swarm_division(intent.x_value, intent.damage_division)
 
     results: list[dict[str, Any]] = []
@@ -587,25 +590,23 @@ def execute_p2_b7_13_intent(sink: Any, intent: Any) -> tuple[str, dict[str, Any]
 # Stack effect binding
 # ---------------------------------------------------------------------------
 
-def bind_p2_b7_13_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in P2_B7_13_OPS:
-        return None
-    controller, source_ref, bound = _bind_source_fields(item, raw_effect, op)
+def _make_bind_p2_b7_13_effect():
+    from .op_guarded_effect_binder import (
+        OpBindRule,
+        from_fields_binder,
+        make_declarative_op_effect_binder,
+    )
 
-    item_ctx = getattr(item, "context", None)
-    if isinstance(item_ctx, Mapping):
-        if op == LOREHOLD_COMMAND_OP:
-            for key in ("modes", "damage_target_ref", "life_target_seat", "sacrifice_ref"):
-                if key not in bound and key in item_ctx:
-                    bound[key] = item_ctx[key]
-        elif op == METEOR_SWARM_OP:
-            for key in ("x_value", "damage_division"):
-                if key not in bound and key in item_ctx:
-                    bound[key] = item_ctx[key]
+    return make_declarative_op_effect_binder(
+        P2_B7_13_OPS,
+        from_fields_binder(_bind_source_fields),
+        {
+            LOREHOLD_COMMAND_OP: OpBindRule(
+                copy_context_keys=("modes", "damage_target_ref", "life_target_seat", "sacrifice_ref")
+            ),
+            METEOR_SWARM_OP: OpBindRule(copy_context_keys=("x_value", "damage_division")),
+        },
+    )
 
-    return bound
+
+bind_p2_b7_13_effect = _make_bind_p2_b7_13_effect()

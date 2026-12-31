@@ -1,13 +1,13 @@
 """Mirelurk Queen observes committed nonland Mill globally once per turn."""
 
 import native_database_fixture as native_fixture
-import json
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from common import ROOT
+from fixture_db_support import write_fixture_card_subset
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.counter_state import player_counter_snapshot
 from quorune.oracle_ir import compile_oracle_card
@@ -31,16 +31,10 @@ class MirelurkQueenTests(InheritedNativeFixture, unittest.TestCase):
             "state-qualified-zone-cards.json": {"Thought Scour"},
         }
         files = [ROOT / "tests/fixtures/mirelurk-queen-cards.json"]
-        for basename, names in support.items():
-            data = json.loads((ROOT / "tests/fixtures" / basename).read_bytes())
-            cards = [row for row in data["cards"] if row.get("name") in names]
-            assert names == {row["name"] for row in cards}
-            ids = {row["oracle_id"] for row in cards}
-            data["cards"] = cards
-            data["rulings"] = [row for row in data.get("rulings", ()) if row["oracle_id"] in ids]
-            path = folder / basename
-            path.write_text(json.dumps(data), encoding="utf-8")
-            files.append(path)
+        files.extend(
+            write_fixture_card_subset(ROOT / "tests/fixtures", folder, basename, names)
+            for basename, names in support.items()
+        )
         db = folder / "mirelurk-queen.sqlite3"
         build_fixture_database(files, db)
         native_fixture.finish_native_database(cls, db, deck_name='Mirelurk Queen', land='Generic Bound Plains')

@@ -19,13 +19,12 @@ from quorune.oracle_ir import (
 from quorune.record import (
     authoritative_state_hash,
     checkpoint_envelope,
-    replay_record,
 )
 from quorune.rules.capabilities import (
     load_default_capability_registry,
 )
 from quorune.semantics import SemanticProgram
-from common import assert_saved_fixture_replay
+from runtime_assertion_support import assert_fixture_replay_matches_state_hash
 
 
 _ORACLE_TEXT = (
@@ -398,10 +397,7 @@ class PreventionImmediateSequencingTests(DamageReplacementPipelineBase):
         result = scenario.accepted_action(self, self._choose_source, session, chosen.ref)
         self.assertEqual(33, engine.state.players["A"].life)
         self.assertEqual(1, len(engine.state.damage_prevention_shields))
-        expected_hash = authoritative_state_hash(engine.state)
-
-        replay = assert_saved_fixture_replay(self, session, "prevention-immediate-sequence")
-        self.assertEqual(expected_hash, replay["final_state_hash"])
+        replay = assert_fixture_replay_matches_state_hash(self, session, "prevention-immediate-sequence", state=engine.state)
 
 
 if __name__ == "__main__":

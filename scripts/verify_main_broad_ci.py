@@ -13,6 +13,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from scripts.main_broad_ci import MAIN_BROAD_PLATFORMS
+from scripts.verify_ci_needs import validate_dependency_results
 from scripts.verify_nightly_ci import (
     NightlyCertificationError,
     validate_results,
@@ -25,20 +26,13 @@ EXPECTED_DEPENDENCIES = frozenset(
 
 
 def validate_dependencies(needs: Mapping) -> None:
-    if set(needs) != EXPECTED_DEPENDENCIES:
-        raise NightlyCertificationError(
-            "Main broad dependency graph is incomplete or unreviewed"
-        )
-    failed = sorted(
-        name
-        for name in EXPECTED_DEPENDENCIES
-        if not isinstance(needs.get(name), Mapping)
-        or needs[name].get("result") != "success"
+    validate_dependency_results(
+        needs,
+        EXPECTED_DEPENDENCIES,
+        error_type=NightlyCertificationError,
+        graph_error="Main broad dependency graph is incomplete or unreviewed",
+        failed_prefix="Main broad dependencies did not all pass",
     )
-    if failed:
-        raise NightlyCertificationError(
-            f"Main broad dependencies did not all pass: {failed}"
-        )
 
 
 def validate_reused_dependencies(needs: Mapping) -> None:

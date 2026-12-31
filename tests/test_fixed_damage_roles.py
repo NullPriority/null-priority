@@ -346,4 +346,282 @@ class FixedDamageRoleNativeTests(InheritedNativeFixture,unittest.TestCase):
             type(self)('test_actual_simultaneous_damage_keeps_a_dying_observer_for_both_creatures').test_actual_simultaneous_damage_keeps_a_dying_observer_for_both_creatures()
 
 
+class FixedDamageBlockNativeTests(InheritedNativeFixture, unittest.TestCase):
+    """CR 608.2b, 611.2c and 509.1b. Damage recipients never redefine the chosen creatures."""
+
+    CASES = (("Wrap in Flames", 3, 4), ("Sparkmage's Gambit", 2, 2))
+    reject = FixedDamageRoleNativeTests.reject
+    finish = FixedDamageRoleNativeTests.finish
+    cast_roles = FixedDamageRoleNativeTests.cast_roles
+
+    @classmethod
+    def setUpClass(cls):
+        from native_database_fixture import finish_bound_native_database
+
+        cls.temporary = tempfile.TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        fixtures = ROOT / "tests/fixtures"
+        shared = json.loads((fixtures / "shared-card-records.json").read_bytes())["cards"]
+        support = ("Mountain", "Plains", "Cloudshift", "Safe Passage", "Palisade Giant",
+                   "Reverberate", "Gladecover Scout")
+        legalities = {
+            "alchemy": "not_legal", "brawl": "legal", "commander": "legal", "competitivebrawl": "legal",
+            "duel": "legal", "future": "not_legal", "gladiator": "legal", "historic": "legal",
+            "legacy": "legal", "modern": "legal", "oathbreaker": "legal", "oldschool": "not_legal",
+            "pauper": "legal", "paupercommander": "legal", "penny": "legal", "pioneer": "legal",
+            "predh": "legal", "premodern": "not_legal", "standard": "not_legal", "standardbrawl": "not_legal",
+            "timeless": "legal", "tlr": "not_legal", "vintage": "legal",
+        }
+        common = {
+            "type_line": "Sorcery", "layout": "normal", "power": None, "toughness": None,
+            "loyalty": None, "defense": None, "colors": ["R"], "color_identity": ["R"],
+            "keywords": [], "produced_mana": [], "faces": [],
+        }
+        wrap = "b46efd59-eda7-4fe6-ace7-67ca8f6c088d"
+        gambit = "c8df3d1f-130e-4391-9bec-3f2d345a13fb"
+        cards = [
+            {
+                **common, "oracle_id": wrap, "name": "Wrap in Flames", "mana_cost": "{3}{R}", "cmc": 4.0,
+                "oracle_text": "Wrap in Flames deals 1 damage to each of up to three target creatures. "
+                               "Those creatures can't block this turn.",
+                "released_at": "2015-05-22", "legalities": legalities,
+            },
+            {
+                **common, "oracle_id": gambit, "name": "Sparkmage's Gambit", "mana_cost": "{1}{R}", "cmc": 2.0,
+                "oracle_text": "Sparkmage's Gambit deals 1 damage to each of up to two target creatures. "
+                               "Those creatures can't block this turn.",
+                "released_at": "2016-01-22",
+                "legalities": {**legalities, "brawl": "not_legal", "competitivebrawl": "not_legal",
+                               "gladiator": "not_legal", "historic": "not_legal", "predh": "not_legal",
+                               "timeless": "not_legal", "tlr": "legal"},
+            },
+        ]
+        rulings = [
+            {
+                "oracle_id": wrap, "published_at": "2020-01-24", "source": "wotc",
+                "comment": "If any of the targeted creatures is an illegal target by the time Wrap in Flames "
+                           "resolves, it won’t be dealt damage and will be able to block. The other targeted "
+                           "creatures will still be affected.",
+            },
+            {
+                "oracle_id": wrap, "published_at": "2020-01-24", "source": "wotc",
+                "comment": "The “can’t block” effect applies to each of the targeted creatures—and to only those "
+                           "creatures—even if Wrap in Flames deals no damage to one or more of them (due to a "
+                           "prevention effect, for example) or if Wrap in Flames deals damage to a different "
+                           "creature (due to a redirection effect).",
+            },
+            {
+                "oracle_id": gambit, "published_at": "2016-01-22", "source": "wotc",
+                "comment": "If Sparkmage's Gambit has two targets, and one of them is illegal as Sparkmage's Gambit "
+                           "resolves, only the remaining legal target will be affected. The illegal target won't be "
+                           "dealt damage and will be able to block that turn. If both targets are illegal as "
+                           "Sparkmage's Gambit tries to resolve, it won't resolve and none of its effects will happen.",
+            },
+            {
+                "oracle_id": gambit, "published_at": "2016-01-22", "source": "wotc",
+                "comment": "If Sparkmage's Gambit resolves, but the damage is prevented or redirected, the target "
+                           "creatures still won't be able to block that turn.",
+            },
+        ]
+        fixture = folder / "damage-block.json"
+        fixture.write_text(json.dumps({
+            "schema_version": 1, "source": "pinned Oracle 0ec26cce4105ca96083453d98cfa50974b149de096aeb276f4844394bfd9a813",
+            "cards": [*cards, *(shared[name] for name in support)], "rulings": rulings,
+        }), encoding="utf-8")
+        path = folder / "damage-block.sqlite3"
+        build_fixture_database([fixtures / "bound-effect-program-cards.json", fixture], path)
+        finish_bound_native_database(cls, path, deck_name="Damage and blocking")
+
+    def test_exact_shared_role_and_independent_damage_and_declaration_authority(self):
+        for name, maximum, _ in self.CASES:
+            with self.subTest(card=name):
+                record = self.db.lookup(name, fuzzy=False)
+                options = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+                ir = compile_oracle_card(record, **options)
+                self.assertEqual("exact", ir.status, ir.material_residuals)
+                self.assertEqual((), ir.material_residuals)
+                face, = ir.faces
+                node, = face.nodes
+                self.assertEqual(("spell_ability", record.oracle_text), (node.kind, node.text))
+                self.assertEqual("damage-fixed-creature-group-cant-block-v1", node.template_id)
+                damage, rule = node.effects
+                self.assertEqual(FixedDamageRoleSpec((1,), (0,), (maximum,)), fixed_damage_role_spec(damage))
+                self.assertEqual({"op": "grant_declaration_restriction_until_end_of_turn",
+                                  "cards": "$targets", "restriction": "cant_block"}, rule)
+                group, = node.target_schema["groups"]
+                self.assertEqual((0, maximum, ["creature"]), (group["min"], group["max"], group["types_any"]))
+                for before, after in (("target creatures", "targets"), ("1 damage", "X damage"),
+                                      ("Those creatures", "Creatures dealt damage this way"),
+                                      ("this turn.", "next turn.")):
+                    changed = replace(record, oracle_text=record.oracle_text.replace(before, after))
+                    self.assertNotEqual("exact", compile_oracle_card(changed, **options).status)
+
+                game = self.session(1204500 + maximum)
+                source = self.add(game.engine, name, zone="hand")
+                self.assert_closed(game, source)
+                program, = game.engine.semantics.programs_for_oracle(source.oracle_id)
+                self.assertTrue(game.engine.semantic_program_is_current_trusted(program))
+                binding = {"capability_registry": self.registry, "profile": "commander_review"}
+                self.assertTrue(bind_semantic_program_runtime(program, **binding)["strict"])
+                for cap in (CAPABILITY, "damage.batch.fixed_set", "target.revalidate_resolution",
+                            "combat.declaration.typed_components", "continuous.resolution.declaration_rules_until_end_of_turn"):
+                    self.assertIn(cap, program.capability_dependencies)
+                    deps = tuple(c for c in program.capability_dependencies if c != cap)
+                    omitted = replace(program, capability_dependencies=deps,
+                                      capability_closure=self.registry.closure(deps, profile="commander_review").to_dict())
+                    denied = bind_semantic_program_runtime(omitted, **binding)
+                    self.assertFalse(denied["strict"], denied)
+                    self.assertIn("capability:undeclared_runtime_dependency:" + cap, denied["blockers"])
+                for altered in (
+                    replace(program, effects=[damage]),
+                    replace(program, effects=[rule, damage]),
+                    replace(program, effects=[damage, {**rule, "restriction": "cant_attack"}]),
+                    replace(program, effects=[damage, {**rule, "cards": "$target.0"}]),
+                    replace(program, target_schema={"groups": [{**group, "max": maximum + 1}]}),
+                ):
+                    self.assertFalse(bind_semantic_program_runtime(altered, **binding)["strict"])
+
+    def _scene(self, seed, name, price, *, defenders="BBBB"):
+        game = self.session(seed)
+        game.state.config.semantic_policy = "trusted_only"
+        source = self.add(game.engine, name, zone="hand")
+        private = self.add(game.engine, "Generic Bound Growth", seat="C", zone="hand", ref="hidden-red-response")
+        attacker = self.add(game.engine, "Generic Bound Body", ref="ordinary-attacker")
+        attacker.acquired_control_turn_count = -1
+        bodies = [self.add(game.engine, "Generic Bound Body", seat=seat, ref=f"defender-{i}")
+                  for i, seat in enumerate(defenders)]
+        for index in range(price):
+            self.add(game.engine, "Mountain", ref=f"red-land-{index}")
+        return game, source, private, attacker, bodies
+
+    def _check(self, game, attacker, body, damage, forbidden):
+        live = game.state.cards[body.object_id]
+        self.assertEqual("battlefield", live.zone)
+        self.assertEqual(damage, live.marked_damage, body.ref)
+        expected = (False, "declaration_restriction:intrinsic-block-prohibition-v1") if forbidden else (True, None)
+        self.assertEqual(expected, game.engine._can_block(game.state.cards[attacker.object_id], live), body.ref)
+
+    def test_zero_and_maximum_announcements_and_illegal_target_rollback(self):
+        from scenario_protocol_fixture import prepare_checkpoint
+
+        for name, maximum, price in self.CASES:
+            for count in (0, maximum):
+                with self.subTest(card=name, count=count):
+                    game, source, private, attacker, bodies = self._scene(
+                        1204510 + price + count, name, price, defenders="BCDB",
+                    )
+                    scout = self.add(game.engine, "Gladecover Scout", seat="B")
+                    prepare_checkpoint(self, game, source)
+                    refs = [body.ref for body in bodies]
+                    command = {"action_id": self.action(game, "A", source)["id"], "pay": "auto"}
+                    for illegal in (["B"], [scout.ref], ["red-land-0"], refs[:1] * 2, refs[:maximum + 1]):
+                        self.reject(game, "A", {**command, "targets": illegal})
+                    self.cast_roles(game, source, refs[:count])
+                    spell, = game.state.stack
+                    game = self.replay(game, load=True)
+                    self.assertIsNone(self.resolve(game))
+                    self.assertTrue(any(e.code == "stack.resolve" and e.details.get("stack") == spell.ref
+                                        for e in game.state.events))
+                    for index, body in enumerate(bodies):
+                        self._check(game, attacker, body, int(index < count), index < count)
+                    self.finish(game, private)
+
+    def test_returned_creatures_can_block_and_take_no_damage_and_total_target_loss_fizzles(self):
+        from scenario_protocol_fixture import prepare_checkpoint
+
+        for name, maximum, price in self.CASES:
+            for lost in (1, 2):
+                with self.subTest(card=name, lost=lost):
+                    game, source, private, attacker, bodies = self._scene(1204520 + maximum * 3 + lost, name, price)
+                    blinks = []
+                    for i in range(lost):
+                        self.add(game.engine, "Plains", seat="B", ref=f"blink-land-{i}")
+                        blinks.append(self.add(game.engine, "Cloudshift", seat="B", zone="hand", ref=f"blink-{i}"))
+                    prepare_checkpoint(self, game, source)
+                    self.cast_roles(game, source, [c.ref for c in bodies[:2]])
+                    spell, = game.state.stack
+                    for blink, body in zip(blinks, bodies):
+                        original = body.logical_object_id
+                        self.cast_for(game, "B", blink, [body.ref])
+                        self.resolve_top(game)
+                        self.assertNotEqual(original, game.state.cards[body.object_id].logical_object_id)
+                    game = self.replay(game, load=True)
+                    self.assertIsNone(self.resolve(game))
+                    events = [e for e in game.state.events if e.details.get("stack") == spell.ref]
+                    self.assertEqual(lost == 1, any(e.code == "stack.resolve" for e in events))
+                    self.assertEqual(lost == 2, any(e.details.get("reason") == "all targets illegal on resolution"
+                                                    for e in events))
+                    for i, body in enumerate(bodies):
+                        affected = lost <= i < 2
+                        self._check(game, attacker, body, int(affected), affected)
+                    self.finish(game, private)
+
+    def test_prevented_or_redirected_damage_keeps_the_target_restricted_through_combat_only(self):
+        from scenario_protocol_fixture import prepare_checkpoint
+
+        for name, maximum, price in self.CASES:
+            for redirected in (False, True):
+                with self.subTest(card=name, redirected=redirected):
+                    game, source, private, attacker, bodies = self._scene(1204530 + maximum * 2 + redirected, name, price)
+                    if redirected:
+                        giant = self.add(game.engine, "Palisade Giant", seat="B")
+                        self.assert_closed(game, giant)
+                    else:
+                        prevent = self.add(game.engine, "Safe Passage", seat="B", zone="hand")
+                        self.assert_closed(game, prevent)
+                        for i in range(3):
+                            self.add(game.engine, "Plains", seat="B", ref=f"white-land-{i}")
+                    prepare_checkpoint(self, game, source)
+                    self.cast_roles(game, source, [bodies[0].ref])
+                    if not redirected:
+                        self.cast_for(game, "B", prevent)
+                        self.resolve_top(game)
+                    game = self.replay(game, load=True)
+                    self.assertIsNone(self.resolve(game))
+                    self._check(game, attacker, bodies[0], 0, True)
+                    self._check(game, attacker, bodies[1], 0, False)
+                    if redirected:
+                        self._check(game, attacker, giant, 1, False)
+                    self.attack(game, [(attacker, "B")])
+                    self.until(game, lambda g: g.state.pending_decision is not None
+                               and g.state.pending_decision.kind == "combat.blockers")
+                    legal = game.packet("pilot:B", full=True)["decision"]["ctx"]["legal_blocks"]
+                    self.assertNotIn(attacker.ref, legal.get(bodies[0].ref, ()))
+                    self.assertIn(attacker.ref, legal[bodies[1].ref])
+                    self.reject(game, "B", {"action_id": "block", "blocks": {bodies[0].ref: attacker.ref}})
+                    accepted = game.act("pilot:B", {"action_id": "block", "blocks": {bodies[1].ref: attacker.ref}})
+                    self.assertTrue(accepted.ok, accepted.summary)
+                    turn = game.state.turn_sequence
+                    self.until(game, lambda g: g.state.turn_sequence > turn)
+                    self._check(game, attacker, bodies[0], 0, False)
+                    self.finish(game, private)
+
+    def test_retargeted_copy_keeps_both_instructions_on_its_new_group(self):
+        from scenario_protocol_fixture import prepare_checkpoint
+
+        for name, maximum, price in self.CASES:
+            with self.subTest(card=name):
+                game, source, private, attacker, bodies = self._scene(1204540 + maximum, name, price)
+                copy = self.add(game.engine, "Reverberate", seat="B", zone="hand")
+                for i in range(2):
+                    self.add(game.engine, "Mountain", seat="B", ref=f"copy-land-{i}")
+                prepare_checkpoint(self, game, source, copy)
+                self.cast_roles(game, source, [card.ref for card in bodies[:2]])
+                self.cast_for(game, "B", copy, [game.state.stack[-1].ref])
+                self.assertEqual("semantic.choice", self.resolve(game).kind)
+                self.reject(game, "B", {"action_id": "choose", "targets": [bodies[2].ref]})
+                command = {"action_id": "choose", "targets": [card.ref for card in bodies[2:]]}
+                self.reject(game, "D", command)
+                game = self.replay(game, load=True)
+                accepted = game.act("pilot:B", command)
+                self.assertTrue(accepted.ok, accepted.summary)
+                self.resolve_top(game)
+                for i, body in enumerate(bodies):
+                    self._check(game, attacker, body, int(i >= 2), i >= 2)
+                self.assertIsNone(self.resolve(game))
+                for body in bodies:
+                    self._check(game, attacker, body, 1, True)
+                self.finish(game, private)
+
+
 if __name__=='__main__':unittest.main()

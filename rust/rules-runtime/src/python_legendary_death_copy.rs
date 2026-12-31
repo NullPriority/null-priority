@@ -2,10 +2,10 @@
 
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
-use pyo3::types::{PyBool, PyDict, PyList, PyString};
+use pyo3::types::{PyBool, PyList, PyString};
 
 use crate::python_scalar_bridge::{
-    Value, attr, call, exact_fields, exact_int, fields, get, map, string, truth, tuple, values,
+    Value, attr, call, exact_fields, exact_int, fields, get, map, string, truth, tuple,
 };
 
 pub(super) const NEW_CAP: &str = "token.creation.other_controlled_legendary_death_copy";

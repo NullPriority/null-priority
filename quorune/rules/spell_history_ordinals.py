@@ -12,7 +12,8 @@ def qualified_spell_cast_number(state,condition,context):
 
 
 def multicolored_spell_cast_ordinal(state, context):
-    from _quorune_rules_native import native_multicolored_cast_ordinal
+    from ..native_rules import native
+    native_multicolored_cast_ordinal = native.native_multicolored_cast_ordinal
 
     caster = context.get('controller')
     identity = context.get('logical_object_id')

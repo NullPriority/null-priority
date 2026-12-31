@@ -33,7 +33,5 @@ def compose_granted_death_treasure(inner, *, capability_registry, capability_pro
         return None
     return replace(
         inner, effects=effects, template_id=CHILD_TEMPLATE, mechanics=(*inner.mechanics, *token.mechanics),
-        capability_dependencies=gate.capabilities, capability_closure=gate.closure.reachable if gate.closure else (),
-        capability_profile=gate.closure.profile if gate.closure else None,
-        capability_fingerprint=gate.closure.fingerprint if gate.closure else None,
+        **gate.node_capabilities(),
     )

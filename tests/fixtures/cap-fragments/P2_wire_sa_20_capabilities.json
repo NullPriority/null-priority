@@ -3,9 +3,8 @@
   "worktree": "F:\\NullPriority-development\\worktrees\\sa-20",
   "branch": "private/sa-20-20261219",
   "status": "ready-to-wire",
-  "scope": "Five Stage A sa-20 Commander precon cards wired via quorune/compiler/p2_wire_sa_20.py auto-discovery (Dora Milaje Elite already compiles exact)",
+  "scope": "Remaining Stage A sa-20 capability fragment",
   "cards": [
-    {"name": "Doctor Doom, King of Latveria", "oracle_id": "9c9cd0fd-bfe9-409c-a9a9-146f5f4a2ef4"},
     {"name": "Doom's Time Platform", "oracle_id": "78019626-1154-483f-b862-73982f9ddc7f"},
     {"name": "Dora Milaje Elite", "oracle_id": "406f1982-5d0c-4dba-9010-28b1c6a3602c"},
     {"name": "Dragon Man, Reformed Robot", "oracle_id": "c03ca2e6-fcce-4018-952f-1c451ab92cfd"},
@@ -13,30 +12,6 @@
     {"name": "Extract Power", "oracle_id": "5c30a92b-2e88-4e66-b0a5-fa05304136e7"}
   ],
   "capabilities": [
-    {
-      "id": "trigger.discard_land.opponent_life_loss_and_begin_combat_villain_menace_connive",
-      "version": 1,
-      "status": "ready-to-wire",
-      "official_rules": ["507.1", "603.2", "701.9", "701.50", "702.111"],
-      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
-      "dependencies": [
-        "combat.block.menace",
-        "hand.connive.fixed_count",
-        "trigger.event.normalized_public_action",
-        "trigger.placement.apnap"
-      ],
-      "implementation_components": [
-        "quorune.rules.p2_sa_20.is_doctor_doom_land_discard_trigger",
-        "quorune.rules.p2_sa_20.resolve_doctor_doom_discard_trigger",
-        "quorune.rules.p2_sa_20.resolve_doctor_doom_begin_combat_trigger",
-        "quorune.compiler.p2_wire_sa_20.compile_doctor_doom_faces"
-      ],
-      "tests": [
-        "tests.test_p2_wire_sa_20.P2WireSa20Tests.test_p2_wire_sa_20_doctor_doom_exact_and_fail_closed",
-        "tests.test_p2_wire_sa_20.P2WireSa20Tests.test_p2_wire_sa_20_doctor_doom_rulings"
-      ],
-      "blockers": []
-    },
     {
       "id": "trigger.attack.graveyard_nonland_exile_two_time_suspend",
       "version": 1,
@@ -125,5 +100,5 @@
     }
   ],
   "wiring_hooks": [],
-  "note": "Five sa-20 cards auto-discover via quorune/compiler/p2_wire_sa_20.py (P2_FACE_HANDLERS) with zero edits to oracle_ir.py or engine files. Dora Milaje Elite already compiles exact under the default trusted registry."
+  "note": "Direct compiler productions use the default registry independently of this fixture."
 }

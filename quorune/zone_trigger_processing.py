@@ -108,6 +108,8 @@ def _committed_entry_facts(host, card, departure):
     """Bind each entry reader to the same resolution at capture and dispatch."""
     from .rules.entry_cast_information import information_for_committed_entry
     from .rules.paid_alternative_cast_facts import information_for_paid_entry
+    from .rules.etb_if_madness_paid_return_gy import information_for_madness_entry
+    from .rules.variable_kicker_effects import information_for_variable_kicker_entry
     from .rules.ravenous import ravenous_entry_information
 
     return {
@@ -116,6 +118,8 @@ def _committed_entry_facts(host, card, departure):
         "source_entry_x_information": (ravenous_entry_information(host, card, departure)
                                        if getattr(host, "semantics", None) is not None else None),
         "paid_alternative_entry_information": information_for_paid_entry(host, card, departure),
+        "madness_entry_information": information_for_madness_entry(host, card, departure),
+        "variable_kicker_entry_information": information_for_variable_kicker_entry(host, card, departure),
     }
 
 
@@ -239,6 +243,7 @@ def semantic_event_sources(
 
 
 _ORDERED_DEPARTURE_ROSTER = ContextVar("ordered_departure_trigger_roster", default=None)
+_UNPLAYED_LAND_BATCH = ContextVar("unplayed_opponent_land_batch", default=None)
 _LIVE_EVENT_ROSTER = ContextVar("live_event_trigger_roster", default=None)
 
 
@@ -541,13 +546,25 @@ def dispatch_committed_discard_groups(host, occurrences, *, trigger_batch):
     counts = Counter(occurrence.owner for occurrence in discarded)
     if not counts or not event_has_capability_subscriber(host, DISCARD_BATCH_EVENT, DISCARD_BATCH_CAPABILITY):
         return
+    from .zone_transition_model import PUBLIC_ZONES
+
     track_nonland = event_has_capability_subscriber(host, DISCARD_BATCH_EVENT, DISCARD_PLAY_CAPABILITY)
+    track_lands = event_has_capability_subscriber(host, DISCARD_BATCH_EVENT, "life.change.effect")
+    land_discarders = set()
     nonland_counts: Counter[str] = Counter()
     public_nonlands: dict[str, list[dict[str, object]]] = {}
-    if track_nonland:
+    if track_nonland or track_lands:
         for occurrence in discarded:
             types, _, _ = type_parts(str(occurrence.previous_characteristics.get("type_line") or ""))
             if "land" in types:
+                if track_lands:
+                    arrival = host.state.cards.get(occurrence.object_id)
+                    if occurrence.discard_was_revealed or (
+                            occurrence.destination in PUBLIC_ZONES and arrival is not None and not arrival.face_down
+                            and arrival.logical_object_id == occurrence.current_logical_object_id):
+                        land_discarders.add(occurrence.owner)
+                continue
+            if not track_nonland:
                 continue
             nonland_counts[occurrence.owner] += 1
             # Hidden-information safety: expose ONLY public graveyard arrivals,
@@ -561,6 +578,9 @@ def dispatch_committed_discard_groups(host, occurrences, *, trigger_batch):
                 })
     for player, count in counts.items():
         context = {'previous_controller': player, 'discard_count': count}
+        if track_lands:
+            # Bind only the existence of a qualifying discard, never its concealed identity.
+            context["discarded_land"] = player in land_discarders
         if track_nonland:
             context['nonland_discard_count'] = nonland_counts.get(player, 0)
             context['nonland_discard_graveyard_cards'] = list(public_nonlands.get(player, ()))
@@ -651,6 +671,42 @@ def dispatch_committed_batch_zone_events(
     if snapshots:
         roster = snapshots[0][1].trigger_sources
         retained = host, roster, order_observing_trigger_sources(host, roster.sources, roster.source_zones)
+    from .rules.unplayed_opponent_land_entry import (
+        CAPABILITY as UNPLAYED_OPPONENT_LAND_CAPABILITY,
+        qualifying_unplayed_opponent_land_batches,
+    )
+
+    unplayed_land_token = None
+    if event_has_capability_subscriber(host, "permanent.enter", UNPLAYED_OPPONENT_LAND_CAPABILITY):
+        entry_contexts = tuple(
+            event.context
+            for occurrence in occurrences
+            for event in normalized_zone_trigger_events(occurrence)
+            if event.kind == "permanent.enter"
+        )
+        if entry_contexts:
+            import hashlib
+            from .util import stable_json
+
+            batch_key = hashlib.sha256(
+                stable_json(
+                    [
+                        (o.object_id, o.zone_change_counter, o.current_controller)
+                        for o in occurrences
+                    ]
+                ).encode("utf-8")
+            ).hexdigest()
+            batch_reps = {}
+            for src in (roster.sources if snapshots else ()):
+                ctrl = getattr(src, "controller", None)
+                if type(ctrl) is str and ctrl and ctrl not in batch_reps:
+                    batches = qualifying_unplayed_opponent_land_batches(
+                        host, source_controller=ctrl, entries=entry_contexts,
+                    )
+                    if batches:
+                        batch_reps[ctrl] = batches
+            if batch_reps:
+                unplayed_land_token = _UNPLAYED_LAND_BATCH.set((batch_key, batch_reps))
     token = _ORDERED_DEPARTURE_ROSTER.set(retained)
     try:
         share_post_move_reads = all(
@@ -667,6 +723,8 @@ def dispatch_committed_batch_zone_events(
             _dispatch_batch_zone_members(host, snapshots, occurrences, trigger_batch=trigger_batch)
     finally:
         _ORDERED_DEPARTURE_ROSTER.reset(token)
+        if unplayed_land_token is not None:
+            _UNPLAYED_LAND_BATCH.reset(unplayed_land_token)
     dispatch_committed_discard_groups(host, occurrences, trigger_batch=trigger_batch)
     from .rules.library_creature_arrival import dispatch_grouped_library_arrivals, dispatch_grouped_owned_land_arrivals
 
@@ -768,6 +826,17 @@ def _prepare_entry_notification(host, context, card, occurrence, pending):
 
         if event_has_capability_subscriber(host, "permanent.enter", FACE_DOWN_ENTRY_CAPABILITY):
             context = {**context, FACE_DOWN_ENTRY_FIELD: True}
+    from .rules.unplayed_opponent_land_entry import (
+        CAPABILITY as UNPLAYED_OPPONENT_LAND_CAPABILITY,
+        is_played_land_entry_context,
+    )
+
+    if event_has_capability_subscriber(host, "permanent.enter", UNPLAYED_OPPONENT_LAND_CAPABILITY):
+        updates = {"played_land": is_played_land_entry_context(context)}
+        batch_state = _UNPLAYED_LAND_BATCH.get()
+        if batch_state is not None and "event_id" not in context:
+            updates["event_id"] = batch_state[0]
+        context = {**context, **updates}
     return context
 
 
@@ -870,20 +939,7 @@ def dispatch_zone_change_occurrence(
 
             context = capture_sacrifice_arrivals(host, context, occurrence, composition_departures)
         if event.kind == "creature.dies":
-            from .event_card_return import death_source_exile_context, event_library_departure_context
-            _append_allocated_populate_triggers(host, occurrence, pending)
-
-            from .rules.death_battlefield_return import death_battlefield_return_context
-
-            context = death_source_exile_context(host, context, occurrence, composition_departures)
-            context = death_battlefield_return_context(host, context, occurrence, composition_departures)
-            from .rules.entry_death_shrink import collect_entry_death_shrinks
-
-            collect_entry_death_shrinks(host, context, pending)
-            if composition_departures:
-                context = event_library_departure_context(
-                    host, context, occurrence, composition_departures, event=event.kind,
-                )
+            context = _capture_creature_death_context(host, occurrence, context, composition_departures, pending, event)
         if event.kind == "artifact.graveyard" and occurrence.composition is not None:
             from .delayed_object_actions import capture_artifact_graveyard_composition
 
@@ -898,8 +954,10 @@ def dispatch_zone_change_occurrence(
             context = small_creature_death_context(host, context, occurrence, composition_departures)
             collect_target_graveyard_triggers(host, occurrence, composition_departures, pending)
         if event.kind == "creature.dies":
+            from .rules.bounty_counter_death_reward import collect_granted_death_rewards
             from .rules.departure_counter_copy import departure_counter_copy_context
 
+            collect_granted_death_rewards(host, occurrence, context, pending)
             context = departure_counter_copy_context(host, event.kind, context, occurrence)
         if event.kind == "permanent.leave":
             from .aura.runtime import collect_reanimating_aura_departure
@@ -1129,3 +1187,32 @@ __all__ = [
     "build_zone_change_occurrence",
     "semantic_event_sources",
 ]
+
+
+def _capture_creature_death_context(host, occurrence, context, composition_departures, pending, event):
+    from .event_card_return import death_source_exile_context, event_library_departure_context
+    _append_allocated_populate_triggers(host, occurrence, pending)
+
+    from .rules.death_battlefield_return import death_battlefield_return_context
+    from .rules.alone_combat_death_exile import (
+        SNAPSHOT_FIELD as _ALONE_COMBAT_DEATH_SNAPSHOT,
+    )
+
+    context = death_source_exile_context(host, context, occurrence, composition_departures)
+    context = death_battlefield_return_context(host, context, occurrence, composition_departures)
+    if _ALONE_COMBAT_DEATH_SNAPSHOT in occurrence.previous_characteristics:
+        context = {
+            **context,
+            "object_id": occurrence.object_id,
+            _ALONE_COMBAT_DEATH_SNAPSHOT: dict(
+                occurrence.previous_characteristics[_ALONE_COMBAT_DEATH_SNAPSHOT]
+            ),
+        }
+    from .rules.entry_death_shrink import collect_entry_death_shrinks
+
+    collect_entry_death_shrinks(host, context, pending)
+    if composition_departures:
+        context = event_library_departure_context(
+            host, context, occurrence, composition_departures, event=event.kind,
+        )
+    return context

@@ -48,7 +48,109 @@
       "type_line": "Artifact Creature \u2014 Shapeshifter"
     },
     {"fixture_card": "Raging Goblin"},
-    {"fixture_card": "Pull from Eternity"}
+    {"fixture_card": "Pull from Eternity"},
+    {
+      "cmc": 6.0,
+      "color_identity": [
+        "B",
+        "R"
+      ],
+      "colors": [
+        "B",
+        "R"
+      ],
+      "defense": null,
+      "keywords": [
+        "Echo of the First Murder",
+        "Equip",
+        "Daemon Sword"
+      ],
+      "layout": "normal",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "not_legal",
+        "commander": "legal",
+        "competitivebrawl": "not_legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "not_legal",
+        "historic": "not_legal",
+        "legacy": "legal",
+        "modern": "not_legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "not_legal",
+        "pioneer": "not_legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "not_legal",
+        "tlr": "not_legal",
+        "vintage": "legal"
+      },
+      "loyalty": null,
+      "mana_cost": "{4}{B}{R}",
+      "name": "Drach'Nyen",
+      "oracle_id": "aaf4a72b-9606-4d8c-a286-fbce4aa08f97",
+      "oracle_text": "Echo of the First Murder \u2014 When Drach'Nyen enters, exile up to one target creature.\nDaemon Sword \u2014 Equipped creature has menace and gets +X/+0, where X is the exiled card's power.\nEquip {2} ({2}: Attach to target creature you control. Equip only as a sorcery.)",
+      "power": null,
+      "produced_mana": [],
+      "released_at": "2022-10-07",
+      "toughness": null,
+      "type_line": "Legendary Artifact \u2014 Equipment"
+    },
+    {
+      "cmc": 7.0,
+      "color_identity": [
+        "U"
+      ],
+      "colors": [
+        "U"
+      ],
+      "defense": null,
+      "keywords": [
+        "Imprint"
+      ],
+      "layout": "normal",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "not_legal",
+        "commander": "legal",
+        "competitivebrawl": "not_legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "not_legal",
+        "historic": "not_legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "legal",
+        "pioneer": "not_legal",
+        "predh": "legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "not_legal",
+        "tlr": "not_legal",
+        "vintage": "legal"
+      },
+      "loyalty": null,
+      "mana_cost": "{6}{U}",
+      "name": "Phyrexian Ingester",
+      "oracle_id": "ec9c35f2-6a68-45e7-a86e-9f5af9fe28fc",
+      "oracle_text": "Imprint \u2014 When this creature enters, you may exile target nontoken creature.\nThis creature gets +X/+Y, where X is the exiled creature card's power and Y is its toughness.",
+      "power": "3",
+      "produced_mana": [],
+      "released_at": "2011-05-13",
+      "toughness": "3",
+      "type_line": "Creature \u2014 Phyrexian Beast"
+    }
   ],
   "rulings": [
     {
@@ -92,6 +194,42 @@
       "source": "wotc",
       "published_at": "2006-09-25",
       "comment": "If Pull from Eternity affects a card that\u2019s haunting a creature, the haunt effect ends."
+    },
+    {
+      "oracle_id": "aaf4a72b-9606-4d8c-a286-fbce4aa08f97",
+      "source": "wotc",
+      "published_at": "2022-10-07",
+      "comment": "If more than one card is exiled by Drach'Nyen, usually because its triggered ability was copied one or more times, X is the total power of the exiled cards."
+    },
+    {
+      "oracle_id": "aaf4a72b-9606-4d8c-a286-fbce4aa08f97",
+      "source": "wotc",
+      "published_at": "2022-10-07",
+      "comment": "If the exiled card's power is determined by a characteristic-defining ability, usually denoted by a \"*\" in the power/toughness box, that ability applies in exile and should be used to determine the value of X."
+    },
+    {
+      "oracle_id": "aaf4a72b-9606-4d8c-a286-fbce4aa08f97",
+      "source": "wotc",
+      "published_at": "2022-10-07",
+      "comment": "If the exiled card doesn't have a printed power, perhaps because it was a noncreature permanent that was only a creature on the battlefield due to another effect, X is 0."
+    },
+    {
+      "oracle_id": "ec9c35f2-6a68-45e7-a86e-9f5af9fe28fc",
+      "source": "wotc",
+      "published_at": "2016-06-08",
+      "comment": "If the card in exile isn't a creature card (perhaps because it was a land that was temporarily a creature while on the battlefield), Phyrexian Ingester doesn't get a bonus."
+    },
+    {
+      "oracle_id": "ec9c35f2-6a68-45e7-a86e-9f5af9fe28fc",
+      "source": "wotc",
+      "published_at": "2016-06-08",
+      "comment": "Phyrexian Ingester will get bonuses based on the card's power and toughness in exile. Counters, Auras, and Equipment it had on it before it was exiled won't add to those numbers."
+    },
+    {
+      "oracle_id": "ec9c35f2-6a68-45e7-a86e-9f5af9fe28fc",
+      "source": "wotc",
+      "published_at": "2016-06-08",
+      "comment": "Abilities that define a creature's power and toughness apply while that card is in exile, but abilities that add or subtract from it don't. For example, the ability of Battle Squadron applies to determine Phyrexian Ingester's power and toughness, but the ability of Werebear doesn't. Phyrexian Ingester's power and toughness are constantly updated if the exiled card's power and/or toughness change."
     }
   ],
   "source": "Pinned public linked exile characteristics and removal witnesses"

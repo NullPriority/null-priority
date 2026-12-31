@@ -8,8 +8,8 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
-from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .context import SemanticNodeError, shared_plus_minus_counter_delta
+from .state_access import resolve_state as _resolve_state
 
 
 # === p2_b3_18_runtime ===
@@ -86,23 +86,30 @@ def _is_creature_card_in_graveyard(engine: Any, card: Any) -> bool:
 
 
 def _effective_power(engine: Any, card: Any) -> int:
-    try:
-        raw = engine._numeric_stat(card.object_id, "power")
-        if isinstance(raw, int) and not isinstance(raw, bool):
-            return raw
-    except Exception:
-        pass
-    try:
-        effective = engine._effective_card_data(card)
-        raw_p = effective.get("power")
-        if isinstance(raw_p, int) and not isinstance(raw_p, bool):
-            return raw_p
-        if isinstance(raw_p, str):
-            stripped = raw_p.strip()
-            if stripped.lstrip("-").isdigit():
-                return int(stripped)
-    except Exception:
-        pass
+    if card is None or engine is None:
+        return 0
+    def _parse_int(val: Any) -> int | None:
+        if isinstance(val, bool) or val is None:
+            return None
+        if isinstance(val, int):
+            return val
+        if isinstance(val, str) and (s := val.strip()).lstrip("-").isdigit() and s not in ("", "-"):
+            return int(s)
+        return None
+    oid = getattr(card, "object_id", None)
+    if oid is not None and callable(fn := getattr(engine, "_numeric_stat", None)):
+        try:
+            if (v := _parse_int(fn(oid, "power"))) is not None:
+                return v
+        except Exception:
+            pass
+    if callable(fn := getattr(engine, "_effective_card_data", None)):
+        try:
+            eff = fn(card)
+            if isinstance(eff, Mapping) and (v := _parse_int(eff.get("power"))) is not None:
+                return v
+        except Exception:
+            pass
     return 0
 
 
@@ -631,15 +638,18 @@ def legal_graveyard_creatures(host_or_query: Any, actor: str) -> tuple[str, ...]
 
 def legal_controlled_creatures(host_or_query: Any, actor: str) -> tuple[str, ...]:
     state = _resolve_state(host_or_query)
+    cards = getattr(state, "cards", None) or {}
+    players = getattr(state, "players", None) or {}
     refs: list[str] = []
-    for player in state.players.values():
-        for oid in player.zones.get("battlefield", ()):
-            card = state.cards.get(oid)
+    for p in players.values():
+        for oid in p.zones.get("battlefield", ()):
+            card = cards.get(oid)
             if card is None:
                 continue
-            controller = card.controller or card.owner
-            if controller == actor and is_creature_card(card, host_or_query):
-                refs.append(card.ref)
+            ref = str(getattr(card, "ref", "") or "")
+            ctrl = str(getattr(card, "controller", None) or getattr(card, "owner", "") or "")
+            if ref and ctrl == actor and is_creature_card(card, host_or_query):
+                refs.append(ref)
     return tuple(refs)
 
 
@@ -647,14 +657,17 @@ def legal_battlefield_creatures(
     host_or_query: Any, *, exclude_ref: str | None = None
 ) -> tuple[str, ...]:
     state = _resolve_state(host_or_query)
+    cards = getattr(state, "cards", None) or {}
+    players = getattr(state, "players", None) or {}
     refs: list[str] = []
-    for player in state.players.values():
-        for oid in player.zones.get("battlefield", ()):
-            card = state.cards.get(oid)
-            if card is None or (exclude_ref and card.ref == exclude_ref):
+    for p in players.values():
+        for oid in p.zones.get("battlefield", ()):
+            card = cards.get(oid)
+            if card is None:
                 continue
-            if is_creature_card(card, host_or_query):
-                refs.append(card.ref)
+            ref = str(getattr(card, "ref", "") or "")
+            if ref and not (exclude_ref and ref == exclude_ref) and is_creature_card(card, host_or_query):
+                refs.append(ref)
     return tuple(refs)
 
 
@@ -737,10 +750,7 @@ def get_effective_creature_power(host_or_query: Any, card: Any) -> int:
             base = int(raw)
         except ValueError:
             base = 0
-    counters = getattr(card, "counters", None) or {}
-    plus = int(counters.get("+1/+1", 0) or 0)
-    minus = int(counters.get("-1/-1", 0) or 0)
-    return base + plus - minus
+    return base + shared_plus_minus_counter_delta(card)
 
 
 def _get_behold_rider(host_or_query: Any, actor: str, stack_ref: str) -> dict[str, Any] | None:

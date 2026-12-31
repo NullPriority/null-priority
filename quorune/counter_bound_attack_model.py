@@ -4,7 +4,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from .continuous_effect_model import ContinuousEffectDuration, ContinuousObjectIdentity
+from .continuous_effect_values import ContinuousEffectDuration, ContinuousObjectIdentity
 from .counter_names import normalized_counter_name
 
 

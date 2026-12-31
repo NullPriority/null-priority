@@ -30,6 +30,7 @@ from quorune.semantic_choices.model import (
     SemanticChoiceError,
 )
 from quorune.semantic_choices.object_selection import PutTypedCardFromHandHandler
+from tests.fake_query_host_support import RowsQueryStub
 
 
 def _row(
@@ -64,7 +65,7 @@ def _row(
     )
 
 
-class _StubQuery:
+class _StubQuery(RowsQueryStub):
     def __init__(
         self,
         *,
@@ -76,30 +77,11 @@ class _StubQuery:
         self._battlefield = battlefield
         self._hand = hand
         self._library = library
-        self.active_seats = active_seats
-
-    def objects(self, *, zones, controller=None, owner=None):
-        pool: list[ObjectQueryResult] = []
-        if "battlefield" in zones:
-            pool.extend(self._battlefield)
-        if "hand" in zones:
-            pool.extend(self._hand)
-        if "library" in zones:
-            pool.extend(self._library)
-        result = []
-        for row in pool:
-            if controller is not None and row.controller != controller:
-                continue
-            if owner is not None and row.owner != owner:
-                continue
-            result.append(row)
-        return tuple(result)
-
-    def object(self, ref: str, *, zones) -> ObjectQueryResult | None:
-        for row in self.objects(zones=zones):
-            if row.ref == ref:
-                return row
-        return None
+        super().__init__(
+            (*battlefield, *hand, *library),
+            active_seats=active_seats,
+            return_tuple=True,
+        )
 
 
 def _pinned_db() -> CardDatabase | None:

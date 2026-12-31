@@ -1,11 +1,11 @@
 import { useEffect, useId, useMemo, useState } from "react";
-import { api, type DeckPreflight, type DeckTileData, type FollowedDeck, type PreconReadiness, type PreconReadinessStatus, type PreconSummary, type RoomDeckSource, type SavedDeck } from "./api";
-import { cardImageUrl } from "./CardSurface";
+import { api, type DeckPreflight, type DeckTileData, type FollowedDeck, type PreconReadinessStatus, type PreconSummary, type RoomDeckSource, type SavedDeck } from "./api";
+import { compactReadinessBadge, DeckChoice } from "./deckLibrary/DeckChoice";
+import { useDeckDiscovery } from "./deckLibrary/useDeckDiscovery";
 import { savedDeckOptionLabel } from "./deckOptionLabel";
-import { preconReadinessDetail, preconReadinessLabel } from "./preconFilters";
 
 const collections = ["saved", "followed", "liked", "discover", "precon"] as const;
-type Collection = typeof collections[number];
+export type Collection = typeof collections[number];
 const names = { saved: "Saved", followed: "Followed", liked: "Liked", discover: "Discover", precon: "Precons" };
 const pageSize = 24;
 
@@ -49,70 +49,12 @@ export function preconOptions(items: PreconSummary[]): DeckTileData[] {
   }));
 }
 
-function compactReadinessBadge(readiness: PreconReadiness): string {
-  if (readiness.status === "ready") return "Fully covered";
-  if (readiness.status === "unresolved") return "Unresolved";
-  if (readiness.status === "unsupported") return "Needs rules";
-  if (readiness.affected_card_count === 1) return "1 needs review";
-  if (readiness.affected_card_count > 0) return readiness.affected_card_count + " need review";
-  return "Partial";
-}
-
 const readinessFilters: readonly { value: "" | PreconReadinessStatus; label: string }[] = [
   { value: "", label: "All" },
   { value: "ready", label: "Ready" },
   { value: "partial", label: "Partial" },
   { value: "unsupported", label: "Needs rules" },
 ];
-
-// Discover is paged by the server. Never show results for an older query while typing.
-function useDiscovery(active: boolean, query: string, page: number) {
-  const [attempt, retry] = useState(0);
-  const [result, setResult] = useState<{ key: string; decks: DeckTileData[]; more: boolean; failed?: boolean }>();
-  const key = new URLSearchParams({ query: query.trim(), page: String(page + 1) }).toString();
-  useEffect(() => {
-    if (!active) return;
-    const controller = new AbortController();
-    const { signal } = controller;
-    const timer = window.setTimeout(async () => {
-      try {
-        const { decks, has_more } = await api.publicDecks(new URLSearchParams(key), signal);
-        if (!signal.aborted) setResult({ key, decks: decks.map(deck => ({ ...deck, id: "discover:" + deck.id })), more: has_more });
-      } catch {
-        if (!signal.aborted) setResult({ key, decks: [], more: false, failed: true });
-      }
-    }, query.trim() ? 220 : 0);
-    return () => { window.clearTimeout(timer); controller.abort(); };
-  }, [active, key, attempt]);
-  return { data: result?.key === key ? result : undefined, retry: () => { setResult(undefined); retry(n => n + 1); } };
-}
-
-function DeckChoice({ deck, selected, busy, choose }: {
-  deck: DeckTileData; selected: boolean; busy: boolean; choose: (id: string) => void;
-}) {
-  const meta = deck.id.startsWith("precon:") ? "" : [deck.creator, deck.bracket && "Bracket " + deck.bracket].filter(Boolean).join(" · ");
-  const badge = deck.readiness ? compactReadinessBadge(deck.readiness) : "";
-  const tooltip = deck.readiness?.status === "unsupported" ? "Full card coverage could not be verified." : deck.readiness
-    ? deck.name + " — " + preconReadinessLabel(deck.readiness.status) + ": " + preconReadinessDetail(deck.readiness)
-    : savedDeckOptionLabel(deck);
-  return <button type="button" className="room-deck-choice" aria-pressed={selected}
-    disabled={busy} onClick={() => choose(deck.id)} title={tooltip}>
-    <span className="room-deck-choice-art" aria-hidden="true">
-      {deck.commander_art?.map(({ cid, name }) => <img key={cid} alt="" loading="lazy"
-        src={cardImageUrl({ n: name, cid }, "art_crop")} onError={event => { event.currentTarget.hidden = true; }} />)}
-    </span>
-    <span className="room-deck-choice-copy">
-      <strong>{deck.name}</strong>
-      {deck.commanders?.length > 0 && <small>{deck.commanders.join(" · ")}</small>}
-      {(meta || badge) && <small className="room-deck-choice-meta">
-        {meta}
-        {meta && badge ? " · " : ""}
-        {badge && <span className={"precon-readiness-badge precon-readiness-" + deck.readiness!.status}
-          title={tooltip}>{badge}</span>}
-      </small>}
-    </span>
-  </button>;
-}
 
 export function PreconSwap({ id, busy, value, onChange }: {
   id: string; busy: boolean; value: string; onChange: (commander: string) => void;
@@ -181,7 +123,7 @@ export function RoomDeckPicker({ library, selectedId, onChoose, busy, meridian, 
   const gallery = active === "precon";
   useEffect(() => { onBrowsePrecons?.(gallery); }, [gallery, onBrowsePrecons]);
   const discover = active === "discover";
-  const { data, retry } = useDiscovery(discover, query, page);
+  const { data, retry } = useDeckDiscovery(discover, query, page);
   const decks = discover ? data?.decks ?? [] : local[active];
   const fetching = discover ? !data : loading[active];
   const terms = query.trim().toLowerCase().split(/\s+/);

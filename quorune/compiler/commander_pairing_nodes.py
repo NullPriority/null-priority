@@ -20,8 +20,9 @@ from ..ability_fragments import (
 from ..rules.capabilities import CapabilityRegistry
 from ..rules.source_references import SourceReferenceSpec, source_self_permanent_type
 from .dependency_gate import dependency_gate, explicit_capability_gate
-from .ir_model import OracleNode, OracleResidual, SourceSpan, append_residual
+from .ir_model import OracleNode, OracleResidual, SourceSpan
 from .oracle_source_text import is_standalone_parenthetical_reminder
+from .descriptor_template_common import descriptor_envelope
 
 
 def has_printed_commander_permission(text: str, *, source_name: str) -> bool:
@@ -70,16 +71,14 @@ def commander_pairing_keyword_node(
             ),
         )
     )
-    closure = gate.closure
     partner = partner_with_spec_for_material_line(material_line)
     handlers = (
         (
-            {
-                "handler_id": PARTNER_WITH_FRAGMENT_HANDLER_ID,
-                "schema_version": 1,
-                "event": COMMANDER_PAIRING_EVENT,
-                "fragment": ability_fragment_to_dict(partner),
-            },
+            descriptor_envelope(
+                PARTNER_WITH_FRAGMENT_HANDLER_ID,
+                COMMANDER_PAIRING_EVENT,
+                fragment=ability_fragment_to_dict(partner),
+            ),
         )
         if kind is CommanderPairingKind.PARTNER_WITH and partner is not None
         else ()
@@ -179,7 +178,6 @@ def partner_with_keyword_nodes(
             ),
         )
     )
-    closure = gate.closure
     search = OracleNode(
         node_id=f"{node_id}:search",
         kind="triggered_ability",

@@ -1,5 +1,4 @@
 """CR 613 event ordering, dependency boundaries and repeated evaluation."""
-from common import ROOT
 from dataclasses import replace
 from types import SimpleNamespace
 import unittest

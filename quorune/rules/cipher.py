@@ -3,7 +3,7 @@ from ..cipher_model import CipherEncoding, CIPHER_LINK_FIELD
 from ..continuous_effect_model import ContinuousObjectIdentity, Layer
 from ..errors import GameRuleError
 from ..zone_transitions import ZoneTransitionOwner
-from ..cipher_model import CIPHER_GRANT_HANDLER, CIPHER_TRIGGER_KEY, CIPHER_CAPABILITY
+from ..cipher_model import CIPHER_GRANT_HANDLER, CIPHER_TRIGGER_KEY
 
 
 def current_cipher_encoding(state, card):

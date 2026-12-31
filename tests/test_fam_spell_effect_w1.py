@@ -2,22 +2,16 @@ from __future__ import annotations
 
 import scenario_protocol_fixture as scenario
 import json
-import os
-from pathlib import Path
-import tempfile
 import unittest
 
-from common import keep_all, make_session, pass_current
-from quorune.carddb import CardDatabase
+from common import keep_all, make_session
 from quorune.compiler.main_phase_combats import controlled_attacker_combat_template
-from quorune.deck import DeckDefinition, DeckEntry
-from quorune.model import CardInstance, GameState
+from quorune.model import CardInstance
 from quorune.oracle_ir import compile_oracle_card, register_generated_programs
-from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.turn_history import record_creature_attack_history
-from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
+from tests.engine_card_fixture_support import assert_matches_pinned_if_available, drain_stack_until_choice, put_named_card
+from runtime_assertion_support import assert_state_dict_roundtrip_hash
 
 
 _FIXTURE_CARDS = [
@@ -181,6 +175,14 @@ _COMBAT_LINE = (
 class FamilySpellEffectWave1Tests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
+        import json
+        import tempfile
+        from pathlib import Path
+        from quorune.carddb import CardDatabase
+        from quorune.deck import DeckDefinition, DeckEntry
+        from quorune.rules.capabilities import load_default_capability_registry
+        from scripts.build_test_database import build_fixture_database
+
         cls._tmpdir = tempfile.TemporaryDirectory()
         root = Path(cls._tmpdir.name)
         fixture_path = root / "fam-se-w1-cards.json"
@@ -194,35 +196,26 @@ class FamilySpellEffectWave1Tests(unittest.TestCase):
         cls.registry = load_default_capability_registry()
         cls.deck = DeckDefinition(
             "fam-se-w1",
-            [
-                DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-                DeckEntry("Plains", 99),
-            ],
+            [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 99)],
             ["Isamaru, Hound of Konda"],
         )
 
     tearDownClass = native_database_teardown(temporary_attribute='_tmpdir')
 
     def _assert_matches_pinned_if_available(self, name: str) -> None:
-        pinned = os.environ.get("QUORUNE_PINNED_CARD_DB")
-        if not pinned or not Path(pinned).exists():
-            return
-        with CardDatabase(Path(pinned)) as real_db:
-            real = real_db.lookup(name, fuzzy=False)
-            local = self.db.lookup(name, fuzzy=False)
-            self.assertEqual(real.oracle_id, local.oracle_id)
-            self.assertEqual(real.mana_cost, local.mana_cost)
-            self.assertEqual(real.type_line, local.type_line)
-            self.assertEqual(real.oracle_text, local.oracle_text)
+        assert_matches_pinned_if_available(
+            self,
+            self.db.lookup(name, fuzzy=False),
+            fields=("oracle_id", "mana_cost", "type_line", "oracle_text"),
+        )
 
-    def _make_game(self, seed: int, *card_names: str):
+    def _make_game(self, seed: int, *records):
         session = make_session(self.db, self.deck, self.deck, seed=seed, players=4)
         keep_all(session)
-        records = [self.db.lookup(name, fuzzy=False) for name in card_names]
         register_generated_programs(
             self.db,
             session.engine.semantics,
-            records,
+            list(records),
             trust_level="trusted",
             capability_registry=self.registry,
             capability_profile="commander_review",
@@ -236,41 +229,13 @@ class FamilySpellEffectWave1Tests(unittest.TestCase):
         return session
 
     def _put_card(self, session, name: str, *, owner: str, zone: str, ref: str, tapped: bool = False) -> CardInstance:
-        record = self.db.lookup(name, fuzzy=False)
-        engine = session.engine
-        oid = f"famse1-{ref}"
-        card = CardInstance(
-            object_id=oid,
-            oracle_id=record.oracle_id,
-            printed_name=record.name,
-            owner=owner,
-            controller=owner,
-            zone=zone,
-            ref=ref,
-            tapped=tapped,
-        )
-        engine.state.cards[oid] = card
-        engine.state.players[owner].zones[zone].append(oid)
-        if zone == "battlefield":
-            engine._reset_zone_change(card, "battlefield")
-        return card
+        return put_named_card(session, "famse1", self.db.lookup(name, fuzzy=False), owner=owner, zone=zone, ref=ref, tapped=tapped)
 
     def _drain_stack(self, session) -> None:
-        engine = session.engine
-        for _ in range(40):
-            if not engine.state.stack:
-                return
-            decision = engine.state.pending_decision
-            if decision is not None and decision.kind != "priority":
-                return
-            if not session.pending_principals():
-                engine._issue_priority(engine.state.priority_player or engine.state.active_player)
-            pass_current(session)
+        drain_stack_until_choice(session)
 
     def _assert_state_roundtrip(self, session) -> None:
-        before_hash = authoritative_state_hash(session.engine.state)
-        restored = GameState.from_dict(session.engine.state.to_dict())
-        self.assertEqual(before_hash, authoritative_state_hash(restored))
+        assert_state_dict_roundtrip_hash(self, session)
 
     def _record_attacker(self, engine, attacker: CardInstance, *, defender: str = "B") -> None:
         record_creature_attack_history(engine, attacker, {"target": defender, "kind": "player"})
@@ -309,7 +274,7 @@ class FamilySpellEffectWave1Tests(unittest.TestCase):
         self.assertIsNone(controlled_attacker_combat_template("Untap all creatures."))
 
     def test_famse1_fury_of_the_horde_alt_cost_untaps_only_attackers_and_schedules_phases(self) -> None:
-        session = self._make_game(4101, "Fury of the Horde")
+        session = self._make_game(4101, self.db.lookup("Fury of the Horde", fuzzy=False))
         engine = session.engine
         attacker = self._put_card(session, "Raging Goblin", owner="A", zone="battlefield", ref="atk-gob", tapped=True)
         bystander = self._put_card(session, "Grizzly Bears", owner="A", zone="battlefield", ref="stay-bear", tapped=True)
@@ -354,7 +319,7 @@ class FamilySpellEffectWave1Tests(unittest.TestCase):
         self._assert_state_roundtrip(session)
 
     def test_famse1_waves_of_aggression_retrace_untaps_attackers_and_schedules_phases(self) -> None:
-        session = self._make_game(4102, "Waves of Aggression")
+        session = self._make_game(4102, self.db.lookup("Waves of Aggression", fuzzy=False))
         engine = session.engine
         attacker = self._put_card(session, "Raging Goblin", owner="A", zone="battlefield", ref="atk-w", tapped=True)
         bystander = self._put_card(session, "Grizzly Bears", owner="A", zone="battlefield", ref="stay-w", tapped=True)

@@ -30,3 +30,27 @@ def build_attachment_scene(stack):
     fixture.assertEqual(("aura.entry", ["A"]), (decision.kind, decision.actors))
     fixture.assert_hidden(game, private)
     return game
+
+
+def build_stonehewer_scene(stack):
+    """Seed priority only. The signed-in player must activate and make both choices."""
+    from test_fixed_attachment_actions import EquipmentSearchAttachmentTests
+
+    class SearchFixture(EquipmentSearchAttachmentTests):
+        pass
+
+    SearchFixture.setUpClass()
+    stack.callback(SearchFixture.tearDownClass)
+    fixture = SearchFixture()
+    game = fixture.session(701_230_147)
+    giant = fixture.add(game.engine, "Stonehewer Giant", ref="A91")
+    giant.acquired_control_turn_count = -1
+    fixture.add(game.engine, "Elvish Lookout", ref="A92")
+    fixture.add(game.engine, "Tel-Jilad Chosen", ref="A93")
+    fixture.add(game.engine, "Grizzly Bears", seat="B", ref="B91")
+    fixture.add(game.engine, "Stormrider Rig", zone="library", ref="A94")
+    fixture.add(game.engine, "Unsummon", zone="library", ref="A95")
+    fixture.assert_closed(game, giant)
+    fixture.prepare(game, mana={"W": 1, "C": 1})
+    fixture.checkpoint(game)
+    return game

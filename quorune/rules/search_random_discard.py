@@ -18,6 +18,7 @@ from ..random_discard import (
     random_discard_node_capabilities,
 )
 from ..replacement.immutable import thaw_value
+from .spell_closure_common import is_unconditional_direct_spell_program
 from .effect_shape_walkers import nested_effects
 from .library_order_shapes import fixed_library_order_capabilities
 
@@ -92,10 +93,6 @@ def private_search_random_discard_runtime_dependencies(program):
     dependencies = private_search_random_discard_node_capabilities(
         effects=program.effects, target_schema=program.target_schema, mechanic_ids=program.coverage,
     )
-    if (
-        not dependencies or (program.event, program.active_zone) != ("resolve", "stack")
-        or not program.ability_id.startswith("spell:") or program.handlers
-        or program.cost_schema is not None or program.event_condition is not None
-    ):
+    if not dependencies or not is_unconditional_direct_spell_program(program):
         raise ValueError("Private search and random discard require their complete printed spell resolution")
     return dependencies

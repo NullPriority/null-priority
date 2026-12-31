@@ -4,18 +4,24 @@ Bundles: p2_b2_21_runtime, p2_b4_03_runtime
 """
 from __future__ import annotations
 
+from .op_guarded_effect_binder import make_op_dispatch_binder
+
 from dataclasses import dataclass
 from typing import Any, Mapping
 import copy
 
-from .context import ReadOnlyHandlerContext, SemanticNodeError
+from .context import ReadOnlyHandlerContext, SemanticNodeError, shared_require_version_flag
 from .intents import IntentPlan
-from .semantic_runtime_helpers_02 import shared_program_has_op_458e1482 as _program_has_op
-from ..characteristic_evaluation import type_parts
+def _program_has_op(program: Any, op: str) -> bool:
+    if program is None:
+        return False
+    effects = getattr(program, "effects", ()) or ()
+    return any(isinstance(e, Mapping) and e.get("op") == op for e in effects)
+from ..characteristic_evaluation import effective_type_line, type_parts
 from ..rules.p2_common import apnap_order
-from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
+from .state_access import resolve_state as _resolve_state
+from .stack_item_queries import require_current_resolving_item as _require_current_resolving_item
+from ..characteristic_evaluation import shared_is_historic_type_line
 
 
 # === p2_b2_21_runtime ===
@@ -93,20 +99,7 @@ P2_B2_21_OPS: frozenset[str] = frozenset({
 # ---------------------------------------------------------------------------
 
 
-def _require_resolving_item(sink: Any, stack_ref: str, actor: str, label: str) -> Any:
-    item = next(
-        (
-            entry
-            for entry in reversed(sink.state.stack)
-            if entry.ref == stack_ref
-            and entry.controller == actor
-            and entry.context.get("currently_resolving") is True
-        ),
-        None,
-    )
-    if item is None:
-        raise SemanticNodeError(f"{label} requires its current resolving stack item")
-    return item
+from .stack_item_queries import require_matching_resolving_item as _require_resolving_item
 
 
 
@@ -663,16 +656,7 @@ class NyssaReflexiveResolveHandler:
 
 def is_historic_type_line(type_line: str | None) -> bool:
     """Return True iff ``type_line`` is historic (CR 700.6: artifact, legendary, or Saga)."""
-    if not type_line:
-        return False
-    from ..characteristic_evaluation import type_parts
-
-    card_types, subtypes, supertypes = type_parts(str(type_line))
-    return (
-        "artifact" in {v.casefold() for v in card_types}
-        or "legendary" in {v.casefold() for v in supertypes}
-        or "saga" in {v.casefold() for v in subtypes}
-    )
+    return shared_is_historic_type_line(type_line)
 
 
 def historic_spells_cast_this_turn(state: Any, seat: str) -> int:
@@ -762,19 +746,13 @@ class PeriBrownHistoricConvokeHandler:
 # ---------------------------------------------------------------------------
 
 
-def bind_p2_b2_21_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op == LEELA_OP:
-        return bind_leela_add_counter_effect(host, item, raw_effect)
-    if op in (NYSSA_SACRIFICE_OP, NYSSA_CHOOSE_TARGETS_OP, NYSSA_REFLEXIVE_OP):
-        return bind_nyssa_effect(host, item, raw_effect)
-    if op == PERI_BROWN_OP:
-        return dict(raw_effect)
-    return None
+bind_p2_b2_21_effect = make_op_dispatch_binder({
+    LEELA_OP: bind_leela_add_counter_effect,
+    NYSSA_SACRIFICE_OP: bind_nyssa_effect,
+    NYSSA_CHOOSE_TARGETS_OP: bind_nyssa_effect,
+    NYSSA_REFLEXIVE_OP: bind_nyssa_effect,
+    PERI_BROWN_OP: lambda _host, _item, raw_effect: dict(raw_effect),
+})
 
 
 P2_B2_21_INTENT_TYPES: tuple[type, ...] = (
@@ -870,71 +848,66 @@ def _active_seats_in_apnap_order(host_or_query: Any, start_seat: str | None = No
 def _top_library_card(host_or_query: Any, player: str) -> Any | None:
     """Return the top card of ``player``'s library (``library[-1]``), or ``None``."""
     state = _resolve_state(host_or_query)
-    player_state = state.players.get(player)
-    if player_state is None:
+    if state is None:
         return None
-    library = player_state.zones.get("library", ())
-    if not library:
+    cards = getattr(state, "cards", None) or {}
+    players = getattr(state, "players", None)
+    pstate = players.get(player) if isinstance(players, Mapping) else None
+    if pstate is None:
         return None
-    return state.cards.get(library[-1])
+    zones = getattr(pstate, "zones", None)
+    lib = (zones or {}).get("library")
+    if not lib:
+        return None
+    return cards.get(lib[-1])
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    eff = getattr(host_or_query, "_effective_card_data", None)
-    if callable(eff):
-        data = eff(card)
-        if isinstance(data, Mapping):
-            tl = data.get("type_line")
-            if isinstance(tl, str) and tl.strip():
-                return tl
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        tl = ann.get("type_line")
-        if isinstance(tl, str) and tl.strip():
-            return tl
-    printed_tl = getattr(card, "type_line", None)
-    if isinstance(printed_tl, str) and printed_tl.strip():
-        return printed_tl
-    db = getattr(host_or_query, "db", None) or getattr(host_or_query, "card_db", None)
-    if db is not None and getattr(card, "oracle_id", None):
-        try:
-            rec = db.by_oracle_id(card.oracle_id)
-            if rec is not None and getattr(rec, "type_line", None):
-                return str(rec.type_line)
-        except Exception:
-            pass
-    return ""
+    return effective_type_line(host_or_query, card)
+
+
+from .card_type_queries import is_creature_card_checked
 
 
 def _is_creature_card(host_or_query: Any, card: Any) -> bool:
-    tl = _card_type_line(host_or_query, card)
-    if not tl:
-        return False
-    types, _, _ = type_parts(tl)
-    return "creature" in {t.lower() for t in types}
+    return is_creature_card_checked(host_or_query, card, type_line_fn=_card_type_line, type_parts_fn=type_parts)
 
 
 def card_mana_value(host_or_query: Any, card: Any) -> int:
     """Return the nonnegative integer mana value of ``card``."""
-    eff = getattr(host_or_query, "_effective_card_data", None)
-    if callable(eff):
-        data = eff(card)
-        if isinstance(data, Mapping) and data.get("mana_value") is not None:
-            return max(0, int(data["mana_value"]))
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping) and ann.get("mana_value") is not None:
-        return max(0, int(ann["mana_value"]))
-    direct = getattr(card, "mana_value", None)
-    if direct is not None:
-        return max(0, int(direct))
-    db = getattr(host_or_query, "db", None) or getattr(host_or_query, "card_db", None)
-    if db is not None and getattr(card, "oracle_id", None):
+    if card is None:
+        return 0
+    def _num(val: Any) -> int | None:
+        if not isinstance(val, bool) and isinstance(val, (int, float)):
+            return max(0, int(val))
+        return None
+    if callable(fn := getattr(host_or_query, "_effective_card_data", None)):
         try:
-            rec = db.by_oracle_id(card.oracle_id)
-            if rec is not None and getattr(rec, "mana_value", None) is not None:
-                return max(0, int(rec.mana_value))
+            data = fn(card)
+            if isinstance(data, Mapping) and (n := _num(data.get("mana_value"))) is not None:
+                return n
         except Exception:
             pass
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping) and (n := _num(ann.get("mana_value"))) is not None:
+        return n
+    if (n := _num(getattr(card, "mana_value", None))) is not None:
+        return n
+    db = getattr(host_or_query, "db", None)
+    if db is None:
+        db = getattr(host_or_query, "card_db", None)
+    if db is not None:
+        oid = getattr(card, "oracle_id", None)
+        for mname, arg in (("by_oracle_id", oid), ("lookup_oracle_id", oid), ("lookup", getattr(card, "printed_name", None))):
+            if arg and callable(lfn := getattr(db, mname, None)):
+                try:
+                    row = lfn(str(arg))
+                    if row is not None:
+                        val = row.get("mana_value") if isinstance(row, Mapping) else getattr(row, "mana_value", None)
+                        if (n := _num(val)) is not None:
+                            return n
+                except Exception:
+                    pass
     return 0
 
 
@@ -1249,8 +1222,7 @@ def bind_p2_b4_03_effect(
     op = raw_effect.get("op")
     if op not in P2_B4_03_OPS:
         return None
-    if raw_effect.get("p2_b4_03_version") != 1:
-        raise SemanticNodeError(f"Invalid p2_b4_03_version for op {op!r}")
+    shared_require_version_flag(raw_effect, "p2_b4_03_version", op, prefix="Invalid", op_label="op ", repr_op=True)
 
     bound = dict(raw_effect)
     bound["_actor"] = item.controller

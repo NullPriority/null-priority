@@ -9,7 +9,7 @@ else:
     from test_life_effect_runtime import _Host
 from quorune.effect_runtime import life_effects
 from quorune.effect_runtime.life_total_setting import LifeRecipientRequired, LifeRecipientSelection
-from quorune.effect_runtime.player_life_exchange import _resolve_pair
+from quorune.effect_runtime.life_effects import _resolve_pair
 from quorune.errors import GameRuleError
 from quorune.life_gain_permission import LifeGainPermissionSnapshot
 from quorune.life_total_setting_model import LifeTotalValueSpec
@@ -114,7 +114,7 @@ class PooledSettingTests(unittest.TestCase):
 
     def test_exchange_checks_teammate_denial_and_divergence(self):
         host = table()
-        with patch("quorune.effect_runtime.player_life_exchange.collect_life_gain_permissions",
+        with patch("quorune.effect_runtime.life_effects.collect_life_gain_permissions",
                    return_value=LifeGainPermissionSnapshot(("D",))):
             self.assertIsNone(exchange(host, ("A", "C")))
         self.assertEqual((20, 20, 10, 10), totals(host))

@@ -4,12 +4,23 @@ from __future__ import annotations
 
 from dataclasses import replace
 from . import regex_working_set as re
-from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..state_trigger_model import (
     PublicStateTriggerSpec, STATE_TRIGGER_EVENT, STATE_TRIGGER_MECHANIC,
     SOURCE_POWER_SACRIFICE_VERSION, source_power_threshold,
     SOURCE_COUNTER_EXILE_VERSION, source_incarnation_threshold,
     SOURCE_CHARGE_WIN_VERSION, source_charge_win_threshold,
+    OPPONENT_CREATURE_POWER_VERSION,
+    ANY_PLAYER_EMPTY_HAND_VERSION, any_player_empty_hand_condition,
+    OPPONENT_LIFE_AT_MOST_VERSION, opponent_life_at_most_condition,
+    CONTROLLER_LIFE_AT_MOST_VERSION, controller_life_at_most_condition,
+)
+from ..creature_subtypes import canonical_creature_subtype
+from ..resolution_characteristic_model import (
+    CHARACTERISTIC_OPERATION,
+    INDEFINITE_SOURCE_ANIMATION_MECHANIC,
+    INDEFINITE_SOURCE_ANIMATION_VERSION,
+    FixedResolutionCharacteristicsSpec,
+    IndefiniteSourceAnimationSpec,
 )
 from ..source_maintenance import SourceMaintenanceSpec
 from ..rules.state_triggers import state_trigger_capabilities, source_charge_state_win_effect, source_counter_state_exile_effect
@@ -18,8 +29,7 @@ from ..continuous_conditions import FixedPublicStateConditionSpec,FixedPublicSta
 from ..object_predicate import ObjectQuerySpec
 from ..rules.source_references import SourceReferenceSpec
 from .public_state_queries import fixed_public_state_condition
-from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleNode,append_residual
+from .gated_node import build_gated_triggered_node
 from .upkeep_game_win_nodes import upkeep_game_win_node
 
 
@@ -52,6 +62,60 @@ def _source_power_sacrifice_threshold(text, source_name, type_line):
     return source_power_threshold(int(match["value"]))
 
 
+def _latent_enchantment_state_trigger(material_line: str, type_line: str):
+    if not re.search(r"\benchantment\b", type_line.split("—", 1)[0], re.I):
+        return None
+    match = re.fullmatch(
+        r"When (?P<condition>an opponent controls a creature with power (?P<power>[0-9]+) or greater"
+        r"|a player has no cards in hand"
+        r"|an opponent has (?P<opp_life>[0-9]+) or less life"
+        r"|you have (?P<own_life>[0-9]+) or less life), if this permanent is an enchantment, "
+        r"it becomes a (?P<p>[0-9]{1,2})/(?P<t>[0-9]{1,2}) (?P<subtype>[A-Za-z]+) creature\.",
+        material_line,
+        re.I,
+    )
+    if match is None:
+        return None
+    subtype = canonical_creature_subtype(match["subtype"])
+    if subtype is None:
+        return None
+    if match["power"] is not None:
+        condition = None
+        opponent_power = int(match["power"])
+        version = OPPONENT_CREATURE_POWER_VERSION
+        template = "opponent-creature-power-state-animation-v1"
+    elif match["opp_life"] is not None:
+        condition = opponent_life_at_most_condition(int(match["opp_life"]))
+        opponent_power = None
+        version = OPPONENT_LIFE_AT_MOST_VERSION
+        template = "opponent-life-state-animation-v1"
+    elif match["own_life"] is not None:
+        condition = controller_life_at_most_condition(int(match["own_life"]))
+        opponent_power = None
+        version = CONTROLLER_LIFE_AT_MOST_VERSION
+        template = "controller-life-state-animation-v1"
+    else:
+        condition = any_player_empty_hand_condition()
+        opponent_power = None
+        version = ANY_PLAYER_EMPTY_HAND_VERSION
+        template = "empty-hand-state-animation-v1"
+    settings = FixedResolutionCharacteristicsSpec(
+        card_types=("Creature",),
+        creature_subtypes=(subtype.title(),),
+        retain_types=False,
+        retain_creature_subtypes=False,
+        base_power=int(match["p"]),
+        base_toughness=int(match["t"]),
+    )
+    effect = {
+        "op": CHARACTERISTIC_OPERATION,
+        "schema_version": INDEFINITE_SOURCE_ANIMATION_VERSION,
+        "characteristics": IndefiniteSourceAnimationSpec(settings, None).to_dict(),
+        "card": "$source.zone_object",
+    }
+    return condition, version, opponent_power, template, effect
+
+
 def public_state_trigger_node(*,node_id,line,material_line,span,card_name,type_line,
         capability_registry,capability_profile,residuals):
     if material_line.casefold().startswith(("when a creature with mana value ", "whenever a creature with mana value ")):
@@ -62,8 +126,10 @@ def public_state_trigger_node(*,node_id,line,material_line,span,card_name,type_l
                                         capability_profile=capability_profile, residuals=residuals)
     material = material_line.casefold()
     state_result = None
+    opponent_power = None
     if material.startswith("when ") and ("charge counters" in material or "incarnation counters" in material):
-        from _quorune_rules_native import OutcomeTemplates
+        from ..native_rules import native
+        OutcomeTemplates = native.OutcomeTemplates
 
         state_result = OutcomeTemplates.source_counter_state_result(material_line, type_line)
     if (material == "when there are four or more page counters on this artifact, exile it. if you do, you gain 4 life."
@@ -95,6 +161,14 @@ def public_state_trigger_node(*,node_id,line,material_line,span,card_name,type_l
         template = "source-power-state-sacrifice-v1"
         effect = SourceMaintenanceSpec().effect()
         mechanics = (STATE_TRIGGER_MECHANIC, "fixed-source-maintenance", "cr-603-handling-triggered-abilities")
+    elif (latent := _latent_enchantment_state_trigger(material_line, type_line)) is not None:
+        condition, version, opponent_power, template, effect = latent
+        mechanics = (
+            STATE_TRIGGER_MECHANIC,
+            INDEFINITE_SOURCE_ANIMATION_MECHANIC,
+            "cr-603-handling-triggered-abilities",
+            "cr-611-continuous-effects",
+        )
     else:
         match = re.fullmatch(
             r"When (?P<condition>you control .+?|there are no .+? on the battlefield), sacrifice (?P<source>.+)\.",
@@ -113,14 +187,24 @@ def public_state_trigger_node(*,node_id,line,material_line,span,card_name,type_l
         effect = SourceMaintenanceSpec().effect()
         mechanics = (STATE_TRIGGER_MECHANIC, "fixed-source-maintenance", "cr-603-handling-triggered-abilities")
     try:
-        spec = PublicStateTriggerSpec(condition, schema_version=version)
+        spec = PublicStateTriggerSpec(condition, schema_version=version, opponent_power_at_least=opponent_power)
     except ValueError:
         return None
-    gate=explicit_capabilities_gate(state_trigger_capabilities(spec),capability_registry=capability_registry,capability_profile=capability_profile)
-    residual_ids=gate.blocked_residuals(residuals,text=line,span=span,
-        reason='Public-state trigger lacks its trusted observation or source result owner',)
-    return OracleNode(node_id=node_id,kind='triggered_ability',text=line,span=span,active_zone='battlefield',
-        event=STATE_TRIGGER_EVENT,lowerable=True,exact=not gate.blockers,template_id=template,
-        effects=(effect,),event_condition=spec.event_condition(),runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
-        mechanics=mechanics,
-        residual_ids=residual_ids,**gate.node_capabilities(),)
+    runtime_coverage = (
+        ("intervening_condition",)
+        if version in (
+            OPPONENT_CREATURE_POWER_VERSION,
+            ANY_PLAYER_EMPTY_HAND_VERSION,
+            OPPONENT_LIFE_AT_MOST_VERSION,
+            CONTROLLER_LIFE_AT_MOST_VERSION,
+        )
+        else ()
+    )
+    return build_gated_triggered_node(
+        node_id=node_id, line=line, span=span, dependencies=state_trigger_capabilities(spec),
+        capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+        event=STATE_TRIGGER_EVENT,
+        reason='Public-state trigger lacks its trusted observation or source result owner',
+        template_id=template, effects=(effect,), event_condition=spec.event_condition(), mechanics=mechanics,
+        runtime_coverage=runtime_coverage,
+    )

@@ -198,17 +198,11 @@ def _read_evidence_bundle(path: str | Path) -> tuple[bytes, tuple[tuple[str, byt
     return manifest_bytes, tuple(shard_entries)
 
 
-def _decode_evidence_bundle(
-    manifest_bytes: bytes,
-    shard_entries: tuple[tuple[str, bytes], ...],
-    *,
-    use_cache: bool = True,
-) -> dict[str, Any]:
-    manifest = _parse_evidence_manifest(manifest_bytes)
+def _checked_shards(manifest, shard_entries):
+    """Yield the exact same digest-checked UTF-8 bytes for both decoding paths."""
     expected_shards = manifest['shards']
     if len(shard_entries) != len(expected_shards):
         raise EvidenceStorageError('Evidence shard bundle count does not match manifest')
-    declarations: list[Any] = []
     for entry, (rel_path, raw_bytes) in zip(expected_shards, shard_entries):
         if rel_path != entry['path']:
             raise EvidenceStorageError(
@@ -223,6 +217,19 @@ def _decode_evidence_bundle(
             text = raw_bytes.decode('utf-8')
         except UnicodeDecodeError as exc:
             raise EvidenceStorageError(f'Evidence shard {rel_path!r} is not valid UTF-8: {exc}') from exc
+        yield entry, text
+
+
+def _decode_evidence_bundle(
+    manifest_bytes: bytes,
+    shard_entries: tuple[tuple[str, bytes], ...],
+    *,
+    use_cache: bool = True,
+) -> dict[str, Any]:
+    manifest = _parse_evidence_manifest(manifest_bytes)
+    declarations: list[Any] = []
+    for entry, text in _checked_shards(manifest, shard_entries):
+        rel_path = entry['path']
         if use_cache:
             shard_doc = json.loads(_expanded_evidence_text(text))
         else:

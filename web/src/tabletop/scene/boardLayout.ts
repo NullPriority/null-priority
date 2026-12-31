@@ -1,15 +1,19 @@
+import { compactCreatureLine, fitCreatureLanes, groupIdenticalCards, spreadTokenLanes } from "./tokenLanes.ts";
 import { choicePage, chooseLane, upperKinds, type ChoiceNavigation } from "./choiceNavigation.ts";
 import type { BattlefieldAbilityBadge } from "../../CardConditions";
 import { battlefieldFootprint, groupBattlefieldLands, laneLabels, layoutBattlefieldLane, type BattlefieldItem, type BattlefieldLaneKind, type RelatedPosition } from "../battlefieldLayout.ts";
-
-export const pitch = 27 * Math.PI / 180;
-export const fieldOfView = 27;
-export const slabHeight = 4;
-export const faceHeight = slabHeight + 0.2;
-
-export type Point = Readonly<{ x: number; y: number }>;
-export type Size = Readonly<{ width: number; height: number }>;
-export type Rect = Point & Size;
+import {
+  faceHeight, fieldOfView, guideHeight, laneLabelHeight, mapPlayWidth, narrowLaneWidth,
+  perspectiveBounds, perspectiveDistance, perspectivePoint, pitch, rectCenter, screenToWorld,
+  slabHeight, tableSurface, unprojectPoint, worldToScreen,
+  type Point, type Rect, type Size,
+} from "./boardLayout/projection.ts";
+export {
+  faceHeight, fieldOfView, guideHeight, laneLabelHeight, mapPlayWidth, narrowLaneWidth,
+  perspectiveBounds, perspectiveDistance, perspectivePoint, pitch, rectCenter, screenToWorld,
+  slabHeight, tableSurface, unprojectPoint, worldToScreen,
+  type Point, type Rect, type Size,
+};
 
 export type SceneCard = Omit<BattlefieldItem, "related"> & Readonly<{
   name: string;
@@ -25,6 +29,8 @@ export type SceneCard = Omit<BattlefieldItem, "related"> & Readonly<{
   }>;
   abilities?: readonly BattlefieldAbilityBadge[];
   stats?: string;
+  baseStats?: string;
+  token?: boolean;
   loyalty?: number;
   defense?: number;
   counters?: readonly (readonly [name: string, count: number])[];
@@ -44,6 +50,7 @@ export const zoneNames = { ex: "Exile", cmd: "Command", lib: "Library", gy: "Gra
 export type SceneZone = Readonly<{ count: number; representative?: SceneCard; partner?: SceneCard; taxes?: readonly number[]; playable?: boolean }>;
 export type SceneSeat = Readonly<{
   retiring?: boolean;
+  dungeon?: import("../../dungeonVisit").DungeonVisit;
   id: string;
   name: string;
   life: number;
@@ -96,9 +103,9 @@ export type SeatPlacement = Rect & Readonly<{
   avatar: Rect;
   header: Rect;
   zoneDock?: OpponentZoneDock;
+  dungeonCard?: Rect;
 }>;
 export type BoardGuide = Readonly<{ river?: number; from: Point; to: Point; tone: "brass" | "muted" }>;
-export const guideHeight = .02;
 
 export function placementThickness(row: CardPlacement) {
   return row.relation?.placement === "under" ? 1.45 : row.relation ? 1.85 : slabHeight;
@@ -123,23 +130,6 @@ export type BoardLayout = Readonly<{
   lanes: LanePlacement[];
 }>;
 
-type Vector = [number, number, number];
-
-export function screenToWorld(point: Point, size: Size, y: number): Vector {
-  return [point.x - size.width / 2, y, (point.y - size.height / 2 + y * Math.sin(pitch)) / Math.cos(pitch)];
-}
-
-export function worldToScreen([x, y, z]: Vector, size: Size): Point {
-  return {
-    x: x + size.width / 2,
-    y: size.height / 2 + z * Math.cos(pitch) - y * Math.sin(pitch),
-  };
-}
-
-export function rectCenter(rect: Rect): Point {
-  return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
-}
-
 function bandBounds(size: Size, top: number, bottom: number, perspective: boolean, playWidth: number): Rect {
   const width = Math.min(size.width, playWidth);
   const edge = (size.width - width) / 2 + Math.min(14, Math.max(7, width * .007));
@@ -150,29 +140,9 @@ function bandBounds(size: Size, top: number, bottom: number, perspective: boolea
   return { x: near.x, y: far.y, width: size.width - 2 * near.x, height: near.y - far.y };
 }
 
-export function tableSurface(size: Size, perspective = true): Rect {
-  const outer = { x: -12, y: -12, width: size.width + 24, height: size.height + 24 };
-  if (!perspective) return outer;
-  // The far side needs more world-space width to cover the same screen pixels.
-  const far = unprojectPoint(outer, size, 0);
-  const near = unprojectPoint({ x: outer.x, y: outer.y + outer.height }, size, 0);
-  return { x: far.x, y: far.y, width: size.width - 2 * far.x, height: near.y - far.y };
-}
-
 const localWeights = { creatures: 1.18, support: 1.18, planeswalkers: 0.77 };
 const opponentWeights = { creatures: 1.22, support: 1.06, planeswalkers: 0.84 };
-export const narrowLaneWidth = 108;
-
-export function laneLabelHeight(own: boolean, width: number) {
-  return width < narrowLaneWidth ? 47 : own ? 22 : 24;
-}
 const opponentZones = ["cmd", "ex", "lib", "gy"] as const;
-
-/** Leave the two raised banks outside the playable rectangle at every zoom. */
-export function mapPlayWidth(size:Size, ultrawide:boolean, landscaped:boolean) {
-  const width=landscaped && size.width>=700 ? size.width*.85 : size.width;
-  return ultrawide ? Math.min(2100,width) : width;
-}
 
 export function layoutBoard(
   size: Size, seats: readonly SceneSeat[], localSeat: string, pages: Readonly<Record<string, number>>, perspective = true, playWidth = size.width, bottomInset = 0, topInset = 0,
@@ -195,6 +165,7 @@ export function layoutBoard(
   const rect = <T extends Rect>(r: T): T => ({ ...r, ...point(r), width: r.width * scale, height: r.height * scale });
   return {
     seats: layout.seats.map(row => ({ ...rect(row), avatar: rect(row.avatar), header: rect(row.header),
+      dungeonCard: row.dungeonCard && rect(row.dungeonCard),
       zoneDock: row.zoneDock && { ...rect(row.zoneDock), compact: row.zoneDock.compact.map(rect) } })),
     lanes: layout.lanes.map(rect),
     cards: layout.cards.map(rect),
@@ -217,9 +188,14 @@ function stationCells(size: Size, count: number, perspective: boolean, bottom: n
       guides.push({ from: divider, to: { x: divider.x + divider.width, y: divider.y }, tone: "brass" });
     }
     const across = Math.min(columns, count - cells.length);
-    const width = band.width / across;
+    const equal = band.width / across;
+    // A short landscape pair has only one line above the hand. Give
+    // the pilot more space without shifting either station on a draw.
+    const extra = pair && across === 2 && band.height < 170
+      ? Math.min(equal * .18, Math.max(0, equal - 243)) : 0;
     for (let col = 0; col < across; col++) {
-      const x = band.x + col * width;
+      const width = equal + (col ? -extra : extra);
+      const x = band.x + col * equal + (col ? extra : 0);
       cells.push({ ...band, x, width });
       if (col) guides.push({ from: { x, y: band.y }, to: { x, y: band.y + band.height }, tone: "muted" });
     }
@@ -288,7 +264,9 @@ function arrangeBoard(
     const rows = square ? 2 : 3;
     // Allow the life plinth and anonymous hand to clear even the first
     // opponent's projected command zone on a compact phone.
-    const wellLimit = (height - avatarSize - (own ? 55 : 66) - (rows - 1) * space) / (1.38 * rows);
+    // In a landscape pair the two wells must clear the plinth by
+    // the same 59px used by the beside/below decision below.
+    const wellLimit = (height - avatarSize - (own ? mode === "pair" ? 59 : 55 : 66) - (rows - 1) * space) / (1.38 * rows);
     const well = Math.floor(Math.max(20, Math.min(width * (own && !grid ? 0.075 : 0.155), wellLimit, own ? 102 : 79)));
     const wellHeight = Math.floor(well * 1.38);
     // Keep the near divider and zone wells fixed. Only tighten the
@@ -316,7 +294,6 @@ function arrangeBoard(
     const compact = opponentZones.map((zone, index) => placeZone(seat, zone,
       index === 3 ? x + graveStep : x, opponentTop + Math.min(2, index) * (wellHeight + space), well, wellHeight));
     const zoneDock = square ? undefined : { x, y: opponentTop, width: well, height: 3 * wellHeight + 2 * space, compact };
-    result.seats.push({ ...seatRect, avatar, header, seat, local: own, zoneDock });
     result.cards.push(...(square ? ownWells : compact));
     result.guides.push({
       from: { x: header.x, y: header.y + header.height }, to: { x: x + width, y: header.y + header.height }, tone: "muted",
@@ -333,7 +310,7 @@ function arrangeBoard(
     const spaciousHeight = own ? Math.min(184, Math.max(154, size.height * .177))
       : Math.min(158, Math.max(110, size.height * .154));
     const permanentHeight = wellHeight + Math.max(0, spaciousHeight - wellHeight) * spareRoom;
-    const available = Math.max(0, x + width - right);
+    const fieldWidth = Math.max(0, x + width - right);
     const start = header.y + headerHeight;
     const contentHeight = y + height - start;
     // A short, single-seat spectator view has no hand to clear. Use that
@@ -348,16 +325,36 @@ function arrangeBoard(
     // table can borrow a little room without dropping lands under the fan.
     const shortfall = desktopPilot ? Math.max(0, 152 + clearance + landHeight - contentHeight) : 0;
     let landTrim = Math.min(shortfall, Math.max(0, landHeight - 64));
+    // Reserve a separate map beside the command zone. It is not a
+    // permanent, a targeting surface or a member of any paged lane.
+    const mapHeight = Math.floor(Math.min(contentHeight - landHeight - clearance + landTrim - 12, own ? 162 : 135));
+    const mapWidth = Math.floor(Math.min(own ? 99 : 82, (mapHeight - 23) / 1.394, fieldWidth * .28));
+    const dungeonCard = seat.dungeon && mapWidth >= 40 && fieldWidth - mapWidth - space >= 100
+      ? { x: right, y: start + 6, width: mapWidth, height: Math.min(mapHeight, Math.round(mapWidth * 1.394) + 27) }
+      : undefined;
+    result.seats.push({ ...seatRect, avatar, header, seat, local: own, zoneDock, dungeonCard });
+    const mapSpace = dungeonCard ? dungeonCard.width + space : 0;
+    const available = fieldWidth - mapSpace;
     const shallow = player && height < 170 && available > 100;
     const sideBySide = lanes.length > 0 && (focused && height < 300 && available >= 300 || shallow);
     const noLandRow = sideBySide && shallow && !seat.lanes.lands.length;
-    const sideWidth = sideBySide && !noLandRow ? Math.round(available * (lanes.length > 1 ? .34 : .42)) : 0;
+    // Leave room for four 30px prints beside the landscape land
+    // column. Its compact pager still needs 70px on smaller fields.
+    const sideLimit = shallow && own && mode === "pair" ? Math.min(94, Math.max(70, available - 150)) : available;
+    const sideWidth = sideBySide && !noLandRow
+      ? Math.min(Math.round(available * (lanes.length > 1 ? .34 : .42)), sideLimit) : 0;
     let laneHeight = sideBySide ? contentHeight : contentHeight - landHeight - clearance + landTrim;
-    let cursor = right;
+    let cursor = right + mapSpace;
     const weights = own ? localWeights : opponentWeights;
-    const picker = player && lanes.length > 1 && (available-sideWidth) < 77 * lanes.length
+    const usable = laneHeight - (player ? 31 : desktopPilot ? 24 : 28);
+    const dense = own && (player || mode === "normal" && (size.width < 800 || laneHeight < 148))
+      ? fitCreatureLanes(lanes, available-sideWidth, usable, permanentHeight) : undefined;
+    const picker = !dense && player && lanes.length > 1 && ((available-sideWidth) < 77 * lanes.length ||
+      (own && (shallow || usable < 90) && lanes.some(l => l.kind === "creatures" && l.groups.length >= 4)
+        && lanes.every(l => l.kind === "creatures" || l.groups.length === 1)))
       ? chooseLane(seat, pages, choice) : undefined;
     const visible = picker ? lanes.filter(lane => lane.kind === picker.current.kind) : lanes;
+    const packed = dense ?? (own && picker ? fitCreatureLanes(visible, available-sideWidth, usable, permanentHeight) : undefined);
     const totalWeight = visible.reduce((sum, { kind }) => sum + weights[kind], 0);
     // Leave the fan clearance intact. Borrow only land height that buys
     // a third row of full-size targets, and only on a crowded near board.
@@ -377,9 +374,11 @@ function arrangeBoard(
       landTrim += extra;
     }
 
-    for (const { kind, groups } of visible) {
-      const laneWidth = (available - sideWidth) * weights[kind] / totalWeight;
-      addLane(seat, kind, { x: cursor, y: start, width: laneWidth, height: laneHeight }, own, permanentHeight, groups, undefined, picker);
+    const spread = !dense && mode === "normal" && size.width >= 800 && !sideBySide
+      ? spreadTokenLanes(visible, available, laneHeight, own, permanentHeight, weights, choice) : undefined;
+    for (const [index, { kind, groups }] of (spread ?? visible).entries()) {
+      const laneWidth = packed?.widths[index] ?? spread?.[index].width ?? (available - sideWidth) * weights[kind] / totalWeight;
+      addLane(seat, kind, { x: cursor, y: start, width: laneWidth, height: laneHeight }, own, permanentHeight, groups, undefined, picker, packed?.size);
       cursor += laneWidth;
     }
     if (noLandRow) continue;
@@ -412,9 +411,15 @@ function arrangeBoard(
   return result;
 
   function addLane(seat: SceneSeat, kind: BattlefieldLaneKind, bounds: Rect, own: boolean, preferred: number,
-    groups = groupIdenticalCards(seat.lanes[kind]), side?: "untapped" | "tapped", picker?: LanePlacement["picker"]) {
+    groups = groupIdenticalCards(seat.lanes[kind]), side?: "untapped" | "tapped", picker?: LanePlacement["picker"], fitSize?: number) {
     const key = seat.id + ":" + kind + (side ? ":" + side : "");
     const label = side === "tapped" ? "Tapped lands" : side === "untapped" ? "Untapped lands" : laneLabels[kind];
+    // In a very shallow pair the type picker leaves a single line.
+    // Fill its first page from the tail of the projected lane to keep
+    // freshly appended cards together. Preserve order within each page.
+    const line = picker && own && kind === "creatures" && !fitSize
+      ? compactCreatureLine(groups, bounds.width - 10, bounds.height - 31) : undefined;
+    if (line) groups = line.groups;
     const representatives = groups.map(group => group[0]);
     // Reserve a second line only for a narrow lane that actually pages.
     // The local lane needs the same clearance as an opponent's lane.
@@ -428,8 +433,8 @@ function arrangeBoard(
     // a creature. Keep two rows possible and avoid moving the cards when
     // their power changes. Land and support capacity are independent.
     const compactHeight = Math.min(52, Math.floor((usableHeight - 6) / 2));
-    const preferredHeight = player && kind !== "lands" ? Math.max(preferred, 42, compactHeight)
-      : own && kind === "creatures" && size.width < 650 ? Math.max(preferred, compactHeight) : preferred;
+    const preferredHeight = fitSize ?? line?.size ?? (player && kind !== "lands" ? Math.max(preferred, 42, compactHeight)
+      : own && kind === "creatures" && size.width < 650 ? Math.max(preferred, compactHeight) : preferred);
     let fits = layoutBattlefieldLane(representatives, kind, laneWidth, usableHeight, own, preferredHeight);
     // A few pixels of browser chrome can leave the lane just shy of two
     // 66px cards. Fit the second row only if it replaces a page, keeping
@@ -505,21 +510,6 @@ function arrangeBoard(
   }
 }
 
-function groupIdenticalCards(cards: readonly SceneCard[]) {
-  const groups: SceneCard[][] = [];
-  const byKey = new Map<string, SceneCard[]>();
-  for (const card of cards) {
-    const existing = card.stackKey && byKey.get(card.stackKey);
-    if (existing) existing.push(card);
-    else {
-      const group = [card];
-      if (card.stackKey) byKey.set(card.stackKey, group);
-      groups.push(group);
-    }
-  }
-  return groups;
-}
-
 function placeRelated(parent: CardPlacement, host: SceneCard, placement: RelatedPosition,
   footprint: ReturnType<typeof battlefieldFootprint>, choice?: ChoiceNavigation): CardPlacement | undefined {
   const stack = host.related?.filter(entry => entry.placement === placement).map(entry => entry.card);
@@ -542,42 +532,4 @@ function placeZone(seat: SceneSeat, zone: Zone, x: number, y: number, width: num
     key: seat.id + ":" + zone, seat: seat.id, zone, x, y, width, height, count: row.count,
     card: row.representative, partner: row.partner, taxes: row.taxes, playable: row.playable,
   };
-}
-
-export function perspectiveDistance(height: number) {
-  return height / (2 * Math.tan(fieldOfView * Math.PI / 360));
-}
-
-export function perspectivePoint(point: Point, size: Size, height: number): Point {
-  const distance = perspectiveDistance(size.height);
-  const [, y, z] = screenToWorld(point, size, height);
-  const scale = distance / (distance - y * Math.cos(pitch) - z * Math.sin(pitch));
-  return {
-    x: size.width / 2 + (point.x - size.width / 2) * scale,
-    y: size.height / 2 + (point.y - size.height / 2) * scale,
-  };
-}
-
-export function unprojectPoint(point: Point, size: Size, height: number): Point {
-  const distance = perspectiveDistance(size.height);
-  const dy = point.y - size.height / 2;
-  const depth = dy * (distance - height / Math.cos(pitch)) / (distance + dy * Math.tan(pitch));
-  const scale = 1 + dy * Math.tan(pitch) / distance;
-  return {
-    x: size.width / 2 + (point.x - size.width / 2) * (distance - height / Math.cos(pitch)) / (distance * scale),
-    y: size.height / 2 + depth,
-  };
-}
-
-export function perspectiveBounds(rect: Rect, size: Size, height: number): Rect {
-  const project = (point: Point) => perspectivePoint(point, size, height);
-  const points = [
-    project(rect),
-    project({ x: rect.x + rect.width, y: rect.y }),
-    project({ x: rect.x, y: rect.y + rect.height }),
-    project({ x: rect.x + rect.width, y: rect.y + rect.height }),
-  ];
-  const x = Math.min(...points.map(point => point.x));
-  const y = Math.min(...points.map(point => point.y));
-  return { x, y, width: Math.max(...points.map(point => point.x)) - x, height: Math.max(...points.map(point => point.y)) - y };
 }

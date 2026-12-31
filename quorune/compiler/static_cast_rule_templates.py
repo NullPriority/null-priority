@@ -575,7 +575,8 @@ def static_cast_rule_handler(
 
     normalized = _without_exact_reminder(text)
     if normalized.casefold().startswith("the first creature spell you cast each turn"):
-        from _quorune_rules_native import native_first_creature_timing_cost_text
+        from ..native_rules import native
+        native_first_creature_timing_cost_text = native.native_first_creature_timing_cost_text
 
         if native_first_creature_timing_cost_text(" ".join(normalized.split())):
             return (

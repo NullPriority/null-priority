@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.admission import program_has_declared_complete_source_admission
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
@@ -19,7 +20,7 @@ from quorune.record import authoritative_state_hash
 from quorune.replacement.immutable import thaw_value
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.stack_target_change_model import (
-    MANDATORY_STACK_TARGET_CHANGE_FIELD, OPTIONAL_STACK_TARGET_CHANGE_FIELD,
+    GREATEST_REVEAL_OP, MANDATORY_STACK_TARGET_CHANGE_FIELD, OPTIONAL_STACK_TARGET_CHANGE_FIELD, TARGET_CHOICE_EVENT,
     OptionalStackTargetChangeSpec,
 )
 from scripts.build_test_database import build_fixture_database
@@ -386,10 +387,9 @@ class OptionalStackTargetChangeTests(InheritedNativeFixture, unittest.TestCase):
             self.assertTrue(control["strict_capability_ready"], control["blockers"])
 
     def test_verified_withdrawals_require_optional_target_and_announcement_owners(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from scripts.update_capability_evidence import discover_tests
 
         raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
@@ -399,9 +399,7 @@ class OptionalStackTargetChangeTests(InheritedNativeFixture, unittest.TestCase):
                 candidate = deepcopy(raw)
                 next(row for row in candidate["capabilities"] if row["id"] == capability).update(
                     status="blocked", blockers=["Optional target change authority withdrawn"])
-                registry = CapabilityRegistry(candidate)
-                index = build_index(registry_value=candidate, declaration_source=declarations, discovered_test_ids=known)
-                registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+                registry = build_verified_capability_registry(candidate, declaration_source=declarations, discovered_test_ids=known)
                 closure = registry.closure((capability,), profile=PROFILE)
                 self.assertIn("status:" + capability + ":blocked", closure.blockers)
                 self.assertFalse(any("unverified" in blocker for blocker in closure.blockers))
@@ -537,3 +535,665 @@ class OriginalCoinSpellControlTests(InheritedNativeFixture, unittest.TestCase):
                     capability_closure=self.registry.closure(retained, profile="commander_review").to_dict())
                 self.assertFalse(bind_semantic_program_runtime(
                     without, capability_registry=self.registry, profile="commander_review")["strict"])
+
+
+class GreatestRevealTargetChangeTests(InheritedNativeFixture, unittest.TestCase):
+    name = "Psychic Battle"
+    setUpClass = native_database_setup(
+        filename="greatest-reveal.sqlite3", deck_name="Choosing targets", land="Generic Bound Plains",
+        sources=(
+            "bound-effect-program-cards.json", "pinned-ci-backfill-part-01-cards.json",
+            "ability-label-composition-cards.json", "ability-source-counter-cards.json",
+            "activation-public-state-cards.json", "additional-conditional-modifier-cards.json",
+            "crime-cards.json", "designation-prevention-cards.json", "empty-battlefield-condition-cards.json",
+            "fixed-stack-spell-copy-cards.json", "mandatory-single-stack-target-change-cards.json",
+            "source-attack-alone-cards.json", "fixed-emblem-event-cards.json", "activation-paid-result-slot-cards.json",
+            "activation-restriction-material-cards.json", "activated-self-transform-cards.json",
+            "revealed-top-card-mana-value-cards.json", "creature-exchange-energy-cards.json",
+            "additional-beginning-originals-cards.json", "cast-spell-suspend-cards.json",
+            "activation-paid-sacrifice-stat-cards.json", "all-blocker-requirement-cards.json",
+            "any-number-target-cards.json",
+        ),
+    )
+    _spell = OptionalStackTargetChangeTests._spell
+    _cast_mode = OptionalStackTargetChangeTests._cast_mode
+    _choice = OptionalStackTargetChangeTests._choice
+    _choose = OptionalStackTargetChangeTests._choose
+    _lands = OptionalStackTargetChangeTests._lands
+
+    def _scene(self, tops=None, sources="B", seed=839510):
+        game = self.session(seed)
+        for index, seat in enumerate(sources):
+            card = self.add(game.engine, self.name, seat=seat, ref=f"battle-{index}")
+            self.assert_closed(game, card)
+        for seat, name in ({"C": "Tolarian Terror"} if tops is None else tops).items():
+            self.add(game.engine, name, seat=seat, ref=f"top-{seat}", zone="library")
+        return game
+
+    def _announce(self, game, targets=("B",)):
+        twin = len(targets) == 2
+        spell = self.add(game.engine, "Twin Bolt" if twin else "Shock", zone="hand")
+        scenario.prepare_checkpoint(self, game, spell, mana={"R": 1, "C": int(twin)})
+        command = {"action_id": self.action(game, "A", spell)["id"], "targets": list(targets), "pay": "auto"}
+        if twin:
+            command["damage_allocation"] = dict.fromkeys(targets, 1)
+        scenario.accepted_action(self, game.act, "pilot:A", command)
+        return self._spell(game, spell)
+
+    def _triggers(self, game):
+        return [item for item in game.state.stack if item.context.get("event") == TARGET_CHOICE_EVENT]
+
+    def _reveals(self, game):
+        return [event.details for event in game.state.events if event.code == "library.top.reveal"]
+
+    def _reject(self, game, actor, command):
+        before = authoritative_state_hash(game.state)
+        scenario.rejected_action(self, game.act, "pilot:" + actor, command)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+
+    def test_targetchange_pinned_face_and_rulings(self):
+        card = self.db.lookup(self.name, fuzzy=False)
+        self.assertEqual(("79f0d763-5a71-470a-867f-86fc72e9db6d", "{3}{U}{U}", "Enchantment"),
+                         (card.oracle_id, card.mana_cost, card.type_line))
+        self.assertEqual({
+            "You can't change the number of targets, choose an illegal target, or make something get targeted more than once.",
+            "An empty library will have no card to reveal, so a player with an empty library has no card to compare. "
+            "The effect looks for the highest cost card of the cards that actually are revealed.",
+            "You can change all, some, or none of the targets.",
+            "The mana value of a split card is determined by the combined mana cost of its two halves.",
+        }, {row.comment for row in self.db.rulings(card)})
+
+    def test_targetchange_generated_binding_and_profiles(self):
+        card = self.db.lookup(self.name, fuzzy=False)
+        binding, semantics = register_card(self.db, self.registry, self.name)
+        self.assertTrue(binding["strict_capability_ready"], binding["blockers"])
+        program, = semantics.programs_for_oracle(card.oracle_id)
+        self.assertTrue(program_has_declared_complete_source_admission(program))
+        self.assertEqual((TARGET_CHOICE_EVENT, "battlefield"), (program.event, program.active_zone))
+        for profile in ("commander_review", "traditional", "commander_duel"):
+            ir = compile_oracle_card(card, capability_registry=self.registry, capability_profile=profile)
+            self.assertEqual("exact", ir.status, ir.material_residuals)
+            self.assertEqual(GREATEST_REVEAL_OP, ir.faces[0].nodes[0].effects[0]["op"])
+
+    def test_targetchange_one_or_many_slots(self):
+        for targets in (("D",), ("B", "D")):
+            game = self._scene()
+            spell = self._announce(game, targets)
+            trigger, = self._triggers(game)
+            self.assertEqual(spell.stack_id, trigger.context["stack_id"])
+            self.assertEqual(list(targets), self._choice(game, "C")["default"])
+            self._choose(game, "C", {"targets": ["A", "C"][:len(targets)]})
+            self.assertEqual(["A", "C"][:len(targets)], game.state.stack[0].targets)
+            self.assertFalse(self._triggers(game))
+            self.assertIsNone(self.resolve(game))
+            self.assertEqual(39 if len(targets) == 2 else 38, game.state.players["A"].life)
+
+    def test_targetchange_neutral_compiler_and_wire_migration(self):
+        card = self.db.lookup(self.name, fuzzy=False)
+        renamed = replace(card, name="Library Jury", oracle_text=card.oracle_text.replace(self.name, "Library Jury"))
+        for record in (card, renamed):
+            ir = compile_oracle_card(record, capability_registry=self.registry, capability_profile=PROFILE)
+            node, = ir.faces[0].nodes
+            self.assertEqual(("front:n1", TARGET_CHOICE_EVENT, True, record.name),
+                             (node.node_id, node.event, node.lowerable, node.effects[0]["excluded_name"]))
+            self.assertEqual(record.oracle_text, node.text)
+        for change in ("greatest mana value", "may change", "two or more", "doesn't trigger"):
+            bad = replace(renamed, oracle_text=renamed.oracle_text.replace(change, "instead"))
+            self.assertNotEqual("exact", compile_oracle_card(bad, capability_registry=self.registry).status)
+
+    def test_targetchange_withdrawal_and_malformed_contracts(self):
+        from quorune.rules.stack_target_change_shapes import GREATEST_REVEAL_DEPENDENCIES
+        card = self.db.lookup(self.name)
+        _, semantics = register_card(self.db, self.registry, self.name)
+        program, = semantics.programs_for_oracle(card.oracle_id)
+        for dependency in GREATEST_REVEAL_DEPENDENCIES:
+            self.assert_shared_capability_required(card.oracle_id, dependency)
+        for change in ({"stack": "$target.0"}, {"excluded_name": ""}, {"greatest_reveal_change": True}):
+            changed = replace(program, effects=[{**program.effects[0], **change}])
+            self.assertFalse(bind_semantic_program_runtime(changed, capability_registry=self.registry, profile=PROFILE)["strict"])
+
+    def test_targetchange_unique_leader_each_seat(self):
+        for seat in "ABCD":
+            game = self._scene({seat: "Ashcoat Bear"})
+            self._announce(game)
+            self.assertEqual(["B"], self._choice(game, seat)["default"])
+            self._choose(game, seat, {"targets": ["D"]})
+            self.assertIsNone(self.resolve(game))
+            self.assertEqual(38, game.state.players["D"].life)
+
+    def test_targetchange_two_way_three_way_ties(self):
+        for seats in ("AB", "BCD"):
+            game = self._scene(dict.fromkeys(seats, "Ashcoat Bear"))
+            self._announce(game)
+            self.assertIsNone(self.resolve(game))
+            self.assertEqual(4, len(self._reveals(game)))
+            self.assertEqual(38, game.state.players["B"].life)
+            self.assertFalse(any(e.code == "stack.retarget" for e in game.state.events))
+
+    def test_targetchange_empty_and_zero(self):
+        for empty in ("ABD", "ABCD"):
+            game = self._scene({})
+            for seat in empty:
+                for obj in list(game.state.players[seat].zones["library"]):
+                    game.engine.move_card(obj, "hand", log=False)
+            self._announce(game)
+            if empty == "ABD":
+                self._choice(game, "C")
+                self._choose(game, "C", {"targets": ["A"]})
+            self.assertIsNone(self.resolve(game))
+            self.assertEqual(4 - len(empty), len(self._reveals(game)))
+            self.assertEqual(38, game.state.players["A" if len(empty) == 3 else "B"].life)
+
+    def test_targetchange_current_tops_and_order(self):
+        game = self._scene({"A": "Shock", "D": "Ashcoat Bear"})
+        self._announce(game)
+        top = self.add(game.engine, "Insidious Will", zone="library", seat="B")
+        before = {s: list(p.zones["library"]) for s, p in game.state.players.items()}
+        self._choice(game, "B")
+        self.assertEqual(top.printed_name, self._reveals(game)[1]["card"])
+        self.assertEqual(before, {s: p.zones["library"] for s, p in game.state.players.items()})
+
+    def test_targetchange_simultaneous_reveal_notifications(self):
+        game = self._scene()
+        self._announce(game)
+        seen = []
+        actual = game.engine.reveal_library_cards_intent
+
+        def observe(intent, **options):
+            seen.append((intent.player, intent.refs_top_first, intent.public))
+            return actual(intent, **options)
+
+        with patch.object(game.engine, "reveal_library_cards_intent", side_effect=observe):
+            self._choice(game, "C")
+        self.assertEqual(list("ABCD"), [p for p, _, _ in seen])
+        self.assertTrue(all(public and len(refs) == 1 for _, refs, public in seen))
+        self.assertEqual(list("ABCD"), [row["player"] for row in self._reveals(game)])
+
+    def test_targetchange_split_and_variable_costs(self):
+        game = self._scene({"A": "Blaze", "B": "Revitalize", "D": "Fire // Ice"})
+        self._announce(game)
+        self._choice(game, "D")
+        self.assertEqual("Fire // Ice", self._reveals(game)[-1]["card"])
+        self._choose(game, "D", {"targets": ["C"]})
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(38, game.state.players["C"].life)
+
+    def test_targetchange_front_face_and_cost_changes(self):
+        game = self._scene({"A": "Bala Ged Recovery // Bala Ged Sanctuary", "D": "Ashcoat Bear"})
+        self._announce(game)
+        self._choice(game, "A")
+        self.assertEqual("Bala Ged Recovery", self._reveals(game)[0]["card"])
+        self._choose(game, "A", {})
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(38, game.state.players["B"].life)
+
+    def test_targetchange_partial_and_complete_edits(self):
+        for selection, expected in (([{"retain": 0}, "C"], ["B", "C"]), (["D", "A"], ["D", "A"])):
+            game = self._scene()
+            original = self._announce(game, ("B", "D"))
+            allocation = deepcopy(original.context["announced_damage_allocation"])
+            self._choice(game, "C")
+            self._choose(game, "C", {"targets": selection})
+            self.assertEqual(expected, game.state.stack[0].targets)
+            self.assertEqual(allocation, game.state.stack[0].context["announced_damage_allocation"])
+
+    def test_targetchange_duplicate_rejection_and_retention(self):
+        game = self._scene()
+        self._announce(game, ("B", "D"))
+        self._choice(game, "C")
+        for targets in (["A", "A"], [{"retain": 0}, "B"], [{"retain": 1}, "B"]):
+            self._reject(game, "C", {"action_id": "choose", "targets": targets})
+        self._choose(game, "C", {"targets": [{"retain": 0}, {"retain": 1}]})
+        self.assertEqual(["B", "D"], game.state.stack[0].targets)
+        self.assertFalse(any(e.code == "stack.retarget" for e in game.state.events))
+
+    def test_targetchange_group_counts_and_modes(self):
+        game = self._scene()
+        self._announce(game, ("B", "D"))
+        schema = self._choice(game, "C")
+        group, = schema["target_schema"]["groups"]
+        self.assertEqual((2, 2), (group["min"], group["max"]))
+        for targets in (["A"], ["A", "C", "D"], {"wrong": ["B", "C"]}):
+            self._reject(game, "C", {"action_id": "choose", "targets": targets})
+        self._choose(game, "C", {"targets": {group["id"]: ["C", "D"]}})
+        self.assertEqual(["C", "D"], game.state.stack[0].targets)
+
+    def test_targetchange_actual_chooser_and_control(self):
+        game = self._scene()
+        original = self._announce(game)
+        trigger, = self._triggers(game)
+        self.assertEqual(("A", "A", "B"), (trigger.context["chooser"], trigger.context["stack_controller"], trigger.controller))
+        self._choice(game, "C")
+        self._choose(game, "C", {"targets": ["D"]})
+        self.assertEqual(("A", original.ref), (game.state.stack[0].controller, game.state.stack[0].ref))
+        self.assertEqual(["C"], [e.actor for e in game.state.events if e.code == "stack.retarget"])
+
+    def test_targetchange_two_sources_apnap(self):
+        game = self._scene(sources="DA")
+        original = self._announce(game)
+        self.assertEqual(["A", "D"], [row.controller for row in self._triggers(game)])
+        self.assertEqual([original.ref] * 2, [row.context["stack"] for row in self._triggers(game)])
+        self.assertFalse(self._reveals(game))
+
+    def test_targetchange_two_independent_resolutions(self):
+        game = self._scene(sources="BD")
+        self._announce(game)
+        self._choice(game, "C")
+        self._choose(game, "C", {"targets": ["D"]})
+        game.engine.move_card("fixture:top-C", "hand", log=False)
+        self.add(game.engine, "Revitalize", seat="A", zone="library")
+        self.assertEqual(["D"], self._choice(game, "A")["default"])
+        self.assertEqual(8, len(self._reveals(game)))
+        self._choose(game, "A", {"targets": ["C"]})
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(38, game.state.players["C"].life)
+
+    def test_targetchange_wrong_responder_and_replay(self):
+        game = self._scene()
+        self._announce(game)
+        self._choice(game, "C")
+        command = {"action_id": "choose", "targets": ["D"]}
+        self._reject(game, "B", command)
+        game = self.replay(game, load=True)
+        self._reject(game, "A", command)
+        scenario.accepted_action(self, game.act, "pilot:C", command)
+        self._reject(game, "C", command)
+        self.assertEqual(["D"], game.state.stack[0].targets)
+
+    def test_targetchange_tampered_selection_and_costs(self):
+        game = self._scene()
+        self._announce(game)
+        self._choice(game, "C")
+        for fields in ({"pay": "auto"}, {"cost_option": "free"}, {"modes": ["mode_2"]}, {"targets": ["unknown"]}):
+            self._reject(game, "C", {"action_id": "choose", "targets": ["D"], **fields})
+        self._choose(game, "C", {"targets": ["A"]})
+        self.assertEqual(4, len(self._reveals(game)))
+
+    def test_targetchange_concession_and_resume(self):
+        game = self._scene()
+        self._announce(game)
+        self._choice(game, "C")
+        game = self.replay(game, load=True)
+        scenario.accepted_action(self, game.act, "pilot:C", {"action_id": "concede", "choices": {"confirm_concede": True}})
+        self.assertNotIn("C", game.engine.active_seats)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual((4, 38), (len(self._reveals(game)), game.state.players["B"].life))
+        self.replay(game)
+
+    def test_targetchange_multiplayer_active_seats(self):
+        game = self._scene({"C": "Ashcoat Bear", "D": "Tolarian Terror"})
+        self._announce(game)
+        self.priority(game, "D")
+        scenario.accepted_action(self, game.act, "pilot:D", {"action_id": "concede", "choices": {"confirm_concede": True}})
+        self._choice(game, "C")
+        self.assertEqual(list("ABC"), [row["player"] for row in self._reveals(game)])
+
+    def test_targetchange_pilot_spectator_packets(self):
+        game = self._scene()
+        self._announce(game)
+        self._choice(game, "C")
+        for principal in ("pilot:A", "pilot:B", "pilot:C", "pilot:D", "spectator"):
+            packet = game.packet(principal, full=True)
+            self.assertIn("C revealed Tolarian Terror.", json.dumps(packet))
+            self.assertEqual(principal == "pilot:C", bool(packet.get("decision")))
+            self.assertNotIn("_prior_assignment", json.dumps(packet))
+
+    def test_targetchange_private_choice_and_hidden_zones(self):
+        game = self._scene({})
+        self.add(game.engine, "Ashcoat Bear", zone="library", ref="concealed-bottom")
+        self.add(game.engine, "Revitalize", zone="library", ref="public-top")
+        self.add(game.engine, "Insidious Will", zone="hand", seat="D", ref="concealed-hand")
+        self._announce(game)
+        self._choice(game, "A")
+        for principal in ("pilot:C", "spectator"):
+            visible = json.dumps(game.packet(principal, full=True))
+            for private in ("concealed-bottom", "concealed-hand", "Ashcoat Bear", "Insidious Will"):
+                self.assertNotIn(private, visible)
+            self.assertIn("A revealed Revitalize.", visible)
+
+    def test_targetchange_save_load_replay(self):
+        game = self._scene()
+        self._announce(game, ("B", "D"))
+        game = self.replay(game, load=True)
+        self._choice(game, "C")
+        game = self.replay(game, load=True)
+        self._choose(game, "C", {"targets": ["A", {"retain": 1}]})
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual([39, 40, 40, 39], [game.state.players[s].life for s in "ABCD"])
+        self.assertEqual(4, len(self._reveals(game)))
+        self.replay(game)
+
+    def _fault(self, game, code, actor, command):
+        from quorune.errors import GameRuleError
+        actual = game.engine._log
+        reached = []
+
+        def interrupt(seat, event, *args, **kwargs):
+            result = actual(seat, event, *args, **kwargs)
+            if event == code:
+                reached.append((len(self._reveals(game)), tuple(game.state.stack[0].targets)))
+                raise GameRuleError("Test interrupted after committed notification")
+            return result
+
+        with patch.object(game.engine, "_log", side_effect=interrupt):
+            self._reject(game, actor, command)
+        return reached
+
+    def test_targetchange_rollback_after_reveal(self):
+        game = self._scene()
+        self._announce(game)
+        for _ in range(3):
+            scenario.accepted_action(self, game.act, game.pending_principals()[0], {"action_id": "pass"})
+        actor = game.state.pending_decision.actors[0]
+        self.assertEqual([(1, ("B",))], self._fault(game, "library.top.reveal", actor, {"action_id": "pass"}))
+        self.assertFalse(self._reveals(game))
+        self._choice(game, "C")
+        self.assertEqual(4, len(self._reveals(game)))
+        self.replay(game)
+
+    def test_targetchange_rollback_after_retarget(self):
+        game = self._scene()
+        self._announce(game)
+        self._choice(game, "C")
+        cmd = {"action_id": "choose", "targets": ["D"]}
+        self.assertEqual([(4, ("D",))], self._fault(game, "stack.retarget", "C", cmd))
+        self.assertEqual(["B"], game.state.stack[0].targets)
+        game = self.replay(game, load=True)
+        scenario.accepted_action(self, game.act, "pilot:C", cmd)
+        self.assertEqual(4, len(self._reveals(game)))
+        self.assertEqual(1, sum(e.code == "stack.retarget" for e in game.state.events))
+        self.replay(game)
+
+    def test_targetchange_same_name_multiple_sources(self):
+        game = self._scene(sources="BD")
+        self._announce(game)
+        for remaining, target in ((1, "D"), (0, "C")):
+            self._choice(game, "C")
+            self._choose(game, "C", {"targets": [target]})
+            self.assertEqual(remaining, len(self._triggers(game)))
+        self.assertEqual(["C"], game.state.stack[0].targets)
+        self.assertEqual(8, len(self._reveals(game)))
+
+    def test_targetchange_cancelled_and_illegal_announcements(self):
+        game = self._scene()
+        bolt = self.add(game.engine, "Shock", zone="hand")
+        scenario.prepare_checkpoint(self, game, bolt, mana={"R": 1})
+        action = self.action(game, "A", bolt)["id"]
+        for targets in ([], ["B", "D"], ["battle-0"]):
+            self._reject(game, "A", {"action_id": action, "targets": targets, "pay": "auto"})
+        self.assertFalse(game.state.stack)
+        self.assertFalse(self._reveals(game))
+        self.assertEqual(1, game.state.players["A"].mana_pool["R"])
+
+    def test_targetchange_independent_revalidation(self):
+        game = self._scene()
+        self._announce(game)
+        self._choice(game, "C")
+        game.state.stack[0].targets = ["A"]
+        self._reject(game, "C", {"action_id": "choose", "targets": ["D"]})
+        self.assertEqual(["A"], game.state.stack[0].targets)
+        self.assertEqual(4, len(self._reveals(game)))
+
+    def test_targetchange_ward_and_other_watchers(self):
+        game = self._scene()
+        ward = self.add(game.engine, "Tolarian Terror", seat="D", ref="ward")
+        spell = self._announce(game)
+        self._choice(game, "C")
+        self._choose(game, "C", {"targets": [ward.ref]})
+        trigger, = (row for row in game.state.stack if row.semantic_key == "builtin:ward")
+        self.assertEqual(("D", "A", spell.ref), (trigger.controller, trigger.context["payer"], trigger.context["target_stack"]))
+        self.assertFalse(self._triggers(game))
+        self.assertEqual(["A"], self.resolve(game).actors)
+        self._choose(game, "A", {"pay": False})
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(0, game.state.cards[ward.object_id].marked_damage)
+
+    def test_targetchange_non_targeting_and_zero_choices(self):
+        for name, mana in (("Generic Any Tap", {"U": 1}), ("Revitalize", {"C": 1, "W": 1})):
+            game = self._scene()
+            spell = self.add(game.engine, name, zone="hand")
+            scenario.prepare_checkpoint(self, game, spell, mana=mana)
+            self.cast(game, "A", spell, [])
+            self.assertFalse(self._triggers(game))
+            self.assertIsNone(self.resolve(game))
+            self.assertFalse(self._reveals(game))
+
+    def _activate(self, game, source, target):
+        self.priority(game, "A")
+        actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        offer = next(a for a in actions if a["id"].startswith(f"activate:{source.ref}:")
+                     and target in a.get("target_schema", {}).get("legal_refs", ()))
+        scenario.accepted_action(self, game.act, "pilot:A", {"action_id": offer["id"], "targets": [target], "pay": "auto"})
+
+    def test_targetchange_spell_and_activation_payment(self):
+        game = self._scene()
+        source = self.add(game.engine, "Prodigal Sorcerer")
+        self.add(game.engine, "Fervor")
+        scenario.prepare_checkpoint(self, game, source)
+        self._activate(game, source, "D")
+        self.assertTrue(game.state.cards[source.object_id].tapped)
+        trigger, = self._triggers(game)
+        self.assertEqual("activated_ability", trigger.context["stack_kind"])
+        self._choice(game, "C")
+        self._choose(game, "C", {"targets": ["B"]})
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(39, game.state.players["B"].life)
+        game = self._scene()
+        self._announce(game)
+        self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
+        self.assertEqual("spell", self._triggers(game)[0].context["stack_kind"])
+
+    def test_targetchange_ability_copy_and_retarget_sources(self):
+        game = self._scene({})
+        source = self.add(game.engine, "Prodigal Sorcerer")
+        self.add(game.engine, "Fervor")
+        copier = self.add(game.engine, "Lithoform Engine")
+        scenario.prepare_checkpoint(self, game, copier, source, mana={"C": 2})
+        self._activate(game, source, "D")
+        self.resolve_top(game)
+        original, = game.state.stack
+        self._activate(game, copier, original.ref)
+        self.resolve_top(game)
+        self.assertEqual(["A"], self.resolve(game).actors)
+        self._choose(game, "A", {"targets": ["C"]})
+        trigger, = self._triggers(game)
+        self.assertEqual("activated_ability", trigger.context["stack_kind"])
+        self.assertNotEqual(original.ref, trigger.context["stack"])
+        self.assertEqual(original.ref, game.state.stack[1].context["copied_from_stack"])
+        self.assertEqual(game.state.stack[1].ref, trigger.context["stack"])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual([39, 39], [game.state.players[s].life for s in "CD"])
+        self.replay(game)
+
+    def test_targetchange_inherited_and_new_copy_targets(self):
+        for change in (False, True):
+            game = self._scene({})
+            will = self.add(game.engine, "Insidious Will", seat="C", zone="hand")
+            self._lands(game, "C", ("Island", "Island", "Forest", "Forest"))
+            original = self._announce(game)
+            self.resolve_top(game)
+            self._cast_mode(game, "C", will, "mode_3", [original.ref])
+            self.resolve_top(game)
+            self._choice(game, "C")
+            self._choose(game, "C", {"targets": ["D"]} if change else {})
+            copy, = (item for item in game.state.stack if item.kind == "spell_copy")
+            self.assertEqual(["D" if change else "B"], copy.targets)
+            self.assertEqual([copy.ref] if change else [], [t.context["stack"] for t in self._triggers(game)])
+            self.assertIsNone(self.resolve(game))
+            self.assertEqual(38 if change else 36, game.state.players["B"].life)
+            self.replay(game)
+
+    def test_targetchange_repeated_same_subject(self):
+        game = self._scene({})
+        second = self.add(game.engine, "Shock", ref="second", zone="hand", seat="D")
+        self.add(game.engine, "Mountain", seat="D")
+        first = self._announce(game)
+        self.cast(game, "D", second, ["B"])
+        self.assertEqual([first.ref, self._spell(game, second).ref], [t.context["stack"] for t in self._triggers(game)])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual((8, 36), (len(self._reveals(game)), game.state.players["B"].life))
+
+    def test_targetchange_trigger_target_selection(self):
+        game = self._scene()
+        creature = self.add(game.engine, "Ravenous Chupacabra", zone="hand")
+        first = self.add(game.engine, "Ashcoat Bear", seat="B", ref="first")
+        second = self.add(game.engine, "Ashcoat Bear", seat="D", ref="second")
+        scenario.prepare_checkpoint(self, game, creature, mana={"B": 2, "C": 2})
+        self.cast(game, "A", creature)
+        self.assertEqual("semantic.target", self.resolve(game).kind)
+        self.assertFalse(self._triggers(game))
+        self._choose(game, "A", {"targets": [first.ref]})
+        trigger, = self._triggers(game)
+        self.assertEqual("triggered_ability", trigger.context["stack_kind"])
+        self._choice(game, "C")
+        self._choose(game, "C", {"targets": [second.ref]})
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("graveyard", game.state.cards[second.object_id].zone)
+        self.replay(game)
+
+    def test_targetchange_original_controller_legality(self):
+        game = self._scene()
+        spell = self.add(game.engine, "Cloudshift", zone="hand")
+        first = self.add(game.engine, "Ashcoat Bear", ref="first")
+        own = self.add(game.engine, "Ashcoat Bear", ref="own")
+        other = self.add(game.engine, "Ashcoat Bear", seat="C", ref="other")
+        scenario.prepare_checkpoint(self, game, spell, mana={"W": 1})
+        self.cast(game, "A", spell, [first.ref])
+        legal = self._choice(game, "C")["target_schema"]["legal_refs"]
+        self.assertIn(own.ref, legal)
+        self.assertNotIn(other.ref, legal)
+        self._reject(game, "C", {"action_id": "choose", "targets": [other.ref]})
+        self._choose(game, "C", {"targets": [own.ref]})
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(2, game.state.cards[own.object_id].zone_change_counter)
+
+    def test_targetchange_decline_and_no_alternatives(self):
+        game = self._scene()
+        self._announce(game)
+        self._choice(game, "C")
+        self._choose(game, "C", {})
+        self.assertEqual(["B"], game.state.stack[0].targets)
+        game = self._scene()
+        spell = self.add(game.engine, "Giant Growth", zone="hand")
+        only = self.add(game.engine, "Ashcoat Bear")
+        scenario.prepare_checkpoint(self, game, spell, mana={"G": 1})
+        self.cast(game, "A", spell, [only.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(4, len(self._reveals(game)))
+        self.assertEqual(5, game.engine._numeric_stat(only.object_id, "power"))
+
+    def test_targetchange_blink_and_later_edit(self):
+        game = self._scene()
+        bear = self.add(game.engine, "Ashcoat Bear")
+        self._announce(game, (bear.ref,))
+        original = game.state.stack[0].context["target_snapshots"][bear.ref]
+        game.engine.move_card(bear.object_id, "exile", log=False)
+        game.engine.move_card(bear.object_id, "battlefield", controller="A", log=False)
+        self._choice(game, "C")
+        self._choose(game, "C", {"targets": [{"ref": bear.ref}]})
+        self.assertNotEqual(original, game.state.stack[0].context["target_snapshots"][bear.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("graveyard", game.state.cards[bear.object_id].zone)
+
+    def test_targetchange_joint_legality_and_snapshots(self):
+        game = self._scene()
+        bear = self.add(game.engine, "Ashcoat Bear")
+        original = self._announce(game, (bear.ref, "B"))
+        old = deepcopy(original.context["target_snapshots"][bear.ref])
+        game.engine.move_card(bear.object_id, "hand", log=False)
+        self._choice(game, "C")
+        self._reject(game, "C", {"action_id": "choose", "targets": ["D", {"ref": bear.ref}]})
+        self._choose(game, "C", {"targets": [{"retain": 0}, "D"]})
+        self.assertEqual(old, game.state.stack[0].context["target_snapshots"][bear.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(39, game.state.players["D"].life)
+
+    def test_targetchange_counter_and_original_gone(self):
+        for answer, index in (("Stifle", 1), ("Counterspell", 0)):
+            game = self._scene({})
+            card = self.add(game.engine, answer, zone="hand", seat="D")
+            self._lands(game, "D", ("Island", "Island"))
+            self._announce(game)
+            self.cast(game, "D", card, [game.state.stack[index].ref])
+            self.assertEqual(2, len(self._triggers(game)))
+            self.resolve_top(game)
+            self.resolve_top(game)
+            self.assertEqual(1 - index, len(self._triggers(game)))
+            self.assertIsNone(self.resolve(game))
+            self.assertEqual(4 if index else 8, len(self._reveals(game)))
+            self.assertEqual(38 if index else 40, game.state.players["B"].life)
+            self.replay(game)
+
+    def test_targetchange_removed_object_and_similar_spell(self):
+        game = self._scene()
+        first = self._announce(game)
+        # A same-named replacement at the old public ref cannot inherit this grant.
+        first.stack_id = first.stack_id[::-1]
+        self.resolve_top(game)
+        self.assertEqual(4, len(self._reveals(game)))
+        self.assertEqual(["B"], game.state.stack[0].targets)
+        self.assertFalse(any(e.code == "stack.retarget" for e in game.state.events))
+
+    def test_targetchange_source_departure_and_suppression(self):
+        game = self._scene()
+        self._announce(game)
+        game.engine.move_card("fixture:battle-0", "graveyard", log=False)
+        self._choice(game, "C")
+        self._choose(game, "C", {"targets": ["D"]})
+        self.assertEqual(["D"], game.state.stack[0].targets)
+        self.assertFalse(self._triggers(game))
+        game = self._scene()
+        game.state.cards["fixture:battle-0"].phased_out = True
+        self._announce(game)
+        self.assertFalse(self._triggers(game))
+
+    def test_targetchange_current_name_and_unrelated_retarget(self):
+        game = self._scene()
+        self._announce(game)
+        self._choice(game, "C")
+        actual = game.engine._effective_card_data
+
+        def renamed(card, *args, **kwargs):
+            result = actual(card, *args, **kwargs)
+            return {**result, "name": "Other Observer"} if getattr(card, "ref", None) == "battle-0" else result
+
+        with patch.object(game.engine, "_effective_card_data", side_effect=renamed):
+            self._choose(game, "C", {"targets": ["D"]})
+        trigger, = self._triggers(game)
+        self.assertEqual(("C", "A"), (trigger.context["chooser"], trigger.context["stack_controller"]))
+        game = self._scene({})
+        redirect = self.add(game.engine, "Redirect", seat="C", zone="hand")
+        self._lands(game, "C", ("Island", "Island"))
+        original = self._announce(game)
+        self.resolve_top(game)
+        self.cast(game, "C", redirect, [original.ref])
+        self.resolve_top(game)
+        self._choice(game, "C")
+        self._choose(game, "C", {"targets": ["A"]})
+        trigger, = self._triggers(game)
+        self.assertEqual(("C", original.ref), (trigger.context["chooser"], trigger.context["stack"]))
+
+    def test_targetchange_mutation_owner_reached_and_restored(self):
+        from quorune.stack_target_change_model import GreatestRevealTargetChange
+        original = GreatestRevealTargetChange.committed
+        reached = []
+
+        def omit_permission(spec, reveals):
+            reached.append(tuple(reveals))
+            return original(spec, ())
+
+        def witness():
+            game = self._scene()
+            self._announce(game)
+            self._choice(game, "C")
+            self._choose(game, "C", {"targets": ["D"]})
+            self.assertIsNone(self.resolve(game))
+            self.assertEqual(38, game.state.players["D"].life)
+
+        witness()
+        with patch.object(GreatestRevealTargetChange, "committed", omit_permission):
+            with self.assertRaises(AssertionError):
+                witness()
+        self.assertEqual([4], [len(row) for row in reached])
+        self.assertIs(original, GreatestRevealTargetChange.committed)
+        witness()

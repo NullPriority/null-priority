@@ -7,23 +7,14 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
 
-from ..characteristic_evaluation import type_parts
 from ..entity_models import CardInstance
-from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import (
-    shared_card_controller_0e92d43a as _card_controller,
-    shared_card_owner_b8fc6491 as _card_owner,
-    shared_ensure_stats_list_789c30e6 as _ensure_stats_list,
-    shared_remove_from_all_zones_d4d1c28f as _remove_from_all_zones,
-    shared_resolve_state_87928090 as _resolve_state,
-)
-from .semantic_runtime_helpers_02 import (
-    shared_card_by_ref_fb1de3e9 as _card_by_ref,
-)
-from .semantic_runtime_helpers_03 import (
-    shared_log_event_1bf4bccd as _log_event,
-)
-from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
+from .zone_target_queries import iter_card_refs_for_seat_sorted as shared_iter_card_refs_for_seat_sorted
+from .state_access import card_controller as _card_controller, card_owner as _card_owner, resolve_state as _resolve_state
+from .state_mutators import ensure_stats_list as _ensure_stats_list
+from .zone_move_intent import remove_from_all_player_zones as _remove_from_all_zones
+from .card_lookup import card_by_ref as _card_by_ref
+from .event_logging import log_event_main1_strict as _log_event
+from .effect_source_binding import bind_controller_source_fields as _bind_source_fields
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -102,10 +93,10 @@ MASS_SACRIFICE_AND_SPELL_REGROWTH_INTENT_TYPES: tuple[type[Any], ...] = (
 # ---------------------------------------------------------------------------
 
 
-from .semantic_runtime_helpers_01 import shared_state_cards_list_tuple as _iter_state_cards
+from .state_access import state_cards_list as _iter_state_cards
 
 
-from .semantic_runtime_helpers_03 import shared_card_supertypes_types_subtypes as _card_type_line_and_parts
+from .card_type_queries import card_supertypes_types_subtypes as _card_type_line_and_parts
 
 
 def is_creature_on_battlefield(host_or_query: Any, card: Any) -> bool:
@@ -205,17 +196,12 @@ def legal_graveyard_sorcery_refs(host_or_query: Any, owner: str) -> tuple[str, .
 
 
 def hand_refs_for(host_or_query: Any, player: str) -> tuple[str, ...]:
-    refs: list[str] = []
-    seen: set[str] = set()
-    for card in _iter_state_cards(host_or_query):
-        ref = str(getattr(card, "ref", "") or "")
-        if not ref or ref in seen:
-            continue
-        if str(getattr(card, "zone", "") or "") == "hand" and _card_owner(card) == player:
-            seen.add(ref)
-            refs.append(ref)
-    refs.sort()
-    return tuple(refs)
+    return shared_iter_card_refs_for_seat_sorted(
+        host_or_query,
+        player,
+        iter_state_cards_fn=_iter_state_cards,
+        predicate_fn=lambda _host, card, seat: str(getattr(card, "zone", "") or "") == "hand" and _card_owner(card) == seat,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -231,18 +217,20 @@ def _move_card_to_zone(state: Any, card: Any, zone: str, *, owner_zone: bool = T
     if zone == "battlefield":
         ctrl = _card_controller(card)
         pstate = (getattr(state, "players", None) or {}).get(ctrl)
-        zone_list = getattr(pstate, "battlefield", None) if pstate is not None else None
-        if isinstance(zone_list, list) and oid and oid not in zone_list:
-            zone_list.append(oid)
+        if pstate is not None:
+            zone_list = getattr(pstate, "battlefield", None)
+            if isinstance(zone_list, list) and oid and oid not in zone_list:
+                zone_list.append(oid)
         bf_list = getattr(state, "battlefield", None)
         if isinstance(bf_list, list) and oid and oid not in bf_list:
             bf_list.append(oid)
     elif owner_zone:
         owner = _card_owner(card)
         pstate = (getattr(state, "players", None) or {}).get(owner)
-        zone_list = getattr(pstate, zone, None) if pstate is not None else None
-        if isinstance(zone_list, list) and oid and oid not in zone_list:
-            zone_list.append(oid)
+        if pstate is not None:
+            zone_list = getattr(pstate, zone, None)
+            if isinstance(zone_list, list) and oid and oid not in zone_list:
+                zone_list.append(oid)
         global_list = getattr(state, zone, None)
         if isinstance(global_list, list) and oid and oid not in global_list:
             global_list.append(oid)

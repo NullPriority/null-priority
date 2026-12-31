@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Any, Mapping, Sequence
 
-import _quorune_rules_native as _native_codecs
+from .native_rules import native as _native_codecs
 
 from .attachments import attached_object_identity
 from .model import CardInstance, PlayerState

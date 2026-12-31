@@ -1,10 +1,10 @@
 """Validate one group trigger that creates a token before distributing counters."""
 
 from collections.abc import Mapping
-from _quorune_rules_native import (
-    native_creature_graveyard_departure_condition as grouped_graveyard_departure_condition,
-    native_grouped_graveyard_counter_subtype, native_validate_graveyard_departure_draw,
-)
+from ..native_rules import native
+grouped_graveyard_departure_condition = native.native_creature_graveyard_departure_condition
+native_grouped_graveyard_counter_subtype = native.native_grouped_graveyard_counter_subtype
+native_validate_graveyard_departure_draw = native.native_validate_graveyard_departure_draw
 
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..counter_placement_sets import controlled_counter_subtype_subjects

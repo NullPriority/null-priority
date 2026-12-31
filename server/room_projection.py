@@ -8,8 +8,10 @@ from typing import Any
 
 from quorune.deck import DeckDefinition
 
+from .codex_seat_config import LOCAL_AI_MODEL, local_ai_difficulty
 from .deck_readiness import compact_deck_preflight
 from .lobby_lifecycle import RoomRuleZero, removal_token
+from .personal_seats import PERSONAL_MODEL, PersonalSeat
 
 
 _READ_ONLY_DECK_SOURCES = {
@@ -73,7 +75,8 @@ def room_seat_rows(connection: sqlite3.Connection, room_id: str) -> list[sqlite3
                g.revoked_at IS NOT NULL AND g.is_system_account = 0 AS deleted,
                d.deck_id, d.name AS deck_name,
                d.deck_list_fingerprint, d.preflight_json, a.seat AS codex_seat,
-               a.ultrafast, a.ultrafast_available, b.bot_id = s.guest_id AS replaceable, m.joined_at, reentry.seat_token
+               a.model, a.reasoning_effort, a.ultrafast, a.ultrafast_available,
+               b.bot_id = s.guest_id AS replaceable, m.joined_at, reentry.seat_token
         FROM room_seats s
         LEFT JOIN guest_sessions g ON g.guest_id = s.guest_id
         LEFT JOIN decks d ON d.deck_id = s.deck_id
@@ -90,16 +93,25 @@ def room_seat_rows(connection: sqlite3.Connection, room_id: str) -> list[sqlite3
 def project_room(
     room_id: str, room: sqlite3.Row, seats: list[sqlite3.Row], guest_id: str,
     *, spectator: bool, is_owner: bool, expired: bool, requests: list[dict[str, Any]] | None,
+    pilots: dict[str, PersonalSeat],
 ) -> dict[str, Any]:
     redact_spectator = spectator and not is_owner
     seat_payloads: list[dict[str, Any]] = []
     needs_replacement = False
     for row in seats:
-        mine = not spectator and row["guest_id"] == guest_id
+        personal = row["model"] == PERSONAL_MODEL
+        local_ai = row["model"] == LOCAL_AI_MODEL
+        mine = not personal and not spectator and row["guest_id"] == guest_id
+        pilot = pilots.get(row["seat"]) if personal else None
+        if pilot and (pilot.room != room_id or pilot.seat != row["seat"] or
+                      pilot.participant != row["guest_id"] or pilot.submitted != row["deck_id"]):
+            pilot = None
+        controls_pilot = bool(pilot and pilot.owner == guest_id)
         # Preserve occupancy and game controls without publishing a service identity.
         anonymous = bool(row["is_system_account"]) and not mine
         deck_payload = None
-        if row["deck_id"] is not None and not redact_spectator and not row["deleted"]:
+        if (row["deck_id"] is not None and (not redact_spectator or controls_pilot)
+                and (not personal or pilot is not None) and not row["deleted"]):
             try:
                 preflight = json.loads(str(row["preflight_json"] or "{}"))
             except json.JSONDecodeError:
@@ -118,7 +130,7 @@ def project_room(
                     "issues": legality_issues if mine else [],
                 },
             }
-            if mine or (row["codex_seat"] and room["owner_guest_id"] == guest_id):
+            if mine or controls_pilot or (row["codex_seat"] and row["model"] != PERSONAL_MODEL and is_owner):
                 deck_payload["deck_list_fingerprint"] = row["deck_list_fingerprint"]
             if is_owner and "trusted_only_ready" in preflight:
                 # Only the submitting player may see the actual cards.
@@ -139,7 +151,9 @@ def project_room(
             {
                 "seat": str(row["seat"]),
                 "guest_id": None if anonymous or redact_spectator or row["codex_seat"] or row["deleted"] else row["guest_id"],
-                "display_name": (f"Codex {row['seat']}" if row["codex_seat"] else
+                "display_name": (f"Local AI {row['seat']}" if local_ai else
+                                 f"Personal pilot {row['seat']}" if personal else
+                                 f"Codex {row['seat']}" if row["codex_seat"] else
                                  f"Seat {row['seat']}" if anonymous else row["display_name"]),
                 "ready": bool(row["ready"]),
                 "deck": deck_payload,
@@ -147,11 +161,16 @@ def project_room(
                 **({"removal_token": removal_token(room_id, row["guest_id"], row["joined_at"], row["seat_token"])}
                    if requests is not None and row["guest_id"] is not None and not mine else {}),
                 **({"codex": True} if row["codex_seat"] else {}),
+                **({"local_ai": True, "local_ai_difficulty": local_ai_difficulty(row["reasoning_effort"])}
+                   if local_ai else {}),
+                **({"personal_pilot": True} if personal else {}),
+                **({"personal_mine": True} if controls_pilot else {}),
+                **({"personal_delegated": True} if pilot and pilot.replaced else {}),
                 **({"codex_replaceable": True} if row["replaceable"] and room["status"] == "open" else {}),
                 **({"codex_speed": {
                     "ultrafast": bool(row["ultrafast"]),
                     "ultrafast_available": bool(row["ultrafast_available"]),
-                }} if row["codex_seat"] and room["owner_guest_id"] == guest_id else {}),
+                }} if row["codex_seat"] and not (personal or local_ai) and is_owner else {}),
             }
         )
     show_rule_zero = bool(

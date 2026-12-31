@@ -1,6 +1,7 @@
 import { listenForControls } from "./tabletop/audio/interfaceSound";
 import { createContext, type FormEvent, type ReactNode, useCallback, useContext, useEffect, useEffectEvent, useRef, useState } from "react";
-import { ApiError, api, roomJoinRequestPending, type PlayerInvitation, type PodReadiness, type Room } from "./api";
+import { parseLobbyRoute } from "./lobbyRoutes";
+import { ApiError, api, roomJoinRequestPending, type PlayerInvitation, type ProfileFriend, type PodReadiness, type Room } from "./api";
 import { invitationChime } from "./tabletop/audio/invitation";
 import "./room-social.css";
 import { nativeDisplayRule } from "./nativeBrowserRules";
@@ -16,6 +17,8 @@ type Social = {
   podUpdating: boolean;
   savePodReadiness: (value: PodReadiness | null) => void;
   invites: PlayerInvitation[];
+  friends: ProfileFriend[];
+  changeFriend: (friend: ProfileFriend, accept: boolean) => void;
   checking: boolean;
   presenceFailed: boolean;
   busy: string;
@@ -109,6 +112,8 @@ export function RoomSocialScope({ guestId, onRoom, children }: {
   // Omitted updates are ordinary heartbeats, including from another browser tab.
   const pendingPod = useRef<{ value: PodReadiness | null } | undefined>(undefined);
   const [inbox, setInbox] = useState<PlayerInvitation[]>();
+  const [friends, setFriends] = useState<ProfileFriend[]>([]);
+  const revision = useRef(0);
   const [problem, setProblem] = useState("");
   const [busy, setBusy] = useState("");
   const [presenceFailed, setPresenceFailed] = useState(false);
@@ -123,12 +128,18 @@ export function RoomSocialScope({ guestId, onRoom, children }: {
     const chosen = desiredAvailability.current;
     const requestedPod = pendingPod.current;
     try {
-      const result = await api.playerPresence(chosen !== false, chosen === true, signal, requestedPod?.value);
-      if (signal.aborted) return;
+      const generation = revision.current;
+      const current = parseLobbyRoute(window.location.hash);
+      const result = await api.playerPresence(chosen !== false, chosen === true, signal, requestedPod?.value,
+        current.kind === "invitation" ? current.id : undefined,
+        current.kind === "friend-request" ? current.id : undefined, current.kind === "inbox" ? true : undefined);
+      if (signal.aborted || revision.current !== generation) return;
       const now = Date.now();
       for (const [id, expiration] of resolved.current) {
         if (expiration <= now) resolved.current.delete(id);
       }
+      setFriends((result.friends ?? []).filter(friend =>
+        friend.status === "accepted" || (friend.expires_at && Date.parse(friend.expires_at) > now)));
       const live = result.invites.filter((invite) => Date.parse(invite.expires_at) > now && !resolved.current.has(invite.id));
       chime.receive(live, result.available && chosen !== false && desiredAvailability.current !== false, now);
       setInbox((current) => (
@@ -146,6 +157,8 @@ export function RoomSocialScope({ guestId, onRoom, children }: {
     } catch (error) {
       if (!signal.aborted) {
         chime.reset();
+        setFriends([]);
+        if (error instanceof ApiError && [401, 403].includes(error.status)) setInbox(undefined);
         setPresenceFailed(true);
       }
       throw error;
@@ -219,6 +232,7 @@ export function RoomSocialScope({ guestId, onRoom, children }: {
       if (!mounted.current) return;
       remove(invite);
       if (room) onRoom(room);
+      else if (window.location.hash === "#/invitations/" + invite.id) window.location.hash = "/";
       refresh();
     } catch (caught) {
       if (!mounted.current) return;
@@ -238,15 +252,76 @@ export function RoomSocialScope({ guestId, onRoom, children }: {
     }
   }
 
+  async function changeFriend(friend: ProfileFriend, accept: boolean) {
+    if (handling.current) return;
+    handling.current = true;
+    setBusy(friend.id);
+    setProblem("");
+    try {
+      const { friendship } = await (accept ? api.acceptFriend(friend.id) : api.removeFriend(friend.id, friend.status));
+      if (!mounted.current) return;
+      setFriends(current => current.flatMap(item => item.id !== friend.id ? [item] :
+        friendship ? [{ ...item, ...friendship, expires_at: undefined }] : []));
+      if (window.location.hash === "#/friend-requests/" + friend.id) window.location.hash = "/inbox";
+    } catch {
+      if (mounted.current) setProblem("Couldn’t update this friendship. Check the current request in your inbox.");
+    } finally {
+      handling.current = false;
+      if (mounted.current) {
+        revision.current++;
+        setBusy("");
+        refresh();
+      }
+    }
+  }
+
   const invites = inbox ?? NO_INVITATIONS;
-  const prompt = invites[0];
+  // The public fragment only selects a prompt from this player’s private inbox.
+  const [, notifyNavigation] = useState(0);
+  useEffect(() => {
+    const changed = () => {
+      notifyNavigation(count => count + 1);
+      revision.current++;
+      setFriends([]);
+      if (["invitation", "friend-request", "inbox"].includes(parseLobbyRoute(window.location.hash).kind)) {
+        setInbox(undefined);
+        refresh();
+      }
+    };
+    window.addEventListener("hashchange", changed);
+    return () => window.removeEventListener("hashchange", changed);
+  }, [refresh]);
+  const route = parseLobbyRoute(window.location.hash);
+  const request = route.kind === "friend-request"
+    ? friends.find(item => item.status === "received" && item.id === route.id) : undefined;
+  const prompt = route.kind === "invitation" ? invites.find(item => item.id === route.id)
+    : route.kind === "friend-request" || route.kind === "inbox" ? undefined : invites[0];
+  const unavailable = (route.kind === "invitation" || route.kind === "friend-request")
+    && inbox !== undefined && !prompt && !request && !presenceFailed && !busy && !problem;
   const social: Social = {
-    available: preference ?? serverAvailable, setAvailable, invites, checking: inbox === undefined, presenceFailed, busy,
+    available: preference ?? serverAvailable, setAvailable, friends, changeFriend, invites, checking: inbox === undefined, presenceFailed, busy,
     canSharePod, podReady, podUpdating, savePodReadiness,
     accept: (invite) => void resolve(invite, true), decline: (invite) => void resolve(invite, false),
   };
   return <SocialContext.Provider value={social}>
     {children}
+    {request && !problem && <aside className="social-invite-toast" aria-label="Friend request">
+      <div className="social-invite-prompt">
+        <p role="status"><strong>{request.display_name}</strong> sent you a friend request.</p>
+        <FriendActions friend={request} social={social} />
+        <a href="#/inbox">Open inbox</a>
+      </div>
+    </aside>}
+    {route.kind === "friend-request" && presenceFailed && <aside className="social-invite-toast" role="status">
+      Couldn’t refresh this request. Trying again shortly.
+    </aside>}
+    {unavailable && <aside className="social-invite-toast" role="status">
+      <div className="social-toast-content">
+        <p>This {route.kind === "friend-request" ? "friend request" : "invitation"} has expired or is unavailable for this account.
+          To switch accounts, sign out and sign back in as the invited player in this tab.</p>
+        <a href="#/">Return to lobby</a>
+      </div>
+    </aside>}
     {(prompt || problem) && <aside className="social-invite-toast" aria-label="Table invitation notification">
       {prompt && <div className="social-invite-prompt" key={prompt.id}>
         <p role="status">
@@ -318,7 +393,8 @@ export function InvitationAvailability() {
   const social = useContext(SocialContext);
   if (!social) return null;
   return <div className="meridian-invite-availability">
-    <button type="button" role="switch" aria-label="Available for invites" title="Available for invites" className="meridian-invite-switch" aria-checked={social.available}
+    <button type="button" role="switch" aria-label="Available for invites" title="In-app availability only. Manage Discord availability in Account settings."
+      className="meridian-invite-switch" aria-checked={social.available}
       onClick={() => social.setAvailable(!social.available)}>
       <span className="meridian-invite-switch-track" aria-hidden="true" />
       <span className="np-invite-label">Available for invites</span><span className="np-invite-short" aria-hidden="true">Invites</span>
@@ -327,7 +403,19 @@ export function InvitationAvailability() {
   </div>;
 }
 
-export function InvitationInbox() {
+function FriendActions({ friend, social }: { friend: ProfileFriend; social: Social }) {
+  const disabled = Boolean(social.busy);
+  return <div className="social-actions">
+    {friend.status === "received" && <button type="button" className="secondary-button" disabled={disabled}
+      onClick={() => social.changeFriend(friend, true)}>Accept</button>}
+    <button type="button" className="quiet-button" disabled={disabled}
+      onClick={() => social.changeFriend(friend, false)}>
+      {friend.status === "received" ? "Decline" : friend.status === "sent" ? "Cancel request" : "Remove friend"}
+    </button>
+  </div>;
+}
+
+export function InvitationInbox({ unified = false }: { unified?: boolean }) {
   const social = useContext(SocialContext);
   if (!social) return null;
   return <section className="panel social-inbox" aria-labelledby="table-invitations-title">
@@ -335,10 +423,10 @@ export function InvitationInbox() {
       <h2 id="table-invitations-title">Table invitations</h2>
       <label className="social-availability">
         <input type="checkbox" checked={social.available} onChange={(event) => social.setAvailable(event.target.checked)} />
-        Available for invitations
+        Available for invitations in the app
       </label>
     </div>
-    {social.canSharePod && <PodReadinessForm social={social} />}
+    {!unified && social.canSharePod && <PodReadinessForm social={social} />}
     {social.presenceFailed && <p role="status">Couldn’t refresh invitations. Trying again shortly.</p>}
     {social.invites.length === 0 && !social.presenceFailed &&
       <p>{social.checking ? "Checking for invitations…" : "No pending invitations."}</p>}
@@ -349,5 +437,16 @@ export function InvitationInbox() {
       </div>
       <InvitationActions invite={invite} social={social} />
     </li>)}</ul>}
+    {unified && <>
+      <h2>Friends and requests</h2>
+      <a href="#/profiles">Find players</a>
+      {!social.friends.length && !social.checking && !social.presenceFailed && <p>No friends or requests yet.</p>}
+      <ul className="social-list">{social.friends.map(friend => <li key={friend.id}>
+        <div><strong>{friend.display_name}</strong>
+          <small>{friend.status === "accepted" ? "Friend" : friend.status === "received" ? "Friend request" : "Request sent"}</small>
+        </div>
+        <FriendActions friend={friend} social={social} />
+      </li>)}</ul>
+    </>}
   </section>;
 }

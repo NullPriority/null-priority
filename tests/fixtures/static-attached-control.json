@@ -1,5 +1,48 @@
 {
   "cards": [
+    {
+      "cmc": 3.0,
+      "color_identity": ["U"],
+      "colors": ["U"],
+      "defense": null,
+      "keywords": ["Enchant"],
+      "layout": "normal",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "not_legal",
+        "commander": "legal",
+        "competitivebrawl": "not_legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "not_legal",
+        "historic": "not_legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "legal",
+        "pioneer": "not_legal",
+        "predh": "legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "not_legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      },
+      "loyalty": null,
+      "mana_cost": "{1}{U}{U}",
+      "name": "Domineer",
+      "oracle_id": "ca283839-864f-4252-8452-480e3ba29b20",
+      "oracle_text": "Enchant artifact creature\nYou control enchanted artifact creature.",
+      "power": null,
+      "produced_mana": [],
+      "released_at": "2003-10-02",
+      "toughness": null,
+      "type_line": "Enchantment \u2014 Aura"
+    },
     {"fixture_card": "Act of Treason"},
     {
       "cmc": 4.0,
@@ -147,6 +190,12 @@
   ],
   "fixture_kind": "public_exact-list_card_data",
   "rulings": [
+    {
+      "comment": "The enchanted permanent must be both an artifact and a creature. Domineer can be cast only on an artifact creature. Domineer \u201cfalls off\u201d and is put into the graveyard if the artifact creature it\u2019s enchanting stops being an artifact or stops being a creature.",
+      "oracle_id": "ca283839-864f-4252-8452-480e3ba29b20",
+      "published_at": "2004-12-01",
+      "source": "wotc"
+    },
     {
       "comment": "Gaining control of a permanent doesn\u2019t cause you to gain control of any Auras or Equipment attached to it. They\u2019ll remain attached, but an Aura\u2019s effect that affects \u201cyou\u201d still affects its controller rather than you, the controller of an Equipment can move it during their next main phase, and so on.",
       "oracle_id": "201a4455-1b6b-4e13-a0d5-4cf2116e1673",

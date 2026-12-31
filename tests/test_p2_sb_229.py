@@ -13,7 +13,7 @@ from pathlib import Path
 
 from quorune.carddb import CardDatabase
 from tests.common import resolve_pinned_card_db
-from quorune.model import CardInstance, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, GameState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
@@ -34,8 +34,11 @@ from quorune.semantic_runtime.tokens_counters_lost_match_runtime import (
     MatchTheOddsIntent,
     bind_p2_b5_49_effect,
 )
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card, seat_for_zone
+from runtime_assertion_support import make_basic_state
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+from stub_state_support import StateEventHost as _StubSink
 WIRE_SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b5_49.json"
 FRAGMENT_PATH = REPO_ROOT / "local" / "cap-fragments" / "p2_sb_229.json"
 
@@ -46,48 +49,8 @@ class _StubContext:
         self.actor = actor
 
 
-class _StubSink:
-    def __init__(self, state: GameState) -> None:
-        self.state = state
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        from quorune.model import Event
-
-        self.state.events.append(
-            Event(
-                event_id=len(self.state.events) + 1,
-                revision=int(getattr(self.state, "revision", 0) or 0),
-                turn_sequence=int(getattr(self.state, "turn_sequence", 1) or 1),
-                active_player=self.state.active_player,
-                phase=str(self.state.phase or ""),
-                step=str(self.state.step or ""),
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
-
-
 def _make_state(seats: tuple[str, ...] = ("p1", "p2", "p3")) -> GameState:
-    players = {seat: PlayerState(seat=seat, name=seat, in_game=True) for seat in seats}
-    for p in players.values():
-        p.zones.setdefault("battlefield", [])
-        p.zones.setdefault("library", [])
-        p.zones.setdefault("hand", [])
-        p.zones.setdefault("graveyard", [])
-    return GameState(
-        game_id="test_p2_sb_229",
-        config=GameConfig(seed=229),
-        cards={},
-        deck_names={seat: f"deck_{seat}" for seat in seats},
-        commander_oracle_ids={seat: () for seat in seats},
-        players=players,
-        turn_order=list(seats),
-        active_player=seats[0],
-        current_turn=None,
-        last_normal_turn_player=None,
-    )
+    return make_basic_state('test_p2_sb_229', seats=seats, active_player=seats[0], seed=229, turn_sequence=None, deck_names={seat: f'deck_{seat}' for seat in seats}, commander_empty_tuple=True)
 
 
 def _add_card(
@@ -103,22 +66,17 @@ def _add_card(
     oracle_id: str = "00000000-0000-0000-0000-000000000000",
 ) -> CardInstance:
     ctrl = controller or owner
-    card = CardInstance(
+    card = _build_card_instance(
         object_id=object_id,
         ref=ref,
         oracle_id=oracle_id,
         printed_name=name,
-        marked_damage=0,
-        annotations={"type_line": type_line},
         zone=zone,
         owner=owner,
         controller=ctrl,
+        annotations={'type_line': type_line},
     )
-    state.cards[object_id] = card
-    state.players[ctrl if zone == "battlefield" else owner].zones.setdefault(zone, []).append(
-        object_id
-    )
-    return card
+    return place_zone_card(state, card, seat=seat_for_zone(card.owner, card.controller, card.zone, "bf_controller"))
 
 
 class TestP2Sb229(unittest.TestCase):

@@ -9,9 +9,9 @@ import unittest
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
 from quorune.rules.sacrifice_discard_fallback import SACRIFICE_DISCARD_FALLBACK_CAPABILITY, sacrifice_discard_fallback_effect
 from test_controller_creature_keyword_absence import register_card
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 PROFILE = "commander_review"
@@ -56,9 +56,7 @@ class CreaturePlaneswalkerSacrificeDiscardTests(InheritedNativeFixture, unittest
         self.assertTrue(result.ok, result.summary)
 
     def reject(self, game, seat, command):
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:" + seat, command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, command)
 
     def zone(self, game, card):
         return game.state.cards[card.object_id].zone

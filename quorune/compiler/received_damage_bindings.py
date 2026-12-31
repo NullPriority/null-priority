@@ -170,7 +170,8 @@ def targeted_receiving_damage_result(binding, body):
 def received_permanent_binding_spec(material_line: str, *, card_name: str | None = None):
     from .fixed_public_event_trigger_bindings import FixedPublicEventBindingSpec
 
-    from _quorune_rules_native import native_controller_received_damage
+    from ..native_rules import native
+    native_controller_received_damage = native.native_controller_received_damage
 
     player = native_controller_received_damage(material_line)
     if player is not None:

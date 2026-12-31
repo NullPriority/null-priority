@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 
-import _quorune_rules_native as _native
+from ..native_rules import native as _native
 
 from ..replacement.immutable import thaw_value
 from ..util import stable_json

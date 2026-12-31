@@ -6,7 +6,6 @@ from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
-import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -25,22 +24,21 @@ from quorune.rules.rottenmouth_viper import (
 )
 from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
+from capability_registry_support import extend_registry_with_templates
 
 PINNED_DB = resolve_pinned_card_db()
 FIXTURE_JSON = ROOT / "tests" / "fixtures" / "p1-res2a-cards.json"
 
 
 def _viper_extended_registry(base: CapabilityRegistry) -> CapabilityRegistry:
-    raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
-    t1 = next(row for row in raw["capabilities"] if row["id"] == "casting.additional_cost.optional_creature_sacrifice_credit")
-    t2 = next(row for row in raw["capabilities"] if row["id"] == "counter.producer.fixed_effect")
-    drop = {NONLAND_SACRIFICE_CREDIT_CAPABILITY, BLIGHT_PUNISHER_CAPABILITY}
-    raw["capabilities"] = [row for row in raw["capabilities"] if row["id"] not in drop]
-    raw["capabilities"].append({**t1, "id": NONLAND_SACRIFICE_CREDIT_CAPABILITY, "status": "trusted", "blockers": []})
-    raw["capabilities"].append({**t2, "id": BLIGHT_PUNISHER_CAPABILITY, "status": "trusted", "blockers": []})
-    extended = CapabilityRegistry(raw)
-    extended.mark_evidence_verified(base.evidence_fingerprint)
-    return extended
+    return extend_registry_with_templates(
+        ROOT / "quorune/rules/capability-registry.json",
+        [
+            (NONLAND_SACRIFICE_CREDIT_CAPABILITY, "casting.additional_cost.optional_creature_sacrifice_credit", {"status": "trusted", "blockers": []}),
+            (BLIGHT_PUNISHER_CAPABILITY, "counter.producer.fixed_effect", {"status": "trusted", "blockers": []}),
+        ],
+        evidence_fingerprint=base.evidence_fingerprint,
+    )
 
 
 class RottenmouthViperCompilerTests(unittest.TestCase):

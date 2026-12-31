@@ -12,22 +12,17 @@ from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.ability_fragments import (
     GRANTED_STATIC_CHARACTERISTIC_EVENT,
-    ProtectionQualityKind,
-    ProtectionSpec,
     StaticComponentSpec,
-    ability_fragment_to_dict,
 )
 from quorune.all_player_turn_rule_model import AllPlayerTurnRule, ResolvedAllPlayerTurnRule
 from quorune.continuous_effects import CharacteristicState, evaluate_continuous_effects
 from quorune.linked_card_type import ANNOTATION, PROTECTION_HANDLER, LinkedCardTypeChoice
 from quorune.rules.linked_entry_opponent import entry_opponent_copy_form
-from quorune.model import CardInstance
 from quorune.qualified_hexproof import TURN_PLAYER_COLOR_HEXPROOF
 from quorune.record import authoritative_state_hash
 from quorune.rules.opponent_player_protection import (
     CAPABILITY as OPP_CAPABILITY,
     DEPENDENCIES as OPP_DEPENDENCIES,
-    HANDLER as OPP_HANDLER,
     descriptor as opp_descriptor,
     opponent_protection_entries,
     opponent_protection_fragments,
@@ -46,6 +41,7 @@ from quorune.semantic_runtime.player_target_protection import (
 from quorune.turn_match_outcome_model import ResolvedTurnMatchOutcomeProtection
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown, finish_bound_native_database
+from tests.engine_card_fixture_support import build_card_instance
 
 
 ABS_VIRTUE_TEXT = (
@@ -68,17 +64,16 @@ def _program(key, handlers, *, dependencies=(), active_zone="battlefield", event
 
 
 def _card(object_id, ref, controller, *, zone_timestamp=0, phased_out=False, annotations=None):
-    return CardInstance(
-        object_id=object_id,
-        ref=ref,
-        oracle_id=f"oracle:{object_id}",
-        printed_name=f"Fixture {object_id}",
-        owner=controller,
-        controller=controller,
+    return build_card_instance(
+        object_id,
+        ref,
+        f"oracle:{object_id}",
+        f"Fixture {object_id}",
+        controller,
         zone="battlefield",
         zone_timestamp=zone_timestamp,
         phased_out=phased_out,
-        annotations=dict(annotations or {}),
+        annotations=annotations,
     )
 
 

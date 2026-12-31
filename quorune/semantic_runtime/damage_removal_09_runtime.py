@@ -6,20 +6,49 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any, Mapping
+from .op_guarded_effect_binder import make_op_guarded_effect_binder
 
 from ..entity_models import CardInstance
 from ..characteristic_evaluation import type_parts
-from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_6554e55c as _current_turn_sequence
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_f4d5c2a5 as _ensure_stats_list
-from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
-from .semantic_runtime_helpers_02 import shared_card_by_ref_a5850602 as _card_by_ref
-from .semantic_runtime_helpers_01 import shared_card_type_line_774c7385 as _card_type_line
-from .semantic_runtime_helpers_03 import shared_card_type_parts_ab100d0e as _card_type_parts
+from .context import SemanticNodeError, shared_resolve_state_cards, shared_resolve_state_player
+from .state_access import resolve_state as _resolve_state
+from .state_access import current_turn_sequence_direct as _current_turn_sequence
+from .state_mutators import ensure_stats_list as _ensure_stats_list
+from .event_logging import log_sink_event as _log_event
+from .card_lookup import card_by_ref_str_unchecked as _card_by_ref
+
+def _card_type_parts(
+    host_or_query: Any,
+    card: Any,
+) -> tuple[frozenset[str], frozenset[str], frozenset[str]]:
+    card_db = getattr(host_or_query, "card_db", None)
+    if card_db is None:
+        engine = getattr(host_or_query, "engine", None)
+        card_db = getattr(engine, "card_db", None)
+    oracle_id = getattr(card, "oracle_id", None)
+    tl = ""
+    if card_db is not None and oracle_id:
+        lookup = getattr(card_db, "by_oracle_id", None)
+        if callable(lookup):
+            entry = lookup(str(oracle_id))
+            if entry is not None:
+                cand_tl = getattr(entry, "type_line", None)
+                if not cand_tl and isinstance(entry, Mapping):
+                    cand_tl = entry.get("type_line")
+                if isinstance(cand_tl, str) and cand_tl:
+                    tl = cand_tl
+    if not tl:
+        annotations = getattr(card, "annotations", None)
+        if isinstance(annotations, Mapping):
+            cand_tl = annotations.get("type_line")
+            if isinstance(cand_tl, str) and cand_tl:
+                tl = cand_tl
+    return type_parts(tl)
+
 from ..rules.die_roll_occurrence import plan_fixed_die_roll, publish_roll_event
 from ..rules.random_selection import log_numeric_result
-from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
+from .effect_source_binding import bind_controller_source_object_fields as _bind_source_object_fields
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 
 # === p2_b6_59_runtime ===
@@ -116,8 +145,7 @@ def _is_creature_modified(host_or_query: Any, card: Any, controller: str) -> boo
     """
     if _card_has_counters(card):
         return True
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     target_oid = str(getattr(card, "object_id", "") or "")
     target_ref = str(getattr(card, "ref", "") or "")
     for other in cards.values():
@@ -144,8 +172,7 @@ def _is_creature_modified(host_or_query: Any, card: Any, controller: str) -> boo
 
 def controller_controls_modified_creature(host_or_query: Any, controller: str) -> bool:
     """Return True if ``controller`` controls at least one modified creature (CR 700.9)."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     for card in cards.values():
         if getattr(card, "zone", None) != "battlefield":
             continue
@@ -166,8 +193,7 @@ def _is_creature_or_planeswalker(host_or_query: Any, card: Any) -> bool:
 
 def _legal_kamis_flare_target_refs(host_or_query: Any) -> tuple[str, ...]:
     """Return refs for all creatures and planeswalkers on the battlefield."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if getattr(card, "zone", None) != "battlefield":
@@ -209,9 +235,7 @@ def _next_token_seq(pstate: Any) -> int:
 
 def _create_rutstein_token(sink: Any, controller: str, token_kind: str) -> str:
     spec = _TOKEN_SPECS[token_kind]
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(controller)
+    state, pstate = shared_resolve_state_player(sink, controller, _resolve_state)
     if pstate is None:
         return ""
     seq = _next_token_seq(pstate)
@@ -286,9 +310,8 @@ def _execute_kamis_flare_resolve(
     sink: Any,
     intent: KamisFlareResolveIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
+    state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
     players = getattr(state, "players", None) or {}
-    pstate = players.get(intent.controller)
     target = _card_by_ref(sink, intent.target_ref)
     details: dict[str, Any] = {
         "source_ref": intent.source_ref,
@@ -349,9 +372,7 @@ def _execute_old_rutstein_mill(
     sink: Any,
     intent: OldRutsteinMillIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(intent.controller)
+    state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
     details: dict[str, Any] = {
         "source_ref": intent.source_ref,
         "source_object_id": intent.source_object_id,
@@ -451,16 +472,7 @@ def execute_p2_b6_59_intent(sink: Any, intent: Any) -> tuple[str, dict[str, Any]
 # Stack effect binding
 # ---------------------------------------------------------------------------
 
-def bind_p2_b6_59_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in P2_B6_59_OPS:
-        return None
-    controller, source_ref, source_object_id, bound = _bind_source_object_fields(item, raw_effect, op)
-    return bound
+bind_p2_b6_59_effect = make_op_guarded_effect_binder(P2_B6_59_OPS, _bind_source_object_fields)
 
 
 # === p2_b7_08_runtime ===
@@ -553,46 +565,27 @@ def _card_has_indestructible(host_or_query: Any, card: Any) -> bool:
 
 
 def _move_card_to_graveyard(sink: Any, card: Any, fallback_owner: str) -> None:
-    oid = str(getattr(card, "object_id", ""))
-    owner_seat = str(getattr(card, "owner", fallback_owner) or fallback_owner)
-    used_owner = False
-    if callable(getattr(sink, "active_seats", None)):
-        from ..zone_transitions import ZoneTransitionOwner
-
-        try:
-            ZoneTransitionOwner(sink).move_card(oid, "graveyard")
-            used_owner = True
-        except Exception:
-            used_owner = False
-    if not used_owner:
-        state = _resolve_state(sink)
-        players = getattr(state, "players", None) or {}
-        old_zone = getattr(card, "zone", None)
-        old_controller = getattr(card, "controller", owner_seat)
-        if old_zone and old_controller in players:
-            old_list = players[old_controller].zones.get(old_zone)
-            if isinstance(old_list, list) and oid in old_list:
-                old_list.remove(oid)
-        if old_zone and owner_seat in players and owner_seat != old_controller:
-            old_list = players[owner_seat].zones.get(old_zone)
-            if isinstance(old_list, list) and oid in old_list:
-                old_list.remove(oid)
-        if owner_seat in players:
-            gy = players[owner_seat].zones.get("graveyard")
-            if not isinstance(gy, list):
-                gy = []
-                players[owner_seat].zones["graveyard"] = gy
-            if oid not in gy:
-                gy.append(oid)
-        card.zone = "graveyard"
-        card.controller = owner_seat
+    if card is None:
+        return
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return
+    dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
+            object_id=oid,
+            destination="graveyard",
+            tapped=False,
+        ),
+    )
 
 
 def _add_plus_one_counter(card: Any, count: int = 1) -> int:
     counters = getattr(card, "counters", None)
     if not isinstance(counters, dict):
         counters = {}
-        card.counters = counters
+        setattr(card, "counters", counters)
     new_val = int(counters.get("+1/+1", 0)) + count
     counters["+1/+1"] = new_val
     return new_val
@@ -665,8 +658,7 @@ def _legal_closing_statement_destroy_refs(
     host_or_query: Any,
     controller: str,
 ) -> tuple[str, ...]:
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if getattr(card, "zone", None) != "battlefield":
@@ -683,8 +675,7 @@ def _legal_closing_statement_counter_refs(
     host_or_query: Any,
     controller: str,
 ) -> tuple[str, ...]:
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if getattr(card, "zone", None) != "battlefield":
@@ -747,9 +738,7 @@ def _library_top_refs(
     """Return up to ``count`` refs from the top of ``controller``'s library (top-first order)."""
     if count <= 0:
         return ()
-    state = _resolve_state(host_or_query)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(controller)
+    state, pstate = shared_resolve_state_player(host_or_query, controller, _resolve_state)
     if pstate is None:
         return ()
     library = pstate.zones.get("library")
@@ -805,9 +794,7 @@ def _execute_closing_statement_resolve(
     sink: Any,
     intent: ClosingStatementResolveIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(intent.controller)
+    state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
     if pstate is None:
         raise SemanticNodeError(f"Unknown player seat for {CLOSING_STATEMENT_NAME}: {intent.controller!r}")
 
@@ -871,9 +858,7 @@ def _execute_contact_other_plane_resolve(
     sink: Any,
     intent: ContactOtherPlaneResolveIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(intent.controller)
+    state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
     if pstate is None:
         raise SemanticNodeError(f"Unknown player seat for {CONTACT_OTHER_PLANE_NAME}: {intent.controller!r}")
 

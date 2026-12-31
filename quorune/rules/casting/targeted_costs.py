@@ -15,18 +15,26 @@ from ...errors import GameRuleError
 
 
 def target_cost_fact(sources,targets):
-    applied = tuple((source, source.adjustment(targets), source.life_payment(targets))
+    applied = tuple((source, source.adjustment(targets), source.life_payment(targets), source.mana_reduction_map(targets))
                     for source in sources if source.applies(targets))
-    life = sum(cost for _, _, cost in applied)
+    life = sum(cost for _, _, cost, _ in applied)
+    colored = any(bool(mr) for _, _, _, mr in applied)
+    mana_reduction: dict[str, int] = {}
+    for _, _, _, mr in applied:
+        for mk, mv in mr.items():
+            mana_reduction[mk] = mana_reduction.get(mk, 0) + mv
     counted=any(source.spec.schema_version==5 for source in sources)
-    reduction=counted or any(source.spec.generic<0 for source in sources)
-    return {'schema_version':4 if life else 3 if counted else 2 if reduction else 1,
-        'generic':sum(max(0,amount) for _,amount,_ in applied),
-        **({'generic_reduction':sum(max(0,-amount) for _,amount,_ in applied)} if reduction or life else {}),
+    reduction=colored or counted or any(source.spec.generic<0 for source in sources)
+    return {'schema_version':5 if colored else 4 if life else 3 if counted else 2 if reduction else 1,
+        'generic':sum(max(0,amount) for _,amount,_,_ in applied),
+        **({'generic_reduction':sum(max(0,-amount) for _,amount,_,_ in applied)} if reduction or life else {}),
         **({'life':life} if life else {}),
+        **({'mana_reduction':mana_reduction} if colored else {}),
         'sources':[{'component_id':source.component_id,'source_ref':source.source_ref,'source_identity':source.source_identity,
-            'controller':source.controller,'generic':amount,**({'life':cost} if life else {})}
-            for source,amount,cost in applied]}
+            'controller':source.controller,'generic':amount,
+            **({'life':cost} if life else {}),
+            **({'mana_reduction':mr} if colored else {})}
+            for source,amount,cost,mr in applied]}
 
 
 def _cost_signature(fact):

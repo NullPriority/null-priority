@@ -7,8 +7,47 @@ from ..ability_fragments import (ability_fragment_from_dict,ProtectionSpec,Toxic
 from ..keyword_abilities import FIXED_CHARACTERISTIC_KEYWORD_CAPABILITIES,TRIGGERED_KEYWORD_GRANT_CAPABILITIES
 
 
+def _fixed_modifier_requirements(descriptor, registered):
+    """Recover consumers from the validated modifier, independent of declarations."""
+    from ..semantic_runtime.continuous_components import (
+        FixedQueryKeywordGrantHandler, _FIXED_QUERY_KEYWORD_GRANT_HANDLER_ID,
+    )
+    from ..semantic_runtime.conditional_continuous import (
+        FixedPublicStateCharacteristicsHandler, FIXED_PUBLIC_STATE_CHARACTERISTICS_HANDLER_ID,
+    )
+
+    kind = descriptor.get("handler_id")
+    if kind == _FIXED_QUERY_KEYWORD_GRANT_HANDLER_ID:
+        node = FixedQueryKeywordGrantHandler().validate(descriptor)
+        required = set(registered)
+    elif kind == FIXED_PUBLIC_STATE_CHARACTERISTICS_HANDLER_ID:
+        node = FixedPublicStateCharacteristicsHandler().validate(descriptor)
+        if node.target_kind != "source" or node.fragments:
+            return registered
+        required = set(registered)
+        if node.power or node.toughness:
+            required.add("continuous.power_toughness.fixed_anthem")
+        if node.abilities:
+            required.add("continuous.ability.fixed_query_keyword_grant")
+    else:
+        return registered
+
+    for keyword in node.abilities:
+        required.update(FIXED_CHARACTERISTIC_KEYWORD_CAPABILITIES.get(keyword, ()))
+        triggered = TRIGGERED_KEYWORD_GRANT_CAPABILITIES.get(keyword)
+        if triggered is not None:
+            required.add(triggered)
+    return tuple(sorted(required))
+
+
 def registered_component_capabilities(descriptor,registered):
     """Bind direct capabilities for the validated descriptor variant."""
+    from ..replicate_model import REPLICATE_HANDLER
+    if descriptor.get("handler_id") == REPLICATE_HANDLER:
+        from ..semantic_runtime.replicate import FixedManaReplicateHandler
+
+        return FixedManaReplicateHandler().validate(descriptor).required_capabilities
+
     from ..semantic_runtime.ability_fragments import (
         TRIGGER_MULTIPLIER_FRAGMENT_HANDLER_ID, TriggerMultiplierAbilityFragmentHandler,
         WARD_SACRIFICE_FRAGMENT_HANDLER_ID, WardSacrificeAbilityFragmentHandler,
@@ -16,8 +55,20 @@ def registered_component_capabilities(descriptor,registered):
     from ..semantic_runtime.cross_zone_type_additions import (
         CROSS_ZONE_TYPE_ADDITION_HANDLER, CrossZoneTypeAdditionHandler,
     )
+    from ..semantic_runtime.target_restrictions import TargetRestrictionHandler
+    from ..target_restrictions import TARGET_RESTRICTION_HANDLER
+
+    if descriptor.get("handler_id") == TARGET_RESTRICTION_HANDLER:
+        return TargetRestrictionHandler().required_capabilities(descriptor)
+
     if descriptor.get("handler_id") == CROSS_ZONE_TYPE_ADDITION_HANDLER:
         return CrossZoneTypeAdditionHandler().required_capabilities(descriptor)
+
+    from ..entry_copy import ENTRY_COPY_HANDLER
+    if descriptor.get("handler_id") == ENTRY_COPY_HANDLER:
+        from ..semantic_runtime.entry_copy import EntryCopyHandler
+
+        return EntryCopyHandler().required_capabilities(descriptor)
 
     from ..semantic_runtime.sunburst import SUNBURST_HANDLER_ID, SunburstEntryCounterHandler
     if descriptor.get("handler_id") == SUNBURST_HANDLER_ID:
@@ -33,7 +84,7 @@ def registered_component_capabilities(descriptor,registered):
     if descriptor.get("handler_id") == SUBTYPE_COMPOSITE_GRANT_HANDLER:
         return FixedSubtypeCompositeGrantHandler().required_capabilities(descriptor)
 
-    dependencies=tuple(registered['capability_dependencies'])
+    dependencies = _fixed_modifier_requirements(descriptor, tuple(registered['capability_dependencies']))
     from ..semantic_runtime.attached_continuous import (
         ATTACHED_FIXED_CHARACTERISTICS_HANDLER_ID, ATTACHED_NAME_SETTING_CAPABILITY, AttachedFixedCharacteristicsHandler,
     )
@@ -218,6 +269,14 @@ def keyword_runtime_dependencies(program):
         required.add(CIPHER_CAPABILITY)
     if 'fixed_keyword_event_grant' in program.coverage:
         required.add('continuous.ability.fixed_keyword_event_grant')
+    # Generic ward supplies a handler, but the same printed line can also
+    # grant intrinsic flying without a second descriptor.
+    from ..semantic_runtime.ability_fragments import WARD_FRAGMENT_HANDLER_ID
+    if (program.event == "continuous" and program.active_zone == "battlefield"
+            and program.provenance.get("template_id") == "printed-keyword-list-v1"
+            and "flying" in program.coverage
+            and any(d.get("handler_id") == WARD_FRAGMENT_HANDLER_ID for d in program.handlers)):
+        required.update(FIXED_CHARACTERISTIC_KEYWORD_CAPABILITIES["Flying"])
     if 'banding' in program.coverage:
         required.add('combat.banding')
     required.update(_fragment_descriptor_requirements((program.handlers, program.effects)))

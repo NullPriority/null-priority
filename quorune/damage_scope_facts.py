@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Mapping
 from .damage_prevention_permission import UNPREVENTABLE_SOURCE_FACT
+from .unblocked_attacker_model import is_unblocked_attacker_after_declaration
 
 _FACTS=frozenset({'attacking','unblocked','token','enchanted','no-plus-one-counter',UNPREVENTABLE_SOURCE_FACT})
 
@@ -25,7 +26,8 @@ def current_damage_scope_facts(host,card,data: Mapping):
     if card.is_token:facts.append('token')
     if card.object_id in host.state.combat.attackers:
         facts.append('attacking')
-        if host.state.combat.blockers_declared and card.object_id not in host.state.combat.blockers:facts.append('unblocked')
+        if is_unblocked_attacker_after_declaration(host.state.combat, card, step=host.state.step):
+            facts.append('unblocked')
     if data.get('enchanted') is True:facts.append('enchanted')
     if card.counters.get('+1/+1',0)==0:facts.append('no-plus-one-counter')
     return tuple(sorted(facts))

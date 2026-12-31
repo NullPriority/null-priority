@@ -16,6 +16,7 @@ from quorune.compiler.p2_wire_b25_burn_dmg import (
     THEATER_PLAY_TEMPLATE_ID,
     THEATER_UPKEEP_TEMPLATE_ID,
 )
+from capability_registry_support import build_registry_with_caps, build_cap_entry
 # Constants migrated from p2_wire_b25_burn_dmg to p2_wire_specs/sb_1.json (except Theater of Horrors).
 WILDFIRE_DEVILS_NAME = "Wildfire Devils"
 BITTER_FEUD_NAME = "Bitter Feud"
@@ -83,55 +84,23 @@ _TERRA_RAVAGER_ORACLE_ID = "c7686204-0433-48cf-bbfb-5d32b6a25cc3"
 
 
 def _cap_entry(cap_id: str, dependencies: list[str] | None = None) -> dict[str, Any]:
-    return {
-        "id": cap_id,
-        "version": 1,
-        "status": "trusted",
-        "supported_profiles": list(_PROFILES),
-        "official_rules": ["603.2", "614.1", "702.80"],
-        "dependencies": list(dependencies or []),
-        "implementation_components": ["quorune.rules.p2_b25_burn_dmg"],
-        "applicability": {
-            "summary": f"Bounded contract for {cap_id}.",
-            "inputs": ["card state"],
-            "outputs": ["updated state"],
-            "exclusions": ["unsupported variants"],
-        },
-        "required_evidence": [
-            "positive",
-            "negative",
-            "interaction",
-            "multiplayer",
-            "privacy",
-            "replay",
-        ],
-        "positive_tests": ["test_p2_wire_b25_burn_dmg_all_cards_compile_exact"],
-        "negative_tests": ["test_p2_wire_b25_burn_dmg_fail_closed_missing_capability"],
-        "interaction_tests": ["test_p2_wire_b25_burn_dmg_all_cards_compile_exact"],
-        "multiplayer_tests": ["test_p2_wire_b25_burn_dmg_theater_rulings"],
-        "privacy_tests": ["test_p2_wire_b25_burn_dmg_all_cards_compile_exact"],
-        "replay_tests": ["test_p2_wire_b25_burn_dmg_all_cards_compile_exact"],
-        "implementation_mutation_status": "killed",
-        "implementation_mutation_rationale": "Fail-closed capability gate verified by negative tests.",
-        "dependency_fail_closed_status": "passed",
-        "dependency_fail_closed_rationale": "Missing capabilities emit capability:missing blockers.",
-        "blockers": [],
-    }
-
-
-def _build_registry(*, include_caps: tuple[str, ...] = _ALL_CAPS) -> CapabilityRegistry:
-    raw = read_capability_registry_document(_REGISTRY_PATH)
-    keep = set(include_caps)
-    existing = [c for c in raw["capabilities"] if c["id"] not in set(_ALL_CAPS)]
-    added = [_cap_entry(cid) for cid in _ALL_CAPS if cid in keep]
-    raw["capabilities"] = existing + added
-    reg = CapabilityRegistry(raw)
-    reg.mark_evidence_verified("0" * 64)
-    return reg
-
-
-def _registry_without_cap(cap_id: str) -> CapabilityRegistry:
-    return _build_registry(include_caps=tuple(c for c in _ALL_CAPS if c != cap_id))
+    return build_cap_entry(
+        cap_id=cap_id,
+        official_rules=["603.2", "614.1", "702.80"],
+        dependencies=list(dependencies or []),
+        implementation_components=["quorune.rules.p2_b25_burn_dmg"],
+        summary=f"Bounded contract for {cap_id}.",
+        inputs=["card state"],
+        positive_tests=["test_p2_wire_b25_burn_dmg_all_cards_compile_exact"],
+        negative_tests=["test_p2_wire_b25_burn_dmg_fail_closed_missing_capability"],
+        interaction_tests=["test_p2_wire_b25_burn_dmg_all_cards_compile_exact"],
+        multiplayer_tests=["test_p2_wire_b25_burn_dmg_theater_rulings"],
+        privacy_tests=["test_p2_wire_b25_burn_dmg_all_cards_compile_exact"],
+        replay_tests=["test_p2_wire_b25_burn_dmg_all_cards_compile_exact"],
+        dependency_fail_closed_rationale="Missing capabilities emit capability:missing blockers.",
+        supported_profiles=list(_PROFILES),
+        required_evidence=[ "positive", "negative", "interaction", "multiplayer", "privacy", "replay", ],
+    )
 
 
 class TestP2WireB25BurnDmgCompiler(unittest.TestCase):
@@ -140,7 +109,7 @@ class TestP2WireB25BurnDmgCompiler(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls.catalog = CardDatabase(_DB_PATH)
-        cls.reg_with_caps = _build_registry()
+        cls.reg_with_caps = build_registry_with_caps(_REGISTRY_PATH, _ALL_CAPS, _cap_entry)
 
     @classmethod
     def tearDownClass(cls) -> None:
@@ -287,7 +256,7 @@ class TestP2WireB25BurnDmgCompiler(unittest.TestCase):
                 cap_id = LINKED_EXILE_PLAY_CAPABILITY
             else:
                 cap_id = P2_B25_BURN_DMG_CAPABILITIES[name]
-                reg_missing = _registry_without_cap(cap_id)
+                reg_missing = build_registry_with_caps(_REGISTRY_PATH, _ALL_CAPS, _cap_entry, include_caps=tuple(c for c in _ALL_CAPS if c != cap_id))
             record = self.catalog.by_oracle_id(oid)
             ir = compile_oracle_card(
                 record,

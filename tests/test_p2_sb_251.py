@@ -11,8 +11,9 @@ import json
 import pathlib
 import unittest
 
+from fake_runtime_support import FakeLoggedSink as _MiniSink
 from quorune.carddb import CardDatabase
-from quorune.model import CardInstance, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, GameState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
 from quorune.semantic_runtime.damage_removal_whirlwind_flame_runtime import (
@@ -28,39 +29,21 @@ from quorune.semantic_runtime.damage_removal_whirlwind_flame_runtime import (
 )
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from tests.common import resolve_pinned_card_db
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
+from runtime_assertion_support import make_basic_state as _make_basic_state
 
 _REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 
-class _MiniSink:
-    def __init__(self, state: GameState, card_db: CardDatabase) -> None:
-        self.state = state
-        self.card_db = card_db
-        self.logged: list[tuple[str, str, str, dict]] = []
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        self.logged.append((actor, code, summary, dict(details)))
-
-
 def _make_state() -> GameState:
-    players = {
-        "p1": PlayerState(seat="p1", name="p1", in_game=True),
-        "p2": PlayerState(seat="p2", name="p2", in_game=True),
-        "p3": PlayerState(seat="p3", name="p3", in_game=True),
-    }
-    players["p1"].life = 40
-    players["p2"].life = 40
-    players["p3"].life = 40
-    return GameState(
-        game_id="test-p2-sb-251",
-        config=GameConfig(seed=42),
-        players=players,
-        turn_order=["p1", "p2", "p3"],
-        cards={},
+    return _make_basic_state(
+        "test-p2-sb-251",
+        seats=("p1", "p2", "p3"),
+        active_player=None,
+        seed=42,
+        turn_sequence=None,
+        life=40,
         deck_names={"p1": "d1", "p2": "d2", "p3": "d3"},
-        commander_oracle_ids={"p1": [], "p2": [], "p3": []},
-        current_turn=None,
-        last_normal_turn_player=None,
     )
 
 
@@ -83,22 +66,18 @@ def _add_card(
         ann["type_line"] = type_line
     if toughness is not None:
         ann["toughness"] = toughness
-    card = CardInstance(
+    card = _build_card_instance(
         object_id=object_id,
         ref=ref,
         oracle_id=oracle_id,
         printed_name=name,
-        marked_damage=marked_damage,
-        annotations=ann,
         zone=zone,
         owner=owner,
-        controller=controller or owner,
+        controller=controller,
+        annotations=ann,
+        marked_damage=marked_damage,
     )
-    state.cards[object_id] = card
-    zone_list = state.players[card.controller].zones.setdefault(zone, [])
-    if object_id not in zone_list:
-        zone_list.append(object_id)
-    return card
+    return place_zone_card(state, card, seat=card.controller, dedup=True)
 
 
 class TestP2Sb251(unittest.TestCase):

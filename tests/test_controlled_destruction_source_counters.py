@@ -16,7 +16,7 @@ from quorune.card_programs.adapters import compile_best_available_card_program
 from quorune.errors import GameRuleError
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import CapabilityRegistry, DEFAULT_CAPABILITY_REGISTRY, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry, DEFAULT_CAPABILITY_REGISTRY
 from quorune.rules.controlled_destruction_source_counters import (
     SOURCE_COUNTER_REWARD_CAPABILITY, SOURCE_COUNTER_REWARD_MECHANIC, controlled_destruction_source_counter_effect,
     controlled_destruction_source_counter_program_dependencies, creature_target_role_schema,

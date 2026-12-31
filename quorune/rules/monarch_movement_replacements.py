@@ -6,15 +6,13 @@ from ..continuous_conditions import FixedPublicStateConditionKind, FixedPublicSt
 from ..object_predicate import ObjectQuerySpec
 from ..replacement.immutable import FrozenMap, thaw_value
 from .effect_shape_walkers import nested_effects
+from .rdup_5_common import controller_upkeep_condition
 
 
 MONARCH_MOVEMENT_CAPABILITY = "resolution.effect.monarch_movement_replacement"
 MONARCH_MOVEMENT_TEMPLATE = "monarch-movement-replacement-v1"
 MONARCH_CONDITION = FrozenMap(FixedPublicStateConditionSpec(FixedPublicStateConditionKind.CONTROLLER_IS_MONARCH).to_dict())
-MONARCH_MOVEMENT_UPKEEP = FrozenMap({"all": [
-    {"field": "player", "op": "eq", "value": "$source.controller"},
-    {"field": "step", "op": "eq", "value": "upkeep"},
-]})
+MONARCH_MOVEMENT_UPKEEP = FrozenMap(controller_upkeep_condition())
 _GRAVEYARD_TARGET = FrozenMap({
     "zones": ["graveyard"], "categories": ["card"], "owner_relation": "you", "count": 1,
     "types_any": ["artifact", "battle", "creature", "enchantment", "land", "planeswalker"], "mana_value_max": 3,

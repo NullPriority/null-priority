@@ -12,19 +12,17 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.public_history_query_model import (
     OPPONENT_LIFE_LOSS_HISTORY_CAPABILITY, PublicHistoryQuerySpec,
     matching_public_history_events, opponent_life_loss_including_departed_query, public_history_query_value,
 )
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantic_runtime.context import SemanticNodeError
 from quorune.semantic_runtime.self_cast_restrictions import SelfCastRestrictionHandler
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
+from fixture_db_support import attach_fixture_db_deck
 
 
 NAME = "Rakdos, Lord of Riots"
@@ -45,11 +43,12 @@ class IntrinsicOpponentLifeLossCastRestrictionTests(InheritedNativeFixture, unit
         basic.write_text(json.dumps(base), encoding="utf-8")
         path = folder / "opponent-life-loss-cast.sqlite3"
         build_fixture_database([basic, FIXTURES / "intrinsic-opponent-life-loss-cast-restriction-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Opponent life loss cast restriction", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+        attach_fixture_db_deck(
+            cls,
+            path,
+            'Opponent life loss cast restriction',
+            commander='Isamaru, Hound of Konda',
+        )
 
     def program(self):
         card = self.db.lookup(NAME, fuzzy=False)

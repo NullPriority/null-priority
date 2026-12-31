@@ -11,7 +11,9 @@ from ..rules.life_gain_counted_results import (
 from ..semantic_runtime.intents import PayManaCostIntent
 from .fixed_effect_payment import prepare_fixed_effect_payment
 from .model import (
-    ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError, SemanticChoicePreparation, SemanticChoiceRequest,
+    ScalarChoice,
+    SemanticChoiceCompletion,
+    SemanticChoiceError,
 )
 from .model import intent_completion, requested_preparation
 

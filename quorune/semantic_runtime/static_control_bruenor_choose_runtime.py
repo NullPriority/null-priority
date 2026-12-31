@@ -18,10 +18,18 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any, Mapping
+from .op_guarded_effect_binder import make_op_guarded_effect_binder
 
-from ..characteristic_evaluation import type_parts
-from .context import card_has_semantic_capability, SemanticNodeError
-from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
+from ..characteristic_evaluation import effective_type_line, type_parts
+from .context import (
+    card_has_semantic_capability,
+    SemanticNodeError,
+    shared_player_stats,
+    shared_resolve_state_cards,
+    shared_resolve_state_player,
+)
+from .effect_source_binding import bind_controller_source_object_fields as _bind_source_object_fields
+from .card_type_queries import card_type_parts_resolved as shared_card_type_parts_resolved
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -68,55 +76,45 @@ P2_B7_07_OPS: frozenset[str] = frozenset({
 # Generic helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 
 
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_6554e55c as _current_turn_sequence
+from .state_access import current_turn_sequence_direct as _current_turn_sequence
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_f4d5c2a5 as _ensure_stats_list
+from .state_mutators import ensure_stats_list as _ensure_stats_list
 
 
-from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
+from .event_logging import log_sink_event as _log_event
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_a5850602 as _card_by_ref
+from .card_lookup import card_by_ref_str_unchecked as _card_by_ref
 
 
 def _lookup_card_record(host_or_query: Any, card: Any) -> Any | None:
-    card_db = getattr(host_or_query, "card_db", None)
-    if card_db is None:
-        engine = getattr(host_or_query, "engine", None)
-        card_db = getattr(engine, "card_db", None)
+    if card is None:
+        return None
+    db = getattr(host_or_query, "card_db", None)
+    if db is None:
+        db = getattr(getattr(host_or_query, "engine", None), "card_db", None)
     oracle_id = getattr(card, "oracle_id", None)
-    if card_db is not None and oracle_id:
-        lookup = getattr(card_db, "by_oracle_id", None)
-        if callable(lookup):
-            return lookup(str(oracle_id))
-    return None
+    if db is None or not oracle_id:
+        return None
+    fn = getattr(db, "by_oracle_id", None)
+    if not callable(fn):
+        return None
+    return fn(str(oracle_id))
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    entry = _lookup_card_record(host_or_query, card)
-    if entry is not None:
-        tl = getattr(entry, "type_line", None)
-        if not tl and isinstance(entry, Mapping):
-            tl = entry.get("type_line")
-        if isinstance(tl, str) and tl:
-            return tl
-    annotations = getattr(card, "annotations", None)
-    if isinstance(annotations, Mapping):
-        tl = annotations.get("type_line")
-        if isinstance(tl, str) and tl:
-            return tl
-    return ""
+    return effective_type_line(host_or_query, card)
 
 
 def _card_type_parts(
     host_or_query: Any,
     card: Any,
 ) -> tuple[frozenset[str], frozenset[str], frozenset[str]]:
-    return type_parts(_card_type_line(host_or_query, card))
+    return shared_card_type_parts_resolved(host_or_query, card, steps=("type_line_fn",), type_parts_fn=type_parts, type_line_fn=_card_type_line, normalize="none")
 
 
 def _is_creature(host_or_query: Any, card: Any) -> bool:
@@ -124,17 +122,20 @@ def _is_creature(host_or_query: Any, card: Any) -> bool:
     return "creature" in types
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_annotations_1c056b46 as _ensure_annotations
+from .state_mutators import ensure_card_annotations_dict as _ensure_annotations
 
 
 def _parse_int(value: Any, default: int = 0) -> int:
-    if isinstance(value, bool):
+    if value is None or isinstance(value, bool):
         return default
     if isinstance(value, int):
         return value
     if isinstance(value, str):
+        text = value.strip()
+        if not text:
+            return default
         try:
-            return int(value.strip())
+            return int(text)
         except ValueError:
             return default
     return default
@@ -226,8 +227,7 @@ def _creature_current_power_toughness(host_or_query: Any, card: Any) -> tuple[in
 
 def count_attached_equipment(host_or_query: Any, creature: Any) -> int:
     """Count battlefield Equipment attached to ``creature`` (any controller)."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     target_oid = str(getattr(creature, "object_id", "") or "")
     target_ref = str(getattr(creature, "ref", "") or "")
     count = 0
@@ -253,8 +253,7 @@ def count_attached_equipment(host_or_query: Any, creature: Any) -> int:
 
 def count_bruenor_battlehammers_controlled(host_or_query: Any, controller: str) -> int:
     """Count active Bruenor Battlehammer permanents controlled by ``controller``."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     count = 0
     for card in cards.values():
         if getattr(card, "zone", None) != "battlefield":
@@ -284,13 +283,9 @@ def bruenor_equipment_power_bonus(host_or_query: Any, creature: Any) -> int:
 
 def bruenor_first_equip_used_this_turn(host_or_query: Any, controller: str) -> bool:
     """Return True if ``controller`` has already activated an equip ability this turn."""
-    state = _resolve_state(host_or_query)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(controller)
-    if pstate is None:
-        return False
-    stats = getattr(pstate, "stats", None)
-    if not isinstance(stats, Mapping):
+    state, pstate = shared_resolve_state_player(host_or_query, controller, _resolve_state)
+    stats = shared_player_stats(pstate)
+    if stats is None:
         return False
     turn_state = stats.get(BRUENOR_EQUIP_TURN_KEY)
     if not isinstance(turn_state, Mapping):
@@ -325,8 +320,7 @@ def _record_equip_activation(pstate: Any, turn_seq: int, used_free_equip: bool) 
 # ---------------------------------------------------------------------------
 
 def _legal_creature_target_refs(host_or_query: Any) -> tuple[str, ...]:
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if getattr(card, "zone", None) != "battlefield":
@@ -337,8 +331,7 @@ def _legal_creature_target_refs(host_or_query: Any) -> tuple[str, ...]:
 
 
 def _legal_flying_creature_target_refs(host_or_query: Any) -> tuple[str, ...]:
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if getattr(card, "zone", None) != "battlefield":
@@ -399,9 +392,7 @@ def _execute_bruenor_equipment_bonus(
     sink: Any,
     intent: BruenorEquipmentBonusIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(intent.controller)
+    state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
     cards = getattr(state, "cards", None) or {}
     bonuses: dict[str, int] = {}
     for card in cards.values():
@@ -440,9 +431,7 @@ def _execute_bruenor_free_equip(
     sink: Any,
     intent: BruenorFreeEquipIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(intent.controller)
+    state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
     turn_seq = _current_turn_sequence(sink)
     already_used = bruenor_first_equip_used_this_turn(sink, intent.controller)
     applied_free = bool(intent.use_free_equip and not already_used)
@@ -476,9 +465,7 @@ def _execute_choose_your_weapon_resolve(
     sink: Any,
     intent: ChooseYourWeaponResolveIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(intent.controller)
+    state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
     target = _card_by_ref(sink, intent.target_ref)
     turn_seq = _current_turn_sequence(sink)
     details: dict[str, Any] = {
@@ -578,13 +565,4 @@ def execute_p2_b7_07_intent(sink: Any, intent: Any) -> tuple[str, dict[str, Any]
 # Stack effect binding
 # ---------------------------------------------------------------------------
 
-def bind_p2_b7_07_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in P2_B7_07_OPS:
-        return None
-    controller, source_ref, source_object_id, bound = _bind_source_object_fields(item, raw_effect, op)
-    return bound
+bind_p2_b7_07_effect = make_op_guarded_effect_binder(P2_B7_07_OPS, _bind_source_object_fields)

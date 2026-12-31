@@ -32,14 +32,13 @@ No locked engine/compiler/registry files are modified by this module.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
 from ..errors import GameRuleError
 from .p2_common import (
     is_land as _is_land_type_line,
-    normalize_tokens as _normalize_tokens,
     split_type_line as _split_type_line,
 )
 from .p2_common import is_permanent_type_line as _is_permanent_type_line

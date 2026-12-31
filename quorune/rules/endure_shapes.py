@@ -1,15 +1,15 @@
 from __future__ import annotations
 
 from .endure_model import ENDURE_CAPABILITY, ENDURE_MECHANIC, fixed_endure_amount
+from .rdup_5_common import single_effect_node_capabilities
 
 
 def fixed_endure_node_capabilities(*, effects, target_schema, mechanic_ids):
-    if target_schema is not None or len(effects) != 1 or ENDURE_MECHANIC not in mechanic_ids:
-        return ()
-    try:
-        return endure_payload_dependencies(effects[0])
-    except ValueError:
-        return ()
+    return single_effect_node_capabilities(
+        effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids,
+        mechanic=ENDURE_MECHANIC, payload_dependencies_fn=endure_payload_dependencies,
+        exceptions=(ValueError,),
+    )
 
 
 def endure_payload_dependencies(effect):

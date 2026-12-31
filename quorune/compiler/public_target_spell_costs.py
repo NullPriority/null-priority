@@ -9,6 +9,7 @@ from ..targeted_spell_costs import (PUBLIC_TARGET_COST_CAPABILITY, TARGETED_SPEL
     TARGETED_SPELL_COST_EVENT, TargetedCostSubject, TargetedSpellCostSpec)
 from .cast_cost_modifier_templates import fixed_spell_predicate
 from .target_cost_subjects import target_cost_subject
+from .descriptor_template_common import descriptor_envelope
 
 
 def public_target_spell_cost_template(text, *, source_name):
@@ -29,6 +30,9 @@ def public_target_spell_cost_template(text, *, source_name):
             caster_relation=relation, target_subject=subject, spell_predicate=predicate)
     except ValueError:
         return None
-    return ('public-target-spell-cost-v4', {'handler_id':TARGETED_SPELL_COST_HANDLER,'schema_version':1,
-        'event':TARGETED_SPELL_COST_EVENT,'modifier':spec.to_dict()},
+    return ('public-target-spell-cost-v4', descriptor_envelope(
+        TARGETED_SPELL_COST_HANDLER,
+        TARGETED_SPELL_COST_EVENT,
+        modifier=spec.to_dict(),
+    ),
         (TARGETED_SPELL_COST_CAPABILITY, PUBLIC_TARGET_COST_CAPABILITY, *object_query_capabilities(spec.to_dict())))

@@ -1,4 +1,5 @@
 from __future__ import annotations
+from tests.engine_card_fixture_support import bind_witness_methods
 
 """Resolved query amounts may be zero without weakening source validation."""
 
@@ -28,14 +29,9 @@ class ResolvedTargetCharacteristicZeroCompilerTests(unittest.TestCase):
                 decode_target_characteristics({**effect,**changed},allow_zero_result=True)
 
 
+@bind_witness_methods(witnesses.BoundEffectProgramRuntimeTests, "session", "add", "ready", "checkpoint", "replay", "resolve")
 class ResolvedTargetCharacteristicZeroRuntimeTests(unittest.TestCase):
     register_fixture_cards_on_add=True
-    session=witnesses.BoundEffectProgramRuntimeTests.session
-    add=witnesses.BoundEffectProgramRuntimeTests.add
-    ready=witnesses.BoundEffectProgramRuntimeTests.ready
-    checkpoint=witnesses.BoundEffectProgramRuntimeTests.checkpoint
-    replay=witnesses.BoundEffectProgramRuntimeTests.replay
-    resolve=witnesses.BoundEffectProgramRuntimeTests.resolve
 
     @classmethod
     def setUpClass(cls):

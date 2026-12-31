@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+from .rdup_5_common import is_closed_typed_program
+
 """Own one optional controller draw followed by a private drawn-card settlement."""
 
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..replacement.immutable import freeze_value, thaw_value
+from .condition_schema_common import controller_step_condition
 from .effect_shape_walkers import contains_nested_key
 
 DRAW_STEP_SETTLEMENT_MECHANIC = "draw-step-drawn-card-settlement"
@@ -25,10 +28,7 @@ _TRIGGER_DEPENDENCIES = (
 
 
 def controller_draw_step_condition():
-    return {"all": [
-        {"field": "player", "op": "eq", "value": "$source.controller"},
-        {"field": "step", "op": "eq", "value": "draw"},
-    ]}
+    return controller_step_condition("draw")
 
 
 def draw_step_settlement_effect(*, player="$controller"):
@@ -107,11 +107,7 @@ def draw_step_settlement_program_dependencies(program):
 
 
 def is_closed_draw_step_settlement_program(program):
-    try:
-        required = draw_step_settlement_program_dependencies(program)
-    except (TypeError, ValueError):
-        return False
-    return bool(required and set(required) <= set(program.capability_dependencies))
+    return is_closed_typed_program(draw_step_settlement_program_dependencies, program)
 
 
 def draw_step_settlement_supersedes_reviewed(current, reviewed):

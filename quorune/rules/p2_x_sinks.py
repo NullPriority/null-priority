@@ -19,6 +19,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from ..errors import GameRuleError
+from .dependency_validators import require_int
 from .p2_library_ops import peek_top_card, shuffle_sequence_seeded, split_top_cards
 
 
@@ -167,11 +168,7 @@ def _require_nonempty_str(value: Any, label: str) -> str:
 
 
 def _require_int(value: Any, label: str, *, minimum: int | None = None) -> int:
-    if type(value) is not int:
-        raise GameRuleError(f"{label} must be an integer, got {value!r}")
-    if minimum is not None and value < minimum:
-        raise GameRuleError(f"{label} must be >= {minimum}, got {value}")
-    return value
+    return require_int(value, label, error_cls=GameRuleError, include_repr=True, minimum=minimum)
 
 
 # ---------------------------------------------------------------------------

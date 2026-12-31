@@ -2,7 +2,7 @@ from __future__ import annotations
 
 """Capability closure for bounded programs of mandatory typed effects."""
 
-from typing import Any, Iterable, Mapping, Sequence
+from typing import Any, Iterable, Mapping, NamedTuple, Sequence
 
 from ..compiler.closed_effect_programs import has_one_closed_target_slot, CLOSED_EFFECT_PROGRAM_TEMPLATE_ID
 from .fixed_effect_clause_shapes import (
@@ -25,6 +25,42 @@ CLOSED_EFFECT_PROGRAM_CAPABILITY = (
 
 
 GROUPED_DESTROY_DRAW_TURN_CAPABILITY = "resolution.effect_program.grouped_destroy_draw_extra_turn"
+ENTRY_DESTROY_MILL_TEMPLATE = "entry-optional-destruction-target-mill-v1"
+
+
+def grouped_entry_destroy_mill_dependencies(effects, target_schema):
+    """An omitted creature never changes the slot occupied by the mandatory player."""
+    if (len(effects) != 2 or effects[0].get("op") != "destroy_targets"
+            or effects[1].get("op") != "mill"):
+        return ()
+    from ..target_clause_binding import scope_clause_effect
+    from ..util import stable_json
+    from .fixed_homogeneous_target_set_capability_shapes import fixed_homogeneous_target_set_node_capabilities
+    from .mill_capability_shapes import fixed_mill_node_capabilities
+
+    creature = {"zones": ["battlefield"], "categories": ["permanent"], "types_any": ["creature"]}
+    player = {"zones": ["player"], "categories": ["player"]}
+    expected = {"groups": [
+        {**creature, "id": "clause_0", "min": 0, "max": 1},
+        {**player, "id": "clause_1", "min": 1, "max": 1},
+    ]}
+    destroy, mill = effects
+    if (stable_json(thaw_value(target_schema)) != stable_json(expected)
+            or destroy.get("cards") != "$target_group.clause_0"
+            or mill.get("player") != "$target_group.clause_1.0"
+            or type(mill.get("count")) is not int or mill["count"] != 3):
+        return ()
+    removal = fixed_homogeneous_target_set_node_capabilities(
+        effects=(scope_clause_effect(destroy, 0, restore=True),), target_schema={**creature, "up_to": 1},
+        mechanic_ids=("fixed-homogeneous-target-set", "cr-115-targets", "destroy"),
+    )
+    milling = fixed_mill_node_capabilities(
+        effects=(scope_clause_effect(mill, 1, restore=True),), target_schema={**player, "count": 1},
+        mechanic_ids=("mill", "cr-115-targets"),
+    )
+    if not removal or not milling:
+        return ()
+    return tuple(sorted({CLOSED_EFFECT_PROGRAM_CAPABILITY, *removal, *milling}))
 
 
 def destroy_draw_turn_target_schema():
@@ -126,7 +162,8 @@ def _linked_exile_suffix_dependencies(effects, target_schema, mechanics, *, suff
     if (len(effects) != 3 or not isinstance(effects[0], Mapping) or not isinstance(effects[2], Mapping)
             or effects[0].get("op") != LINKED_EXILE_RETURN_OPERATION or effects[2].get("op") != suffix_operation):
         return ()
-    from _quorune_rules_native import ZoneTransitionModel
+    from ..native_rules import native
+    ZoneTransitionModel = native.ZoneTransitionModel
 
     if not ZoneTransitionModel.linked_return_suffix(effects, target_schema):
         return ()
@@ -154,6 +191,9 @@ def closed_effect_program_node_capabilities(
     """Own a bounded ordered program when every flattened effect is closed."""
 
     mechanics = {str(value).casefold() for value in mechanic_ids}
+    from . import source_counter_token_threshold
+    if source_counter_token_threshold.MECHANIC in mechanics:
+        return source_counter_token_threshold.node_dependencies(effects, target_schema, mechanics)
     from .sequential_condition_shapes import sequential_condition_node_capabilities,SEQUENTIAL_CONDITION_MECHANIC
     if SEQUENTIAL_CONDITION_MECHANIC in mechanics:
         return sequential_condition_node_capabilities(effects=effects,target_schema=target_schema,mechanic_ids=mechanics)
@@ -173,6 +213,10 @@ def closed_effect_program_node_capabilities(
     )
     if named_mana:
         return (CLOSED_EFFECT_PROGRAM_CAPABILITY, *named_mana)
+    if entry := grouped_entry_destroy_mill_dependencies(effects, target_schema):
+        required = {"fixed-homogeneous-target-set", "cr-115-targets", "destroy", "mill",
+                    "cr-603-handling-triggered-abilities", "trigger-event-normalized-zone-change"}
+        return entry if required <= mechanics else ()
     grouped = grouped_destroy_draw_turn_dependencies(effects, target_schema)
     if grouped:
         return grouped
@@ -287,8 +331,131 @@ def _ordered_body_runtime_dependencies(program, schema):
     return tuple(sorted({*owned, *suffix_dependencies}))
 
 
+class _DirectResolutionSpell(NamedTuple):
+    template: str
+    version_field: str
+    mechanics: tuple[str, ...]
+    spell_capability: str
+    primitives: tuple[str, ...]
+    handler_id: str
+    family: str | None
+    controller_field: bool
+    handler_claims_spell: bool = False
+
+    @property
+    def dependencies(self):
+        return (self.spell_capability, *self.primitives)
+
+
+# Independent runtime contracts for one instruction on a resolving spell.
+# Shared batch version fields and primitive capabilities are not ownership keys.
+_DIRECT_RESOLUTIONS = {
+    "p2_b2_02_nipton_lottery": _DirectResolutionSpell(
+        "p2-b2-02-nipton-lottery-v1", "p2_b2_02_version",
+        ("p2-b2-02", "cr-608-2c-resolution", "cr-701-8-destroy", "haste"),
+        "spell.random.nipton_lottery_steal_untap_haste_wipe",
+        ("permanent.destroy.effect", "permanent.untap.effect",
+         "continuous.resolution.fixed_characteristics_until_end_of_turn"),
+        "p2.b2_02.nipton-lottery.v1", "spell.random_control_and_wipe", controller_field=False,
+    ),
+    "p2_b3_05_traverse_eternity_draw": _DirectResolutionSpell(
+        "p2-b3-05-traverse-eternity-resolve-v1", "p2_b3_05_version",
+        ("p2-b3-05", "historic", "cr-121-1", "cr-202-3e", "cr-608-2c", "cr-608-2h", "cr-700-6"),
+        "spell.traverse_eternity.draw_greatest_historic_mv", ("zone.draw.library_to_hand",),
+        "p2.b3_05.historic_maximum_draw.v1", "zone.draw",
+        controller_field=True, handler_claims_spell=True,
+    ),
+    "p2_b3_09_harsh_mercy_resolve": _DirectResolutionSpell(
+        "p2-b3-09-harsh-mercy-resolve-v1", "p2_b3_09_version",
+        ("p2-b3-09", "cr-101-4", "cr-205-3m", "cr-608-2c", "cr-701-8", "cr-701-19"),
+        "spell.harsh_mercy.each_player_creature_type_destroy_no_regen",
+        ("permanent.destroy.fixed_set", "permanent.destroy.regeneration_prohibition"),
+        "choice.p2_b3_09.harsh_mercy.v1", None, controller_field=True,
+    ),
+}
+_RESOLUTION_TEMPLATES = frozenset(row.template for row in _DIRECT_RESOLUTIONS.values())
+_RESOLUTION_CAPABILITIES = frozenset(row.spell_capability for row in _DIRECT_RESOLUTIONS.values())
+
+
+def needs_live_resolution_binding(operation):
+    """These operations require a fresh handler lookup even in a deck snapshot."""
+    return operation in _DIRECT_RESOLUTIONS
+
+
+def direct_resolution_spell_dependencies(program):
+    """Derive the complete intrinsic requirements independently of live registries."""
+    from .effect_shape_walkers import nested_effects
+    from .spell_closure_common import is_unconditional_direct_spell_program
+
+    provenance = getattr(program, "provenance", None)
+    template = provenance.get("template_id") if isinstance(provenance, Mapping) else None
+    effect = program.effects[0] if len(program.effects) == 1 else {}
+    op = effect.get("op")
+    contract = _DIRECT_RESOLUTIONS.get(op) if isinstance(op, str) else None
+    if contract is None:
+        if ((isinstance(template, str) and template in _RESOLUTION_TEMPLATES)
+                or _RESOLUTION_CAPABILITIES.intersection(getattr(program, "capability_dependencies", ()))
+                or any(row["op"].casefold() in _DIRECT_RESOLUTIONS
+                       for row in nested_effects((program.effects, getattr(program, "handlers", ()))))):
+            raise ValueError("A direct resolving spell requires its original standalone instruction")
+        return ()
+
+    expected = {"op": op, contract.version_field: 1}
+    if contract.controller_field:
+        expected["player"] = "$controller"
+    face = provenance.get("face_id") if isinstance(provenance, Mapping) else None
+    oracle = getattr(program, "oracle_id", None)
+    if (not is_unconditional_direct_spell_program(program) or template != contract.template
+            or type(face) is not str or not face.strip() or face != face.strip() or len(face.split(":")) != 1
+            or type(oracle) is not str or not oracle.strip() or oracle != oracle.strip()
+            or "components" in provenance or provenance.get("granted_only")
+            or program.ability_id != f"spell:{face}" or program.key != f"{oracle}:{program.ability_id}"
+            or program.destination != "graveyard"
+            or program.target_schema is not None or program.trigger_limit is not None
+            or type(program.version) is not int or program.version != 1
+            or type(program.semantic_schema_version) is not int or program.semantic_schema_version != 3
+            or type(effect.get(contract.version_field)) is not int or effect != expected
+            or tuple(program.coverage) != ("generated_oracle_ir", "spell_resolution", *contract.mechanics)
+            or sorted(program.capability_dependencies) != sorted(contract.dependencies)):
+        raise ValueError("Invalid direct spell descriptor, controller or capability scope")
+    return contract.dependencies
+
+
+def _type_round_handler(operation, contract, registry):
+    handler = registry.handler_for_operation(operation)
+    fields = (contract.version_field, "player", "_caster", "_stack_ref", "_order", "_chosen_types")
+    if (getattr(handler, "requires_round_responder", False) is not True
+            or getattr(handler, "continuation_fields", None) != fields or handler.private_data
+            or handler.projected_fields != ("prompt", "choosing_player", "chosen_types")
+            or handler.mutation_path != ("HarshMercyDestroyIntent",)):
+        raise ValueError("Invalid creature type choice continuation")
+    return registry.describe(operation)
+
+
+def validate_direct_resolution_handler(operation, descriptor, *, choice_registry):
+    """Check the live executor separately from cached descriptor requirements."""
+    contract = _DIRECT_RESOLUTIONS.get(operation)
+    if contract is None:
+        return
+    if contract.family is None:
+        if descriptor is not None:
+            raise ValueError("A direct executor would bypass the creature type choice round")
+        descriptor = _type_round_handler(operation, contract, choice_registry())
+    required = contract.dependencies if contract.handler_claims_spell else contract.primitives
+    if (not isinstance(descriptor, Mapping)
+            or descriptor.get("operation") != operation
+            or descriptor.get("handler_id") != contract.handler_id
+            or descriptor.get("family") != contract.family
+            or type(descriptor.get("schema_version")) is not int or descriptor["schema_version"] != 1
+            or sorted(descriptor.get("capability_dependencies", ())) != sorted(required)):
+        raise ValueError("Missing or incompatible direct resolution handler")
+
+
 def closed_effect_program_runtime_dependencies(program):
     """Keep the persisted ordered-program kind bound to its mutation owner."""
+    if direct := direct_resolution_spell_dependencies(program):
+        return direct
+
     from .graveyard_exchange_model import graveyard_exchange_program_dependencies
     from .death_counter_shuffle import death_counter_shuffle_dependencies
     from .equipped_death_counters import equipped_death_counter_program_dependencies
@@ -301,6 +468,9 @@ def closed_effect_program_runtime_dependencies(program):
 
     from .linked_exile_activations import linked_exile_activation_runtime_dependencies
 
+    from . import source_counter_token_threshold
+    if threshold := source_counter_token_threshold.runtime_dependencies(program):
+        return threshold
     if exchange := graveyard_exchange_program_dependencies(program):
         return exchange
     if departure := death_counter_shuffle_dependencies(program):
@@ -334,6 +504,21 @@ def closed_effect_program_runtime_dependencies(program):
     recipient=target_recipient_result_runtime_dependencies(program)
     if recipient:return recipient
     schema=getattr(program,'target_schema',None)
+    # Reconstruct the two-slot obligation independently of template and coverage
+    # labels. The ability must be current on entry, not again on resolution.
+    if (any((effect.get("op") == "destroy_targets" and effect.get("cards") == "$target_group.clause_0")
+            or (effect.get("op") == "mill" and effect.get("player") == "$target_group.clause_1.0")
+            for effect in program.effects)
+            and (program.event == "permanent.enter.self"
+                 or {"destroy_targets", "mill"} <= {effect.get("op") for effect in program.effects})):
+        from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+
+        owned = grouped_entry_destroy_mill_dependencies(program.effects, schema)
+        if (not owned or (program.event, program.active_zone) != ("permanent.enter.self", "battlefield")
+                or program.event_condition is not None or program.cost_schema is not None
+                or program.handlers or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage):
+            raise ValueError("Independent destruction and mill require the original self-entry trigger")
+        return (*owned, "trigger.event.normalized_zone_change", "trigger.placement.apnap")
     if isinstance(schema,Mapping) and isinstance(schema.get('modes'),Mapping):
         definitions=tuple(schema['modes'].values())
         marked=CLOSED_EFFECT_PROGRAM_MECHANIC in program.coverage or any(
@@ -432,4 +617,7 @@ __all__ = [
     "CLOSED_EFFECT_PROGRAM_MECHANIC",
     "closed_effect_program_node_capabilities",
     "closed_effect_program_runtime_dependencies",
+    "direct_resolution_spell_dependencies",
+    "needs_live_resolution_binding",
+    "validate_direct_resolution_handler",
 ]

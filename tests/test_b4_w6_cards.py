@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 from dataclasses import replace
-import os
 import unittest
 
 from quorune.card_programs.binding import bind_semantic_program_runtime
@@ -13,6 +12,7 @@ from quorune.replacement.immutable import FrozenMap
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.zone_trigger_events import ZoneChangeOccurrence, normalized_zone_trigger_events
 from common import resolve_pinned_card_db
+from fixture_db_support import compile_commander_review_programs
 
 PINNED_DB = resolve_pinned_card_db()
 
@@ -25,17 +25,13 @@ class Batch4Wave6CardTests(unittest.TestCase):
         cls.addClassCleanup(cls.db.close)
 
     def test_kothophed_other_owner_permanent_graveyard_exact_strict_and_behavioral(self) -> None:
-        record = self.db.lookup("Kothophed, Soul Hoarder", fuzzy=False)
-        ir = compile_oracle_card(
-            record, capability_registry=self.registry, capability_profile="commander_review",
+        record, ir, programs = compile_commander_review_programs(
+            self,
+            self.db.lookup("Kothophed, Soul Hoarder", fuzzy=False),
+            2,
+            compile_fn=compile_oracle_card,
+            generated_programs_fn=generated_programs,
         )
-        self.assertEqual(ir.status, "exact")
-        self.assertEqual(ir.faces[0].residuals, ())
-
-        programs = generated_programs(
-            self.db, record, capability_registry=self.registry, capability_profile="commander_review",
-        )
-        self.assertEqual(len(programs), 2)
         for prog in programs:
             bound = bind_semantic_program_runtime(
                 prog, capability_registry=self.registry, profile="commander_review",

@@ -1,6 +1,7 @@
 from __future__ import annotations
 import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
+from tests.engine_card_fixture_support import bind_witness_methods
 
 """CR 702.131: a persistent public designation precedes trigger checks."""
 
@@ -159,13 +160,9 @@ class _fixture_database:
     def __exit__(self,*args):self.db.close();self.temp.cleanup()
 
 
+@bind_witness_methods(actions.BoundEffectProgramRuntimeTests, "session", "add", "checkpoint", "resolve", "replay")
 class AscendRuntimeTests(unittest.TestCase):
     register_fixture_cards_on_add=True
-    session=actions.BoundEffectProgramRuntimeTests.session
-    add=actions.BoundEffectProgramRuntimeTests.add
-    checkpoint=actions.BoundEffectProgramRuntimeTests.checkpoint
-    resolve=actions.BoundEffectProgramRuntimeTests.resolve
-    replay=actions.BoundEffectProgramRuntimeTests.replay
     prepare=zone_actions.SelfPublicZoneRuntimeTests.prepare
     cast=zone_actions.SelfPublicZoneRuntimeTests.cast
     assert_closed=zone_actions.SelfPublicZoneRuntimeTests.assert_closed
@@ -390,11 +387,8 @@ class OcelotPrideCopyTests(InheritedNativeFixture, unittest.TestCase):
 
     def test_ocelot_whole_card_compiles_and_copy_scope_is_required(self):
         from copy import deepcopy
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.token_copy_recipes import ENTERED_TOKEN_COPY_BATCH_CAPABILITY, TOKEN_COPY_BATCH_FIELD
-        from scripts.update_capability_evidence import build_index, discover_tests
 
         card = self.db.lookup("Ocelot Pride", fuzzy=False)
 
@@ -429,13 +423,7 @@ class OcelotPrideCopyTests(InheritedNativeFixture, unittest.TestCase):
         raw = deepcopy(read_capability_registry_document(source))
         owner = next(row for row in raw["capabilities"] if row["id"] == ENTERED_TOKEN_COPY_BATCH_CAPABILITY)
         owner.update(status="blocked", blockers=["Withhold the current-entry token-copy scope"])
-        registry = CapabilityRegistry(raw)
-        index = build_index(
-            registry_value=raw,
-            declaration_source=read_evidence_document(ROOT / "platform/capability-evidence-declarations.json"),
-            discovered_test_ids=set(discover_tests(ROOT).values()),
-        )
-        registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+        registry = build_verified_capability_registry(raw)
         self.assertNotEqual("exact", compile_card(card, registry).status)
         with patch("quorune.compiler.token_copy_templates._token_copy_batch_template", return_value=None):
             self.assertNotEqual("exact", compile_card(card).status)

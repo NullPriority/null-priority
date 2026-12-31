@@ -19,6 +19,13 @@ def public_same_target_replacement(normal_text, alternative, normal, compile_com
     if original.get('op')=='damage' and original.get('source')=='$source' and original.get('target')=='$target.0':
         source = SourceReferenceSpec(source_name).regex_pattern
         if (
+            type(original.get("amount")) is int
+            and alternative.casefold() == "destroy the creature."
+            and re.fullmatch(rf"{source} deals [1-9]\d* damage to target creature\.", normal_text, re.I)
+        ):
+            destruction = compile_component("Destroy target creature.")
+            return destruction if destruction[0] is not None and destruction[2] == schema else None
+        if (
             original.get("amount") == CastXAmountSpec().to_dict()
             and re.fullmatch(rf"{source} deals X damage to any target\.", normal_text, re.I)
             and re.fullmatch(rf"(?:{source}|it) deals X plus 2 damage\.", alternative, re.I)
@@ -50,7 +57,8 @@ def public_same_target_replacement(normal_text, alternative, normal, compile_com
     elif original.get('op')=='return_graveyard_card_to_owner_hand' and original.get('card')=='$target.0':
         match=re.fullmatch(r'Return (?P<role>target .+? card from your graveyard) to your hand\.',normal_text,re.I)
         prefix='Return that card from your graveyard'
-        from _quorune_rules_native import native_same_owned_graveyard_creature_destination
+        from ..native_rules import native
+        native_same_owned_graveyard_creature_destination = native.native_same_owned_graveyard_creature_destination
 
         if match and native_same_owned_graveyard_creature_destination(normal_text, alternative):
             rewritten = f"Return {match['role']} to the battlefield."

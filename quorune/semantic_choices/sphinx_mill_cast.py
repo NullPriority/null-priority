@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from ..discover_model import discover_options_fingerprint
 from ..replacement.immutable import FrozenMap
 from ..rules.sphinx_attack_mill_cast import ANY_RECEIPT,CAPABILITY,OFFER,SphinxMillCastIntent
-from .model import AutoContinue,CastOrDeclineChoice,SemanticChoiceCompletion,SemanticChoiceError,SemanticChoicePreparation,SemanticChoiceRequest
+from .model import CastOrDeclineChoice, SemanticChoiceCompletion, SemanticChoiceError
 from .model import automatic_preparation, intent_completion, requested_preparation
 
 

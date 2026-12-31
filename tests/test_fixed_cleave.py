@@ -13,14 +13,13 @@ import unittest
 from unittest import mock
 
 from common import ROOT
-from quorune.carddb import CardDatabase, CardRecord
+from quorune.carddb import CardRecord
 from quorune.card_programs import bind_card_program_runtime
 from quorune.card_programs.adapters import compile_best_available_card_program
 from quorune.cleave_model import FixedManaCleaveSpec, CLEAVE_CAPABILITY
 from quorune.characteristic_evaluation import evaluate_card_characteristics
 from quorune.compiler.cleave_spell_faces import cleave_stack_effects
 from quorune.continuous_effect_model import ContinuousEffect, ContinuousOperation, Layer
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.semantics import SemanticRegistry

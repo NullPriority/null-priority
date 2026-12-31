@@ -3,6 +3,7 @@ from quorune.continuous_effect_model import ContinuousObjectIdentity as Identity
 from quorune.permanent_composition import MergePosition
 import test_permanent_composition as _fixtures
 from native_database_fixture import native_database_teardown
+from fixture_db_support import attach_fixture_db_deck
 
 
 class CompositionCaptureNativeTests(unittest.TestCase):
@@ -13,16 +14,11 @@ class CompositionCaptureNativeTests(unittest.TestCase):
         import tempfile
         from pathlib import Path
         from common import ROOT
-        from quorune.carddb import CardDatabase
-        from quorune.deck import DeckDefinition, DeckEntry
-        from quorune.rules.capabilities import load_default_capability_registry
         from scripts.build_test_database import build_fixture_database
         cls.temp = tempfile.TemporaryDirectory()
         path = Path(cls.temp.name) / 'composition-capture.sqlite3'
         build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json', ROOT / 'tests/fixtures/plural-reanimation-cards.json', ROOT / 'tests/fixtures/typed-grant-carrier-cards.json', ROOT / 'tests/fixtures/banding-cards.json', ROOT / 'tests/fixtures/fixed-public-state-characteristics-cards.json', ROOT / 'tests/fixtures/fixed-basic-type-setting-cards.json', ROOT / 'tests/fixtures/activated-self-transform-cards.json', ROOT / 'tests/fixtures/morph-rules-cards.json', ROOT / 'tests/fixtures/face-down-method-cards.json', ROOT / 'tests/fixtures/nonmana-morph-cards.json', ROOT / 'tests/fixtures/composed-manifest-cards.json', ROOT / 'tests/fixtures/face-up-effect-cards.json', ROOT / 'tests/fixtures/double-faced-spell-copy-cards.json', ROOT / 'tests/fixtures/spell-history-transformations-cards.json', ROOT / 'tests/fixtures/conditional-copy-value-cards.json', ROOT / 'tests/fixtures/state-based-destination-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Composition capture', [DeckEntry('Generic Bound Commander', 1, 'commander'), DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
+        attach_fixture_db_deck(cls, path, 'Composition capture')
 
     tearDownClass = native_database_teardown(temporary_attribute='temp')
 

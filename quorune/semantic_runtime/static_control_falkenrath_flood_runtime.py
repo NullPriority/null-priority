@@ -14,12 +14,16 @@ Cards covered:
 
 from __future__ import annotations
 
+from .op_guarded_effect_binder import make_op_guarded_host_effect_binder
+
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from ..characteristic_evaluation import type_parts
+from ..characteristic_evaluation import effective_type_line, type_parts
 from ..entity_models import Event
-from .context import card_has_semantic_capability, SemanticNodeError
+from .context import card_has_semantic_capability, SemanticNodeError, shared_require_version_flag
+from .effect_source_binding import bind_item_controller_first_actor_source as shared_bind_item_controller_first_actor_source
+from ..rules.p2_host_helpers import host_card_record, lookup_card_by_ref
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -71,69 +75,41 @@ P2_B4_02_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_card_by_ref_ffdf602a as _card_by_ref
+def _card_by_ref(host: Any, ref: str | None) -> Any | None:
+    return lookup_card_by_ref(host, ref, unwrap_state=True, require_mapping=True)
 
 
 def _card_record(host: Any, card: Any) -> Any | None:
-    fn = getattr(host, "card_record", None)
-    if callable(fn):
-        try:
-            return fn(card)
-        except Exception:
-            return None
-    db = getattr(host, "db", None)
-    if db is not None and callable(getattr(db, "lookup", None)):
-        name = getattr(card, "printed_name", None)
-        if isinstance(name, str) and name:
-            return db.lookup(name)
-    return None
+    return host_card_record(
+        host, card, db_attrs=("db",), lookup_order=(("lookup", "printed_name"),),
+        catch_all=False, return_none_on_host_error=True,
+    )
 
 
 def _card_type_line(host: Any, card: Any) -> str:
-    eff = getattr(host, "_effective_card_data", None)
-    if callable(eff):
-        try:
-            data = eff(card)
-            if isinstance(data, Mapping):
-                tl = data.get("type_line")
-                if isinstance(tl, str) and tl.strip():
-                    return tl
-        except Exception:
-            pass
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        tl = ann.get("type_line")
-        if isinstance(tl, str) and tl.strip():
-            return tl
-    rec = _card_record(host, card)
-    if rec is not None:
-        tl = getattr(rec, "type_line", None)
-        if isinstance(tl, str) and tl.strip():
-            return tl
-    return ""
+    return effective_type_line(host, card)
 
 
 def _card_mana_cost(host: Any, card: Any) -> str:
-    eff = getattr(host, "_effective_card_data", None)
-    if callable(eff):
+    if card is None:
+        return ""
+    if callable(eff := getattr(host, "_effective_card_data", None)):
         try:
             data = eff(card)
-            if isinstance(data, Mapping):
-                mc = data.get("mana_cost")
-                if isinstance(mc, str):
-                    return mc
+            mc = data.get("mana_cost") if isinstance(data, Mapping) else None
+            if isinstance(mc, str) and mc:
+                return mc
         except Exception:
             pass
     ann = getattr(card, "annotations", None)
     if isinstance(ann, Mapping):
         mc = ann.get("mana_cost")
-        if isinstance(mc, str):
+        if isinstance(mc, str) and mc:
             return mc
     rec = _card_record(host, card)
-    if rec is not None:
-        mc = getattr(rec, "mana_cost", None)
-        if isinstance(mc, str):
-            return mc
+    mc = getattr(rec, "mana_cost", None) if rec is not None else None
+    if isinstance(mc, str) and mc:
+        return mc
     return ""
 
 
@@ -233,8 +209,6 @@ def _move_card_safely(
         if controller is not None:
             kwargs["controller"] = controller
         return move_fn(card.object_id, destination, **kwargs)
-
-    # Minimal fallback for stub sinks in isolated unit tests.
     state = getattr(sink, "state", None)
     if state is not None:
         old_ctrl = getattr(card, "controller", None) or getattr(card, "owner", None)
@@ -747,22 +721,11 @@ def execute_p2_b4_02_intent(sink: Any, intent: Any) -> tuple[str, dict[str, Any]
 # Stack effect binder
 # ---------------------------------------------------------------------------
 
-def bind_p2_b4_02_effect(
-    host: Any, item: Any, raw_effect: Mapping[str, Any]
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in P2_B4_02_OPS:
-        return None
-    if raw_effect.get("p2_b4_02_version") != 1:
-        raise SemanticNodeError(f"Invalid p2_b4_02_version for op {op!r}")
-
+def _bind_p2_b4_02_effect_impl(_host: Any, item: Any, raw_effect: Mapping[str, Any], op: Any) -> dict[str, Any]:
+    shared_require_version_flag(raw_effect, "p2_b4_02_version", op, prefix="Invalid", op_label="op ", repr_op=True)
     bound = dict(raw_effect)
-    actor = getattr(item, "controller", None) or bound.get("_actor")
-    if isinstance(actor, str) and actor:
-        bound["_actor"] = actor
-
-    source_ref = getattr(item, "source_ref", None) or getattr(item, "ref", None)
-    if isinstance(source_ref, str) and source_ref and not bound.get("_source_ref"):
-        bound["_source_ref"] = source_ref
-
+    shared_bind_item_controller_first_actor_source(item, bound)
     return bound
+
+
+bind_p2_b4_02_effect = make_op_guarded_host_effect_binder(P2_B4_02_OPS, _bind_p2_b4_02_effect_impl)

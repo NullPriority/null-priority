@@ -22,10 +22,8 @@ Covers 3 ``casting.lifecycle`` cards:
 
 from __future__ import annotations
 
-from tests import p2_session_fixture as p2_session
 
 import copy
-from dataclasses import replace
 import json
 from pathlib import Path
 import re
@@ -36,19 +34,16 @@ from tests.common import resolve_pinned_card_db
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.cast_lifecycles import current_foretell
 from quorune.compiled_cast_lifecycles import compiled_staged_prices
-from quorune.compiler.program_generation import register_generated_programs
 from quorune.damage import damage_proposal, resolve_damage_batch
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
 from quorune.impulse_access import current_temporary_play_permission, expire_temporary_play_permissions
-from quorune.model import CardInstance, GameConfig, GameState, IdentitySnapshot, StackItem
+from quorune.model import CardInstance, GameState, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.projection import ProjectionCursor, StateProjector
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import (
     CapabilityRegistry,
     load_default_capability_registry,
-    read_capability_registry_document,
 )
 from quorune.rules.suspend_external import is_suspended_card
 from quorune.semantic_runtime.mana_casting_05_runtime import (
@@ -56,27 +51,28 @@ from quorune.semantic_runtime.mana_casting_05_runtime import (
     ECSTATIC_BEAUTY_NAME,
     ECSTATIC_BEAUTY_OP,
     ECSTATIC_BEAUTY_ORACLE_ID,
-    ECSTATIC_BEAUTY_RUNTIME_DEPS,
     ECSTATIC_BEAUTY_TEMPLATE_ID,
     FORETOLD_SOLDIER_CAPABILITY,
     FORETOLD_SOLDIER_NAME,
     FORETOLD_SOLDIER_OP,
     FORETOLD_SOLDIER_ORACLE_ID,
-    FORETOLD_SOLDIER_RUNTIME_DEPS,
     FORETOLD_SOLDIER_TEMPLATE_ID,
     IMPENDING_FLUX_CAPABILITY,
     IMPENDING_FLUX_NAME,
     IMPENDING_FLUX_OP,
     IMPENDING_FLUX_ORACLE_ID,
-    IMPENDING_FLUX_RUNTIME_DEPS,
     IMPENDING_FLUX_TEMPLATE_ID,
     P2_B2_24_CAPABILITIES,
 )
-from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
 from quorune.suspend import suspend_upkeep_trigger_items
 from quorune.trigger_processing import begin_pending_trigger_batch
 from quorune.turn_history import roll_turn_history
+from tests.capability_registry_support import integrated_registry as _integrated_registry
+from session_fixture_support import (
+    build_predicate_promoted_session,
+)
+from tests.engine_card_fixture_support import attach_engine_record_card
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -90,12 +86,6 @@ _TARGET_ORACLE_IDS = (
 )
 
 
-def _integrated_registry() -> CapabilityRegistry:
-    """Use the integrated registry with its real dependencies and evidence."""
-    from quorune.rules.capabilities import load_default_capability_registry
-    return load_default_capability_registry()
-
-
 def _is_sb38_program(prog) -> bool:
     caps = set(prog.capability_dependencies or ())
     return bool(caps & set(P2_B2_24_CAPABILITIES))
@@ -107,53 +97,26 @@ def _build_session(
     *,
     extra_card_names: tuple[str, ...] = (),
 ) -> tuple[CommanderSession, CapabilityRegistry]:
-    deck = DeckDefinition(
-        "P2 SB38 Test",
-        [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 40)],
-        ["Isamaru, Hound of Konda"],
-    )
-    decks = {"A": deck, "B": deck, "C": deck, "D": deck}
     trusted_reg = _integrated_registry()
-    sem = SemanticRegistry()
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
     for name in extra_card_names:
         rec = db.lookup(name)
         if all(r.oracle_id != rec.oracle_id for r in records):
             records.append(rec)
-    register_generated_programs(
+    session = build_predicate_promoted_session(
         db,
-        sem,
         records,
-        trust_level="provisional",
+        deck_name="P2 SB38 Test",
+        seed=seed,
         capability_registry=trusted_reg,
-        capability_profile="commander_review",
+        promote_predicate=lambda prog: (
+            _is_sb38_program(prog)
+            or (
+                bool(prog.capability_dependencies)
+                and trusted_reg.closure(tuple(prog.capability_dependencies), profile="commander_review").trusted
+            )
+        ),
     )
-
-    target_keys: set[str] = set()
-    for rec in records:
-        for prog in list(sem.programs_for_oracle(rec.oracle_id)):
-            deps = tuple(prog.capability_dependencies or ())
-            if _is_sb38_program(prog) or (
-                deps and trusted_reg.closure(deps, profile="commander_review").trusted
-            ):
-                closure = dict(prog.capability_closure or {})
-                closure["trusted"] = True
-                closure["blockers"] = []
-                sem.put(
-                    replace(
-                        prog,
-                        trust_level="trusted",
-                        requires_arbiter=False,
-                        capability_closure=closure,
-                    )
-                )
-                target_keys.add(prog.key)
-
-    config = GameConfig(seed=seed)
-    engine = CommanderEngine.create(db, decks, first_player="A", config=config, semantics=sem)
-    p2_session.trust_program_keys(engine, target_keys)
-    session = CommanderSession._from_opening(db, decks, engine)
-    p2_session.finish_declared_mulligans(session)
     return session, trusted_reg
 
 
@@ -179,34 +142,22 @@ def _attach_card(
     object_kind: str | None = None,
     face_down: bool = False,
 ) -> CardInstance:
-    if not hasattr(engine, "_p2_sb38_seq"):
-        engine._p2_sb38_seq = 0  # type: ignore[attr-defined]
-    engine._p2_sb38_seq += 1  # type: ignore[attr-defined]
-    object_id = f"sb38obj{engine._p2_sb38_seq:08d}"  # type: ignore[attr-defined]
-    safe_name = re.sub(r"[^a-z0-9]+", "-", record.name.lower()).strip("-")
-    card_ref = ref or f"{seat}-{safe_name}-{object_id[:8]}"
-    actual_controller = controller or seat
-    is_public = zone in {"battlefield", "graveyard", "exile", "command", "stack"} and not face_down
-    card = CardInstance(
-        initial_identity=IdentitySnapshot.capture(record),
-        object_id=object_id,
-        ref=card_ref,
-        oracle_id=record.oracle_id,
-        printed_name=record.name,
+    return attach_engine_record_card(
+        engine,
+        record,
+        controller or seat,
+        zone,
+        seq_attr="_p2_sb38_seq",
+        id_format="sb38obj{seq:08d}",
+        ref_suffix_mode="id_prefix8",
+        require_zone=True,
         owner=seat,
-        controller=actual_controller,
-        zone=zone,
+        ref=ref,
         is_token=is_token,
         object_kind=object_kind if object_kind is not None else ("token" if is_token else "card"),
         face_down=face_down,
-        known_to=list(engine.seats) if is_public else [seat],
-        revealed_to=list(engine.seats) if is_public else [],
-        entered_battlefield_turn_sequence=max(0, engine.state.turn_sequence - 1) if zone == "battlefield" else None,
+        zone_seat_is_controller_on_bf=True,
     )
-    engine.state.cards[object_id] = card
-    if zone != "stack":
-        engine.state.players[actual_controller if zone == "battlefield" else seat].zones[zone].append(object_id)
-    return card
 
 
 def _add_card(

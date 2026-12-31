@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-"""Bound three-counter allocation for an ordinary printed triggered ability."""
+"""Original target slots for announced triggered counter distributions."""
 
 from collections.abc import Mapping
 
@@ -62,6 +62,87 @@ def _validate_shares(shares, *, count, original):
         raise ValueError("Distribute all three counters across the selected creatures")
 
 
+def bind_life_gained_counter_schema(host, item, program, schema):
+    """Read committed gains only until announcement, then use the recorded ceiling even on a copy."""
+    from .rules.source_counter_distribution import (
+        LIFE_GAINED_COUNTER_CAPABILITY, life_gained_counter_schema, validate_life_gained_counter_schema,
+    )
+    from .turn_history import current_turn_history_events
+
+    if program is None or LIFE_GAINED_COUNTER_CAPABILITY not in program.capability_dependencies:
+        return schema
+    validate_life_gained_counter_schema(schema)
+    if ANNOUNCED_COUNTER_CONTEXT in item.context:
+        total, _ = _life_gained_slots(item)
+    else:
+        history = host.state.turn_history
+        turn = host.state.turn_sequence
+        if history is None or history.schema_version != 1 or history.turn_sequence != turn:
+            raise ValueError("Missing current-turn life gain history")
+        events = current_turn_history_events(history, turn_sequence=turn, kind="player_gained_life")
+        total = sum(event.amount for event in events if event.target == item.controller)
+    return life_gained_counter_schema(total)
+
+
+def _gain_limit(schema):
+    from .rules.source_counter_distribution import validate_life_gained_counter_schema
+
+    total = schema[COUNTER_ALLOCATION_FIELD].get("total")
+    if type(total) is not int:
+        raise ValueError("Missing bound life gain total")
+    validate_life_gained_counter_schema(schema, total)
+    return total
+
+
+def _gain_shares(total, shares, targets):
+    from .native_rules import native
+
+    if (type(total) is not int or not 1 <= total <= 0x7fffffff
+            or not isinstance(shares, (tuple, list)) or len(shares) != len(targets)
+            or any(type(share) is not int or share <= 0 for share in shares) or sum(shares) > total):
+        raise ValueError("Announce a positive share per creature within the life gained")
+    if not shares:
+        return []
+    # The native slot projection consumes the chosen sum, not the optional ceiling.
+    slots = native.native_counter_slots(sum(shares), list(shares), [ref is not None for ref in targets])
+    if slots is None:
+        raise ValueError("Invalid life gain counter allocation")
+    return slots
+
+
+def _announce_gain_shares(schema, targets, response, trigger_creation):
+    total = _gain_limit(schema)
+    submitted = response.get(COUNTER_ALLOCATION_FIELD, {})
+    if (not trigger_creation or not isinstance(submitted, Mapping)
+            or any(type(ref) is not str or not ref for ref in targets)
+            or len(submitted) != len(targets) or set(submitted) != set(targets)):
+        raise ValueError("Name every other target creature exactly once at trigger placement")
+    shares = _gain_shares(total, [submitted[ref] for ref in targets], targets)
+    return {ANNOUNCED_COUNTER_CONTEXT: {"schema_version": 3, "total": total, "shares": shares}}
+
+
+def _life_gained_slots(item):
+    stored = item.context.get(ANNOUNCED_COUNTER_CONTEXT)
+    if (not isinstance(stored, Mapping) or set(stored) != {"schema_version", "total", "shares"}
+            or type(stored["schema_version"]) is not int or stored["schema_version"] != 3):
+        raise ValueError("Missing original life gain allocation")
+    return stored["total"], _gain_shares(stored["total"], stored["shares"], item.targets)
+
+
+def _bind_gain_shares(effect, item):
+    from .rules.source_counter_distribution import validate_life_gained_counter_effect
+
+    validate_life_gained_counter_effect(effect)
+    total, shares = _life_gained_slots(item)
+    if item.targets and item.context.get("targets_revalidated") is not True:
+        raise ValueError("Life gain counters require revalidated original target slots")
+    pairs = [(ref, share) for ref, share in zip(item.targets, shares, strict=True) if ref is not None]
+    if len(dict(pairs)) != len(pairs):
+        raise ValueError("Surviving targets must remain distinct")
+    return {**effect, "amount": 1, "maximum_targets": total, "announced_target_count": True,
+            BOUND_COUNTER_SHARES: dict(pairs), "resolution_allocation_version": 3}
+
+
 def announce_counter_allocation(schema, targets, response, *, trigger_creation):
     if not isinstance(schema, Mapping) or COUNTER_ALLOCATION_FIELD not in schema:
         if COUNTER_ALLOCATION_FIELD in response:
@@ -72,6 +153,8 @@ def announce_counter_allocation(schema, targets, response, *, trigger_creation):
         from .rules.paid_counter_slots import announce_paid_shares
 
         return announce_paid_shares(schema, targets, response, trigger_creation=trigger_creation)
+    if isinstance(allocation, Mapping) and allocation.get("schema_version") == 3:
+        return _announce_gain_shares(schema, targets, response, trigger_creation)
     validate_announced_counter_schema(schema)
     if not trigger_creation:
         raise ValueError("This counter allocation must be announced when the trigger is placed")
@@ -101,6 +184,9 @@ def validate_trigger_division(schema):
                     or FrozenMap(schema) != child.target_schema
                     or any(type(schema["groups"][0][field]) is not int for field in ("min", "max"))):
                 raise ValueError("Paid counters require the original trigger target schema")
+            return
+        if isinstance(allocation, Mapping) and allocation.get("schema_version") == 3:
+            _gain_limit(schema)
             return
         validate_announced_counter_schema(schema)
 
@@ -142,6 +228,10 @@ def public_target_allocation_shares(item):
 
 
 def bind_announced_counter_allocation(effect, item):
+    from .rules.source_counter_distribution import uses_life_gained_counter_amount
+
+    if uses_life_gained_counter_amount(effect):
+        return _bind_gain_shares(effect, item)
     amount = effect.get("amount")
     if isinstance(amount, Mapping) and amount.get("kind") == "paid_x_counter_slots":
         from .rules.paid_counter_slots import counter_child, surviving_shares
@@ -180,7 +270,7 @@ def validate_bound_counter_shares(
                 or any(type(ref) is not str or not ref for ref in shares)
                 or any(type(value) is not int or value <= 0 for value in shares.values())
                 or sum(shares.values()) > maximum_targets):
-            raise ValueError("Invalid surviving paid counter shares")
+            raise ValueError("Invalid surviving variable counter shares")
         return FrozenMap(shares)
     if type(resolution_allocation_version) is int and resolution_allocation_version == 2:
         from .rules.current_base_power_counters import validate_current_base_power_shares

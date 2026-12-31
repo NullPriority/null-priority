@@ -17,6 +17,11 @@ from quorune.record import (
 from quorune.session import CommanderSession
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from engine_advance_support import (
+    clear_engine_priority,
+    reset_session_checkpoint_and_logs,
+    set_phase_step,
+)
 
 
 class CommandZoneRuleTests(unittest.TestCase):
@@ -35,9 +40,7 @@ class CommandZoneRuleTests(unittest.TestCase):
             seed=seed,
         )
         keep_all(session)
-        session.engine.permissions.invalidate_current()
-        session.engine.state.pending_decision = None
-        session.engine.state.priority_player = None
+        clear_engine_priority(session.engine)
         return session
 
     @staticmethod
@@ -293,18 +296,14 @@ class CommandZoneRuleTests(unittest.TestCase):
             log=False,
         )
         daretti.counters["loyalty"] = 10
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
         engine.state.priority_player = "A"
         engine._activate(
             "A",
             {"source": daretti.ref, "ability": "ab3"},
         )
         engine._issue_priority("A")
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         for _ in range(6):
             if any(

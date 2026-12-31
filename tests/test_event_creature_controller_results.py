@@ -157,13 +157,57 @@ class DeadCreatureControllerIntegrationTests(unittest.TestCase):
 
 from pathlib import Path
 import tempfile
-from common import ROOT
+from common import ROOT, packet_without_decision_capability
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 import test_turn_life_loss_recovery as recovery_helpers
+
+
+def _exposed_strings(packet):
+    """Inspect every projected key and value except the decision authorization token."""
+    def walk(value):
+        if isinstance(value, dict):
+            for key, child in value.items():
+                yield from walk(key)
+                yield from walk(child)
+        elif isinstance(value, (list, tuple)):
+            for child in value:
+                yield from walk(child)
+        elif isinstance(value, str):
+            yield value
+            # Log entries can themselves encode a JSON object, array or quoted string.
+            if value.lstrip().startswith(('{', '[', '"')):
+                try:
+                    decoded = json.loads(value)
+                except ValueError:
+                    return
+                yield from walk(decoded)
+
+    yield from walk(packet_without_decision_capability(packet))
+
+
+def _assert_hidden_ref(case, packet, ref):
+    for text in _exposed_strings(packet):
+        case.assertNotIn(ref, text)
+
+
+class DrawPacketPrivacyTests(unittest.TestCase):
+    def test_opaque_collision_and_projected_identity_leaks(self):
+        packet = {'decision': {'cap': 'opaque-A04-token', 'ctx': {}}, 'state': {}}
+        _assert_hidden_ref(self, packet, 'A04')
+        self.assertEqual('opaque-A04-token', packet['decision']['cap'])
+        for surface, leak in (
+            ('hand', {'state': {'players': {'A': {'hand': [{'ref': 'A04'}]}}}}),
+            ('key', {'state': {'by_ref': {'A04': {}}}}),
+            ('nested_cap', {'decision': {**packet['decision'], 'ctx': {'cap': 'A04'}}}),
+            ('message', {'events': [{'message': 'Moved A04 to hand'}]}),
+            ('encoded_log', {'log': [r'{"ref":"\u004104"}']}),
+        ):
+            with self.subTest(surface=surface), self.assertRaises(AssertionError):
+                _assert_hidden_ref(self, {**packet, **leak}, 'A04')
 
 
 class DeadCreatureControllerNativeTests(InheritedNativeFixture, unittest.TestCase):
@@ -242,9 +286,11 @@ class DeadCreatureControllerNativeTests(InheritedNativeFixture, unittest.TestCas
         self.assertEqual(source_hand - 1, len(s.state.players['B'].zones['hand']))
         ref = s.state.cards[drawn].ref
         for viewer in 'ABCD':
-            packet = json.dumps(s.packet('pilot:' + viewer, full=True))
-            if viewer == 'A':self.assertIn(ref, packet)
-            else:self.assertNotIn(ref, packet)
+            packet = s.packet('pilot:' + viewer, full=True)
+            if viewer == 'A':
+                self.assertIn(ref, _exposed_strings(packet))
+            else:
+                _assert_hidden_ref(self, packet, ref)
         self.finish(s, private)
 
     def test_actual_decline_preserves_committed_death_without_drawing_for_any_player(self):
@@ -413,10 +459,9 @@ class DeadCreatureControllerNativeTests(InheritedNativeFixture, unittest.TestCas
         self.assertTrue(observed); self.assertEqual({('B', 'A')}, set(observed))
 
     def test_genuinely_verified_context_specific_draw_dependencies_preserve_old_attack_and_new_death_forms(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from scripts.update_capability_evidence import discover_tests
         from quorune.semantics import SemanticRegistry
         from quorune.oracle_ir import register_generated_programs
         from quorune.card_programs.adapters import compile_best_available_card_program
@@ -432,9 +477,7 @@ class DeadCreatureControllerNativeTests(InheritedNativeFixture, unittest.TestCas
             optional['dependencies'] = [c for c in optional['dependencies'] if c != 'trigger.event.normalized_self_attack']
             next(c for c in changed['capabilities'] if c['id'] == missing).update(
                 status='blocked', blockers=['Death-controller optional draw owner withdrawn'])
-            registry = CapabilityRegistry(changed)
-            index = build_index(registry_value=changed, declaration_source=doc, discovered_test_ids=known)
-            registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+            registry = build_verified_capability_registry(changed, declaration_source=doc, discovered_test_ids=known)
             controls = [('Fecundity', missing == 'trigger.event.normalized_self_attack'), ('Grizzly Bears', True)]
             if missing in ('trigger.event.normalized_self_attack', 'trigger.event.normalized_zone_change'):
                 controls.append(('Sibilant Spirit', missing != 'trigger.event.normalized_self_attack'))

@@ -178,19 +178,219 @@ class ActivationPaidSuspectedDrawTests(InheritedNativeFixture, unittest.TestCase
                 self.test_actual_suspected_creature_still_draws_two_after_ability_loss_and_source_bounce()
 
     def test_verified_withdrawal_keeps_other_paid_characteristic_programs(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from capability_evidence_support import build_verified_capability_registry
 
         raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == CAPABILITY).update(
             status="blocked", blockers=["Paid suspected branch authority withdrawn"])
-        registry = CapabilityRegistry(raw)
-        declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
-        evidence = build_index(registry_value=raw, declaration_source=declarations,
-                               discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(evidence, registry=registry))
+        registry = build_verified_capability_registry(raw)
         for name in (NAME, "Falkenrath Torturer", "Gr\u00edma Wormtongue", "Person of Interest"):
             result, _ = register_card(self.db, registry, name)
             self.assertEqual(name != NAME, result["strict_capability_ready"], result["blockers"])
+
+
+IT_DOESNT_ADD_UP = "It Doesn't Add Up"
+IT_DOESNT_ADD_UP_RECORD = {
+    "oracle_id": "dcfc8c59-d032-414d-9da6-125ebcb1366c",
+    "name": "It Doesn't Add Up",
+    "mana_cost": "{3}{B}{B}",
+    "mana_value": 5.0,
+    "cmc": 5.0,
+    "type_line": "Instant",
+    "oracle_text": "Return target creature card from your graveyard to the battlefield. Suspect it. (It has menace and can't block.)",
+    "power": None,
+    "toughness": None,
+    "loyalty": None,
+    "defense": None,
+    "colors": ["B"],
+    "color_identity": ["B"],
+    "keywords": ["Suspect"],
+    "produced_mana": [],
+    "layout": "normal",
+    "released_at": "2024-02-09",
+    "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "not_legal",
+        "pioneer": "legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "legal",
+        "standardbrawl": "legal",
+        "timeless": "legal",
+        "tlr": "not_legal",
+        "vintage": "legal",
+    },
+    "faces": [],
+}
+IT_DOESNT_ADD_UP_RULINGS = [
+    {
+        "oracle_id": "dcfc8c59-d032-414d-9da6-125ebcb1366c",
+        "published_at": "2024-02-02",
+        "source": "wotc",
+        "comment": "Being suspected isn't a copiable value. If a permanent becomes a copy of a suspected creature, it won't be suspected.",
+    },
+    {
+        "oracle_id": "dcfc8c59-d032-414d-9da6-125ebcb1366c",
+        "published_at": "2024-02-02",
+        "source": "wotc",
+        "comment": "If a creature is already suspected, suspecting it again won't have any effect.",
+    },
+    {
+        "oracle_id": "dcfc8c59-d032-414d-9da6-125ebcb1366c",
+        "published_at": "2024-02-02",
+        "source": "wotc",
+        "comment": "There's no limit to the number of creatures that can be suspected simultaneously. Suspecting a new creature doesn't cause other creatures to stop being suspected.",
+    },
+    {
+        "oracle_id": "dcfc8c59-d032-414d-9da6-125ebcb1366c",
+        "published_at": "2024-02-02",
+        "source": "wotc",
+        "comment": "When an effect suspects a creature, it becomes suspected. It gains menace and \"This creature can't block\" for as long as it's suspected. It stays suspected until it leaves the battlefield or another effect causes it to no longer be suspected.",
+    },
+    {
+        "oracle_id": "dcfc8c59-d032-414d-9da6-125ebcb1366c",
+        "published_at": "2024-02-02",
+        "source": "wotc",
+        "comment": "If a suspected creature loses all abilities, it will lose menace and \"This creature can't block\", but it won't stop being suspected.",
+    },
+]
+
+
+class ReanimateAndSuspectTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        base = json.loads((FIXTURES / "bound-effect-program-cards.json").read_bytes())
+        base["cards"] = [row for row in base["cards"] if row["name"] == "Generic Bound Plains"]
+        base["rulings"] = []
+        basic = folder / "base.json"
+        basic.write_text(json.dumps(base), encoding="utf-8")
+        extra = folder / "it-doesnt-add-up.json"
+        extra.write_text(
+            json.dumps({
+                "schema_version": 1,
+                "source": "Pinned It Doesn't Add Up",
+                "cards": [IT_DOESNT_ADD_UP_RECORD],
+                "rulings": IT_DOESNT_ADD_UP_RULINGS,
+            }),
+            encoding="utf-8",
+        )
+        path = folder / "reanimate-and-suspect.sqlite3"
+        build_fixture_database([basic, FIXTURES / "activation-paid-suspected-draw-cards.json", extra], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Reanimate and suspect", [
+            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], ["Isamaru, Hound of Konda"])
+
+    def test_compiler_and_capability_closure_for_reanimate_and_suspect(self):
+        from quorune.compiler.suspect_templates import suspect_effect_template
+        from quorune.rules.suspect_shapes import suspect_node_capabilities
+        from quorune.suspect_model import SUSPECT_CAPABILITY, SUSPECT_MECHANIC
+
+        card = self.db.lookup(IT_DOESNT_ADD_UP, fuzzy=False)
+        result, semantics = register_card(self.db, self.registry, IT_DOESNT_ADD_UP)
+        self.assertTrue(result["strict_capability_ready"], result["blockers"])
+        ir = compile_oracle_card(card, capability_registry=self.registry, capability_profile=PROFILE)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        self.assertEqual((), ir.material_residuals)
+        program, = semantics.programs_for_oracle(card.oracle_id)
+        self.assertIn("zone.reanimate.fixed_target", program.capability_dependencies)
+        self.assertIn(SUSPECT_CAPABILITY, program.capability_dependencies)
+        self.assertIn("target.revalidate_resolution", program.capability_dependencies)
+        self.assertEqual(2, len(program.effects))
+        self.assertEqual("reanimate", program.effects[0]["op"])
+        self.assertEqual({"op": "suspect_permanent", "card": "$target.0"}, dict(program.effects[1]))
+        # Negative grammar boundaries
+        for bad in (
+            "Return target creature card from your graveyard to the battlefield. Suspect it. Draw a card.",
+            "Return target artifact card from your graveyard to the battlefield. Suspect it.",
+            "Return up to one target creature card from your graveyard to the battlefield. Suspect it.",
+            "Return target creature card from your graveyard to the battlefield. Suspect another creature.",
+        ):
+            with self.subTest(bad=bad):
+                self.assertIsNone(suspect_effect_template(bad, source_is_permanent=False, source_attachment_relation=None))
+        # Capability shape rejects mutated second effect / missing mechanic / non-creature schema
+        reanimate_fx, suspect_fx = program.effects
+        self.assertEqual((), suspect_node_capabilities(
+            effects=(reanimate_fx, {**suspect_fx, "card": "$source.zone_object"}),
+            target_schema=program.target_schema,
+            mechanic_ids=("fixed-target-reanimation", SUSPECT_MECHANIC, "cr-115-targets"),
+        ))
+        self.assertEqual((), suspect_node_capabilities(
+            effects=(reanimate_fx, suspect_fx),
+            target_schema=program.target_schema,
+            mechanic_ids=("fixed-target-reanimation", "cr-115-targets"),
+        ))
+        self.assertEqual((), suspect_node_capabilities(
+            effects=(reanimate_fx, suspect_fx),
+            target_schema={**program.target_schema, "types_any": ["artifact"]},
+            mechanic_ids=("fixed-target-reanimation", SUSPECT_MECHANIC, "cr-115-targets"),
+        ))
+
+    def test_reanimate_and_suspect_runtime_positive_ability_loss_and_replay(self):
+        game = self.session(701600401)
+        spell = self.add(game.engine, IT_DOESNT_ADD_UP, zone="hand")
+        corpse = self.add(game.engine, "Agency Coroner", zone="graveyard")
+        frog = self.add(game.engine, "Turn to Frog", zone="hand")
+        other = self.add(game.engine, "Person of Interest", zone="battlefield")
+        self.assert_closed(game, spell)
+        other.suspected_at = game.engine._next_zone_timestamp()
+        scenario.prepare_checkpoint(self, game, mana={"C": 4, "B": 2, "U": 1})
+        before_reject = authoritative_state_hash(game.state)
+        self.priority(game, "A")
+        actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        cast_action, = [row for row in actions if row["id"] == f"cast:{spell.ref}"]
+        # Wrong seat and wrong target (battlefield object) must roll back identically.
+        self.assertFalse(game.act("pilot:B", {"action_id": cast_action["id"], "targets": [corpse.ref], "pay": "auto"}).ok)
+        self.assertFalse(game.act("pilot:A", {"action_id": cast_action["id"], "targets": [other.ref], "pay": "auto"}).ok)
+        self.assertEqual(before_reject, authoritative_state_hash(game.state))
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": cast_action["id"], "targets": [corpse.ref], "pay": "auto"})
+        self.assertTrue(result.ok, result.summary)
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        returned = game.state.cards[corpse.object_id]
+        self.assertEqual("battlefield", returned.zone)
+        self.assertEqual("A", returned.controller)
+        self.assertIsInstance(returned.suspected_at, int)
+        self.assertIn("menace", game.engine._combat_keywords(returned))
+        # Ruling: existing suspected creature remains suspected.
+        self.assertIsInstance(game.state.cards[other.object_id].suspected_at, int)
+        # Ruling: losing all abilities removes menace but keeps suspected designation.
+        self.cast_for(game, "A", frog, [returned.ref], reserve={})
+        self.assertIsNone(self.resolve(game))
+        returned = game.state.cards[corpse.object_id]
+        self.assertIsInstance(returned.suspected_at, int)
+        self.assertNotIn("menace", game.engine._combat_keywords(returned))
+        final_hash = authoritative_state_hash(game.state)
+        replayed = self.replay(game, load=True)
+        self.assertEqual(final_hash, authoritative_state_hash(replayed.state))
+
+    def test_reanimate_and_suspect_fizzles_when_target_leaves_graveyard(self):
+        game = self.session(701600402)
+        spell = self.add(game.engine, IT_DOESNT_ADD_UP, zone="hand")
+        corpse = self.add(game.engine, "Agency Coroner", zone="graveyard")
+        self.assert_closed(game, spell)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3, "B": 2})
+        self.cast_for(game, "A", spell, [corpse.ref])
+        # Simulate target leaving graveyard before resolution (e.g. exiled in response).
+        game.engine.move_card(corpse.object_id, "exile", reason="test_exile")
+        self.assertIsNone(self.resolve(game))
+        after = game.state.cards[corpse.object_id]
+        self.assertEqual("exile", after.zone)
+        self.assertIsNone(after.suspected_at)
+        self.assertEqual("graveyard", game.state.cards[spell.object_id].zone)

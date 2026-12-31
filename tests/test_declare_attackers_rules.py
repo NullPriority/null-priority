@@ -16,6 +16,8 @@ from quorune.record import (
     checkpoint_envelope,
     replay_record,
 )
+from engine_advance_support import clear_engine_priority, reset_to_declare_attackers
+from session_fixture_support import teardown_prepared_rules_cls
 
 
 class DeclareAttackersRuleTests(unittest.TestCase):
@@ -26,8 +28,7 @@ class DeclareAttackersRuleTests(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
-        cls._prepared_rules_by_players.clear()
-        cls.db.close()
+        teardown_prepared_rules_cls(cls)
 
     def make_session(self, seed: int):
         session = make_session(
@@ -39,16 +40,7 @@ class DeclareAttackersRuleTests(unittest.TestCase):
             auto_pass_empty=False,
             prepared_rules_by_players=getattr(self, "_prepared_rules_by_players", None),
         )
-        keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        engine.state.phase_index = 5
-        engine.state.phase = "combat"
-        engine.state.step = "declare_attackers"
-        engine.state.combat = CombatState()
+        engine = reset_to_declare_attackers(session, keep_all_fn=keep_all, combat_cls=CombatState)
         session.commands.clear()
         session.decisions.clear()
         return session
@@ -294,16 +286,7 @@ class DeclareAttackersRuleTests(unittest.TestCase):
             auto_pass_empty=False,
             prepared_rules_by_players=getattr(self, "_prepared_rules_by_players", None),
         )
-        keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        engine.state.phase_index = 5
-        engine.state.phase = "combat"
-        engine.state.step = "declare_attackers"
-        engine.state.combat = CombatState()
+        engine = reset_to_declare_attackers(session, keep_all_fn=keep_all, combat_cls=CombatState)
         attackers = [
             self.token(
                 engine,
@@ -536,9 +519,7 @@ class DeclareAttackersRuleTests(unittest.TestCase):
             "graveyard",
             reason="attacked planeswalker left combat",
         )
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
+        clear_engine_priority(engine)
         engine.state.phase_index = TURN_STEPS.index(
             ("combat", "declare_blockers")
         )
@@ -634,9 +615,7 @@ class DeclareAttackersRuleTests(unittest.TestCase):
             "graveyard",
             reason="CR 508.8 departure witness",
         )
-        departed_engine.permissions.invalidate_current()
-        departed_engine.state.pending_decision = None
-        departed_engine.state.priority_player = None
+        clear_engine_priority(departed_engine)
         departed_engine._advance_step()
 
         self.assertEqual(

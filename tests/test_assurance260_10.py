@@ -7,6 +7,7 @@ import test_activated_self_transform as transform
 import test_morph_rules as morph
 from quorune.record import authoritative_state_hash
 from quorune.zone_transitions import ZoneTransitionOwner
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class PhysicalArrivalTests(unittest.TestCase):
@@ -86,9 +87,7 @@ class PhysicalArrivalTests(unittest.TestCase):
                 card = game.state.cards[card.object_id]
                 self._hidden(game, card, front, back, method)
                 command = {"action_id": f"turn-face-up:{card.ref}:{method}", "pay": "auto"}
-                before = authoritative_state_hash(game.state)
-                self.assertFalse(game.act("pilot:D", command).ok)
-                self.assertEqual(before, authoritative_state_hash(game.state))
+                assert_rejected_action_preserves_state_hash(self, game, "pilot:D", command)
                 result = game.act("pilot:A", command)
                 self.assertTrue(result.ok, result.summary)
                 game = self.replay(game, load=True)

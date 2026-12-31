@@ -9,8 +9,6 @@ Covers:
 from __future__ import annotations
 import unittest
 
-from copy import deepcopy
-from dataclasses import replace
 import json
 from pathlib import Path
 
@@ -22,7 +20,7 @@ from quorune.carddb import CardDatabase
 from quorune.compiler.program_generation import register_generated_programs
 from quorune.engine import CommanderEngine
 from quorune.fixed_token_production import clue_token_effect
-from quorune.model import CardInstance, GameConfig, GameState, PlayerState, StackItem, TurnEntry
+from quorune.model import CardInstance, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.paid_entry_copy_model import (
     PAID_ENTRY_COPY_FIELD,
@@ -47,11 +45,11 @@ from quorune.rules.casting.paid_entry_copy_costs import (
 from quorune.semantic_choices.rad_two_or_proliferate import RadTwoOrProliferateHandler
 from quorune.semantics import SemanticRegistry
 from quorune.trigger_processing import (
-    begin_pending_trigger_batch,
-    complete_trigger_order_decision,
     enqueue_trigger_batch,
 )
 from tests.common import resolve_pinned_card_db
+from session_fixture_support import build_registered_direct_engine
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
 
 CAP_FRAGMENT_PATH = Path(__file__).resolve().parent.parent / "local" / "cap-fragments" / "p2_sb_04.json"
 
@@ -78,63 +76,29 @@ def _make_engine(
     seat_count: int = 2,
     seed: int = 404,
 ) -> tuple[CommanderEngine, SemanticRegistry]:
-    cap_reg = load_default_capability_registry()
-    sem = SemanticRegistry()
-    records = [card_db.lookup(name) for name in cards_to_register]
-    if records:
-        register_generated_programs(
-            card_db,
-            sem,
-            records,
-            capability_registry=cap_reg,
-            capability_profile="commander_review",
-            promote_exact_trigger_programs=True,
-            promote_exact_effect_programs=True,
-        )
-    if promote_provisional_for_test:
-        for rec in records:
-            for prog in list(sem.programs_for_oracle(rec.oracle_id)):
-                if prog.trust_level != "trusted":
-                    closure = dict(prog.capability_closure or {})
-                    closure["trusted"] = True
-                    closure["blockers"] = []
-                    prov = dict(prog.provenance or {})
-                    if prog.event == "cast.cost":
-                        prov["card_program_admission"] = {
-                            "schema_version": 1,
-                            "oracle_ir_status": "exact",
-                            "material_residual_count": 0,
-                        }
-                    sem.put(
-                        replace(
-                            prog,
-                            trust_level="trusted",
-                            requires_arbiter=False,
-                            capability_closure=closure,
-                            provenance=prov,
-                        )
-                    )
+    def _provenance(prog, _closure):
+        prov = dict(prog.provenance or {})
+        if prog.event == "cast.cost":
+            prov["card_program_admission"] = {
+                "schema_version": 1,
+                "oracle_ir_status": "exact",
+                "material_residual_count": 0,
+            }
+        return prov
 
-    seats = [f"p{i}" for i in range(1, seat_count + 1)]
-    players = {seat: PlayerState(seat=seat, name=seat, life=40) for seat in seats}
-    state = GameState(
+    records = [card_db.lookup(name) for name in cards_to_register]
+    return build_registered_direct_engine(
+        card_db,
+        records,
         game_id=f"p2-sb-04-{seed}",
-        config=GameConfig(seed=seed, review_profile="commander_review"),
-        players=players,
-        cards={},
-        deck_names={seat: seat for seat in seats},
-        commander_oracle_ids={seat: [] for seat in seats},
-        turn_order=seats,
-        current_turn=TurnEntry(turn_id="turn-1", player=seats[0]),
-        last_normal_turn_player=seats[0],
-        active_player=seats[0],
-        priority_player=seats[0],
-        phase="precombat_main",
-        step="precombat_main",
-        turn_sequence=1,
+        seed=seed,
+        seats=[f"p{i}" for i in range(1, seat_count + 1)],
+        promote_exact_trigger_programs=True,
+        promote_exact_effect_programs=True,
+        promote_all_provisional=promote_provisional_for_test,
+        promote_provenance_updater=_provenance if promote_provisional_for_test else None,
+        starting_life=40,
     )
-    engine = CommanderEngine(card_db, state, sem)
-    return engine, sem
 
 
 def _add_card(
@@ -150,38 +114,24 @@ def _add_card(
     rec = engine.card_db.lookup(card_name)
     ctrl = controller or owner
     oid = f"{owner}-{zone}-{card_name.lower().replace(' ', '-').replace(',', '')}-{suffix}"
-    card = CardInstance(
+    card = _build_card_instance(
         object_id=oid,
         ref=oid,
         oracle_id=rec.oracle_id,
         printed_name=rec.name,
+        zone=zone,
         owner=owner,
         controller=ctrl,
-        zone=zone,
-        zone_change_counter=1,
         counters=dict(counters or {}),
+        zone_change_counter=1,
     )
-    engine.state.cards[oid] = card
-    engine.state.players[owner].zones.setdefault(zone, []).append(oid)
-    return card
+    return place_zone_card(engine.state, card, seat=card.owner)
 
 
 def _flush_triggers(engine: CommanderEngine) -> None:
-    guard = 0
-    while (engine.state.pending_trigger_batches or engine.state.pending_decision is not None) and guard < 20:
-        guard += 1
-        if engine.state.pending_decision is not None:
-            decision = engine.state.pending_decision
-            if decision.kind == "trigger.order":
-                actor = decision.actors[0]
-                refs = [opt["id"] for opt in decision.payload_by_actor[actor]["triggers"]]
-                decision.responses[actor] = {"triggers": refs}
-                engine.permissions.invalidate_current()
-                engine.state.pending_decision = None
-                complete_trigger_order_decision(engine, decision)
-                continue
-            break
-        begin_pending_trigger_batch(engine)
+    from runtime_assertion_support import flush_pending_triggers
+
+    flush_pending_triggers(engine, max_steps=20)
 
 
 def _resolve_top(engine: CommanderEngine) -> None:

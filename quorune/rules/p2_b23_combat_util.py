@@ -15,9 +15,13 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
-import hashlib
-import json
 from typing import Any
+
+from .p2_common import require_schema_version, state_replay_hash as _state_replay_hash
+from ..value_codec import (
+    record_from_dict as _value_record_from_dict,
+    record_to_dict as _value_record_to_dict,
+)
 
 FAMILY_ID = "p2-b23-combat-util"
 
@@ -33,8 +37,7 @@ FAMILY_CARDS = (
 
 def state_replay_hash(payload: Any) -> str:
     """Return a deterministic SHA-256 hex digest for replay verification."""
-    encoded = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
-    return hashlib.sha256(encoded).hexdigest()
+    return _state_replay_hash(payload, ensure_ascii=True)
 
 
 # ---------------------------------------------------------------------------
@@ -54,8 +57,7 @@ class StalkingLeoninState:
     schema_version: int = 1
 
     def __post_init__(self) -> None:
-        if self.schema_version != 1:
-            raise ValueError("StalkingLeoninState requires schema_version=1")
+        require_schema_version(self.schema_version, 1, message="StalkingLeoninState requires schema_version=1")
         if type(self.source_ref) is not str or not self.source_ref:
             raise ValueError("StalkingLeoninState requires a non-empty source_ref")
         if type(self.controller) is not str or not self.controller:
@@ -67,34 +69,19 @@ class StalkingLeoninState:
                 raise ValueError("Stalking Leonin must choose an opponent, not its controller")
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "schema_version": self.schema_version,
-            "source_ref": self.source_ref,
-            "controller": self.controller,
-            "chosen_opponent": self.chosen_opponent,
-            "activated": self.activated,
-            "revealed": self.revealed,
-        }
+        return _value_record_to_dict(
+            self, __class__,
+            order=("schema_version", "source_ref", "controller", "chosen_opponent", "activated", "revealed"),
+        )
 
     @classmethod
     def from_dict(cls, value: Any) -> StalkingLeoninState:
-        expected = {
-            "schema_version",
-            "source_ref",
-            "controller",
-            "chosen_opponent",
-            "activated",
-            "revealed",
-        }
-        if not isinstance(value, Mapping) or set(value) != expected:
-            raise ValueError("StalkingLeoninState fields are closed")
-        return cls(
-            schema_version=value["schema_version"],
-            source_ref=value["source_ref"],
-            controller=value["controller"],
-            chosen_opponent=value["chosen_opponent"],
-            activated=bool(value["activated"]),
-            revealed=bool(value["revealed"]),
+        return _value_record_from_dict(
+            cls, value, cls,
+            mapping_type=Mapping,
+            shape_error="StalkingLeoninState fields are closed",
+            order=("schema_version", "source_ref", "controller", "chosen_opponent", "activated", "revealed"),
+            convert={"activated": "bool", "revealed": "bool"},
         )
 
 

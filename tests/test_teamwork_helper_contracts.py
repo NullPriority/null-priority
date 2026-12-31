@@ -1,4 +1,4 @@
-"""Fixed expectations for declaration construction and legacy context precedence."""
+"""Fixed expectations for Teamwork declarations, context and payment routing."""
 from __future__ import annotations
 
 from types import SimpleNamespace
@@ -7,11 +7,49 @@ from unittest.mock import MagicMock
 
 from quorune.rules.activation_costs import FixedTapCostCandidate
 from quorune.rules.casting.additional_tap_costs import TeamworkDeclaration
+from quorune.semantic_runtime import (
+    bounce_exile_murdock_pick_runtime,
+    combat_triggers_15_runtime,
+    damage_removal_05_runtime,
+    mana_casting_04_runtime,
+    static_control_13_runtime,
+)
 from quorune.semantic_runtime.bounce_exile_murdock_pick_runtime import (
     _extract_teamwork_context,
     build_teamwork_declaration,
 )
 from quorune.semantic_runtime.context import SemanticNodeError
+
+
+_TEAMWORK_CONSUMERS = (
+    bounce_exile_murdock_pick_runtime,
+    combat_triggers_15_runtime,
+    damage_removal_05_runtime,
+    mana_casting_04_runtime,
+    static_control_13_runtime,
+)
+
+
+class _ObservedPaymentHost:
+    def __init__(self, events, *, unavailable=None, card_db_error=None):
+        self.events = events
+        self.unavailable = unavailable
+        self.card_db_error = card_db_error
+        self.state = object()
+
+    def __getattr__(self, name):
+        if name in ("_effective_card_data", "_type_parts", "_numeric_stat"):
+            self.events.append(name)
+            return None if name == self.unavailable else self._unexpected_read
+        if name == "card_db":
+            self.events.append("card_db")
+            if self.card_db_error is not None:
+                raise self.card_db_error
+            return None
+        raise AttributeError(name)
+
+    def _unexpected_read(self, *_):
+        raise AssertionError("Teamwork host selection must only check that readers are callable")
 
 
 class TeamworkHelperContractTests(unittest.TestCase):
@@ -69,6 +107,61 @@ class TeamworkHelperContractTests(unittest.TestCase):
         self.assertEqual(_extract_teamwork_context(SimpleNamespace(context=mocked), {}, 4),
                          (False, (), False))
         self.assertEqual(_extract_teamwork_context(None, {}, 4), (False, (), False))
+
+    def test_declined_payment_skips_host_probes_and_payment(self):
+        for module in _TEAMWORK_CONSUMERS:
+            with self.subTest(runtime=module.__name__):
+                events = []
+                host = _ObservedPaymentHost(events)
+                payment = MagicMock()
+                declaration = SimpleNamespace(declared=False, payment=payment)
+                self.assertEqual(module.validate_teamwork_payment(host, "p1", object(), declaration), ())
+                self.assertEqual(events, [])
+                payment.assert_not_called()
+
+    def test_declared_payment_preserves_probe_order_and_fallback_class(self):
+        cases = (
+            (None, ["_effective_card_data", "_type_parts", "_numeric_stat"]),
+            ("_effective_card_data", ["_effective_card_data", "card_db"]),
+            ("_type_parts", ["_effective_card_data", "_type_parts", "card_db"]),
+            ("_numeric_stat", ["_effective_card_data", "_type_parts", "_numeric_stat", "card_db"]),
+        )
+        selected = ("second", "first")
+        source = object()
+        for module in _TEAMWORK_CONSUMERS:
+            for unavailable, expected_events in cases:
+                with self.subTest(runtime=module.__name__, unavailable=unavailable):
+                    events = []
+                    host = _ObservedPaymentHost(events, unavailable=unavailable)
+                    payment = MagicMock(return_value=selected)
+                    declaration = SimpleNamespace(declared=True, payment=payment)
+                    result = module.validate_teamwork_payment(host, "p1", source, declaration)
+                    self.assertIs(result, selected)
+                    self.assertEqual(events, expected_events)
+                    payment.assert_called_once()
+                    read_host = payment.call_args.args[0]
+                    payment.assert_called_once_with(read_host, "p1", source)
+                    if unavailable is None:
+                        self.assertIs(read_host, host)
+                    else:
+                        self.assertIs(type(read_host), module._TeamworkReadHostAdapter)
+                        self.assertIs(read_host.state, host.state)
+
+    def test_payment_fallback_preserves_constructor_exception(self):
+        for module in _TEAMWORK_CONSUMERS:
+            with self.subTest(runtime=module.__name__):
+                events = []
+                error = RuntimeError("cannot read fallback card database")
+                host = _ObservedPaymentHost(
+                    events, unavailable="_effective_card_data", card_db_error=error,
+                )
+                payment = MagicMock()
+                declaration = SimpleNamespace(declared=True, payment=payment)
+                with self.assertRaises(RuntimeError) as caught:
+                    module.validate_teamwork_payment(host, "p1", object(), declaration)
+                self.assertIs(caught.exception, error)
+                self.assertEqual(events, ["_effective_card_data", "card_db"])
+                payment.assert_not_called()
 
 
 if __name__ == "__main__":

@@ -2,12 +2,9 @@
 
 from __future__ import annotations
 import scenario_protocol_fixture as scenario
-from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
-import os
-from pathlib import Path
 from types import SimpleNamespace
 import unittest
 
@@ -29,24 +26,18 @@ from quorune.rules.wars_toll_attack_rule import (
     ConditionalAllOrNothingAttackGroup,
     WARS_TOLL_ATTACK_CAPABILITY,
     WARS_TOLL_ATTACK_DEPENDENCIES,
-    WARS_TOLL_ATTACK_EFFECT,
     WARS_TOLL_ATTACK_EVENT,
     WARS_TOLL_ATTACK_TEMPLATE,
 )
 from quorune.semantics import SemanticProgram
 from native_database_fixture import native_database_teardown
+from capability_registry_support import registry_excluding_caps
 
 
 PROFILE = "commander_review"
 PINNED_DB = resolve_pinned_card_db()
 def _registry_without(*cap_ids: str) -> CapabilityRegistry:
-    excluded = set(cap_ids)
-    base = load_default_capability_registry()
-    raw = read_capability_registry_document(ROOT / "quorune" / "rules" / "capability-registry.json")
-    raw["capabilities"] = [item for item in raw["capabilities"] if item["id"] not in excluded]
-    registry = CapabilityRegistry(raw)
-    registry.mark_evidence_verified(base.evidence_fingerprint or ("0" * 64))
-    return registry
+    return registry_excluding_caps(*cap_ids, registry_path=ROOT / "quorune" / "rules" / "capability-registry.json", use_default_fingerprint=True, fallback_fingerprint=True)
 
 
 def _wars_toll_program(
@@ -384,6 +375,148 @@ class P1W2WarsTollWireTests(InheritedNativeFixture, unittest.TestCase):
         problem = engine._attack_declaration_problem("B")
         self.assertFalse(problem.requirements)
         self.assertFalse(problem.conditional_attack_groups)
+
+    def test_any_defender_requirement_has_its_own_exact_live_declaration(self):
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.preflight import semantic_preflight
+        from quorune.rules import opponent_must_attack_requirement as minimum
+
+        self.assertTrue(self.db.path.samefile(resolve_pinned_card_db()))
+        record = self.db.lookup("Seeker of Slaanesh", fuzzy=False)
+        self.assertEqual("47af21d3-b43f-4101-81cf-ca44db1a2706", record.oracle_id)
+        row, = semantic_preflight(self.db, DeckDefinition(record.name, [DeckEntry(record.name)], []))["cards"]
+        self.assertEqual(("fully_playable", "trusted", True),
+                         (row["status"], row["trust_level"], row["source_hash_match"]))
+        ir = self.assert_shared_capability_required(record.oracle_id, "combat.declaration.typed_components")
+        haste, static = ir.faces[0].nodes
+        self.assertTrue(haste.exact)
+        self.assertEqual("Haste", haste.text)
+        self.assertEqual(record.oracle_text.splitlines()[1], record.oracle_text[static.span.start:static.span.end])
+        self.assertEqual(minimum.ANY_DEFENDER_TEMPLATE, static.template_id)
+        self.assertNotIn(minimum.CAPABILITY, static.capability_dependencies)
+        for old, new in (("Each opponent", "Each player"), ("one creature", "two creatures"),
+                         ("each combat", "this turn"), ("Allure of Slaanesh", "Unless you pay")):
+            altered = replace(record, oracle_text=record.oracle_text.replace(old, new))
+            denied = compile_oracle_card(altered, capability_registry=self.registry, capability_profile=PROFILE)
+            self.assertFalse(any(n.template_id == static.template_id for n in denied.faces[0].nodes))
+        game = self.session(7122210)
+        source = self.add(game.engine, record.name, zone="hand")
+        self.assert_closed(game, source)
+        program, = (p for p in game.engine.semantics.programs_for_oracle(record.oracle_id)
+                    if p.event == minimum.EVENT)
+        self.assertIn("combat.requirement.opponent_must_attack_any_defender.v1", program.coverage)
+        for malformed in (replace(program, active_zone="graveyard"),
+                          replace(program, provenance={**program.provenance, "template_id": minimum.TEMPLATE})):
+            bound = bind_semantic_program_runtime(malformed, capability_registry=self.registry, profile=PROFILE)
+            self.assertFalse(bound["strict"], bound)
+
+    def test_haste_allows_immediate_attack_but_controller_has_no_minimum(self):
+        game = self.session(7122211)
+        self.assertIs(game.engine.card_db, self.db)
+        source = self.add(game.engine, "Seeker of Slaanesh", zone="hand")
+        slow = self.add(game.engine, "Memnite", zone="hand")
+        game.state.config.semantic_policy = "trusted_only"
+        scenario.prepare_checkpoint(self, game, source, mana={"R": 4})
+        self._reject(game, "A", {"action_id": "attack", "attackers": {source.ref: "C"}})
+        for card in (slow, source):
+            self.cast(game, "A", card)
+            self.assertIsNone(self.resolve(game))
+        self.until(game, lambda s: s.state.pending_decision is not None
+                   and s.state.pending_decision.kind == "combat.attackers")
+        self.assertEqual("A", game.state.active_player)
+        ctx = game.packet("pilot:A", full=True)["decision"]["ctx"]
+        self.assertTrue(ctx["allows_empty_attack"])
+        self.assertEqual(0, ctx["declaration_constraints"]["maximum_requirements"])
+        self._reject(game, "A", {"action_id": "attack", "attackers": {slow.ref: "C"}})
+        self._act(game, "A", {"action_id": "attack", "attackers": {source.ref: "C"}})
+        self.assertEqual({source.object_id}, set(game.state.combat.attackers))
+        self.assertTrue(game.state.cards[source.object_id].tapped)
+        restored = self.replay(game, load=True)
+        self.assertIs(restored.engine.card_db, self.db)
+
+    def test_every_opponent_can_meet_the_minimum_with_one_legal_attacker(self):
+        for index, seat in enumerate("BCD"):
+            with self.subTest(seat=seat):
+                game = self.session(7122212 + index)
+                engine = game.engine
+                source = self.add(engine, "Seeker of Slaanesh")
+                source.tapped = True
+                self.assert_closed(game, source)
+                first = self.add(engine, "Grizzly Bears", seat=seat)
+                other = self.add(engine, "Memnite", seat=seat)
+                hidden = self.add(engine, "Island", zone="hand", ref="private-island")
+                self.add(engine, "Propaganda", seat="A")
+                target = "C" if seat == "B" else "B"
+                if seat == "D":
+                    walker = self.add(engine, "Jace Beleren", seat=target, ref="public-walker")
+                    walker.counters["loyalty"] = 3
+                    target = walker.ref
+                game.state.config.semantic_policy = "trusted_only"
+                self._ready_attackers(game, attacker_seat=seat, creatures=(first, other))
+                packet = game.packet("pilot:" + seat, full=True)
+                self.assertNotIn(hidden.ref, json.dumps(packet))
+                self.assertNotIn(hidden.ref, json.dumps(game.packet("spectator", full=True)))
+                ctx = packet["decision"]["ctx"]
+                self.assertFalse(ctx["allows_empty_attack"])
+                self.assertEqual(1, ctx["declaration_constraints"]["maximum_requirements"])
+                command = {"action_id": "attack", "attackers": {first.ref: target}}
+                self._reject(game, "A", command)
+                for illegal in ({}, {first.ref: "A"}, {first.ref: seat}):
+                    self._reject(game, seat, {"action_id": "attack", "attackers": illegal})
+                self._act(game, seat, command)
+                self.assertEqual({first.object_id}, set(game.state.combat.attackers))
+                self.replay(game, load=True)
+
+    def test_minimum_never_forces_payment_or_an_ineligible_creature(self):
+        game = self.session(7122215)
+        engine = game.engine
+        source = self.add(engine, "Seeker of Slaanesh")
+        self.assert_closed(game, source)
+        ready = self.add(engine, "Grizzly Bears", seat="B")
+        sick = self.add(engine, "Memnite", seat="B")
+        sick.acquired_control_turn_count = game.state.players["B"].turns_begun
+        tapped = self.add(engine, "Savannah Lions", seat="B")
+        tapped.tapped = True
+        for seat in "ACD":
+            self.add(engine, "Propaganda", seat=seat, ref="tax-" + seat)
+        for index in range(2):
+            self.add(engine, "Plains", seat="B", ref=f"funds-{index}")
+        self._ready_attackers(game, creatures=(ready, tapped))
+        problem = engine._attack_declaration_problem("B")
+        self.assertEqual({ready.ref}, set(problem.domains))
+        self.assertTrue(problem.evaluate({}).legal)
+        self.assertTrue(game.packet("pilot:B", full=True)["decision"]["ctx"]["allows_empty_attack"])
+        for card in (sick, tapped):
+            self._reject(game, "B", {"action_id": "attack", "attackers": {card.ref: "A"}})
+        self._act(game, "B", {"action_id": "attack", "attackers": {}})
+        self.replay(game, load=True)
+        game.state.cards[ready.object_id].tapped = True
+        self.assertFalse(engine._attack_declaration_problem("B").requirements)
+
+    def test_minimum_rechecks_live_controller_and_coexists_with_directed_attack(self):
+        game = self.session(7122216)
+        engine = game.engine
+        source = self.add(engine, "Seeker of Slaanesh")
+        other = self.add(engine, "Trove of Temptation")
+        body = self.add(engine, "Grizzly Bears", seat="B")
+        self._ready_attackers(game, creatures=(body,))
+        problem = engine._attack_declaration_problem("B")
+        self.assertEqual(2, len(problem.requirements))
+        self.assertFalse(problem.evaluate({body.ref: "C"}).legal)
+        self.assertTrue(problem.evaluate({body.ref: "A"}).legal)
+        self._reject(game, "B", {"action_id": "attack", "attackers": {body.ref: "C"}})
+        self._act(game, "B", {"action_id": "attack", "attackers": {body.ref: "A"}})
+        self.replay(game, load=True)
+        engine.move_card(other.object_id, "graveyard", reason="End directed requirement")
+        game.state.cards[body.object_id].tapped = False
+        self.assertFalse(engine._attack_declaration_problem("B").evaluate({}).legal)
+        self.assertTrue(engine._attack_declaration_problem("B").evaluate({body.ref: "C"}).legal)
+        engine.change_control(source.object_id, "B")
+        self.assertTrue(engine._attack_declaration_problem("B").evaluate({}).legal)
+        engine.change_control(source.object_id, "A")
+        self.assertFalse(engine._attack_declaration_problem("B").evaluate({}).legal)
+        engine.move_card(source.object_id, "graveyard", reason="End opponent minimum")
+        self.assertTrue(engine._attack_declaration_problem("B").evaluate({}).legal)
 
 
 if __name__ == "__main__":

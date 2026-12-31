@@ -16,14 +16,16 @@ from .model import (
 from .model import automatic_preparation
 
 
-def _nontoken_artifact_refs(query, seat: str) -> tuple[str, ...]:
-    refs: list[str] = []
+def _eligible_artifacts(query, seat: str):
+    candidates = {}
     for obj in query.objects(zones=("battlefield",), controller=seat):
-        if getattr(obj, "token", False) or getattr(obj, "is_token", False):
+        if (obj.controller != seat or getattr(obj, "phased_out", False)
+                or getattr(obj, "token", False) or getattr(obj, "is_token", False)
+                or getattr(obj, "sacrifice_prohibited", False)):
             continue
         if "artifact" in {str(t).lower() for t in obj.types}:
-            refs.append(obj.ref)
-    return tuple(sorted(refs))
+            candidates[obj.ref] = getattr(obj, "logical_object_id", None)
+    return candidates
 
 
 @dataclass(frozen=True, slots=True)
@@ -31,9 +33,9 @@ class BalorArtifactSacrificeChoiceHandler:
     operation: str = MODE_2_OPERATION
     handler_id: str = MODE_2_HANDLER_ID
     schema_version: int = 1
-    rule_references: tuple[str, ...] = ("608.2c", "701.17a", "111.6")
+    rule_references: tuple[str, ...] = ("608.2c", "701.21a", "111.6")
     capability_dependencies: tuple[str, ...] = (MODE_2_CAPABILITY,)
-    continuation_fields: tuple[str, ...] = ("schema_version", "player", "stage", "_candidates")
+    continuation_fields: tuple[str, ...] = ("schema_version", "player", "stage", "_candidates", "_incarnations")
     private_data: tuple[str, ...] = ()
     projected_fields: tuple[str, ...] = ("candidates",)
     mutation_path: tuple[str, ...] = ("sacrifice",)
@@ -42,9 +44,11 @@ class BalorArtifactSacrificeChoiceHandler:
 
     def prepare(self, effect, context):
         opponent = effect.get("player")
-        if type(opponent) is not str or not opponent:
+        if (type(opponent) is not str or not opponent or context.actor != opponent
+                or effect.get("stage") != "choose"):
             raise SemanticChoiceError("Balor mode 2 requires a resolved opponent seat")
-        candidates = _nontoken_artifact_refs(context.query, opponent)
+        eligible = _eligible_artifacts(context.query, opponent)
+        candidates = tuple(sorted(eligible))
         if not candidates:
             return automatic_preparation(
                 continuation_effect=FrozenMap(effect),
@@ -56,6 +60,7 @@ class BalorArtifactSacrificeChoiceHandler:
             "player": opponent,
             "stage": "choose",
             "_candidates": candidates,
+            "_incarnations": eligible,
         })
         request = SemanticChoiceRequest(
             prompt="Sacrifice a nontoken artifact of your choice.",
@@ -71,14 +76,9 @@ class BalorArtifactSacrificeChoiceHandler:
         chosen = response.get("artifact")
         if type(chosen) is not str or chosen not in set(candidates):
             raise SemanticChoiceError("Must choose a nontoken artifact you control")
-        obj = query.object(chosen, zones=("battlefield",))
-        if (
-            obj is None
-            or obj.controller != opponent
-            or getattr(obj, "token", False)
-            or getattr(obj, "is_token", False)
-            or "artifact" not in {str(t).lower() for t in obj.types}
-        ):
+        eligible = _eligible_artifacts(query, opponent)
+        if (chosen not in eligible or ("_incarnations" in eff
+                and eligible[chosen] != eff["_incarnations"].get(chosen))):
             raise SemanticChoiceError("Chosen card is no longer a nontoken artifact you control")
         return SemanticChoiceCompletion(
             prepend_effects=(FrozenMap({"op": "sacrifice", "player": opponent, "card": chosen}),)

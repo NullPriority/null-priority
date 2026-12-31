@@ -155,8 +155,10 @@ def issue_mana_payment_replacement_choice(
     from .semantic_runtime.zone_life_followup import zone_life_is_pending
 
     pending = required.pending
-    zone_life = zone_life_is_pending(required.batch)
-    if pending.choice.chooser != seat and not zone_life:
+    from .semantic_runtime.graveyard_exile import direct_token_is_pending
+
+    zone_result = zone_life_is_pending(required.batch) or direct_token_is_pending(required.batch)
+    if pending.choice.chooser != seat and not zone_result:
         raise ReplacementEffectError(
             "Priority-action cost replacement must be chosen by the affected player"
         )
@@ -169,7 +171,7 @@ def issue_mana_payment_replacement_choice(
         event_kinds and all(kind == "damage" for kind in event_kinds)
     ):
         resume_kind = "mana_payment"
-    elif zone_life and action in {"cast", "activate"}:
+    elif zone_result and action in {"cast", "activate"}:
         resume_kind = "priority_action_cost"
     elif mana_life_replacement_event(required.batch, response, seat) is not None:
         resume_kind = "priority_action_cost"
@@ -180,7 +182,7 @@ def issue_mana_payment_replacement_choice(
             raise ReplacementEffectError("Mill cost amount replacement lost its printed cost")
         resume_kind = "priority_action_cost"
     elif action == "combat_block_payment" and (
-        zone_life or (event_kinds and all(kind in {"counter.place", "zone.change"} for kind in event_kinds))
+        zone_result or (event_kinds and all(kind in {"counter.place", "zone.change"} for kind in event_kinds))
     ):
         from .rules.opponent_block_control import BLOCK_PAYMENT_EVENTS, seal_block_payment_events
 
@@ -275,8 +277,12 @@ def execute_mana_choice_capable_priority_action(
     from .rules.casting.assist_frame import ASSIST_INTERNAL_FIELDS
     from .rules.casting.assist_payment import AssistCastStart, issue_assist_choice
     from .rules.splice import SPLICE_INTERNAL_SELECTION, SPLICE_SELECTION
+    from .rules.sacrifice_battlefield_return import (
+        PAID_ORDER_FIELD, PaidSacrificeOrderRequired, issue_paid_order, resume_ordered_activation,
+    )
 
     internal_fields = {
+        PAID_ORDER_FIELD,
         *ASSIST_INTERNAL_FIELDS,
         _CAST_ARM,
         "_mana_payment_id",
@@ -296,6 +302,8 @@ def execute_mana_choice_capable_priority_action(
         raise GameRuleError(
             "Internal payment-continuation fields cannot be submitted"
         )
+    if PAID_ORDER_FIELD in response and action != "activate":
+        raise GameRuleError("Physical sacrifice orders require an activation")
     payload = copy.deepcopy(dict(response))
     if splice_sources:
         if action != "cast":
@@ -329,7 +337,10 @@ def execute_mana_choice_capable_priority_action(
                 finally:
                     _cast_payment.reset(token)
             elif action == "activate":
-                host._activate(seat, payload)
+                if PAID_ORDER_FIELD in payload:
+                    resume_ordered_activation(host, seat, payload)
+                else:
+                    host._activate(seat, payload)
             elif action == "turn_face_up":
                 commit_turn_face_up(
                     host,
@@ -360,6 +371,11 @@ def execute_mana_choice_capable_priority_action(
                 )
             if repeat_owns_rollback:
                 host._assert_invariants()
+    except PaidSacrificeOrderRequired as required:
+        if action != "activate" or repeat_owns_rollback:
+            raise GameRuleError("The original activation must authorize its physical order") from required
+        issue_paid_order(host, seat, payload, required)
+        return False
     except AssistCastStart as required:
         if repeat_owns_rollback:
             raise GameRuleError("The observed action requires a new assist choice") from required

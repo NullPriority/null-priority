@@ -1,7 +1,6 @@
 """CR601.2a source placement and additive historical checkpoint provenance."""
 import scenario_protocol_fixture as scenario
-import tempfile,unittest
-from pathlib import Path
+import unittest
 import state_trigger_fixture as fixtures
 from quorune.cast_source_placement_model import (
     CAST_SOURCE_PLACEMENT_VERSION_FIELD, TARGET_ANNOUNCEMENT_TIMING_VERSION_FIELD,
@@ -115,6 +114,292 @@ class CastSourcePlacementTests(fixtures.StateTriggerFixture,unittest.TestCase):
             self.assertFalse(other_quote({}, snow_required=1))
             self.assertEqual(discoveries, [("A", "creature_spell"), ("B", "noncreature_spell")])
         self.assertEqual(authoritative_state_hash(session.state), before)
+
+    def test_convoke_x_search_reuses_discovery_without_reusing_payment_results(self):
+        from unittest.mock import patch
+        from quorune import cost_payments
+        from quorune.engine import CommanderEngine
+        from quorune.mana import ManaMode, ManaSource
+        from quorune.rules.casting.affordable_x import _maximum_affordable_x_with_mechanics
+        from quorune.rules.casting.source_placement import casting_affordability_host
+
+        game = self.session(612651043)
+        spell = self.add(game.engine, "Leatherback Baloth", zone="hand")
+        dual = self.add(game.engine, "Viridian Joiner")
+        reserved = self.add(game.engine, "Grizzly Bears", ref="reserved")
+        helper = self.add(game.engine, "Grizzly Bears", ref="helper")
+        self.prepare(game)
+        host = casting_affordability_host(game.engine, spell)
+        mode = ManaMode({"G": 1})
+        sources = [
+            ManaSource(dual.object_id, dual.ref, dual.printed_name, (mode,), snow=True),
+            ManaSource(reserved.object_id, reserved.ref, reserved.printed_name, (mode,)),
+            ManaSource("plain", "A:plain", "Plain", (mode,)),
+        ]
+        discoveries, probes = [], []
+        original = cost_payments._cost_is_affordable
+
+        def discover(view, seat, *, spend_context=None):
+            self.assertEqual("stack", view.state.cards[spell.object_id].zone)
+            self.assertNotIn(spell.object_id, view.state.players["A"].zones["hand"])
+            discoveries.append((seat, spend_context))
+            return sources
+
+        def record(view, seat, requirements, **kwargs):
+            paid = original(view, seat, requirements, **kwargs)
+            probes.append((dict(requirements), frozenset(kwargs.get("exclude_sources") or ()),
+                           kwargs.get("snow_required", 0), paid))
+            return paid
+
+        def uncached(cast_host, seat, context):
+            return lambda requirements, **kwargs: cast_host._cost_is_affordable(
+                seat, requirements, spend_context=context, **kwargs)
+
+        def maximum(*, reserve=(), snow=0):
+            # The first hybrid alternative is unpayable at every X. The
+            # second must be evaluated at exactly that X with the same snow.
+            def prices(engine, seat, card, *, x_value, hint):
+                return tuple({"requirements": {color: 1, "GENERIC": x_value},
+                              **({"snow": snow} if snow else {})} for color in ("U", "G")), True
+
+            with patch.object(CommanderEngine, "_compiled_printed_cost_options", prices):
+                return _maximum_affordable_x_with_mechanics(
+                    host, "A", spell, None, ({"kind": "convoke"},), spend_context="creature_spell",
+                    limit=4, reserved_cards=reserve)
+
+        before = authoritative_state_hash(game.state)
+        with patch.object(CommanderEngine, "available_mana_sources", discover), patch.object(
+            cost_payments, "_cost_is_affordable", record,
+        ):
+            for reserve, snow, expected in (((), 0, 3), ((reserved,), 0, 2), ((reserved,), 1, 1)):
+                with self.subTest(reserved=bool(reserve), snow=snow):
+                    discoveries.clear()
+                    probes.clear()
+                    self.assertEqual(expected, maximum(reserve=reserve, snow=snow))
+                    self.assertEqual([("A", "creature_spell")], discoveries)
+                    self.assertTrue(any(helper.object_id in excluded for _, excluded, _, _ in probes))
+                    if reserve:
+                        self.assertTrue(all(reserved.object_id in excluded for _, excluded, _, _ in probes))
+                    self.assertEqual({snow}, {amount for _, _, amount, _ in probes})
+                    observed = probes.copy()
+                    discoveries.clear()
+                    probes.clear()
+                    with patch("quorune.rules.casting.source_placement.quote_cast_affordability", uncached):
+                        self.assertEqual(expected, maximum(reserve=reserve, snow=snow))
+                    self.assertGreater(len(discoveries), 1)
+                    self.assertEqual(observed, probes)
+            # A separate quote on the same host must see the new supply.
+            sources.pop()
+            discoveries.clear()
+            self.assertEqual(1, maximum(reserve=(reserved,)))
+            self.assertEqual([("A", "creature_spell")], discoveries)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+
+    def test_convoke_x_search_preserves_custom_affordability_callbacks(self):
+        from unittest.mock import patch
+        from quorune.rules.casting.affordable_x import _maximum_affordable_x_with_mechanics
+
+        game = self.session(612651044)
+        spell = self.add(game.engine, "Leatherback Baloth", zone="hand")
+        helper = self.add(game.engine, "Grizzly Bears")
+        self.prepare(game)
+        probes = []
+
+        def can_pay(seat, requirements, *, spend_context, exclude_sources, snow_required=0):
+            self.assertEqual(("A", "creature_spell", 0), (seat, spend_context, snow_required))
+            probes.append(frozenset(exclude_sources))
+            return sum(requirements.values()) == 0
+
+        before = authoritative_state_hash(game.state)
+        with patch.object(game.engine, "_cost_is_affordable", can_pay):
+            maximum = _maximum_affordable_x_with_mechanics(
+                game.engine, "A", spell, None, ({"kind": "convoke"},), spend_context="creature_spell",
+                limit=2, quoted_price=({"requirements": {"GENERIC": 0}}, 1))
+        self.assertEqual(1, maximum)
+        self.assertIn(frozenset(), probes)
+        self.assertIn(frozenset((helper.object_id,)), probes)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+
+    def test_convoke_capacity_counts_best_tap_once_and_declines_nonordinary_sources(self):
+        from dataclasses import replace
+        from quorune.convoke import ConvokeCandidate
+        from quorune.mana import MANA_COLORS, ManaMode, ManaSource
+        from quorune.rules.casting.affordable_x import _plain_convoke_capacity
+
+        green = ManaMode({"G": 1})
+        dual = ManaSource("body", "B", "Mana creature", (green, ManaMode({"C": 2})))
+        land = ManaSource("land", "L", "Land", (green, ManaMode({"W": 1})))
+        bodies = (ConvokeCandidate("B", "body", "body@1", ("G",)),
+                  ConvokeCandidate("C", "other", "other@2", ()))
+        pool = {key: int(key == "G") for key in MANA_COLORS}
+        # The pool, a two-mana creature, another body and a land supply 1+2+1+1.
+        self.assertEqual(5, _plain_convoke_capacity((dual, land), pool, bodies))
+        self.assertEqual(3, _plain_convoke_capacity((), pool, bodies))
+        self.assertIsNone(_plain_convoke_capacity((dual, dual), pool, bodies))
+        self.assertIsNone(_plain_convoke_capacity((dual,), pool, bodies * 2))
+        self.assertIsNone(_plain_convoke_capacity((dual,), {**pool, "G": True}, bodies))
+        for source in (replace(dual, snow=True), replace(dual, treasure=True), replace(dual, modes=())):
+            self.assertIsNone(_plain_convoke_capacity((source,), pool, bodies))
+        for extra in (
+            {"conditional": True}, {"tap_source": False}, {"requires_choice": True},
+            {"restriction": "creature_spell_only"}, {"double_unspent": True}, {"devotion_color": "G"},
+            {"land_mana_replacement_providers": ("provider",)}, {"tap_mana_multipliers": (("provider", 2),)},
+            {"side_effects": ({"op": "pay_life", "amount": 1},)}, {"bundle": {"C": -1}},
+        ):
+            with self.subTest(extra=extra):
+                source = replace(dual, modes=(green, replace(green, **extra)))
+                self.assertIsNone(_plain_convoke_capacity((source,), pool, bodies))
+
+    def test_convoke_x_twelve_bodies_with_eleven_five_color_sources_stop_after_nine(self):
+        from unittest.mock import patch
+        from quorune.characteristic_read_frames import characteristic_read_frame
+        from quorune.engine import CommanderEngine
+        from quorune.mana import ManaMode, ManaSource
+        from quorune.rules.casting import affordable_x, costs
+        from quorune.rules.casting.source_placement import casting_affordability_host
+
+        game = self.session(612651045)
+        spell = self.add(game.engine, "Shock", zone="hand")
+        bodies = [self.add(game.engine, "Grizzly Bears", ref=f"body-{i}") for i in range(12)]
+        self.prepare(game)
+        host = casting_affordability_host(game.engine, spell)
+        modes = tuple(ManaMode({color: 1}) for color in "WUBRG")
+        sources = [ManaSource(c.object_id, c.ref, c.printed_name, modes) for c in bodies[:-1]]
+        payments = costs._apply_payment_mechanics
+        prices = []
+
+        def observe(view, seat, option, *args, **kwargs):
+            prices.append(sum(option["requirements"].values()))
+            # Guard against entering the expensive impossible search even on regression.
+            self.assertLessEqual(prices[-1], 12)
+            result = payments(view, seat, option, *args, **kwargs)
+            if prices[-1] == 12:
+                self.assertEqual([bodies[-1].ref], option["recommended_payment_refs"]["convoke_cards"])
+            return result
+
+        before = authoritative_state_hash(game.state)
+        with characteristic_read_frame(game.engine), patch.object(
+            CommanderEngine, "available_mana_sources", return_value=sources,
+        ) as discover, patch.object(costs, "_apply_payment_mechanics", observe):
+            maximum = affordable_x._maximum_affordable_x_with_mechanics(
+                host, "A", spell, None, ({"kind": "convoke"},), spend_context="noncreature_spell",
+                limit=10, quoted_price=({"requirements": {"G": 1, "W": 2, "GENERIC": 0}}, 1))
+        self.assertEqual(9, maximum)
+        self.assertEqual(list(range(3, 13)), prices)
+        discover.assert_called_once()
+        self.assertEqual(before, authoritative_state_hash(game.state))
+
+    def test_convoke_x_capacity_matches_full_search_across_adjusted_price_alternatives(self):
+        from unittest.mock import patch
+        from quorune.engine import CommanderEngine
+        from quorune.mana import ManaMode, ManaSource
+        from quorune.rules.casting import affordable_x, costs
+        from quorune.rules.casting.source_placement import casting_affordability_host
+
+        game = self.session(612651046)
+        spell = self.add(game.engine, "Shock", zone="hand")
+        bodies = [self.add(game.engine, "Grizzly Bears", ref=f"helper-{i}") for i in range(6)]
+        self.prepare(game, mana={"G": 1})
+        host = casting_affordability_host(game.engine, spell)
+        dual = ManaSource(bodies[0].object_id, bodies[0].ref, "Dual", (ManaMode({"G": 2}),))
+        land = ManaSource("land", "land", "Land", (ManaMode({"C": 2}),))
+
+        def prices(engine, seat, card, *, x_value, hint):
+            # A larger hybrid choice can fail the bound while the other still succeeds.
+            return ({"requirements": {"GENERIC": x_value + 2}},
+                    {"requirements": {"G": 1, "GENERIC": x_value}}), True
+
+        def maximum():
+            return affordable_x._maximum_affordable_x_with_mechanics(
+                host, "A", spell, None, ({"kind": "convoke"},), spend_context="noncreature_spell", limit=11)
+
+        before = authoritative_state_hash(game.state)
+        with patch.object(CommanderEngine, "_compiled_printed_cost_options", prices), patch(
+            "quorune.rules.casting.static_modifiers.fixed_generic_reduction", return_value=1,
+        ):
+            for sources, available in (([], 7), ([dual], 8), ([dual, land], 10)):
+                with self.subTest(available=available), patch.object(
+                    CommanderEngine, "available_mana_sources", return_value=sources,
+                ) as discover:
+                    with patch.object(costs, "find_convoke_plan", wraps=costs.find_convoke_plan) as fast:
+                        self.assertEqual(available, maximum())
+                    discover.assert_called_once()
+                    self.assertEqual(available, max(sum(c.args[0].values()) for c in fast.call_args_list))
+                    with patch.object(affordable_x, "_plain_convoke_capacity", return_value=None), patch.object(
+                        costs, "find_convoke_plan", wraps=costs.find_convoke_plan,
+                    ) as full:
+                        self.assertEqual(available, maximum())
+                    self.assertGreater(max(sum(c.args[0].values()) for c in full.call_args_list), available)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+
+    def test_convoke_x_pool_only_quote_does_not_discover_unused_sources(self):
+        from unittest.mock import patch
+        from quorune.engine import CommanderEngine
+        from quorune.rules.casting import affordable_x, costs
+        from quorune.rules.casting.source_placement import casting_affordability_host
+
+        game = self.session(612651048)
+        spell = self.add(game.engine, "Shock", zone="hand")
+        for index in range(6):
+            self.add(game.engine, "Grizzly Bears", ref=f"helper-{index}")
+        self.prepare(game, mana={"G": 9})
+        host = casting_affordability_host(game.engine, spell)
+
+        def maximum(color, limit, *, minimum=6):
+            return affordable_x._maximum_affordable_x_with_mechanics(
+                host, "A", spell, None, ({"kind": "convoke"},), spend_context="noncreature_spell",
+                minimum=minimum, limit=limit, quoted_price=({"requirements": {color: 1, "GENERIC": 0}}, 1))
+
+        before = authoritative_state_hash(game.state)
+        with patch.object(CommanderEngine, "available_mana_sources", side_effect=AssertionError("unused discovery")):
+            self.assertEqual(8, maximum("G", 8))
+        # Equal total mana cannot satisfy a missing blue symbol.
+        with patch.object(CommanderEngine, "available_mana_sources", return_value=[]) as discover:
+            self.assertEqual(-1, maximum("U", 8, minimum=8))
+            discover.assert_called_once()
+        # Once the price exceeds the pool, the bound must still prune the
+        # first impossible price beyond nine mana plus the six creatures.
+        with patch.object(CommanderEngine, "available_mana_sources", return_value=[]) as discover, patch.object(
+            costs, "find_convoke_plan", wraps=costs.find_convoke_plan,
+        ) as search:
+            self.assertEqual(14, maximum("G", 15))
+            self.assertEqual(15, max(sum(call.args[0].values()) for call in search.call_args_list))
+            discover.assert_called_once()
+        self.assertEqual(before, authoritative_state_hash(game.state))
+
+    def test_convoke_x_bound_defers_special_payments_and_mana_permissions(self):
+        from unittest.mock import patch
+        from quorune import cost_payments
+        from quorune.rules.casting import affordable_x, costs
+        from quorune.rules.casting.source_placement import casting_affordability_host
+
+        game = self.session(612651047)
+        spell = self.add(game.engine, "Shock", zone="hand")
+        bodies = tuple(self.add(game.engine, "Grizzly Bears", ref=f"body-{i}") for i in range(6))
+        self.prepare(game)
+        host = casting_affordability_host(game.engine, spell)
+        before = authoritative_state_hash(game.state)
+        for owner in ("current_mana_spending_policy", "mana_provenance_lots"):
+            with self.subTest(owner=owner), patch.object(cost_payments, owner, return_value=object()):
+                self.assertIsNone(affordable_x._convoke_capacity(host, "A", "noncreature_spell"))
+        # Check that these prices reach their normal payment selector unchanged.
+        with patch.object(affordable_x, "_convoke_capacity", side_effect=AssertionError("unsafe bound")):
+            for extra, mechanics, charges in (
+                ({}, ({"kind": "improvise"},), {}),
+                ({"snow": 1}, (), {}),
+                ({}, (), {"reserved_cards": bodies[:1]}),
+                ({}, (), {"reserved_credit_sources": {bodies[0].object_id}}),
+                ({}, (), {"generic_credit": 1}),
+            ):
+                with self.subTest(extra=extra, mechanics=mechanics, charges=charges), patch.object(
+                    costs, "_apply_payment_mechanics", return_value=None,
+                ) as selector:
+                    maximum = affordable_x._maximum_affordable_x_with_mechanics(
+                        host, "A", spell, None, ({"kind": "convoke"}, *mechanics), spend_context="noncreature_spell",
+                        quoted_price=({"requirements": {"GENERIC": 9}, **extra}, 1), limit=0, **charges)
+                    self.assertEqual(-1, maximum)
+                    selector.assert_called_once()
+        self.assertEqual(before, authoritative_state_hash(game.state))
 
     def test_payment_options_share_only_the_exact_cast_quote_in_one_read_frame(self):
         from dataclasses import replace

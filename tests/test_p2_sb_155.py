@@ -25,7 +25,6 @@ from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
 from quorune.model import CardInstance, GameConfig
 from quorune.oracle_ir import compile_oracle_card
@@ -46,14 +45,12 @@ from quorune.semantic_runtime.creation_execution import (
 from quorune.semantic_runtime.static_control_wall_gyrus_runtime import (
     GYRUS_ATTACK_CAPABILITY,
     GYRUS_ATTACK_EVENT,
-    GYRUS_ATTACK_HANDLER_ID,
     GYRUS_ATTACK_OP,
     GYRUS_ATTACK_TEMPLATE_ID,
     GYRUS_DELAYED_EXILE_STATS_KEY,
     GYRUS_END_OF_COMBAT_EXILE_EVENT,
     GYRUS_ETB_CAPABILITY,
     GYRUS_ETB_EVENT,
-    GYRUS_ETB_HANDLER_ID,
     GYRUS_ETB_OP,
     GYRUS_ETB_TEMPLATE_ID,
     GYRUS_NAME,
@@ -63,7 +60,6 @@ from quorune.semantic_runtime.static_control_wall_gyrus_runtime import (
     WALL_OF_STOLEN_IDENTITY_CAPABILITY,
     WALL_OF_STOLEN_IDENTITY_DECLINED_EVENT,
     WALL_OF_STOLEN_IDENTITY_EVENT,
-    WALL_OF_STOLEN_IDENTITY_HANDLER_ID,
     WALL_OF_STOLEN_IDENTITY_LOCK_STATS_KEY,
     WALL_OF_STOLEN_IDENTITY_NAME,
     WALL_OF_STOLEN_IDENTITY_OP,
@@ -84,13 +80,8 @@ from quorune.semantic_runtime.static_control_wall_gyrus_runtime import (
 from quorune.semantic_runtime.stack_effect_binding import (
     _bind_original_occurrence_result,
 )
-
-
-def _make_deck(name: str, commander: str, fillers: list[tuple[str, int]]) -> DeckDefinition:
-    entries = [DeckEntry(name=commander, quantity=1, board="commander")]
-    for card_name, qty in fillers:
-        entries.append(DeckEntry(name=card_name, quantity=qty, board="mainboard"))
-    return DeckDefinition(name=name, entries=tuple(entries), commanders=(commander,))
+from session_fixture_support import make_deck as _make_deck
+from tests.engine_card_fixture_support import place_zone_card
 
 
 class TestP2Sb155(unittest.TestCase):
@@ -146,9 +137,7 @@ class TestP2Sb155(unittest.TestCase):
             owner=owner,
             controller=ctrl,
         )
-        engine.state.cards[object_id] = card
-        engine.state.players[owner].zones.setdefault(zone, []).append(object_id)
-        return card
+        return place_zone_card(engine.state, card, seat=owner)
 
     def test_wiring_and_registration_p2_sb_155(self) -> None:
         # Wire spec loads cleanly with expected handlers & no forbidden keys.
@@ -190,12 +179,41 @@ class TestP2Sb155(unittest.TestCase):
         gyrus_ir = compile_oracle_card(gyrus_rec)
         gyrus_nodes = gyrus_ir.faces[0].nodes
         self.assertEqual(len(gyrus_nodes), 2)
+        from quorune.rules.capabilities import load_default_capability_registry
+        from wire_assertion_support import dispatch_unclaimed_nodes
+
         self.assertTrue(gyrus_nodes[0].lowerable)
-        self.assertEqual(gyrus_nodes[0].template_id, GYRUS_ETB_TEMPLATE_ID)
-        self.assertIn(GYRUS_ETB_CAPABILITY, gyrus_nodes[0].capability_dependencies)
-        self.assertTrue(gyrus_nodes[1].lowerable)
-        self.assertEqual(gyrus_nodes[1].template_id, GYRUS_ATTACK_TEMPLATE_ID)
-        self.assertIn(GYRUS_ATTACK_CAPABILITY, gyrus_nodes[1].capability_dependencies)
+        self.assertEqual(gyrus_nodes[0].template_id, "dynamic-self-entry-counter-v1")
+        registry = load_default_capability_registry()
+        production = compile_oracle_card(gyrus_rec, capability_registry=registry, capability_profile="commander_review")
+        entry = production.faces[0].nodes[0]
+        self.assertTrue(entry.exact and entry.lowerable)
+        self.assertEqual(entry.template_id, gyrus_nodes[0].template_id)
+        self.assertEqual(
+            set(entry.capability_dependencies),
+            {"casting.payment.mana_unit_counts", "counter.producer.dynamic_self_entry"},
+        )
+        legacy = dispatch_unclaimed_nodes(gyrus_ir.faces[0], (0, 1), registry=None, profile="commander_review")
+        self.assertTrue(legacy.nodes[0].lowerable)
+        self.assertEqual(legacy.nodes[0].template_id, GYRUS_ETB_TEMPLATE_ID)
+        self.assertIn(GYRUS_ETB_CAPABILITY, legacy.nodes[0].capability_dependencies)
+        self.assertEqual(legacy.nodes[1].template_id, GYRUS_ATTACK_TEMPLATE_ID)
+        self.assertIn(GYRUS_ATTACK_CAPABILITY, legacy.nodes[1].capability_dependencies)
+        self.assertTrue(legacy.nodes[1].lowerable)
+        self.assertFalse(gyrus_nodes[0].exact)
+        self.assertTrue(gyrus_nodes[0].residual_ids)
+        self.assertFalse(gyrus_nodes[1].exact)
+        self.assertFalse(gyrus_nodes[1].lowerable)
+        self.assertIsNone(gyrus_nodes[1].template_id)
+        attack = production.faces[0].nodes[1]
+        self.assertTrue(attack.lowerable)
+        self.assertEqual(attack.template_id, GYRUS_ATTACK_TEMPLATE_ID)
+        self.assertIn(GYRUS_ATTACK_CAPABILITY, attack.capability_dependencies)
+        self.assertFalse(attack.exact)
+        self.assertIn(
+            "capability:missing:" + GYRUS_ATTACK_CAPABILITY,
+            {b for r in production.material_residuals for b in r.blockers},
+        )
 
         # Choice registry & creation intent registry contain all 3 handlers/intents.
         reg = default_semantic_choice_registry()

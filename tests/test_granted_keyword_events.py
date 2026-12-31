@@ -16,7 +16,6 @@ import test_job_select as actions
 import test_ring_native_actions as traversal
 from test_qualified_zone_event_queries import query_record
 from quorune.ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
-from quorune.carddb import CardDatabase
 from quorune.card_programs import bind_card_program_runtime
 from quorune.card_programs.adapters import compile_best_available_card_program
 from quorune.deck import DeckDefinition, DeckEntry
@@ -26,6 +25,7 @@ from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown, finish_bound_native_database
+from runtime_assertion_support import assert_pilot_action_result
 
 
 class GrantedKeywordEventCompilerTests(unittest.TestCase):
@@ -70,10 +70,9 @@ class GrantedKeywordEventCompilerTests(unittest.TestCase):
             self.assertNotEqual('exact',compile_oracle_card(card,capability_registry=registry).status)
 
     def test_dependency_fail_closed_uses_verified_evidence_and_an_unrelated_control(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from scripts.update_capability_evidence import discover_tests
         raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         discovered=set(discover_tests(ROOT).values())
@@ -82,9 +81,7 @@ class GrantedKeywordEventCompilerTests(unittest.TestCase):
                         'life.change.effect','trigger.placement.apnap','variant.monarch.designate'):
             value=deepcopy(raw)
             next(row for row in value['capabilities'] if row['id']==omitted).update(status='blocked',blockers=['tested omitted owner'])
-            registry=CapabilityRegistry(value)
-            index=build_index(registry_value=value,declaration_source=declarations,discovered_test_ids=discovered)
-            registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+            registry = build_verified_capability_registry(value, declaration_source=declarations, discovered_test_ids=discovered)
             with self.subTest(omitted=omitted):
                 self.assertEqual(omitted=='variant.monarch.designate',
                     compile_oracle_card(card,capability_registry=registry).status=='exact')
@@ -234,9 +231,6 @@ class TemporaryPaidFirebendingTests(InheritedNativeFixture, unittest.TestCase):
     def setUpClass(cls):
         from pathlib import Path
         from tempfile import TemporaryDirectory
-        from quorune.carddb import CardDatabase
-        from quorune.deck import DeckDefinition, DeckEntry
-        from quorune.rules.capabilities import load_default_capability_registry
 
         cls.temporary = TemporaryDirectory()
         folder = Path(cls.temporary.name)
@@ -274,13 +268,7 @@ class TemporaryPaidFirebendingTests(InheritedNativeFixture, unittest.TestCase):
                         "commands": len(game.commands)}, indent=2) + "\n", encoding="utf-8")
 
     def act(self, game, seat, command, *, accepted=True):
-        from quorune.record import authoritative_state_hash
-
-        state_hash = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + seat, command)
-        self.assertEqual(accepted, result.ok, result.summary)
-        if not accepted:
-            self.assertEqual(state_hash, authoritative_state_hash(game.state))
+        return assert_pilot_action_result(self, game, seat, command, expected_ok=accepted)
 
     def actions(self, game):
         self.priority(game, "A")

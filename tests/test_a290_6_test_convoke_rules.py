@@ -6,6 +6,7 @@ from quorune.rules.casting.commit import commit_cast
 from quorune.rules.casting.model import CastProposalError, CastProposalRequest
 from quorune.rules.casting.proposal import build_cast_proposal
 from native_database_fixture import native_database_teardown
+from engine_advance_support import start_precombat_main
 
 class ConvokeRuntimeTests(unittest.TestCase):
 
@@ -26,10 +27,7 @@ class ConvokeRuntimeTests(unittest.TestCase):
         chord = self.card(engine, 'B', 'Chord of Calling')
         engine.move_card(chord.object_id, 'hand', log=False)
         creatures = tuple((engine.create_token('B', name=f'Green Convoke Fixture {index}', characteristics={'type_line': 'Token Creature', 'colors': ['G'], 'power': '1', 'toughness': '1'}, reason='Convoke rules fixture')[0] for index in range(creature_count)))
-        engine.state.active_player = 'B'
-        engine.state.started = True
-        engine.state.phase = 'precombat_main'
-        engine.state.step = 'main'
+        start_precombat_main(engine, 'B')
         engine.state.stack.clear()
         engine.state.priority_passes = []
         engine.state.pending_decision = None

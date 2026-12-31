@@ -45,6 +45,21 @@ def current_player_maximum(state, spec, *, public_object_resolver=None):
     return winners[0] if len(winners) == 1 else None
 
 
+def count_opponents_with_more_lands(state, controller, *, public_object_resolver):
+    """Count qualifying opponents individually, without pooling a team's permanents."""
+    from .player_maximum_model import LAND_COUNT_METRIC
+    from .team import TeamLedger
+
+    values = dict(current_player_metric_values(
+        state, LAND_COUNT_METRIC, public_object_resolver=public_object_resolver,
+    ))
+    if controller not in values:
+        raise ValueError("An opposing land comparison requires its active resolving controller")
+    ledger = TeamLedger.read(state)
+    return sum(seat != controller and ledger.are_opponents(controller, seat) and count > values[controller]
+               for seat, count in values.items())
+
+
 def opponent_has_greater_metric(state,controller,spec,*,public_object_resolver=None):
     values=dict(current_player_metric_values(state,spec,public_object_resolver=public_object_resolver))
     if controller not in values:raise ValueError('Relative player metric resolver is unavailable')

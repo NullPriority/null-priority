@@ -1,6 +1,8 @@
 """Temporary opponent blocking requirement and delegated chooser identity."""
 from collections.abc import Mapping
-from _quorune_rules_native import native_opponent_block_control,native_latest_block_controller
+from ..native_rules import native
+native_opponent_block_control = native.native_opponent_block_control
+native_latest_block_controller = native.native_latest_block_controller
 from ..combat_constraints import DeclarationRequirement
 from ..errors import GameRuleError
 from ..replacement.immutable import FrozenMap, immutable_fingerprint
@@ -229,15 +231,23 @@ def block_payment_mana_event_id(event, response):
     return mana_sacrifice_payment_event_id(payment_id, ref)
 
 
+def _block_payment_receipts(batch, response, seat):
+    from ..semantic_runtime.graveyard_exile import direct_token_event_id, direct_token_is_pending
+
+    if direct_token_is_pending(batch):
+        return {direct_token_event_id(batch): immutable_fingerprint(batch.to_dict())}
+    return {
+        block_payment_mana_event_id(event, response): immutable_fingerprint(event.to_dict())
+        for event in _current_block_cost_events(batch, seat)
+    }
+
+
 def seal_block_payment_events(batch, response, seat):
     """Retain only immutable events produced by the actual defender's payment."""
-    events = _current_block_cost_events(batch, seat)
     existing = response.get(BLOCK_PAYMENT_EVENTS, {})
     if not isinstance(existing, Mapping):
         raise ValueError("Delegated block mana replacement receipts are malformed")
-    return {**existing, **{
-        block_payment_mana_event_id(event, response): immutable_fingerprint(event.to_dict()) for event in events
-    }}
+    return {**existing, **_block_payment_receipts(batch, response, seat)}
 
 
 def block_payment_prior_event_ids(response):
@@ -256,14 +266,11 @@ def block_payment_cost_event_ids(batch, response, seat):
     from ..replacement.model import ReplacementEffectError
 
     try:
-        events = _current_block_cost_events(batch, seat)
         receipts = response.get(BLOCK_PAYMENT_EVENTS)
         journal = response.get("_mana_replacement_selections") or {}
         if not isinstance(receipts, Mapping) or not isinstance(journal, Mapping):
             raise ValueError("Delegated block mana replacement receipts are malformed")
-        current = {
-            block_payment_mana_event_id(event, response): immutable_fingerprint(event.to_dict()) for event in events
-        }
+        current = _block_payment_receipts(batch, response, seat)
         if (any(receipts.get(key) != proof for key, proof in current.items())
                 or set(receipts) - set(current) - set(journal)
                 or any(type(value) is not str or len(value) != 64

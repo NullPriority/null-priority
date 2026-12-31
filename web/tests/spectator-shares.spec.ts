@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
-import { projectedPacket, startPlaytestPod } from "./support/playtest";
-import { openGameMenu } from "./support/startup";
+import { projectedPacket, startPlaytestPod } from "./support/playtest.ts";
+import { openGameMenu } from "./support/startup.ts";
+import { disableAutoPass } from "./support/tableAuth.ts";
 
 test("@browser-lifecycle only the selected seat can share its hand and submitted deck independently", async ({ browser }) => {
   test.setTimeout(150_000);
@@ -9,12 +10,7 @@ test("@browser-lifecycle only the selected seat can share its hand and submitted
     { commander: "Adeline, Resplendent Cathar", cards: "99 Plains" },
   ], 78189, { width: 1440, height: 820 }, undefined, undefined, async (owner) => {
     await owner.getByLabel("Table visibility").selectOption("invite");
-    await owner.evaluate(async () => {
-      const module = "/src/api.ts";
-      const { api } = await import(module);
-      const { guest_id: guest } = await api.tableSettings();
-      await api.updateTableSettings(guest, { preferences: { autoPass: false } });
-    });
+    await disableAutoPass(owner);
   });
   const observerContext = await browser.newContext();
   try {

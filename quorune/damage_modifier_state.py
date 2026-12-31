@@ -1360,13 +1360,14 @@ class DamageRedirectionEffect:
         ):
             raise DamageModifierError("A creature-only destination requires finite redirection")
         allowed_subjects = {"permanent", "player"} if self.creature_destination_only else {"permanent"}
+        allowed_destinations = {"permanent"} if self.creature_destination_only else {"permanent", "player"}
         if self.maximum_damage is not None and (
             type(self.maximum_damage) is not int or self.maximum_damage != 1
             or not self.consume_on_application or self.duration is not DamageModifierDuration.UNTIL_END_OF_TURN
             or self.chosen_source is not None or self.subject.kind not in allowed_subjects
-            or self.destination.kind != "permanent"
+            or self.destination.kind not in allowed_destinations
         ):
-            raise DamageModifierError("One-point redirection requires a valid original recipient and permanent destination")
+            raise DamageModifierError("One-point redirection requires a valid original recipient and destination")
         if self.controller_scope is not None:
             if (
                 type(self.controller_scope) is not str

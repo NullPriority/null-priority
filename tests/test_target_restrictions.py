@@ -1,12 +1,16 @@
 from __future__ import annotations
+from quorune.carddb import CardDatabase
 import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
+from fixture_db_support import attach_fixture_db_deck
 
 """Independent CR115/608 source object and targeting restriction contracts."""
 
 import json,unittest
 from types import SimpleNamespace
 from common import ROOT
+from inherited_composition_fixture import SelectedCatalogFixture
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 from quorune.model import CardInstance,StackItem
 from quorune.target_source import (TargetingSource,TargetingSourceBinding,TARGETING_SOURCE_CONTEXT,
     capture_targeting_source,stack_targeting_source,pin_targeting_source_departures)
@@ -163,6 +167,265 @@ from native_database_fixture import native_database_teardown
 ORIGINAL_NAMES=("Gaea's Revenge", 'Fiendslayer Paladin', "Shanna, Sisay's Legacy", 'Thrun, Breaker of Silence', 'Spellbane Centaur', 'Artifact Ward', 'Bartel Runeaxe', "Suq'Ata Firewalker", 'Karplusan Strider', 'Dense Foliage', 'Ground Seal', 'Spectral Shield', 'Canopy Cover', 'Shielding Plax')
 
 
+class ExclusiveAuraTests(SelectedCatalogFixture, unittest.TestCase):
+    def setUp(self):
+        self.use_selected_catalog()
+
+    def board(self, seed):
+        game = self.session(seed)
+        aura = self.add(game.engine, "Anti-Magic Aura", zone="hand")
+        body = self.add(game.engine, "Grizzly Bears", seat="B")
+        private = self.add(game.engine, "Counterspell", zone="hand", seat="D", ref="private-aura-control")
+        game.state.config.semantic_policy = "trusted_only"
+        self.assert_closed(game, aura)
+        programs = game.engine.semantics.programs_for_oracle(aura.oracle_id)
+        self.assertTrue(programs)
+        self.assertTrue(all(game.engine.semantic_program_is_current_trusted(p) for p in programs))
+        return game, aura, body, private
+
+    def reject(self, game, seat, command):
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, command)
+
+    def finish(self, game, private):
+        from common import packet_without_decision_capability
+
+        for seat in "ABCD":
+            packet = packet_without_decision_capability(game.packet("pilot:" + seat, full=True))
+            self.assertEqual(seat == "D", private.ref in json.dumps(packet))
+        self.replay(game, load=True)
+
+    def test_original_binds_both_clauses_and_rejects_partial_restrictions(self):
+        from quorune.oracle_ir import compile_oracle_card
+        from quorune.rules.capabilities import CapabilityRegistry
+        from quorune.semantic_runtime.context import SemanticNodeError
+        from quorune.semantic_runtime.target_restrictions import TargetRestrictionHandler
+        from quorune.target_restrictions import TARGET_RESTRICTION_CAPABILITY
+        from scripts.build_test_database import _card_payload
+
+        record = self.db.lookup("Anti-Magic Aura", fuzzy=False)
+        fixture = json.loads((ROOT / "tests/fixtures/target-restriction-cards.json").read_bytes())
+        expected, = (row for row in fixture["cards"] if row.get("name") == record.name)
+        self.assertEqual("6f78c1e2-e38f-431b-8864-8aad982e9912", record.oracle_id)
+        self.assertEqual(expected, _card_payload(record))
+        self.assertFalse(self.db.rulings(record))
+        ir = compile_oracle_card(record, capability_registry=self.registry, capability_profile="commander_review")
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        self.assertFalse(ir.material_residuals)
+        self.assertEqual(record.oracle_text.splitlines(), [node.text for node in ir.faces[0].nodes])
+        _, static = ir.faces[0].nodes
+        handler = TargetRestrictionHandler()
+        descriptor, = static.handlers
+        spec, = handler.validate(descriptor)
+        self.assertTrue(spec.excludes_other_auras)
+        self.assertEqual(("attached_creature", ("spell",), "any"),
+                         (spec.affected, spec.kinds, spec.controller_relation))
+        legacy = TargetRestrictionSpec("attached_creature", ("spell",)).to_dict()
+        self.assertEqual(1, legacy["schema_version"])
+        self.assertNotIn("excludes_other_auras", legacy)
+        for changes in ({"schema_version": 1}, {"excludes_other_auras": 1}, {"kinds": ["ability"]},
+                        {"affected": "source"}, {"colors_any": ["G"]}, {"controller_relation": "acting_opponent"}):
+            with self.subTest(changes=changes), self.assertRaises(SemanticNodeError):
+                handler.validate({**descriptor, "restrictions": [{**spec.to_dict(), **changes}]})
+        with self.assertRaises(SemanticNodeError):
+            handler.validate({**descriptor, "restrictions": [spec.to_dict(), legacy]})
+        for capability in (TARGET_RESTRICTION_CAPABILITY, "attachment.aura.simple_object"):
+            raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
+            row = next(r for r in raw["capabilities"] if r["id"] == capability)
+            row.update(status="blocked", blockers=["Independent Aura restriction test"])
+            denied = compile_oracle_card(record, capability_registry=CapabilityRegistry(raw),
+                                         capability_profile="commander_review")
+            self.assertNotEqual("exact", denied.status)
+
+    def test_live_attachment_authority_is_required_by_the_bound_program(self):
+        from dataclasses import replace
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.target_restrictions import (
+            OTHER_AURA_EXCLUSION_CAPABILITY, TARGET_RESTRICTION_CAPABILITY, TARGET_RESTRICTION_HANDLER,
+        )
+        from test_controller_creature_keyword_absence import register_card
+
+        for name, exclusive in (("Anti-Magic Aura", True), ("Spectral Shield", False)):
+            with self.subTest(name=name):
+                registered, semantics = register_card(self.db, self.registry, name)
+                self.assertTrue(registered["strict_capability_ready"], registered["blockers"])
+                self.assertEqual("capability_closed", registered["trust_basis"])
+                record = self.db.lookup(name, fuzzy=False)
+                program, = (p for p in semantics.programs_for_oracle(record.oracle_id)
+                            if any(h["handler_id"] == TARGET_RESTRICTION_HANDLER for h in p.handlers))
+                bound = bind_semantic_program_runtime(
+                    program, capability_registry=self.registry, profile="commander_review",
+                )
+                self.assertTrue(bound["strict"], bound["blockers"])
+                self.assertFalse(bound["compatibility_path"])
+                self.assertIn(TARGET_RESTRICTION_CAPABILITY, program.capability_dependencies)
+                self.assertEqual(exclusive, OTHER_AURA_EXCLUSION_CAPABILITY in program.capability_dependencies)
+                self.assertEqual(exclusive, OTHER_AURA_EXCLUSION_CAPABILITY in bound["required_registered_capabilities"])
+                if not exclusive:
+                    continue
+                remaining = tuple(c for c in program.capability_dependencies if c != OTHER_AURA_EXCLUSION_CAPABILITY)
+                closure = self.registry.closure(remaining, profile="commander_review")
+                self.assertTrue(closure.to_dict()["trusted"])
+                stripped = replace(program, capability_dependencies=remaining, capability_closure=closure.to_dict())
+                denied = bind_semantic_program_runtime(
+                    stripped, capability_registry=self.registry, profile="commander_review",
+                )
+                self.assertFalse(denied["strict"])
+                self.assertIn("capability:undeclared_runtime_dependency:" + OTHER_AURA_EXCLUSION_CAPABILITY,
+                              denied["blockers"])
+
+    def test_verified_live_attachment_withdrawal_preserves_ordinary_auras(self):
+        from capability_evidence_support import build_verified_capability_registry
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.target_restrictions import OTHER_AURA_EXCLUSION_CAPABILITY
+        from test_controller_creature_keyword_absence import register_card
+
+        baseline, semantics = register_card(self.db, self.registry, "Anti-Magic Aura")
+        self.assertTrue(baseline["strict_capability_ready"], baseline["blockers"])
+        record = self.db.lookup("Anti-Magic Aura", fuzzy=False)
+        program, = (p for p in semantics.programs_for_oracle(record.oracle_id)
+                    if OTHER_AURA_EXCLUSION_CAPABILITY in p.capability_dependencies)
+        rows = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
+        next(row for row in rows["capabilities"] if row["id"] == OTHER_AURA_EXCLUSION_CAPABILITY).update(
+            status="blocked", blockers=["Independent live Aura exclusion withdrawal"],
+        )
+        withdrawn = build_verified_capability_registry(rows)
+        closure = withdrawn.closure((OTHER_AURA_EXCLUSION_CAPABILITY,), profile="commander_review")
+        self.assertIn("status:" + OTHER_AURA_EXCLUSION_CAPABILITY + ":blocked", closure.blockers)
+        self.assertFalse(any("unverified" in reason for reason in closure.blockers))
+        denied = bind_semantic_program_runtime(
+            program, capability_registry=withdrawn, profile="commander_review",
+        )
+        self.assertFalse(denied["strict"])
+        self.assertIn("capability:closure_untrusted", denied["blockers"])
+        card, _ = register_card(self.db, withdrawn, record.name)
+        self.assertFalse(card["strict_capability_ready"])
+        for name in ("Spectral Shield", "Pacifism"):
+            control, _ = register_card(self.db, withdrawn, name)
+            self.assertTrue(control["strict_capability_ready"], control["blockers"])
+
+    def test_omitted_live_attachment_check_is_detected_by_an_existing_aura(self):
+        from unittest.mock import patch
+
+        with patch("quorune.aura.runtime.other_aura_prohibited", return_value=False) as omitted:
+            with self.assertRaisesRegex(AssertionError, "graveyard.*battlefield"):
+                self.test_other_aura_falls_off_both_players_spells_fail_and_abilities_remain_legal()
+            self.assertTrue(omitted.called)
+
+    def test_other_aura_falls_off_both_players_spells_fail_and_abilities_remain_legal(self):
+        game, source, body, private = self.board(303441)
+        prior = self.add(game.engine, "Pacifism", zone="hand")
+        next_aura = self.add(game.engine, "Holy Strength", zone="hand")
+        other = self.add(game.engine, "Runeclaw Bear")
+        pinger = self.add(game.engine, "Prodigal Sorcerer")
+        pinger.acquired_control_turn_count = -1
+        island = self.add(game.engine, "Island", seat="B")
+        opposing = self.add(game.engine, "Unsummon", zone="hand", seat="B")
+        own = self.add(game.engine, "Unsummon", zone="hand", ref="own-bounce")
+        disenchant = self.add(game.engine, "Disenchant", zone="hand")
+        scenario.prepare_checkpoint(self, game, prior, pinger, next_aura, mana={"C": 4, "U": 2, "W": 3})
+        self.cast(game, "A", prior, [body.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(body.object_id, game.state.cards[prior.object_id].attached_to)
+        self.priority(game, "A")
+        offer = self.action(game, "A", source)
+        self.reject(game, "A", {"action_id": offer["id"], "targets": [island.ref], "pay": "auto"})
+        self.reject(game, "B", {"action_id": offer["id"], "targets": [body.ref], "pay": "auto"})
+        self.cast(game, "A", source, [body.ref])
+        self.assertEqual("battlefield", game.state.cards[prior.object_id].zone)
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("graveyard", game.state.cards[prior.object_id].zone)
+        self.assertEqual([source.object_id], game.state.cards[body.object_id].attachments)
+        self.assertEqual(body.object_id, game.state.cards[source.object_id].attached_to)
+        self.priority(game, "A")
+        aura_offer = self.action(game, "A", next_aura)
+        self.assertNotIn(body.ref, aura_offer["target_schema"]["legal_refs"])
+        self.assertIn(other.ref, aura_offer["target_schema"]["legal_refs"])
+        self.reject(game, "A", {"action_id": aura_offer["id"], "targets": [body.ref], "pay": "auto"})
+        for seat, card in (("A", own), ("B", opposing)):
+            self.priority(game, seat)
+            action = self.action(game, seat, card)
+            self.assertNotIn(body.ref, action["target_schema"]["legal_refs"])
+            self.assertIn(other.ref, action["target_schema"]["legal_refs"])
+            self.reject(game, seat, {"action_id": action["id"], "targets": [body.ref], "pay": "auto"})
+        self.cast(game, "B", opposing, [other.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("hand", game.state.cards[other.object_id].zone)
+        self.priority(game, "A")
+        rows = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        ability, = (row for row in rows if row["id"].startswith("activate:" + pinger.ref + ":"))
+        self.assertIn(body.ref, ability["target_schema"]["legal_refs"])
+        scenario.accepted_action(self, game.act, "pilot:A", {"action_id": ability["id"], "targets": [body.ref]})
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(1, game.state.cards[body.object_id].marked_damage)
+        self.cast(game, "A", disenchant, [game.state.cards[source.object_id].ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
+        self.cast(game, "A", next_aura, [body.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(body.object_id, game.state.cards[next_aura.object_id].attached_to)
+        self.cast(game, "A", own, [body.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("hand", game.state.cards[body.object_id].zone)
+        self.finish(game, private)
+
+    def test_non_targeted_return_excludes_the_bearer_or_stays_in_the_graveyard(self):
+        for alternatives in (False, True):
+            with self.subTest(alternatives=alternatives):
+                game, source, body, private = self.board(303442 + alternatives)
+                prior = self.add(game.engine, "Pacifism", zone="graveyard")
+                restore = self.add(game.engine, "Replenish", zone="hand")
+                if alternatives:
+                    first = self.add(game.engine, "Runeclaw Bear")
+                    second = self.add(game.engine, "Grizzly Bears", seat="C", ref="other-bear")
+                scenario.prepare_checkpoint(self, game, restore, prior, mana={"C": 5, "U": 1, "W": 1})
+                self.cast(game, "A", source, [body.ref])
+                self.assertIsNone(self.resolve(game))
+                self.cast(game, "A", restore)
+                pending = self.resolve(game)
+                if alternatives:
+                    self.assertEqual(("aura.entry", ["A"]), (pending.kind, pending.actors))
+                    context = game.packet("pilot:A", full=True)["decision"]["ctx"]
+                    self.assertEqual({first.ref, second.ref}, set(context["target_schema"]["legal_refs"]))
+                    game = self.replay(game, load=True)
+                    self.reject(game, "A", {"action_id": "choose", "aura_target": body.ref})
+                    command = {"action_id": "choose", "aura_target": second.ref}
+                    self.reject(game, "B", command)
+                    scenario.accepted_action(self, game.act, "pilot:A", command)
+                    self.assertIsNone(self.resolve(game))
+                    self.assertEqual(second.object_id, game.state.cards[prior.object_id].attached_to)
+                else:
+                    self.assertIsNone(pending)
+                    self.assertEqual("graveyard", game.state.cards[prior.object_id].zone)
+                self.assertEqual([source.object_id], game.state.cards[body.object_id].attachments)
+                self.finish(game, private)
+
+    def test_flicker_rebinds_the_exclusion_and_invalidates_a_spell_already_on_stack(self):
+        game, source, body, private = self.board(303444)
+        initial = self.add(game.engine, "Runeclaw Bear")
+        bounce = self.add(game.engine, "Unsummon", zone="hand")
+        flicker = self.add(game.engine, "Flicker of Fate", zone="hand")
+        scenario.prepare_checkpoint(self, game, flicker, mana={"C": 3, "U": 2, "W": 1})
+        self.cast(game, "A", source, [initial.ref])
+        self.assertIsNone(self.resolve(game))
+        current = game.state.cards[source.object_id]
+        original = current.logical_object_id
+        self.assertEqual(initial.object_id, current.attached_to)
+        self.cast(game, "A", bounce, [body.ref])
+        self.cast(game, "A", flicker, [current.ref])
+        pending = self.resolve(game)
+        self.assertEqual("aura.entry", pending.kind)
+        scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "aura_target": body.ref})
+        self.assertIsNone(self.resolve(game))
+        returned = game.state.cards[source.object_id]
+        self.assertNotEqual(original, returned.logical_object_id)
+        self.assertEqual(body.object_id, returned.attached_to)
+        self.assertFalse(game.state.cards[initial.object_id].attachments)
+        self.assertEqual("battlefield", game.state.cards[body.object_id].zone)
+        self.assertEqual("graveyard", game.state.cards[bounce.object_id].zone)
+        self.finish(game, private)
+
+
 class TargetRestrictionRuntimeTests(unittest.TestCase):
     register_fixture_cards_on_add=True
     session=reveal.FixedRevealCostRuntimeTests.session
@@ -176,14 +439,11 @@ class TargetRestrictionRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         import tempfile
         from pathlib import Path
-        from quorune.carddb import CardDatabase
-        from quorune.deck import DeckDefinition,DeckEntry
-        from quorune.rules.capabilities import load_default_capability_registry
         from scripts.build_test_database import build_fixture_database
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'target-restrictions.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/target-restriction-cards.json',ROOT/'tests/fixtures/scoped-damage-prevention-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Target restriction witness',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        cls.db = CardDatabase(path)
+        attach_fixture_db_deck(cls, path, 'Target restriction witness', db=cls.db)
 
     tearDownClass = native_database_teardown(temporary_attribute='temp')
 

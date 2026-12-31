@@ -10,9 +10,8 @@ from __future__ import annotations
 import json
 import unittest
 from pathlib import Path
-from typing import Any
 
-from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerState, StackItem, TurnHistory
+from quorune.model import StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_choices.mana_casting_07_choices import (
@@ -36,8 +35,6 @@ from quorune.semantic_runtime.mana_casting_04_runtime import (
     TOO_EVIL_TO_STAY_DEAD_OP,
     TOO_EVIL_TO_STAY_DEAD_ORACLE_ID,
     TOO_EVIL_TO_STAY_DEAD_THRESHOLD,
-    TheFantasticFourIntent,
-    TooEvilToStayDeadIntent,
     bind_p2_b5_34_effect,
     build_teamwork_declaration,
     legal_fantastic_four_modes,
@@ -45,113 +42,18 @@ from quorune.semantic_runtime.mana_casting_04_runtime import (
     spell_matches_fantastic_four,
     validate_teamwork_payment,
 )
+from fake_runtime_support import FakeStageBGameStateSink
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 WIRE_SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b5_34.json"
 
 
-class _FakeSink:
+class _FakeSink(FakeStageBGameStateSink):
     """Lightweight engine-shaped sink for Stage B unit tests."""
 
-    def __init__(self, seats: tuple[str, ...] = ("p1", "p2", "p3")) -> None:
-        players = {seat: PlayerState(seat=seat, name=seat, in_game=True) for seat in seats}
-        for p in players.values():
-            p.life = 40
-            p.zones = {
-                "library": [],
-                "hand": [],
-                "battlefield": [],
-                "graveyard": [],
-                "exile": [],
-                "command": [],
-            }
-        self.state = GameState(
-            game_id="test-p2-sb-214",
-            config=GameConfig(seed=1),
-            players=players,
-            cards={},
-            deck_names={seat: f"{seat}-deck" for seat in seats},
-            commander_oracle_ids={seat: [] for seat in seats},
-            turn_order=list(seats),
-            active_player=seats[0],
-            current_turn=None,
-            last_normal_turn_player=None,
-            turn_sequence=1,
-            stack=[],
-            events=[],
-            annotations=[],
-            turn_history=TurnHistory(schema_version=1),
-        )
-        self.actor = seats[0]
-        self.card_db = None
-
-    def _log(self, actor: str, code: str, summary: str, details: dict[str, Any]) -> None:
-        rev = len(self.state.events) + 1
-        self.state.events.append(
-            Event(
-                event_id=f"ev_{rev}",
-                revision=rev,
-                turn_sequence=self.state.turn_sequence,
-                active_player=self.state.active_player,
-                phase="main",
-                step="main_1",
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
-
-    def add_card(
-        self,
-        *,
-        object_id: str,
-        ref: str,
-        name: str,
-        type_line: str,
-        zone: str,
-        owner: str,
-        controller: str | None = None,
-        oracle_id: str = "",
-        power: str | None = None,
-        toughness: str | None = None,
-        mana_cost: str = "",
-        mana_value: int | None = None,
-    ) -> CardInstance:
-        ctrl = controller or owner
-        card = CardInstance(
-            object_id=object_id,
-            ref=ref,
-            oracle_id=oracle_id,
-            printed_name=name,
-            marked_damage=0,
-            annotations={
-                "type_line": type_line,
-                "power": power,
-                "toughness": toughness,
-                "mana_cost": mana_cost,
-                "mana_value": mana_value,
-            },
-            zone=zone,
-            owner=owner,
-            controller=ctrl,
-        )
-        self.state.cards[object_id] = card
-        self.state.players[owner if zone != "battlefield" else ctrl].zones.setdefault(zone, []).append(object_id)
-        return card
-
-    def _effective_card_data(self, card: CardInstance) -> dict[str, Any]:
-        ann = card.annotations if isinstance(card.annotations, dict) else {}
-        return {
-            "name": card.printed_name,
-            "type_line": ann.get("type_line", ""),
-            "power": ann.get("power"),
-            "toughness": ann.get("toughness"),
-            "mana_cost": ann.get("mana_cost", ""),
-            "mana_value": ann.get("mana_value"),
-            "keywords": list(ann.get("keywords", ())),
-            "colors": list(ann.get("colors", ())),
-        }
+    _game_id = "test-p2-sb-214"
+    _default_seats = ("p1", "p2", "p3")
+    _default_seed = 1
 
 
 class TestP2Sb214(unittest.TestCase):

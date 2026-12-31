@@ -5,11 +5,10 @@ import json
 import unittest
 from unittest.mock import patch
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class OptionalControllerHandRedrawTests(InheritedNativeFixture, unittest.TestCase):
@@ -53,9 +52,7 @@ class OptionalControllerHandRedrawTests(InheritedNativeFixture, unittest.TestCas
                     view = json.dumps(game.packet(viewer, full=True))
                     self.assertTrue(all(card.ref not in view for card in (*hand, *draws)))
                 command = {"action_id": "choose", "choice": choice}
-                before = authoritative_state_hash(game.state)
-                self.assertFalse(game.act("pilot:B", command).ok)
-                self.assertEqual(before, authoritative_state_hash(game.state))
+                assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
                 game = self.replay(game, load=True)
                 result = scenario.accepted_action(self, game.act, "pilot:A", command)
                 self.assertIsNone(self.resolve(game))

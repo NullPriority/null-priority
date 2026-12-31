@@ -4,9 +4,10 @@ import json
 import unittest
 from pathlib import Path
 
-from common import keep_all, load_assets, make_session, find_fixture_card
+from common import load_assets, find_fixture_card
 from quorune.model import StackItem
 from native_database_fixture import native_database_teardown
+from stack_item_support import make_rules_fixture_session, put_spell_card_on_stack
 
 
 class ResolutionRuleTests(unittest.TestCase):
@@ -17,18 +18,9 @@ class ResolutionRuleTests(unittest.TestCase):
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def make_engine(self, seed: int):
-        session = make_session(
-            self.db,
-            self.mishra,
-            self.zimone,
-            players=2,
-            seed=seed,
-        )
-        keep_all(session)
-        session.engine.permissions.invalidate_current()
-        session.engine.state.pending_decision = None
-        session.engine.state.priority_player = None
-        return session.engine
+        return make_rules_fixture_session(
+            self.db, self.mishra, self.zimone, players=2, seed=seed, priority_player=None,
+        ).engine
 
     @staticmethod
     def card(engine, owner: str, name: str):
@@ -42,30 +34,15 @@ class ResolutionRuleTests(unittest.TestCase):
         *,
         ref: str,
     ) -> StackItem:
-        card = self.card(engine, owner, name)
-        engine._remove_from_zone(card)
-        engine._reset_zone_change(card, "stack")
-        card.zone = "stack"
-        card.controller = owner
-        card.known_to = list(engine.seats)
-        card.revealed_to = list(engine.seats)
-        item = StackItem(
-            stack_id=engine._stable_runtime_id("stack", ref),
+        return put_spell_card_on_stack(
+            self,
+            engine,
+            owner,
+            name,
             ref=ref,
-            kind="spell",
-            controller=owner,
-            label=name,
-            card_object_id=card.object_id,
-            default_destination=(
-                "battlefield"
-                if self.db.lookup(name).is_permanent_spell
-                else "graveyard"
-            ),
-            visibility=list(engine.seats),
-            context={"dynamic_effects": []},
+            is_permanent_spell=self.db.lookup(name).is_permanent_spell,
+            card=self.card(engine, owner, name),
         )
-        engine.state.stack.append(item)
-        return item
 
     def test_contract_traces_every_cr_608_rule(self):
         root = Path(__file__).resolve().parents[1]

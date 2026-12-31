@@ -4,6 +4,65 @@
   "source": "Pinned static activation-cost carriers/rulings and explicit generic order controls; no fixture identity selects runtime behavior.",
   "cards": [
     {
+      "oracle_id": "472d9a18-19a0-46c0-a4bf-328ebec7ce41",
+      "name": "Mutagen Man, Living Ooze",
+      "mana_cost": "{X}{G}{G}",
+      "cmc": 2.0,
+      "type_line": "Legendary Creature \u2014 Ooze Mutant",
+      "oracle_text": "Trample\nActivated abilities of artifact tokens you control cost {1} less to activate.\nWhen Mutagen Man enters, create X Mutagen tokens. (They're artifacts with \"{1}, {T}, Sacrifice this token: Put a +1/+1 counter on target creature. Activate only as a sorcery.\")",
+      "power": "2",
+      "toughness": "3",
+      "loyalty": null,
+      "defense": null,
+      "colors": [
+        "G"
+      ],
+      "color_identity": [
+        "G"
+      ],
+      "keywords": [
+        "Trample"
+      ],
+      "produced_mana": [],
+      "layout": "normal",
+      "released_at": "2026-03-06",
+      "legalities": {
+        "alchemy": "legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "not_legal",
+        "pioneer": "legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "legal",
+        "standardbrawl": "legal",
+        "timeless": "legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      },
+      "all_parts": [
+        {
+          "component": "token",
+          "id": "6559c423-449c-4e8e-8384-3ce78183e317",
+          "name": "Mutagen",
+          "object": "related_card",
+          "type_line": "Token Artifact \u2014 Mutagen",
+          "uri": "https://api.scryfall.com/cards/6559c423-449c-4e8e-8384-3ce78183e317"
+        }
+      ]
+    },
+    {
       "oracle_id": "923d44a9-774d-459c-9cec-1d5b081b51f0",
       "name": "Biomancer's Familiar",
       "mana_cost": "{G}{U}",
@@ -565,6 +624,30 @@
     {"fixture_card": "Sol Ring"}
   ],
   "rulings": [
+    {
+      "oracle_id": "472d9a18-19a0-46c0-a4bf-328ebec7ce41",
+      "published_at": "2026-01-27",
+      "source": "wotc",
+      "comment": "Mutagen tokens are a kind of predefined token. Each one is a colorless artifact with the artifact subtype Mutagen and the ability \"{1}, {T}, Sacrifice this token: Put a +1/+1 counter on target creature. Activate only as a sorcery.\""
+    },
+    {
+      "oracle_id": "472d9a18-19a0-46c0-a4bf-328ebec7ce41",
+      "published_at": "2026-01-27",
+      "source": "wotc",
+      "comment": "Activated abilities contain a colon. They're generally written \"[Cost]: [Effect].\" Some keyword abilities are activated abilities and will have colons in their reminder text."
+    },
+    {
+      "oracle_id": "472d9a18-19a0-46c0-a4bf-328ebec7ce41",
+      "published_at": "2026-01-27",
+      "source": "wotc",
+      "comment": "Some spells and abilities that create Mutagen tokens require targets. If each target chosen is an illegal target as that spell or ability tries to resolve, it won't resolve. The Mutagen token won't be created."
+    },
+    {
+      "oracle_id": "472d9a18-19a0-46c0-a4bf-328ebec7ce41",
+      "published_at": "2026-01-27",
+      "source": "wotc",
+      "comment": "Mutagen Man's second ability can cause the mana component of the cost to activate an ability of an artifact token to be {0}."
+    },
     {
       "oracle_id": "923d44a9-774d-459c-9cec-1d5b081b51f0",
       "published_at": "2019-01-25",

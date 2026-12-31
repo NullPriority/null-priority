@@ -3,26 +3,23 @@ from __future__ import annotations
 import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-import os
-from pathlib import Path
-import tempfile
 import unittest
 
 from common import keep_all, make_session, pass_current, register_current_fixture_programs, resolve_pinned_card_db
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
-from quorune.model import CardInstance, GameState
+from quorune.model import CardInstance
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.nonhand_cast_draw import (
     bind_nonhand_cast_draw,
     nonhand_cast_draw_effect,
     nonhand_cast_draw_payload_dependencies,
 )
-from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
+from tests.engine_card_fixture_support import assert_matches_pinned_if_available, put_named_card, setup_inline_card_suite_cls
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash, assert_state_dict_roundtrip_hash
 
 
 _FIXTURE_CARDS = [
@@ -104,46 +101,28 @@ _FIXTURE_CARDS = [
 class P1SurgeOfBrillianceTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls._tmpdir = tempfile.TemporaryDirectory()
-        root = Path(cls._tmpdir.name)
-        fixture_path = root / "p1_surge.json"
-        fixture_path.write_text(
-            json.dumps({"schema_version": 1, "cards": _FIXTURE_CARDS}),
-            encoding="utf-8",
-        )
-        db_path = root / "p1_surge.sqlite3"
-        build_fixture_database([fixture_path], db_path)
-        cls.db = CardDatabase(db_path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "p1-surge",
-            [
-                DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-                DeckEntry("Plains", 99),
-            ],
-            ["Isamaru, Hound of Konda"],
+        setup_inline_card_suite_cls(
+            cls,
+            fixture_name="p1_surge.json",
+            db_name="p1_surge.sqlite3",
+            deck_name="p1-surge",
+            cards=_FIXTURE_CARDS,
         )
 
     tearDownClass = native_database_teardown(temporary_attribute='_tmpdir')
 
     def _assert_matches_pinned_if_available(self, name: str) -> None:
-        pinned = os.environ.get("QUORUNE_PINNED_CARD_DB")
-        if not pinned or not Path(pinned).exists():
-            return
-        with CardDatabase(Path(pinned)) as real_db:
-            real = real_db.lookup(name, fuzzy=False)
-            local = self.db.lookup(name, fuzzy=False)
-            self.assertEqual(real.oracle_id, local.oracle_id)
-            self.assertEqual(real.mana_cost, local.mana_cost)
-            self.assertEqual(real.type_line, local.type_line)
-            self.assertEqual(real.oracle_text, local.oracle_text)
+        assert_matches_pinned_if_available(
+            self,
+            self.db.lookup(name, fuzzy=False),
+            fields=("oracle_id", "mana_cost", "type_line", "oracle_text"),
+        )
 
-    def _make_game(self, seed: int, *card_names: str):
+    def _make_game(self, seed: int, *records):
         session = make_session(self.db, self.deck, self.deck, seed=seed, players=4)
         keep_all(session)
-        records = [self.db.lookup(name, fuzzy=False) for name in card_names]
         register_current_fixture_programs(
-            self.db, session.engine.semantics, records, capability_registry=self.registry,
+            self.db, session.engine.semantics, list(records), capability_registry=self.registry,
         )
         engine = session.engine
         engine.state.phase = "precombat_main"
@@ -154,23 +133,7 @@ class P1SurgeOfBrillianceTests(unittest.TestCase):
         return session
 
     def _put_card(self, session, name: str, *, owner: str, zone: str, ref: str) -> CardInstance:
-        record = self.db.lookup(name, fuzzy=False)
-        engine = session.engine
-        oid = f"sob-{ref}"
-        card = CardInstance(
-            object_id=oid,
-            oracle_id=record.oracle_id,
-            printed_name=record.name,
-            owner=owner,
-            controller=owner,
-            zone=zone,
-            ref=ref,
-        )
-        engine.state.cards[oid] = card
-        engine.state.players[owner].zones[zone].append(oid)
-        if zone == "battlefield":
-            engine._reset_zone_change(card, "battlefield")
-        return card
+        return put_named_card(session, "sob", self.db.lookup(name, fuzzy=False), owner=owner, zone=zone, ref=ref)
 
     def _drain_stack(self, session) -> None:
         engine = session.engine
@@ -188,9 +151,7 @@ class P1SurgeOfBrillianceTests(unittest.TestCase):
             pass_current(session)
 
     def _assert_state_roundtrip(self, session) -> None:
-        before_hash = authoritative_state_hash(session.engine.state)
-        restored = GameState.from_dict(session.engine.state.to_dict())
-        self.assertEqual(before_hash, authoritative_state_hash(restored))
+        assert_state_dict_roundtrip_hash(self, session)
 
     def test_p1_surge_of_brilliance_pinned_exact_and_guards(self) -> None:
         self._assert_matches_pinned_if_available("Surge of Brilliance")
@@ -217,7 +178,7 @@ class P1SurgeOfBrillianceTests(unittest.TestCase):
                 self.assertEqual(nonhand_cast_draw_payload_dependencies(bad), ())
 
         # Missing spell_origin_history_version must fail closed.
-        session = self._make_game(5201, "Surge of Brilliance")
+        session = self._make_game(5201, self.db.lookup("Surge of Brilliance", fuzzy=False))
         legacy_state = replace(
             session.engine.state,
             turn_history=replace(session.engine.state.turn_history, spell_origin_history_version=None),
@@ -229,7 +190,7 @@ class P1SurgeOfBrillianceTests(unittest.TestCase):
     def test_p1_surge_of_brilliance_counts_only_own_nonhand_casts_and_replays(self) -> None:
         # Case 1: cast from hand with only hand cast + opponent command cast -> draws 0.
         with self.subTest(case="hand_only_draws_zero"):
-            session = self._make_game(5211, "Surge of Brilliance")
+            session = self._make_game(5211, self.db.lookup("Surge of Brilliance", fuzzy=False))
             engine = session.engine
             b_cmd = engine.state.players["B"].zones["command"][0]
             engine.state.active_player = "B"
@@ -259,7 +220,7 @@ class P1SurgeOfBrillianceTests(unittest.TestCase):
 
         # Case 2: cast commander from command zone, then Surge from hand -> draws 1.
         with self.subTest(case="command_cast_draws_one"):
-            session = self._make_game(5212, "Surge of Brilliance")
+            session = self._make_game(5212, self.db.lookup("Surge of Brilliance", fuzzy=False))
             engine = session.engine
             a_cmd = engine.state.players["A"].zones["command"][0]
             engine.state.players["A"].mana_pool = {"W": 1, "U": 1, "B": 0, "R": 0, "G": 0, "C": 1}
@@ -279,7 +240,7 @@ class P1SurgeOfBrillianceTests(unittest.TestCase):
         # Case 3: Foretell Surge on turn 1, then cast Surge from exile on next turn -> counts itself (draws 1),
         # plus casting commander first -> draws 2!
         with self.subTest(case="foretell_self_plus_command_draws_two"):
-            session = self._make_game(5213, "Surge of Brilliance")
+            session = self._make_game(5213, self.db.lookup("Surge of Brilliance", fuzzy=False))
             engine = session.engine
             surge = self._put_card(session, "Surge of Brilliance", owner="A", zone="hand", ref="sob-3")
             engine.state.players["A"].mana_pool = {"W": 0, "U": 0, "B": 0, "R": 0, "G": 0, "C": 2}
@@ -350,9 +311,7 @@ class NonhandSpellAdmissionTests(InheritedNativeFixture, unittest.TestCase):
             self.assertNotIn(spell.printed_name, json.dumps(game.packet(viewer, full=True)))
         self.priority(game, "A")
         command = {"action_id": "cast:" + spell.ref, "cost_option": "foretell", "from": "exile", "pay": "auto"}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:A", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:A", command)
         game = self.replay(game, load=True)
         self.until(game, lambda g: g.state.active_player == "B" and g.state.step == "upkeep")
         self.priority(game, "A")

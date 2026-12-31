@@ -17,9 +17,22 @@ def fixed_dual_damage_spec(effect):
 
 
 def fixed_dual_damage_node_capabilities(*,effects,target_schema,mechanic_ids):
-    if len(effects)!=1 or target_schema is None or FIXED_DUAL_DAMAGE_MECHANIC not in mechanic_ids:return ()
+    if len(effects)!=1 or FIXED_DUAL_DAMAGE_MECHANIC not in mechanic_ids:return ()
     try:spec = fixed_dual_damage_spec(effects[0])
     except (TypeError,ValueError,KeyError):return ()
+    if spec.damaged_creature_controller:
+        if target_schema is not None or 'cr-120-damage' not in mechanic_ids:
+            return ()
+        from ..damage_recipient_model import DAMAGE_PERMANENT_CAPABILITY
+        return tuple(sorted({
+            FIXED_DUAL_DAMAGE_CAPABILITY,
+            DAMAGE_PERMANENT_CAPABILITY,
+            'damage.batch.fixed_set',
+            'damage.amount.positive',
+            'damage.source.stack_current_or_lki',
+            'damage.result.player_life',
+        }))
+    if target_schema is None:return ()
     from .damage_capability_shapes import fixed_damage_node_capabilities
     required = fixed_damage_node_capabilities(effects=({'op':'damage','source':'$source',
         'target':'$target.0','amount':spec.target_amount},),target_schema=target_schema,
@@ -30,11 +43,15 @@ def fixed_dual_damage_node_capabilities(*,effects,target_schema,mechanic_ids):
 
 def fixed_dual_damage_payload_dependencies(effect,*,mechanics):
     if FIXED_DUAL_DAMAGE_FIELD not in effect:return ()
-    fixed_dual_damage_spec(effect)
+    spec = fixed_dual_damage_spec(effect)
     if FIXED_DUAL_DAMAGE_MECHANIC not in mechanics:
         raise ValueError('Fixed target/controller damage lacks its compiler owner')
+    extra = ()
+    if spec.damaged_creature_controller:
+        from ..damage_recipient_model import DAMAGE_PERMANENT_CAPABILITY
+        extra = (DAMAGE_PERMANENT_CAPABILITY,)
     return (FIXED_DUAL_DAMAGE_CAPABILITY,'damage.batch.fixed_set','damage.amount.positive',
-        'damage.source.stack_current_or_lki','damage.result.player_life')
+        'damage.source.stack_current_or_lki','damage.result.player_life',*extra)
 
 
 def fixed_dual_damage_runtime_dependencies(program):
@@ -102,6 +119,14 @@ def bound_fixed_dual_damage_recipients(value,*,actor,amount):
         raise ValueError('Fixed target/controller damage requires one or two bound recipients')
     recipients = tuple(AllocatedDamageRecipient.from_dict(row) for row in values)
     controller = recipients[-1]
+    if spec.damaged_creature_controller:
+        if (controller.ref!=actor or controller.logical_object_id is not None
+                or controller.amount!=(spec.total if len(recipients)==1 else spec.controller_amount)
+                or len(recipients)==2 and (recipients[0].ref==actor
+                                           or recipients[0].logical_object_id is not None
+                                           or recipients[0].amount!=spec.target_amount)):
+            raise ValueError('Fixed damaged-creature-controller damage lost its controller or combined share')
+        return recipients
     if spec.target_controller:
         if (len(recipients)!=2 or recipients[0].logical_object_id is None
                 or recipients[0].amount!=spec.target_amount
@@ -117,9 +142,46 @@ def bound_fixed_dual_damage_recipients(value,*,actor,amount):
 
 
 def bind_fixed_dual_damage(host,effect,item):
+    value = effect.get(FIXED_DUAL_DAMAGE_FIELD)
+    if isinstance(value,Mapping) and value.get('schema_version') == 3:
+        if 'recipients' in value:
+            bound_fixed_dual_damage_recipients(value,actor=item.controller,amount=effect.get('amount'))
+            return dict(value)
+        spec = fixed_dual_damage_spec(effect)
+        from ..damage_recipient_model import DAMAGE_PERMANENT_CONTEXT
+        captured = item.context.get(DAMAGE_PERMANENT_CONTEXT)
+        if (not isinstance(captured,Mapping)
+                or type(captured.get('reference')) is not str or not captured['reference']
+                or type(captured.get('logical_object_id')) is not str or not captured['logical_object_id']):
+            raise ValueError('Fixed damaged-creature-controller damage requires a captured damaged creature')
+        ref = captured['reference'];logical_id = captured['logical_object_id']
+        card = next((c for c in host.state.cards.values()
+                     if c.ref == ref and c.logical_object_id == logical_id), None)
+        if card is not None and card.zone == 'battlefield':
+            damaged_ctrl = host._effective_card_data(card).get('controller', card.controller)
+        elif type(item.context.get('target_controller')) is str and item.context['target_controller']:
+            damaged_ctrl = item.context['target_controller']
+        elif card is not None:
+            damaged_ctrl = card.controller
+        else:
+            obj_id = logical_id.rpartition('@')[0]
+            moved = host.state.cards.get(obj_id) if obj_id else None
+            if moved is not None and moved.ref == ref:
+                damaged_ctrl = moved.controller
+            else:
+                raise ValueError('Fixed damaged-creature-controller damage lost the damaged creature identity')
+        if damaged_ctrl not in host.state.players:
+            raise ValueError('Fixed damaged-creature-controller damage resolved to an unknown player')
+        if damaged_ctrl == item.controller:
+            recipients = (AllocatedDamageRecipient(item.controller,None,spec.total),)
+        else:
+            recipients = (
+                AllocatedDamageRecipient(damaged_ctrl,None,spec.target_amount),
+                AllocatedDamageRecipient(item.controller,None,spec.controller_amount),
+            )
+        return {**spec.to_dict(),'recipients':[recipient.to_dict() for recipient in recipients]}
     if item.context.get('targets_revalidated') is not True or len(item.targets)!=1 or item.targets[0] is None:
         raise ValueError('Fixed target/controller damage requires its one revalidated target')
-    value = effect.get(FIXED_DUAL_DAMAGE_FIELD)
     if isinstance(value,Mapping) and 'recipients' in value:
         recipients = bound_fixed_dual_damage_recipients(value,actor=item.controller,amount=effect.get('amount'))
         if recipients[0].ref!=item.targets[0]:

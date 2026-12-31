@@ -3,7 +3,7 @@
 from collections.abc import Mapping
 from dataclasses import dataclass
 
-from .continuous_effect_model import ContinuousObjectIdentity
+from .continuous_effect_values import ContinuousObjectIdentity
 from .replacement.immutable import FrozenMap
 from .source_continuity import SourceContinuitySnapshot
 from .source_tap_effect import RUNTIME_SOURCE_CONTINUITY_FIELD

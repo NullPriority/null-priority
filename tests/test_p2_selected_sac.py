@@ -31,6 +31,7 @@ from quorune.rules.p2_selected_sac import (
 )
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
+from engine_card_fixture_support import place_zone_card
 
 
 _FIXTURE_CARDS = [
@@ -361,9 +362,7 @@ class TestP2SelectedSac(unittest.TestCase):
             ref=ref,
             is_token=is_token,
         )
-        engine.state.cards[oid] = card
-        engine.state.players[owner].zones.setdefault(zone, []).append(oid)
-        return card
+        return place_zone_card(engine.state, card, seat=owner)
 
     def test_clause_matching_all_six_cards(self) -> None:
         expected_counts = {

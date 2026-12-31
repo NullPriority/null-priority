@@ -1,5 +1,4 @@
 from __future__ import annotations
-from quorune.rules.capabilities import read_capability_registry_document
 
 """Compiler wiring and Scryfall rulings tests for ``quorune/compiler/p2_wire_b31_chaos_wheel.py``."""
 
@@ -10,6 +9,7 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
+from capability_registry_support import build_registry_with_caps, build_cap_entry
 # Constants migrated from retired quorune.compiler.p2_wire_b31_chaos_wheel to p2_wire_specs/sb_1.json.
 BOOMPILE_NAME = "Boompile"
 DANCE_WITH_CALAMITY_NAME = "Dance with Calamity"
@@ -46,7 +46,6 @@ FIGHT_RIGGING_COMBAT_TEMPLATE_ID = "fight-rigging-combat-counter-hideaway-play-v
 FURIOUS_RISE_TEMPLATE_ID = "furious-rise-end-step-power4-impulse-v1"
 GOGO_MYSTERIOUS_MIME_TEMPLATE_ID = "gogo-mysterious-mime-combat-copy-pump-haste-v1"
 from quorune.oracle_ir import compile_oracle_card, generated_programs
-from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.p2_b31_chaos_wheel import (
     FuriousRiseState,
     GOGO_NAME,
@@ -88,70 +87,23 @@ _CAP_DEPS: dict[str, list[str]] = {
 
 
 def _cap_entry(cap_id: str) -> dict[str, Any]:
-    return {
-        "id": cap_id,
-        "version": 1,
-        "status": "trusted",
-        "supported_profiles": list(_PROFILES),
-        "official_rules": ["603.2", "608.2", "705.1", "707.2"],
-        "dependencies": list(_CAP_DEPS.get(cap_id, [])),
-        "implementation_components": [
-            "quorune.rules.p2_b31_chaos_wheel",
-            "quorune.compiler.p2_wire_b31_chaos_wheel",
-        ],
-        "applicability": {
-            "summary": f"Bounded contract for {cap_id}.",
-            "inputs": ["card state"],
-            "outputs": ["updated state"],
-            "exclusions": ["unsupported variants"],
-        },
-        "required_evidence": [
-            "positive",
-            "negative",
-            "interaction",
-            "multiplayer",
-            "privacy",
-            "replay",
-        ],
-        "positive_tests": [
-            "test_p2_wire_b31_chaos_wheel_all_cards_compile_exact"
-        ],
-        "negative_tests": [
-            "test_p2_wire_b31_chaos_wheel_fail_closed_missing_capability"
-        ],
-        "interaction_tests": [
-            "test_p2_wire_b31_chaos_wheel_all_cards_compile_exact"
-        ],
-        "multiplayer_tests": [
-            "test_p2_wire_b31_chaos_wheel_boompile_rulings"
-        ],
-        "privacy_tests": [
-            "test_p2_wire_b31_chaos_wheel_extract_brain_and_fight_rigging_privacy"
-        ],
-        "replay_tests": [
-            "test_p2_wire_b31_chaos_wheel_all_cards_compile_exact"
-        ],
-        "implementation_mutation_status": "killed",
-        "implementation_mutation_rationale": "Fail-closed capability gate verified by negative tests.",
-        "dependency_fail_closed_status": "passed",
-        "dependency_fail_closed_rationale": "Missing capabilities emit capability:missing blockers.",
-        "blockers": [],
-    }
-
-
-def _build_registry(*, include_caps: tuple[str, ...] = _ALL_CAPS) -> CapabilityRegistry:
-    raw = read_capability_registry_document(_REGISTRY_PATH)
-    keep = set(include_caps)
-    existing = [c for c in raw["capabilities"] if c["id"] not in set(_ALL_CAPS)]
-    added = [_cap_entry(cid) for cid in _ALL_CAPS if cid in keep]
-    raw["capabilities"] = existing + added
-    reg = CapabilityRegistry(raw)
-    reg.mark_evidence_verified("0" * 64)
-    return reg
-
-
-def _registry_without_cap(cap_id: str) -> CapabilityRegistry:
-    return _build_registry(include_caps=tuple(c for c in _ALL_CAPS if c != cap_id))
+    return build_cap_entry(
+        cap_id=cap_id,
+        official_rules=["603.2", "608.2", "705.1", "707.2"],
+        dependencies=list(_CAP_DEPS.get(cap_id, [])),
+        implementation_components=[ "quorune.rules.p2_b31_chaos_wheel", "quorune.compiler.p2_wire_b31_chaos_wheel", ],
+        summary=f"Bounded contract for {cap_id}.",
+        inputs=["card state"],
+        positive_tests=[ "test_p2_wire_b31_chaos_wheel_all_cards_compile_exact" ],
+        negative_tests=[ "test_p2_wire_b31_chaos_wheel_fail_closed_missing_capability" ],
+        interaction_tests=[ "test_p2_wire_b31_chaos_wheel_all_cards_compile_exact" ],
+        multiplayer_tests=[ "test_p2_wire_b31_chaos_wheel_boompile_rulings" ],
+        privacy_tests=[ "test_p2_wire_b31_chaos_wheel_extract_brain_and_fight_rigging_privacy" ],
+        replay_tests=[ "test_p2_wire_b31_chaos_wheel_all_cards_compile_exact" ],
+        dependency_fail_closed_rationale="Missing capabilities emit capability:missing blockers.",
+        supported_profiles=list(_PROFILES),
+        required_evidence=[ "positive", "negative", "interaction", "multiplayer", "privacy", "replay", ],
+    )
 
 
 class TestP2WireB31ChaosWheelCompiler(unittest.TestCase):
@@ -160,7 +112,7 @@ class TestP2WireB31ChaosWheelCompiler(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls.catalog = CardDatabase(_DB_PATH)
-        cls.reg_with_caps = _build_registry()
+        cls.reg_with_caps = build_registry_with_caps(_REGISTRY_PATH, _ALL_CAPS, _cap_entry)
 
     @classmethod
     def tearDownClass(cls) -> None:
@@ -259,7 +211,7 @@ class TestP2WireB31ChaosWheelCompiler(unittest.TestCase):
     def test_p2_wire_b31_chaos_wheel_fail_closed_missing_capability(self) -> None:
         for name, oid in P2_WIRE_B31_CHAOS_WHEEL_ORACLE_IDS.items():
             cap_id = P2_WIRE_B31_CHAOS_WHEEL_CAPABILITIES[name]
-            reg_missing = _registry_without_cap(cap_id)
+            reg_missing = build_registry_with_caps(_REGISTRY_PATH, _ALL_CAPS, _cap_entry, include_caps=tuple(c for c in _ALL_CAPS if c != cap_id))
             record = self.catalog.by_oracle_id(oid)
             ir = compile_oracle_card(
                 record,

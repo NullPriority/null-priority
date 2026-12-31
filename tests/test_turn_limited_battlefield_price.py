@@ -422,23 +422,14 @@ class TurnLimitedBattlefieldPriceTests(unittest.TestCase):
         from dataclasses import replace
         import json
 
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from capability_evidence_support import build_verified_capability_registry
 
         raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == TURN_LIMITED_ALTERNATIVE_CAPABILITY).update(
             status="blocked", blockers=["The turn-limited price authority was withdrawn"],
             dependency_fail_closed_status="not_run",
         )
-        withheld = CapabilityRegistry(raw)
-        index = build_index(
-            registry_value=raw,
-            declaration_source=read_evidence_document(ROOT / "platform/capability-evidence-declarations.json"),
-            discovered_test_ids=set(discover_tests(ROOT).values()),
-        )
-        withheld.mark_evidence_verified(validate_capability_evidence_index(index, registry=withheld))
+        withheld = build_verified_capability_registry(raw)
         for name in ORIGINALS:
             with self.subTest(card=name):
                 ir = compile_oracle_card(self.db.lookup(name), capability_registry=withheld, capability_profile=PROFILE)

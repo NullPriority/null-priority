@@ -19,10 +19,9 @@ from quorune.rules.attachment_actions import fixed_equip_ability_spec
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantics import SemanticRegistry
 from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from scripts.compact_ci_dependencies import read_card_fixture
 from scripts.build_test_database import compact_ci_fixture_paths, build_fixture_database
+from fixture_db_support import attach_fixture_db_deck
 
 NAMES = ('Lashwrithe', "Transmogrant's Crown", 'Robe of the Archmagi', 'Plate Armor')
 
@@ -67,10 +66,7 @@ class PricedEquipNativeTests(InheritedNativeFixture, unittest.TestCase):
         fixture.write_text(json.dumps(document), encoding='utf-8')
         path = folder/'prices.sqlite3'
         build_fixture_database([fixture], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Printed Equip prices', [DeckEntry('Sliver Hivelord',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)], ['Sliver Hivelord'])
+        attach_fixture_db_deck(cls, path, 'Printed Equip prices', commander='Sliver Hivelord')
     reject = recipients.RecipientControlNativeTests.reject
     finish = recipients.RecipientControlNativeTests.finish
 

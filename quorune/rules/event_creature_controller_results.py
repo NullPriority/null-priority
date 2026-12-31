@@ -2,6 +2,7 @@
 from collections.abc import Mapping
 from ..replacement.immutable import FrozenMap, thaw_value
 from ..compiler.event_optional_draw_results import EVENT_OPTIONAL_DRAW_FIELD as FIELD
+from .rdup_5_common import is_closed_native_program
 
 DEATH_CONTROLLER = '$context.previous_controller'
 DEATH_CONTROLLER_DRAW_VERSION = 2
@@ -68,6 +69,4 @@ def death_controller_draw_program_dependencies(program):
 
 
 def is_closed_death_controller_draw_program(program):
-    try:required = death_controller_draw_program_dependencies(program)
-    except (KeyError, TypeError, ValueError):return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_native_program(death_controller_draw_program_dependencies, program)

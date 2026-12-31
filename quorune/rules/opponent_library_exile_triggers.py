@@ -10,6 +10,7 @@ from ..opponent_library_exile_model import (
     FREE_ONE_TURN_PLAY_MECHANIC,
     FREE_ONE_TURN_PLAY_VERSION,
     DAMAGED_PLAYER_PRIVATE_TOP_CAPABILITY, DAMAGED_PLAYER_PRIVATE_TOP_VERSION, DAMAGED_PLAYER_PRIVATE_TOP_EVENT,
+    SELF_DAMAGE_PRIVATE_TOP_CAPABILITY, SELF_DAMAGE_PRIVATE_TOP_VERSION, SELF_DAMAGE_PRIVATE_TOP_DEPENDENCIES,
     damaged_player_private_top_condition,
     PRIVATE_TOP_EXILE_CAPABILITY, PRIVATE_TOP_EXILE_VERSION,
     ATTACKING_OPPONENT_TOP_EXILE_CAPABILITY, ATTACKING_OPPONENT_TOP_EXILE_VERSION,
@@ -26,6 +27,8 @@ from ..opponent_library_exile_model import (
 from ..replacement.immutable import FrozenMap
 from ..resolving_library_exile import OPPONENT_LIBRARY_EXILE_EVENT_CAPABILITY
 from .effect_shape_walkers import nested_effect_operations
+from .rdup_5_common import is_closed_typed_program
+from .spell_closure_common import is_unconditional_direct_spell_program
 
 
 EACH_OPPONENT_TOP_EXILE_MECHANIC = "fixed-each-opponent-library-top-exile"
@@ -141,6 +144,8 @@ def _top_requirements(grants_play, version):
     from .poison_private_exile import VERSION as POISON_PRIVATE_VERSION, DEPENDENCIES
     if version == POISON_PRIVATE_VERSION:
         return DEPENDENCIES
+    if version == SELF_DAMAGE_PRIVATE_TOP_VERSION:
+        return SELF_DAMAGE_PRIVATE_TOP_DEPENDENCIES
     if version == DAMAGED_PLAYER_PRIVATE_TOP_VERSION:
         return (EACH_OPPONENT_TOP_EXILE_CAPABILITY, DAMAGED_PLAYER_PRIVATE_TOP_CAPABILITY,
                 "trigger.event.normalized_damage", "attachment.reference.current_or_lki",
@@ -180,11 +185,7 @@ def is_closed_draw_then_opponent_exile_program(program):
 def is_closed_free_one_opponent_exile_program(program):
     if FREE_ONE_TURN_PLAY_CAPABILITY not in program.capability_dependencies:
         return False
-    try:
-        required = library_exile_trigger_runtime_dependencies(program)
-    except (TypeError, ValueError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_typed_program(library_exile_trigger_runtime_dependencies, program)
 
 
 def library_exile_trigger_runtime_dependencies(program):
@@ -194,6 +195,10 @@ def library_exile_trigger_runtime_dependencies(program):
     from .poison_private_exile import runtime_dependencies as poison_private_dependencies
     if required := poison_private_dependencies(program):
         return required
+    if SELF_DAMAGE_PRIVATE_TOP_CAPABILITY in program.capability_dependencies and (
+            len(program.effects) != 1 or program.effects[0].get("op") != EACH_OPPONENT_TOP_EXILE_OPERATION
+            or program.effects[0].get("schema_version") != SELF_DAMAGE_PRIVATE_TOP_VERSION):
+        raise ValueError("Self combat damage requires its original private library result")
     operations = nested_effect_operations(program.effects)
     if (TARGET_OPPONENT_PRIVATE_TOP_CAPABILITY in program.capability_dependencies
             or any(effect.get("op") == EACH_OPPONENT_TOP_EXILE_OPERATION
@@ -202,9 +207,9 @@ def library_exile_trigger_runtime_dependencies(program):
             effects=program.effects, target_schema=program.target_schema,
             mechanic_ids=program.coverage, cost_schema=program.cost_schema,
         )
-        if (required != _TARGET_PRIVATE_REQUIREMENTS or (program.event, program.active_zone) != ("resolve", "stack")
-                or not program.ability_id.startswith("spell:") or program.event_condition is not None
-                or program.handlers or program.trigger_limit is not None):
+        if (required != _TARGET_PRIVATE_REQUIREMENTS
+                or not is_unconditional_direct_spell_program(program, check_cost_schema=False)
+                or program.trigger_limit is not None):
             raise ValueError("Private targeted top exile requires its original ordinary aimed spell")
         return required
     top = EACH_OPPONENT_TOP_EXILE_OPERATION in operations
@@ -260,6 +265,13 @@ def library_exile_trigger_runtime_dependencies(program):
 
             if program.event != MUTATE_EVENT + ".self" or program.event_condition is not None:
                 raise ValueError("Private opponent-library exile requires its original self mutation.")
+        elif version == SELF_DAMAGE_PRIVATE_TOP_VERSION:
+            from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+            from .combat_damage_library_access import COMBAT_DAMAGE_LIBRARY_CONDITION
+
+            if (program.event != "damage.dealt.self" or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage
+                    or FrozenMap(program.event_condition or {}) != COMBAT_DAMAGE_LIBRARY_CONDITION):
+                raise ValueError("Private top exile requires the original source dealing combat damage to a player")
         elif version == DAMAGED_PLAYER_PRIVATE_TOP_VERSION:
             if (program.event != DAMAGED_PLAYER_PRIVATE_TOP_EVENT
                     or FrozenMap(program.event_condition or {}) != FrozenMap(damaged_player_private_top_condition())):

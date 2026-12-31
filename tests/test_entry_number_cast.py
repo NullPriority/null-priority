@@ -3,24 +3,19 @@ import native_database_fixture as native_fixture
 from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 import json
-from pathlib import Path
-import tempfile
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.entry_designations import ENTRY_NUMBER_CAPABILITY
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.evidence import validate_capability_evidence_index
 from quorune.rules.evidence_storage import read_evidence_document
 from quorune.rules.spell_cast_events import ENTRY_NUMBER_CAST_CAPABILITY
-from scripts.build_test_database import build_fixture_database
 from scripts.update_capability_evidence import build_index, discover_tests
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 NAME = "Talion, the Kindly Lord"
@@ -54,9 +49,7 @@ class EntryNumberCastTests(InheritedNativeFixture, unittest.TestCase):
         self.assertTrue(result.ok, result.summary)
 
     def reject(self, game, seat, command):
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:" + seat, command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, command)
 
     def choose_number(self, game, source, number, *, save_pending=False):
         self.cast_for(game, "A", source)
@@ -111,6 +104,43 @@ class EntryNumberCastTests(InheritedNativeFixture, unittest.TestCase):
         if x is not None:
             command["x"] = x
         self.act(game, "B", command)
+
+    def test_linked_life_choices_include_zero_and_do_not_reuse_number_designation(self):
+        from types import SimpleNamespace
+        from quorune.rules.entry_pay_life_counters import linked_entry_handler
+        from quorune.semantic_runtime.entry_designations import LinkedLifeEntryHandler
+        from quorune.semantic_runtime.context import SemanticNodeError
+
+        game = self.session(701710581)
+        subject = SimpleNamespace(destination="battlefield", destination_controller="B",
+                                  origin="stack", object_ref="entrant")
+        handler = LinkedLifeEntryHandler()
+        descriptor = linked_entry_handler()
+        options = handler.subject_replacement_effects(
+            descriptor, subject=subject, component_id="test:entry", host=game.engine, simultaneous_departures=(),
+        )
+        self.assertEqual(list(range(game.state.players["B"].life + 1)),
+                         [effect.operations[0].value for effect in options])
+        for effect in options:
+            operation, = effect.operations
+            self.assertEqual("entry_linked_life", operation.field)
+            self.assertEqual({"eq": "B"}, dict(effect.conditions["destination_controller"]))
+            self.assertEqual({"eq": None}, dict(effect.conditions["entry_linked_life"]))
+        with self.assertRaises(SemanticNodeError):
+            handler.validate({**descriptor, "schema_version": True})
+        with self.assertRaises(SemanticNodeError):
+            handler.validate({**descriptor, "amount": 40})
+
+    def test_linked_life_token_shape_rejects_forged_payment_and_creator(self):
+        from quorune.rules.entry_pay_life_counters import LINKED_DEPENDENCIES, linked_token_effect
+        from quorune.rules.token_creation_capability_shapes import token_definition_payload_dependencies
+
+        effect = linked_token_effect()
+        self.assertEqual(LINKED_DEPENDENCIES, token_definition_payload_dependencies(effect))
+        for delta in ({"quantity": True}, {"quantity": 2}, {"linked_entry_life": True},
+                      {"controller": "B"}, {"amount": 8}, {"characteristics": {"power": "9"}}):
+            with self.subTest(delta=delta), self.assertRaises(ValueError):
+                token_definition_payload_dependencies({**effect, **delta})
 
     def test_three_matches_trigger_once_and_survive_source_and_spell_departure(self):
         game, source = self.world(2080301)

@@ -2,14 +2,15 @@ import { type RefObject, useImperativeHandle, lazy, Suspense, useEffect, useLayo
 import { createPortal } from "react-dom";
 import "./tabletop/figure-studio.css";
 const FigureStudio = lazy(() => import("./tabletop/scene/FigureStudio"));
-import { ApiError, request } from "./api";
+import { ApiError, errorMessage, request } from "./api";
 import { useVisibleRoomPoll } from "./RoomSocial";
 import { SeatLabel, tableSeat } from "./SeatLabel";
 import "./table-emotes.css";
 import { MeridianChat } from "./tabletop/MeridianChat";
 import type { SeatEmote, Figure } from "./tabletop/motion/seatAvatarMotion";
 
-import { defaultFigure, figures, gestures as presets, isFigure, roster } from "./tabletop/motion/figureCatalog";
+import { useKeeperAccess } from "./tabletop/deckAppearance";
+import { availableFigures, defaultFigure, gestures as presets, isFigure, roster } from "./tabletop/motion/figureCatalog";
 const pollInterval = 2_000;
 const defaultCooldown = 3_000;
 
@@ -80,7 +81,7 @@ function TableTalk({ gameId }: { gameId: string }) {
     } catch (error) {
       if (!signal.aborted) {
         setFeed(null);
-        setStatus(error instanceof Error ? error.message : "Table talk is unavailable.");
+        setStatus(errorMessage(error, "Table talk is unavailable."));
       }
     }
   });
@@ -97,7 +98,7 @@ function TableTalk({ gameId }: { gameId: string }) {
       setStatus(`Message queued for Seat ${recipient}.`);
       refresh();
     } catch (error) {
-      setStatus(error instanceof Error ? error.message : "The message could not be sent.");
+      setStatus(errorMessage(error, "The message could not be sent."));
     } finally {
       setSending(false);
     }
@@ -132,6 +133,7 @@ function TableTalk({ gameId }: { gameId: string }) {
 
 function ActiveTableEmotes({ gameId, viewerId, seat, seats, meridian, onSeatEmotes, onFigures, deckFigure,
   compact, onPreviewLayout, avatarMenu }: TableEmoteProps) {
+  const figures = availableFigures(useKeeperAccess(viewerId));
   const url = "/api/v1/games/" + gameId + "/emotes";
   const muteKey = "quorune:muted-table-emotes:" + viewerId + ":" + gameId;
   const [muted, setMuted] = useState(() => storedMutes(muteKey));
@@ -239,9 +241,10 @@ function ActiveTableEmotes({ gameId, viewerId, seat, seats, meridian, onSeatEmot
   if (!feed?.available) return null;
   const canSend = Boolean(seat && feed.can_send);
   const choice=seat ? feed.figures?.[seat] : undefined;
-  const figure=seat ? isFigure(choice) ? choice : deckFigure ?? defaultFigure(seat) : undefined;
+  const selected = isFigure(choice) ? choice : deckFigure;
+  const figure = seat ? selected && figures.includes(selected) ? selected : defaultFigure(seat) : undefined;
   async function selectFigure(value: string) {
-    if (sending || pendingSend.current || !canSend || !seat || !isFigure(value)) return false;
+    if (sending || pendingSend.current || !canSend || !seat || !isFigure(value) || !figures.includes(value)) return false;
     const controller = new AbortController();
     pendingSend.current = controller;
     setSending(true);
@@ -318,7 +321,7 @@ function ActiveTableEmotes({ gameId, viewerId, seat, seats, meridian, onSeatEmot
       <select aria-label="Your figure" value={figure} disabled={sending} onChange={event=>void selectFigure(event.target.value)}>
         {figures.map(id=><option value={id} key={id}>{roster[id].name}</option>)}
       </select><button type="button" className="link-button" onClick={()=>setStudio(true)}>Preview</button></label>}
-    {previewOpen && figure && createPortal(<Suspense fallback={null}><FigureStudio current={figure}
+    {previewOpen && figure && createPortal(<Suspense fallback={null}><FigureStudio current={figure} figures={figures}
       choose={selectFigure} close={()=>setStudio(false)}/></Suspense>,
       document.querySelector(".game-shell") ?? document.body)}
     <details className="table-emote-menu">

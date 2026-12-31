@@ -4,7 +4,6 @@ from quorune.rules.capabilities import read_capability_registry_document
 
 from pathlib import Path
 from copy import deepcopy
-from dataclasses import replace
 import json
 import tempfile
 from types import SimpleNamespace
@@ -12,7 +11,7 @@ import unittest
 from unittest import mock
 
 from common import ROOT
-from quorune.carddb import CardDatabase,CardRecord
+from quorune.carddb import CardRecord
 from quorune.rules.capabilities import load_default_capability_registry,CapabilityRegistry,capability_dependencies_for_node
 from quorune.oracle_ir import compile_oracle_card,register_generated_programs
 from quorune.card_programs import bind_card_program_runtime
@@ -237,7 +236,7 @@ class FixedEntwineRuntimeTests(unittest.TestCase):
         expected={"Rain of Rust","Mirage Mockery","Abuna's Chant","Dream's Grip","Flourishing Strike",
             "Roar of the Kha","One Dozen Eyes","Unbounded Potential","Reap and Sow","Barbed Lightning","Goblin War Party",
             "Gravedig","Twisted Reflection","Tooth and Nail","Temporal Cascade","Journey of Discovery",
-            "Savage Beating","Wail of the Nim","Plunge into Darkness"}
+            "Savage Beating","Wail of the Nim","Plunge into Darkness","Road of Return"}
         for raw in json.loads(FIXTURE.read_text(encoding='utf-8'))['cards']:
             if 'Entwine' not in raw.get('keywords',[]):continue
             with self.subTest(name=raw['name']):

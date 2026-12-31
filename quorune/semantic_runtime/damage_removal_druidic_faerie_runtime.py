@@ -17,9 +17,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from ..characteristic_evaluation import type_parts
-from .context import SemanticNodeError
-from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
+from .effect_source_binding import bind_controller_source_fields as _bind_source_fields
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -64,44 +62,48 @@ P2_B6_17_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 
 
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
+from .state_access import current_turn_sequence_strict as _current_turn_sequence
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
 
 
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_2de45d10 as _card_by_object_id_or_ref
+from .card_lookup import card_by_key_or_ref as _card_by_object_id_or_ref
 
 
-from .semantic_runtime_helpers_01 import shared_card_record_for_371592cf as _card_record_for
 
 
-from .semantic_runtime_helpers_02 import shared_card_type_line_57c22133 as _card_type_line
+from .card_type_queries import card_type_line_ann_rec_name as _card_type_line
 
 
 def _card_types_and_subtypes(host_or_query: Any, card: Any) -> tuple[set[str], set[str]]:
-    types: set[str] = set()
-    subtypes: set[str] = set()
+    if card is None:
+        return set(), set()
+    types_out: set[str] = set()
+    subs_out: set[str] = set()
     tl = _card_type_line(host_or_query, card)
     if tl:
-        t, st, _ = type_parts(tl)
-        types.update(t)
-        subtypes.update(st)
+        t_p, s_p, _ = type_parts(tl)
+        types_out.update(t.lower() for t in t_p)
+        subs_out.update(st.lower() for st in s_p)
     ann = getattr(card, "annotations", None)
     if isinstance(ann, Mapping):
-        ann_types = ann.get("types")
-        if isinstance(ann_types, (list, tuple, set, frozenset)):
-            types.update(str(v).lower() for v in ann_types)
-        ann_subtypes = ann.get("subtypes")
-        if isinstance(ann_subtypes, (list, tuple, set, frozenset)):
-            subtypes.update(str(v).lower() for v in ann_subtypes)
-    return types, subtypes
+        for k, target in (("types", types_out), ("subtypes", subs_out)):
+            raw = ann.get(k)
+            if isinstance(raw, (list, tuple, set, frozenset)):
+                for item in raw:
+                    val = str(item).strip().lower()
+                    if val:
+                        target.add(val)
+    return types_out, subs_out
 
 
-from .semantic_runtime_helpers_02 import shared_ensure_stats_list_87463cd5 as _ensure_stats_list
+def _ensure_stats_list(pstate: Any, key: str) -> list[dict[str, Any]]:
+    from ..effect_runtime.state_and_permissions import ensure_stats_list
+
+    return ensure_stats_list(pstate, key, check_is_dict=False)
 
 
 def _ensure_annotations_list(state: Any) -> list[dict[str, Any]]:
@@ -115,17 +117,19 @@ def _ensure_annotations_list(state: Any) -> list[dict[str, Any]]:
     return []
 
 
-from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
+from .event_logging import log_sink_event as _log_event
 
 
-from .semantic_runtime_helpers_01 import shared_is_battlefield_permanent_dba5647e as _is_battlefield_permanent
+from .state_access import is_battlefield_permanent as _is_battlefield_permanent
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
+from ..characteristic_evaluation import type_parts
+from ..object_query import is_battlefield_creature
 
 
 def _is_legal_battlefield_creature(host_or_query: Any, card: Any) -> bool:
-    if not _is_battlefield_permanent(card):
-        return False
-    types, _ = _card_types_and_subtypes(host_or_query, card)
-    return "creature" in types
+    return is_battlefield_creature(
+        host_or_query, card, types_fn=_card_types_and_subtypes
+    ) if _is_battlefield_permanent(card) else False
 
 
 def _is_graveyard_card_of_type(
@@ -146,49 +150,34 @@ def _is_graveyard_card_of_type(
 
 
 def _move_card_zone(sink: Any, card: Any, dest_zone: str, actor: str) -> None:
-    """Move ``card`` to ``dest_zone`` under its owner using ZoneTransitionOwner when available."""
-    state = _resolve_state(sink)
-    oid = str(getattr(card, "object_id", ""))
-    owner = str(getattr(card, "owner", None) or actor)
-    old_zone = str(getattr(card, "zone", "") or "")
-    old_controller = str(getattr(card, "controller", None) or owner)
-
-    if callable(getattr(sink, "move_card", None)):
-        from ..zone_transitions import ZoneTransitionOwner
-
-        ZoneTransitionOwner(sink).move_card(oid, dest_zone, controller=owner)
+    if card is None:
         return
-
-    players = getattr(state, "players", {}) or {}
-    if old_zone and old_controller in players:
-        src_zone = players[old_controller].zones.get(old_zone, [])
-        if oid in src_zone:
-            src_zone.remove(oid)
-    elif old_zone:
-        for p in players.values():
-            src_zone = p.zones.get(old_zone, [])
-            if oid in src_zone:
-                src_zone.remove(oid)
-                break
-    dest_player = players.get(owner)
-    if dest_player is not None:
-        dest_list = dest_player.zones.setdefault(dest_zone, [])
-        if oid not in dest_list:
-            dest_list.append(oid)
-    card.zone = dest_zone
-    card.controller = owner
-    if dest_zone != "battlefield":
-        card.tapped = False
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return
+    owner = str(getattr(card, "owner", None) or actor)
+    dest_seat = actor if dest_zone == "battlefield" else owner
+    dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
+            object_id=oid,
+            destination=dest_zone,
+            controller=dest_seat or None,
+            tapped=False,
+        ),
+    )
 
 
 def extract_x_value(item: Any, effect: Mapping[str, Any]) -> int:
     """Extract non-negative X value from effect or stack item context (CR 107.1b / 107.3)."""
-    for source in (effect, getattr(item, "context", None)):
-        if isinstance(source, Mapping):
+    for mapping in (effect, getattr(item, "context", None)):
+        if isinstance(mapping, Mapping):
             for key in ("x_value", "x", "chosen_x"):
-                raw = source.get(key)
-                if isinstance(raw, int) and not isinstance(raw, bool):
-                    return max(0, raw)
+                if key in mapping:
+                    val = mapping.get(key)
+                    if type(val) is int:
+                        return max(0, val)
     return 0
 
 

@@ -151,17 +151,15 @@ class GroupedNonrepeatingCompilerTests(unittest.TestCase):
             self.assertEqual(new,copy_reference_snapshot(host,item,TokenCopyRecipeSpec(origin='target'),target_index=1))
 
     def test_verified_child_or_modal_capability_withdrawal_withholds_the_complete_program(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from scripts.update_capability_evidence import discover_tests
         source=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         known=set(discover_tests(ROOT).values())
         for cap in ('choice.modal.fixed_nonrepeating','damage.creature_power.fixed_interaction','continuous.resolution.fixed_stat_multiplier'):
             raw=deepcopy(source);next(r for r in raw['capabilities'] if r['id']==cap).update(status='blocked',blockers=['Withheld for modal ownership witness'])
-            registry=CapabilityRegistry(raw);index=build_index(registry_value=raw,declaration_source=declarations,discovered_test_ids=known)
-            registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+            registry = build_verified_capability_registry(raw, declaration_source=declarations, discovered_test_ids=known)
             self.assertNotEqual('exact',compile_oracle_card(records.card_record(TEXT),capability_registry=registry,capability_profile='commander_review').status)
             self.assertEqual('exact',compile_oracle_card(records.card_record('You gain 2 life.'),capability_registry=registry,capability_profile='commander_review').status)
 

@@ -25,6 +25,15 @@ from quorune.rules.evidence_storage import read_evidence_document
 
 ROOT = Path(__file__).resolve().parents[1]
 
+if __package__:
+    from .tooling_io import read_json
+else:
+    import sys as _sys
+    _scripts_dir = str(Path(__file__).resolve().parent)
+    if _scripts_dir not in _sys.path:
+        _sys.path.insert(0, _scripts_dir)
+    from tooling_io import read_json
+
 
 def audit_owner_references(root, rules, capabilities):
     """Resolve navigation links independently of conformance or admission status."""
@@ -166,7 +175,7 @@ def registration_evidence(row, capabilities, declarations, known):
 
 def audit(profile):
     def read(path):
-        return json.loads((ROOT / path).read_text(encoding="utf-8"))
+        return read_json(ROOT / path)
 
     index = read("rules/rule-index.json")
     corpus = read("rules/conformance-cases.json")

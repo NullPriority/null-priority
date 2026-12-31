@@ -22,64 +22,52 @@ Covers:
 
 from __future__ import annotations
 
-from tests import p2_session_fixture as p2_session
 
-import copy
-from dataclasses import replace
 import json
 from pathlib import Path
-import re
 import unittest
+
+import scenario_protocol_fixture as scenario
+from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_teardown
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 from tests.common import resolve_pinned_card_db
 
-import _quorune_rules_native
 from quorune.carddb import CardDatabase, CardRecord
-from quorune.compiler.program_generation import register_generated_programs
 from quorune.damage import damage_proposal, resolve_damage_batch
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, IdentitySnapshot
+from quorune.model import CardInstance
 from quorune.oracle_ir import compile_oracle_card
 from quorune.projection import ProjectionCursor, StateProjector
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import (
     CapabilityRegistry,
     load_default_capability_registry,
-    read_capability_registry_document,
 )
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_runtime import default_semantic_handler_registry
 from quorune.semantic_runtime.tokens_counters_girl_master_runtime import (
     BODY_THIEF_CAPABILITY,
     BODY_THIEF_OP,
-    BODY_THIEF_RUNTIME_DEPS,
     GIRL_CH1_CAPABILITY,
     GIRL_CH1_OP,
-    GIRL_CH1_RUNTIME_DEPS,
     GIRL_CH2_CAPABILITY,
     GIRL_CH2_OP,
-    GIRL_CH2_RUNTIME_DEPS,
     GIRL_CH3_CAPABILITY,
     GIRL_CH3_DELAY_FIELD,
     GIRL_CH3_OP,
-    GIRL_CH3_RUNTIME_DEPS,
     GIRL_HORSE_STATIC_KEY,
-    GIRL_NAME,
     GIRL_NOBLE_SACRIFICE_KEY,
     GIRL_NOBLE_UPKEEP_KEY,
     GIRL_ORACLE_ID,
     MAKE_THEM_PAY_CAPABILITY,
     MAKE_THEM_PAY_OP,
     MAKE_THEM_PAY_OPPONENT_OP,
-    MAKE_THEM_PAY_RUNTIME_DEPS,
     MAKE_THEM_PAY_VILLAINOUS_OP,
     MASTER_FORMED_COPY_CAPABILITY,
     MASTER_FORMED_COPY_KEY,
-    MASTER_FORMED_COPY_RUNTIME_DEPS,
-    MASTER_FORMED_NAME,
     MASTER_FORMED_ORACLE_ID,
-    MASTER_GALLIFREY_NAME,
     MASTER_GALLIFREY_ORACLE_ID,
     P2_B2_18_OPS,
     ensure_girl_horse_static_program,
@@ -90,6 +78,9 @@ from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
 from quorune.zone_transitions import ZoneTransitionOwner
 from quorune.zone_trigger_events import ZoneTransitionKind
+from tests.capability_registry_support import integrated_registry as _integrated_registry
+from session_fixture_support import build_predicate_promoted_session
+from tests.engine_card_fixture_support import attach_engine_record_card
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -98,65 +89,43 @@ _FRAGMENT_PATH = _ROOT / "local" / "cap-fragments" / "p2_sb_33.json"
 _TARGET_ORACLE_IDS = (GIRL_ORACLE_ID, MASTER_FORMED_ORACLE_ID, MASTER_GALLIFREY_ORACLE_ID)
 
 
-def _integrated_registry() -> CapabilityRegistry:
-    """Use the integrated registry with its real dependencies and evidence."""
-    from quorune.rules.capabilities import load_default_capability_registry
-    return load_default_capability_registry()
-
-
 def _is_sb33_program(prog) -> bool:
     if any(
         (isinstance(e, dict) or hasattr(e, "get")) and e.get("op") in P2_B2_18_OPS
         for e in (prog.effects or ())
     ):
         return True
-    return MASTER_FORMED_COPY_CAPABILITY in (prog.capability_dependencies or ())
+    return (prog.key in {GIRL_NOBLE_UPKEEP_KEY, GIRL_NOBLE_SACRIFICE_KEY, GIRL_HORSE_STATIC_KEY}
+            or MASTER_FORMED_COPY_CAPABILITY in (prog.capability_dependencies or ()))
 
 
 def _build_session(db: CardDatabase, seed: int = 33001) -> tuple[CommanderSession, CapabilityRegistry]:
-    deck = DeckDefinition(
-        "P2 SB33 Test",
-        [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 40)],
-        ["Isamaru, Hound of Konda"],
-    )
-    decks = {"A": deck, "B": deck, "C": deck, "D": deck}
     default_reg = load_default_capability_registry()
     trusted_reg = _integrated_registry()
-    sem = SemanticRegistry()
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
-    register_generated_programs(
+
+    def _pre_promote(sem: SemanticRegistry) -> None:
+        chapter_one, = sem.programs_for_oracle(GIRL_ORACLE_ID, event="saga.chapter.1")
+        chapter_two, = sem.programs_for_oracle(GIRL_ORACLE_ID, event="saga.chapter.2")
+        ensure_girl_noble_vanishing_programs(sem, chapter_one)
+        ensure_girl_horse_static_program(sem, chapter_two)
+        ensure_master_formed_anew_copy_program(sem)
+
+    session = build_predicate_promoted_session(
         db,
-        sem,
         records,
-        trust_level="provisional",
+        deck_name="P2 SB33 Test",
+        seed=seed,
         capability_registry=default_reg,
-        capability_profile="commander_review",
+        pre_promote=_pre_promote,
+        promote_predicate=lambda prog: prog.oracle_id in _TARGET_ORACLE_IDS and _is_sb33_program(prog),
+        extra_trust_keys=(
+            GIRL_NOBLE_UPKEEP_KEY,
+            GIRL_NOBLE_SACRIFICE_KEY,
+            GIRL_HORSE_STATIC_KEY,
+            MASTER_FORMED_COPY_KEY,
+        ),
     )
-    ensure_girl_noble_vanishing_programs(sem)
-    ensure_girl_horse_static_program(sem)
-    ensure_master_formed_anew_copy_program(sem)
-
-    target_keys: set[str] = {
-        GIRL_NOBLE_UPKEEP_KEY,
-        GIRL_NOBLE_SACRIFICE_KEY,
-        GIRL_HORSE_STATIC_KEY,
-        MASTER_FORMED_COPY_KEY,
-    }
-    for oid in _TARGET_ORACLE_IDS:
-        for prog in list(sem.programs_for_oracle(oid)):
-            if _is_sb33_program(prog):
-                closure = dict(prog.capability_closure or {})
-                closure["trusted"] = True
-                closure["blockers"] = []
-                sem.put(replace(prog, trust_level="trusted", requires_arbiter=False, capability_closure=closure))
-                target_keys.add(prog.key)
-
-    config = GameConfig(seed=seed)
-    engine = CommanderEngine.create(db, decks, first_player="A", config=config, semantics=sem)
-
-    p2_session.trust_program_keys(engine, target_keys)
-    session = CommanderSession._from_opening(db, decks, engine)
-    p2_session.finish_declared_mulligans(session)
     return session, trusted_reg
 
 
@@ -169,31 +138,17 @@ def _attach_card(
     ref: str | None = None,
     is_token: bool = False,
 ) -> CardInstance:
-    if not hasattr(engine, "_p2_sb33_seq"):
-        engine._p2_sb33_seq = 0  # type: ignore[attr-defined]
-    engine._p2_sb33_seq += 1  # type: ignore[attr-defined]
-    object_id = f"sb33obj{engine._p2_sb33_seq:08d}"  # type: ignore[attr-defined]
-    safe_name = re.sub(r"[^a-z0-9]+", "-", record.name.lower()).strip("-")
-    card_ref = ref or f"{seat}-{safe_name}-{object_id[-6:]}"
-    is_public = zone in {"battlefield", "graveyard", "exile", "command", "stack"}
-    card = CardInstance(
-        initial_identity=IdentitySnapshot.capture(record),
-        object_id=object_id,
-        ref=card_ref,
-        oracle_id=record.oracle_id,
-        printed_name=record.name,
-        owner=seat,
-        controller=seat,
-        zone=zone,
+    return attach_engine_record_card(
+        engine,
+        record,
+        seat,
+        zone,
+        seq_attr="_p2_sb33_seq",
+        id_format="sb33obj{seq:08d}",
+        ref_suffix_mode="id_suffix6",
+        ref=ref,
         is_token=is_token,
-        known_to=list(engine.seats) if is_public else [seat],
-        revealed_to=list(engine.seats) if is_public else [],
-        entered_battlefield_turn_sequence=max(0, engine.state.turn_sequence - 1) if zone == "battlefield" else None,
     )
-    engine.state.cards[object_id] = card
-    if zone in engine.state.players[seat].zones:
-        engine.state.players[seat].zones[zone].append(object_id)
-    return card
 
 
 def _pass_all_priority(
@@ -202,18 +157,14 @@ def _pass_all_priority(
     *,
     stop_stack_len: int = 0,
 ) -> None:
-    for _ in range(max_steps):
-        dec = session.state.pending_decision
-        if dec is None or dec.kind != "priority":
-            return
-        if len(session.state.stack) <= stop_stack_len and not session.state.pending_trigger_batches:
-            return
-        principals = session.pending_principals()
-        if not principals:
-            return
-        res = session.act(principals[0], {"action_id": "pass"})
-        if not res.ok:
-            raise AssertionError(f"pass failed for {principals[0]}: {res}")
+    from runtime_assertion_support import pass_all_priority
+
+    pass_all_priority(
+        session,
+        max_steps=max_steps,
+        stop_stack_len=stop_stack_len,
+        check_trigger_batches_on_stop=True,
+    )
 
 
 def _flush_triggers_and_resolve(session: CommanderSession, max_steps: int = 40) -> None:
@@ -324,10 +275,302 @@ class P2Sb33RegistrationAndSpecTests(unittest.TestCase):
         self.assertEqual(len(frag["capabilities"]), 6)
 
 
-class P2Sb33GirlInFireplaceTests(unittest.TestCase):
+class P2Sb33GirlInFireplaceTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
+        from common import resolve_pinned_card_db
+        from quorune.deck import DeckDefinition, DeckEntry
+        from quorune.rules.capabilities import load_default_capability_registry
+
         cls.db = CardDatabase(resolve_pinned_card_db())
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Registered ability", [
+            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
+        ], ["Isamaru, Hound of Konda"])
+
+    tearDownClass = native_database_teardown(temporary_attribute=None)
+
+    def test_registered_lore_form_matches_direct_compile_and_reload(self):
+        from tempfile import TemporaryDirectory
+
+        from common import register_current_fixture_programs
+        from quorune.card_programs.adapters import compile_card_program
+        from quorune.util import stable_json
+
+        record = self.db.lookup("The Girl in the Fireplace", fuzzy=False)
+        args = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        direct = compile_card_program(self.db, record, trust_level="trusted", **args)
+        self.assertEqual("capability_closed", direct.trust_closure["trust_basis"])
+        self.assertFalse(direct.residuals)
+        self.assertCountEqual((
+            "static:front:intrinsic-entry-lore", "trigger:front:n2", "trigger:front:n3", "trigger:front:n4",
+            "trigger:front:n2:granted:token:1", "trigger:front:n2:granted:token:2", "static:front:n3:token:1",
+        ), [p.ability_id for p in direct.abilities])
+        form, = (p for p in direct.abilities if p.event == "intrinsic_entry")
+        self.assertEqual({
+            "kind": "intrinsic_entry_counter", "required_type": "saga", "rule_id": "714.3a",
+            "counter_name": "lore", "amount": 1,
+        }, form.provenance["card_form_descriptor"])
+        self.assertFalse(form.effects or form.handlers)
+
+        def wire(programs):
+            return sorted(stable_json(p.to_dict()) for p in programs)
+
+        expected = wire(direct.abilities)
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "registry.json"
+            cold = SemanticRegistry(path)
+            register_current_fixture_programs(self.db, cold, (record,), capability_registry=self.registry)
+            snapshot = cold.card_program_for_oracle(GIRL_ORACLE_ID).to_dict()
+            cold.save()
+            for registry in (cold, SemanticRegistry(path)):
+                with self.subTest(reloaded=registry is not cold):
+                    # Inspect the saved group before any registration could conceal a missing form.
+                    self.assertEqual(expected, wire(registry.programs_for_oracle(GIRL_ORACLE_ID)))
+                    self.assertEqual(snapshot, registry.card_program_for_oracle(GIRL_ORACLE_ID).to_dict())
+                    register_current_fixture_programs(self.db, registry, (record,), capability_registry=self.registry)
+                    self.assertEqual(expected, wire(registry.programs_for_oracle(GIRL_ORACLE_ID)))
+                    again = compile_card_program(
+                        self.db, record, semantic_registry=registry, trust_level="trusted", **args,
+                    )
+                    self.assertEqual(expected, wire(again.abilities))
+
+    def test_registered_lore_form_requires_every_current_chapter_and_grant(self):
+        from dataclasses import replace
+
+        from common import register_current_fixture_programs
+        from quorune.card_programs.adapters import compile_card_program, retain_card_form_programs
+        from quorune.util import stable_json
+
+        record = self.db.lookup("The Girl in the Fireplace", fuzzy=False)
+        args = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        ir = compile_oracle_card(record, **args)
+        direct = compile_card_program(self.db, record, trust_level="trusted", **args)
+        form, = (p for p in direct.abilities if p.event == "intrinsic_entry")
+        ordinary = tuple(p for p in direct.abilities if p is not form)
+        chapter, = (p for p in ordinary if p.event == "saga.chapter.3")
+        grant, = (p for p in ordinary if p.key == GIRL_HORSE_STATIC_KEY)
+        stale = replace(grant, provenance={**grant.provenance, "source_rulings_hash": "0" * 64})
+        altered = tuple(stale if p is grant else p for p in ordinary)
+        partial = tuple(p for p in ordinary if p is not grant)
+        for case, lowered, stored in (
+            ("missing chapter", tuple(p for p in ordinary if p is not chapter), ordinary),
+            ("stale grant", altered, ordinary),
+            ("stored stale grant", ordinary, altered),
+            ("stored partial", ordinary, partial),
+            ("duplicate chapter", (*partial, chapter), ordinary),
+        ):
+            with self.subTest(case=case):
+                registry = SemanticRegistry(include_builtin_packs=False)
+                for program in stored:
+                    registry.put(program)
+                before = stable_json({p.key: p.to_dict() for p in stored})
+                retain_card_form_programs(self.db, record, ir, registry, lowered, **args)
+                self.assertEqual(before, stable_json({
+                    p.key: p.to_dict() for p in registry.programs_for_oracle(GIRL_ORACLE_ID)
+                }))
+
+        for prior, retain in ((ordinary, True), (partial, False), (altered, False)):
+            with self.subTest(count=len(prior), retain=retain):
+                registry = SemanticRegistry(include_builtin_packs=False)
+                for program in prior:
+                    registry.put(program)
+                register_current_fixture_programs(self.db, registry, (record,), capability_registry=self.registry)
+                self.assertEqual(retain, registry.get(form.key) is not None)
+                for program in prior:
+                    self.assertEqual(program.to_dict(), registry.get(program.key).to_dict())
+
+    def _chapter_game(self, chapter):
+        game = self.session(12760500 + chapter)
+        saga = self.add(game.engine, "The Girl in the Fireplace", zone="hand")
+        scenario.prepare_checkpoint(self, game, saga, mana={"C": 2, "W": 1})
+        pinned = game.engine.semantics.card_program_for_oracle(GIRL_ORACLE_ID).fingerprint
+        for key in (GIRL_NOBLE_UPKEEP_KEY, GIRL_NOBLE_SACRIFICE_KEY, GIRL_HORSE_STATIC_KEY):
+            child = game.engine.semantics.get(key)
+            self.assertTrue(game.engine.semantic_program_is_current_trusted(child))
+            self.assertEqual(GIRL_ORACLE_ID, child.oracle_id)
+            self.assertIs(child.provenance.get("granted_only"), True)
+        self.cast(game, "A", saga)
+        self.resolve_top(game)
+        self.assertEqual(1, game.state.cards[saga.object_id].counters.get("lore"))
+        self.assertEqual(1, self.trigger_count(game, saga))
+        self.assertIsNone(self.resolve(game))
+        noble, = (c for c in game.state.cards.values() if c.zone == "battlefield" and c.is_token
+                  and "Noble" in game.engine._effective_card_data(c)["type_line"])
+        self.assertEqual(3, noble.counters.get("time"))
+        for n in range(2, chapter + 1):
+            self.enter_owner_upkeep(game)
+            self.assertIsNone(self.resolve(game))
+            self.assertEqual(4 - n, game.state.cards[noble.object_id].counters.get("time"))
+            self.until(game, lambda g: g.state.phase == "precombat_main" and bool(g.state.stack))
+            current = game.state.cards[saga.object_id]
+            self.assertEqual(("battlefield", n), (current.zone, current.counters.get("lore")))
+            self.assertEqual(1, self.trigger_count(game, current))
+            self.assertIsNone(self.resolve(game))
+        self.assertEqual(pinned, game.engine.semantics.card_program_for_oracle(GIRL_ORACLE_ID).fingerprint)
+        return game, saga, noble
+
+    def test_registered_token_chapters_require_their_own_quoted_grants(self):
+        from dataclasses import replace
+        from types import SimpleNamespace
+        from quorune.semantic_runtime.context import SemanticNodeError
+        from quorune.semantic_runtime import tokens_counters_girl_master_runtime as tokens
+
+        game, _, _ = self._chapter_game(2)
+        registry = game.engine.semantics
+        chapter_one, = registry.programs_for_oracle(GIRL_ORACLE_ID, event="saga.chapter.1")
+        chapter_two, = registry.programs_for_oracle(GIRL_ORACLE_ID, event="saga.chapter.2")
+        self.assertEqual((GIRL_NOBLE_UPKEEP_KEY, GIRL_NOBLE_SACRIFICE_KEY),
+                         ensure_girl_noble_vanishing_programs(registry, chapter_one))
+        self.assertEqual(GIRL_HORSE_STATIC_KEY, ensure_girl_horse_static_program(registry, chapter_two))
+        for parent, wrong, key, check, definition in (
+            (chapter_one, chapter_two, GIRL_NOBLE_UPKEEP_KEY, ensure_girl_noble_vanishing_programs, tokens._NOBLE),
+            (chapter_one, chapter_two, GIRL_NOBLE_SACRIFICE_KEY, ensure_girl_noble_vanishing_programs, tokens._NOBLE),
+            (chapter_two, chapter_one, GIRL_HORSE_STATIC_KEY, ensure_girl_horse_static_program, tokens._HORSE),
+        ):
+            with self.subTest(child=key):
+                child = registry.get(key)
+                with self.assertRaises(SemanticNodeError):
+                    check(registry, wrong)
+                with self.assertRaises(SemanticNodeError):
+                    check(registry, replace(parent, effects=wrong.effects))
+                for altered in ({"quantity": True}, {"name": "Foreign Token"}, {"p2_b2_18_version": True}):
+                    with self.assertRaises(SemanticNodeError):
+                        definition.require_instruction({**parent.effects[0], **altered}, "A")
+                for changed in (
+                    None, registry.get(GIRL_HORSE_STATIC_KEY if parent is chapter_one else GIRL_NOBLE_UPKEEP_KEY),
+                    replace(child, oracle_id="unrelated-supplier"),
+                    replace(child, ability_id=parent.ability_id),
+                    replace(child, event_condition=parent.event_condition),
+                    replace(child, provenance={**child.provenance, "granted_only": False}),
+                    replace(child, provenance={**child.provenance, "semantic_hash": "unrelated"}),
+                    replace(child, provenance={**child.provenance, "source_span": wrong.provenance["source_span"]}),
+                    replace(child, handlers=[]) if parent is chapter_two else replace(child, effects=[]),
+                ):
+                    lookup = SimpleNamespace(get=lambda slot: changed if slot == key else registry.get(slot))
+                    with self.assertRaises(SemanticNodeError):
+                        check(lookup, parent)
+        self.replay(game, load=True)
+
+    def test_registered_saga_order_lore_and_final_sacrifice(self):
+        game, saga, _ = self._chapter_game(3)
+        self.assertEqual("graveyard", game.state.cards[saga.object_id].zone)
+        watch, = (v for v in game.state.delayed_triggers if GIRL_CH3_DELAY_FIELD in v.condition)
+        self.assertEqual("A", watch.controller)
+        self.assertFalse(watch.once)
+        self.assertEqual(game.state.turn_sequence, watch.expires_turn_sequence)
+        self.replay(game, load=True)
+
+    def test_registered_noble_vanishing_and_damage_prevention(self):
+        game, _, noble = self._chapter_game(1)
+        bolt = self.add(game.engine, "Lightning Bolt", seat="B", zone="hand")
+        game.state.players["B"].mana_pool["R"] = 1
+        self.checkpoint(game)
+        self.cast(game, "B", bolt, [noble.ref])
+        self.assertIsNone(self.resolve(game))
+        token = game.state.cards[noble.object_id]
+        self.assertEqual(("battlefield", 0, 3), (token.zone, token.marked_damage, token.counters["time"]))
+        self.assertEqual([1, 1], [game.engine._numeric_stat(token.object_id, v) for v in ("power", "toughness")])
+        self.enter_owner_upkeep(game)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(2, game.state.cards[noble.object_id].counters["time"])
+        self.replay(game, load=True)
+
+    def test_registered_horse_live_doctor_evasion(self):
+        game, _, _ = self._chapter_game(2)
+        horse, = (c for c in game.state.cards.values() if c.zone == "battlefield" and c.is_token
+                  and "Horse" in game.engine._effective_card_data(c)["type_line"])
+        own = self.add(game.engine, "The Tenth Doctor", ref="own-doctor")
+        other = self.add(game.engine, "The Tenth Doctor", ref="other-doctor", seat="B")
+        ordinary = self.add(game.engine, "Grizzly Bears")
+        remove = self.add(game.engine, "Unsummon", zone="hand")
+        self.prepare(game, mana={"U": 1})
+        self.checkpoint(game)
+
+        def evasion(card):
+            return "Horsemanship" in game.engine._effective_card_data(game.state.cards[card.object_id])["keywords"]
+
+        self.assertEqual([True, False, False], [evasion(c) for c in (own, other, ordinary)])
+        self.assertEqual([2, 2], [game.engine._numeric_stat(horse.object_id, v) for v in ("power", "toughness")])
+        self.cast(game, "A", remove, [horse.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertFalse(evasion(own))
+        self.replay(game, load=True)
+
+    def test_registered_final_chapter_delayed_combat_and_simultaneous_time(self):
+        game, saga, noble = self._chapter_game(3)
+        clock = self.add(game.engine, "Sol Ring", ref="another-clock")
+        clock.counters["time"] = 1
+        other = self.add(game.engine, "Sol Ring", ref="foreign-clock", seat="C")
+        other.counters["time"] = 1
+        attacker = self.add(game.engine, "Grizzly Bears")
+        attacker.acquired_control_turn_count = -1
+        hand_a = self.add(game.engine, "Lightning Bolt", zone="hand", ref="saga-private-a")
+        hand_b = self.add(game.engine, "Unsummon", seat="B", zone="hand", ref="saga-private-b")
+
+        def check_views(*, pending):
+            for viewer in ("pilot:A", "pilot:B", "pilot:C", "pilot:D", "spectator"):
+                packet = game.packet(viewer, full=True)
+                visible = json.dumps(packet)
+                self.assertEqual(viewer == "pilot:A", hand_a.ref in visible, viewer)
+                self.assertEqual(viewer == "pilot:B", hand_b.ref in visible, viewer)
+                if not pending:
+                    continue
+                if viewer != "pilot:A":
+                    self.assertIsNone(packet.get("decision"), viewer)
+                    continue
+                decision = packet["decision"]
+                self.assertEqual("semantic.choice", decision["kind"])
+                self.assertEqual("time_travel", decision["ctx"]["operation"])
+                self.assertCountEqual([clock.ref, noble.ref], decision["ctx"]["options"])
+                self.assertNotIn(other.ref, json.dumps(decision))
+                self.assertNotIn('"_subjects"', json.dumps(decision))
+
+        self.prepare(game, mana={})
+        self.checkpoint(game)
+        self.attack(game, [(attacker, "B")])
+        self.until(game, lambda g: g.state.pending_decision.kind == "semantic.choice")
+        self.assertEqual("graveyard", game.state.cards[saga.object_id].zone)
+        check_views(pending=True)
+        decisions = {clock.ref: "add", noble.ref: "remove"}
+        command = {"action_id": "choose", "decisions": decisions}
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:A",
+            {**command, "decisions": {**decisions, other.ref: "remove"}})
+        game = self.replay(game, load=True)
+        check_views(pending=True)
+        scenario.accepted_action(self, game.act, "pilot:A", command)
+        self.assertEqual([2, 1], [game.state.cards[c.object_id].counters["time"] for c in (clock, other)])
+        current = game.state.cards[noble.object_id]
+        self.assertEqual(("battlefield", 0), (current.zone, current.counters.get("time", 0)))
+        sacrifice, = game.state.stack
+        self.assertEqual((noble.object_id, GIRL_NOBLE_SACRIFICE_KEY, "A"),
+                         (sacrifice.source_object_id, sacrifice.semantic_key, sacrifice.controller))
+        self.assertEqual(("counter.removed", "time", 1, 0), tuple(
+            sacrifice.context[k] for k in ("event", "counter", "counter_before", "counter_after")))
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        departed = game.state.cards.get(noble.object_id)
+        self.assertTrue(departed is None or departed.zone != "battlefield")
+        game = self.replay(game, load=True)
+        check_views(pending=False)
+
+    def test_delayed_time_travel_withdrawal_and_omission(self):
+        from unittest.mock import patch
+        from quorune.semantic_runtime import tokens_counters_girl_master_runtime as owner
+
+        for cap in (GIRL_CH1_CAPABILITY, "counter.lifecycle.vanishing", GIRL_CH2_CAPABILITY,
+                    "continuous.ability.fixed_query_keyword_grant", "combat.block.horsemanship",
+                    GIRL_CH3_CAPABILITY, "keyword_action.time_travel", "counter.producer.time_travel"):
+            self.assert_shared_capability_required(GIRL_ORACLE_ID, cap)
+        original = owner.execute_girl_chapter_3_intent
+        with patch.object(owner, "execute_girl_chapter_3_intent", return_value="omitted") as omitted:
+            game, _, _ = self._chapter_game(3)
+            self.assertTrue(omitted.called)
+            self.assertFalse(any(GIRL_CH3_DELAY_FIELD in t.condition for t in game.state.delayed_triggers))
+        self.assertIs(owner.execute_girl_chapter_3_intent, original)
+        game, _, _ = self._chapter_game(3)
+        self.assertTrue(any(GIRL_CH3_DELAY_FIELD in t.condition for t in game.state.delayed_triggers))
 
     def test_compile_and_untrusted_fail_closed(self) -> None:
         from common import registry_without_capability

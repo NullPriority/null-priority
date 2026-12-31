@@ -12,10 +12,22 @@ from ..rules.source_references import source_self_permanent_type
 from ..external_entry_state_model import PERMANENT_CARD_TYPES
 
 
+_CONTROLLER_HAND_BOUNDS = {
+    "you have a card in hand": "you have 1 or more cards in hand",
+    "you have three or fewer cards in hand": "you have 3 or fewer cards in hand",
+}
+
+
 def normalize_public_condition_surface(text: str) -> str:
+    if hand := _CONTROLLER_HAND_BOUNDS.get(text.casefold()):
+        return hand
     text = re.sub(r"\bthere['’]s(?=\s)", 'there is', text, flags=re.I)
-    if text.casefold() == 'you had another creature enter the battlefield under your control this turn':
-        return 'another creature entered the battlefield under your control this turn'
+    entry = re.fullmatch(
+        r'you had (?P<subject>another creature|a land|two or more creatures) '
+        r'enter the battlefield under your control this turn', text.casefold(),
+    )
+    if entry is not None:
+        return f"{entry['subject']} entered the battlefield under your control this turn"
     source = re.fullmatch(r'(?P<subject>this [A-Za-z]+) entered this turn', text, re.I)
     if source is not None:
         kind = source_self_permanent_type(source['subject'])
@@ -25,6 +37,8 @@ def normalize_public_condition_surface(text: str) -> str:
 
 
 def fixed_condition_subject_extension(text: str, *, noncreature_subtypes: Collection[str] = ()) -> tuple[ObjectQuerySpec, bool] | None:
+    if text.casefold() == "other snow permanent":
+        return ObjectQuerySpec(zones=("battlefield",), supertypes_all=("snow",)), True
     types = '|'.join(sorted(PERMANENT_CARD_TYPES))
     intersection = re.fullmatch(rf'(?P<other>other )?(?P<left>{types}) (?P<right>{types})s?', text, re.I)
     if intersection is not None:

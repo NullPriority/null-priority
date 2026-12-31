@@ -1,14 +1,13 @@
 from __future__ import annotations
 
 """Declare per-age colors without payment, then reuse ordinary source upkeep."""
-from collections.abc import Mapping
-from ..cumulative_alternative_mana_upkeep import CumulativeAlternativeManaSpec
+from ..cumulative_upkeep_specs import CumulativeAlternativeManaSpec
 from ..fixed_effect_payment import FixedEffectPaymentSpec
 from ..source_maintenance import SourceMaintenanceSpec
 from ..replacement.immutable import FrozenMap
 from .cumulative_effect_cost_upkeep import place_upkeep_age, resolved_age_count, upkeep_source
 from .source_maintenance import _declined_source_sacrifice
-from .model import AutoContinue,ScalarChoice,SemanticChoiceCompletion,SemanticChoiceError,SemanticChoicePreparation,SemanticChoiceRequest
+from .model import ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError
 from .model import automatic_preparation, requested_preparation
 
 _PHASE={'stage','upkeep_age','color_counts'}

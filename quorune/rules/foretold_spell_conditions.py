@@ -3,11 +3,9 @@ from __future__ import annotations
 """Closed conditional result gated by the spell's sealed was_foretold cast fact."""
 
 from copy import deepcopy
-from dataclasses import dataclass
-from typing import Any, Mapping
+from typing import Mapping
 
 from ..compiler import regex_working_set as re
-from ..replacement.immutable import thaw_value
 from ..resolution_conditions import (
     RESOLUTION_CONDITION_CAPABILITY,
     RESOLUTION_CONDITION_MECHANIC,

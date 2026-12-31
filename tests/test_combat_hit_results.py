@@ -8,12 +8,10 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.combat_hit_results import CAST, DRAW, PREFIX, TEXT
 from scripts.build_test_database import build_fixture_database
 import test_combat_damage_library_access as helpers
+from fixture_db_support import attach_fixture_db_deck
 
 
 class CombatHitResults(InheritedNativeFixture, unittest.TestCase):
@@ -30,10 +28,13 @@ class CombatHitResults(InheritedNativeFixture, unittest.TestCase):
             "precons-finish-cards.json", "additional-end-step-cards.json", "combat-damage-library-access-cards.json",
             "activated-self-transform-cards.json", "crime-cards.json", "fixed-overload-cards.json",
             "defending-player-top-library-exile-cards.json")], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Combat", [DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30)], [commander])
+        attach_fixture_db_deck(
+            cls,
+            path,
+            'Combat',
+            commander='Isamaru, Hound of Konda',
+            land='Plains',
+        )
 
     def hit(self, name, key, amount):
         self.assert_requires_capability(self.db.lookup(name, fuzzy=False).oracle_id, key)

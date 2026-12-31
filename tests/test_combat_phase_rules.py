@@ -9,20 +9,19 @@ from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
-from common import reset_rules_fixture_session
-from common import ROOT, keep_all, load_assets, make_session
+from common import ROOT, load_assets
 from declaration_support import compiled_declaration_fragments
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.ability_fragments import ability_fragment_to_dict
 from quorune.aura import SimpleEnchantSpec
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import GameRuleError, TURN_STEPS
 from quorune.model import CombatState, DecisionGroup
 from quorune.record import authoritative_state_hash, checkpoint_envelope, replay_record
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
+from stack_item_support import make_rules_fixture_session
+from engine_advance_support import clear_engine_priority
+from runtime_assertion_support import assert_pilot_action_result
 
 
 class CombatPhaseRuleTests(unittest.TestCase):
@@ -33,16 +32,9 @@ class CombatPhaseRuleTests(unittest.TestCase):
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def make_session(self, seed: int, *, players: int = 2):
-        session = make_session(
-            self.db,
-            self.mishra,
-            self.zimone,
-            players=players,
-            seed=seed,
-            auto_pass_empty=False,
+        return make_rules_fixture_session(
+            self.db, self.mishra, self.zimone, players=players, seed=seed, reset_mode="base",
         )
-        keep_all(session)
-        return reset_rules_fixture_session(session)
 
     @staticmethod
     def enter_step(session, step: str) -> None:
@@ -181,9 +173,7 @@ class CombatPhaseRuleTests(unittest.TestCase):
         self.enter_step(session, "beginning_combat")
         self.assertEqual(["B", "C", "D"], engine.state.combat.defending_players)
 
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
+        clear_engine_priority(engine)
         self.enter_step(session, "declare_attackers")
         payload = engine.state.pending_decision.payload_by_actor["A"]
 
@@ -701,11 +691,7 @@ class GroupedOpponentAttackLifeTests(InheritedNativeFixture, unittest.TestCase):
     )
 
     def send(self, game, seat, command, *, valid=True):
-        before = authoritative_state_hash(game.state)
-        result = game.act(f"pilot:{seat}", command)
-        self.assertEqual(valid, result.ok, result.summary)
-        if not valid:
-            self.assertEqual(before, authoritative_state_hash(game.state))
+        return assert_pilot_action_result(self, game, seat, command, expected_ok=valid)
 
     def start(self, game, source, *, attacker="B", life=(5, 25, 40, 40)):
         self.assert_closed(game, source)

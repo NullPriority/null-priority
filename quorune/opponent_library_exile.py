@@ -8,7 +8,7 @@ from .errors import GameRuleError
 from .impulse_access import temporary_play_permission_is_current
 from .impulse_access_model import ImpulseAccessDuration
 from .opponent_library_exile_model import (
-    ATTACKING_OPPONENT_TOP_EXILE_VERSION, DAMAGED_PLAYER_PRIVATE_TOP_VERSION,
+    ATTACKING_OPPONENT_TOP_EXILE_VERSION, DAMAGED_PLAYER_PRIVATE_TOP_VERSION, SELF_DAMAGE_PRIVATE_TOP_VERSION,
     FREE_ONE_TURN_PLAY_VERSION, PRIVATE_TOP_EXILE_VERSION,
     TARGET_OPPONENT_PRIVATE_TOP_VERSION,
     validate_each_opponent_top_exile,
@@ -42,7 +42,7 @@ def apply_each_opponent_top_exile(host, effect, *, actor, operation, reason):
         from .rules.private_opponent_top_exile import apply_private_target_opponent_top_exile
 
         return apply_private_target_opponent_top_exile(host, effect, actor, reason)
-    if effect["schema_version"] == DAMAGED_PLAYER_PRIVATE_TOP_VERSION:
+    if effect["schema_version"] in (DAMAGED_PLAYER_PRIVATE_TOP_VERSION, SELF_DAMAGE_PRIVATE_TOP_VERSION):
         from .rules.private_opponent_top_exile import apply_private_damage_top_exile
 
         return apply_private_damage_top_exile(host, effect, actor, reason)
@@ -298,7 +298,8 @@ def opponent_library_exile_spend_context(state, seat, card, spend_context, *, se
             return exile_play_mana_spend_context(spend_context, seat, color_only=True)
 
     if permission and permission.get("permanent_only"):
-        from _quorune_rules_native import native_private_permanent_face
+        from .native_rules import native
+        native_private_permanent_face = native.native_private_permanent_face
         if not native_private_permanent_face(selected_type_line or ""):
             return spend_context
     if exiled_spell_any_type_payer(spend_context) == seat:
@@ -323,10 +324,27 @@ def opponent_library_exile_cast_mode(
         permission and permission.get("without_mana_cost") and not intrinsic_disturb
         and not resolving_exile_authority and not library_life_base
     )
+    competing_permission = current_opponent_library_exile_play_permission(state, seat, card) if legacy_free else None
+    independently_payable = competing_permission is not None
+    if legacy_free and competing_permission and competing_permission.get("allows_other_spell_costs") is False:
+        # Do not count a private free grant as its own printed-price alternative.
+        from .rules.private_opponent_top_exile import DURATION
+
+        if competing_permission.get("duration") == DURATION:
+            independently_payable = False
+    if legacy_free and "random_hand_exile_identity" in permission:
+        from .rules.random_hand_exile_cast import current_permission as current_hand_exile
+        if (permission["random_hand_exile_identity"] != card.logical_object_id
+                or current_hand_exile(state, seat, card) is None):
+            raise ValueError("Missing the original public hand exile permission")
+        independently_payable = bool(
+            competing_permission and competing_permission.get("allow_spell", True)
+            and not competing_permission.get("without_mana_cost")
+        )
     separately_payable = (
         legacy_free and not force_without_mana_cost and alternative_base is None
         and not permission.get("free_one_batch_id")
-        and (ordinary_private_authority or current_opponent_library_exile_play_permission(state, seat, card) is not None)
+        and (ordinary_private_authority or independently_payable)
     )
     return force_without_mana_cost or (legacy_free and not separately_payable), separately_payable
 

@@ -15,6 +15,14 @@ if __package__ in (None, ""):
 from server.admin_dashboard import record_usage
 from server.store import ServerStore
 
+if __package__:
+    from .tooling_io import read_json
+else:
+    _SCRIPTS_DIR = str(Path(__file__).resolve().parent)
+    if _SCRIPTS_DIR not in sys.path:
+        sys.path.insert(0, _SCRIPTS_DIR)
+    from tooling_io import read_json
+
 
 def identify(prompt):
     if prompt.startswith("Null Priority Commander pilot, prompt version"):
@@ -57,7 +65,7 @@ def match_game(row, games, at, data, cache):
         path = g["path"]
         if path not in cache:
             try:
-                cards = json.loads(path.read_bytes())["state"]["cards"].values()
+                cards = read_json(path)["state"]["cards"].values()
                 cache[path] = {c["ref"]: c["oracle_id"] for c in cards if c.get("oracle_id") and not c.get("is_token")}
             except (KeyError, OSError, ValueError):
                 cache[path] = {}

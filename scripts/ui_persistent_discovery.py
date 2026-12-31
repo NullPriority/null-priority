@@ -13,6 +13,7 @@ import re
 
 ROOT = Path(__file__).resolve().parents[1]
 PROJECTION = "quorune/projection.py"
+OBJECTS = "quorune/projection_objects.py"
 INSPECTION = "quorune/card_inspection_projection.py"
 DESIGNATIONS = "quorune/semantic_runtime/player_designation_projection.py"
 
@@ -23,8 +24,13 @@ OWNERS = {
         "_turn_snapshot": {"": "turn"},
         "_hand_summary": {"": "player"},
         "_stack_snapshot": {"row": "stack"},
-        "_obj": {"obj": "card", "": "card"},
         "_emblem_display": {"result": "card"},
+    },
+    OBJECTS: {
+        "project_object": {"obj": "card", "": "card"},
+        "_populate_visible_object": {"obj": "card"},
+        "_populate_face_down_object": {"obj": "card"},
+        "_populate_object_counters_and_relations": {"obj": "card"},
     },
     INSPECTION: {
         "_add_activation_rows": {"obj": "card"},
@@ -118,7 +124,7 @@ ALTERNATES = {
                              "The held draw deliberately has no characteristics. Show only its hold status."),
     "game.over": ("lifecycle", "web/src/table/session/SessionBanners.tsx", 'lifecycle?.status === "complete"',
                   "The completion banner follows the released lifecycle."),
-    "game.winner": ("lifecycle", "web/src/table/session/SessionBanners.tsx", "lifecycle.winner",
+    "game.winner": ("lifecycle", "web/src/tabletop/MatchResult.tsx", "const { winner, draw, seat } = lifecycle",
                     "The lifecycle distinguishes a draw from a winning seat."),
     "state.rev": ("transport", "web/src/protocol.ts", "viewRevision: packet.view_revision",
                   "The browser uses the authorized packet revision."),
@@ -161,7 +167,7 @@ LIMITS = {
     "card.characteristics": "Empty reserved mask on a held draw. No card text or identity may be derived from it.",
     "card.cmd_id": "Stable designation for matching damage. Display the projected owner, not an internal key.",
     "turn.passes": "Seat sequence since the last action. Never infer a pending capability or phase advance.",
-    "game.winner": "GameSessionHost consumes the separate lifecycle winner. No direct snapshot reader established.",
+    "game.winner": "MatchResult consumes the separate lifecycle winner. No direct snapshot reader established.",
     "game.over": "The session uses lifecycle status. The projected game flag is distinct.",
     "state.rev": "Packet viewRevision is a separate protocol field. Do not derive command authority from this key.",
     "card.colors": "Used in landing motion. This alone does not establish a readable text display.",

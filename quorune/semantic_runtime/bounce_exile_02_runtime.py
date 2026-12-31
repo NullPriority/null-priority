@@ -7,17 +7,22 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from ..replacement.immutable import FrozenMap, thaw_value
+from ..replacement.immutable import FrozenMap
 from ..rules.p2_common import mana_value_from_cost
-from .context import ReadOnlyHandlerContext, SemanticNodeError
+from .context import ReadOnlyHandlerContext, SemanticNodeError, shared_require_version_flag
+from .effect_source_binding import bind_raw_actor_source_ref as shared_bind_raw_actor_source_ref
 from .intents import IntentPlan
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
-from .semantic_runtime_helpers_02 import shared_card_by_ref_ed11a9b8 as _card_by_ref
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_f35c3c72 as _card_by_object_id_or_ref
-from .semantic_runtime_helpers_03 import shared_log_event_b0ad1a91 as _log_event
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_8efb1da7 as _ensure_stats_list
+from .state_access import resolve_state as _resolve_state
+from .state_access import current_turn_sequence as _current_turn_sequence
+from .card_lookup import card_by_ref_state_strict as _card_by_ref
+from .card_lookup import card_by_object_id_or_ref_strict as _card_by_object_id_or_ref
+from .event_logging import log_event_main1_callable as _log_event
+def _ensure_stats_list(player_state: Any, key: str) -> list[dict[str, Any]]:
+    from ..effect_runtime.state_and_permissions import ensure_stats_list
+
+    return ensure_stats_list(player_state, key, copy_mapping=True, copy_tuple_bucket=True)
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 
 # === p2_b2_33_runtime ===
@@ -133,26 +138,29 @@ def _mana_pairs_from_mapping(raw: Mapping[str, Any] | None) -> tuple[tuple[str, 
 
 def _card_mana_value(sink: Any, card: Any) -> int:
     """Compute mana value of an exiled card (CR 202.3e: X is 0 in exile)."""
-    rec = None
-    try:
-        rec = sink.card_record(card)
-    except Exception:
-        rec = None
-    mana_cost = ""
+    if card is None:
+        return 0
+    rec: Any = None
+    fn = getattr(sink, "card_record", None)
+    if callable(fn):
+        try:
+            rec = fn(card)
+        except Exception:
+            rec = None
     if rec is not None:
-        mana_cost = str(getattr(rec, "mana_cost", "") or "")
-        if mana_cost:
+        raw_cost = str(getattr(rec, "mana_cost", "") or "")
+        if raw_cost.strip():
             try:
-                return max(0, int(mana_value_from_cost(mana_cost)))
+                return max(0, int(mana_value_from_cost(raw_cost)))
             except Exception:
                 pass
-        mv = getattr(rec, "mana_value", None)
-        if isinstance(mv, (int, float)) and not isinstance(mv, bool):
-            return max(0, int(mv))
-    raw_cost = str(getattr(card, "printed_mana_cost", "") or "")
-    if raw_cost:
+        raw_mv = getattr(rec, "mana_value", None)
+        if raw_mv is not None and not isinstance(raw_mv, bool) and isinstance(raw_mv, (int, float)):
+            return max(0, int(raw_mv))
+    raw_pcost = str(getattr(card, "printed_mana_cost", "") or "")
+    if raw_pcost.strip():
         try:
-            return max(0, int(mana_value_from_cost(raw_cost)))
+            return max(0, int(mana_value_from_cost(raw_pcost)))
         except Exception:
             pass
     return 0
@@ -769,19 +777,18 @@ def execute_p2_b2_33_intent(sink: Any, intent: Any) -> tuple[str, Any]:
     raise SemanticNodeError(f"Unsupported p2-b2-33 intent type: {type(intent).__name__}")
 
 
-def bind_p2_b2_33_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op == IDRIS_IMPRINT_OP:
-        return bind_idris_imprint_etb(host, item, raw_effect)
-    if op == REGENERATIONS_CHECK_EXILE_OP:
-        return bind_regenerations_check_exile(host, item, raw_effect)
-    if op == REGENERATIONS_EXTRA_TURN_OP:
-        return bind_regenerations_extra_turn(host, item, raw_effect)
-    return None
+from .op_guarded_effect_binder import (
+    ContextField,
+    OpBindRule,
+    make_declarative_op_effect_binder,
+    make_op_dispatch_binder,
+)
+
+bind_p2_b2_33_effect = make_op_dispatch_binder({
+    IDRIS_IMPRINT_OP: bind_idris_imprint_etb,
+    REGENERATIONS_CHECK_EXILE_OP: bind_regenerations_check_exile,
+    REGENERATIONS_EXTRA_TURN_OP: bind_regenerations_extra_turn,
+})
 
 
 # === p2_b4_32_runtime ===
@@ -864,9 +871,7 @@ def _draw_one_card(sink: Any, controller: str) -> str | None:
     draw_fn = getattr(sink, "draw_card", None)
     if callable(draw_fn):
         drawn = draw_fn(controller)
-        if drawn is None:
-            return None
-        return str(getattr(drawn, "ref", drawn))
+        return str(getattr(drawn, "ref", drawn)) if drawn is not None else None
     state = _resolve_state(sink)
     player = (getattr(state, "players", None) or {}).get(controller)
     if player is None:
@@ -884,8 +889,7 @@ def _draw_one_card(sink: Any, controller: str) -> str | None:
         move_fn(card.object_id, "hand", controller=controller)
     else:
         library.pop(0)
-        hand = zones.setdefault("hand", [])
-        hand.append(card.object_id)
+        zones.setdefault("hand", []).append(card.object_id)
         card.zone = "hand"
     return str(card.ref)
 
@@ -915,51 +919,29 @@ def _move_card_to_zone(
     target_controller = controller or str(
         getattr(card, "owner", None) or getattr(card, "controller", None) or ""
     )
-    if destination == "exile" and exiling_controller is not None:
-        zto = getattr(sink, "zone_transition_owner", None)
-        if zto is not None and callable(getattr(zto, "move_card", None)):
-            zto.move_card(
-                card.object_id,
-                destination,
-                controller=target_controller,
-                exiling_controller=exiling_controller,
-            )
-            return True
-    move_fn = getattr(sink, "move_card", None)
-    if callable(move_fn):
-        move_fn(card.object_id, destination, controller=target_controller)
-        return True
-    state = _resolve_state(sink)
-    old_zone = str(getattr(card, "zone", "") or "")
-    players = getattr(state, "players", None) or {}
-    old_owner = players.get(getattr(card, "controller", None)) or players.get(
-        getattr(card, "owner", None)
-    )
-    if old_owner is not None and old_zone:
-        old_list = (getattr(old_owner, "zones", None) or {}).get(old_zone)
-        if isinstance(old_list, list):
-            for ident in (card.object_id, card.ref):
-                if ident in old_list:
-                    old_list.remove(ident)
-                    break
-    dest_owner = players.get(target_controller)
-    if dest_owner is not None:
-        dest_list = getattr(dest_owner, "zones", {}).setdefault(destination, [])
-        if card.object_id not in dest_list:
-            dest_list.append(card.object_id)
-    card.zone = destination
-    card.controller = target_controller
-    return True
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return False
+    return dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
+            object_id=oid,
+            destination=destination,
+            controller=target_controller or None,
+            exiling_controller=exiling_controller if destination == "exile" else None,
+        ),
+    ).moved
 
 
 def _next_token_object_id(state: Any, prefix: str, index: int) -> str:
-    seq = len(getattr(state, "cards", None) or {}) + index + 1
-    candidate = f"{prefix}_{seq}"
     cards = getattr(state, "cards", None) or {}
-    while candidate in cards:
-        seq += 1
-        candidate = f"{prefix}_{seq}"
-    return candidate
+    idx = len(cards) + index + 1
+    while True:
+        candidate = f"{prefix}_{idx}"
+        if candidate not in cards:
+            return candidate
+        idx += 1
 
 
 
@@ -1053,44 +1035,34 @@ P2_B4_32_INTENT_TYPES: tuple[type, ...] = (
 # Stack effect binding
 # ---------------------------------------------------------------------------
 
-def bind_p2_b4_32_effect(
+def _bind_p2_b4_32_base(
     host: Any,
     item: Any,
     raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in P2_B4_32_OPS:
-        return None
-    if raw_effect.get("p2_b4_32_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b4_32_version for {op}")
+    op: Any,
+) -> dict[str, Any]:
+    shared_require_version_flag(raw_effect, "p2_b4_32_version", op)
+    return shared_bind_raw_actor_source_ref(item, raw_effect)
 
-    actor = str(
-        raw_effect.get("_actor")
-        or getattr(item, "controller", None)
-        or ""
-    )
-    source_ref = str(
-        raw_effect.get("_source_ref")
-        or getattr(item, "source_object_id", None)
-        or getattr(item, "ref", None)
-        or ""
-    )
-    bound = dict(raw_effect)
-    bound["_actor"] = actor
-    bound["_source_ref"] = source_ref
 
-    ctx = getattr(item, "context", None) or {}
-    if op == FLOORBOARDS_MADNESS_OP:
-        if "decision" not in bound and "decision" in ctx:
-            bound["decision"] = str(ctx["decision"])
-        if "x_value" not in bound and "x_value" in ctx:
-            bound["x_value"] = max(0, int(ctx["x_value"]))
-    elif op == FLOORBOARDS_RESOLVE_OP:
-        if "madness_paid" not in bound and "madness_paid" in ctx:
-            bound["madness_paid"] = bool(ctx["madness_paid"])
-        if "x_value" not in bound and "x_value" in ctx:
-            bound["x_value"] = max(0, int(ctx["x_value"]))
-    return bound
+bind_p2_b4_32_effect = make_declarative_op_effect_binder(
+    P2_B4_32_OPS,
+    _bind_p2_b4_32_base,
+    rules={
+        FLOORBOARDS_MADNESS_OP: OpBindRule(
+            context_fields=(
+                ContextField("decision", coerce=str),
+                ContextField("x_value", coerce=lambda v: max(0, int(v))),
+            ),
+        ),
+        FLOORBOARDS_RESOLVE_OP: OpBindRule(
+            context_fields=(
+                ContextField("madness_paid", coerce=bool),
+                ContextField("x_value", coerce=lambda v: max(0, int(v))),
+            ),
+        ),
+    },
+)
 
 
 # ---------------------------------------------------------------------------

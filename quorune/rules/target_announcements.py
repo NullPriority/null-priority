@@ -1,10 +1,13 @@
 from __future__ import annotations
+from .rdup_5_common import is_closed_native_program
 
 """Public target occurrences sealed by authoritative stack target commits."""
 
 from dataclasses import dataclass
 from typing import Any, Mapping
-from _quorune_rules_native import native_protected_target_condition, native_protected_target_occurrence
+from ..native_rules import native
+native_protected_target_condition = native.native_protected_target_condition
+native_protected_target_occurrence = native.native_protected_target_occurrence
 from ..selection.target_query import target_identity_matches_snapshot
 
 
@@ -48,6 +51,59 @@ def controlled_dragon_opponent_target_condition():
     ]}
 
 
+ANNOUNCING_CONTROLLER_DESTROY_CAPABILITY = "trigger.becomes_target.opponent_destroy_nonland_permanent"
+ANNOUNCING_CONTROLLER_DESTROY_TEMPLATE = "opposing-announcement-controller-nonland-destroy-v1"
+
+
+def source_opponent_announcement_condition():
+    return {"all": [
+        {"field": "card", "op": "eq", "value": "$source.ref"},
+        {"field": "stack_controller", "op": "ne", "value": "$source.controller"},
+    ]}
+
+
+def announcing_controller_destroy_result():
+    from ..compiler.direct_target import DirectPermanentTargetSpec
+
+    spec = DirectPermanentTargetSpec(types_none=("land",), controller_seat="$context.stack_controller")
+    return {"op": "destroy", "card": "$target.0"}, spec.to_target_schema()
+
+
+def announcing_controller_destroy_dependencies():
+    from .permanent_predicate_capability_shapes import direct_target_predicate_capabilities
+
+    _, schema = announcing_controller_destroy_result()
+    return (ANNOUNCING_CONTROLLER_DESTROY_CAPABILITY, TARGET_ANNOUNCEMENT_CAPABILITY,
+            "trigger.effect.fixed_event", "trigger.placement.apnap", "permanent.destroy.effect",
+            "target.revalidate_resolution", *direct_target_predicate_capabilities(schema))
+
+
+def announcing_controller_destroy_program_dependencies(program):
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from ..replacement.immutable import thaw_value
+    from ..util import stable_json
+
+    schema = getattr(program, "target_schema", None) or {}
+    if (ANNOUNCING_CONTROLLER_DESTROY_CAPABILITY not in program.capability_dependencies
+            and (getattr(program, "provenance", None) or {}).get("template_id") != ANNOUNCING_CONTROLLER_DESTROY_TEMPLATE
+            and "$context.stack_controller" not in (schema.get("controller_seat"), schema.get("owner_seat"))):
+        return ()
+    effect, expected = announcing_controller_destroy_result()
+    if ((program.event, program.active_zone) != (TARGET_ANNOUNCEMENT_EVENT, "battlefield")
+            or thaw_value(program.event_condition) != source_opponent_announcement_condition()
+            or stable_json(thaw_value(schema)) != stable_json(expected)
+            or thaw_value(program.effects) != [effect] or program.handlers or program.cost_schema is not None
+            or program.trigger_limit is not None or program.destination is not None
+            or not {CURRENT_ABILITY_FRAGMENT_COVERAGE, "destroy", "cr-115-targets",
+                    "trigger-event-normalized-target-announcement"}.issubset(program.coverage)):
+        raise ValueError("Nonland destruction requires the exact opposing source target occurrence")
+    return announcing_controller_destroy_dependencies()
+
+
+def is_closed_announcing_controller_destroy(program):
+    return is_closed_native_program(announcing_controller_destroy_program_dependencies, program)
+
+
 def target_announcing_player_damage_effect():
     return {"op": "damage", "target": "$context.stack_controller", "source": "$source", "amount": 3,
             TARGET_ANNOUNCING_PLAYER_DAMAGE_FIELD: 1}
@@ -75,11 +131,7 @@ def target_announcing_player_damage_dependencies(program):
 
 
 def is_closed_target_announcing_player_damage(program):
-    try:
-        required = target_announcing_player_damage_dependencies(program)
-    except (TypeError, ValueError, KeyError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_native_program(target_announcing_player_damage_dependencies, program)
 
 
 def source_attack_or_spell_target_condition():
@@ -187,7 +239,7 @@ class TargetAnnouncement:
         }
 
 
-def _dispatch_protected_target_occurrence(host, item, ref, snapshot, card, trigger_batch):
+def _dispatch_protected_target_occurrence(host, item, ref, snapshot, card, trigger_batch, sources, seen_controllers=None):
     if (snapshot.get('category') == 'player' and snapshot.get('controller') == ref
             and snapshot.get('ref') == ref and ref in host.active_seats):
         controller, logical = ref, None
@@ -197,11 +249,17 @@ def _dispatch_protected_target_occurrence(host, item, ref, snapshot, card, trigg
         controller, logical = card.controller, card.logical_object_id
     else:
         return
+    if seen_controllers is not None:
+        if controller in seen_controllers:
+            return
+        seen_controllers.add(controller)
     occurrence = native_protected_target_occurrence(
         item.ref, item.stack_id, item.controller, item.kind, ref, controller, logical,
     )
     if occurrence is not None:
-        host._dispatch_semantic_event(PROTECTED_TARGET_ANNOUNCEMENT_EVENT, occurrence, trigger_batch=trigger_batch)
+        host._dispatch_semantic_event(
+            PROTECTED_TARGET_ANNOUNCEMENT_EVENT, occurrence, trigger_batch=trigger_batch, **sources,
+        )
 
 
 def dispatch_target_announcements(
@@ -209,10 +267,39 @@ def dispatch_target_announcements(
     previous_target_snapshots: Mapping[str, Any] | None = None,
     trigger_batch: list[Any] | None = None,
     collect_ward: bool = False,
+    chooser: str | None = None,
+    chose_targets: bool = True,
+    excluded_name: str | None = None,
 ) -> None:
     """A stack object targets each new current subject once per occurrence."""
     from .event_subscriptions import event_has_capability_subscriber
     from .bounty_target_and_death import TARGET_CAP as BOUNTY_TARGET_CAP
+
+    from ..stack_target_change_model import GREATEST_REVEAL_CAPABILITY, TARGET_CHOICE_EVENT
+
+    # Apply the printed exception to the abilities of current permanents,
+    # independently of which subjects newly became targets (including Ward).
+    sources = {}
+    excluded = set()
+    if excluded_name is not None:
+        observers = host._semantic_event_sources()
+        excluded = {
+            source.ref for source in observers if source.zone == "battlefield"
+            and host._effective_card_data(source).get("name") == excluded_name
+        }
+        sources["sources"] = [source for source in observers if source.ref not in excluded]
+
+    # This event belongs to the whole announcement, even when no permanent
+    # became a new target (a player, stack object, or zone card was chosen).
+    if (chose_targets and item.targets
+            and event_has_capability_subscriber(host, TARGET_CHOICE_EVENT, GREATEST_REVEAL_CAPABILITY)):
+        actor = item.controller if chooser is None else chooser
+        if actor not in host.active_seats:
+            raise ValueError("A target choice requires an active player")
+        host._dispatch_semantic_event(TARGET_CHOICE_EVENT, {
+            "stack": item.ref, "stack_controller": item.controller, "stack_kind": item.kind,
+            "chooser": actor, "stack_id": item.stack_id,
+        }, trigger_batch=trigger_batch, **sources)
 
     protected = event_has_capability_subscriber(host, PROTECTED_TARGET_ANNOUNCEMENT_EVENT,
                                                PROTECTED_TARGET_ANNOUNCEMENT_CAPABILITY)
@@ -224,6 +311,7 @@ def dispatch_target_announcements(
     previous = set(previous_targets)
     snapshots = item.context.get('target_snapshots', {})
     announced = []
+    seen_protected_controllers = set()
     for ref in dict.fromkeys(item.targets):
         snapshot = snapshots.get(ref) if isinstance(snapshots, Mapping) else None
         if not isinstance(snapshot, Mapping) or not target_identity_matches_snapshot(host, ref, snapshot):
@@ -237,7 +325,7 @@ def dispatch_target_announcements(
         card = next((card for card in host.state.cards.values() if card.ref == ref and
             card.zone == 'battlefield' and not card.phased_out), None)
         if protected:
-            _dispatch_protected_target_occurrence(host, item, ref, snapshot, card, trigger_batch)
+            _dispatch_protected_target_occurrence(host, item, ref, snapshot, card, trigger_batch, sources, seen_protected_controllers)
         if card is None:
             continue
         if copied_ability and not copied_subscribed:
@@ -251,10 +339,12 @@ def dispatch_target_announcements(
         )
         host._dispatch_semantic_event(
             TARGET_ANNOUNCEMENT_EVENT, occurrence.to_context(), trigger_batch=trigger_batch,
-            target_announcement_subtypes=tuple(sorted(subtypes)),
+            target_announcement_subtypes=tuple(sorted(subtypes)), **sources,
         )
         if collect_ward:
             announced.append(ref)
+    if excluded:
+        announced = [ref for ref in announced if ref not in excluded]
     if announced:
         from ..trigger_processing import collect_ward_occurrences
 

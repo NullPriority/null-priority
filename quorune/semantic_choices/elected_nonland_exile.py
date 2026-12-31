@@ -3,9 +3,13 @@ from ..discover_model import discover_zone_counter
 from ..fixed_top_exile import FIXED_TOP_EXILE_OFFER_OPERATION, FIXED_TOP_EXILE_OPERATION
 from ..replacement.immutable import FrozenMap
 from ..rules.elected_nonland_exile import (
-    EACH_NONLAND_EXILE_CAST_SCOPE, ELECTED_NONLAND_EXILE_SCAN_VERSION, ELECTED_NONLAND_EXILE_SCOPE, SCAN_FIELD,
-    nonland_election_offer, validate_elected_nonland_exile_instruction,
-    validate_nonland_election_offer, validate_nonland_scan,
+    ELECTED_NONLAND_EXILE_SCAN_VERSION,
+    ELECTED_NONLAND_EXILE_SCOPE,
+    SCAN_FIELD,
+    nonland_election_offer,
+    validate_elected_nonland_exile_instruction,
+    validate_nonland_election_offer,
+    validate_nonland_scan,
 )
 from ..rules.library_selection import LibrarySelectionObjectIdentity
 from ..rules import opponent_nonland_permission as targeted_nonland
@@ -16,8 +20,7 @@ from .model import (
 from .model import automatic_preparation, requested_preparation
 
 
-def _identity(row):
-    return LibrarySelectionObjectIdentity(row.object_id, row.logical_object_id, row.ref)
+from .response_ref_lists import library_selection_identity as _identity
 
 
 def _wire_rows(rows):

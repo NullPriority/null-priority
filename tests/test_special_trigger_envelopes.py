@@ -36,14 +36,13 @@ class SpecialTriggerCompilerTests(unittest.TestCase):
         self.assertNotEqual('exact',compile_oracle_card(query_record('When this creature dies, manifest dread. Rewrite history.'),capability_registry=registry).status)
 
     def test_verified_event_result_and_condition_withdrawal_keep_unrelated_spell(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from scripts.update_capability_evidence import discover_tests
         original=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json');declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json');known=set(discover_tests(ROOT).values())
         for owner,text in (('trigger.effect.fixed_event','At the beginning of your upkeep, manifest dread.'),('keyword_action.manifest_dread','When this creature dies, manifest dread.'),('life.loss.half_current_player','Whenever this creature attacks, you lose half your life, rounded up.'),('trigger.condition.fixed_public_state','At the beginning of your second main phase, if this creature is tapped, manifest dread.')):
             raw=deepcopy(original);next(r for r in raw['capabilities'] if r['id']==owner).update(status='blocked',blockers=['required special trigger owner withdrawn'])
-            registry=CapabilityRegistry(raw);index=build_index(registry_value=raw,declaration_source=declarations,discovered_test_ids=known);registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+            registry = build_verified_capability_registry(raw, declaration_source=declarations, discovered_test_ids=known)
             self.assertNotEqual('exact',compile_oracle_card(query_record(text),capability_registry=registry).status)
             self.assertEqual('exact',compile_oracle_card(replace(query_record('Draw a card.'),type_line='Sorcery'),capability_registry=registry).status)
             if owner=='trigger.effect.fixed_event':self.assertEqual('exact',compile_oracle_card(query_record('When this creature dies, manifest the top card of your library.'),capability_registry=registry).status)

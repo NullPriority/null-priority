@@ -1,16 +1,16 @@
 """P1 Seasoned Pyromancer: ETB discard 2, draw 2, 1/1 red Elemental per nonland discarded + graveyard exile."""
 import scenario_protocol_fixture as scenario
+from capability_registry_support import build_cap_entry, build_registry_from_entries
 from quorune.rules.capabilities import read_capability_registry_document
 
-from contextlib import contextmanager
 from dataclasses import replace
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import patch
 
 from common import ROOT
+from fake_runtime_support import using_extended_registry
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
@@ -24,38 +24,28 @@ from native_database_fixture import native_database_teardown
 
 
 def _extended_registry(default_registry):
-    raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
-    raw["capabilities"] = [c for c in raw["capabilities"] if c["id"] != CAPABILITY]
-    raw["capabilities"].append({
-        "id": CAPABILITY,
-        "version": 1,
-        "status": "trusted",
-        "dependencies": [dep for dep in DEPS if dep != CAPABILITY],
-        "supported_profiles": ["traditional", "commander_duel", "commander_review"],
-        "official_rules": ["111.1", "121.1", "603.2", "701.8"],
-        "required_evidence": ["positive", "negative", "interaction", "multiplayer", "privacy", "replay"],
-        "positive_tests": ["test_fam_tail_p1_pyro_etb_mixed_discard_and_replay"],
-        "negative_tests": ["test_fam_tail_p1_pyro_rejects_under_discard"],
-        "interaction_tests": ["test_fam_tail_p1_pyro_etb_two_nonlands_and_replay"],
-        "multiplayer_tests": ["test_fam_tail_p1_pyro_etb_mixed_discard_and_replay"],
-        "privacy_tests": ["test_fam_tail_p1_pyro_etb_mixed_discard_and_replay"],
-        "replay_tests": ["test_fam_tail_p1_pyro_etb_mixed_discard_and_replay"],
-        "implementation_components": ["quorune.rules.etb_discard_draw_nonland_tokens.prepare"],
-        "dependency_fail_closed_status": "passed",
-        "dependency_fail_closed_rationale": "Default registry omits capability and fails closed.",
-        "implementation_mutation_status": "killed",
-        "implementation_mutation_rationale": "Land discards create zero Elemental tokens; under-discarding is rejected.",
-        "blockers": [],
-        "applicability": {
-            "summary": "When this creature enters, discard two cards, then draw two cards. Create a 1/1 red Elemental token for each nonland card discarded this way.",
-            "inputs": ["controller hand cards"],
-            "outputs": ["simultaneous discard", "draw two", "Elemental tokens per nonland"],
-            "exclusions": ["discard replacements that prevent card leaving hand"],
-        },
-    })
-    extended = CapabilityRegistry(raw)
-    extended.mark_evidence_verified(default_registry.evidence_fingerprint)
-    return extended
+    return build_registry_from_entries(
+        [build_cap_entry(
+            cap_id=CAPABILITY,
+            official_rules=['111.1', '121.1', '603.2', '701.8'],
+            dependencies=[dep for dep in DEPS if dep != CAPABILITY],
+            implementation_components=['quorune.rules.etb_discard_draw_nonland_tokens.prepare'],
+            summary='When this creature enters, discard two cards, then draw two cards. Create a 1/1 red Elemental token for each nonland card discarded this way.',
+            inputs=['controller hand cards'],
+            outputs=['simultaneous discard', 'draw two', 'Elemental tokens per nonland'],
+            exclusions=['discard replacements that prevent card leaving hand'],
+            positive_tests=['test_fam_tail_p1_pyro_etb_mixed_discard_and_replay'],
+            negative_tests=['test_fam_tail_p1_pyro_rejects_under_discard'],
+            interaction_tests=['test_fam_tail_p1_pyro_etb_two_nonlands_and_replay'],
+            multiplayer_tests=['test_fam_tail_p1_pyro_etb_mixed_discard_and_replay'],
+            privacy_tests=['test_fam_tail_p1_pyro_etb_mixed_discard_and_replay'],
+            replay_tests=['test_fam_tail_p1_pyro_etb_mixed_discard_and_replay'],
+            dependency_fail_closed_rationale='Default registry omits capability and fails closed.',
+            implementation_mutation_rationale='Land discards create zero Elemental tokens; under-discarding is rejected.',
+        )],
+        registry_path=ROOT / "quorune/rules/capability-registry.json",
+        evidence_fingerprint=default_registry.evidence_fingerprint,
+    )
 
 
 class FamTailP1SeasonedPyromancerTests(InheritedNativeFixture, unittest.TestCase):
@@ -76,15 +66,8 @@ class FamTailP1SeasonedPyromancerTests(InheritedNativeFixture, unittest.TestCase
 
     tearDownClass = native_database_teardown()
 
-    @contextmanager
     def _using_extended(self):
-        saved = self.registry
-        self.registry = self.extended
-        try:
-            with patch("quorune.rules.capabilities.load_default_capability_registry", return_value=self.extended):
-                yield
-        finally:
-            self.registry = saved
+        return using_extended_registry(self)
 
     def _clear_hand(self, game, seat):
         player = game.state.players[seat]

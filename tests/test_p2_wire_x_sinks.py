@@ -1,6 +1,7 @@
 """Compiler wiring and Scryfall rulings tests for ``quorune/compiler/p2_wire_x_sinks.py``."""
 
 from __future__ import annotations
+from capability_registry_support import build_cap_entry
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -108,40 +109,23 @@ _TRUSTED_DEPS: dict[str, tuple[str, ...]] = {
 
 
 def _cap_entry(cap_id: str) -> dict[str, Any]:
-    return {
-        "id": cap_id,
-        "version": 1,
-        "status": "trusted",
-        "supported_profiles": list(_PROFILES),
-        "official_rules": ["202.3e", "601.2f", "602.1", "603.2", "607.2a", "701.31"],
-        "dependencies": list(_TRUSTED_DEPS.get(cap_id, ())),
-        "implementation_components": ["quorune.rules.p2_x_sinks"],
-        "applicability": {
-            "summary": f"Bounded contract for {cap_id}.",
-            "inputs": ["card state"],
-            "outputs": ["updated state"],
-            "exclusions": ["unsupported variants"],
-        },
-        "required_evidence": [
-            "positive",
-            "negative",
-            "interaction",
-            "multiplayer",
-            "privacy",
-            "replay",
-        ],
-        "positive_tests": ["test_p2_wire_x_sinks_all_cards_compile_exact"],
-        "negative_tests": ["test_p2_wire_x_sinks_fail_closed_missing_capability"],
-        "interaction_tests": ["test_p2_wire_x_sinks_all_cards_compile_exact"],
-        "multiplayer_tests": ["test_p2_wire_x_sinks_killer_service_rulings"],
-        "privacy_tests": ["test_p2_wire_x_sinks_urianger_rulings"],
-        "replay_tests": ["test_p2_wire_x_sinks_heroes_podium_rulings"],
-        "implementation_mutation_status": "killed",
-        "implementation_mutation_rationale": "Fail-closed capability gate verified by negative tests.",
-        "dependency_fail_closed_status": "passed",
-        "dependency_fail_closed_rationale": "Missing capabilities emit capability:missing blockers.",
-        "blockers": [],
-    }
+    return build_cap_entry(
+        cap_id=cap_id,
+        official_rules=["202.3e", "601.2f", "602.1", "603.2", "607.2a", "701.31"],
+        dependencies=list(_TRUSTED_DEPS.get(cap_id, ())),
+        implementation_components=["quorune.rules.p2_x_sinks"],
+        summary=f"Bounded contract for {cap_id}.",
+        inputs=["card state"],
+        positive_tests=["test_p2_wire_x_sinks_all_cards_compile_exact"],
+        negative_tests=["test_p2_wire_x_sinks_fail_closed_missing_capability"],
+        interaction_tests=["test_p2_wire_x_sinks_all_cards_compile_exact"],
+        multiplayer_tests=["test_p2_wire_x_sinks_killer_service_rulings"],
+        privacy_tests=["test_p2_wire_x_sinks_urianger_rulings"],
+        replay_tests=["test_p2_wire_x_sinks_heroes_podium_rulings"],
+        dependency_fail_closed_rationale="Missing capabilities emit capability:missing blockers.",
+        supported_profiles=list(_PROFILES),
+        required_evidence=[ "positive", "negative", "interaction", "multiplayer", "privacy", "replay", ],
+    )
 
 
 def _build_registry(*, include_caps: tuple[str, ...] = ALL_CAPABILITIES) -> CapabilityRegistry:

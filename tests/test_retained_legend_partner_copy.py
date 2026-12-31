@@ -15,10 +15,10 @@ from quorune.deck import DeckDefinition, DeckEntry
 from quorune.entry_copy import RETAINED_LEGEND_PARTNER_COPY_QUERY, EntryCopySpec
 from quorune.legend_rule_model import LEGEND_RULE_CAPABILITY
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.token_copy_recipes import RETAINED_LEGEND_PARTNER_VERSION, retained_legend_rule_fragment
 from scripts.build_test_database import build_fixture_database
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 SOURCE = "Sakashima of a Thousand Faces"
@@ -51,9 +51,7 @@ class RetainedLegendPartnerCopyTests(InheritedNativeFixture, unittest.TestCase):
             self.assertFalse(any(row.ref in choice for choice in choices))
         choice, = (row for row in choices if model.ref in row)
         command = {"action_id": "choose", "replacement": choice}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:C", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:C", command)
         accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertIsNone(self.resolve(game))
         return game
@@ -160,9 +158,7 @@ class NamedLegendaryReturnCopyTests(InheritedNativeFixture, unittest.TestCase):
         choice, = (row["id"] for row in options
                    if (row["decline"] if target is None else not row["decline"] and target.ref in row["id"]))
         command = {"action_id": "choose", "replacement": choice}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:D", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:D", command)
         result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
         return game
 
@@ -172,9 +168,7 @@ class NamedLegendaryReturnCopyTests(InheritedNativeFixture, unittest.TestCase):
         legal = game.packet("pilot:" + seat, full=True)["decision"]["ctx"]["legal"]["actions"]
         offer, = (row for row in legal if row["id"].startswith(f"activate:{source.ref}:"))
         command = {"action_id": offer["id"], "pay": "auto"}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:D", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:D", command)
         result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
         item = game.state.stack[-1]
         self.assertEqual(("activated_ability", seat, source.object_id), (item.kind, item.controller, item.source_object_id))

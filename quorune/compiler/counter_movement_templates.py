@@ -25,7 +25,6 @@ from ..rules.departure_counter_transfer import (
     departure_counter_target_schema, departure_transfer_kinds, DEPARTURE_PREFIX as _DEPARTURE_PREFIX,
     source_departure_counter_condition, source_departure_counter_target_schema,
 )
-from ..rules.source_references import SourceReferenceSpec
 from .fixed_public_event_trigger_bindings import FixedPublicEventBindingSpec
 from ..rules.fixed_counter_movement import (
     CONTROLLER_BEGINNING_COMBAT, FIXED_COUNTER_MOVEMENT_MECHANICS, SOURCE_COUNTERS_BEGINNING_COMBAT,
@@ -59,7 +58,8 @@ _DEPARTURE_MUTAGEN_BODY = "create a Mutagen token for each +1/+1 counter on it."
 
 
 def departure_counter_token_binding(text, *, binding_type, event_type):
-    from _quorune_rules_native import native_departure_plus_counter_mutagen_text
+    from ..native_rules import native
+    native_departure_plus_counter_mutagen_text = native.native_departure_plus_counter_mutagen_text
     from ..rules.departure_counter_copy import departure_counter_mutagen_condition
 
     if not native_departure_plus_counter_mutagen_text(text):
@@ -110,6 +110,23 @@ def source_counter_trigger_binding(text, *, card_name, binding_type, event_type)
             public_template_id="fixed-counter-optional-combat-all-movement-v1",
         )
     return None
+
+
+def life_gained_counter_trigger_result(binding, body):
+    from ..rules.life_gained_target_reanimation import end_step_life_gained_condition
+    from ..rules.source_counter_distribution import (
+        LIFE_GAINED_COUNTER_MECHANICS, life_gained_counter_effect, life_gained_counter_schema,
+    )
+
+    if (binding.event.value != "step.begin" or binding.active_zone != "battlefield"
+            or binding.variant != "each end step" or body != binding.body
+            or " ".join(body.casefold().split()) != (
+                "distribute up to that many +1/+1 counters among any number of other target creatures."
+            )
+            or FrozenMap(binding.event_condition or {}) != FrozenMap(end_step_life_gained_condition(each=True))):
+        return None
+    return ("life-gained-end-step-counter-distribution-v1", (life_gained_counter_effect(),),
+            life_gained_counter_schema(), LIFE_GAINED_COUNTER_MECHANICS)
 
 
 def source_counter_trigger_result(binding, body):

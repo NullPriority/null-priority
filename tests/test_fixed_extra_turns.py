@@ -1,8 +1,8 @@
 from __future__ import annotations
+from quorune.carddb import CardDatabase
 import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
-from copy import deepcopy
 import json
 from pathlib import Path
 import tempfile
@@ -16,6 +16,8 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import CapabilityRegistry, capability_dependencies_for_node, load_default_capability_registry
 from quorune.record import authoritative_state_hash
 from native_database_fixture import native_database_teardown
+from fixture_db_support import attach_fixture_db_deck
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 def turn_record(text: str, *, type_line: str = "Sorcery") -> CardRecord:
@@ -154,6 +156,8 @@ class FixedExtraTurnCompilerTests(unittest.TestCase):
         self.assertTrue(mutant.material_residuals)
 
 
+import test_bound_effect_programs as _witnesses
+@bind_witness_methods(_witnesses.BoundEffectProgramRuntimeTests, "session", "add", "checkpoint", "resolve", "replay")
 class FixedExtraTurnRuntimeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -165,18 +169,11 @@ class FixedExtraTurnRuntimeTests(unittest.TestCase):
         build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json",
             ROOT / "tests/fixtures/fixed-extra-turn-cards.json"], path)
         cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Extra turns", [DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 99)], ["Generic Bound Commander"])
+        attach_fixture_db_deck(cls, path, 'Extra turns', land_count=99, db=cls.db)
 
     tearDownClass = native_database_teardown()
 
     import test_bound_effect_programs as _witnesses
-    session = _witnesses.BoundEffectProgramRuntimeTests.session
-    add = _witnesses.BoundEffectProgramRuntimeTests.add
-    checkpoint = _witnesses.BoundEffectProgramRuntimeTests.checkpoint
-    resolve = _witnesses.BoundEffectProgramRuntimeTests.resolve
-    replay = _witnesses.BoundEffectProgramRuntimeTests.replay
 
     def ready(self, session, source, mana):
         from quorune.turn_step_owner import TURN_STEPS
@@ -184,12 +181,11 @@ class FixedExtraTurnRuntimeTests(unittest.TestCase):
         return self._witnesses.BoundEffectProgramRuntimeTests.ready(self, session, source, mana)
 
     def assert_whole_admission(self, session, name):
-        from quorune.card_programs import bind_card_program_runtime
-        from quorune.card_programs.adapters import compile_best_available_card_program
-        program = compile_best_available_card_program(self.db, self.db.lookup(name),
-            semantic_registry=session.engine.semantics, capability_registry=self.registry, capability_profile="commander_review")
-        binding = bind_card_program_runtime(program, capability_registry=self.registry, profile="commander_review")
-        self.assertTrue(binding["strict_capability_ready"], binding)
+        try:
+            from capability_registry_support import assert_whole_admission as _assert_whole_admission
+        except ImportError:
+            from tests.capability_registry_support import assert_whole_admission as _assert_whole_admission
+        _assert_whole_admission(self, session, self.db.lookup(name))
 
     def advance_to_scheduled_turn(self, session, turn_id):
         for _ in range(64):
@@ -321,13 +317,13 @@ class ScheduledTurnSkipCompilerTests(unittest.TestCase):
         self.assertIn(TARGET_PLAYER_UNTAP_SKIP_TAP_CAPABILITY, node.capability_dependencies)
         program = SimpleNamespace(effects=node.effects, target_schema=node.target_schema, coverage=node.mechanics)
         self.assertIn(TARGET_PLAYER_UNTAP_SKIP_TAP_CAPABILITY, scheduled_turn_skip_event_dependencies(program))
-        for changed in (
+        for schema_index, changed in enumerate((
             {**node.target_schema, "same_player_groups": []},
             {**node.target_schema, "same_player_groups": [["target_1", "target_0"]]},
             {**node.target_schema, "groups": [{**node.target_schema["groups"][0], "count": True},
                                               node.target_schema["groups"][1]]},
-        ):
-            with self.subTest(changed=changed), self.assertRaises(ValueError):
+        )):
+            with self.subTest(schema_index=schema_index), self.assertRaises(ValueError):
                 scheduled_turn_skip_event_dependencies(SimpleNamespace(
                     effects=node.effects, target_schema=changed, coverage=node.mechanics,
                 ))
@@ -384,6 +380,7 @@ class ScheduledTurnSkipCompilerTests(unittest.TestCase):
 
 
 from inherited_composition_fixture import InheritedNativeFixture
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class ScheduledTurnSkipRuntimeTests(InheritedNativeFixture, unittest.TestCase):
@@ -408,11 +405,7 @@ class ScheduledTurnSkipRuntimeTests(InheritedNativeFixture, unittest.TestCase):
             fixtures / "scheduled-turn-skip-cards.json",
         ], path)
         cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "Scheduled skips", [DeckEntry("Generic Bound Commander", 1, "commander"),
-                                DeckEntry("Generic Bound Plains", 32)], ["Generic Bound Commander"],
-        )
+        attach_fixture_db_deck(cls, path, 'Scheduled skips', land_count=32, db=cls.db)
 
     def start_yosei(self, seed, *, response=None):
         game = self.session(seed)
@@ -672,9 +665,7 @@ class CompensatedTurnControlNativeTests(InheritedNativeFixture, unittest.TestCas
                 game.engine.move_card(oid, "library", log=False, semantic_events=False)
 
     def reject(self, game, seat, command):
-        initial = authoritative_state_hash(game.state)
-        result = scenario.rejected_action(self, game.act, f"pilot:{seat}", command)
-        self.assertEqual(initial, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, f"pilot:{seat}", command)
 
     def choose_opponent(self, game, seat, opponent):
         decision = game.state.pending_decision
@@ -885,6 +876,960 @@ class CompensatedTurnControlNativeTests(InheritedNativeFixture, unittest.TestCas
             self.add(game.engine, name, zone="graveyard")
         self.assertEqual(9, self_graveyard_card_type_multiplier(game.engine, "A", spell))
         self.assertEqual("graveyard", game.state.cards[spell.object_id].zone)
+
+
+class TurnDirectionTests(InheritedNativeFixture, unittest.TestCase):
+    """CR 101.4, 117.3, 500.7, 602.2 and the four 2019-08-23 rulings."""
+
+    name = "Aeon Engine"
+    oid = "af471455-6b9f-4c14-bb90-a74a44ecd247"
+    clause = "{T}, Exile this artifact: Reverse the game's turn order."
+    text = "This artifact enters tapped.\n" + clause + (
+        " (For example, if play had proceeded clockwise around the table, it now goes counterclockwise.)"
+    )
+    capability = "turn_order.reverse.effect"
+    instruction = {"op": "reverse_turn_order", "version": 1}
+    until = ScheduledTurnSkipRuntimeTests.until
+    tearDownClass = native_database_teardown(temporary_attribute=None)
+
+    @classmethod
+    def setUpClass(cls):
+        from common import resolve_pinned_card_db
+
+        attach_fixture_db_deck(cls, resolve_pinned_card_db(), "Turn order",
+                               commander="Isamaru, Hound of Konda", land="Plains", land_count=32)
+
+    def _compile(self, card, profile="commander_review"):
+        return compile_oracle_card(card, capability_registry=self.registry, capability_profile=profile)
+
+    def _game(self, seed, owners="A", *, hand=False):
+        game = self.session(seed)
+        game.state.config.semantic_policy = "trusted_only"
+        sources = tuple(self.add(game.engine, self.name, seat=seat, ref=f"clock-{i}",
+                                 zone="hand" if hand else "battlefield") for i, seat in enumerate(owners))
+        for card in sources:
+            self.assert_closed(game, card)
+        return game, sources
+
+    def _start(self, seed, owners="A", *, active="A"):
+        game, sources = self._game(seed, owners)
+        game.state.last_normal_turn_player = active
+        scenario.prepare_checkpoint(self, game, actor=active, active=active)
+        return game, sources
+
+    def _offers(self, game, source):
+        seat = game.state.priority_player
+        actions = game.packet("pilot:" + seat, full=True)["decision"]["ctx"]["legal"]["actions"]
+        return [row["id"] for row in actions if row["id"].startswith("activate:" + source.ref + ":")]
+
+    def _activate(self, game, source):
+        seat = source.controller
+        self.priority(game, seat)
+        offer, = self._offers(game, source)
+        count = game.state.turn_reversal_count
+        scenario.accepted_action(self, game.act, "pilot:" + seat, {"action_id": offer, "pay": "auto"})
+        self.assertEqual(count, game.state.turn_reversal_count)
+        self.assertEqual("exile", game.state.cards[source.object_id].zone)
+        item, = (item for item in game.state.stack if item.source_object_id == source.object_id
+                 and item.kind == "activated_ability" and "copied_from_stack" not in item.context)
+        self.assertFalse(item.targets)
+        return item
+
+    def _reverse(self, game, source):
+        state = game.state
+        before = (state.turn_sequence, state.active_player, state.phase, state.step, state.last_normal_turn_player,
+                  tuple(state.turn_order), list(state.extra_turns), list(state.scheduled_turn_skips))
+        count = state.turn_reversal_count
+        item = self._activate(game, source)
+        self.resolve_top(game)
+        state = game.state
+        self.assertEqual(count + 1, state.turn_reversal_count)
+        self.assertEqual(before, (state.turn_sequence, state.active_player, state.phase, state.step,
+                                  state.last_normal_turn_player, tuple(state.turn_order),
+                                  state.extra_turns, state.scheduled_turn_skips))
+        self.assertEqual([item.ref], [e.details["stack"] for e in state.events
+                                     if e.code == "turn.direction" and e.details["stack"] == item.ref])
+
+    def _pass(self, game, seat):
+        self.assertEqual(seat, game.state.priority_player)
+        scenario.accepted_action(self, game.act, "pilot:" + seat, {"action_id": "pass"})
+
+    def _deny(self, game, seat, command):
+        before = authoritative_state_hash(game.state)
+        scenario.rejected_action(self, game.act, "pilot:" + seat, command)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+
+    def _concede(self, game, seat):
+        self.priority(game, seat)
+        scenario.accepted_action(self, game.act, "pilot:" + seat,
+                                 {"action_id": "concede", "choices": {"confirm_concede": True}})
+        self.assertFalse(game.state.players[seat].in_game)
+
+    def _next(self, game, seat, *, extra=False):
+        sequence = game.state.turn_sequence
+        self.until(game, lambda g: g.state.turn_sequence > sequence)
+        self.assertEqual((seat, extra), (game.state.active_player, game.state.current_turn.extra))
+
+    def test_turnorder_pinned_original_and_rulings(self):
+        card = self.db.by_oracle_id(self.oid)
+        self.assertEqual((self.name, "{5}", "Artifact", self.text),
+                         (card.name, card.mana_cost, card.type_line, card.oracle_text))
+        rulings = self.db.rulings(card)
+        self.assertEqual(4, len(rulings))
+        self.assertEqual({("wotc", "2019-08-23")}, {(r.source, r.published_at) for r in rulings})
+        self.assertCountEqual([r.comment for r in rulings], [
+            "This effect reverses the turn order for players established at the beginning of the game. "
+            "While the order is reversed, anything that cares about this order (such as determining "
+            "in what order choices are made) will use the new order.",
+            "If the turn order is reversed during a two-player game, or during a multiplayer game "
+            "that only has two players left, it has no noticeable effect on the game.",
+            "If the turn order is reversed during an extra turn, the next non-extra turn will be taken "
+            "by the next player in turn order from the last player who took a non-extra turn. "
+            "The order of any pending extra turns isn’t affected.",
+            "If the game’s turn order is reversed again, it will return to the default order used at "
+            "the beginning of the game.",
+        ])
+        face, = self._compile(card).faces
+        self.assertEqual([(1, self.text.splitlines()[0]), (2, self.text.splitlines()[1])],
+                         [(n.span.line, n.text) for n in face.nodes])
+
+    def test_turnorder_typed_activation_replaces_wire(self):
+        ir = self._compile(self.db.by_oracle_id(self.oid))
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        entry, activation = ir.faces[0].nodes
+        self.assertEqual(("replacement_effect", "zone-entry-state-self-tapped-v1"),
+                         (entry.kind, entry.template_id))
+        self.assertTrue(entry.lowerable and activation.lowerable)
+        self.assertEqual(("activated_ability", "activate", "battlefield", "fixed-reverse-turn-order-v1"),
+                         (activation.kind, activation.event, activation.active_zone, activation.template_id))
+        self.assertEqual([self.instruction], list(activation.effects))
+        self.assertIsNone(activation.target_schema)
+        self.assertTrue(activation.cost["tap_source"] and activation.cost["exile_source"])
+        self.assertFalse(activation.cost["sacrifice_source"])
+        self.assertIn(self.capability, activation.capability_dependencies)
+
+    def test_turnorder_grammar_and_sibling_guards(self):
+        def compile_line(line, kind="Artifact"):
+            return self._compile(turn_record(line, type_line=kind))
+
+        self.assertEqual("exact", compile_line(self.clause).status)
+        for variant in (self.clause.replace("{T}, ", ""), self.clause.replace("Exile", "Sacrifice"),
+                        "{1}, " + self.clause, self.clause + " Activate only as a sorcery.",
+                        self.clause.replace("the game's", "target player's"),
+                        self.clause[:-1] + " until end of turn.", self.clause + " Draw a card."):
+            with self.subTest(variant=variant):
+                self.assertNotEqual("exact", compile_line(variant).status)
+        self.assertNotEqual("exact", compile_line(self.clause, "Enchantment").status)
+        sibling = "{4}, {T}, Sacrifice this artifact: You control target player during that player's next turn."
+        self.assertEqual("exact", compile_line(sibling).status)
+
+    def test_turnorder_default_binding_and_profiles(self):
+        from quorune.card_programs import bind_card_program_runtime
+        from quorune.card_programs.adapters import compile_best_available_card_program
+        from quorune.rules.extra_turn_shapes import turn_reversal_runtime_dependencies
+        from dataclasses import replace
+
+        from quorune.compiler.nonleaf_effect_closure import direct_effect_program_is_closed
+        from quorune.oracle_ir import register_generated_programs
+        from quorune.semantics import SemanticRegistry
+
+        game, (source,) = self._game(5007001)
+        card = self.db.by_oracle_id(source.oracle_id)
+        for profile in ("traditional", "commander_duel", "commander_review"):
+            with self.subTest(profile=profile):
+                self.assertEqual("exact", self._compile(card, profile).status)
+                # A generated ability's closure is bound to its registration profile.
+                registry = game.engine.semantics
+                if profile != "commander_review":
+                    registry = SemanticRegistry()
+                    register_generated_programs(
+                        self.db, registry, (card,), trust_level="provisional",
+                        capability_registry=self.registry, capability_profile=profile,
+                        promote_exact_runtime_handlers=True, promote_exact_trigger_programs=True,
+                        promote_exact_effect_programs=True, promote_exact_capability_declarations=True,
+                    )
+                activation, = (p for p in registry.programs_for_oracle(self.oid) if p.event == "activate")
+                self.assertEqual(("trusted", False), (activation.trust_level, activation.requires_arbiter))
+                self.assertTrue(direct_effect_program_is_closed(activation))
+                program = compile_best_available_card_program(
+                    self.db, card, semantic_registry=registry,
+                    capability_registry=self.registry, capability_profile=profile,
+                )
+                report = bind_card_program_runtime(program, capability_registry=self.registry, profile=profile)
+                self.assertTrue(report["strict_capability_ready"], report["blockers"])
+        activation, = (p for p in game.engine.semantics.programs_for_oracle(self.oid) if p.event == "activate")
+        self.assertEqual("ab2", activation.handlers[0]["ability"]["ability_id"])
+        self.assertIn(self.capability, turn_reversal_runtime_dependencies(activation))
+        for activation_index, changed in enumerate(({"effects": []}, {"handlers": []}, {"active_zone": "hand"},
+                        {"cost_schema": {**activation.cost_schema, "exile_source": False}})):
+            with self.subTest(activation_index=activation_index):
+                malformed = replace(activation, **changed)
+                self.assertFalse(direct_effect_program_is_closed(malformed))
+                with self.assertRaises(ValueError):
+                    turn_reversal_runtime_dependencies(malformed)
+
+    def test_turnorder_withdrawal_and_version_controls(self):
+        from quorune.rules.extra_turn_shapes import turn_reversal_dependencies
+
+        ir = self.assert_requires_capability(self.oid, self.capability)
+        node = ir.faces[0].nodes[-1]
+        self.assert_shared_capability_required(self.oid, "activation.source_zone_change.fixed")
+        for changes in ({"version": True}, {"version": 1.0}, {"version": 0}, {"version": 2},
+                        {"op": "extra_turn"}, {"player": "$controller"}):
+            with self.subTest(changes=changes):
+                self.assertEqual((), turn_reversal_dependencies(
+                    ({**self.instruction, **changes},), None, node.mechanics, node.cost,
+                ))
+        for cost in (None, {**node.cost, "tap_source": 1}, {**node.cost, "sacrifice_source": True}):
+            self.assertEqual((), turn_reversal_dependencies(node.effects, None, node.mechanics, cost))
+
+    def test_turnorder_four_seat_anchor_matrix(self):
+        from quorune.turn_direction import decision_order
+
+        game, (source,) = self._start(5007002, active="B")
+        self._reverse(game, source)
+        self.assertEqual(list("BADC"), game.engine.apnap_order())
+        for live in ("ABCD", "ABC", "ACD", "BCD", "ABD"):
+            for anchor in "ABCD":
+                expected = [s for s in {"A": "ADCB", "B": "BADC", "C": "CBAD", "D": "DCBA"}[anchor] if s in live]
+                self.assertEqual(tuple(expected), decision_order(game.state, tuple(live), anchor))
+
+    def test_turnorder_repeat_restores_original(self):
+        game, sources = self._start(5007003, "AAA")
+        for source, order in zip(sources, ("ADCB", "ABCD", "ADCB"), strict=True):
+            self._reverse(game, source)
+            self.assertEqual(list(order), game.engine.apnap_order())
+        self._next(game, "D")
+        self.assertEqual(list("DCBA"), game.engine.apnap_order())
+
+    def test_turnorder_two_player_equivalence(self):
+        from quorune.turn_direction import directed_cycle, decision_order
+
+        for count in range(4):
+            self.assertEqual(("X", "Y"), directed_cycle(("X", "Y"), count))
+        game, (source,) = self._start(5007004)
+        for seat in "BD":
+            self._concede(game, seat)
+        self.assertEqual("C", game.engine._next_active_after("A"))
+        self._reverse(game, source)
+        self.assertEqual(("A", "C"), decision_order(game.state, ("A", "C"), "A"))
+        self.assertEqual("C", game.engine._next_active_after("A"))
+        self._next(game, "C")
+
+    def test_turnorder_wrap_and_departures(self):
+        from quorune.turn_direction import decision_order
+        from quorune.turn_priority_model import upcoming_turn_player
+
+        game, (source,) = self._start(5007005)
+        self._reverse(game, source)
+        for live, anchor, expected in (("ABCD", "A", "ADCB"), ("AB", "D", "BA"), ("AC", "B", "AC"),
+                                       ("B", "A", "B"), ("", "A", "")):
+            self.assertEqual(tuple(expected), decision_order(game.state, tuple(live), anchor))
+        self._concede(game, "D")
+        self._concede(game, "C")
+        self.assertEqual("B", upcoming_turn_player(game.state))
+        self._concede(game, "B")
+        self.assertTrue(game.state.game_over)
+        self.assertIsNone(game.state.pending_decision)
+
+
+    def test_turnorder_cast_and_noncast_entry(self):
+        game, (source, direct) = self._game(5007006, "AA", hand=True)
+        game.engine.move_card(direct.object_id, "battlefield", controller="A", reason="direct entry")
+        self.assertTrue(direct.tapped)
+        scenario.prepare_checkpoint(self, game, mana={"C": 5})
+        self.cast(game, "A", source)
+        self.resolve_top(game)
+        self.assertTrue(game.state.cards[source.object_id].tapped)
+        self.assertFalse(game.state.stack)
+        self.assertEqual(0, game.state.turn_reversal_count)
+        self.replay(game, load=True)
+        before = direct.logical_object_id
+        game.engine.move_card(direct.object_id, "exile", reason="blink")
+        game.engine.move_card(direct.object_id, "battlefield", controller="A", reason="return")
+        self.assertNotEqual(before, direct.logical_object_id)
+        self.assertTrue(direct.tapped)
+        self.assertFalse(game.state.stack)
+        self.assertEqual(0, game.state.turn_reversal_count)
+
+    def test_turnorder_competing_entry_and_untap(self):
+        game, (source,) = self._game(5007007, hand=True)
+        game.engine.move_card(source.object_id, "battlefield", controller="A", tapped=True, reason="enters tapped")
+        self.assertTrue(source.tapped)
+        scenario.prepare_checkpoint(self, game)
+        self.assertFalse(self._offers(game, source))
+        game.engine.schedule_extra_turn("A")
+        self.checkpoint(game)
+        self._next(game, "A", extra=True)
+        self.until(game, lambda g: g.state.step == "upkeep")
+        self.assertFalse(game.state.cards[source.object_id].tapped)
+        self.assertEqual(0, game.state.turn_reversal_count)
+        self.replay(game, load=True)
+
+    def test_turnorder_tap_and_exile_price(self):
+        game, (source,) = self._game(5007008)
+        source.tapped = True
+        self.prepare(game)
+        self.assertFalse(self._offers(game, source))
+        source.tapped = False
+        scenario.prepare_checkpoint(self, game)
+        with patch.object(game.engine, "move_card", wraps=game.engine.move_card) as move:
+            item = self._activate(game, source)
+        self.assertEqual(1, sum(call.args[:2] == (source.object_id, "exile") for call in move.call_args_list))
+        activation, = (e.details for e in game.state.events if e.code == "stack.activate")
+        self.assertEqual((item.ref, source.ref, {}, [], []),
+                         tuple(activation[k] for k in ("stack", "source", "payment", "targets", "modes")))
+        self.assertFalse(self._offers(game, source))
+        self.assertFalse(any(e.code == "turn.direction" for e in game.state.events))
+        self.replay(game, load=True)
+
+    def test_turnorder_unavailable_and_changed_source(self):
+        game, (source,) = self._start(5007009)
+        offer, = self._offers(game, source)
+        command = {"action_id": offer, "pay": "auto"}
+        self._deny(game, "B", command)
+        source = game.state.cards[source.object_id]
+        source.phased_out = True
+        self._deny(game, "A", command)
+        game.state.cards[source.object_id].phased_out = False
+        game.engine.move_card(source.object_id, "exile", reason="stale source")
+        self._deny(game, "A", command)
+        self.assertFalse(game.state.stack)
+        self.assertFalse(any(e.code in {"stack.activate", "permanent.sacrifice", "state.creatures_died"}
+                             for e in game.state.events))
+
+    def test_turnorder_cost_replacement_and_rollback(self):
+        game, (source,) = self._start(5007010)
+        offer, = self._offers(game, source)
+        command = {"action_id": offer, "pay": "auto"}
+        self._deny(game, "A", {**command, "targets": ["D"]})
+        self.assertFalse(game.state.cards[source.object_id].tapped)
+        self._activate(game, source)
+        self._deny(game, "A", command)
+        self.assertEqual(1, len(game.state.stack))
+        self.assertEqual(1, sum(e.code == "stack.activate" for e in game.state.events))
+        self.assertEqual("exile", game.state.cards[source.object_id].zone)
+        self.assertEqual(0, game.state.turn_reversal_count)
+
+    def test_turnorder_fault_after_payment(self):
+        from quorune.errors import GameRuleError
+
+        game, (source,) = self._start(5007011)
+        offer, = self._offers(game, source)
+        move = game.engine.move_card
+        observed = []
+
+        def fault(object_id, destination, **options):
+            if object_id == source.object_id and destination == "exile":
+                observed.append((game.state.cards[object_id].tapped, game.state.cards[object_id].zone))
+                move(object_id, destination, **options)
+                raise GameRuleError("Interrupted after payment")
+            return move(object_id, destination, **options)
+
+        with patch.object(game.engine, "move_card", fault):
+            self._deny(game, "A", {"action_id": offer, "pay": "auto"})
+        self.assertEqual([(True, "battlefield")], observed)
+        self.assertFalse(game.state.stack)
+        self.assertFalse(game.state.cards[source.object_id].tapped)
+        self._reverse(game, source)
+        self.assertEqual(1, sum(e.code == "stack.activate" for e in game.state.events))
+
+    def test_turnorder_fault_after_direction_commit(self):
+        from quorune.errors import GameRuleError
+
+        game, (source,) = self._start(5007012)
+        item = self._activate(game, source)
+        for seat in "ABC":
+            self._pass(game, seat)
+        log = game.engine._log
+        seen = []
+
+        def fail_after_log(actor, code, *args, **kwargs):
+            result = log(actor, code, *args, **kwargs)
+            if code == "turn.direction":
+                seen.append(game.state.turn_reversal_count)
+                raise GameRuleError("Interrupt direction publication")
+            return result
+
+        with patch.object(game.engine, "_log", fail_after_log):
+            self._deny(game, "D", {"action_id": "pass"})
+        self.assertEqual([1], seen)
+        self.assertEqual(0, game.state.turn_reversal_count)
+        self.assertEqual("exile", game.state.cards[source.object_id].zone)
+        self.assertEqual(item.ref, game.state.stack[-1].ref)
+        self.assertNotIn("turn_reversal_committed", game.state.stack[-1].context)
+        self._pass(game, "D")
+        self.assertEqual(1, game.state.turn_reversal_count)
+        self.assertEqual(1, sum(e.code == "turn.direction" for e in game.state.events))
+        self.replay(game, load=True)
+
+    def test_turnorder_forged_reversal_and_duplicate(self):
+        from dataclasses import replace
+        from quorune.errors import GameRuleError
+        from quorune.semantic_runtime.turn_direction import commit_turn_reversal
+        from quorune.turn_direction import ReverseTurnOrderIntent
+
+        game, (source,) = self._start(5007013)
+        item = self._activate(game, source)
+        intent = ReverseTurnOrderIntent("A", item.ref, source.object_id, item.context["source_logical_object_id"])
+        before = authoritative_state_hash(game.state)
+        with self.assertRaises(GameRuleError):
+            commit_turn_reversal(game.engine, intent)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        log = game.engine._log
+        checked = []
+
+        def verify_once(actor, code, *args, **kwargs):
+            if code == "turn.direction":
+                for mutation in ({}, {"actor": "B"}, {"stack_ref": "old"}, {"source_id": "invented"}):
+                    with self.assertRaises(GameRuleError):
+                        commit_turn_reversal(game.engine, replace(intent, **mutation))
+                    checked.append(mutation)
+            return log(actor, code, *args, **kwargs)
+
+        with patch.object(game.engine, "_log", verify_once):
+            self.resolve_top(game)
+        self.assertEqual(4, len(checked))
+        self.assertEqual(1, game.state.turn_reversal_count)
+        with self.assertRaises(GameRuleError):
+            commit_turn_reversal(game.engine, intent)
+
+    def _copy(self, seed, *, counter=None, copier="B"):
+        game, (source,) = self._game(seed)
+        favor = self.add(game.engine, "Return the Favor", seat=copier, zone="hand")
+        for i in range(4):
+            self.add(game.engine, "Mountain", seat=copier, ref=f"copy-red-{i}")
+        if counter:
+            stifle = self.add(game.engine, "Stifle", seat="D", zone="hand")
+            self.add(game.engine, "Island", seat="D")
+        scenario.prepare_checkpoint(self, game, favor)
+        parent = self._activate(game, source)
+        self.priority(game, copier)
+        scenario.accepted_action(self, game.act, "pilot:" + copier, {
+            "action_id": "cast:" + favor.ref, "modes": ["mode_1"], "targets": [parent.ref], "pay": "auto",
+        })
+        self.resolve_top(game)
+        original, copy = game.state.stack
+        self.assertEqual((parent.ref, copier, source.object_id),
+                         (copy.context["copied_from_stack"], copy.controller, copy.source_object_id))
+        self.assertNotEqual(original.stack_id, copy.stack_id)
+        self.assertEqual(1, sum(e.code == "stack.activate" for e in game.state.events))
+        if counter:
+            self.cast(game, "D", stifle, [parent.ref if counter == "parent" else copy.ref])
+            self.resolve_top(game)
+        self.assertEqual(0, game.state.turn_reversal_count)
+        return game, parent.ref, copy.ref
+
+    def test_turnorder_copied_ability_and_lifo(self):
+        for copier in "AB":
+            with self.subTest(copier=copier):
+                game, original, copy = self._copy(5007014, copier=copier)
+                self.resolve_top(game)
+                self.assertEqual([original], [i.ref for i in game.state.stack])
+                self.assertEqual(list("ADCB"), game.engine.apnap_order())
+                self.resolve_top(game)
+                self.assertEqual(list("ABCD"), game.engine.apnap_order())
+                self.assertEqual([copy, original], [e.details["stack"] for e in game.state.events
+                                                    if e.code == "turn.direction"])
+                self.replay(game, load=True)
+
+    def test_turnorder_respond_counter_and_independence(self):
+        for counter in ("copy", "parent"):
+            game, original, copy = self._copy(5007015, counter=counter)
+            self.assertEqual(list("ABCD"), game.engine.apnap_order())
+            survivor, = game.state.stack
+            self.assertEqual(original if counter == "copy" else copy, survivor.ref)
+            self.assertEqual("exile", game.state.cards[survivor.source_object_id].zone)
+            game = self.replay(game, load=True)
+            game.engine.move_card(survivor.source_object_id, "graveyard", reason="new incarnation")
+            # This direct zone movement is outside the accepted-command journal.
+            self.resolve_top(game)
+            self.assertEqual(1, game.state.turn_reversal_count)
+
+    def test_turnorder_controller_departure(self):
+        game, _, copy = self._copy(5007016)
+        self._concede(game, "A")
+        self.assertEqual([copy], [i.ref for i in game.state.stack])
+        self.resolve_top(game)
+        self.assertEqual(1, game.state.turn_reversal_count)
+        self._concede(game, "B")
+        self.assertEqual(1, game.state.turn_reversal_count)
+        self.assertEqual(list("DC"), game.engine.apnap_order())
+
+
+    def test_turnorder_normal_successor_and_forecast(self):
+        from quorune.turn_priority_model import upcoming_turn_player
+
+        for owner in "AB":
+            game, (source,) = self._start(5007017, owner)
+            self.assertEqual("B", upcoming_turn_player(game.state))
+            self._reverse(game, source)
+            before = authoritative_state_hash(game.state)
+            self.assertEqual("D", upcoming_turn_player(game.state))
+            self.assertEqual("D", game.engine.turn_steps.next_normal_player())
+            self.assertEqual(before, authoritative_state_hash(game.state))
+            self._next(game, "D")
+            self.replay(game, load=True)
+
+    def _extra(self, seed, owners="C", pending=""):
+        game, sources = self._start(seed, owners)
+        for seat in reversed(pending):
+            game.engine.schedule_extra_turn(seat, source="pending-" + seat)
+        current = game.engine.schedule_extra_turn("C", source="current")
+        self.checkpoint(game)
+        self._next(game, "C", extra=True)
+        self.assertEqual(current.turn_id, game.state.current_turn.turn_id)
+        self.assertEqual("A", game.state.last_normal_turn_player)
+        return game, sources
+
+    def test_turnorder_reversal_during_extra_turn(self):
+        from quorune.turn_priority_model import upcoming_turn_player
+
+        game, (source,) = self._extra(5007018, pending="BA")
+        queue = list(game.state.extra_turns)
+        self._reverse(game, source)
+        game = self.replay(game, load=True)
+        self.assertEqual(queue, game.state.extra_turns)
+        for entry in queue:
+            self.assertEqual(entry.player, upcoming_turn_player(game.state))
+            self._next(game, entry.player, extra=True)
+            self.assertEqual(entry.turn_id, game.state.current_turn.turn_id)
+            self.assertEqual("A", game.state.last_normal_turn_player)
+        self._next(game, "D")
+        self.replay(game, load=True)
+
+    def test_turnorder_double_reversal_inside_extras(self):
+        game, (first, second) = self._extra(5007019, "CD", pending="D")
+        self._reverse(game, first)
+        self._next(game, "D", extra=True)
+        self.assertEqual("A", game.state.last_normal_turn_player)
+        self._reverse(game, second)
+        self.assertEqual(2, game.state.turn_reversal_count)
+        self.assertEqual("B", game.engine.turn_steps.next_normal_player())
+        self._next(game, "B")
+
+    def test_turnorder_nested_new_and_removed_extras(self):
+        game, (source,) = self._extra(5007020, pending="BD")
+        first = game.engine.schedule_extra_turn("A", source="before")
+        self._reverse(game, source)
+        second = game.engine.schedule_extra_turn("C", source="after")
+        self.assertEqual(["C", "A", "B", "D"], [e.player for e in game.state.extra_turns])
+        self._concede(game, "B")
+        self.assertEqual([second, first], game.state.extra_turns[:2])
+        self._next(game, "C", extra=True)
+        self._next(game, "A", extra=True)
+        self._next(game, "D", extra=True)
+        self._next(game, "D")
+
+    def test_turnorder_mutation_reached_and_restored(self):
+        from quorune.turn_priority_model import upcoming_turn_player
+
+        game, (source,) = self._extra(5007021)
+        self._reverse(game, source)
+        self.assertEqual(("A", "C"), (game.state.last_normal_turn_player, game.state.active_player))
+        with patch.object(game.state, "last_normal_turn_player", game.state.active_player):
+            self.assertEqual("B", upcoming_turn_player(game.state))
+            self.assertNotEqual("D", game.engine.turn_steps.next_normal_player())
+        self.assertEqual("D", upcoming_turn_player(game.state))
+        self._next(game, "D")
+        self.replay(game, load=True)
+
+    def test_turnorder_normal_and_extra_skips(self):
+        from quorune.turn_priority_model import upcoming_turn_player
+        from quorune.turn_skip_model import TurnBoundary, TurnSkipSpec
+        from quorune.turn_skip_replacements import schedule_skip_then_lose_life
+
+        game, (source,) = self._start(5007022)
+        queued = game.engine.schedule_extra_turn("B")
+        extra = schedule_skip_then_lose_life(game.engine, "B", TurnBoundary.TURN, 3)
+        normal = game.engine.turn_steps.schedule_skip("D", TurnSkipSpec(TurnBoundary.TURN))
+        self.checkpoint(game)
+        self._reverse(game, source)
+        self.assertEqual("C", upcoming_turn_player(game.state))
+        self.assertEqual("A", game.state.last_normal_turn_player)
+        self._next(game, "C")
+        skipped = [e for e in game.state.events if e.code == "turn.skip.applied"]
+        self.assertEqual([("B", extra.grant_id, True), ("D", normal.grant_id, False)],
+                         [(e.actor, e.details["grant"], e.details["extra"]) for e in skipped])
+        self.assertEqual(queued.turn_id, skipped[0].details["turn"])
+        self.assertEqual(37, game.state.players["B"].life)
+        self.assertFalse(game.state.scheduled_turn_skips)
+        self.replay(game, load=True)
+
+    def _spinner(self, seed, choice):
+        game, sources = self._game(seed, "AD")
+        spinner = self.add(game.engine, "Fatespinner")
+        scenario.prepare_checkpoint(self, game, spinner)
+        self._reverse(game, sources[0])
+        self._next(game, "D")
+        self.until(game, lambda g: g.state.step == "upkeep" and bool(g.state.stack))
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        self.assertEqual(["pilot:D"], list(game.pending_principals()))
+        command = {"action_id": "choose", "choice": choice}
+        self._deny(game, "A", command)
+        scenario.accepted_action(self, game.act, "pilot:D", command)
+        grant, = game.state.scheduled_turn_skips
+        self.assertEqual(("D", choice, game.state.turn_sequence),
+                         (grant.player, grant.spec.boundary.value, grant.turn_sequence))
+        self._reverse(game, sources[1])
+        return game, grant
+
+    def test_turnorder_fatespinner_repeating_choices(self):
+        for choice, count in (("draw", 1), ("combat", 1), ("main", 2)):
+            game, grant = self._spinner(5007023, choice)
+            self.until(game, lambda g: g.state.step == "end_step")
+            self.assertEqual([grant.grant_id] * count, [e.details["effect"] for e in game.state.events
+                                                       if e.code == "turn.skip.applied"])
+            self.assertEqual([grant], game.state.scheduled_turn_skips)
+            self._next(game, "A")
+            self.assertFalse(game.state.scheduled_turn_skips)
+            self.replay(game, load=True)
+
+    def test_turnorder_stale_skip_and_inserted_phases(self):
+        from quorune.replacement.replay import ReplacementContinuation
+        from quorune.turn_skip_model import TurnBoundary
+        from quorune.turn_skip_replacements import resume_turn_boundary_skip, schedule_skip_then_lose_life
+
+        game, recurring = self._spinner(5007024, "draw")
+        finite = schedule_skip_then_lose_life(game.engine, "D", TurnBoundary.DRAW, 2)
+        game.engine.turn_steps.schedule_beginning_step("D", "draw", controller_only=True)
+        self.checkpoint(game)
+        self.until(game, lambda g: g.state.pending_decision.kind == "replacement.order")
+        first = ReplacementContinuation.from_dict(game.state.pending_decision.continuation)
+        scenario.accepted_action(self, game.act, "pilot:D", {"action_id": "choose", "replacement": recurring.grant_id})
+        self.assertEqual("replacement.order", game.state.pending_decision.kind)
+        before = authoritative_state_hash(game.state)
+        with self.assertRaises(ValueError):
+            resume_turn_boundary_skip(game.engine, first, finite.grant_id, error_type=ValueError)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        game = self.replay(game, load=True)
+        scenario.accepted_action(self, game.act, "pilot:D", {"action_id": "choose", "replacement": finite.grant_id})
+        self.until(game, lambda g: g.state.phase == "precombat_main")
+        self.assertEqual(38, game.state.players["D"].life)
+        self.assertEqual([recurring], game.state.scheduled_turn_skips)
+
+    def test_turnorder_turn_history_and_delayed_riders(self):
+        from quorune.turn_skip_model import TurnBoundary
+        from quorune.turn_skip_replacements import schedule_skip_then_lose_life
+
+        game, (source,) = self._start(5007025)
+        grant = schedule_skip_then_lose_life(game.engine, "D", TurnBoundary.UPKEEP, 2)
+        turns = {seat: player.turns_begun for seat, player in game.state.players.items()}
+        self.checkpoint(game)
+        self._reverse(game, source)
+        self.assertEqual(turns, {seat: player.turns_begun for seat, player in game.state.players.items()})
+        self.assertEqual([grant], game.state.scheduled_turn_skips)
+        self.assertEqual(40, game.state.players["D"].life)
+        self._next(game, "D")
+        self.until(game, lambda g: g.state.phase == "precombat_main")
+        self.assertEqual(turns["D"] + 1, game.state.players["D"].turns_begun)
+        self.assertEqual(38, game.state.players["D"].life)
+        self.assertFalse(game.state.scheduled_turn_skips)
+        self.replay(game, load=True)
+
+    def test_turnorder_phasing_and_departed_boundaries(self):
+        from quorune.phasing_model import PhasingRecord
+        from quorune.model import TurnEntry
+
+        game, (source,) = self._start(5007026)
+        self._reverse(game, source)
+        self._concede(game, "D")
+        self._concede(game, "B")
+        owner = game.engine.turn_steps
+        held = [self.add(game.engine, "Plains", ref="held-" + s) for s in "BD"]
+        for seat, card in zip("BD", held, strict=True):
+            card.phased_out = True
+            card.phasing_record = PhasingRecord(seat)
+        with patch.object(type(owner), "_departure_expiry_players", return_value=frozenset("BD")), \
+                patch.object(type(owner), "_visit_departed_turn_boundary", autospec=True) as visit:
+            owner._advance_normal_rotation(TurnEntry("X11", "C", extra=True))
+            visit.assert_not_called()
+            self.assertFalse(any(c.phasing_record.departed_ready for c in held))
+            owner._advance_normal_rotation(TurnEntry("N11", "C", extra=False))
+            visit.assert_called_once_with(owner, "D")
+        self.assertEqual([False, True], [c.phasing_record.departed_ready for c in held])
+
+    def test_turnorder_active_priority_and_passes(self):
+        game, (source,) = self._start(5007027, "B")
+        self._activate(game, source)
+        for seat in "BCDA":
+            self._pass(game, seat)
+        self.assertEqual("A", game.state.priority_player)
+        self.assertFalse(game.state.stack)
+        for seat in "ADCB":
+            self._pass(game, seat)
+        self.assertEqual(("A", "beginning_combat"), (game.state.priority_player, game.state.step))
+
+    def test_turnorder_resumed_and_departed_holder(self):
+        game, (source,) = self._start(5007028)
+        self._reverse(game, source)
+        game = self.replay(game, load=True)
+        self._concede(game, "A")
+        self.assertEqual("D", game.state.priority_player)
+        self.assertEqual("D", game.engine.turn_priority.prepare_priority_grant("A", cleanup_frame=False).seat)
+        self._concede(game, "D")
+        self.assertEqual("C", game.state.priority_player)
+        self.replay(game, load=True)
+
+    def test_turnorder_shortcut_yield_and_stale_plan(self):
+        from quorune.errors import StateInvariantError
+        from quorune.shortcut_priority import priority_order_from
+        from quorune.turn_priority_model import PriorityPassPlan
+
+        game, (source,) = self._start(5007029)
+        owner = game.engine.turn_priority
+        stale = owner.prepare_priority_pass("A")
+        epoch = owner.yield_change_epoch("public")
+        self._reverse(game, source)
+        self.assertGreater(owner.yield_change_epoch("public"), epoch)
+        self.assertEqual(tuple("ADCB"), priority_order_from(game.state, "A"))
+        with self.assertRaises(StateInvariantError):
+            owner.commit_priority_pass(stale, automatic=True)
+        current = owner.prepare_priority_pass("A")
+        self.assertEqual(current, PriorityPassPlan.from_dict(current.to_dict()))
+        self.assertEqual("D", current.next_seat)
+        self._pass(game, "A")
+        self.assertEqual(current.next_seat, game.state.priority_player)
+
+    def test_turnorder_direction_distinguishes_loops(self):
+        from quorune.mandatory_loop_model import LoopTrace
+        from quorune.turn_direction import directed_roster
+
+        game, (source,) = self._start(5007030)
+        trace = LoopTrace(independent_actors=("B", "D"))
+        order = directed_roster(game.state)
+        self.assertEqual("B", trace.adjudicate(turn_order=order, active_player="A").diverging_seat)
+        self._reverse(game, source)
+        self.assertEqual(order, tuple(game.state.turn_order))
+        self.assertEqual("D", trace.adjudicate(turn_order=directed_roster(game.state),
+                                              active_player="A").diverging_seat)
+        reversed_hash = authoritative_state_hash(game.state)
+        with patch.object(game.state, "turn_reversal_count", 0):
+            self.assertNotEqual(reversed_hash, authoritative_state_hash(game.state))
+
+
+    def test_turnorder_activation_and_cost_triggers(self):
+        game, (source, response) = self._game(5007031, "AB")
+        rings = self.add(game.engine, "Rings of Brighthearth")
+        scenario.prepare_checkpoint(self, game, rings, mana={"C": 2})
+        item = self._activate(game, source)
+        original, observer = game.state.stack
+        self.assertEqual((item.ref, rings.object_id), (original.ref, observer.source_object_id))
+        self.assertEqual(0, game.state.turn_reversal_count)
+        self._reverse(game, response)
+        self.assertEqual([original.ref, observer.ref], [s.ref for s in game.state.stack])
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "pay": False})
+        self.resolve_top(game)
+        self.assertEqual(2, game.state.turn_reversal_count)
+        self.assertEqual(2, sum(e.code == "stack.activate" for e in game.state.events))
+        self.replay(game, load=True)
+
+    def _batch(self, game, label):
+        from quorune.trigger_batches import begin_pending_trigger_placement, create_pending_trigger_batch
+        from test_trigger_batches import trigger_payload
+
+        order = game.engine.apnap_order()
+        items = [trigger_payload(label + seat + suffix, seat) for seat in "DCBA" for suffix in "12"]
+        batch = create_pending_trigger_batch(
+            batch_id=label, ref=label, items=items, apnap_order=order,
+            turn_sequence=game.state.turn_sequence, priority_epoch=game.state.priority_epoch,
+        )
+        return begin_pending_trigger_placement(batch, apnap_order=order)
+
+    def test_turnorder_fresh_batch_and_local_order(self):
+        from quorune.trigger_batches import complete_pending_trigger_group, TriggerBatchError
+
+        game, (source,) = self._start(5007032, "B", active="B")
+        self._reverse(game, source)
+        batch = self._batch(game, "fresh")
+        with self.assertRaises(TriggerBatchError):
+            complete_pending_trigger_group(batch, controller="A", refs=["freshA2", "freshA1"])
+        stack = []
+        for seat in "BADC":
+            refs = ["fresh" + seat + suffix for suffix in "21"]
+            placed, batch = complete_pending_trigger_group(batch, controller=seat, refs=refs)
+            stack.extend(i.ref for i in placed)
+        self.assertIsNone(batch)
+        self.assertEqual(["fresh" + seat + suffix for seat in "CDAB" for suffix in "12"], stack[::-1])
+
+    def test_turnorder_nested_batches_and_copies(self):
+        game, original, copy = self._copy(5007033)
+        old = self._batch(game, "initial")
+        self.resolve_top(game)
+        new = self._batch(game, "second")
+        self.assertEqual(tuple("ABCD"), old.apnap_order)
+        self.assertEqual(tuple("ADCB"), new.apnap_order)
+        self.assertEqual([original], [i.ref for i in game.state.stack])
+        self.resolve_top(game)
+        self.assertEqual(tuple("ADCB"), new.apnap_order)
+        self.assertEqual([copy, original], [e.details["stack"] for e in game.state.events if e.code == "turn.direction"])
+        self.assertEqual(1, sum(e.code == "stack.activate" for e in game.state.events))
+
+    def test_turnorder_replacement_and_sealed_rounds(self):
+        from quorune.state_based_replacement_coordination import state_based_replacement_frame
+        from quorune.turn_priority_model import apnap_participants
+
+        game, sources = self._start(5007034, "BB", active="B")
+        prior = state_based_replacement_frame(game.engine)
+        self._reverse(game, sources[0])
+        after = state_based_replacement_frame(game.engine)
+        self.assertEqual(list("ABCD"), prior["turn_order"])
+        self.assertEqual(list("ADCB"), after["turn_order"])
+        self.assertEqual(tuple("BADC"), apnap_participants(after["turn_order"], after["active_seats"], "B"))
+        self._reverse(game, sources[1])
+        self.assertEqual(list("ADCB"), after["active_seats"])
+        self.assertEqual(list("ABCD"), state_based_replacement_frame(game.engine)["active_seats"])
+
+    def test_turnorder_apnap_choice_matrix(self):
+        from quorune.turn_direction import decision_order
+        from itertools import combinations
+
+        game, (source,) = self._start(5007035, "B", active="B")
+        self._reverse(game, source)
+        for n in range(5):
+            for seats in combinations("ABCD", n):
+                expected = tuple(seat for seat in "BADC" if seat in seats)
+                self.assertEqual(expected, decision_order(game.state, seats, "B"))
+        for invalid in (tuple("BAD"), tuple("AAC"), tuple("AX")):
+            with self.assertRaises(ValueError):
+                decision_order(game.state, invalid, "B")
+        self._concede(game, "A")
+        self.assertEqual(list("BDC"), game.engine.apnap_order())
+        self.assertEqual(["pilot:D"], list(game.pending_principals()))
+        self._deny(game, "C", {"action_id": "pass"})
+
+    def test_turnorder_public_order_private_choices(self):
+        game, (source,) = self._game(5007036)
+        private = self.add(game.engine, "Island", seat="C", zone="hand", ref="hidden-clock-hand")
+        spinner = self.add(game.engine, "Fatespinner")
+        scenario.prepare_checkpoint(self, game, spinner)
+        self._reverse(game, source)
+        self._next(game, "D")
+        self.until(game, lambda g: g.state.pending_decision.kind == "semantic.choice")
+        for _ in range(2):
+            for principal in ("pilot:A", "pilot:B", "pilot:D", "spectator"):
+                packet = game.packet(principal, full=True)
+                self.assertEqual({"version": 1, "reversals": 1}, packet["state"]["turn"]["turn_direction"])
+                self.assertNotIn(private.ref, json.dumps(packet))
+                if principal != "pilot:D":
+                    self.assertIsNone(packet["decision"])
+                else:
+                    self.assertEqual(["draw", "main", "combat"],
+                                     [o["id"] for o in packet["decision"]["ctx"]["options"]])
+            game = self.replay(game, load=True)
+        self._deny(game, "B", {"action_id": "choose", "choice": "draw"})
+
+    def test_turnorder_right_neighbor_invariance(self):
+        from quorune.rules.directional_control import _physical_ring
+
+        game, (source,) = self._start(5007037, "B", active="B")
+
+        def donors():
+            seats = _physical_ring(game.state)
+            return {s: seats[i - 1] for i, s in enumerate(seats)}
+
+        expected = dict(A="D", B="A", C="B", D="C")
+        self.assertEqual(expected, donors())
+        self._reverse(game, source)
+        self.assertEqual(list("BADC"), game.engine.apnap_order())
+        self.assertEqual(expected, donors())
+        self._concede(game, "C")
+        self.assertEqual(dict(A="D", B="A", D="B"), donors())
+        self.assertEqual(list("BAD"), game.engine.apnap_order())
+
+    def test_turnorder_team_and_range_independence(self):
+        from quorune.rules.influence_snapshot import InfluenceSnapshot
+        from quorune.rules.team_combat import TeamCombat
+        from quorune.turn_priority_model import PriorityRotation, upcoming_turn_player
+        from quorune.turn_direction import directed_roster
+        from types import SimpleNamespace
+
+        physical = tuple("ABCD")
+        snapshot = InfluenceSnapshot(physical, (1, 1, 1, 1))
+        state = SimpleNamespace(
+            config=SimpleNamespace(format_name="two_headed_giant", giant_teams=dict(A="x", B="y", C="y", D="x")),
+            players={s: SimpleNamespace(in_game=True) for s in physical}, turn_order=physical,
+            scheduled_turn_skips=[], extra_turns=[], last_normal_turn_player="A", turn_reversal_count=1,
+        )
+        self.assertEqual(tuple("ADBC"), directed_roster(state))
+        self.assertEqual(("A", "D"), TeamCombat.turn_members(state, "D"))
+        self.assertEqual(("D", "B"), PriorityRotation.read(state, physical, "D").active_seats)
+        self.assertEqual("B", upcoming_turn_player(state))
+        state.players["B"].in_game = False
+        self.assertEqual("C", upcoming_turn_player(state))
+        self.assertIs(physical, state.turn_order)
+        self.assertTrue(snapshot.reaches("A", "D"))
+        self.assertFalse(snapshot.reaches("A", "C"))
+
+    def test_turnorder_legacy_and_malformed_records(self):
+        from quorune.model import GameState
+        from quorune.turn_direction import direction_fields, read_direction
+
+        game, _ = self._start(5007038)
+        legacy = game.state.to_dict()
+        self.assertNotIn("turn_direction", legacy)
+        self.assertEqual(authoritative_state_hash(game.state), authoritative_state_hash(GameState.from_dict(legacy)))
+        for count in (1, 2, 2**63 - 1):
+            self.assertEqual(count, read_direction(direction_fields(count)))
+        for mutation in ({"turn_order": list("ABCA")}, {"turn_order": list("ABC")},
+                         {"last_normal_turn_player": "missing"}):
+            with self.assertRaises(ValueError):
+                GameState.from_dict({**legacy, **direction_fields(1), **mutation})
+        for bad in (None, [], [1, 1], {}, {"version": 2, "reversals": 1},
+                    {"version": True, "reversals": 1}, {"version": 1, "reversals": 1, "anchor": "B"},
+                    *({"version": 1, "reversals": n} for n in (0, True, 1.0, "1", -1, 2**63))):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                GameState.from_dict({**legacy, "turn_direction": bad})
+
+    def test_turnorder_pending_and_post_resolution(self):
+        game, (source,) = self._start(5007039)
+        item = self._activate(game, source)
+        game = self.replay(game, load=True)
+        self.assertEqual(item.stack_id, game.state.stack[-1].stack_id)
+        self.assertNotIn("turn_direction", game.projector._turn_snapshot())
+        self.resolve_top(game)
+        self._pass(game, "A")
+        game = self.replay(game, load=True)
+        self.assertEqual(["A"], game.state.priority_passes)
+        self.assertEqual("D", game.state.priority_player)
+        self.assertEqual({"version": 1, "reversals": 1}, game.projector._turn_snapshot()["turn_direction"])
+        self.assertEqual(1, sum(e.code == "turn.direction" for e in game.state.events))
+
+    def test_turnorder_checkpoint_priority_parity(self):
+        from quorune.turn_priority_model import PriorityPassPlan
+
+        game, sources = self._start(5007040, "BB", active="B")
+        for source, order in zip(sources, ("BADC", "BCDA"), strict=True):
+            self._reverse(game, source)
+            for index, seat in enumerate(order[:3]):
+                plan = game.engine.turn_priority.prepare_priority_pass(seat)
+                self.assertEqual(order[index + 1], plan.next_seat)
+                self.assertEqual(tuple(order[:index + 1]), plan.passes)
+                game = self.replay(game, load=True)
+                self.assertEqual(plan, game.engine.turn_priority.prepare_priority_pass(seat))
+                self.assertEqual(plan, PriorityPassPlan.from_dict(plan.to_dict()))
+                self._pass(game, seat)
+            self.assertTrue(game.engine.turn_priority.prepare_priority_pass(order[-1]).round_complete)
+            self._pass(game, order[-1])
+
+    def test_turnorder_schedule_and_game_api_parity(self):
+        from quorune.turn_priority_model import upcoming_turn_player
+        from quorune.turn_skip_model import TurnBoundary, TurnSkipSpec
+
+        game, (source,) = self._extra(5007041, pending="BA")
+        game.engine.turn_steps.schedule_skip("B", TurnSkipSpec(TurnBoundary.TURN))
+        self.checkpoint(game)
+        self._reverse(game, source)
+        for seat, extra in (("A", True), ("D", False)):
+            self.assertEqual(seat, upcoming_turn_player(game.state))
+            restored = self.replay(game, load=True)
+            self._next(game, seat, extra=extra)
+            self._next(restored, seat, extra=extra)
+            self.assertEqual(authoritative_state_hash(game.state), authoritative_state_hash(restored.state))
+            self.assertEqual(game.pending_principals(), restored.pending_principals())
+            self.assertEqual(game.state.current_turn.turn_id, restored.state.current_turn.turn_id)
+            self.assertEqual(game.engine.apnap_order(), restored.engine.apnap_order())
 
 
 if __name__ == "__main__":

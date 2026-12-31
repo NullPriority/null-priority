@@ -388,6 +388,7 @@ class DrawLibraryChoiceOccurrence:
     effect_id: str
     library_size: int
     journal_event_id: int
+    remainder_order: str = "chosen"
 
     def __post_init__(self):
         for value in (self.seat, self.draw_event_id, self.effect_id):
@@ -396,17 +397,25 @@ class DrawLibraryChoiceOccurrence:
             raise DrawError("Library-choice draw requires its original library size")
         if type(self.journal_event_id) is not int or self.journal_event_id < 1:
             raise DrawError("Library-choice draw requires its committed replacement event")
+        if type(self.remainder_order) is not str or self.remainder_order not in {"chosen", "random"}:
+            raise DrawError("Invalid library-choice remainder policy")
+
+    def event_details(self):
+        details = {"draw_event_id": self.draw_event_id, "effect_id": self.effect_id, "library_size": self.library_size}
+        if self.remainder_order == "random":
+            details["remainder_order"] = self.remainder_order
+        return details
 
     def to_dict(self):
-        return {"seat": self.seat, "draw_event_id": self.draw_event_id, "effect_id": self.effect_id,
-                "library_size": self.library_size, "journal_event_id": self.journal_event_id}
+        return {"seat": self.seat, **self.event_details(), "journal_event_id": self.journal_event_id}
 
     @classmethod
     def from_dict(cls, value):
-        if not isinstance(value, Mapping) or set(value) != {
-            "seat", "draw_event_id", "effect_id", "library_size", "journal_event_id",
-        }:
+        fields = {"seat", "draw_event_id", "effect_id", "library_size", "journal_event_id"}
+        if not isinstance(value, Mapping) or set(value) not in (fields, fields | {"remainder_order"}):
             raise DrawError("Malformed library-choice draw occurrence")
+        if "remainder_order" in value and value["remainder_order"] != "random":
+            raise DrawError("An explicit remainder policy must be random")
         return cls(**value)
 
 

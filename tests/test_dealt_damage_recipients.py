@@ -11,6 +11,192 @@ from test_granted_skulk import record
 
 
 class DealtDamageRecipientTests(unittest.TestCase):
+    @staticmethod
+    def _filtered_damage_originals():
+        """Minimal compiler records from the pinned Oracle snapshot."""
+        from quorune.carddb import CardRecord
+
+        rows = (
+            (
+                '5c58f2eb-2617-4d10-a393-6e4a9eddd1dd', 'Dinosaur Hunter',
+                '{1}{B}', 2.0, 'Creature — Human Pirate',
+                'Whenever this creature deals damage to a Dinosaur, destroy that creature.',
+                '2', '2', ('B',), ('B',), (),
+                '2018-01-19', ('dinosaur',),
+            ),
+            (
+                'bae41d41-9dbe-4d6b-bf5d-8a7d7041462c', 'Vampire Slayer',
+                '{1}{W}', 2.0, 'Creature — Human Soldier',
+                'Whenever this creature deals damage to a Vampire, destroy that creature.',
+                '2', '2', ('W',), ('W',), (),
+                '2022-01-28', ('vampire',),
+            ),
+            (
+                '884d08bf-7e97-40cc-864e-445ae0bd1646', 'East-Mark Cavalier',
+                '{1}{W}', 2.0, 'Creature — Human Knight',
+                'Vigilance\nWhenever this creature deals damage to a Goblin or Orc, destroy that creature.',
+                '2', '2', ('W',), ('W',), ('Vigilance',),
+                '2023-06-23', ('goblin', 'orc'),
+            ),
+            (
+                'ca68f436-2522-4007-87bf-2669c7743db0', 'Spider-Slayer, Hatred Honed',
+                '{2}', 2.0, 'Legendary Artifact Creature — Human Villain',
+                'Whenever Spider-Slayer deals damage to a Spider, destroy that creature.\n{6}, Exile this card from your graveyard: Create two tapped 1/1 colorless Robot artifact creature tokens with flying.',
+                '2', '1', (), (), (),
+                '2025-09-23', ('spider',),
+            ),
+            (
+                'a1ee715e-bab5-4edc-89ba-610cf71bb048', 'Venomous Fangs',
+                '{2}{G}', 3.0, 'Enchantment — Aura',
+                'Enchant creature\nWhenever enchanted creature deals damage to a creature, destroy the other creature.',
+                None, None, ('G',), ('G',), ('Enchant',),
+                '1998-10-12', (),
+            ),
+        )
+        for identity, name, mana, value, kind, text, power, toughness, colors, identity_colors, keywords, released, subtypes in rows:
+            yield CardRecord(
+                oracle_id=identity, name=name, mana_cost=mana, mana_value=value, type_line=kind, oracle_text=text,
+                power=power, toughness=toughness, loyalty=None, defense=None, colors=colors,
+                color_identity=identity_colors, keywords=keywords, produced_mana=(), layout="normal",
+                released_at=released, legalities={"commander": "legal"}, faces=(), raw={},
+            ), subtypes
+
+    def test_damage_recipient_filtered_originals_preserve_occurrence_and_body(self):
+        from quorune.ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+        from quorune.rules.damage_permanent_recipients import (
+            DAMAGED_CREATURE_DESTROY_CAPABILITY, FILTERED_DAMAGE_DEPENDENCIES,
+            FILTERED_DAMAGE_DESTROY_CAPABILITY, FILTERED_DAMAGE_MECHANIC,
+        )
+
+        registry = load_default_capability_registry()
+        for card, subtypes in self._filtered_damage_originals():
+            with self.subTest(oracle_id=card.oracle_id):
+                ir = compile_oracle_card(card, capability_registry=registry, capability_profile="commander_review")
+                line, = [text for text in card.oracle_text.splitlines() if text.startswith("Whenever ")]
+                node, = [item for item in ir.faces[0].nodes if item.text == line]
+                self.assertEqual(line, card.oracle_text[node.span.start:node.span.end])
+                self.assertEqual(("damage.dealt", "battlefield", None), (node.event, node.active_zone, node.target_schema))
+                self.assertEqual(({"op": "destroy", "card": "$event.damaged_permanent"},), node.effects)
+                self.assertIn(CURRENT_ABILITY_FRAGMENT_COVERAGE, node.runtime_coverage)
+                self.assertIn(FILTERED_DAMAGE_MECHANIC, node.mechanics)
+                self.assertEqual("fixed-typed-effect-public-damage-trigger-v1", node.template_id)
+                expected = {*FILTERED_DAMAGE_DEPENDENCIES, "trigger.effect.fixed_event", "trigger.placement.apnap"}
+                if not subtypes:
+                    expected.add("attachment.reference.current_or_lki")
+                self.assertCountEqual(expected, node.capability_dependencies)
+                self.assertNotIn(DAMAGED_CREATURE_DESTROY_CAPABILITY, node.capability_dependencies)
+                terms = [
+                    {"field": "target_kind", "op": "eq", "value": "permanent"},
+                    {"field": "target_types", "op": "contains_any", "value": ["creature"]},
+                    {"field": "amount", "op": "gt", "value": 0},
+                ]
+                if subtypes:
+                    terms = [
+                        {"field": "source", "op": "eq", "value": "$source.ref"},
+                        {"field": "source_logical_object_id", "op": "eq", "value": "$source.logical_object_id"},
+                        *terms, {"field": "target_subtypes", "op": "contains_any", "value": list(subtypes)},
+                    ]
+                else:
+                    self.assertIn("attachment.reference.current_or_lki", node.capability_dependencies)
+                    terms = [
+                        {"field": "source_attachment_target_ref", "op": "eq", "value": "$context.source"},
+                        {"field": "source_attachment_target_logical_id", "op": "eq",
+                         "value": "$context.source_logical_object_id"},
+                        {"field": "source_types", "op": "contains_any", "value": ["creature"]},
+                        *terms, {"field": "target", "op": "ne", "value": "$context.source"},
+                    ]
+                self.assertEqual({"all": terms}, node.event_condition)
+                for sibling in ir.faces[0].nodes:
+                    if sibling is not node:
+                        self.assertNotIn(FILTERED_DAMAGE_DESTROY_CAPABILITY, sibling.capability_dependencies)
+                if "Exile this card from your graveyard" in card.oracle_text:
+                    activation, = [item for item in ir.faces[0].nodes if item is not node]
+                    self.assertEqual("graveyard", activation.active_zone)
+                    self.assertEqual(card.oracle_text.splitlines()[1], activation.text)
+
+    def test_damage_recipient_filtered_authority_cannot_be_replaced_by_mechanics(self):
+        from quorune.rules.damage_permanent_recipients import FILTERED_DAMAGE_DESTROY_CAPABILITY as owner
+
+        registry = load_default_capability_registry()
+        for card, _ in self._filtered_damage_originals():
+            with self.subTest(oracle_id=card.oracle_id):
+                installed = compile_oracle_card(card, capability_registry=registry, capability_profile="commander_review")
+                blockers = {reason for item in installed.material_residuals for reason in item.blockers}
+                row = registry.capability(owner)
+                if row is None:
+                    self.assertIn("capability:missing:" + owner, blockers)
+                elif row["status"] == "trusted":
+                    self.assertEqual("exact", installed.status, installed.material_residuals)
+                else:
+                    self.assertIn("capability:status:" + owner + ":" + row["status"], blockers)
+                trigger, = (n for n in installed.faces[0].nodes if n.event == "damage.dealt")
+                self.assertTrue(all(n.exact for n in installed.faces[0].nodes if n is not trigger))
+                if not trigger.exact:
+                    from quorune.card_programs.binding import bind_semantic_program_runtime
+                    from quorune.compiler.program_generation import generated_programs
+
+                    provisional, = (p for p in generated_programs(
+                        SimpleNamespace(rulings=lambda _card: ()), card, trust_level="provisional",
+                        capability_registry=registry, capability_profile="commander_review",
+                    ) if p.event == "damage.dealt")
+                    self.assertIs(provisional.requires_arbiter, True)
+                    binding = bind_semantic_program_runtime(
+                        provisional, capability_registry=registry, profile="commander_review",
+                    )
+                    self.assertFalse(binding["strict"])
+                    self.assertEqual(["capability:closure_untrusted"], binding["blockers"])
+                    self.assertCountEqual(trigger.capability_dependencies, binding["declared_capabilities"])
+                    self.assertCountEqual(trigger.capability_dependencies, binding["required_registered_capabilities"])
+                for profile in ("traditional", "commander_duel"):
+                    other = compile_oracle_card(card, capability_registry=registry, capability_profile=profile)
+                    refused, = (n for n in other.faces[0].nodes if n.node_id == trigger.node_id)
+                    self.assertFalse(refused.exact)
+                    self.assertEqual((trigger.span, trigger.template_id), (refused.span, refused.template_id))
+                    self.assertCountEqual(trigger.capability_dependencies, refused.capability_dependencies)
+                    reasons = {b for issue in other.material_residuals if issue.residual_id in refused.residual_ids
+                               for b in issue.blockers}
+                    expected = "missing:" + owner if row is None else f"profile:{owner}:{profile}"
+                    self.assertIn("capability:" + expected, reasons)
+                    self.assertFalse(any("evidence_index:unverified" in reason for reason in reasons))
+                allowed = {key for node in installed.faces[0].nodes for key in node.mechanics}
+                denied = compile_oracle_card(card, trusted_mechanics=allowed, capability_registry=None,
+                                              capability_profile="commander_review")
+                self.assertNotEqual("exact", denied.status)
+                self.assertIn("capability:" + owner, {b for item in denied.material_residuals for b in item.blockers})
+
+    def test_damage_recipient_filtered_near_misses_do_not_gain_authority(self):
+        from dataclasses import replace
+        from quorune.compiler.damage_permanent_event_bindings import damage_permanent_binding_spec
+        from quorune.rules.damage_permanent_recipients import FILTERED_DAMAGE_DESTROY_CAPABILITY as owner
+
+        registry = load_default_capability_registry()
+        originals = list(self._filtered_damage_originals())
+        for index, before, after in (
+            (0, "a Dinosaur", "a Dinosaur with flying"),
+            (0, "a Dinosaur", "a Dinosaursaurus"),
+            (0, "this creature", "a creature you control"),
+            (0, "deals damage", "deals noncombat damage"),
+            (0, "that creature.", "that creature at end of combat."),
+            (0, "that creature.", "target creature."),
+            (0, "that creature.", "that creature. Draw a card."),
+            (2, "Goblin or Orc", "Goblin and Orc"),
+            (2, "Goblin or Orc", "Goblin or Goblin"),
+            (2, "Goblin or Orc", "Goblin or Orc or Elf"),
+            (3, "Spider-Slayer", "Spider-Slayer Impostor"),
+            (4, "enchanted creature", "equipped creature"),
+            (4, "the other creature", "that creature"),
+            (4, "a creature,", "a Goblin,"),
+        ):
+            with self.subTest(replacement=after):
+                card, _ = originals[index]
+                text = card.oracle_text.replace(before, after, 1)
+                self.assertNotEqual(card.oracle_text, text)
+                line, = [part for part in text.splitlines() if part.startswith("Whenever ")]
+                self.assertIsNone(damage_permanent_binding_spec(line, card_name=card.name))
+                ir = compile_oracle_card(replace(card, oracle_text=text), capability_registry=registry,
+                                         capability_profile="commander_review")
+                self.assertFalse(any(owner in node.capability_dependencies for node in ir.faces[0].nodes))
+
     def test_self_damage_head_does_not_follow_a_returned_source_with_the_same_reference(self):
         from quorune.trigger_discovery import semantic_event_condition_matches
         registry=load_default_capability_registry()
@@ -131,15 +317,10 @@ class DealtDamageRecipientTests(unittest.TestCase):
             with self.subTest(change=change),self.assertRaises(ValueError):damage_permanent_runtime_dependencies(SimpleNamespace(**{**vars(program),**change}))
 
     def test_verified_recipient_capability_withdrawal_keeps_existing_player_damage(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from capability_evidence_support import build_verified_capability_registry
         raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(c for c in raw['capabilities'] if c['id']=='trigger.event.damage_permanent_recipient').update(status='blocked',blockers=['recipient authority withdrawn'])
-        registry=CapabilityRegistry(raw);index=build_index(registry_value=raw,
-            declaration_source=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json'),discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+        registry = build_verified_capability_registry(raw)
         self.assertNotEqual('exact',compile_oracle_card(record('Whenever this creature deals combat damage to a creature, destroy that creature at end of combat.','Creature — Snake'),capability_registry=registry).status)
         old=compile_oracle_card(record('Whenever this creature deals combat damage to a player, draw a card.','Creature — Snake'),capability_registry=registry)
         self.assertEqual('exact',old.status,old.material_residuals)
@@ -201,11 +382,8 @@ class DamagedCreatureExileCompilerTests(unittest.TestCase):
 
     def test_damaged_creature_exile_capability_withdrawal_and_omitted_combat_mutation(self):
         from copy import deepcopy
-        from quorune.rules.capabilities import CapabilityRegistry
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.damage_permanent_recipients import DAMAGED_CREATURE_EXILE_CAPABILITY
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
 
         text = 'Whenever this creature deals combat damage to a creature, exile that creature.'
         original = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
@@ -213,10 +391,7 @@ class DamagedCreatureExileCompilerTests(unittest.TestCase):
         next(row for row in raw['capabilities'] if row['id'] == DAMAGED_CREATURE_EXILE_CAPABILITY).update(
             status='blocked', blockers=['damaged creature exile authority withdrawn'],
         )
-        registry = CapabilityRegistry(raw)
-        index = build_index(registry_value=raw, declaration_source=read_evidence_document(
-            ROOT / 'platform/capability-evidence-declarations.json'), discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+        registry = build_verified_capability_registry(raw)
         self.assertNotEqual('exact', compile_oracle_card(record(text, 'Creature — Snake'), capability_registry=registry).status)
         omitted_combat = 'quorune.rules.damage_permanent_recipients.is_source_combat_damage_to_creature'
         with patch(omitted_combat, return_value=True), self.assertRaises(AssertionError):

@@ -3,7 +3,7 @@
 from collections.abc import Mapping
 
 from ..characteristic_evaluation import type_parts
-from ..continuous_effect_state import ResolutionEffectSource
+from .scope_store_common import resolving_stack_item
 from ..effect_contracts import REANIMATE_OPERATION
 from ..entry_counters import capture_prospective_entry_characteristics
 from ..errors import GameRuleError
@@ -113,8 +113,7 @@ def _validate_departure_observer(item, source, *, requires_attachment):
 
 
 def _resolving_departure(host, effect, actor, arrivals):
-    source = ResolutionEffectSource.from_effect(effect)
-    item = next((row for row in host.state.stack if row.ref == source.stack_ref), None)
+    source, item = resolving_stack_item(host, effect)
     coin = effect["schema_version"] == COIN_DEPARTURE_RETURN_VERSION
     kinds = {"triggered_ability", "triggered_ability_copy"} if coin else {"triggered_ability"}
     if (item is None or item.kind not in kinds or item.controller != actor or item.targets

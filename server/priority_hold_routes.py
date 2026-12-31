@@ -13,7 +13,7 @@ from quorune.runtime import GameActor, GameLifecycleConflict
 from quorune.turn_priority_model import PRIORITY_STOP_IDS, PriorityWindowHolds
 
 from .game_rewinds import GameRewinds
-from .request_auth import RequestRuntime, StrictModel, _bearer, _csrf, _guest, _runtime, _translate_store_error
+from .request_auth import HexId32, RequestRuntime, StrictModel, _bearer, _csrf, _guest, _runtime, _translate_store_error
 from .store import StoreForbidden, StoreNotFound
 from .table_settings import MatchPrioritySettings, account_priority_defaults
 
@@ -27,8 +27,8 @@ class _PriorityRuntime(RequestRuntime, Protocol):
 
 class PriorityPolicyRequest(StrictModel):
     version: int = Field(strict=True, ge=1, le=1)
-    expected_revision: str = Field(pattern=r"^[0-9a-f]{32}$")
-    request_id: str = Field(pattern=r"^[0-9a-f]{32}$")
+    expected_revision: HexId32
+    request_id: HexId32
 
 
 class PriorityWindowRequest(StrictModel):

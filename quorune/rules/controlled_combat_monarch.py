@@ -7,6 +7,7 @@ from ..replacement.immutable import FrozenMap
 from ..target_source import capture_targeting_source
 from .effect_shape_walkers import contains_nested_key
 from .token_creation_capability_shapes import fixed_token_creation_node_capabilities
+from .spell_closure_common import is_unconditional_direct_spell_program
 
 
 CAPABILITY = "trigger.delayed.grouped_controlled_combat_monarch"
@@ -46,10 +47,9 @@ def controlled_combat_monarch_program_dependencies(program):
     if not marked:
         return ()
     expected = (FrozenMap(token_effect()), FrozenMap(controlled_combat_monarch_instruction()))
-    if ((program.event, program.active_zone) != ("resolve", "stack") or not program.ability_id.startswith("spell:")
+    if (not is_unconditional_direct_spell_program(program)
             or tuple(FrozenMap(effect) for effect in program.effects) != expected
-            or program.handlers or program.cost_schema is not None or program.target_schema is not None
-            or program.event_condition is not None or program.trigger_limit is not None):
+            or program.target_schema is not None or program.trigger_limit is not None):
         raise ValueError("Combat monarch requires its original resolving untargeted spell and exact token instruction")
     return controlled_combat_monarch_dependencies()
 

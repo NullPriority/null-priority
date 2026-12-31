@@ -3,15 +3,21 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping
-from enum import StrEnum
-from typing import Any, TypeVar
+from typing import Any, Protocol, TypeVar
 
-ScopeT = TypeVar("ScopeT", bound=StrEnum)
+
+class _StoredScope(Protocol):
+    @property
+    def value(self) -> str: ...
+
+
+ScopeT = TypeVar("ScopeT", bound=_StoredScope)
 
 __all__ = [
     "card_by_id_or_ref",
     "decode_enum_scopes",
     "load_turn_scopes",
+    "resolving_stack_item",
     "source_card_from_item",
     "store_turn_scopes",
 ]
@@ -19,13 +25,13 @@ __all__ = [
 
 def decode_enum_scopes(
     raw: Any,
-    scope_type: type[ScopeT],
+    scope_type: Callable[[str], ScopeT],
     *,
     error_message: str,
     require_sorted: bool = False,
     require_unique: bool = False,
 ) -> tuple[ScopeT, ...]:
-    """Validate and decode a non-empty sequence of ``StrEnum`` scope names."""
+    """Validate and decode a non-empty sequence of serialized scope names."""
     if not isinstance(raw, (list, tuple)) or not raw or any(type(value) is not str for value in raw):
         raise ValueError(error_message)
     if require_sorted:
@@ -63,7 +69,7 @@ def load_turn_scopes(
 def store_turn_scopes(
     stats: dict[str, Any],
     turn_sequence: int,
-    scopes: Iterable[StrEnum],
+    scopes: Iterable[_StoredScope],
     *,
     field: str,
     sort: bool = False,
@@ -114,3 +120,12 @@ def source_card_from_item(host: Any, item: Any) -> Any | None:
             return card
     source_ref = getattr(item, "source", None) or ctx.get("source_ref") or ctx.get("source")
     return card_by_id_or_ref(host, source_ref)
+
+
+def resolving_stack_item(host: Any, effect: Mapping[str, Any]) -> tuple[Any, Any | None]:
+    """Decode ``ResolutionEffectSource`` from ``effect`` and find its live stack item."""
+    from ..continuous_effect_state import ResolutionEffectSource
+
+    source = ResolutionEffectSource.from_effect(effect)
+    item = next((entry for entry in host.state.stack if entry.ref == source.stack_ref), None)
+    return source, item

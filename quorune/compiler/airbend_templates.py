@@ -35,7 +35,8 @@ def entry_targeted_airbend_template(text):
 
 
 def airbend_modal_controlled_creature_template(text):
-    from _quorune_rules_native import ZoneTransitionModel
+    from ..native_rules import native
+    ZoneTransitionModel = native.ZoneTransitionModel
     from ..rules.airbend import (
         MODAL_CONTROLLED_CREATURE_TEMPLATE, airbend_modal_controlled_creature_effect,
         airbend_modal_controlled_creature_schema,

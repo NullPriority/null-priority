@@ -22,7 +22,7 @@ from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition,DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import CapabilityRegistry,load_default_capability_registry
+from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 
 
@@ -67,9 +67,7 @@ class AnnouncedXDiscardModelTests(unittest.TestCase):
             self.assertIsNone(announced_x_activation_cost(raw).announced_x_symbols,cost)
 
     def test_verified_withdrawal_and_source_assurance_require_both_cost_owners(self):
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.compiler.target_effect_corpus_assurance import TargetEffectCorpusCollector,TargetEffectAssuranceError
         full=load_default_capability_registry()
         card=record('{X}, Discard a card: Target creature gets +X/+X until end of turn.','Artifact')
@@ -82,9 +80,7 @@ class AnnouncedXDiscardModelTests(unittest.TestCase):
                 TargetEffectCorpusCollector().observe(card,replace(ir,faces=(replace(ir.faces[0],nodes=(missing,)),)))
         raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(r for r in raw['capabilities'] if r['id']==CAP).update(status='blocked',blockers=['X fixed discard withdrawn'])
-        registry=CapabilityRegistry(raw)
-        index=build_index(registry_value=raw,declaration_source=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json'),discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+        registry = build_verified_capability_registry(raw)
         self.assertNotEqual('exact',compile_oracle_card(card,capability_registry=registry).status)
         for text in ('{X}: You gain X life.','{1}, Discard a card: You gain 1 life.'):
             self.assertEqual('exact',compile_oracle_card(record(text,'Artifact'),capability_registry=registry).status)

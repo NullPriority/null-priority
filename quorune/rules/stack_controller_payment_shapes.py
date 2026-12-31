@@ -54,10 +54,9 @@ def _followup_capabilities(effect, payment):
 
 
 def source_opponent_target_announcement_condition_is_closed(condition: Any) -> bool:
-    return thaw_value(condition) == {"all": [
-        {"field": "card", "op": "eq", "value": "$source.ref"},
-        {"field": "stack_controller", "op": "ne", "value": "$source.controller"},
-    ]}
+    from .target_announcements import source_opponent_announcement_condition
+
+    return thaw_value(condition) == source_opponent_announcement_condition()
 
 
 def controlled_sliver_opponent_target_announcement_condition() -> dict[str, Any]:

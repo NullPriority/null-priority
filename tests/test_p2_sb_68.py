@@ -21,31 +21,25 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from types import SimpleNamespace
 import unittest
 
 from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.destruction import destroy_permanent_refs
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, IdentitySnapshot, StackItem
+from quorune.model import CardInstance, StackItem
 from quorune.projection import ProjectionCursor, StateProjector
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_runtime.creation_execution import CREATION_INTENT_TYPES, execute_creation_intent
 from quorune.semantic_runtime.mana_casting_01_runtime import (
-    DESECRATE_ADAMANT_CAPABILITY,
     DESECRATE_ADAMANT_OP,
-    DESECRATE_EXILE_CAPABILITY,
     DESECRATE_EXILE_OP,
     DESECRATE_REALITY_NAME,
     DESECRATE_REALITY_ORACLE_ID,
     DesecrateRealityAdamantReturnIntent,
     DesecrateRealityExileIntent,
-    P2_B3_08_OPS,
-    UMBRA_MYSTIC_CAPABILITY,
     UMBRA_MYSTIC_NAME,
     UMBRA_MYSTIC_ORACLE_ID,
     bind_p2_b3_08_effect,
@@ -55,6 +49,8 @@ from quorune.semantic_runtime.mana_casting_01_runtime import (
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from quorune.spell_mana_counts import SpellManaSpentCounts
 from quorune.umbra_armor import current_umbra_armor_protections
+from tests.engine_card_fixture_support import attach_engine_record_card
+from session_fixture_support import create_deck_spec_engine
 
 _ROOT = Path(__file__).resolve().parents[1]
 _SPEC_PATH = _ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b3_08.json"
@@ -71,27 +67,17 @@ _WASTES_OID = "05d24b0c-904a-46b6-b42a-96a4d91a0dd4"
 
 def _make_engine(seats: tuple[str, ...] = ("A", "B", "C", "D")) -> CommanderEngine:
     db = CardDatabase(resolve_pinned_card_db())
-    deck = DeckDefinition(
-        "P2 SB68 Test",
-        [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-            DeckEntry(UMBRA_MYSTIC_NAME, 1),
-            DeckEntry(DESECRATE_REALITY_NAME, 1),
-            DeckEntry("Plains", 40),
-        ],
-        ["Isamaru, Hound of Konda"],
-    )
-    deck_other = DeckDefinition(
-        "P2 SB68 Other",
-        [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-            DeckEntry("Plains", 40),
-        ],
-        ["Isamaru, Hound of Konda"],
-    )
     all_seats = ("A", "B", "C", "D")
-    decks = {seat: (deck if seat == "A" else deck_other) for seat in all_seats}
-    return CommanderEngine.create(db, decks, first_player="A", config=GameConfig(seed=6801))
+    specs = [
+        (
+            seat,
+            "P2 SB68 Test" if seat == "A" else "P2 SB68 Other",
+            "Isamaru, Hound of Konda",
+            ((UMBRA_MYSTIC_NAME, 1), (DESECRATE_REALITY_NAME, 1), ("Plains", 40)) if seat == "A" else (("Plains", 40),),
+        )
+        for seat in all_seats
+    ]
+    return create_deck_spec_engine(db, specs, seed=6801, first_player="A")
 
 
 def _place_card(
@@ -109,27 +95,17 @@ def _place_card(
     marked_damage: int = 0,
 ) -> CardInstance:
     rec = engine.card_db.by_oracle_id(oracle_id)
-    is_public = zone in {"battlefield", "graveyard", "exile", "command"}
-    card = CardInstance(
-        initial_identity=IdentitySnapshot.capture(rec),
+    return attach_engine_record_card(
+        engine, rec, controller, zone,
         object_id=object_id,
         ref=ref,
-        oracle_id=rec.oracle_id,
-        printed_name=rec.name,
         owner=owner,
-        controller=controller,
-        zone=zone,
         attached_to=attached_to,
         phased_out=phased_out,
         marked_damage=marked_damage,
-        known_to=list(engine.seats) if is_public else [owner],
-        revealed_to=list(engine.seats) if is_public else [],
-        entered_battlefield_turn_sequence=max(0, engine.state.turn_sequence - 1) if zone == "battlefield" else 0,
+        public_zones=frozenset({"battlefield", "graveyard", "exile", "command"}),
+        non_bf_entered_seq=0,
     )
-    engine.state.cards[object_id] = card
-    if zone in engine.state.players[owner].zones:
-        engine.state.players[owner].zones[zone].append(object_id)
-    return card
 
 
 @dataclass(frozen=True, slots=True)

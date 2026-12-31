@@ -32,6 +32,7 @@ from ..semantic_runtime.defending_hand_sneak_attack import (
     ZARA_RUNTIME_DEPS,
     ZaraSneakAttackEntryIntent,
 )
+from .choice_row_helpers import is_creature_choice_row
 from .model import (
     ObjectChoice,
     ScalarChoice,
@@ -40,10 +41,6 @@ from .model import (
     SemanticChoicePreparation,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
-
-
-def _is_creature_row(row: Any) -> bool:
-    return "creature" in {str(t).casefold() for t in row.types}
 
 
 def _is_planeswalker_row(row: Any) -> bool:
@@ -101,7 +98,7 @@ class ZaraAttackChoiceHandler:
         # ref -> (object_id, logical_object_id)
         candidates: dict[str, tuple[str, str]] = {}
         for row in hand_rows:
-            if _is_creature_row(row):
+            if is_creature_choice_row(row):
                 candidates[row.ref] = (row.object_id, row.logical_object_id)
         legal_refs = tuple(sorted(candidates))
 
@@ -170,7 +167,7 @@ class ZaraAttackChoiceHandler:
             row is None
             or row.owner != defending_player
             or row.logical_object_id != expected_logical
-            or not _is_creature_row(row)
+            or not is_creature_choice_row(row)
         ):
             return SemanticChoiceCompletion()
 

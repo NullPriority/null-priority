@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import scenario_protocol_fixture as scenario
+from engine_advance_support import reset_session_checkpoint_and_logs
 """Focused live conformance tests for CR 702.85a resumable Cascade exile loops.
 
 All test method names use the globally unique ``test_b1f5w2_`` prefix.
@@ -22,7 +23,6 @@ from quorune.projection import StateProjector
 from quorune.record import (
     authoritative_state_hash,
     checkpoint_envelope,
-    replay_record,
 )
 from quorune.replacement.model import (
     AffectedObject,
@@ -489,9 +489,7 @@ class RulesB1F5W2CascadeResumableTests(unittest.TestCase):
         with patch.object(Engine, "move_card", new=fake_move):
             self.begin_top_resolution(engine)
             self.assertEqual("selection.cascade_action", engine.state.pending_decision.kind)
-            session.initial_checkpoint = checkpoint_envelope(engine.state)
-            session.commands.clear()
-            session.decisions.clear()
+            reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
             chosen = session.act("pilot:A", {"action_id": "choose", "replacement": "repl:cascade-gy"})
             self.assertTrue(chosen.ok, chosen.summary)

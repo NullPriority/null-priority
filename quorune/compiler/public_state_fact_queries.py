@@ -13,7 +13,7 @@ from ..continuous_conditions import (
     FixedPublicStateConditionSpec,
     FixedPublicStateFact,
 )
-from ..creature_subtypes import canonical_creature_subtype_surface
+from ..creature_subtypes import canonical_creature_subtype, canonical_creature_subtype_surface
 from ..rules.source_references import SourceReferenceSpec
 from ..object_predicate import ObjectQuerySpec, PermanentStatePredicateSpec
 from ..target_numeric import TargetNumericCharacteristic, TargetNumericCharacteristicSpec, TargetNumericComparison
@@ -189,6 +189,22 @@ def fixed_public_condition_query_extension(
             scope=CharacteristicQuantityScope.ALL_ZONES,
             query=ObjectQuerySpec(zones=('battlefield',),
                 types_all=() if subject == 'permanents' else (subject[:-1],)))
+    absent = re.fullmatch(
+        r"there are no (?P<subtype>[A-Za-z][A-Za-z' -]*?)(?P<tokens> tokens)? on the battlefield",
+        normalized, re.I,
+    )
+    if absent is not None:
+        subject = absent["subtype"].casefold()
+        tokens = bool(absent["tokens"])
+        subtype = canonical_creature_subtype(subject) if tokens else canonical_creature_subtype_surface(subject)
+        if subtype is None or (not tokens and subject == subtype):
+            return None
+        # A bare creature subtype includes Kindred permanents. Only an
+        # explicit token noun limits the same battlefield-wide membership.
+        return _query_condition(
+            amount=0, at_most=True, scope=CharacteristicQuantityScope.ALL_ZONES,
+            query=ObjectQuerySpec(zones=("battlefield",), subtypes_all=(subtype,), token=True if tokens else None),
+        )
     from .collection_quantity_templates import fixed_devotion_condition
     devotion = fixed_devotion_condition(normalized)
     if devotion is not None:

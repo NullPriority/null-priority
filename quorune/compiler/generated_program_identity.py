@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from typing import Any, Mapping
+from typing import Any, Literal, Mapping
+
+from .ir_model import SourceSpan
 
 from ..object_predicate import ObjectQuerySpec
 from ..semantics import SemanticProgram
@@ -193,6 +195,8 @@ def generated_ability_id(
             return f"{base}:cycle-and-dies:{parts[-1]}"
         if len(parts) >= 2 and parts[-2] == "cast-and-attack" and parts[-1] in {"cast", "attack"}:
             return f"{base}:cast-and-attack:{parts[-1]}"
+        if len(parts) >= 2 and parts[-2] == "active-zone" and parts[-1] in {"battlefield", "graveyard", "exile", "command"}:
+            return f"{base}:active-zone:{parts[-1]}"
         if (len(parts) >= 3 and parts[-3] == 'soulbond' and parts[-2].isdigit()
                 and parts[-1] in {'self', 'other'}):
             return f'{base}:soulbond:{parts[-2]}:{parts[-1]}'
@@ -230,6 +234,27 @@ def generated_ability_id(
     if static_declaration:
         return _static_declaration_id(kind, face_id, line, node_id)
     return None
+
+
+def bound_front_ability_span(
+    program: SemanticProgram, *, kind: Literal["spell_ability", "activated_ability"],
+    template_id: str, line: int,
+) -> SourceSpan | None:
+    """Bind an ordinary front node to its generated identifier and original template."""
+    source = getattr(program, "provenance", None)
+    if not isinstance(source, Mapping) or source.get("template_id") != template_id:
+        return None
+    face_id = source.get("face_id")
+    span = source.get("source_span")
+    if (type(face_id) is not str or face_id != "front"
+            or not isinstance(span, Mapping) or set(span) != {"start", "end", "line"}
+            or any(type(value) is not int for value in span.values())
+            or span["line"] != line or not 0 <= span["start"] < span["end"]):
+        return None
+    expected = generated_ability_id(kind=kind, face_id=face_id, line=line, static_declaration=False)
+    if expected is None or program.ability_id != expected:
+        return None
+    return SourceSpan(span["start"], span["end"], line)
 
 
 def generated_coverage(*, kind: str, runtime_handler: bool) -> str:

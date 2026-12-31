@@ -3,6 +3,7 @@
 from collections.abc import Mapping
 
 from ..replacement.immutable import FrozenMap, thaw_value
+from .dependency_validators import require_resolving_stack_node_capabilities
 
 
 CAPABILITY = "resolution.effect.reanimate_player_counter_allocation"
@@ -49,10 +50,11 @@ def program_dependencies(program):
     if (program.provenance.get("template_id") != TEMPLATE and CAPABILITY not in program.capability_dependencies
             and not any(effect.get("op") == OPERATION for effect in program.effects)):
         return ()
-    required = node_capabilities(effects=program.effects, target_schema=program.target_schema, mechanic_ids=program.coverage)
-    if not required or (program.event, program.active_zone) != ("resolve", "stack") or program.handlers:
-        raise ValueError("A player counter allocation requires both original independent target clauses")
-    return required
+    return require_resolving_stack_node_capabilities(
+        program, node_capabilities,
+        "A player counter allocation requires both original independent target clauses",
+        forbid_event_condition=False,
+    )
 
 
 def validate_resolution_counter_allocation(shares, *, refs, counter_name, amount, maximum_targets, version):

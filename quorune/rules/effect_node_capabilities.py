@@ -216,6 +216,52 @@ _REFILL_FIELD: Any = None
 _finality_counter_dependencies: Any = None
 
 
+def _load_tail_resolvers():
+    from .departing_x_reflexive import node_capabilities as departure_x_node_capabilities
+    from .turned_face_up_pump import turned_face_up_pump_node_capabilities
+    from .paired_kicker_entry_life import paired_kicker_entry_life_node_capabilities
+    from .query_temporary_keywords import query_temporary_keyword_node_capabilities
+    from .query_counter_placement import query_counter_placement_node_capabilities
+    from .conditional_destroy import conditional_destroy_node_capabilities
+    from .name_stickers import node_capabilities as name_sticker_node_capabilities
+    from ..resolving_cast_budget_model import node_capabilities as budgeted_cast_node_capabilities
+    from .random_hand_exile_cast import node_capabilities as random_hand_exile_node_capabilities
+    from ..semantic_runtime.random_hand_look import random_hand_look_node_capabilities
+    from ..semantic_runtime.announced_unblockable_power import announced_unblockable_power2_node_capabilities
+    from ..semantic_runtime.damage_and_controller_draw_x import damage_and_draw_x_node_capabilities
+    from ..semantic_runtime.turn_graveyard_loss import turn_graveyard_loss_node_capabilities
+    from ..semantic_runtime.goad_draw_mana import goad_draw_add_red_node_capabilities
+    from ..semantic_runtime.roll_d4_treasure_pass_right import roll_d4_treasures_pass_right_node_capabilities
+    from ..semantic_runtime.target_become_prepared import target_become_prepared_node_capabilities
+    from ..semantic_runtime.multi_zone_artifact_copy import multi_zone_artifact_copy_node_capabilities
+    from ..semantic_runtime.ghost_vacuum import ghost_vacuum_node_capabilities
+    from ..semantic_runtime.mass_sacrifice_reanimate_prior import mass_sac_reanimate_prior_node_capabilities
+    from ..semantic_runtime.graveyard_adventure import graveyard_adventure_node_capabilities
+
+    return (
+        departure_x_node_capabilities,
+        turned_face_up_pump_node_capabilities,
+        paired_kicker_entry_life_node_capabilities,
+        query_temporary_keyword_node_capabilities,
+        query_counter_placement_node_capabilities,
+        conditional_destroy_node_capabilities,
+        name_sticker_node_capabilities,
+        budgeted_cast_node_capabilities,
+        random_hand_exile_node_capabilities,
+        random_hand_look_node_capabilities,
+        announced_unblockable_power2_node_capabilities,
+        damage_and_draw_x_node_capabilities,
+        turn_graveyard_loss_node_capabilities,
+        goad_draw_add_red_node_capabilities,
+        roll_d4_treasures_pass_right_node_capabilities,
+        target_become_prepared_node_capabilities,
+        multi_zone_artifact_copy_node_capabilities,
+        ghost_vacuum_node_capabilities,
+        mass_sac_reanimate_prior_node_capabilities,
+        graveyard_adventure_node_capabilities,
+    )
+
+
 def _load_lazy_resolvers() -> None:
     """Import lazily-bound effect resolvers once, avoiding per-call import overhead."""
     global _LAZY_LOADED
@@ -278,6 +324,7 @@ def _load_lazy_resolvers() -> None:
     from .target_artifact_animation import node_capabilities as artifact_animation_capabilities
     from .vehicle_dwarf_equipment import node_capabilities as vehicle_dwarf_equipment_capabilities
     from .paid_vehicle_equipment_search import node_capabilities as paid_equipment_search_capabilities
+    from .equipment_search_attachment import node_capabilities as equipment_search_attachment_capabilities
     from .replacing_linked_exile import node_capabilities as replacing_linked_exile_capabilities
     from .linked_power_toughness_exile import node_capabilities as linked_characteristic_exile_capabilities
     from ..cast_event_amounts import cast_locked_node_dependencies
@@ -286,25 +333,7 @@ def _load_lazy_resolvers() -> None:
     from .first_main_charge_removal_mana import first_main_charge_mana_node_capabilities
 
     from .cast_hand_refill import DEPENDENCIES as REFILL_DEPENDENCIES, EFFECT as REFILL_EFFECT, FIELD as REFILL_FIELD
-    from .departing_x_reflexive import node_capabilities as departure_x_node_capabilities
-    from .turned_face_up_pump import turned_face_up_pump_node_capabilities
-    from .paired_kicker_entry_life import paired_kicker_entry_life_node_capabilities
-    from .query_temporary_keywords import query_temporary_keyword_node_capabilities
-    from .query_counter_placement import query_counter_placement_node_capabilities
-    from .conditional_destroy import conditional_destroy_node_capabilities
-    from .name_stickers import node_capabilities as name_sticker_node_capabilities
-    from ..resolving_cast_budget_model import node_capabilities as budgeted_cast_node_capabilities
-    from ..semantic_runtime.random_hand_look import random_hand_look_node_capabilities
-    from ..semantic_runtime.announced_unblockable_power import announced_unblockable_power2_node_capabilities
-    from ..semantic_runtime.damage_and_controller_draw_x import damage_and_draw_x_node_capabilities
-    from ..semantic_runtime.turn_graveyard_loss import turn_graveyard_loss_node_capabilities
-    from ..semantic_runtime.goad_draw_mana import goad_draw_add_red_node_capabilities
-    from ..semantic_runtime.roll_d4_treasure_pass_right import roll_d4_treasures_pass_right_node_capabilities
-    from ..semantic_runtime.target_become_prepared import target_become_prepared_node_capabilities
-    from ..semantic_runtime.multi_zone_artifact_copy import multi_zone_artifact_copy_node_capabilities
-    from ..semantic_runtime.ghost_vacuum import ghost_vacuum_node_capabilities
-    from ..semantic_runtime.mass_sacrifice_reanimate_prior import mass_sac_reanimate_prior_node_capabilities
-    from ..semantic_runtime.graveyard_adventure import graveyard_adventure_node_capabilities
+    tail_resolvers = _load_tail_resolvers()
     from .finality_counters import finality_counter_dependencies
 
     _devour_entry_result_node_capabilities = devour_entry_result_node_capabilities
@@ -337,6 +366,7 @@ def _load_lazy_resolvers() -> None:
         artifact_animation_capabilities,
         vehicle_dwarf_equipment_capabilities,
         paid_equipment_search_capabilities,
+        equipment_search_attachment_capabilities,
         replacing_linked_exile_capabilities,
         linked_characteristic_exile_capabilities,
         cast_locked_node_dependencies,
@@ -347,27 +377,7 @@ def _load_lazy_resolvers() -> None:
     _REFILL_DEPENDENCIES = REFILL_DEPENDENCIES
     _REFILL_EFFECT = REFILL_EFFECT
     _REFILL_FIELD = REFILL_FIELD
-    _LAZY_TAIL_RESOLVERS = (
-        departure_x_node_capabilities,
-        turned_face_up_pump_node_capabilities,
-        paired_kicker_entry_life_node_capabilities,
-        query_temporary_keyword_node_capabilities,
-        query_counter_placement_node_capabilities,
-        conditional_destroy_node_capabilities,
-        name_sticker_node_capabilities,
-        budgeted_cast_node_capabilities,
-        random_hand_look_node_capabilities,
-        announced_unblockable_power2_node_capabilities,
-        damage_and_draw_x_node_capabilities,
-        turn_graveyard_loss_node_capabilities,
-        goad_draw_add_red_node_capabilities,
-        roll_d4_treasures_pass_right_node_capabilities,
-        target_become_prepared_node_capabilities,
-        multi_zone_artifact_copy_node_capabilities,
-        ghost_vacuum_node_capabilities,
-        mass_sac_reanimate_prior_node_capabilities,
-        graveyard_adventure_node_capabilities,
-    )
+    _LAZY_TAIL_RESOLVERS = tail_resolvers
     _finality_counter_dependencies = finality_counter_dependencies
     _LAZY_LOADED = True
 
@@ -550,6 +560,20 @@ def effect_node_capabilities(
             mechanic_ids=mechanics,
         )
         if found:
+            update(found)
+    from .alternate_pt_pump import alternate_pt_pump_node_capabilities
+    from .eot_subtype_combat_damage import eot_subtype_combat_damage_node_capabilities
+    from .free_hand_spell_attack import free_hand_spell_attack_node_capabilities
+    from .opponent_ability_sweep import opponent_ability_sweep_node_capabilities
+    if found := eot_subtype_combat_damage_node_capabilities(effects, target_schema):
+        update(found)
+    if found := free_hand_spell_attack_node_capabilities(effects, target_schema, mechanics):
+        update(found)
+    for resolver in (
+        alternate_pt_pump_node_capabilities,
+        opponent_ability_sweep_node_capabilities,
+    ):
+        if found := resolver(effects=effects, target_schema=target_schema, mechanic_ids=mechanics):
             update(found)
     if dependencies:
         found = _finality_counter_dependencies(effects)

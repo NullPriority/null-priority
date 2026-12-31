@@ -663,52 +663,6 @@
       ]
     },
     {
-      "handler_id": "b36-lazotep-quarry",
-      "card_name": "Lazotep Quarry",
-      "face_name": "Lazotep Quarry",
-      "source": "p2_wire_b36",
-      "nodes": [
-        {
-          "match": {
-            "equals": "{X}{2}, {T}, Sacrifice a Desert: Exile target creature card with mana value X from your graveyard. Create a token that's a copy of it, except it's a 4/4 black Zombie. Activate only as a sorcery."
-          },
-          "kind": "activated_ability",
-          "active_zone": "battlefield",
-          "template_id": "p2-b36-lazotep-quarry-eternalize-v1",
-          "effects": [
-            {
-              "op": "p2_b36_lazotep_quarry_eternalize",
-              "p2_b36_version": 1
-            }
-          ],
-          "capability_deps": [
-            "activated.sorcery.exile_mv_x_creature_create_zombie_copy",
-            "card.exile.public_graveyard",
-            "token.creation.fixed_copy",
-            "zone.change.destination_replacement"
-          ],
-          "reason": "Lazotep Quarry requires sorcery-speed activation sacrificing a Desert to exile a creature card of mana value X and create a 4/4 black Zombie token copy.",
-          "event": "activate",
-          "mechanics": [
-            "p2-b36-sorcery-eternalize-mv-x",
-            "cr-107-3b-copied-x-zero",
-            "cr-307-5-sorcery-speed",
-            "cr-707-9b-707-9d-copiable-overrides"
-          ],
-          "cost": {
-            "mana": "{X}{2}",
-            "tap": true,
-            "sacrifice_subtype": "Desert"
-          },
-          "preserve_fields": [
-            "cost",
-            "event_condition",
-            "target_schema"
-          ]
-        }
-      ]
-    },
-    {
       "handler_id": "b36-legions-to-ashes",
       "card_name": "Legions to Ashes",
       "face_name": "Legions to Ashes",
@@ -998,66 +952,6 @@
             "marshland-bloodcaster-life-alt-cost",
             "cr-118-9-alternative-costs",
             "cr-107-3b-x-zero-alternative"
-          ],
-          "node_id": "front:n2",
-          "node_index": 1
-        }
-      ]
-    },
-    {
-      "handler_id": "b37-marvo-deep-operative",
-      "card_name": "Marvo, Deep Operative",
-      "face_name": "Marvo, Deep Operative",
-      "source": "p2_wire_b37",
-      "expected_node_count": 2,
-      "nodes": [
-        {
-          "match": {
-            "exact_material": "Whenever Marvo attacks, clash with defending player."
-          },
-          "kind": "triggered_ability",
-          "active_zone": "battlefield",
-          "template_id": "marvo-deep-operative-attack-clash-v1",
-          "effects": [
-            {
-              "op": "marvo_attack_clash",
-              "version": 1
-            }
-          ],
-          "capability_deps": [
-            "trigger.attack.marvo_clash_and_win_free_cast"
-          ],
-          "reason": "Marvo, Deep Operative requires clash resolution with the defending player on attack (top-card reveal, optional top/bottom placement, MV comparison).",
-          "event": "creature.attacks",
-          "mechanics": [
-            "marvo-attack-clash",
-            "cr-701-30-clash"
-          ],
-          "node_id": "front:n1",
-          "node_index": 0
-        },
-        {
-          "match": {
-            "exact_material": "Whenever you win a clash, draw a card. Then you may cast a spell from your hand with mana value 8 or less without paying its mana cost."
-          },
-          "kind": "triggered_ability",
-          "active_zone": "battlefield",
-          "template_id": "marvo-deep-operative-win-clash-free-cast-v1",
-          "effects": [
-            {
-              "op": "marvo_win_clash_draw_free_cast",
-              "version": 1
-            }
-          ],
-          "capability_deps": [
-            "trigger.attack.marvo_clash_and_win_free_cast"
-          ],
-          "reason": "Marvo, Deep Operative requires drawing a card on winning a clash and optionally casting a spell from hand with mana value 8 or less without paying its mana cost.",
-          "event": "clash.won",
-          "mechanics": [
-            "marvo-win-clash-free-cast",
-            "cr-701-30-clash",
-            "cr-118-9-without-paying-mana-cost"
           ],
           "node_id": "front:n2",
           "node_index": 1
@@ -1368,47 +1262,6 @@
       ]
     },
     {
-      "handler_id": "b38-occult-epiphany",
-      "card_name": "Occult Epiphany",
-      "face_name": "Occult Epiphany",
-      "source": "p2_wire_b38",
-      "expected_node_count": 1,
-      "nodes": [
-        {
-          "match": {
-            "exact_material": "Draw X cards, then discard X cards. Create a 1/1 white Spirit creature token with flying for each card type among cards discarded this way."
-          },
-          "kind": "spell_ability",
-          "active_zone": "stack",
-          "template_id": "p2-b38-occult-epiphany-v1",
-          "effects": [
-            {
-              "op": "p2_b38_occult_epiphany_resolve",
-              "p2_b38_version": 1
-            }
-          ],
-          "capability_deps": [
-            "spell.draw_discard_x.spirit_flyers_per_card_type",
-            "token.creation.fixed_definition"
-          ],
-          "reason": "Occult Epiphany requires drawing X cards, discarding X cards, and creating a 1/1 white Spirit token with flying for each distinct CR 205.2a card type discarded.",
-          "event": "resolve",
-          "mechanics": [
-            "p2-b38-occult-epiphany",
-            "cr-205-2a-card-types",
-            "cr-111-tokens"
-          ],
-          "node_id": "front:n1",
-          "node_index": 0,
-          "preserve_fields": [
-            "cost",
-            "event_condition",
-            "target_schema"
-          ]
-        }
-      ]
-    },
-    {
       "handler_id": "b39-oona-queen-of-the-fae",
       "card_name": "Oona, Queen of the Fae",
       "face_name": "Oona, Queen of the Fae",
@@ -1441,49 +1294,6 @@
             "cr-107-3a-announced-x",
             "cr-602-2-activate-ability",
             "cr-608-2d-resolution-color-choice"
-          ],
-          "node_id": "front:n2",
-          "node_index": 1,
-          "preserve_fields": [
-            "cost",
-            "event_condition",
-            "target_schema"
-          ]
-        }
-      ]
-    },
-    {
-      "handler_id": "b39-oros-the-avenger",
-      "card_name": "Oros, the Avenger",
-      "face_name": "Oros, the Avenger",
-      "source": "p2_wire_b39",
-      "expected_node_count": 2,
-      "nodes": [
-        {
-          "match": {
-            "exact_material": "Whenever Oros deals combat damage to a player, you may pay {2}{W}. If you do, Oros deals 3 damage to each nonwhite creature."
-          },
-          "kind": "triggered_ability",
-          "active_zone": "battlefield",
-          "template_id": "p2-b39-oros-the-avenger-v1",
-          "effects": [
-            {
-              "op": "p2_b39_oros_trigger",
-              "p2_b39_version": 1
-            }
-          ],
-          "capability_deps": [
-            "trigger.combat_damage.optional_pay_nonwhite_creature_sweep",
-            "trigger.event.normalized_public_action",
-            "trigger.placement.apnap"
-          ],
-          "reason": "Oros, the Avenger requires a combat-damage-to-player trigger with an optional {2}{W} payment dealing 3 damage to each nonwhite creature.",
-          "event": "damage.dealt.self",
-          "mechanics": [
-            "p2-b39-oros-combat-damage-optional-sweep",
-            "cr-120-3-damage",
-            "cr-603-2-triggered-ability",
-            "cr-603-5-optional-cost-on-resolution"
           ],
           "node_id": "front:n2",
           "node_index": 1,
@@ -1933,47 +1743,6 @@
             "schema_version": 1,
             "kind": "once_per_turn"
           }
-        }
-      ]
-    },
-    {
-      "handler_id": "b40-progenitor-s-icon",
-      "card_name": "Progenitor's Icon",
-      "face_name": "Progenitor's Icon",
-      "source": "p2_wire_b40",
-      "expected_node_count": 3,
-      "nodes": [
-        {
-          "match": {
-            "exact_material": "{T}: The next spell of the chosen type you cast this turn can be cast as though it had flash."
-          },
-          "kind": "activated_ability",
-          "active_zone": "battlefield",
-          "template_id": "p2-b40-progenitors-icon-flash-grant-v1",
-          "effects": [
-            {
-              "op": "p2_b40_progenitors_icon_flash",
-              "p2_b40_version": 1
-            }
-          ],
-          "capability_deps": [
-            "artifact.chosen_type.next_spell_flash_grant",
-            "casting.permission.classic_flash_cleanup"
-          ],
-          "reason": "Progenitor's Icon requires granting flash to the next spell of the chosen creature type cast this turn (no-op if no type was chosen).",
-          "event": "ability.activated",
-          "mechanics": [
-            "p2-b40-progenitors-icon",
-            "cr-702-8-flash-grant",
-            "cr-601-3-next-spell-permission"
-          ],
-          "node_id": "front:n3",
-          "node_index": 2,
-          "preserve_fields": [
-            "cost",
-            "event_condition",
-            "target_schema"
-          ]
         }
       ]
     },
@@ -2772,49 +2541,6 @@
           ],
           "node_id": "front:n2",
           "node_index": 1,
-          "preserve_fields": [
-            "cost",
-            "event_condition",
-            "target_schema"
-          ]
-        }
-      ]
-    },
-    {
-      "handler_id": "b42-silverquill-lecturer",
-      "card_name": "Silverquill Lecturer",
-      "face_name": "Silverquill Lecturer",
-      "source": "p2_wire_b42",
-      "expected_node_count": 1,
-      "nodes": [
-        {
-          "match": {
-            "exact_material": "Creature spells you cast have demonstrate."
-          },
-          "kind": "static_ability",
-          "active_zone": "battlefield",
-          "template_id": "p2-b42-silverquill-lecturer-v1",
-          "effects": [
-            {
-              "op": "silverquill_lecturer_grant_demonstrate",
-              "p2_b42_version": 1
-            }
-          ],
-          "capability_deps": [
-            "keyword.demonstrate.intrinsic",
-            "static.spell_grant.controlled_creatures_demonstrate",
-            "token.creation.fixed_copy",
-            "trigger.placement.apnap"
-          ],
-          "reason": "Silverquill Lecturer requires granting demonstrate to creature spells you cast with token-copy resolution order.",
-          "event": "static.continuous",
-          "mechanics": [
-            "p2-b42-silverquill-lecturer",
-            "cr-613-1f-ability-grants",
-            "cr-702-144a-demonstrate"
-          ],
-          "node_id": "front:n1",
-          "node_index": 0,
           "preserve_fields": [
             "cost",
             "event_condition",
@@ -3781,58 +3507,6 @@
             "cr-101-4-apnap-decisions",
             "cr-122-counters"
           ],
-          "preserve_fields": [
-            "cost",
-            "event_condition",
-            "target_schema"
-          ]
-        }
-      ]
-    },
-    {
-      "handler_id": "b45-temur-war-shaman",
-      "card_name": "Temur War Shaman",
-      "face_name": "Temur War Shaman",
-      "source": "p2_wire_b45",
-      "require_siblings_exact": true,
-      "require_all_specs_matched": false,
-      "nodes": [
-        {
-          "match": {
-            "equals": "Whenever a permanent you control is turned face up, if it's a creature, you may have it fight target creature you don't control."
-          },
-          "kind": "triggered_ability",
-          "active_zone": "battlefield",
-          "template_id": "p2-b45-temur-war-shaman-fight-v1",
-          "effects": [
-            {
-              "op": "p2_b45_temur_war_shaman_fight",
-              "p2_b45_version": 1,
-              "optional": true
-            }
-          ],
-          "capability_deps": [
-            "keyword_action.manifest.card",
-            "trigger.event.normalized_public_action",
-            "trigger.placement.apnap",
-            "trigger.turned_face_up.optional_creature_fight"
-          ],
-          "reason": "Temur War Shaman requires a turned-face-up creature trigger with an optional fight against target creature you don't control.",
-          "event": "permanent.turned_face_up",
-          "mechanics": [
-            "p2-b45-temur-war-shaman",
-            "cr-701-34-manifest",
-            "cr-701-12-fight"
-          ],
-          "node_id": "front:n2",
-          "target_schema": {
-            "count": 1,
-            "zone": "battlefield",
-            "controller": "not_controller",
-            "card_types": [
-              "creature"
-            ]
-          },
           "preserve_fields": [
             "cost",
             "event_condition",

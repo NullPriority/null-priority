@@ -3,15 +3,20 @@ from __future__ import annotations
 """Strict capability shape for fixed-definition token instructions."""
 
 import re
-from typing import Any, Mapping, Sequence
+from typing import Any, Callable, Mapping, Sequence
 
+from .populate_capability_shapes import (
+    populate_node_capabilities,
+    source_bound_populate_capabilities as source_bound_populate_capabilities,
+    source_bound_populate_runtime_dependencies as source_bound_populate_runtime_dependencies,
+)
 from ..source_entry_cast_information import SOURCE_ENTRY_CAST_HAND_MECHANIC, SOURCE_ENTRY_CAST_MECHANIC
 from ..token_copy_recipient_model import (
     OCCURRENCE_COPY_RECIPIENT_CAPABILITY, OCCURRENCE_COPY_RECIPIENT_MECHANIC, has_occurrence_copy_recipient,
 )
 from ..token_copy_recipes import (
     TOKEN_COPY_BATCH_CAPABILITY, TOKEN_COPY_BATCH_FIELD, TOKEN_COPY_BATCH_MECHANIC,
-    TokenCopyBatchSpec, TokenCopyRecipeError, TokenCopyRecipeSpec,
+    TokenCopyBatchKind, TokenCopyBatchSpec, TokenCopyRecipeError, TokenCopyRecipeSpec,
 )
 
 from ..ability_fragment_primitives import CrewPowerBonusSpec
@@ -261,12 +266,44 @@ def is_closed_fixed_vehicle_token_program(program):
     return bool(closure) and set(closure[0]).issubset(program.capability_dependencies)
 
 
+def _predefined_token_requires_binding(effect, data):
+    from ..fixed_token_production import POWERSTONE_TOKEN_CHARACTERISTICS, SHARD_TOKEN_CHARACTERISTICS
+
+    if not isinstance(data, Mapping):
+        return False
+    return (
+        effect.get("name") == "Shard Token"
+        or data.get("activated_ability_profile") == SHARD_TOKEN_CHARACTERISTICS["activated_ability_profile"]
+        or data.get("activated_ability_profile") == POWERSTONE_TOKEN_CHARACTERISTICS["activated_ability_profile"]
+        or data.get("type_line") == SHARD_TOKEN_CHARACTERISTICS["type_line"]
+        or data.get("type_line") == POWERSTONE_TOKEN_CHARACTERISTICS["type_line"]
+        or (data.get("type_line") == "Token Artifact — Food" and data.get("keywords"))
+    )
+
+
 def token_definition_payload_dependencies(value: Any, mechanics: Sequence[str] = ()) -> tuple[str, ...]:
     """Infer fixed token and selected creator dependencies from the payload.
 
     Copy recipes keep their separate owner. Legacy token references without an
     explicit definition retain their existing compatibility path.
     """
+    from ..fixed_token_production import ORACLE_TOKEN_REFERENCE, is_oracle_reference_token
+    if (isinstance(value, Mapping) and isinstance(value.get("characteristics"), Mapping)
+            and ORACLE_TOKEN_REFERENCE in value["characteristics"]):
+        if not is_oracle_reference_token(value):
+            raise ValueError("Named-card token must retain one complete Oracle reference")
+        from .monarch_capability_shapes import CONTROLLER_MONARCH_UPKEEP_DEPENDENCIES
+        return tuple(dict.fromkeys(("token.creation.fixed_definition", *CONTROLLER_MONARCH_UPKEEP_DEPENDENCIES)))
+    if isinstance(value, Mapping) and "linked_entry_life" in value:
+        from .entry_pay_life_counters import LINKED_DEPENDENCIES, linked_token_effect
+
+        if (value != linked_token_effect() or type(value["linked_entry_life"]) is not int
+                or type(value["quantity"]) is not int):
+            raise ValueError("Invalid linked life token definition")
+        return LINKED_DEPENDENCIES
+    from .source_death_token_quantity import FIELD, payload_dependencies
+    if isinstance(value, Mapping) and FIELD in value:
+        return payload_dependencies(value)
     from .contract_aura_token import token_dependencies as contract_token_dependencies,target as contract_target
     if isinstance(value,Mapping) and value.get("op")=="create_token" and value.get("name")=="Contract":
         required=contract_token_dependencies(value,contract_target())
@@ -334,21 +371,17 @@ def token_definition_payload_dependencies(value: Any, mechanics: Sequence[str] =
     targeted = _is_create_token_effect(value) and "target" in value
     target_dependencies = ("target.revalidate_resolution",) if targeted else ()
     if _is_create_token_effect(value):
-        from ..fixed_token_production import SHARD_TOKEN_CHARACTERISTICS
-
-        data = value.get("characteristics")
-        if isinstance(data, Mapping) and (
-            value.get("name") == "Shard Token"
-            or data.get("activated_ability_profile") == SHARD_TOKEN_CHARACTERISTICS["activated_ability_profile"]
-            or data.get("type_line") == SHARD_TOKEN_CHARACTERISTICS["type_line"]
-            or (data.get("type_line") == "Token Artifact — Food" and data.get("keywords"))
-        ):
+        if _predefined_token_requires_binding(value, value.get("characteristics")):
             if targeted:
                 if value.get("target") != "$target.0" or "controller" in value:
                     raise ValueError("Invalid predefined token creator")
                 fixed = _rebind_target_to_controller(value)
             else:
                 fixed = dict(value)
+            if isinstance(fixed.get("quantity"), Mapping):
+                from ..compiler.public_query_effect_amounts import project_public_query_token_quantity
+
+                fixed = project_public_query_token_quantity(fixed, mechanics)
             closure = _fixed_predefined_effect_is_closed(fixed)
             if not fixed_token_effect_shape_is_closed(fixed) or closure is None:
                 raise ValueError("Unrepresented predefined token payload")
@@ -645,6 +678,80 @@ def _add_fixed_token_color_protection(
     return True
 
 
+_LEGACY_DECLARATION_TEMPLATES = frozenset({"intrinsic-block-prohibition-v1", "intrinsic-unblockable-v1"})
+_STATIC_FRAGMENT_RULES: tuple[tuple[type[Any], str | None, str, bool], ...] = (
+    (ToxicSpec, None, "damage.result.toxic", False),
+    (AllCreatureTypesCharacteristicDefinitionSpec, "Changeling", "continuous.characteristics.changeling", False),
+    (QueryPowerToughnessDefinitionSpec, None, "continuous.characteristics.query_power_toughness_definition", True),
+)
+
+
+def _add_fragment_capability(capabilities: set[str], capability: str, typed: bool) -> bool:
+    capabilities.add(capability)
+    return typed
+
+
+def _apply_declaration_fragment(
+    fragment: DeclarationRestrictionTemplate | DeclarationRequirementTemplate,
+    keywords: list[str], capabilities: set[str], mechanics: set[str], decayed_restriction: Any,
+) -> bool | None:
+    is_restriction = isinstance(fragment, DeclarationRestrictionTemplate)
+    if is_restriction and "Decayed" in keywords and fragment == decayed_restriction:
+        return False
+    legacy = is_restriction and fragment.template_id in _LEGACY_DECLARATION_TEMPLATES
+    if is_restriction and not legacy and not fragment.mechanics:
+        return None
+    capabilities.add("combat.declaration.typed_components")
+    mechanics.add("fixed-token-declaration-fragment")
+    mechanics.update(fragment.mechanics)
+    return not legacy
+
+
+def _apply_query_modifier_fragment(fragment: QueryCharacteristicModifierSpec, capabilities: set[str]) -> bool:
+    from ..characteristic_fragments import characteristic_quantity_capabilities
+
+    capabilities.add("continuous.characteristics.query_count_modifier")
+    capabilities.update(characteristic_quantity_capabilities(fragment.to_dict()))
+    return True
+
+
+def _apply_granted_fragment(
+    fragment: GrantedActivatedAbilitySpec | GrantedTriggeredAbilitySpec, capabilities: set[str],
+) -> bool | None:
+    if not _is_token_scoped_ability(fragment):
+        return None
+    if isinstance(fragment, GrantedActivatedAbilitySpec) and fragment.capability_id is not None:
+        capabilities.add(fragment.capability_id)
+    return True
+
+
+def _apply_creature_fragment(
+    fragment: Any, keywords: list[str], capabilities: set[str], mechanics: set[str],
+    decayed_trigger: Any, decayed_restriction: Any, combat_declared: Callable[[Any, list[str]], bool],
+) -> bool | None:
+    for spec_type, required_keyword, capability, typed in _STATIC_FRAGMENT_RULES:
+        if isinstance(fragment, spec_type):
+            if required_keyword is not None and required_keyword not in keywords:
+                return None
+            return _add_fragment_capability(capabilities, capability, typed)
+    for spec_type, handler in (
+        (ProtectionSpec, lambda f: True if _add_fixed_token_color_protection(f, capabilities, mechanics) else None),
+        (SpellCastKeywordTriggerSpec, lambda f: (
+            _add_fragment_capability(capabilities, "trigger.keyword.prowess", False)
+            if f.kind is SpellCastKeywordTriggerKind.PROWESS and "Prowess" in keywords else None
+        )),
+        (CombatKeywordTriggerSpec, lambda f: False if f == decayed_trigger or combat_declared(f, keywords) else None),
+        ((DeclarationRestrictionTemplate, DeclarationRequirementTemplate),
+         lambda f: _apply_declaration_fragment(f, keywords, capabilities, mechanics, decayed_restriction)),
+        (QueryCharacteristicModifierSpec, lambda f: _apply_query_modifier_fragment(f, capabilities)),
+        (CrewPowerBonusSpec, lambda f: _add_fragment_capability(capabilities, f.capability_id, True)),
+        ((GrantedActivatedAbilitySpec, GrantedTriggeredAbilitySpec), lambda f: _apply_granted_fragment(f, capabilities)),
+    ):
+        if isinstance(fragment, spec_type):
+            return handler(fragment)
+    return None
+
+
 def _fixed_creature_effect_closure(
     effect: Mapping[str, Any],
 ) -> tuple[tuple[str, ...], set[str]] | None:
@@ -708,79 +815,22 @@ def _fixed_creature_effect_closure(
     except (AbilityFragmentError, TypeError, ValueError):
         return None
     from .token_prowess_requirements import token_triggered_keyword_definition_dependencies, token_combat_fragment_is_declared
-    try:capabilities.update(token_triggered_keyword_definition_dependencies(characteristics))
-    except (TypeError,ValueError):return None
+    try:
+        capabilities.update(token_triggered_keyword_definition_dependencies(characteristics))
+    except (TypeError, ValueError):
+        return None
     typed_ability_definition = False
     typed_ability_fragment = False
     decayed_trigger, decayed_restriction = decayed_ability_fragments()
     for fragment in fragments:
-        if isinstance(fragment, ProtectionSpec):
-            if not _add_fixed_token_color_protection(fragment, capabilities, mechanics):
-                return None
-            typed_ability_definition = typed_ability_fragment = True
-        elif isinstance(fragment, ToxicSpec):
-            capabilities.add("damage.result.toxic")
-        elif isinstance(fragment, AllCreatureTypesCharacteristicDefinitionSpec):
-            if "Changeling" not in keywords:
-                return None
-            capabilities.add("continuous.characteristics.changeling")
-        elif isinstance(fragment, SpellCastKeywordTriggerSpec):
-            if fragment.kind is not SpellCastKeywordTriggerKind.PROWESS or 'Prowess' not in keywords:
-                return None
-            capabilities.add('trigger.keyword.prowess')
-        elif isinstance(fragment, CombatKeywordTriggerSpec):
-            if fragment != decayed_trigger and not token_combat_fragment_is_declared(fragment,keywords):
-                return None
-        elif isinstance(fragment, DeclarationRestrictionTemplate):
-            if "Decayed" in keywords and fragment == decayed_restriction:
-                continue
-            legacy_declaration = fragment.template_id in {
-                "intrinsic-block-prohibition-v1",
-                "intrinsic-unblockable-v1",
-            }
-            if not legacy_declaration:
-                typed_ability_definition = True
-            if not legacy_declaration and not fragment.mechanics:
-                return None
-            capabilities.add("combat.declaration.typed_components")
-            mechanics.add("fixed-token-declaration-fragment")
-            mechanics.update(fragment.mechanics)
-            typed_ability_fragment = typed_ability_definition
-        elif isinstance(fragment, DeclarationRequirementTemplate):
-            typed_ability_definition = True
-            capabilities.add("combat.declaration.typed_components")
-            mechanics.add("fixed-token-declaration-fragment")
-            mechanics.update(fragment.mechanics)
-            typed_ability_fragment = True
-        elif isinstance(fragment, QueryCharacteristicModifierSpec):
-            from ..characteristic_fragments import characteristic_quantity_capabilities
-
-            typed_ability_definition = True
-            capabilities.add("continuous.characteristics.query_count_modifier")
-            capabilities.update(characteristic_quantity_capabilities(fragment.to_dict()))
-            typed_ability_fragment = True
-        elif isinstance(fragment, CrewPowerBonusSpec):
-            typed_ability_definition = True
-            capabilities.add(fragment.capability_id)
-            typed_ability_fragment = True
-        elif isinstance(fragment, QueryPowerToughnessDefinitionSpec):
-            typed_ability_definition = True
-            capabilities.add(
-                "continuous.characteristics.query_power_toughness_definition"
-            )
-            typed_ability_fragment = True
-        elif isinstance(
-            fragment,
-            (GrantedActivatedAbilitySpec, GrantedTriggeredAbilitySpec),
-        ):
-            typed_ability_definition = True
-            if not _is_token_scoped_ability(fragment):
-                return None
-            if isinstance(fragment, GrantedActivatedAbilitySpec) and fragment.capability_id is not None:
-                capabilities.add(fragment.capability_id)
-            typed_ability_fragment = True
-        else:
+        typed = _apply_creature_fragment(
+            fragment, keywords, capabilities, mechanics,
+            decayed_trigger, decayed_restriction, token_combat_fragment_is_declared,
+        )
+        if typed is None:
             return None
+        if typed:
+            typed_ability_definition = typed_ability_fragment = True
     if "Changeling" in keywords and not any(
         isinstance(fragment, AllCreatureTypesCharacteristicDefinitionSpec)
         for fragment in fragments
@@ -828,6 +878,9 @@ def _fixed_token_effect_closure(
         return (required,{_TOKEN_MECHANIC}) if required else None
     if not fixed_token_effect_shape_is_closed(effect):
         return None
+    from ..fixed_token_production import is_oracle_reference_token
+    if is_oracle_reference_token(effect):
+        return token_definition_payload_dependencies(effect), {_TOKEN_MECHANIC}
     from ..fixed_mana_results import FIXED_MANA_LIFE_GAIN_CAPABILITY
     from ..replacement.immutable import thaw_value
     from ..fixed_token_production import (
@@ -1277,7 +1330,7 @@ def _copy_batch_capabilities(effect, target_schema, mechanics):
         spec = TokenCopyBatchSpec.from_effect(effect)
     except TokenCopyRecipeError:
         return ()
-    if spec.targets_player:
+    if spec.targets_player or spec.kind is TokenCopyBatchKind.OPPOSING_PERMANENT_PAIR:
         required.add("cr-115-targets")
         if not isinstance(target_schema, Mapping) or type(target_schema.get("count")) is not int:
             return ()
@@ -1306,36 +1359,23 @@ def chosen_entry_token_copy_program_dependencies(program):
     return spec.capability_dependencies
 
 
-def source_bound_populate_capabilities(effect):
-    from ..fixed_token_production import source_bound_populate_effect
-    from ..keyword_abilities import FIXED_CHARACTERISTIC_KEYWORD_CAPABILITIES
+def _triggered_token_quantity_capabilities(
+    effects: Sequence[Mapping[str, Any]],
+    target_schema: Mapping[str, Any] | None,
+    mechanic_ids: set[str],
+) -> tuple[str, ...] | None:
+    """Return None for other quantities and () for an invalid marked trigger."""
+    if len(effects) != 1:
+        return None
+    effect = effects[0]
+    from .controlled_creature_counter_tokens import COUNT_FIELD, controlled_creature_counter_token_capabilities
 
-    if (not isinstance(effect, Mapping) or effect != source_bound_populate_effect()
-            or type(effect["schema_version"]) is not int):
-        raise ValueError("Source-bound Populate requires exactly its separate haste and next-end-step result")
-    return (FIXED_TOKEN_COPY_CAPABILITY_ID, "continuous.resolution.fixed_keyword_zone_object",
-            "trigger.delayed.fixed_object_action", "trigger.placement.apnap", "zone.move.fixed_public_set",
-            *FIXED_CHARACTERISTIC_KEYWORD_CAPABILITIES["Haste"])
+    if COUNT_FIELD in effect:
+        return controlled_creature_counter_token_capabilities(effect, target_schema, mechanic_ids)
 
+    from .source_death_token_quantity import source_death_token_capabilities
 
-def source_bound_populate_runtime_dependencies(program):
-    from ..fixed_token_production import uses_source_bound_populate
-    from .effect_shape_walkers import nested_effects
-
-    if any(uses_source_bound_populate(effect) for effect in nested_effects(program.effects)):
-        from ..replacement.immutable import thaw_value
-
-        condition = {"all": [
-            {"field": "player", "op": "eq", "value": "$source.controller"},
-            {"field": "step", "op": "eq", "value": "beginning_combat"},
-        ]}
-        if (len(program.effects) != 1 or program.target_schema is not None or program.cost_schema is not None
-                or program.handlers or program.destination is not None or program.trigger_limit is not None
-                or program.requires_arbiter or (program.event, program.active_zone) != ("step.begin", "battlefield")
-                or thaw_value(program.event_condition) != condition):
-            raise ValueError("Source-bound Populate requires its complete untargeted beginning-of-combat trigger")
-        return source_bound_populate_capabilities(program.effects[0])
-    return ()
+    return source_death_token_capabilities(effect, target_schema, mechanic_ids)
 
 
 def fixed_token_creation_node_capabilities(
@@ -1344,6 +1384,7 @@ def fixed_token_creation_node_capabilities(
     target_schema: Mapping[str, Any] | None,
     mechanic_ids: set[str],
 ) -> tuple[str, ...]:
+    """Recognize a compiler-owned fixed token creation instruction."""
     if 'fixed-token-definition-choice' in mechanic_ids:
         from .fixed_token_choices import fixed_token_choice_node_capabilities
         return fixed_token_choice_node_capabilities(effects=effects,target_schema=target_schema,mechanic_ids=mechanic_ids)
@@ -1353,12 +1394,9 @@ def fixed_token_creation_node_capabilities(
     if 'predefined-role-token' in mechanic_ids:
         from .role_token_shapes import role_token_node_capabilities
         return role_token_node_capabilities(effects=effects, target_schema=target_schema, mechanics=set(mechanic_ids))
-    """Recognize a compiler-owned fixed token creation instruction."""
-
-    from .controlled_creature_counter_tokens import COUNT_FIELD, controlled_creature_counter_token_capabilities
-
-    if len(effects) == 1 and COUNT_FIELD in effects[0]:
-        return controlled_creature_counter_token_capabilities(effects[0], target_schema, mechanic_ids)
+    triggered = _triggered_token_quantity_capabilities(effects, target_schema, mechanic_ids)
+    if triggered is not None:
+        return triggered
     from .created_token_cleanup_shapes import created_token_cleanup_node_capabilities
     cleanup = created_token_cleanup_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids)
     if cleanup:
@@ -1383,6 +1421,19 @@ def fixed_token_creation_node_capabilities(
     mechanics = set(mechanic_ids)
     from .owner_departure_tokens import OWNER_DEPARTURE_TOKEN_FIELD, owner_departure_token_node_capabilities
 
+    from ..fixed_token_production import is_oracle_reference_token
+    if is_oracle_reference_token(effect):
+        if (target_schema is not None or not {_TOKEN_MECHANIC, FIXED_TOKEN_PRODUCTION_MECHANIC_ID,
+                "trigger-event-normalized-public-action", "fixed-typed-event-effect-trigger"} <= mechanics):
+            return ()
+    if "linked_entry_life" in effect:
+        if target_schema is not None or not {"cr-602-activating-activated-abilities",
+                "cr-607-linked-abilities", "cr-111-tokens"} <= mechanics:
+            return ()
+        try:
+            return token_definition_payload_dependencies(effect)
+        except ValueError:
+            return ()
     if OWNER_DEPARTURE_TOKEN_FIELD in effect:
         return owner_departure_token_node_capabilities(effects, target_schema)
     from .attacker_declared_defender_token import (
@@ -1402,29 +1453,8 @@ def fixed_token_creation_node_capabilities(
         except FixedTokenProductionError:
             return ()
         return (INVESTIGATE_CAPABILITY_ID,)
-    if effect.get("op") == "populate" and "schema_version" in effect:
-        from ..fixed_token_production import ANNOUNCED_POPULATE_CAPABILITY, announced_populate_count, uses_source_bound_populate
-        from ..query_effect_amount_model import DECLARED_AMOUNT_CAPABILITY
-
-        if target_schema is not None or not _COPY_REQUIRED_MECHANICS.issubset(mechanics):
-            return ()
-        try:
-            if uses_source_bound_populate(effect):
-                return source_bound_populate_capabilities(effect)
-            announced_populate_count(effect)
-        except (TypeError, ValueError, KeyError):
-            return ()
-        return (FIXED_TOKEN_COPY_CAPABILITY_ID, ANNOUNCED_POPULATE_CAPABILITY, DECLARED_AMOUNT_CAPABILITY)
-    if effect.get("op") == "populate" and "attacking" in effect:
-        from .attacking_token_results import ATTACKING_TOKEN_CAPABILITY, ATTACKING_TOKEN_MECHANIC
-
-        required = _COPY_REQUIRED_MECHANICS | {ATTACKING_TOKEN_MECHANIC}
-        if (target_schema is None and set(effect) == {"op", "attacking"}
-                and effect["attacking"] is True and required.issubset(mechanics)):
-            return (FIXED_TOKEN_COPY_CAPABILITY_ID, ATTACKING_TOKEN_CAPABILITY, "combat.entry.lifecycle.fixed_public")
-        return ()
-    if dict(effect) == {"op":"populate"} and target_schema is None:
-        return (FIXED_TOKEN_COPY_CAPABILITY_ID,) if _COPY_REQUIRED_MECHANICS.issubset(mechanics) else ()
+    if effect.get("op") == "populate":
+        return populate_node_capabilities(effect, target_schema, mechanics, _COPY_REQUIRED_MECHANICS)
     if effect.get("op") == "delayed_trigger":
         if target_schema is not None:
             return ()
@@ -1538,8 +1568,11 @@ def fixed_token_creation_covered_mechanics(
 
     from .fixed_basic_land_token import FIXED_BASIC_LAND_TOKEN_CAPABILITY, FIXED_BASIC_LAND_TOKEN_MECHANIC
     from .token_mill_repeat import TOKEN_MILL_REPEAT_CAPABILITY, TOKEN_MILL_REPEAT_MECHANIC
+    from . import attacker_declared_defender_token, source_counter_token_threshold
 
     covered_by_capability = (
+        (attacker_declared_defender_token.CAPABILITY, (attacker_declared_defender_token.MECHANIC,)),
+        (source_counter_token_threshold.CAPABILITY, (source_counter_token_threshold.MECHANIC,)),
         (TOKEN_MILL_REPEAT_CAPABILITY, (TOKEN_MILL_REPEAT_MECHANIC,)),
         (FIXED_BASIC_LAND_TOKEN_CAPABILITY, (FIXED_BASIC_LAND_TOKEN_MECHANIC,)),
         ("token.creation.fixed_definition_choice", ("fixed-token-definition-choice",)),

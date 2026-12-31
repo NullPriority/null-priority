@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Protocol
+from .spell_closure_common import is_unconditional_direct_spell_program
 
 from ..combat_damage_library_exile import (
     is_combat_damage_cast_exile, is_combat_damage_color_cast_exile, is_combat_damage_exile,
@@ -16,6 +17,7 @@ from ..land_entry_library_exile_model import (
 )
 from .land_entry_library_exile import land_entry_top_exile_node_capabilities
 from ..impulse_access_model import (
+    GOBLIN_DEATH_CAST_VERSION, validate_goblin_death_cast,
     IMPULSE_ACCESS_DECLARED_COUNT_CAPABILITY, IMPULSE_ACCESS_DECLARED_COUNT_VERSION,
     IMPULSE_ACCESS_NEXT_END_STEP_CAPABILITY, SHUFFLED_TOP_FREE_PLAY_VERSION, TOP_FREE_INSTANT_SORCERY_VERSION,
     SHUFFLED_TOP_FREE_SPELL_VERSION,
@@ -103,9 +105,7 @@ def shuffled_top_free_play_runtime_dependencies(program):
     if (SHUFFLED_TOP_FREE_SPELL_CAPABILITY in program.capability_dependencies
             or any(_is_shuffled_top_free_spell(effect) for effect in nested_effects((program.effects, program.handlers)))):
         if (not _shuffled_top_free_play_is_closed(program.effects, program.target_schema, spell=True)
-                or (program.event, program.active_zone) != ("resolve", "stack")
-                or not program.ability_id.startswith("spell:") or program.event_condition is not None
-                or program.handlers or program.cost_schema is not None or program.trigger_limit is not None):
+                or not is_unconditional_direct_spell_program(program) or program.trigger_limit is not None):
             raise ValueError("Shuffled top free play requires the complete ordered resolving spell")
         return SHUFFLED_TOP_FREE_SPELL_CAPABILITIES
     if (
@@ -140,6 +140,45 @@ def shuffled_top_free_play_runtime_dependencies(program):
     return required
 
 
+GOBLIN_DEATH_CAST_CAPABILITY = "trigger.goblin_dies.exile_top_goblin_creature_cast_next_turn"
+GOBLIN_DEATH_CAST_TEMPLATE = "controlled-goblin-death-creature-cast-v1"
+GOBLIN_DEATH_CAST_DEPENDENCIES = (
+    GOBLIN_DEATH_CAST_CAPABILITY, IMPULSE_ACCESS_CAPABILITY_ID, "zone.change.destination_replacement",
+    "trigger.event.normalized_zone_change", "trigger.effect.fixed_event", "trigger.placement.apnap",
+)
+
+
+def goblin_death_condition():
+    # The before-event uses the old controller, public types and logical incarnation.
+    return {"any": [
+        {"field": "card_object_identity", "op": "eq", "value": "$source.logical_object_id"},
+        {"all": [
+            {"field": "controller", "op": "eq", "value": "$source.controller"},
+            {"field": "subtypes", "op": "contains_any", "value": ["goblin"]},
+        ]},
+    ]}
+
+
+def goblin_death_cast_dependencies(program):
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+
+    if (GOBLIN_DEATH_CAST_CAPABILITY not in program.capability_dependencies
+            and (getattr(program, "provenance", None) or {}).get("template_id") != GOBLIN_DEATH_CAST_TEMPLATE
+            and not any(row.get("op") == "fixed_impulse_access"
+                        and row.get("schema_version") == GOBLIN_DEATH_CAST_VERSION
+                        for row in nested_effects((program.effects, program.handlers)))):
+        return ()
+    if ((program.event, program.active_zone) != ("permanent.graveyard", "battlefield")
+            or thaw_value(program.event_condition) != goblin_death_condition()
+            or len(program.effects) != 1 or program.handlers or program.cost_schema is not None
+            or program.target_schema is not None or program.trigger_limit is not None
+            or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage
+            or IMPULSE_ACCESS_MECHANIC_ID not in program.coverage):
+        raise ValueError("Filtered exile requires a single source or controlled Goblin death")
+    validate_goblin_death_cast(program.effects[0])
+    return GOBLIN_DEATH_CAST_DEPENDENCIES
+
+
 def declared_impulse_access_dependencies(effect):
     from .noncombat_damage_impulse import noncombat_impulse_child_dependencies
     from .combat_hit_results import CAST, DEPS, HIT_CAST_VERSION, effects
@@ -154,6 +193,9 @@ def declared_impulse_access_dependencies(effect):
         return ()
     from ..impulse_access_model import GRAVEYARD_PRICE_CAPABILITY, GRAVEYARD_PRICE_VERSION, graveyard_price_effect
 
+    if effect.get("schema_version") == GOBLIN_DEATH_CAST_VERSION:
+        validate_goblin_death_cast(effect)
+        return GOBLIN_DEATH_CAST_DEPENDENCIES
     if effect.get("schema_version") == IMPULSE_EXILE_SOURCE_POWER_VERSION:
         validate_impulse_exile_source_power(effect)
         return (
@@ -350,6 +392,11 @@ def is_closed_fixed_impulse_access_program(
     from .power_counted_impulse import CAPABILITY as POWER_COUNTED_CAPABILITY, program_dependencies
     from .impulse_spawn_settlement import UPKEEP_EXILE_TYPE_TOKENS_CAPABILITY, upkeep_exile_type_tokens_program_dependencies
 
+    if GOBLIN_DEATH_CAST_CAPABILITY in required:
+        try:
+            goblin_death_cast_dependencies(program)
+        except (KeyError, TypeError, ValueError):
+            return False
     if UPKEEP_EXILE_TYPE_TOKENS_CAPABILITY in required:
         try:
             upkeep_exile_type_tokens_program_dependencies(program)

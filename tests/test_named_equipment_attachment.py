@@ -5,9 +5,8 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup, bound_native_database_setup
+from native_database_fixture import bound_native_database_setup
 from quorune.characteristic_fragments import NAMED_ATTACHED_EQUIPMENT_CAPABILITY
 from quorune.compiler.otherwise_characteristic_templates import composed_public_state_characteristics_handler
 from quorune.oracle_ir import compile_oracle_card

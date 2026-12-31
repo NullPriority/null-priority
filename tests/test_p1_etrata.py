@@ -13,7 +13,7 @@ import test_next_player_untap_restrictions as native_turns
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.event_outcome_shapes import PLAYER_LOSS_CAPABILITY
 from quorune.rules.hit_counter_combat_exile import (
     EVENT, FIELD, TARGET_SCHEMA, event_condition, instruction,

@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
-import { castOffer, clickMove, driveTo, evidence, projectedPacket, startPlaytestPod } from "./support/playtest";
-import { completeCastGesture, openGameMenu } from "./support/startup";
-import { driveUntil, viewRevision } from "./support/progress";
+import { castOffer, clickMove, driveTo, evidence, projectedPacket, startPlaytestPod } from "./support/playtest.ts";
+import { completeCastGesture, openGameMenu } from "./support/startup.ts";
+import { driveUntil, viewRevision } from "./support/progress.ts";
 
 test("@browser-lifecycle opponents can be focused and crowded card groups page without scrolling", async ({ browser }, info) => {
   test.setTimeout(300_000);

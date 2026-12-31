@@ -6,7 +6,7 @@ from ..replacement.immutable import FrozenMap
 from ..rules.actual_life_transfer import ACTUAL_LIFE_TRANSFER_CAPABILITY,ACTUAL_LIFE_TRANSFER_OPERATION
 from ..semantic_runtime.life_batch_intent import LifeLossBatchIntent
 from ..semantic_runtime.intents import LifeChangeIntent
-from .model import AutoContinue,IntentResultAmount,SemanticChoicePreparation,SemanticChoiceError
+from .model import IntentResultAmount, SemanticChoiceError
 from .model import automatic_preparation
 
 

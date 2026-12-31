@@ -8,11 +8,9 @@ ContinuousEffect, DamageBatch, token_creation).
 
 from __future__ import annotations
 
-import os
-from pathlib import Path
 import unittest
 
-from common import ROOT, make_rules_fixture_session, resolve_pinned_card_db
+from common import make_rules_fixture_session, resolve_pinned_card_db
 from quorune.carddb import CardDatabase
 from quorune.continuous_effect_model import (
     ContinuousEffect,
@@ -30,8 +28,6 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.p2_linked_zone_etb import (
-    ANGEL_OF_SERENITY_PAIR,
-    DAY_OF_THE_DRAGONS_PAIR,
     DEMANDING_DRAGON_DAMAGE,
     P2_FLY_ETB_SPEC_TABLE,
     active_opportunistic_locks,
@@ -56,6 +52,7 @@ from quorune.rules.p2_linked_zone_etb import (
 from quorune.token_creation import create_tokens
 from quorune.zone_transitions import ZoneTransitionOwner
 from native_database_fixture import native_database_teardown
+from tests.engine_card_fixture_support import place_zone_card
 
 
 CANDIDATE_DB_PATH = resolve_pinned_card_db()
@@ -122,14 +119,7 @@ class P2LinkedZoneEtbTests(unittest.TestCase):
             ref=card_ref,
             zone_timestamp=engine._next_zone_timestamp(),
         )
-        engine.state.cards[oid] = card
-        engine.state.players[owner].zones.setdefault(zone, [])
-        if zone in ("hand", "graveyard", "library"):
-            engine.state.players[owner].zones[zone].append(oid)
-        else:
-            engine.state.players[ctrl].zones.setdefault(zone, [])
-            engine.state.players[ctrl].zones[zone].append(oid)
-        return card
+        return place_zone_card(engine.state, card, seat=owner if zone in ("hand", "graveyard", "library") else ctrl)
 
     def _identity(self, card: CardInstance) -> ContinuousObjectIdentity:
         return ContinuousObjectIdentity(card.object_id, card.logical_object_id)

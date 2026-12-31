@@ -1,7 +1,10 @@
+import { allowArtwork } from "./support/personalModel";
 import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
-import { projectedPacket } from "./support/playtest";
-import { openGameMenu } from "./support/startup";
+import { projectedPacket } from "./support/playtest.ts";
+import { openGameMenu } from "./support/startup.ts";
+import { abortCardImages, abortDeckEditorMedia } from "./support/deckEditorMocks.ts";
+import { openDeckTextImport } from "./support/tableAuth.ts";
 
 test.use({ actionTimeout: 15_000 });
 
@@ -26,16 +29,13 @@ test("uses a live Codex grant to generate artwork for the saved card face", asyn
   let workspaceReads = 0;
   let provider: "codex" | "openai" = "codex";
 
-  await page.route("**/api/v1/me/deck-editor/printings?*", (route) => route.abort());
-  await page.route("**/api/v1/cards/*/image?*", (route) => route.abort());
+  await abortDeckEditorMedia(page);
+  await allowArtwork(page);
   await page.goto("/");
   await page.getByTestId("display-name").fill("Codex artwork reviewer");
   await page.getByTestId("create-guest").click();
   await page.getByRole("link", { name: "Decks", exact: true }).click();
-  const workspace = page.getByRole("region", { name: "Deck workspace", exact: true });
-  await workspace.getByLabel("Deck name", { exact: true }).fill(deckName);
-  await workspace.getByRole("button", { name: "Text and import", exact: true }).click();
-  await workspace.getByRole("button", { name: "Deck text or JSON", exact: true }).click();
+  const workspace = await openDeckTextImport(page, deckName);
   await workspace.getByLabel("Deck text or Null Priority JSON")
     .fill("Commander:\n1 " + canonical + "\nMainboard:\n99 Swamp");
   await workspace.getByRole("button", { name: "Review import", exact: true }).click();
@@ -150,7 +150,7 @@ test("uses a live Codex grant to generate artwork for the saved card face", asyn
   expect(workspaceReads).toBe(readsBeforeApiRetry);
 });
 
-test("@browser-lifecycle opens the exact saved row and carries selected artwork unless declined", async ({ page, context }, info) => {
+test("@browser-lifecycle opens the exact saved row and carries selected artwork unless declined", async ({ page, context, browser }, info) => {
   test.setTimeout(150_000);
   const realPortrait = process.env.QUORUNE_ROW_ARTWORK_PNG;
   const desktop = { width: 1440, height: 900 };
@@ -161,16 +161,13 @@ test("@browser-lifecycle opens the exact saved row and carries selected artwork 
   const alternate = realPortrait ? "Sung Jinwoo, Shadow Monarch" : "Lantern Quarter Captain";
   const deckName = "Saved alternate row";
   const artRevisionName = "Moonlit edition";
-  await page.route("**/api/v1/me/deck-editor/printings?*", (route) => route.abort());
-  await page.route("**/api/v1/cards/*/image?*", (route) => route.abort());
+  await abortDeckEditorMedia(page);
+  await allowArtwork(page);
   await page.goto("/");
   await page.getByTestId("display-name").fill("Saved artwork reviewer");
   await page.getByTestId("create-guest").click();
   await page.getByRole("link", { name: "Decks", exact: true }).click();
-  const workspace = page.getByRole("region", { name: "Deck workspace", exact: true });
-  await workspace.getByLabel("Deck name", { exact: true }).fill(deckName);
-  await workspace.getByRole("button", { name: "Text and import", exact: true }).click();
-  await workspace.getByRole("button", { name: "Deck text or JSON", exact: true }).click();
+  const workspace = await openDeckTextImport(page, deckName);
   await workspace.getByLabel("Deck text or Null Priority JSON")
     .fill("Commander:\n1 " + entry + "\nMainboard:\n99 " + otherCard);
   await workspace.getByRole("button", { name: "Review import", exact: true }).click();
@@ -308,18 +305,23 @@ test("@browser-lifecycle opens the exact saved row and carries selected artwork 
     await page.setViewportSize(desktop);
   }
 
-  // Replacing this draft in one tab archives the exact ID open in the other tab.
-  const stale = await context.newPage();
+  // A same-profile duplicate loses its inherited selector. Restore a separate
+  // authenticated view of this owner before the live editor archives the old ID.
+  const tab = await page.evaluate(() => sessionStorage.getItem("commander-browser-tab"));
+  if (!tab) throw new Error("Missing saved deck owner session");
+  const origin = new URL(page.url()).origin;
+  const owner = (await owned(page, "/api/v1/me")).body.guest.guest_id;
+  const staleContext = await browser.newContext({ baseURL: origin });
   try {
-    const tab = await page.evaluate(() => sessionStorage.getItem("commander-browser-tab"));
-    await stale.addInitScript((value) => {
-      if (value) sessionStorage.setItem("commander-browser-tab", value);
-    }, tab);
-    await stale.route("**/api/v1/me/deck-editor/printings?*", (route) => route.abort());
-    await stale.route("**/api/v1/cards/*/image?*", (route) => route.abort());
+    await staleContext.addCookies(await context.cookies(origin));
+    const stale = await staleContext.newPage();
+    await stale.addInitScript(value => sessionStorage.setItem("commander-browser-tab", value), tab);
+    await abortDeckEditorMedia(stale);
+    await allowArtwork(stale);
     await stale.goto("/#/decks/owned/" + listed.id);
     const staleArtwork = stale.getByRole("button", { name: "Artwork for " + canonical, exact: true });
     await expect(staleArtwork).toBeVisible();
+    expect((await owned(stale, "/api/v1/me")).body.guest.guest_id).toBe(owner);
 
     await panel.getByRole("link", { name: deckName, exact: true }).click();
     const activeImage = new RegExp("/artwork/revisions/" + active + "/faces/[^/]+/0/image$");
@@ -425,13 +427,13 @@ test("@browser-lifecycle opens the exact saved row and carries selected artwork 
     await panel.getByRole("link", { name: deckName, exact: true }).click();
     await expect(commanderRow.locator(".deck-editor-card-label").getByText(alternate, { exact: true })).toBeVisible();
   } finally {
-    await stale.close();
+    await staleContext.close();
   }
 });
 
 test("@browser-lifecycle cancels remaining deck artwork and resumes with the approved sample", async ({ page }) => {
-  await page.route("**/api/v1/me/deck-editor/printings?*", (route) => route.abort());
-  await page.route("**/api/v1/cards/*/image?*", (route) => route.abort());
+  await abortDeckEditorMedia(page);
+  await allowArtwork(page);
   await page.goto("/");
   await page.getByTestId("display-name").fill("Themed artwork owner");
   await page.getByTestId("create-guest").click();
@@ -569,19 +571,15 @@ test("@browser-lifecycle cancels remaining deck artwork and resumes with the app
 });
 
 test("@browser-lifecycle uses the theme example and revises the commander sample from its preview", async ({ page }) => {
-  await page.route("**/api/v1/me/deck-editor/printings?*", (route) => route.abort());
-  await page.route("**/api/v1/cards/*/image?*", (route) => route.abort());
+  await abortDeckEditorMedia(page);
+  await allowArtwork(page);
   await page.goto("/");
   await page.getByTestId("display-name").fill("Named sample playtester");
   await page.getByTestId("create-guest").click();
   await page.getByRole("link", { name: "Decks", exact: true }).click();
-  const workspace = page.getByRole("region", { name: "Deck workspace", exact: true });
   const name = "Zimone and Dina";
   const deckName = "Woodland sample revision";
-  await workspace.getByLabel("Deck name", { exact: true }).fill(deckName);
-  await workspace.getByLabel("List in Public decks", { exact: true }).uncheck();
-  await workspace.getByRole("button", { name: "Text and import", exact: true }).click();
-  await workspace.getByRole("button", { name: "Deck text or JSON", exact: true }).click();
+  const workspace = await openDeckTextImport(page, deckName, { publicListing: false });
   await workspace.getByLabel("Deck text or Null Priority JSON").fill(`Commander:\n1 ${name}\nMainboard:\n99 Forest`);
   await workspace.getByRole("button", { name: "Review import", exact: true }).click();
   await workspace.getByRole("button", { name: "Replace draft contents", exact: true }).click();
@@ -795,7 +793,8 @@ test("@browser-lifecycle uses the theme example and revises the commander sample
 
 test("@browser-lifecycle the approved frame, crop and title carry into a real match card viewer", async ({ page, browser, baseURL }) => {
   test.setTimeout(150_000);
-  await page.route("**/api/v1/cards/*/image?*", (route) => route.abort());
+  await abortCardImages(page);
+  await allowArtwork(page);
   await page.goto("/");
   await page.getByTestId("display-name").fill("Framed match owner");
   await page.getByTestId("create-guest").click();
@@ -957,15 +956,13 @@ test("@browser-lifecycle the approved frame, crop and title carry into a real ma
 
 test("revises the same complete-card draft with Codex before allowing approval", async ({ page }) => {
   const canonical = "Yargle and Multani", title = "The Copper Lantern";
-  await page.route("**/api/v1/cards/*/image?*", route => route.abort());
+  await abortCardImages(page);
+  await allowArtwork(page);
   await page.goto("/");
   await page.getByTestId("display-name").fill("Card edit reviewer");
   await page.getByTestId("create-guest").click();
   await page.getByRole("link", { name: "Decks", exact: true }).click();
-  const workspace = page.getByRole("region", { name: "Deck workspace", exact: true });
-  await workspace.getByLabel("Deck name", { exact: true }).fill("Complete-card feedback fixture");
-  await workspace.getByRole("button", { name: "Text and import", exact: true }).click();
-  await workspace.getByRole("button", { name: "Deck text or JSON", exact: true }).click();
+  const workspace = await openDeckTextImport(page, "Complete-card feedback fixture");
   await workspace.getByLabel("Deck text or Null Priority JSON").fill("Commander:\n1 " + canonical + "\nMainboard:\n99 Swamp");
   await workspace.getByRole("button", { name: "Review import", exact: true }).click();
   await workspace.getByRole("button", { name: "Replace draft contents", exact: true }).click();

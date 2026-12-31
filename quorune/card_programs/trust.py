@@ -326,32 +326,25 @@ def build_program_trust_closure(
     )
 
 
-def _build_program_trust_closure_inner(
+def _collect_trust_closure_inputs(
     abilities: Sequence[Any],
     residuals: Sequence[Mapping[str, Any]],
     *,
     oracle_source_hash: str,
     rulings_source_hash: str,
-) -> dict[str, Any]:
-    global _TRUST_CLOSURE_HITS, _TRUST_CLOSURE_MISSES, _TRUST_CLOSURE_BYPASSES
-    cache_key = _trust_closure_cache_key(
-        abilities,
-        residuals,
-        oracle_source_hash=oracle_source_hash,
-        rulings_source_hash=rulings_source_hash,
-    )
-    can_cache = cache_key is not None and _trust_cache_valid()
-    if can_cache:
-        with _TRUST_CLOSURE_LOCK:
-            cached = _TRUST_CLOSURE_CACHE.get(cache_key)
-            if cached is not None:
-                _TRUST_CLOSURE_CACHE.move_to_end(cache_key)
-        if cached is not None:
-            _TRUST_CLOSURE_HITS += 1
-            return _copy_json_value(cached)
-    elif cache_key is not None:
-        _TRUST_CLOSURE_BYPASSES += 1
-
+) -> tuple[
+    set[str],
+    set[str],
+    set[str],
+    set[str],
+    set[str],
+    set[str],
+    list[str],
+    list[str],
+    list[dict[str, Any]],
+    bool,
+    bool,
+]:
     semantic_abilities, all_ignored = _semantic_ability_trust_inputs(abilities)
     direct: set[str] = set()
     reachable: set[str] = set()
@@ -414,7 +407,35 @@ def _build_program_trust_closure_inner(
             residual_id = str(residual.get("residual_id") or "unknown")
             face_id = str(residual.get("face_id") or "unknown")
             blockers.add(f"residual:{face_id}:{residual_id}")
+    return (
+        direct,
+        reachable,
+        blockers,
+        profiles,
+        registries,
+        evidence,
+        legacy,
+        capability_closed,
+        compatibility,
+        provisional,
+        all_ignored,
+    )
 
+
+def _assemble_trust_closure_result(
+    abilities: Sequence[Any],
+    direct: set[str],
+    reachable: set[str],
+    blockers: set[str],
+    profiles: set[str],
+    registries: set[str],
+    evidence: set[str],
+    legacy: list[str],
+    capability_closed: list[str],
+    compatibility: list[dict[str, Any]],
+    provisional: bool,
+    all_ignored: bool,
+) -> dict[str, Any]:
     if blockers:
         trust_basis = "unresolved"
     elif provisional:
@@ -496,6 +517,42 @@ def _build_program_trust_closure_inner(
         "trusted": trusted,
     }
     result["fingerprint"] = _hash(result)
+    return result
+
+
+def _build_program_trust_closure_inner(
+    abilities: Sequence[Any],
+    residuals: Sequence[Mapping[str, Any]],
+    *,
+    oracle_source_hash: str,
+    rulings_source_hash: str,
+) -> dict[str, Any]:
+    global _TRUST_CLOSURE_HITS, _TRUST_CLOSURE_MISSES, _TRUST_CLOSURE_BYPASSES
+    cache_key = _trust_closure_cache_key(
+        abilities,
+        residuals,
+        oracle_source_hash=oracle_source_hash,
+        rulings_source_hash=rulings_source_hash,
+    )
+    can_cache = cache_key is not None and _trust_cache_valid()
+    if can_cache:
+        with _TRUST_CLOSURE_LOCK:
+            cached = _TRUST_CLOSURE_CACHE.get(cache_key)
+            if cached is not None:
+                _TRUST_CLOSURE_CACHE.move_to_end(cache_key)
+        if cached is not None:
+            _TRUST_CLOSURE_HITS += 1
+            return _copy_json_value(cached)
+    elif cache_key is not None:
+        _TRUST_CLOSURE_BYPASSES += 1
+
+    inputs = _collect_trust_closure_inputs(
+        abilities,
+        residuals,
+        oracle_source_hash=oracle_source_hash,
+        rulings_source_hash=rulings_source_hash,
+    )
+    result = _assemble_trust_closure_result(abilities, *inputs)
     if cache_key is not None and _trust_cache_valid():
         stored = _copy_json_value(result)
         with _TRUST_CLOSURE_LOCK:

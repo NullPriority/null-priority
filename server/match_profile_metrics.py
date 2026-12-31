@@ -5,16 +5,18 @@ from __future__ import annotations
 from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from functools import partial
 import hashlib
 from pathlib import Path
 import json
-from math import isfinite
 import re
 from typing import Any, Iterator
 
 from quorune.mana_spending_model import COLORS as MANA_COLORS
 from quorune.record_checkpoint import RECORD_SCHEMA_VERSION, authoritative_state_hash
 from quorune.turn_step_owner import TURN_STEPS
+
+from .strict_json import parse_finite_float, reject_nonfinite_json, unique_json_object
 
 
 PROFILE_METRICS_VERSION = 3
@@ -59,26 +61,13 @@ _FIXED_METRICS = (
 PROFILE_METRIC_KEYS = (*_FIXED_METRICS, *_DAMAGE_METRICS, *_LIFE_METRICS, _CAST_MANA_METRIC, "creatures_cast")
 
 
-def _pairs(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
-    row = dict(pairs)
-    if len(row) != len(pairs):
-        raise ValueError("duplicate record field")
-    return row
-
-
-def _reject_constant(_value: str) -> None:
-    raise ValueError("nonfinite record number")
-
-
-def _float(value: str) -> float:
-    number = float(value)
-    if not isfinite(number):
-        raise ValueError("nonfinite record number")
-    return number
-
-
 def _json(raw: bytes) -> dict[str, Any]:
-    return _object(json.loads(raw, object_pairs_hook=_pairs, parse_constant=_reject_constant, parse_float=_float))
+    return _object(json.loads(
+        raw,
+        object_pairs_hook=partial(unique_json_object, error="duplicate record field"),
+        parse_constant=partial(reject_nonfinite_json, error="nonfinite record number"),
+        parse_float=partial(parse_finite_float, error="nonfinite record number"),
+    ))
 
 
 def _object(value: Any) -> dict[str, Any]:

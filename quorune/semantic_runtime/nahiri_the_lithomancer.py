@@ -25,14 +25,10 @@ from ..characteristic_evaluation import type_parts
 from ..entity_models import CardInstance
 from ..fixed_token_production import TOKEN_LITERAL_NAME_VERSION_FIELD
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import (
-    shared_log_event_94dfe0c7 as _log_event,
-    shared_resolve_state_87928090 as _resolve_state,
-)
-from .semantic_runtime_helpers_02 import (
-    shared_card_by_ref_fb1de3e9 as _card_by_ref,
-    shared_card_type_line_e0a3a392 as _card_type_line,
-)
+from .state_access import resolve_state as _resolve_state
+from .event_logging import log_sink_event as _log_event
+from .card_lookup import card_by_ref as _card_by_ref
+from .card_type_queries import card_type_line_card_ann_rec_oid_hasattr as _card_type_line
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants

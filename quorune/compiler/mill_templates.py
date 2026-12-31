@@ -6,6 +6,7 @@ from typing import Any, Mapping
 
 from ..fractional_quantity_model import HALF_MILL_MECHANIC, HalfQuantitySpec
 from ..query_effect_amount_model import OPPONENT_HAND_MILL_MECHANIC, OpponentHandMillCount
+from .effect_template_result import SingleEffectTemplate
 from .fixed_numbers import FIXED_COUNT_PATTERN, fixed_number
 
 
@@ -41,26 +42,8 @@ _HALF_MILL = re.compile(
 
 
 @dataclass(frozen=True, slots=True)
-class FixedMillEffectTemplate:
-    template_id: str
-    effect: Mapping[str, Any]
-    target_schema: Mapping[str, Any] | None = None
+class FixedMillEffectTemplate(SingleEffectTemplate):
     mechanic_ids: tuple[str, ...] = (MILL_MECHANIC_ID,)
-
-    def compiled(
-        self,
-    ) -> tuple[
-        str,
-        tuple[Mapping[str, Any], ...],
-        Mapping[str, Any] | None,
-        tuple[str, ...],
-    ]:
-        return (
-            self.template_id,
-            (self.effect,),
-            self.target_schema,
-            self.mechanic_ids,
-        )
 
 
 def _mill_count(value: str) -> int:
@@ -142,14 +125,18 @@ def committed_mill_card_template(text):
                     return ("mill-filtered-hand-then-life-v1", (first, life), None,
                             (CLOSED_EFFECT_PROGRAM_MECHANIC, MILL_MECHANIC_ID, "cr-119-life"))
     if normalized.startswith("mill ") and normalized.endswith("your hand."):
-        from _quorune_rules_native import ScopedCommittedMill
+        from ..native_rules import native
+        ScopedCommittedMill = native.ScopedCommittedMill
 
         if matched := ScopedCommittedMill.filtered_hand(normalized):
-            from ..rules.milled_creature_land_to_hand import FilteredMillHandChoice
+            from ..rules.milled_creature_land_to_hand import (
+                MILL_ATTACK_ARTIFACT_TEMPLATE, FilteredMillHandChoice,
+            )
 
             count, minimum, maximum, selector = matched
             result = FilteredMillHandChoice(count=count, minimum=minimum, maximum=maximum, selector=selector)
-            return "mill-filtered-public-hand-choice-v1", (result.effect(),), None, (MILL_MECHANIC_ID,)
+            template = MILL_ATTACK_ARTIFACT_TEMPLATE if result.attack_only else "mill-filtered-public-hand-choice-v1"
+            return template, (result.effect(),), None, (MILL_MECHANIC_ID,)
     paid = re.fullmatch(
         rf"mill (?P<count>{_MILL_COUNT_PATTERN}) (?P<card_word>cards?)\. then you may pay "
         r"\{(?P<generic>[1-9][0-9]?)\} and (?P<life>[1-9][0-9]?) life\. "

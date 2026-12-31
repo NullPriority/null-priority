@@ -55,7 +55,11 @@ from ..casualty_model import FixedCasualtySpec
 from ..combat import DEATHTOUCH, normalized_keywords
 from ..errors import GameRuleError
 from .controller_step_hand_refill import UPKEEP_HAND_REFILL
-from .p2_common import card_types as _card_types, normalize_tokens
+from .p2_common import (
+    apnap_order_active as _apnap_order_active,
+    card_types as _card_types,
+    normalize_tokens,
+)
 
 # ---------------------------------------------------------------------------
 # Family / Card Metadata Constants
@@ -113,14 +117,7 @@ def apnap_order(
     eliminated: Iterable[str] = (),
 ) -> tuple[str, ...]:
     """Return active non-eliminated seats starting at ``active_player`` in turn order."""
-    eliminated_set = set(eliminated)
-    seats = [seat for seat in active_seats if seat not in eliminated_set]
-    if not seats:
-        return ()
-    if active_player in seats:
-        idx = seats.index(active_player)
-        return tuple(seats[idx:] + seats[:idx])
-    return tuple(seats)
+    return _apnap_order_active(active_seats, active_player, eliminated)
 
 
 def has_deathtouch(permanent: Mapping[str, Any]) -> bool:

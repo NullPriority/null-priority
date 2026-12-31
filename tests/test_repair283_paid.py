@@ -6,12 +6,10 @@ from pathlib import Path
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.ravenous_model import EntryXInformation, ENTRY_X_FIELD
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from fixture_db_support import attach_fixture_db_deck
 
 
 class ZonePriceTests(InheritedNativeFixture, unittest.TestCase):
@@ -31,10 +29,13 @@ class ZonePriceTests(InheritedNativeFixture, unittest.TestCase):
         extra.write_text(json.dumps({"schema_version": 1, "cards": [card], "rulings": []}), encoding="utf8")
         path = folder / "prices.sqlite3"
         build_fixture_database([fixtures / "bound-effect-program-cards.json", source, extra], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Prices", [DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 20)], ["Isamaru, Hound of Konda"])
+        attach_fixture_db_deck(
+            cls,
+            path,
+            'Prices',
+            commander='Isamaru, Hound of Konda',
+            land_count=20,
+        )
 
     def test_exile_x_entry(self):
         game = self.session(1073279)

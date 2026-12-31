@@ -42,6 +42,7 @@ from .attached_ability_templates import (
     _ATTACHED_SUPPORTED_ABILITIES, _attached_abilities,
     _attached_granted_abilities, _attached_ability_capabilities, _toxic_ability_fragments, _fixed_query_granted_abilities,
 )
+from .descriptor_template_common import descriptor_envelope
 from ..rules.source_references import SourceReferenceSpec
 from ..continuous_conditions import (
     FIXED_PUBLIC_STATE_CHARACTERISTICS_HANDLER_ID,
@@ -102,6 +103,16 @@ def _fixed_query_quoted_ability_shell(
     quoted = text[quote_start + 1 : quote_end].strip()
     if not quoted or "\n" in quoted:
         return None
+    if text[:quote_start].casefold() == "artifact creatures you control have menace and ":
+        from .qualified_block_pairs import new_blocker_pair_spec
+
+        if text[quote_end + 1:] or new_blocker_pair_spec(quoted) is None:
+            return None
+        # Parse the real keyword separately. No synthetic keyword may reach the grant.
+        compiled = fixed_query_keyword_grant_handler(text[:quote_start - len(" and ")])
+        if compiled is None or compiled[1]["modifier"] != {"add_abilities": ["Menace"]}:
+            return None
+        return quoted, compiled
     for sentinel in _ATTACHED_QUOTED_ABILITY_SENTINELS:
         synthetic = text[:quote_start] + sentinel + text[quote_end + 1 :]
         compiled = fixed_query_keyword_grant_handler(synthetic)
@@ -138,19 +149,30 @@ def fixed_query_quoted_ability_handler(
     condition = compiled[1].get("condition")
     if not isinstance(condition, Mapping):
         return None
+    template = "continuous-fixed-query-granted-ability-v1"
+    modifier = {"add_ability_fragments": [dict(fragment)]}
+    extra = ()
+    if compiled[1]["modifier"].get("add_abilities") == ["Menace"]:
+        from ..rules.node_capability_shapes import BLOCKER_SHRINK_GRANT, BLOCKER_SHRINK_GRANT_TEMPLATE
+
+        if fragment.get("kind") != "granted_triggered" or fragment["value"]["event"] != "creature.becomes_blocked_by":
+            return None
+        template = BLOCKER_SHRINK_GRANT_TEMPLATE
+        modifier["add_abilities"] = ["Menace"]
+        extra = (BLOCKER_SHRINK_GRANT, *compiled[2])
     return (
-        "continuous-fixed-query-granted-ability-v1",
-        {
-            "handler_id": "continuous.ability.fixed-query-grant.v1",
-            "schema_version": 1,
-            "event": "characteristics.evaluate",
-            "condition": dict(condition),
-            "modifier": {"add_ability_fragments": [dict(fragment)]},
-        },
+        template,
+        descriptor_envelope(
+            "continuous.ability.fixed-query-grant.v1",
+            "characteristics.evaluate",
+            condition=dict(condition),
+            modifier=modifier,
+        ),
         tuple(
             sorted(
                 {
                     "continuous.ability.fixed_query_grant",
+                    *extra,
                     *fragment_capabilities,
                     *(('state_query.commander.designation',) if condition['predicate'].get('commander') is True else ()),
                 }
@@ -166,39 +188,6 @@ _CARD_TYPE_WORDS = frozenset(
         "land",
         "planeswalker",
     }
-)
-_CONTROLLED_KEYWORD_GRANT = re.compile(
-    r"^(?P<other>Other )?"
-    r"(?:(?P<quality>Artifact|Black|Blue|Colorless|Green|Land|Legendary|"
-    r"Nontoken|Red|Token|White) )?"
-    r"(?P<subject>creatures|permanents|artifacts|lands) you control have "
-    r"(?P<abilities>.+?)\.?$",
-    re.IGNORECASE,
-)
-_CONTROLLED_CREATURE_TOKEN_KEYWORD_GRANT = re.compile(
-    r"^(?P<other>Other )?Creature tokens you control have "
-    r"(?P<abilities>.+?)\.?$",
-    re.IGNORECASE,
-)
-_CONTROLLED_SUBTYPE_KEYWORD_GRANT = re.compile(
-    r"^(?P<other>Other )?(?P<subtype>[A-Z][A-Za-z'-]*(?: [A-Z][A-Za-z'-]*)?) "
-    r"creatures you control have (?P<abilities>.+?)\.?$"
-)
-_CONTROLLED_PLURAL_KEYWORD_GRANT = re.compile(
-    r"^(?P<other>Other )?(?P<plural>[A-Z][A-Za-z'-]*) you control have "
-    r"(?P<abilities>.+?)\.?$"
-)
-_GLOBAL_KEYWORD_GRANT = re.compile(
-    r"^(?:All )?(?P<subject>creatures|artifacts|lands) have "
-    r"(?P<abilities>.+?)\.?$",
-    re.IGNORECASE,
-)
-_GLOBAL_SUBTYPE_KEYWORD_GRANT = re.compile(
-    r"^(?:All )?(?P<subtype>[A-Z][A-Za-z'-]*(?: [A-Z][A-Za-z'-]*)?) "
-    r"creatures have (?P<abilities>.+?)\.?$"
-)
-_GLOBAL_PLURAL_KEYWORD_GRANT = re.compile(
-    r"^All (?P<plural>[A-Z][A-Za-z'-]*) have (?P<abilities>.+?)\.?$"
 )
 _TRAILING_REMINDER = re.compile(r"\s+\([^()]*\)\.?$")
 _FIXED_QUERY_CHARACTERISTIC_GRANT = re.compile(
@@ -249,7 +238,11 @@ def fixed_power_toughness_anthem_handler(
     if power == 0 and toughness == 0:
         return None
     capability = "continuous.power_toughness.fixed_anthem"
-    if predicate.state_predicate is not None and predicate.state_predicate.face_down is True:
+    if predicate.subtypes_all == ("spacecraft",):
+        if (power, toughness) != (3, 3) or relation != "source_controller" or exclude_source:
+            return None
+        capability = (capability, "static.anthem.spacecraft_creatures_plus_three")
+    elif predicate.state_predicate is not None and predicate.state_predicate.face_down is True:
         from ..object_predicate import FACE_DOWN_CREATURE_QUERY_CAPABILITY
 
         capability = (capability, FACE_DOWN_CREATURE_QUERY_CAPABILITY)
@@ -490,12 +483,11 @@ def conditional_self_keyword_handler(
     )
     return (
         "continuous-self-conditional-keyword-v1",
-        {
-            "handler_id": "ability.static.conditional-keyword.v1",
-            "schema_version": 1,
-            "event": "continuous",
-            "fragment": ability_fragment_to_dict(fragment),
-        },
+        descriptor_envelope(
+            "ability.static.conditional-keyword.v1",
+            "continuous",
+            fragment=ability_fragment_to_dict(fragment),
+        ),
         "continuous.characteristics.conditional_keyword",
     )
 
@@ -540,12 +532,11 @@ def dynamic_self_power_toughness_handler(
         )
     return (
         "continuous-self-dynamic-power-toughness-v1",
-        {
-            "handler_id": "ability.static.dynamic-power-toughness.v1",
-            "schema_version": 1,
-            "event": "continuous",
-            "fragment": ability_fragment_to_dict(fragment),
-        },
+        descriptor_envelope(
+            "ability.static.dynamic-power-toughness.v1",
+            "continuous",
+            fragment=ability_fragment_to_dict(fragment),
+        ),
         "continuous.characteristics.dynamic_power_toughness",
     )
 
@@ -1006,18 +997,17 @@ def _attached_characteristics_descriptor(subject_types_all, modifier):
 
     descriptor = (
         "continuous-attached-fixed-characteristics-v1",
-        {
-            "handler_id": "continuous.attached.fixed-characteristics.v1",
-            "schema_version": 1,
-            "event": "characteristics.evaluate",
-            "condition": {
+        descriptor_envelope(
+            "continuous.attached.fixed-characteristics.v1",
+            "characteristics.evaluate",
+            condition={
                 "relation": "source_attached_object",
                 "types_all": subject_types_all,
             },
-            "modifier": {
+            modifier={
                 **modifier,
             },
-        },
+        ),
         tuple(
             sorted(
                 {
@@ -1507,7 +1497,8 @@ def controlled_characteristic_until_end_of_turn_effect(
     )
     if existing is not None:
         return existing
-    from _quorune_rules_native import TemporaryInteractionCompiler
+    from ..native_rules import native as _native_rules_mod
+    TemporaryInteractionCompiler = _native_rules_mod.TemporaryInteractionCompiler
 
     if TemporaryInteractionCompiler.controlled_treefolk_and_forests_indestructible_text(body):
         from .fixed_resolution_characteristic_queries import CONTROLLED_TREEFOLK_AND_FORESTS_QUERY
@@ -1605,12 +1596,11 @@ def basic_land_type_addition_handler(
     subtype = match.group("subtype").casefold()
     return (
         "continuous-add-basic-land-type-all-lands-v1",
-        {
-            "handler_id": "continuous.basic_land_type.add_all_lands.v1",
-            "schema_version": 1,
-            "event": "characteristics.evaluate",
-            "condition": {"target_types_all": ["land"]},
-            "modifier": {"basic_land_type": subtype},
-        },
+        descriptor_envelope(
+            "continuous.basic_land_type.add_all_lands.v1",
+            "characteristics.evaluate",
+            condition={"target_types_all": ["land"]},
+            modifier={"basic_land_type": subtype},
+        ),
         "continuous.basic_land_type.add_all_lands",
     )

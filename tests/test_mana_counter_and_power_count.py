@@ -9,10 +9,9 @@ from quorune.oracle_ir import compile_oracle_card
 from test_controller_creature_keyword_absence import register_card
 import unittest
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup, bound_native_database_setup
-from quorune.record import authoritative_state_hash
+from native_database_fixture import bound_native_database_setup
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class ManaCounterAndPowerCountTests(InheritedNativeFixture, unittest.TestCase):
@@ -30,9 +29,7 @@ class ManaCounterAndPowerCountTests(InheritedNativeFixture, unittest.TestCase):
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         action, = [a for a in actions if a["id"].startswith(f"activate:{source.ref}:") and a.get("mana_ability")]
         command = {"action_id": action["id"], "mana_output": bundle}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:B", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
         result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertTrue(game.state.cards[source.object_id].tapped)
 

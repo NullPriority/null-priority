@@ -1,25 +1,26 @@
-# Gemini routing
+# Gemini on Antigravity Desktop
 
-Load this reference only when Gemini is selected. Do not also load the OpenAI profile. Use the same queue, resource controller, exact-candidate pipeline and acceptance contract as the single throughput skill.
+Use the existing controller, assignment ledger and one independent certifier. A subscription or model menu does not establish that this host can launch or attest a child. Do not send provider traffic through another service.
 
-## Resolve actual settings
+## Resolve the role
 
-Resolve available Gemini models and their supported thinking controls from the current runtime. Do not invent a model alias or assume that a provider's display label is an API value. Record the actual model and configured thinking level in the run ledger.
+Supply separate controller inventories in `capabilities.operation` and `capabilities.certifier`. A single Codex inventory remains supported. A Gemini inventory specifies the profile `gemini-native`, host `antigravity`, canonical model `gemini-helium`, exact supported efforts and a controller-pinned `qualification_ref`. The /model or /effort settings are useful for planning only. The native reader checks the actual model and usage identifiers for each observed generation. An unknown model, ambiguous turn, missing completion or different request closes that lane. The sealed review route requires `provider: gemini`, `model_id: gemini-helium`, `effort: high`.
 
-| Role | Requested thinking | Contract |
-| --- | --- | --- |
-| Root/coordinator | **High** | Queue, dependencies, resource decisions and delivery |
-| Integration/test hub | **High** | Serialized integration, generator order and scripted asynchronous verification |
-| Independent reviewer | **High** | Complete candidate, all clauses, source and exact-commit evidence |
-| Mapper/routine implementer | **Medium** | Existing-owner mapping, bounded established-family consumers and ordinary repairs |
-| Foundation/complex repair worker | **High** | Novel shared contracts, difficult interactions and multi-owner repairs |
+Follow [campaign roles](../roles.md) where admitted. Low effort requires an independently qualified simple route and explicit selection. Preserve the exact existing reviewer across author providers. A change requires explicit authority, independent qualification and a fresh prospective seal. Verify the [reviewer policy](../../scripts/provider_adapter.py).
 
-Use the actual supported Gemini High/Medium controls. A prompt describing a thinking level does not reconfigure a running root. Configure the next session/agent through the runtime and verify its settings. If the requested level or model is unavailable, use a currently authorized compatible route if one exists; otherwise identify the concrete missing capability. Do not ask for authorization again when the current request already supplies it.
+## Qualify one channel
 
-## Work allocation
+Start from the committed live target and the hub's private artifact store. The host must expose its own [agentapi channel](https://antigravity.google/docs/sidecars/) and confirm the parent. Do not reconstruct environment variables or retrieve credentials. A missing channel leaves the lane unqualified.
 
-Use Medium for a bounded assignment with known owners, complete Oracle/ruling evidence and clear tests. Use High for novel foundations, uncertain rules interactions or repairs needing broader reasoning. This changes the effort allocation, not the standard of proof. The independent reviewer reviews the whole candidate at High, without sampling cards or relying on worker summaries.
+1. In the authorized native controller, prepare a private `native-issue` request with `control`, `plan_ref`, `parent_id`, `role`, `effort`, `purpose` set to `probe` and a short inert `body`. Use a real sealed source and run. The command journals a unique challenge and returns the exact message and intent reference. It does not launch a child.
+2. When authorized, deliver that exact message to one fresh native child in the controller workspace at the required effort. Do not continue a conversation. This is a no-write check. Never substitute a worker-authored response or a copied event file.
+3. Use `native-capture` with `intent_ref`, `agent_id` (the child conversation) and `invocation_id` (the native turn). The observer reads the host's own summary and conversation stores in read-only mode. It checks the parent, workspace, request digest, timing, trajectory, single invocation, usage, effective model, terminal output and completion. The result is a private reference. Keep the underlying native evidence available for replay. Unsupported layouts fail closed.
+4. Use the returned reference only for its qualified role, host, source and revision. For review, seal an explicit prospective policy tying the authority, predecessor and successor to `qualification = {plan_ref, native_ref}`. The plan reference is the predecessor. Pass that policy request as the controller's `prospective` input. A probe cannot be submitted as a review.
 
-Give each new worker a fresh compact brief: pinned source, IDs and paths, claim, applicable rules, existing owner, expected behavior and check selectors. Do not inherit the full conversation or load the other provider reference. Reuse an adjacent worker while useful; replace it with a structured handoff when stale context becomes expensive.
+For production use `purpose=operation` with the current proposal, action key and kind, or `purpose=review` with the verified prospective policy. Use the hub's existing packet and apply gate. Bind the native intent and target revision to dispatch. A Gemini review must return a single JSON object containing the verdict, assessment, plan SHA-256, full diff SHA-256 and complete card and clause rows using the review schema. Store the exact native response as the review note. Normalize with the native capture as the rollout reference. The guard rechecks the original native evidence and response before counting a card.
 
-The hub launches scripted asynchronous tests on a frozen commit in a separate worktree and assembles the next candidate elsewhere. Scripts collect resource and process changes without repeated model polling. Choose worker count from live capacity, ready work, queue latency and budget. Root plus 12 subagents is an available layout when justified, not a requirement or ceiling. Unknown token usage is reported honestly and does not create a permanent two-lane cap.
+## Keep work moving
+
+Use the effective policy in [throughput tuning](../throughput-tuning.md). Start with the configured number of authors within observed capacity. A new mechanic needs a small canary. A proven route uses complete handoffs sized by owner, claims, prerequisites and capacity. Seal each independently. Coalesce compatible handoffs in one successor while the frozen candidate runs. Flush on measured cost, ready age, repairs or deadline. Slow admission when downstream service falls behind. Preserve blocked IDs, full source clauses and every required test. Do not start a report build for each author.
+
+A host change requires a separate authorized handoff. Keep the current writer and committed scope until then. Never copy private prompts, transcripts, decks or controller evidence into Git.

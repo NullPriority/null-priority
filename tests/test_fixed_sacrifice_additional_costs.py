@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from common import ROOT, keep_all, make_session, load_fixture_decks
+from common import ROOT, load_fixture_decks
 from common import minimal_card_record
 from inherited_composition_fixture import InheritedNativeFixture
 from scripts.build_test_database import build_fixture_database
@@ -35,16 +35,17 @@ from quorune.rules.casting_additional_costs import (
     FixedSacrificeAdditionalCost,
 )
 from native_database_fixture import native_database_teardown
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 from common import assert_saved_fixture_replay
+from capability_registry_support import load_trusted_registry
+from stack_item_support import make_rules_fixture_session
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
 
 
 def trusted_registry() -> CapabilityRegistry:
-    registry = CapabilityRegistry.from_path(REGISTRY_PATH)
-    registry.mark_evidence_verified("0" * 64)
-    return registry
+    return load_trusted_registry(registry_path=REGISTRY_PATH, owns_document=True)
 
 
 def fixture_card(text: str) -> CardRecord:
@@ -276,27 +277,10 @@ class FixedSacrificeAdditionalCostRuntimeTests(unittest.TestCase):
     tearDownClass = native_database_teardown()
 
     def session(self, seed: int, *, players: int = 2):
-        session = make_session(
-            self.db,
-            self.zimone,
-            self.mishra,
-            players=players,
-            seed=seed,
-            auto_pass_empty=False,
+        return make_rules_fixture_session(
+            self.db, self.zimone, self.mishra, players=players, seed=seed,
+            priority_player="A", precombat_main=True, clear_passes=True, clear_logs=True,
         )
-        keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
-        engine.state.stack.clear()
-        engine.state.priority_player = "A"
-        engine.state.priority_passes = []
-        session.commands.clear()
-        session.decisions.clear()
-        return session
 
     @staticmethod
     def card(engine, owner: str, name: str):
@@ -866,9 +850,8 @@ class DamageQualifiedSacrificeNativeTests(InheritedNativeFixture, unittest.TestC
 
     def test_verified_damage_sacrifice_withdrawal_preserves_the_distinct_damage_alternative(self):
         from quorune.rules.casting_additional_costs import DAMAGE_QUALIFIED_SACRIFICE_CAPABILITY
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
         from test_controller_creature_keyword_absence import register_card
 
         capability = DAMAGE_QUALIFIED_SACRIFICE_CAPABILITY
@@ -877,10 +860,7 @@ class DamageQualifiedSacrificeNativeTests(InheritedNativeFixture, unittest.TestC
         next(row for row in raw["capabilities"] if row["id"] == capability).update(
             status="blocked", blockers=["Scoped damage-qualified sacrifice withdrawal"],
         )
-        registry = CapabilityRegistry(raw)
-        index = build_index(registry_value=raw, declaration_source=declarations,
-                            discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+        registry = build_verified_capability_registry(raw, declaration_source=declarations)
         closure = registry.closure((capability,), profile="commander_review")
         self.assertIn(f"status:{capability}:blocked", closure.blockers)
         self.assertFalse(any("unverified" in blocker for blocker in closure.blockers))
@@ -888,6 +868,326 @@ class DamageQualifiedSacrificeNativeTests(InheritedNativeFixture, unittest.TestC
         self.assertFalse(rejected["strict_capability_ready"], rejected)
         retained, _ = register_card(self.db, registry, "Inferno Trap")
         self.assertTrue(retained["strict_capability_ready"], retained["blockers"])
+
+
+class FixedSacrificeRiderTests(InheritedNativeFixture, unittest.TestCase):
+    # CR 601.2h, 603.7, 701.23b, 702.27a. Pay one permanent before priority.
+    # The search may fail, and Buyback changes only a resolving spell's destination.
+    FIXTURE = {
+        "schema_version": 1,
+        "source": "pinned Oracle 0ec26cce4105ca96083453d98cfa50974b149de096aeb276f4844394bfd9a813",
+        "cards": [
+            {
+                "oracle_id": "8df46910-ee13-416e-8282-dfe85a90e6d5",
+                "name": "Renewal",
+                "mana_cost": "{2}{G}",
+                "type_line": "Sorcery",
+                "oracle_text": (
+                    "As an additional cost to cast this spell, sacrifice a land.\n"
+                    "Search your library for a basic land card, put that card onto the battlefield, then "
+                    "shuffle.\n"
+                    "Draw a card at the beginning of the next turn's upkeep."
+                ),
+                "power": None,
+                "toughness": None,
+                "loyalty": None,
+                "defense": None,
+                "layout": "normal",
+                "released_at": "1995-10-01",
+                "colors": ["G"],
+                "color_identity": ["G"],
+                "keywords": [],
+                "produced_mana": [],
+                "legalities": {
+                    "alchemy": "not_legal", "brawl": "not_legal", "commander": "legal",
+                    "competitivebrawl": "not_legal", "duel": "legal", "future": "not_legal",
+                    "gladiator": "not_legal", "historic": "not_legal", "legacy": "legal",
+                    "modern": "not_legal", "oathbreaker": "legal", "oldschool": "not_legal",
+                    "pauper": "legal", "paupercommander": "legal", "penny": "not_legal",
+                    "pioneer": "not_legal", "predh": "legal", "premodern": "legal", "standard": "not_legal",
+                    "standardbrawl": "not_legal", "timeless": "not_legal", "tlr": "legal", "vintage": "legal",
+                },
+                "faces": [],
+                "cmc": 3.0,
+            },
+            {
+                "oracle_id": "b24063f7-157f-47c0-919a-33856d53b902",
+                "name": "Worthy Cause",
+                "mana_cost": "{W}",
+                "type_line": "Instant",
+                "oracle_text": (
+                    "Buyback {2} (You may pay an additional {2} as you cast this spell. If you do, put this "
+                    "card into your hand as it resolves.)\n"
+                    "As an additional cost to cast this spell, sacrifice a creature.\n"
+                    "You gain life equal to the sacrificed creature's toughness."
+                ),
+                "power": None,
+                "toughness": None,
+                "loyalty": None,
+                "defense": None,
+                "layout": "normal",
+                "released_at": "1997-10-14",
+                "colors": ["W"],
+                "color_identity": ["W"],
+                "keywords": ["Buyback"],
+                "produced_mana": [],
+                "legalities": {
+                    "alchemy": "not_legal", "brawl": "not_legal", "commander": "legal",
+                    "competitivebrawl": "not_legal", "duel": "legal", "future": "not_legal",
+                    "gladiator": "not_legal", "historic": "not_legal", "legacy": "legal",
+                    "modern": "not_legal", "oathbreaker": "legal", "oldschool": "not_legal",
+                    "pauper": "not_legal", "paupercommander": "not_legal", "penny": "not_legal",
+                    "pioneer": "not_legal", "predh": "legal", "premodern": "legal", "standard": "not_legal",
+                    "standardbrawl": "not_legal", "timeless": "not_legal", "tlr": "legal", "vintage": "legal",
+                },
+                "faces": [],
+                "cmc": 1.0,
+            },
+        ],
+        "rulings": [
+            {
+                "oracle_id": "8df46910-ee13-416e-8282-dfe85a90e6d5",
+                "published_at": "2004-10-04",
+                "source": "wotc",
+                "comment": (
+                    "Because the \u201csearch\u201d requires you to find a card with certain characteristics, "
+                    "you don\u2019t have to find the card if you don\u2019t want to."
+                ),
+            },
+            {
+                "oracle_id": "b24063f7-157f-47c0-919a-33856d53b902",
+                "published_at": "2013-04-15",
+                "source": "wotc",
+                "comment": (
+                    "Players can only respond once this spell has been cast and all its costs have been paid. "
+                    "No one can try to destroy the creature you sacrificed to prevent you from casting this "
+                    "spell."
+                ),
+            },
+            {
+                "oracle_id": "b24063f7-157f-47c0-919a-33856d53b902",
+                "published_at": "2013-04-15",
+                "source": "wotc",
+                "comment": (
+                    "You must sacrifice exactly one creature to cast this spell; you cannot cast it without "
+                    "sacrificing a creature, and you cannot sacrifice additional creatures."
+                ),
+            },
+        ],
+    }
+
+    @classmethod
+    def setUpClass(cls):
+        from fixture_db_support import write_fixture_card_subset
+        from native_database_fixture import finish_bound_native_database
+
+        cls.temporary = tempfile.TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        originals = folder / "sacrifice-riders.json"
+        originals.write_text(json.dumps(cls.FIXTURE), encoding="utf-8")
+        fixtures = ROOT / "tests/fixtures"
+        path = folder / "sacrifice-riders.sqlite3"
+        build_fixture_database([
+            originals,
+            write_fixture_card_subset(fixtures, folder, "bound-effect-program-cards.json",
+                                      {"Generic Bound Commander", "Generic Bound Plains", "Generic Bound Body", "Forest"}),
+            write_fixture_card_subset(fixtures, folder, "public-history-query-cards.json",
+                                      {"Plains", "Island", "Azorius Guildgate"}),
+            write_fixture_card_subset(fixtures, folder, "committed-occurrence-history-cards.json", {"Counterspell"}),
+        ], path)
+        finish_bound_native_database(cls, path, deck_name="Sacrifice and spell results")
+
+    def test_original_prices_effects_and_sibling_spans_are_independently_closed(self):
+        from quorune.cast_lifecycles import FixedCastLifecycleKind
+        from quorune.scalar_effect_amount_model import ScalarAmountOrigin, ScalarEffectAmountSpec
+        from quorune.semantic_runtime.cast_lifecycles import FixedCastLifecycleHandler
+        from test_controller_creature_keyword_absence import register_card
+
+        for name, kind, spell_index in (("Renewal", "land", 0), ("Worthy Cause", "creature", 1)):
+            with self.subTest(name=name):
+                card = self.db.lookup(name, fuzzy=False)
+                ir = compile_oracle_card(card, capability_registry=self.registry, capability_profile="commander_review")
+                self.assertEqual("exact", ir.status, ir.material_residuals)
+                self.assertFalse(ir.material_residuals)
+                first, last = ir.faces[0].nodes
+                self.assertEqual(card.oracle_text, first.text + "\n" + last.text)
+                for node in (first, last):
+                    self.assertEqual(node.text, card.oracle_text[node.span.start:node.span.end])
+                priced = ir.faces[0].nodes[spell_index]
+                self.assertEqual(sacrifice_cost(kind), priced.cost)
+                self.assertIn("casting.additional_cost.fixed_sacrifice", priced.capability_dependencies)
+                self.assertIsNone(priced.target_schema)
+                binding, semantics = register_card(self.db, self.registry, name)
+                self.assertTrue(binding["strict_capability_ready"], binding["blockers"])
+                self.assertEqual("capability_closed", binding["trust_basis"])
+                program, = [p for p in semantics.programs_for_oracle(card.oracle_id) if p.event == "resolve"]
+                self.assertEqual(priced.cost, program.cost_schema)
+                if kind == "land":
+                    search, delayed = program.effects
+                    self.assertEqual("search", search["op"])
+                    self.assertEqual({"types": ["land"], "supertypes": ["basic"]}, search["selector"])
+                    self.assertEqual("battlefield", search["destination"])
+                    self.assertTrue(search["shuffle_after"])
+                    self.assertIn("library.search.fixed_to_battlefield", first.capability_dependencies)
+                    self.assertIn("trigger.delayed.fixed_next_turn_draw", last.capability_dependencies)
+                    self.assertEqual("delayed_trigger", delayed["op"])
+                    self.assertEqual("$turn_sequence", delayed["condition"]["next_turn_after_sequence"])
+                else:
+                    self.assertIn("casting.lifecycle.fixed_public", first.capability_dependencies)
+                    spec = FixedCastLifecycleHandler().validate(first.handlers[0])
+                    self.assertEqual((FixedCastLifecycleKind.BUYBACK, "{2}"), (spec.kind, spec.cost_text))
+                    self.assertIn("quantity_expression.paid_sacrifice_creature_stat", last.capability_dependencies)
+                    life, = program.effects
+                    self.assertEqual(("life", "$controller"), (life["op"], life["player"]))
+                    amount = ScalarEffectAmountSpec.from_dict(life["delta"])
+                    self.assertEqual((ScalarAmountOrigin.PAID_SACRIFICE_CREATURE, "toughness"),
+                                     (amount.origin, amount.characteristic))
+
+    def test_unknown_costs_delays_and_extra_rows_stay_material(self):
+        from dataclasses import replace
+
+        for name, changes in (
+            ("Renewal", (("sacrifice a land", "sacrifice a creature"),
+                         ("next turn's upkeep", "next turn's second upkeep"),
+                         ("Draw a card at the beginning of the next turn's upkeep.", "Draw a card."))),
+            ("Worthy Cause", (("Buyback {2}", "Buyback {X}"),
+                              ("sacrifice a creature", "sacrifice an artifact"),
+                              ("sacrificed creature's toughness", "sacrificed creature's starting loyalty"))),
+        ):
+            record = self.db.lookup(name, fuzzy=False)
+            texts = [record.oracle_text.replace(old, new, 1) for old, new in changes]
+            for text in (*texts, record.oracle_text + "\nYou gain 1 life."):
+                with self.subTest(name=name, text=text):
+                    ir = compile_oracle_card(replace(record, oracle_text=text), capability_registry=self.registry,
+                                             capability_profile="commander_review")
+                    self.assertNotEqual("exact", ir.status)
+                    self.assertTrue(ir.material_residuals)
+
+    def cast_with_price(self, game, spell, price, wrong_type, other, *, buyback=False):
+        self.priority(game, "A")
+        action = self.action(game, "A", spell)
+        options = {op["id"]: op for op in action["cost_options"]}
+        for option in options.values():
+            selection = option["choice_schema"]["sacrifice_cards"]
+            self.assertEqual(1, selection["count"])
+            self.assertIn(price.ref, selection["legal_refs"])
+            self.assertNotIn(wrong_type.ref, selection["legal_refs"])
+        if buyback:
+            self.assertEqual({"normal", "buyback"}, set(options))
+            self.assertEqual(2, options["buyback"]["requirements"]["GENERIC"])
+            self.assertEqual(1, options["buyback"]["requirements"]["W"])
+        command = {"action_id": action["id"], "pay": "auto", "cost_option": "buyback" if buyback else "normal"}
+        for cards in ([], [wrong_type.ref], [price.ref, other.ref]):
+            assert_rejected_action_preserves_state_hash(self, game, "pilot:A", {**command, "sacrifice_cards": cards})
+        command["sacrifice_cards"] = [price.ref]
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
+        scenario.accepted_action(self, game.act, "pilot:A", command)
+        self.assertEqual("graveyard", game.state.cards[price.object_id].zone)
+        self.assertEqual("battlefield", game.state.cards[other.object_id].zone)
+        self.assertEqual("stack", game.state.cards[spell.object_id].zone)
+        self.assertEqual(40, game.state.players["A"].life)
+        cast, = game.state.stack
+        self.assertEqual(spell.object_id, cast.card_object_id)
+        return cast
+
+    def assert_replayed(self, game):
+        private = game.state.cards[game.state.players["D"].zones["hand"][0]].ref
+        before = authoritative_state_hash(game.state)
+        resumed = self.replay(game, load=True)
+        self.assertEqual(before, authoritative_state_hash(resumed.state))
+        for viewer in ("pilot:A", "pilot:B", "pilot:C", "spectator"):
+            self.assertNotIn(private, json.dumps(resumed.packet(viewer, full=True)))
+        return resumed
+
+    def test_private_basic_search_can_fail_and_still_shuffles_then_draws_next_upkeep(self):
+        for find in (False, True):
+            with self.subTest(find=find):
+                game = self.session(60370120 + find)
+                spell = self.add(game.engine, "Renewal", zone="hand")
+                price = self.add(game.engine, "Plains", ref="paid-land")
+                price.tapped = True
+                mana = [self.add(game.engine, "Forest", ref=f"mana-{i}") for i in range(3)]
+                body = self.add(game.engine, "Generic Bound Body")
+                basic = self.add(game.engine, "Island", zone="library", ref="find-basic")
+                nonbasic = self.add(game.engine, "Azorius Guildgate", zone="library", ref="reject-gate")
+                scenario.prepare_checkpoint(self, game, spell)
+                self.cast_with_price(game, spell, price, body, mana[0])
+                self.assertTrue(all(game.state.cards[c.object_id].tapped for c in mana))
+                self.assertEqual("semantic.search", self.resolve(game).kind)
+                self.assertFalse(game.state.delayed_triggers)
+                schema = game.packet("pilot:A", full=True)["decision"]["legal_actions"][0]["choice_schema"]
+                self.assertEqual((0, 1), (schema["minimum"], schema["maximum"]))
+                self.assertTrue(schema["rules_may_fail_to_find"])
+                self.assertIn(basic.ref, schema["legal_refs"])
+                self.assertNotIn(nonbasic.ref, schema["legal_refs"])
+                for viewer in ("pilot:B", "pilot:C", "pilot:D", "spectator"):
+                    packet = json.dumps(game.packet(viewer, full=True))
+                    self.assertNotIn(basic.ref, packet)
+                    self.assertNotIn(nonbasic.ref, packet)
+                for actor, refs in (("pilot:B", [basic.ref]), ("pilot:A", [nonbasic.ref])):
+                    assert_rejected_action_preserves_state_hash(self, game, actor, {
+                        "action_id": "choose", "search_cards": refs,
+                    })
+                hand = set(game.state.players["A"].zones["hand"])
+                shuffles = game.state.players["A"].stats.get("shuffle_count", 0)
+                game = self.assert_replayed(game)
+                scenario.accepted_action(self, game.act, "pilot:A", {
+                    "action_id": "choose", "search_cards": [basic.ref] if find else [],
+                })
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual("graveyard", game.state.cards[spell.object_id].zone)
+                self.assertEqual(shuffles + 1, game.state.players["A"].stats["shuffle_count"])
+                found = game.state.cards[basic.object_id]
+                self.assertEqual("battlefield" if find else "library", found.zone)
+                if find:
+                    self.assertFalse(found.tapped)
+                self.assertEqual("library", game.state.cards[nonbasic.object_id].zone)
+                scheduled, = [trigger for trigger in game.state.delayed_triggers if trigger.active]
+                self.assertEqual("A", scheduled.controller)
+                self.until(game, lambda s: s.state.active_player == "B" and s.state.step == "upkeep")
+                trigger, = game.state.stack
+                self.assertEqual("A", trigger.controller)
+                self.assertEqual(hand, set(game.state.players["A"].zones["hand"]))
+                top = game.state.players["A"].zones["library"][-1]
+                game = self.assert_replayed(game)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(hand | {top}, set(game.state.players["A"].zones["hand"]))
+                self.assertFalse(any(trigger.active for trigger in game.state.delayed_triggers))
+                for viewer in ("pilot:B", "pilot:C", "pilot:D", "spectator"):
+                    self.assertNotIn(game.state.cards[top].ref, json.dumps(game.packet(viewer, full=True)))
+                self.assert_replayed(game)
+
+    def test_paid_toughness_survives_the_sacrifice_and_buyback_only_returns_a_resolving_spell(self):
+        from quorune.scalar_effect_amount_model import PAID_SACRIFICE_STAT_CONTEXT, PaidCreatureStatSnapshot
+
+        for index, (buyback, countered, destination) in enumerate((
+            (False, False, "graveyard"), (True, False, "hand"), (True, True, "graveyard"),
+        )):
+            with self.subTest(buyback=buyback, countered=countered):
+                game = self.session(60370130 + index)
+                spell = self.add(game.engine, "Worthy Cause", zone="hand")
+                price = self.add(game.engine, "Generic Bound Body", ref="creature-price")
+                price.counters["+1/+1"] = 1
+                original = price.logical_object_id
+                other = self.add(game.engine, "Generic Bound Body", ref="other-creature")
+                mana = [self.add(game.engine, "Plains", ref=f"white-{i}") for i in range(3)]
+                if countered:
+                    answer = self.add(game.engine, "Counterspell", seat="B", zone="hand")
+                    for i in range(2):
+                        self.add(game.engine, "Island", seat="B", ref=f"blue-{i}")
+                scenario.prepare_checkpoint(self, game, spell)
+                cast = self.cast_with_price(game, spell, price, mana[0], other, buyback=buyback)
+                self.assertEqual(PaidCreatureStatSnapshot(original, 3, 7).to_dict(),
+                                 cast.context[PAID_SACRIFICE_STAT_CONTEXT])
+                self.assertEqual(3 if buyback else 1, sum(game.state.cards[c.object_id].tapped for c in mana))
+                if countered:
+                    self.cast_for(game, "B", answer, [cast.ref])
+                game = self.assert_replayed(game)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual("graveyard", game.state.cards[price.object_id].zone)
+                self.assertEqual(destination, game.state.cards[spell.object_id].zone)
+                self.assertEqual([40 if countered else 47, 40, 40, 40], [game.state.players[s].life for s in "ABCD"])
+                self.assert_replayed(game)
 
 
 if __name__ == "__main__":

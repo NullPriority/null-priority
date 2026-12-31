@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any, Mapping
-from typing import Any, Iterable, Mapping
+from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
 from ..creature_subtypes import CREATURE_SUBTYPES
@@ -14,15 +14,31 @@ from ..replacement.immutable import FrozenMap
 from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError
 from .intents import ShuffleLibraryIntent
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
-from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_battlefield
-from .semantic_runtime_helpers_02 import shared_card_controller_811a1a86 as _card_controller
-from .semantic_runtime_helpers_02 import shared_card_owner_fb9a405c as _card_owner
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_e1f1ea9e as _ensure_stats_list
-from .semantic_runtime_helpers_01 import shared_ensure_card_annotations_dict_4c40e4e9 as _ensure_card_annotations_dict
+from .state_access import resolve_state as _resolve_state
+from .state_access import current_turn_sequence as _current_turn_sequence
+from .card_lookup import card_by_ref as _card_by_ref
+from .card_lookup import card_by_object_id_or_ref as _card_by_object_id_or_ref
+from .card_type_queries import card_type_line_ordered as _card_type_line_ordered
+from .card_value_helpers import card_colors_with_mana_fallback as _card_colors_with_mana_fallback
+from .state_access import on_battlefield as _on_battlefield
+from .state_access import card_controller as _card_controller
+from .state_access import card_owner as _card_owner
+from .state_mutators import ensure_stats_list as _ensure_stats_list
+def _ensure_card_annotations_dict(card: Any) -> dict[str, Any]:
+    anns = getattr(card, "annotations", None)
+    if isinstance(anns, dict):
+        return anns
+    if anns is None:
+        new_anns: dict[str, Any] = {}
+        setattr(card, "annotations", new_anns)
+        return new_anns
+    new_anns = dict(anns)
+    setattr(card, "annotations", new_anns)
+    return new_anns
+from ..target_predicates import legal_battlefield_creature_refs_unsorted
+from .card_type_queries import is_card_type_or_annotation_flag as shared_is_card_type_or_annotation_flag
+from .zone_target_queries import next_state_seq as shared_next_state_seq
+from .zone_move_intent import ZoneMoveRequest, _is_zone_transition_host, dispatch_zone_move
 
 
 # === p2_b3_09_runtime ===
@@ -165,6 +181,85 @@ class GuffRewritesHistoryShuffleExileIntent:
                 )
 
 
+def _guff_exile_until_nonland_for_seat(
+    sink: Any,
+    owner_tx: Any,
+    seat: str,
+    actor: str,
+    reason: str,
+    transition_kind: Any,
+) -> dict[str, str] | None:
+    """Exile cards from top of ``seat``'s library until a nonland; return lands to bottom randomly."""
+    player_state = sink.state.players[seat]
+    land_oids: list[str] = []
+    nonland_card = None
+    while player_state.zones["library"]:
+        oid = player_state.zones["library"][-1]
+        card = sink.state.cards.get(oid)
+        if card is None or card.zone != "library":
+            break
+        moved = owner_tx.move_card(
+            oid,
+            "exile",
+            reason=f"{reason}:exile",
+            semantic_events=True,
+            transition_kind=transition_kind,
+            exiling_controller=actor,
+        )
+        if moved is None:
+            continue
+        if moved.zone == "exile":
+            if not _card_is_land(sink, moved):
+                nonland_card = moved
+                break
+            land_oids.append(moved.object_id)
+        elif not _card_is_land(sink, card):
+            # Replacement redirected the nonland card away from exile.
+            break
+
+    still_exiled_lands = [
+        loid for loid in land_oids
+        if (lcard := sink.state.cards.get(loid)) is not None and lcard.zone == "exile"
+    ]
+    if still_exiled_lands:
+        rng = getattr(sink, "rng", None)
+        if rng is not None and hasattr(rng, "shuffle"):
+            rng.shuffle(still_exiled_lands)
+        else:
+            import random
+
+            seed = (
+                getattr(sink.state, "turn_number", 0),
+                len(getattr(sink.state, "events", ())),
+                seat,
+                tuple(still_exiled_lands),
+            )
+            random.Random(repr(seed)).shuffle(still_exiled_lands)
+
+        for loid in still_exiled_lands:
+            lcard = owner_tx.move_card(
+                loid,
+                "library",
+                reason=f"{reason}:bottom",
+                semantic_events=True,
+                transition_kind=transition_kind,
+            )
+            if lcard is not None and lcard.zone == "library":
+                lib = sink.state.players[lcard.owner].zones["library"]
+                if lcard.object_id in lib:
+                    lib.remove(lcard.object_id)
+                    lib.insert(0, lcard.object_id)
+
+    if nonland_card is not None and nonland_card.zone == "exile":
+        return {
+            "player": seat,
+            "ref": nonland_card.ref,
+            "logical_object_id": nonland_card.logical_object_id,
+            "name": nonland_card.printed_name,
+        }
+    return None
+
+
 def execute_guff_rewrites_history_shuffle_exile_intent(
     sink: Any,
     intent: GuffRewritesHistoryShuffleExileIntent,
@@ -241,80 +336,11 @@ def execute_guff_rewrites_history_shuffle_exile_intent(
     for seat in apnap:
         if seat not in affected_controllers:
             continue
-        player_state = sink.state.players[seat]
-        land_oids: list[str] = []
-        nonland_card = None
-        while player_state.zones["library"]:
-            oid = player_state.zones["library"][-1]
-            card = sink.state.cards.get(oid)
-            if card is None or card.zone != "library":
-                break
-            moved = owner_tx.move_card(
-                oid,
-                "exile",
-                reason=f"{intent.reason}:exile",
-                semantic_events=True,
-                transition_kind=ZoneTransitionKind.ORDINARY,
-                exiling_controller=intent.actor,
-            )
-            if moved is None:
-                continue
-            if moved.zone == "exile":
-                if not _card_is_land(sink, moved):
-                    nonland_card = moved
-                    break
-                land_oids.append(moved.object_id)
-            elif not _card_is_land(sink, card):
-                # Replacement redirected the nonland card away from exile.
-                break
-
-        # Put the rest (exiled lands still in exile) on the bottom of the
-        # player's library in a random order.
-        still_exiled_lands: list[str] = []
-        for loid in land_oids:
-            lcard = sink.state.cards.get(loid)
-            if lcard is not None and lcard.zone == "exile":
-                still_exiled_lands.append(loid)
-
-        if still_exiled_lands:
-            rng = getattr(sink, "rng", None)
-            if rng is not None and hasattr(rng, "shuffle"):
-                rng.shuffle(still_exiled_lands)
-            else:
-                import random
-
-                seed = (
-                    getattr(sink.state, "turn_number", 0),
-                    len(getattr(sink.state, "events", ())),
-                    seat,
-                    tuple(still_exiled_lands),
-                )
-                random.Random(repr(seed)).shuffle(still_exiled_lands)
-
-            # Move each land to bottom of owner's library (index 0 is bottom, -1 is top).
-            for loid in still_exiled_lands:
-                lcard = owner_tx.move_card(
-                    loid,
-                    "library",
-                    reason=f"{intent.reason}:bottom",
-                    semantic_events=True,
-                    transition_kind=ZoneTransitionKind.ORDINARY,
-                )
-                if lcard is not None and lcard.zone == "library":
-                    lib = sink.state.players[lcard.owner].zones["library"]
-                    if lcard.object_id in lib:
-                        lib.remove(lcard.object_id)
-                        lib.insert(0, lcard.object_id)
-
-        if nonland_card is not None and nonland_card.zone == "exile":
-            exiled_queue.append(
-                {
-                    "player": seat,
-                    "ref": nonland_card.ref,
-                    "logical_object_id": nonland_card.logical_object_id,
-                    "name": nonland_card.printed_name,
-                }
-            )
+        entry = _guff_exile_until_nonland_for_seat(
+            sink, owner_tx, seat, intent.actor, intent.reason, ZoneTransitionKind.ORDINARY,
+        )
+        if entry is not None:
+            exiled_queue.append(entry)
 
     item.context[GUFF_REWRITES_HISTORY_EXILED_CONTEXT] = list(exiled_queue)
     sink._log(
@@ -344,19 +370,8 @@ class GuffRewritesHistoryFreeCastIntent:
     reason: str
 
     def __post_init__(self) -> None:
-        if any(
-            type(v) is not str or not v
-            for v in (
-                self.actor,
-                self.stack_ref,
-                self.card_ref,
-                self.expected_logical_object_id,
-                self.reason,
-            )
-        ):
-            raise SemanticNodeError(
-                "Guff Rewrites History free-cast intent requires nonempty identities"
-            )
+        if any(type(v) is not str or not v for v in (self.actor, self.stack_ref, self.card_ref, self.expected_logical_object_id, self.reason)):
+            raise SemanticNodeError("Guff Rewrites History free-cast intent requires nonempty identities")
 
 
 def execute_guff_rewrites_history_free_cast_intent(
@@ -424,6 +439,8 @@ class HarshMercyDestroyIntent:
     def __post_init__(self) -> None:
         if any(type(v) is not str or not v for v in (self.actor, self.stack_ref, self.reason)):
             raise SemanticNodeError("Harsh Mercy destroy intent requires nonempty identities")
+        if type(self.chosen_types) is not tuple or not self.chosen_types:
+            raise SemanticNodeError("Harsh Mercy needs a completed round")
         for row in self.chosen_types:
             if (
                 not isinstance(row, tuple)
@@ -431,60 +448,44 @@ class HarshMercyDestroyIntent:
                 or type(row[0]) is not str
                 or not row[0]
                 or type(row[1]) is not str
-                or row[1].casefold() not in CREATURE_SUBTYPES
+                or row[1] not in CREATURE_SUBTYPES
             ):
                 raise SemanticNodeError(f"Harsh Mercy chosen creature type entry is invalid: {row!r}")
+        if len({seat for seat, _ in self.chosen_types}) != len(self.chosen_types):
+            raise SemanticNodeError("Harsh Mercy accepts one creature type per player")
 
 
-def execute_harsh_mercy_destroy_intent(
-    sink: Any,
-    intent: HarshMercyDestroyIntent,
-) -> dict[str, Any]:
-    """Destroy all creatures that aren't of a chosen creature type. They can't be regenerated."""
-    from .. import destruction
+def execute_harsh_mercy_destroy_intent(sink: Any, intent: HarshMercyDestroyIntent):
+    """Commit the public choices, then use the replacement-aware destruction instruction."""
+    from ..affected_permanents import AffectedPermanentSetSpec
+    from ..destruction_sets import snapshot_destruction_set
+    from ..object_predicate import ObjectQuerySpec
+    from ..rules.committed_quantity_followups import CommittedQuantityFollowup
 
-    _require_resolving_item(sink, intent.stack_ref, intent.actor, HARSH_MERCY_NAME)
-
-    chosen_set = {ctype.casefold() for _seat, ctype in intent.chosen_types}
-    to_destroy: list[str] = []
-    for card in sink.state.cards.values():
-        if card.zone != "battlefield" or getattr(card, "phased_out", False):
-            continue
-        types_lower, subtypes_lower = _effective_type_info(sink, card)
-        if "creature" not in types_lower:
-            continue
-        if subtypes_lower & chosen_set:
-            continue
-        to_destroy.append(card.ref)
-
-    to_destroy.sort()
-    destroyed: Any = ()
-    if to_destroy:
-        destroyed = destruction.destroy_permanent_refs(
-            sink,
-            tuple(to_destroy),
-            actor=intent.actor,
-            reason=intent.reason,
-            regeneration_prohibited=True,
-        )
-
+    item = _require_resolving_item(sink, intent.stack_ref, intent.actor, HARSH_MERCY_NAME)
+    active = _active_apnap_seats(sink)
+    if (item.kind not in {"spell", "spell_copy"} or item.targets
+            or tuple(seat for seat, _ in intent.chosen_types if seat in active) != active):
+        raise SemanticNodeError("Harsh Mercy requires each active player's choice for this spell")
+    chosen = tuple(sorted({subtype for _, subtype in intent.chosen_types}))
+    spec = AffectedPermanentSetSpec(query=ObjectQuerySpec(
+        zones=("battlefield",), types_all=("creature",), excluded_subtypes=chosen,
+    ))
+    # Preserve the public list of attempted destructions. The ordinary set owner
+    # reports actual results after indestructible and replacement effects.
+    affected = snapshot_destruction_set(sink, actor=intent.actor, spec=spec)
+    refs = sorted(card.ref for card in affected.permanents)
     sink._log(
-        intent.actor,
-        HARSH_MERCY_EVENT,
-        f"{HARSH_MERCY_NAME} chose {sorted(chosen_set)} and destroyed {len(to_destroy)} creature(s).",
-        {
-            "player": intent.actor,
-            "chosen_types": {seat: ctype for seat, ctype in intent.chosen_types},
-            "destroyed_refs": list(to_destroy),
-            "regeneration_prohibited": True,
-        },
+        intent.actor, HARSH_MERCY_EVENT,
+        f"{HARSH_MERCY_NAME}: {len(refs)} creature(s) subject to destruction.",
+        {"player": intent.actor, "chosen_types": dict(intent.chosen_types),
+         "destroyed_refs": refs, "regeneration_prohibited": True},
         importance=2,
     )
-    return {
-        "chosen_types": tuple(sorted(chosen_set)),
-        "destroyed_refs": tuple(to_destroy),
-        "result": destroyed,
-    }
+    return CommittedQuantityFollowup((FrozenMap({
+        "op": "destroy_all", "source": "$source", "set": spec.to_dict(),
+        "regeneration_prohibited": True, "reason": intent.reason,
+    }),))
 
 
 # ---------------------------------------------------------------------------
@@ -711,116 +712,66 @@ def _emit_event(sink: Any, event_type: str, payload: dict[str, Any]) -> None:
 
 
 def _move_card(sink: Any, object_id: str, dest: str, *, controller: str | None = None, reason: str = "") -> bool:
+    if not object_id:
+        return False
     state = _resolve_state(sink)
     card = (getattr(state, "cards", None) or {}).get(object_id)
     if card is None:
         return False
-    prev_zone = str(getattr(card, "zone", "") or "").lower()
-    move_fn = getattr(sink, "move_card", None)
-    if callable(move_fn):
-        try:
-            if controller is not None:
-                move_fn(object_id, dest, controller=controller, reason=reason)
-            else:
-                move_fn(object_id, dest, reason=reason)
-            return str(getattr(card, "zone", "") or "").lower() == dest.lower()
-        except TypeError:
-            try:
-                if controller is not None:
-                    move_fn(object_id, dest, controller=controller)
-                else:
-                    move_fn(object_id, dest)
-                return str(getattr(card, "zone", "") or "").lower() == dest.lower()
-            except Exception:
-                pass
+    sink_zto = getattr(sink, "zone_transition_owner", None)
     engine = getattr(sink, "engine", None)
-    if engine is not None:
-        eng_move = getattr(engine, "move_card", None)
-        if callable(eng_move):
-            try:
-                eng_move(object_id, dest, controller=controller)
-                return str(getattr(card, "zone", "") or "").lower() == dest.lower()
-            except Exception:
-                pass
-    if prev_zone == dest.lower():
-        return False
-    setattr(card, "zone", dest.lower())
-    if controller is not None:
-        setattr(card, "controller", controller)
-    return True
+    engine_zto = getattr(engine, "zone_transition_owner", None) if engine is not None else None
+    target = (
+        engine
+        if (
+            not _is_zone_transition_host(sink)
+            and not callable(getattr(sink, "move_card", None))
+            and not callable(getattr(sink_zto, "move_card", None))
+            and engine is not None
+            and (
+                _is_zone_transition_host(engine)
+                or callable(getattr(engine, "move_card", None))
+                or callable(getattr(engine_zto, "move_card", None))
+            )
+        )
+        else sink
+    )
+    return dispatch_zone_move(
+        target,
+        card,
+        ZoneMoveRequest(
+            object_id,
+            dest,
+            controller=controller or None,
+            reason=str(reason or ""),
+        ),
+    ).moved
 
 
 def _next_timestamp(state: Any) -> int:
-    seq = int(getattr(state, "_p2_b4_46_ts", 0) or 0) + 1
-    try:
-        setattr(state, "_p2_b4_46_ts", seq)
-    except Exception:
-        pass
-    return seq
+    return shared_next_state_seq(state, "_p2_b4_46_ts")
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    anns = getattr(card, "annotations", None)
-    if isinstance(anns, Mapping):
-        copied = anns.get("copied_characteristics")
-        if isinstance(copied, Mapping) and copied.get("type_line"):
-            return str(copied["type_line"])
-        if anns.get("type_line"):
-            return str(anns["type_line"])
-    tl = getattr(card, "type_line", None)
-    if tl:
-        return str(tl)
-    rec = _lookup_card_record(host_or_query, card)
-    if rec is not None and getattr(rec, "type_line", None):
-        return str(rec.type_line)
-    return ""
+    return _card_type_line_ordered(
+        host_or_query,
+        card,
+        steps=("ann_copied", "ann", "card", "rec"),
+        record_for_fn=_lookup_card_record,
+        require_str=False,
+        require_strip=False,
+    )
 
 
 def _is_creature_card(host_or_query: Any, card: Any) -> bool:
-    tl = _card_type_line(host_or_query, card)
-    if tl and "creature" in type_parts(tl)[0]:
-        return True
-    anns = getattr(card, "annotations", None)
-    if isinstance(anns, Mapping):
-        if anns.get("is_creature") is True:
-            return True
-    return False
+    return shared_is_card_type_or_annotation_flag(host_or_query, card, "creature", "is_creature", card_type_line_fn=_card_type_line, type_parts_fn=type_parts)
 
 
 def _card_colors(host_or_query: Any, card: Any) -> tuple[str, ...]:
     """Return normalized uppercase color letters (W/U/B/R/G) for ``card``."""
-    anns = getattr(card, "annotations", None)
-    if isinstance(anns, Mapping):
-        copied = anns.get("copied_characteristics")
-        if isinstance(copied, Mapping) and copied.get("colors") is not None:
-            return tuple(str(c).upper() for c in copied["colors"] if str(c).strip())
-        if anns.get("colors") is not None:
-            raw = anns["colors"]
-            if isinstance(raw, (list, tuple, set, frozenset)):
-                return tuple(str(c).upper() for c in raw if str(c).strip())
-            if isinstance(raw, str) and raw.strip():
-                return tuple(ch for ch in raw.upper() if ch in "WUBRG")
-    raw_colors = getattr(card, "colors", None)
-    if raw_colors is not None:
-        if isinstance(raw_colors, (list, tuple, set, frozenset)):
-            return tuple(str(c).upper() for c in raw_colors if str(c).strip())
-        if isinstance(raw_colors, str) and raw_colors.strip():
-            return tuple(ch for ch in raw_colors.upper() if ch in "WUBRG")
-    mana_cost = str(getattr(card, "mana_cost", "") or "")
-    if not mana_cost and isinstance(anns, Mapping):
-        mana_cost = str(anns.get("mana_cost") or "")
-    if not mana_cost:
-        rec = _lookup_card_record(host_or_query, card)
-        if rec is not None:
-            rec_colors = getattr(rec, "colors", None)
-            if isinstance(rec_colors, (list, tuple, set, frozenset)) and rec_colors:
-                return tuple(str(c).upper() for c in rec_colors if str(c).strip())
-            mana_cost = str(getattr(rec, "mana_cost", "") or "")
-    found: list[str] = []
-    for ch in mana_cost.upper():
-        if ch in "WUBRG" and ch not in found:
-            found.append(ch)
-    return tuple(found)
+    return _card_colors_with_mana_fallback(
+        host_or_query, card, lookup_card_record_fn=_lookup_card_record,
+    )
 
 
 def _is_black_card(host_or_query: Any, card: Any) -> bool:
@@ -828,19 +779,11 @@ def _is_black_card(host_or_query: Any, card: Any) -> bool:
 
 
 def _is_indestructible(host_or_query: Any, card: Any) -> bool:
+    _seq = lambda s: isinstance(s, (list, tuple, set, frozenset)) and any(str(k).casefold() == "indestructible" for k in s)
     anns = getattr(card, "annotations", None)
-    if isinstance(anns, Mapping):
-        if anns.get("indestructible") is True:
-            return True
-        kws = anns.get("keywords")
-        if isinstance(kws, (list, tuple, set, frozenset)):
-            if any(str(k).lower() == "indestructible" for k in kws):
-                return True
-    kws_attr = getattr(card, "keywords", None)
-    if isinstance(kws_attr, (list, tuple, set, frozenset)):
-        if any(str(k).lower() == "indestructible" for k in kws_attr):
-            return True
-    return False
+    if isinstance(anns, Mapping) and (anns.get("indestructible") is True or _seq(anns.get("keywords"))):
+        return True
+    return _seq(getattr(card, "keywords", None))
 
 
 def _parse_int_stat(raw: Any, default: int = 0) -> int:
@@ -938,18 +881,12 @@ def legal_copy_targets_for_gigantoplasm(
     """Return refs of all creatures currently on the battlefield excluding
     Gigantoplasm itself (non-targeting replacement effect, CR 707.5).
     """
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs: list[str] = []
-    for card in cards.values():
-        if not _on_battlefield(card):
-            continue
-        ref = str(getattr(card, "ref", "") or "")
-        if not ref or ref == source_ref:
-            continue
-        if _is_creature_card(host_or_query, card):
-            refs.append(ref)
-    return tuple(refs)
+    return legal_battlefield_creature_refs_unsorted(
+        host_or_query,
+        on_battlefield_fn=_on_battlefield,
+        is_creature_fn=_is_creature_card,
+        exclude_ref=source_ref,
+    )
 
 
 def gigantoplasm_copied_profile(
@@ -961,9 +898,9 @@ def gigantoplasm_copied_profile(
     card = _card_by_object_id_or_ref(state, gigantoplasm_ref_or_id)
     if card is None or not _on_battlefield(card):
         return None
-    anns = getattr(card, "annotations", None)
-    if isinstance(anns, Mapping):
-        copied = anns.get("copied_characteristics")
+    card_anns = getattr(card, "annotations", None)
+    if isinstance(card_anns, Mapping):
+        copied = card_anns.get("copied_characteristics")
         if isinstance(copied, Mapping):
             return dict(copied)
     return None

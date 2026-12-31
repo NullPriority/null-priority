@@ -2,46 +2,21 @@ import unittest
 from dataclasses import replace
 from unittest.mock import patch
 
-from quorune.deck import CommanderColorDeclaration, DeckDefinition, DeckEntry
+from quorune.deck import CommanderColorDeclaration
 from quorune.designated_construction import IdentitySnapshot
-from quorune.draft import CommanderBuild, Product
-from quorune.rules.variant_setup import prepare_draft
-from quorune.session import CommanderSession, SemanticRegistry
-from quorune.variant_setup import Profile
+from quorune.session import CommanderSession
 from tests import test_repair278_host as fixtures
-from tests.test_draft import SEATS, finish
+from fake_runtime_support import make_prismatic_piper_fixture_host
+from tests.test_draft import SEATS
 from tests import test_repair287_identity as draft_fixture
 
 
 class Registration(unittest.TestCase):
     def test_missing_or_substituted_choice(self):
-        host = fixtures.Host()
-        host.setUp()
-        db = host.db
-        name = "The Prismatic Piper"
-        text = f"If {name} is your commander, choose a color before the game begins. {name} is the chosen color."
-        record = db.cards[name] = replace(db.cards["Lead"], name=name, oracle_id="piper", oracle_text=text)
-        db.by_oracle_id = lambda key: next(c for c in db.cards.values() if c.oracle_id == key)
-        rounds = tuple(tuple(replace(pack, product=Product.COMMANDER_MASTERS)
-                             for pack in row) for row in host.rounds)
-        draft = finish(prepare_draft(db, Profile.COMMANDER, SEATS, rounds, seed=9))
-
-        def build(seat):
-            choices = tuple(CommanderColorDeclaration(
-                IdentitySnapshot.declare(record, f"commander:{seat}:{n}", c), c,
-            ) for n, c in enumerate("UR", 1))
-            return CommanderBuild(seat, DeckDefinition(seat, [
-                DeckEntry("Wastes", 58), DeckEntry(name, 2, board="commander"),
-            ], []), (name, name), ("wastes",) * 58, choices)
-
-        builds = tuple(map(build, SEATS))
-        data = draft.checkpoint_colors(db, builds, sealed_rounds=rounds)
-
-        def start(blob):
-            with patch("quorune.session._compile_session_rules", return_value=SemanticRegistry()):
-                return CommanderSession.create_private_commander_draft(
-                    db, draft, builds, sealed_rounds=rounds, color_checkpoint=blob,
-                )
+        piper = make_prismatic_piper_fixture_host(fixtures, include_session_starter=True)
+        host, db, record, draft, data, start = (
+            piper.host, piper.db, piper.record, piper.draft, piper.data, piper.start
+        )
         game = start(data)
         first = SEATS[0]
         state = game.state

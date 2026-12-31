@@ -21,7 +21,6 @@ from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
 from quorune.model import CardInstance, GameConfig
 from quorune.oracle_ir import compile_oracle_card
@@ -61,33 +60,14 @@ from quorune.semantic_runtime.static_control_progenitor_read_runtime import (
     READ_THE_RUNES_ORACLE_ID,
     READ_THE_RUNES_STATS_KEY,
     READ_THE_RUNES_TEMPLATE_ID,
-    ProgenitorMimicCloneIntent,
-    ProgenitorMimicUpkeepTokenIntent,
-    ReadTheRunesIntent,
     bind_p2_b4_42_effect,
     execute_p2_b4_42_intent,
     legal_copy_targets_for_mimic,
     progenitor_mimic_copied_profile,
     resolve_progenitor_mimic_upkeep_triggers,
 )
-from quorune.semantic_runtime.stack_effect_binding import (
-    _bind_original_occurrence_result,
-)
-
-
-def _make_deck(
-    name: str,
-    commander: str,
-    fillers: list[tuple[str, int]],
-) -> DeckDefinition:
-    entries = [DeckEntry(name=commander, quantity=1, board="commander")]
-    for card_name, qty in fillers:
-        entries.append(DeckEntry(name=card_name, quantity=qty, board="mainboard"))
-    return DeckDefinition(
-        name=name,
-        entries=tuple(entries),
-        commanders=(commander,),
-    )
+from session_fixture_support import make_deck as _make_deck
+from tests.engine_card_fixture_support import place_attr_zone_card
 
 
 class TestP2Sb162(unittest.TestCase):
@@ -151,11 +131,7 @@ class TestP2Sb162(unittest.TestCase):
             controller=ctrl,
         )
         card.is_token = is_token
-        engine.state.cards[object_id] = card
-        zone_list = engine.state.players[ctrl if zone == "battlefield" else owner].zones.get(zone)
-        if isinstance(zone_list, list) and object_id not in zone_list:
-            zone_list.append(object_id)
-        return card
+        return place_attr_zone_card(engine.state, card, seat=ctrl if zone == "battlefield" else owner, use_zones_get=True, dedup=True)
 
     def _context(self, engine: CommanderEngine, actor: str = "p1") -> SimpleNamespace:
         return SimpleNamespace(state=engine.state, card_db=self.db, actor=actor)

@@ -36,6 +36,29 @@ test("activation quotes match both target group and mode and only replace the ma
   assert.equal(activationTargetQuote(alternatives, selected, []), undefined);
 });
 
+test("effective equip prices preserve printed costs, colored mana and independent charges", () => {
+  const original = { id: "gear", action: "activate", source: "blade", ability: "ab2",
+    cost_summary: { m: { GENERIC: 1 } } };
+  const free = { ...original, activation_mana: { kind: "equip", printed: { GENERIC: 1 }, current: { GENERIC: 0 } } };
+  assert.equal(activationCostLabel(free), "Equip {0} · Reduced from {1}");
+  assert.equal(cardActionCost([free]), "Equip {0} · Reduced from {1}");
+  assert.equal(activationCostLabel(original), "{1}");
+  assert.deepEqual(free.cost_summary.m, { GENERIC: 1 });
+  assert.equal(activationCostLabel({ ...original, cost_summary: { m: {} } }), "{0}");
+  assert.equal(activationCostLabel({ ...original, cost_summary: { m: { GENERIC: 0 } } }), "{0}");
+  assert.equal(activationCostLabel({ ...original, cost_summary: {} }), "");
+  assert.deepEqual(activationCosts({ ...original, cost_summary: { m: { GENERIC: 2, W: 2 }, tap: 1, life: 1 },
+    activation_mana: { kind: "equip", printed: { GENERIC: 2, W: 2 }, current: { W: 2 } } }),
+  ["Equip {W}{W} · Reduced from {2}{W}{W}", "Tap this card", "Pay 1 life"]);
+  assert.equal(activationCostLabel({ ...free, target_costs: { prices: [] } }), "Mana varies by target");
+  assert.deepEqual(activationCosts(free, true, "Pay {2}"), ["{2}"]);
+  assert.equal(activationCostLabel({ ...free, cost_summary: { m: {}, announced_x_symbols: 1 } }), "{X}");
+  assert.equal(activationCostLabel({ ...free, equip_payment_options: [] }), "{1}");
+  assert.equal(activationCostLabel({ ...free, activation_mana: { ...free.activation_mana, current: { W: -1 } } }), "{1}");
+  assert.equal(activationCostLabel({ ...free, activation_mana: { kind: "equip" } }), "{1}");
+  assert.equal(activationCostLabel({ ...free, activation_mana: { ...free.activation_mana, kind: "cycling" } }), "{1}");
+});
+
 test("ability price labels keep grant payments, energy X and off-board card scope", () => {
   const offer = { id: "power", source: "A1", action: "activate" };
   const attachment = { ...offer, label: "Source — Draw a card. — Unattach Gear (A2)",

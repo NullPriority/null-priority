@@ -5,6 +5,7 @@ from collections.abc import Mapping
 from ..query_effect_amount_model import CastXAmountSpec, DECLARED_AMOUNT_CAPABILITY
 from ..replacement.immutable import FrozenMap
 from .linked_loyalty_exile_model import LOYALTY_X_CAPABILITY
+from .rdup_5_common import is_closed_typed_program
 
 
 CAPABILITY = "counter.producer.announced_loyalty_stun"
@@ -62,8 +63,4 @@ def announced_stun_runtime_dependencies(program):
 
 
 def is_closed_announced_stun_program(program):
-    try:
-        required = announced_stun_runtime_dependencies(program)
-    except (TypeError, ValueError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_typed_program(announced_stun_runtime_dependencies, program)

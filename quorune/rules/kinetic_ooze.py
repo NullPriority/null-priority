@@ -7,6 +7,7 @@ from typing import Any
 
 from ..errors import GameRuleError
 from ..zone_transitions import ZoneTransitionOwner
+from .dependency_validators import card_mana_value_from_host
 from .scope_store_common import card_by_id_or_ref
 
 
@@ -61,15 +62,13 @@ def resolve_x_value(host, item) -> int:
 
 
 def card_mana_value(host, card) -> int:
-    effective = host._effective_card_data(card)
-    for key in ("mana_value", "cmc"):
-        mv = effective.get(key)
-        if isinstance(mv, (int, float)):
-            return int(mv)
-    mv = getattr(card, "mana_value", None)
-    if type(mv) in (int, float):
-        return int(mv)
-    return 0
+    return card_mana_value_from_host(
+        host,
+        card,
+        fallback_cmc=True,
+        fallback_card_attrs=("mana_value",),
+        numeric_only=True,
+    )
 
 
 def _is_artifact_or_enchantment(host, card) -> bool:

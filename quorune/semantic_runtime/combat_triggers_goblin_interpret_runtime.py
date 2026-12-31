@@ -17,9 +17,14 @@ from __future__ import annotations
 from dataclasses import dataclass
 import re
 from typing import Any, Mapping
+from .op_guarded_effect_binder import make_op_guarded_effect_binder
 
-from .context import SemanticNodeError
-from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
+from ..rules.p2_common import mana_value_from_cost
+from .effect_source_binding import bind_controller_source_object_fields as _bind_source_object_fields
+from .context import (
+    shared_resolve_state_cards,
+    shared_resolve_state_player,
+)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -54,87 +59,68 @@ _MANA_SYMBOL_RE = re.compile(r"\{([^}]+)\}")
 # Generic helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 
 
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
+from .state_access import current_turn_sequence_strict as _current_turn_sequence
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_f4d5c2a5 as _ensure_stats_list
+from .state_mutators import ensure_stats_list as _ensure_stats_list
 
 
-from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
+from .event_logging import log_sink_event as _log_event
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_a5850602 as _card_by_ref
+from .card_lookup import card_by_ref_str_unchecked as _card_by_ref
 
 
 def _card_by_object_id(host_or_query: Any, object_id: str) -> Any | None:
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     return cards.get(object_id)
 
 
 def _card_mana_value(host_or_query: Any, card: Any) -> int:
     """Compute a card's mana value (CR 202.3) using card DB or mana cost."""
-    card_db = getattr(host_or_query, "card_db", None)
-    if card_db is None:
-        engine = getattr(host_or_query, "engine", None)
-        card_db = getattr(engine, "card_db", None)
-    oracle_id = getattr(card, "oracle_id", None)
-    mana_cost = None
-    if card_db is not None and oracle_id:
-        lookup = getattr(card_db, "by_oracle_id", None)
-        if callable(lookup):
-            entry = lookup(str(oracle_id))
-            if entry is not None:
-                for attr in ("mana_value", "cmc"):
-                    mv = getattr(entry, attr, None)
-                    if isinstance(mv, (int, float)) and not isinstance(mv, bool):
-                        return max(0, int(mv))
-                mana_cost = getattr(entry, "mana_cost", None)
-                if mana_cost is None and isinstance(entry, Mapping):
-                    for key in ("mana_value", "cmc"):
-                        mv = entry.get(key)
-                        if isinstance(mv, (int, float)) and not isinstance(mv, bool):
-                            return max(0, int(mv))
-                    mana_cost = entry.get("mana_cost")
-    if mana_cost is None:
-        mana_cost = getattr(card, "mana_cost", None)
-    if not mana_cost or not isinstance(mana_cost, str):
+    if card is None:
         return 0
-    return _mana_value_from_cost(mana_cost)
+    def _extract(obj: Any) -> int | None:
+        get = obj.get if isinstance(obj, Mapping) else (lambda k: getattr(obj, k, None))
+        for k in ("mana_value", "cmc"):
+            val = get(k)
+            if not isinstance(val, bool) and isinstance(val, (int, float)):
+                return max(0, int(val))
+        if isinstance((mc := get("mana_cost")), str) and mc.strip():
+            return _mana_value_from_cost(mc)
+        return None
+    db = (
+        getattr(host_or_query, "card_db", None)
+        or getattr(getattr(host_or_query, "engine", None), "card_db", None)
+        or getattr(_resolve_state(host_or_query), "card_db", None)
+    )
+    if db is not None:
+        oid = getattr(card, "oracle_id", None)
+        for mname, arg in (("by_oracle_id", oid), ("lookup_oracle_id", oid), ("lookup", getattr(card, "printed_name", None))):
+            if arg and callable(lfn := getattr(db, mname, None)):
+                try:
+                    if (row := lfn(str(arg))) is not None and (res := _extract(row)) is not None:
+                        return res
+                except Exception:
+                    pass
+    if (res := _extract(card)) is not None:
+        return res
+    return 0
 
 
 def _mana_value_from_cost(mana_cost: str) -> int:
     """Parse a Scryfall-style mana cost string into its mana value (CR 202.3)."""
-    total = 0
-    for symbol in _MANA_SYMBOL_RE.findall(mana_cost):
-        tok = symbol.strip().upper()
-        if not tok or tok in ("X", "Y", "Z"):
-            continue
-        if tok.isdigit():
-            total += int(tok)
-        elif "/" in tok:
-            parts = [p for p in tok.split("/") if p]
-            best = 0
-            for part in parts:
-                if part.isdigit():
-                    best = max(best, int(part))
-                elif part not in ("X", "Y", "Z", "P"):
-                    best = max(best, 1)
-            total += best
-        else:
-            total += 1
-    return total
+    return mana_value_from_cost(mana_cost, hybrid_mode="skip_phyrexian_and_vars")
 
 
 def _library_top_refs(host_or_query: Any, controller: str, count: int) -> tuple[str, ...]:
     """Return up to ``count`` top library card refs in top-to-bottom order."""
     if count <= 0:
         return ()
-    state = _resolve_state(host_or_query)
-    pstate = (getattr(state, "players", None) or {}).get(controller)
+    state, pstate = shared_resolve_state_player(host_or_query, controller, _resolve_state)
     if pstate is None:
         return ()
     zones = getattr(pstate, "zones", None) or {}
@@ -308,9 +294,7 @@ def _execute_interpret_the_signs_scry(
     sink: Any,
     intent: InterpretTheSignsScryIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(intent.controller)
+    state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
     if pstate is None:
         return intent.controller, {
             "source_ref": intent.source_ref,
@@ -368,9 +352,7 @@ def _execute_interpret_the_signs_reveal_draw(
     sink: Any,
     intent: InterpretTheSignsRevealDrawIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(intent.controller)
+    state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
     details: dict[str, Any] = {
         "source_ref": intent.source_ref,
         "controller": intent.controller,
@@ -449,13 +431,4 @@ def execute_p2_b6_48_intent(sink: Any, intent: Any) -> tuple[str, dict[str, Any]
 # Stack effect binding
 # ---------------------------------------------------------------------------
 
-def bind_p2_b6_48_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in P2_B6_48_OPS:
-        return None
-    controller, source_ref, source_object_id, bound = _bind_source_object_fields(item, raw_effect, op)
-    return bound
+bind_p2_b6_48_effect = make_op_guarded_effect_binder(P2_B6_48_OPS, _bind_source_object_fields)

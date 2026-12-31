@@ -25,13 +25,9 @@ Covers:
 
 from __future__ import annotations
 
-from tests import p2_session_fixture as p2_session
 
-import copy
-from dataclasses import replace
 import json
 from pathlib import Path
-import re
 from types import SimpleNamespace
 import unittest
 
@@ -39,55 +35,43 @@ from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from quorune.compiler.program_generation import register_generated_programs
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
 from quorune.manifest import MANIFEST_MARKER
-from quorune.model import CardInstance, GameConfig, IdentitySnapshot, StackItem
+from quorune.model import CardInstance, StackItem
 from quorune.morph import (
-    MORPH_FACE_DOWN_ANNOTATION,
     MORPH_METHOD_ANNOTATION,
     MorphError,
-    face_down_characteristics,
-    morph_face_down_annotation,
 )
 from quorune.next_spell_costs import consume_next_spell_rules
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import (
     CapabilityRegistry,
     load_default_capability_registry,
-    read_capability_registry_document,
 )
-from quorune.rules.morph_actions import dispatch_permanent_turn_face_up
 from quorune.semantic_runtime import default_semantic_handler_registry
 from quorune.semantic_runtime.cast_costs import active_fixed_spell_cost_reductions
 from quorune.semantic_runtime.mana_casting_obscuring_panoptic_runtime import (
     NEXT_FACE_DOWN_COST_STATS_KEY,
-    OBSCURING_AETHER_COST_CAPABILITY,
     OBSCURING_AETHER_COST_HANDLER_ID,
-    OBSCURING_AETHER_FACE_DOWN_CAPABILITY,
-    OBSCURING_AETHER_FACE_DOWN_DEPS,
-    OBSCURING_AETHER_FACE_DOWN_OP,
     OBSCURING_AETHER_ORACLE_ID,
     P2_B2_06_CAPABILITIES,
     P2_B2_06_HANDLERS,
     P2_B2_06_OPS,
-    PANOPTIC_PROJEKTOR_COST_CAPABILITY,
-    PANOPTIC_PROJEKTOR_COST_DEPS,
-    PANOPTIC_PROJEKTOR_COST_OP,
-    PANOPTIC_PROJEKTOR_MULTIPLIER_CAPABILITY,
     PANOPTIC_PROJEKTOR_MULTIPLIER_HANDLER_ID,
     PANOPTIC_PROJEKTOR_ORACLE_ID,
-    SHOWSTOPPING_SURPRISE_CAPABILITY,
-    SHOWSTOPPING_SURPRISE_DEPS,
-    SHOWSTOPPING_SURPRISE_OP,
     SHOWSTOPPING_SURPRISE_ORACLE_ID,
     active_p2_b2_06_face_down_cost_reductions,
 )
-from quorune.semantics import SemanticProgram, SemanticRegistry
+from quorune.semantics import SemanticProgram
 from quorune.session import CommanderSession
 from quorune.trigger_discovery import additional_trigger_count
 from quorune.zone_transitions import ZoneTransitionOwner
+from session_fixture_support import (
+    build_predicate_promoted_session,
+    resolve_until_choice_or_clear as _resolve_all_stack,
+)
+from tests.capability_registry_support import integrated_registry as _integrated_registry
+from tests.engine_card_fixture_support import attach_engine_record_card
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -104,12 +88,6 @@ _STATIC_HANDLER_IDS = frozenset({
 })
 
 
-def _integrated_registry() -> CapabilityRegistry:
-    """Use the integrated registry with its real dependencies and evidence."""
-    from quorune.rules.capabilities import load_default_capability_registry
-    return load_default_capability_registry()
-
-
 def _is_sb21_program(prog: SemanticProgram) -> bool:
     if any(isinstance(e, dict) and e.get("op") in P2_B2_06_OPS for e in (prog.effects or ())):
         return True
@@ -120,49 +98,19 @@ def _is_sb21_program(prog: SemanticProgram) -> bool:
 
 
 def _build_session(db: CardDatabase, seed: int) -> tuple[CommanderSession, CapabilityRegistry]:
-    deck = DeckDefinition(
-        "P2 SB21 Test",
-        [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 40)],
-        ["Isamaru, Hound of Konda"],
-    )
-    decks = {"A": deck, "B": deck, "C": deck, "D": deck}
     default_reg = load_default_capability_registry()
     trusted_reg = _integrated_registry()
-    sem = SemanticRegistry()
     morph_records = [db.lookup("Daru Lancer"), db.lookup("Glacial Stalker")]
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS] + morph_records
-    register_generated_programs(
+    morph_oids = {r.oracle_id for r in morph_records}
+    session = build_predicate_promoted_session(
         db,
-        sem,
         records,
-        trust_level="provisional",
+        deck_name="P2 SB21 Test",
+        seed=seed,
         capability_registry=default_reg,
-        capability_profile="commander_review",
+        promote_predicate=lambda prog: prog.oracle_id in morph_oids or _is_sb21_program(prog),
     )
-
-    target_keys: set[str] = set()
-    for oid in _TARGET_ORACLE_IDS:
-        for prog in list(sem.programs_for_oracle(oid)):
-            if _is_sb21_program(prog):
-                closure = dict(prog.capability_closure or {})
-                closure["trusted"] = True
-                closure["blockers"] = []
-                sem.put(replace(prog, trust_level="trusted", requires_arbiter=False, capability_closure=closure))
-                target_keys.add(prog.key)
-    # Trust compiled programs for test morph creatures so CommanderEngine offers cast-morph.
-    for rec in morph_records:
-        for prog in list(sem.programs_for_oracle(rec.oracle_id)):
-            closure = dict(prog.capability_closure or {})
-            closure["trusted"] = True
-            closure["blockers"] = []
-            sem.put(replace(prog, trust_level="trusted", requires_arbiter=False, capability_closure=closure))
-            target_keys.add(prog.key)
-
-    config = GameConfig(seed=seed)
-    engine = CommanderEngine.create(db, decks, first_player="A", config=config, semantics=sem)
-    p2_session.trust_program_keys(engine, target_keys)
-    session = CommanderSession._from_opening(db, decks, engine)
-    p2_session.finish_declared_mulligans(session)
     return session, trusted_reg
 
 
@@ -176,46 +124,17 @@ def _attach_card(
     face_down: bool = False,
     face_down_method: str | None = None,
 ) -> CardInstance:
-    seq = getattr(engine, "_p2_sb21_seq", 0) + 1
-    engine._p2_sb21_seq = seq  # type: ignore[attr-defined]
-    object_id = f"sb21-obj-{seq:06d}"
-    slug = re.sub(r"[^a-z0-9]+", "-", record.name.lower()).strip("-")
-    card_ref = ref or f"{seat}-{slug}-{seq:06d}"
-    is_public = zone in {"battlefield", "graveyard", "exile", "command", "stack"} and not face_down
-    card = CardInstance(
-        initial_identity=IdentitySnapshot.capture(record),
-        object_id=object_id,
-        ref=card_ref,
-        oracle_id=record.oracle_id,
-        printed_name=record.name,
-        owner=seat,
-        controller=seat,
-        zone=zone,
+    return attach_engine_record_card(
+        engine,
+        record,
+        seat,
+        zone,
+        seq_attr="_p2_sb21_seq",
+        id_format="sb21-obj-{seq:06d}",
+        ref=ref,
         face_down=face_down,
-        known_to=list(engine.seats) if is_public else [seat],
-        revealed_to=list(engine.seats) if is_public else [],
-        entered_battlefield_turn_sequence=max(0, engine.state.turn_sequence - 1) if zone == "battlefield" else None,
+        face_down_method=face_down_method or "morph",
     )
-    if face_down:
-        if face_down_method == "manifest":
-            card.annotations[MANIFEST_MARKER] = {"schema_version": 1}
-            card.annotations[MORPH_FACE_DOWN_ANNOTATION] = face_down_characteristics("morph")
-        else:
-            method = face_down_method or "morph"
-            card.annotations[MORPH_FACE_DOWN_ANNOTATION] = face_down_characteristics(method)
-            engine.state.cards[object_id] = card
-            from quorune.compiled_morph import compiled_fixed_mana_face_down_method_spec
-
-            spec = compiled_fixed_mana_face_down_method_spec(engine, card, method=method)
-            if spec is not None:
-                card.annotations[MORPH_METHOD_ANNOTATION] = morph_face_down_annotation(spec)
-            else:
-                card.annotations[MANIFEST_MARKER] = {"schema_version": 1}
-                card.annotations[MORPH_FACE_DOWN_ANNOTATION] = face_down_characteristics("morph")
-    engine.state.cards[object_id] = card
-    if zone in engine.state.players[seat].zones:
-        engine.state.players[seat].zones[zone].append(object_id)
-    return card
 
 
 def _add_card(
@@ -247,36 +166,6 @@ def _enter_main_phase(session: CommanderSession, seat: str = "A") -> None:
     session.state.phase = "precombat_main"
     session.state.turn_sequence = max(1, session.state.turn_sequence)
     session.engine._grant_priority(seat)
-
-
-def _resolve_all_stack(session: CommanderSession, max_steps: int = 40) -> None:
-    from quorune.trigger_processing import begin_pending_trigger_batch
-
-    engine = session.engine
-    for _ in range(max_steps):
-        if engine.state.pending_trigger_batches and (
-            engine.state.pending_decision is None or engine.state.pending_decision.kind == "priority"
-        ):
-            begin_pending_trigger_batch(engine)
-            if engine.state.pending_decision is not None and engine.state.pending_decision.kind != "priority":
-                return
-            engine._grant_priority(engine.state.active_player)
-        dec = session.state.pending_decision
-        if dec is not None and dec.kind != "priority":
-            return
-        if not engine.state.stack:
-            if not engine.state.pending_trigger_batches:
-                return
-            continue
-        principals = session.pending_principals()
-        if not principals:
-            engine._grant_priority(engine.state.active_player)
-            principals = session.pending_principals()
-            if not principals:
-                return
-        res = session.act(principals[0], {"action_id": "pass"})
-        if not res.ok:
-            raise AssertionError(f"pass failed for {principals[0]}: {res.summary}")
 
 
 def _resolve_one_stack_item(session: CommanderSession, max_passes: int = 8) -> None:

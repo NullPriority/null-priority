@@ -4,6 +4,7 @@ from collections.abc import Mapping
 
 from ..replacement.immutable import FrozenMap
 from .library_surveillance import SurveilResult
+from .rdup_5_common import is_closed_typed_program
 
 
 CAPABILITY = "library.surveil.committed_noncreature_nonland_return"
@@ -62,11 +63,7 @@ def recovery_surveil_runtime_dependencies(program):
 
 
 def is_closed_recovery_surveil_program(program):
-    try:
-        required = recovery_surveil_runtime_dependencies(program)
-    except (TypeError, ValueError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_typed_program(recovery_surveil_runtime_dependencies, program)
 
 
 def graveyard_recovery_effects(host, intent, result):

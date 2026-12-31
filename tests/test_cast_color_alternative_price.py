@@ -286,10 +286,9 @@ class CastColorAlternativePriceTests(InheritedNativeFixture, unittest.TestCase):
             self.assertTrue(retained["strict_capability_ready"], retained["blockers"])
 
     def test_genuine_withdrawals_require_both_price_and_history_owners(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from scripts.update_capability_evidence import discover_tests
 
         original = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
@@ -299,9 +298,7 @@ class CastColorAlternativePriceTests(InheritedNativeFixture, unittest.TestCase):
                 document = deepcopy(original)
                 next(row for row in document["capabilities"] if row["id"] == capability).update(
                     status="blocked", blockers=["As-cast color price authority withdrawn"])
-                registry = CapabilityRegistry(document)
-                index = build_index(registry_value=document, declaration_source=declarations, discovered_test_ids=known)
-                registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+                registry = build_verified_capability_registry(document, declaration_source=declarations, discovered_test_ids=known)
                 closure = registry.closure((capability,), profile=PROFILE)
                 self.assertIn("status:" + capability + ":blocked", closure.blockers)
                 self.assertFalse(any("unverified" in blocker for blocker in closure.blockers))

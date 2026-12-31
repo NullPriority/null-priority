@@ -14,13 +14,20 @@ from ..semantic_runtime.tokens_counters_07_runtime import (
     CHARNEL_RUNTIME_DEPS,
     CharnelSerenadeReanimateIntent,
 )
-from .model import prepare_choice_request
 from .model import (
     ObjectChoice,
+    ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    intent_completion,
+    prepare_choice_request,
+    requested_preparation,
+    shared_bind_continuation_source,
+    shared_extract_single_candidate_card_ref,
+    shared_require_version_actor_source,
 )
 from ..semantic_runtime.tokens_counters_curious_decoy_runtime import (
     CURIOUS_HERD_CAPABILITY,
@@ -37,11 +44,12 @@ from ..semantic_runtime.tokens_counters_curious_decoy_runtime import (
     legal_opponent_creatures,
     legal_opponents,
 )
-from .model import (
-    ScalarChoice,
+from .response_extraction import shared_extract_flat_str_choice, shared_extract_flat_str_for_keys, shared_extract_single_ref_for_keys
+from .response_ref_lists import shared_extract_selected_refs_0afef171 as _extract_selected_refs
+from .context import (
+    shared_eligible_graveyard_creature_candidates as _eligible_charnel_candidates,
+    shared_resolve_typed_candidate_row,
 )
-from .model import automatic_preparation, intent_completion, requested_preparation
-from .semantic_choice_helpers_01 import shared_extract_selected_refs_0afef171 as _extract_selected_refs
 from ..semantic_runtime.tokens_counters_16_runtime import (
     AXGARD_ARTISAN_CAPABILITY,
     AXGARD_ARTISAN_HANDLER_ID,
@@ -49,7 +57,6 @@ from ..semantic_runtime.tokens_counters_16_runtime import (
     ORACLE_LEGAL_MODES,
     ORACLE_MAX_SHUFFLE_TARGETS,
     ORACLE_MODE_LOOT,
-    ORACLE_MODE_SHUFFLE_GY,
     ORACLE_OF_TRAGEDY_CAPABILITY,
     ORACLE_OF_TRAGEDY_DISCARD_HANDLER_ID,
     ORACLE_OF_TRAGEDY_DISCARD_OP,
@@ -97,13 +104,6 @@ from ..semantic_runtime.tokens_counters_15_runtime import (
 
 
 # === p2_b2_23_choices ===
-def _eligible_charnel_candidates(query: Any, player: str) -> FrozenMap:
-    rows: dict[str, str] = {}
-    for row in query.objects(zones=("graveyard",), owner=player):
-        types = {str(t).casefold() for t in row.types}
-        if "creature" in types:
-            rows[row.ref] = row.logical_object_id
-    return FrozenMap(rows)
 
 
 @dataclass(frozen=True, slots=True)
@@ -178,20 +178,16 @@ class CharnelSerenadeReanimateChoiceHandler:
             or not isinstance(candidates, Mapping)
         ):
             raise SemanticChoiceError("Charnel Serenade reanimate continuation is invalid")
-        selected = response.get("cards", ())
-        if not isinstance(selected, (list, tuple)) or len(selected) != 1:
-            raise SemanticChoiceError("Choose exactly one creature card from your graveyard")
-        ref = selected[0]
-        if type(ref) is not str or ref not in candidates:
-            raise SemanticChoiceError(f"Card {ref!r} is not a legal Charnel Serenade reanimation choice")
-        expected_logical = candidates[ref]
-        row = query.object(ref, zones=("graveyard",))
-        if (
-            row is None
-            or row.owner != player
-            or row.logical_object_id != expected_logical
-            or "creature" not in {str(t).casefold() for t in row.types}
-        ):
+        ref, expected_logical = shared_extract_single_candidate_card_ref(
+            response, candidates,
+            count_message="Choose exactly one creature card from your graveyard",
+            illegal_message_fmt="Card {ref!r} is not a legal Charnel Serenade reanimation choice",
+        )
+        row = shared_resolve_typed_candidate_row(
+            query, player, ref, expected_logical,
+            zones=("graveyard",), required_type="creature",
+        )
+        if row is None:
             return SemanticChoiceCompletion()
         intent = CharnelSerenadeReanimateIntent(
             actor=player,
@@ -210,17 +206,9 @@ class CharnelSerenadeReanimateChoiceHandler:
 
 # === p2_b4_27_choices ===
 def _extract_selected_player(response: Any, field_name: str) -> str:
-    if isinstance(response, Mapping):
-        for key in (field_name, "target_opponent", "player", "seat", "selected_player"):
-            val = response.get(key)
-            if isinstance(val, str) and val:
-                return val
-        return ""
-    if isinstance(response, str):
-        return response
-    if response is None:
-        return ""
-    raise SemanticChoiceError(f"Unsupported player choice response: {type(response).__name__}")
+    return shared_extract_flat_str_choice(
+        response, (field_name, "target_opponent", "player", "seat", "selected_player")
+    )
 
 
 def _normalize_draw_choices(raw: Any) -> tuple[tuple[str, bool], ...]:
@@ -272,10 +260,7 @@ class CuriousHerdChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        require_choice_version(effect, 'p2_b4_27_version',
-                               'Unsupported p2_b4_27_version for Curious Herd')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
+        actor, source_ref = shared_require_version_actor_source(effect, context, 'p2_b4_27_version', 'Unsupported p2_b4_27_version for Curious Herd')
         opponents = legal_opponents(context, actor)
 
         preset = str(effect.get("target_opponent") or "")
@@ -352,10 +337,7 @@ class CuriousHerdChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        require_choice_version(effect, 'p2_b4_27_version',
-                               'Unsupported p2_b4_27_version for Curious Herd')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
+        actor, source_ref = shared_require_version_actor_source(effect, context, 'p2_b4_27_version', 'Unsupported p2_b4_27_version for Curious Herd')
         selected = _extract_selected_player(response, "target_opponent")
         opponents = set(legal_opponents(context, actor))
         valid_target = selected if selected in opponents else ""
@@ -415,10 +397,7 @@ class DecoyGambitChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        require_choice_version(effect, 'p2_b4_27_version',
-                               'Unsupported p2_b4_27_version for Decoy Gambit')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
+        actor, source_ref = shared_require_version_actor_source(effect, context, 'p2_b4_27_version', 'Unsupported p2_b4_27_version for Decoy Gambit')
         draw_choices = _normalize_draw_choices(effect.get("controller_draw_choices"))
 
         if "target_refs" in effect and effect.get("target_refs") is not None:
@@ -507,10 +486,7 @@ class DecoyGambitChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        require_choice_version(effect, 'p2_b4_27_version',
-                               'Unsupported p2_b4_27_version for Decoy Gambit')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
+        actor, source_ref = shared_require_version_actor_source(effect, context, 'p2_b4_27_version', 'Unsupported p2_b4_27_version for Decoy Gambit')
         draw_choices = _normalize_draw_choices(effect.get("controller_draw_choices"))
         if isinstance(response, Mapping) and "controller_draw_choices" in response:
             draw_choices = _normalize_draw_choices(response.get("controller_draw_choices"))
@@ -548,22 +524,12 @@ P2_B4_27_CHOICE_HANDLERS = (
 
 # === p2_b6_37_choices ===
 def _extract_scalar(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, Mapping):
-        for key in (field_name, "value", "choice", "mode"):
-            val = response.get(key)
-            if isinstance(val, str):
-                return val
-    raise SemanticChoiceError(
-        f"Expected scalar string response for '{field_name}', got {type(response).__name__}"
-    )
+    return shared_extract_flat_str_for_keys(response, field_name, ("value", "choice", "mode"))
 
 
-from .semantic_choice_helpers_01 import shared_extract_multi_refs_with_decline as _extract_multi_refs
+from .response_ref_lists import shared_extract_multi_refs_with_decline as _extract_multi_refs
 from .model import capability_choice_context
 from .model import choice_source_binding
-from .model import require_choice_version
 
 
 # ---------------------------------------------------------------------------
@@ -881,16 +847,11 @@ P2_B6_37_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 # === p2_b7_33_choices ===
 def _extract_selected_ref(response: Any, field_name: str, card_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, (list, tuple)) and len(response) == 1 and isinstance(response[0], str):
-        return response[0]
-    if isinstance(response, Mapping):
-        for key in (field_name, "ref", "refs", "value", "choice"):
-            if key in response:
-                return _extract_selected_ref(response[key], field_name, card_name)
-    raise SemanticChoiceError(
-        f"Expected single object ref for '{card_name}' ({field_name}), got {response!r}"
+    return shared_extract_single_ref_for_keys(
+        response,
+        field_name,
+        ("ref", "refs", "value", "choice"),
+        error_template=f"Expected single object ref for '{card_name}' ({{field}}), got {{response!r}}",
     )
 
 
@@ -932,9 +893,7 @@ class BloodForBonesCostChoiceHandler:
                 reason="blood_for_bones_no_creature_to_sacrifice",
             )
 
-        continuation = dict(effect)
-        continuation["controller"] = controller
-        continuation["source_ref"] = source_ref
+        continuation = shared_bind_continuation_source(effect, controller, source_ref)
         request = SemanticChoiceRequest(
             prompt=f"{BLOOD_FOR_BONES_NAME}: Sacrifice a creature you control as an additional cost.",
             choice=ObjectChoice(
@@ -1016,9 +975,7 @@ class BloodForBonesChoiceHandler:
                 return automatic_preparation(
                     reason="blood_for_bones_no_other_creature_in_graveyard",
                 )
-            continuation = dict(effect)
-            continuation["controller"] = controller
-            continuation["source_ref"] = source_ref
+            continuation = shared_bind_continuation_source(effect, controller, source_ref)
             continuation["phase"] = BLOOD_FOR_BONES_PHASE_RAISE_DEAD
             continuation["excluded_ref"] = excluded_ref
             request = SemanticChoiceRequest(
@@ -1053,9 +1010,7 @@ class BloodForBonesChoiceHandler:
             return automatic_preparation(
                 reason="blood_for_bones_no_creatures_in_graveyard",
             )
-        continuation = dict(effect)
-        continuation["controller"] = controller
-        continuation["source_ref"] = source_ref
+        continuation = shared_bind_continuation_source(effect, controller, source_ref)
         continuation["phase"] = BLOOD_FOR_BONES_PHASE_REANIMATE
         request = SemanticChoiceRequest(
             prompt=(

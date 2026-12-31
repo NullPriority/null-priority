@@ -34,8 +34,7 @@ def _public_maxima(effect, actor, query):
     return tuple(sorted(rows, key=lambda row: row.ref))
 
 
-def _identities(rows):
-    return tuple((row.ref, row.logical_object_id) for row in rows)
+from .response_ref_lists import ref_and_logical_identities as _identities
 
 
 def prepare_greatest_power_exile(effect, context):

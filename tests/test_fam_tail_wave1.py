@@ -1,51 +1,35 @@
 """Wave 1 unlocks for fam_tail_other: Rakshasa Gravecaller, Keskit, Scrapheap Scrounger, Despoiler of Souls."""
 import scenario_protocol_fixture as scenario
-from quorune.rules.capabilities import read_capability_registry_document
 
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.abilities import parse_activated_abilities
-from quorune.carddb import CardDatabase
 from quorune.compiler.activated_zone_change_costs import fixed_activated_zone_change_cost
 from quorune.compiler.program_generation import generated_programs
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.token_creation_capability_shapes import fixed_token_creation_node_capabilities
-from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
+from session_fixture_support import setup_fixture_db_cls
+from card_setup_support import compile_exact_card_and_programs
+from capability_registry_support import registry_downgrading
 
 
 class FamTailWave1Tests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "fam-tail-wave1.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/fam-tail-wave1.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition(
-            "fam-tail-wave1 fixture",
-            [DeckEntry(commander, 1, "commander"), DeckEntry("Swamp", 20), DeckEntry("Plains", 10)],
-            [commander],
+        setup_fixture_db_cls(
+            cls,
+            fixture_paths=[ROOT / 'tests/fixtures/fam-tail-wave1.json'],
+            db_filename='fam-tail-wave1.sqlite3',
+            deck_name='fam-tail-wave1 fixture',
+            fillers=(('Swamp', 20), ('Plains', 10)),
         )
 
     tearDownClass = native_database_teardown()
-
-    def _demoted_registry(self, capability_id):
-        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
-        for entry in raw["capabilities"]:
-            if entry["id"] == capability_id:
-                entry["status"] = "implemented"
-        demoted = CapabilityRegistry(raw)
-        demoted.mark_evidence_verified(self.registry.evidence_fingerprint)
-        return demoted
 
     def test_fam_tail_wave1_compile_exact_trusted_and_fail_closed(self):
         cases = (
@@ -58,23 +42,15 @@ class FamTailWave1Tests(InheritedNativeFixture, unittest.TestCase):
         for name, expected_count, required_cap in cases:
             with self.subTest(card=name):
                 record = self.db.lookup(name, fuzzy=False)
-                ir = compile_oracle_card(
-                    record,
-                    capability_registry=self.registry,
-                    capability_profile="commander_review",
-                )
-                self.assertEqual("exact", ir.status, ir.material_residuals)
-                programs = generated_programs(
-                    self.db,
-                    record,
-                    capability_registry=self.registry,
-                    capability_profile="commander_review",
-                    trust_level="trusted",
+                ir, programs = compile_exact_card_and_programs(
+                    self, record, registry=self.registry,
+                    compile_fn=compile_oracle_card, programs_fn=generated_programs,
+                    trust_level="trusted", include_residuals_msg=True,
                 )
                 self.assertEqual(expected_count, len(programs))
                 self.assertTrue(all(p.trust_level == "trusted" for p in programs))
 
-                demoted = self._demoted_registry(required_cap)
+                demoted = registry_downgrading(required_cap, verified_fingerprint=self.registry.evidence_fingerprint)
                 demoted_ir = compile_oracle_card(
                     record,
                     capability_registry=demoted,

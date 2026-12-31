@@ -24,6 +24,13 @@ _RECIPIENT_ATTACK_HISTORY = {"schema_version": 1, "kind": "creature_attacked"}
 DUAL_ZONE_SUBTYPE_ANTHEM_CAPABILITY = "continuous.power_toughness.dual_zone_subtype_anthem"
 
 
+def controlled_artifact_token_quantity():
+    return CharacteristicQuantitySpec(
+        Scope.CONTROLLER_ZONE, schema_version=2,
+        query=ObjectQuerySpec(zones=("battlefield",), types_all=("artifact",), token=True),
+    )
+
+
 def controlled_dual_zone_subtype_quantity(subtype):
     return CharacteristicQuantitySpec(
         Scope.CONTROLLER_ZONE,
@@ -197,6 +204,16 @@ class QuantifiedAnthemHandler:
         if quantity.schema_version == 8:
             if modifier['exclude_recipient'] or base.target_controller == 'source_owner':
                 raise SemanticNodeError('Commander cast anthems require an ordinary current subject')
+            return base, quantity, False
+        if (quantity.schema_version == 2 and query is not None and query.token is True
+                and quantity == controlled_artifact_token_quantity()):
+            # The fixed anthem owner has checked the bare creature subtype.
+            # A Kindred permanent can share it without being a creature.
+            subtypes = base.predicate.subtypes_all
+            if (len(subtypes) != 1 or base.predicate != ObjectQuerySpec(zones=("battlefield",), subtypes_all=subtypes)
+                    or base.target_controller != "source_controller" or not base.exclude_source
+                    or modifier["exclude_recipient"] or (base.power, base.toughness) != (1, 0)):
+                raise SemanticNodeError("Artifact-token scaling requires other controlled permanents of one subtype")
             return base, quantity, False
         source_attachments = (quantity.scope is Scope.ATTACHED_TO_SOURCE and quantity.schema_version == 2
             and quantity.reduction is CharacteristicQuantityReduction.OBJECT_COUNT)

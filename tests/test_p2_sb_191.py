@@ -43,13 +43,17 @@ from quorune.semantic_runtime.mana_casting_03_runtime import (
     mark_shadow_of_the_enemy_card_cast,
     shadow_of_the_enemy_castable_cards,
 )
+from fake_runtime_support import ConfigurableEventSink
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 WIRE_SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b5_11.json"
 
 
-class _FakeSink:
+class _FakeSink(ConfigurableEventSink):
+    _revision_mode = "state_inc"
+    _also_log_attr = "logged"
+
     def __init__(
         self,
         *,
@@ -130,23 +134,6 @@ class _FakeSink:
         owner_zones.setdefault(destination, []).append(card.object_id)
         return card
 
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        self.state.revision += 1
-        ev = Event(
-            event_id=len(self.state.events) + 1,
-            revision=self.state.revision,
-            turn_sequence=self.state.turn_sequence,
-            active_player=self.state.active_player,
-            phase=self.state.phase,
-            step=self.state.step,
-            actor=actor,
-            code=code,
-            summary=summary,
-            details=dict(details),
-        )
-        self.state.events.append(ev)
-        self.logged.append(ev)
-
 
 class TestP2Sb191(unittest.TestCase):
     @classmethod
@@ -226,9 +213,9 @@ class TestP2Sb191(unittest.TestCase):
             owner=owner,
             controller=owner,
         )
-        engine.state.cards[card.object_id] = card
-        engine.state.players[owner].zones.setdefault(zone, []).append(card.object_id)
-        return card
+        from tests.engine_card_fixture_support import place_zone_card
+
+        return place_zone_card(engine.state, card, seat=owner)
 
     def test_shadow_of_the_enemy_exiles_creatures_and_grants_cast_p2_sb_191(self) -> None:
         engine = self._make_engine()

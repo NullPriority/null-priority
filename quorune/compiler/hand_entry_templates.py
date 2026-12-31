@@ -36,7 +36,8 @@ _COLORS = {
 
 
 def _hand_entry_query(subject: str) -> ObjectQuerySpec | None:
-    from _quorune_rules_native import native_private_hand_entry_permanent_subject
+    from ..native_rules import native
+    native_private_hand_entry_permanent_subject = native.native_private_hand_entry_permanent_subject
 
     normalized = " ".join(subject.casefold().split())
     fields: dict[str, Any] = {"zones": ("hand",)}
@@ -226,8 +227,23 @@ def _hand_entry_subtype_life_effect(entry, tail: str):
     return effect
 
 
-def fixed_draw_then_hand_entry_template(text: str):
+def fixed_draw_then_hand_entry_template(text: str, *, entry_collection: bool = False):
     from .draw_templates import fixed_draw_effect_template
+
+    if entry_collection:
+        from ..rules.private_hand_entry_shapes import DRAW_THEN_LAND_ENTRY_TEMPLATE
+        from .hand_entry_collection_templates import private_hand_collection_template
+
+        prefix, _, remainder = " ".join(text.split()).partition(". ")
+        if prefix.casefold() != "draw three cards":
+            return None
+        draw = fixed_draw_effect_template(prefix + ".")
+        collection = private_hand_collection_template(remainder, after_draw_three=True)
+        if draw is None or collection is None:
+            return None
+        # The versioned collection owns this complete self-entry draw and land choice.
+        return (DRAW_THEN_LAND_ENTRY_TEMPLATE, (*draw[1], *collection[1]), None,
+                (*draw[3], *collection[3]))
 
     added_life = re.fullmatch(
         r"You gain 3 life and (?P<body>draw a card, then you may put a land card "
@@ -302,7 +318,7 @@ def source_departure_land_bounded_hand_node(*, node_id, line, material_line, spa
     )
     from ..rules.source_references import SourceReferenceSpec
     from .dependency_gate import dependency_gate
-    from .ir_model import OracleNode, append_residual
+    from .ir_model import OracleNode
 
     match = re.fullmatch(
         r"When (?P<source>.+?) leaves the battlefield, draw a card, then you may put a permanent card "
@@ -320,13 +336,47 @@ def source_departure_land_bounded_hand_node(*, node_id, line, material_line, spa
                           capability_registry=capability_registry, capability_profile=capability_profile)
     blocked = gate.blocked_residuals(residuals, text=line, span=span,
         reason="Departure draw and private hand entry require their live land count and ordered choice",)
-    closure = gate.closure
     return OracleNode(
         node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
         event="permanent.leave.self", effects=effects, mechanics=mechanics, lowerable=True, exact=not blocked,
         template_id=DEPARTURE_DRAW_LAND_BOUNDED_HAND_TEMPLATE, residual_ids=blocked,
         runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
         **gate.node_capabilities(),
+    )
+
+
+def landfall_hand_entry_node(*, node_id, line, material_line, span, capability_registry,
+                             capability_profile, residuals):
+    from ..rules.hand_entry_followup import LANDFALL_HAND_ENTRY_VERSION, decode_hand_entry_followup
+    from ..rules.landfall_plains_return import LAND_CONDITION
+    from ..rules.reanimation_followup import (
+        LANDFALL_ENTRY_TEMPLATE, LandfallHandEntry, landfall_entry_dependencies,
+    )
+    from .gated_node import build_gated_triggered_node
+
+    text = " ".join(material_line.split()).casefold()
+    text = text.removeprefix("landfall — ").removeprefix("landfall - ")
+    prefix = "whenever a land you control enters, "
+    if not text.startswith(prefix):
+        return None
+    entry_text, separator, tail = text[len(prefix):].partition(". ")
+    if (not separator or entry_text != "you may put a creature card from your hand onto the battlefield"
+            or tail != ("that creature gains haste. at the beginning of the next end step, "
+                        "put it on the bottom of your library. when you do, draw a card.")):
+        return None
+    entry = fixed_private_hand_entry_effect_template(entry_text + ".")
+    if entry is None:
+        return None
+    effect = {**entry.effects[0], "schema_version": LANDFALL_HAND_ENTRY_VERSION,
+              "followup": LandfallHandEntry().to_dict()}
+    decode_hand_entry_followup(effect)
+    return build_gated_triggered_node(
+        node_id=node_id, line=line, span=span, event="land.enter", event_condition=thaw_value(LAND_CONDITION),
+        effects=(effect,), template_id=LANDFALL_ENTRY_TEMPLATE,
+        mechanics=("cr-603-handling-triggered-abilities", "trigger-event-normalized-zone-change", *entry.mechanics),
+        dependencies=landfall_entry_dependencies(), capability_registry=capability_registry,
+        capability_profile=capability_profile, residuals=residuals,
+        reason="Landfall requires a private creature entry, linked haste, delayed return and reflexive draw",
     )
 
 

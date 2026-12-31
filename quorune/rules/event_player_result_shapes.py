@@ -15,6 +15,10 @@ from ..event_player_result_values import (
 from ..public_history_query_model import public_history_query_value
 from ..native_rules import native
 from ..replacement.immutable import FrozenMap
+from .condition_schema_common import (
+    combat_player_damage_condition,
+    opponent_instant_or_sorcery_condition,
+)
 from .effect_shape_walkers import nested_effects
 from .death_controller_opponents import (
     death_opponent_node_capabilities, death_opponents_program_dependencies, uses_death_opponent_results,
@@ -28,9 +32,10 @@ from ..scalar_effect_amount_model import (
     ScalarAmountOrigin,
     ScalarEffectAmountSpec,
 )
+from ..received_damage_model import RECEIVED_DAMAGE_CAPABILITY, RECEIVED_DAMAGE_EVENT
 from ..target_controller_information import (
     OCCURRENCE_CONTROLLER_ENTRY_EVENTS, OCCURRENCE_CONTROLLER_GRAVEYARD_EVENTS,
-    TARGET_CONTROLLER_INFORMATION_CAPABILITY, is_occurrence_controller_reference,
+    TARGET_CONTROLLER_INFORMATION_CAPABILITY, is_occurrence_controller_reference, occurrence_controller_reference,
 )
 
 
@@ -340,11 +345,7 @@ def _closed_draw_damage_has_recipient(item, effect):
 def damaged_player_artifact_treasure_condition():
     from ..compiler.fixed_public_event_trigger_bindings import source_damage_incarnation_condition
 
-    return {"all": [
-        {"field": "target_kind", "op": "eq", "value": "player"},
-        {"field": "combat", "op": "truthy", "value": True},
-        source_damage_incarnation_condition(),
-    ]}
+    return combat_player_damage_condition(source_damage_incarnation_condition())
 
 
 def _exact_artifact_treasure_effect(effect):
@@ -393,6 +394,12 @@ def _damaged_player_artifact_observation(event, context):
 
 
 def damaged_player_artifact_treasure_context(program, event, context):
+    from .defending_artifact_damage import SACRIFICE_CAPABILITY, combat_artifact_dependencies
+
+    if SACRIFICE_CAPABILITY in program.capability_dependencies:
+        combat_artifact_dependencies(program)
+        observed = _damaged_player_artifact_observation(event, context)
+        return {"combat_sacrifice_observation": observed.to_dict()}
     if DAMAGED_PLAYER_ARTIFACT_TREASURE_CAPABILITY not in program.capability_dependencies:
         return {}
     damaged_player_artifact_treasure_runtime_dependencies(program)
@@ -618,6 +625,60 @@ def unblocked_source_control_program_capabilities(program):
     return _unblocked_source_control_capabilities(program.effects, program.target_schema, program.coverage)
 
 
+def enchanted_damage_controller_loss():
+    """Use the committed receipt and read that creature's controller at resolution."""
+    return {"op": "lose_life", "player": occurrence_controller_reference(),
+            "amount": ScalarEffectAmountSpec(ScalarAmountOrigin.EVENT_AMOUNT).to_dict()}
+
+
+def _is_enchanted_damage_loss(effects):
+    if len(effects) != 1 or not isinstance(effects[0], Mapping):
+        return False
+    effect, = effects
+    if (effect.get("op") != "lose_life" or set(effect) != {"op", "player", "amount"}
+            or not is_occurrence_controller_reference(effect["player"])
+            or not isinstance(effect["amount"], Mapping) or effect["amount"].get("kind") != SCALAR_AMOUNT_KIND):
+        return False
+    try:
+        return ScalarEffectAmountSpec.from_dict(effect["amount"]) == ScalarEffectAmountSpec(ScalarAmountOrigin.EVENT_AMOUNT)
+    except (TypeError, ValueError):
+        return False
+
+
+def enchanted_damage_loss_condition():
+    return {"all": [
+        {"field": "source_attachment_target_ref", "op": "eq", "value": "$context.card"},
+        {"field": "target_kind", "op": "eq", "value": "permanent"},
+        {"field": "target_types", "op": "contains_any", "value": ["creature"]},
+    ]}
+
+
+_ENCHANTED_DAMAGE_LOSS_DEPENDENCIES = (
+    EVENT_PLAYER_RESULT_CAPABILITY, TARGET_CONTROLLER_INFORMATION_CAPABILITY, SCALAR_AMOUNT_CAPABILITY,
+    "life.change.effect", "attachment.reference.current_or_lki", "trigger.event.normalized_damage",
+    "trigger.effect.fixed_event", "trigger.placement.apnap", RECEIVED_DAMAGE_CAPABILITY,
+)
+
+
+def enchanted_damage_loss_runtime_dependencies(program):
+    if not _is_enchanted_damage_loss(program.effects):
+        if (len(program.effects) == 1 and isinstance(program.effects[0], Mapping)
+                and program.effects[0].get("op") == "lose_life" and program.event == RECEIVED_DAMAGE_EVENT
+                and EVENT_PLAYER_RESULT_MECHANIC in program.coverage
+                and _mapping_matches(program.event_condition, enchanted_damage_loss_condition())):
+            raise ValueError("Enchanted damage loss lost its committed amount or controller reference")
+        return ()
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+
+    if ((program.event, program.active_zone) != (RECEIVED_DAMAGE_EVENT, "battlefield")
+            or not _has_plain_trigger_envelope(program, require_no_limit=True, require_no_target=True)
+            or not _mapping_matches(program.event_condition, enchanted_damage_loss_condition())
+            or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage
+            or {"one_or_more_event_batch", "intervening_condition"} & set(program.coverage)):
+        raise ValueError("Enchanted damage loss requires the exact attached creature damage receipt")
+    return _ENCHANTED_DAMAGE_LOSS_DEPENDENCIES
+
+
 def fixed_event_player_result_node_capabilities(*,effects,target_schema,mechanic_ids):
     from .combat_return_search import dependencies
     if required := dependencies(effects, target_schema):
@@ -646,6 +707,8 @@ def fixed_event_player_result_node_capabilities(*,effects,target_schema,mechanic
     if EVENT_PLAYER_DAMAGE_MECHANIC in set(mechanic_ids):
         return fixed_event_player_damage_node_capabilities(effects=effects,target_schema=target_schema,mechanic_ids=mechanic_ids)
     if EVENT_PLAYER_RESULT_MECHANIC not in set(mechanic_ids) or target_schema is not None or not 1<=len(effects)<=2:return ()
+    if _is_enchanted_damage_loss(effects):
+        return _ENCHANTED_DAMAGE_LOSS_DEPENDENCIES
     if native.native_has_opponent_land_counter_effects(effects):
         return (EVENT_PLAYER_RESULT_CAPABILITY, "life.change.effect", "counter.producer.fixed_effect",
                 "trigger.event.normalized_zone_change", "trigger.placement.apnap")
@@ -671,7 +734,8 @@ def fixed_event_player_result_node_capabilities(*,effects,target_schema,mechanic
         occurrence = is_occurrence_controller_reference(player)
         if occurrence:
             single_gain = len(effects) == 1 and effect['op'] == 'life' and effect.get(field) == 1
-            if index != 0 or (effect['op'] != 'lose_life' and not single_gain) or type(effect.get(field)) is not int:
+            single_draw = len(effects) == 1 and effect['op'] == 'draw' and effect.get(field) == 1
+            if index != 0 or (effect['op'] != 'lose_life' and not single_gain and not single_draw) or type(effect.get(field)) is not int:
                 return ()
             if len(effects) == 2:
                 gain = effects[1]
@@ -727,6 +791,8 @@ def is_closed_fixed_event_player_result_program(program):
     required=fixed_event_player_result_node_capabilities(effects=program.effects,
         target_schema=program.target_schema,mechanic_ids=program.coverage)
     if not _program_satisfies(program, required):return False
+    if _is_enchanted_damage_loss(program.effects):
+        return _program_dependencies_satisfied(program, enchanted_damage_loss_runtime_dependencies)
     if native.native_has_opponent_land_counter_effects(program.effects):
         return (_has_plain_trigger_envelope(program)
                 and not {"one_or_more_event_batch", "intervening_condition"} & set(program.coverage)
@@ -892,8 +958,51 @@ def _equipped_combat_hand_count_runtime_dependencies(program):
     return required
 
 
+NONTOKEN_OWNER_LOSS_TEMPLATE = "fixed-nontoken-graveyard-owner-loss-v1"
+
+
+def nontoken_graveyard_condition():
+    return {"field": "token", "op": "eq", "value": False}
+
+
+def nontoken_owner_loss_effect():
+    return {"op": "lose_life", "player": "$context.owner", "amount": 1}
+
+
+def _uses_nontoken_owner_loss(program):
+    return (getattr(program, "provenance", {}).get("template_id") == NONTOKEN_OWNER_LOSS_TEMPLATE
+            or (program.event == "permanent.graveyard" and program.event_condition == nontoken_graveyard_condition()
+                and any(effect.get("player") == "$context.owner" for effect in program.effects)))
+
+
+def _nontoken_owner_loss_dependencies(program):
+    # CR 400.3 and 603.10a. The graveyard identifies the owner, even for a stolen permanent.
+    if ({EVENT_PLAYER_DAMAGE_MECHANIC, "one_or_more_event_batch", "fixed_multi_event_subscription",
+         "intervening_condition"} & set(program.coverage)
+            or not native.native_closed_turn_result(
+                program, ("trigger:", "permanent.graveyard", "battlefield"),
+                ((nontoken_owner_loss_effect(),), None, nontoken_graveyard_condition()),
+                (EVENT_PLAYER_RESULT_MECHANIC, "cr-119-life", "trigger-event-normalized-zone-change"),
+                NONTOKEN_OWNER_LOSS_TEMPLATE,
+            )):
+        return ()
+    return (EVENT_PLAYER_RESULT_CAPABILITY, "life.change.effect", "trigger.event.normalized_zone_change",
+            "trigger.placement.apnap")
+
+
 def event_player_damage_runtime_dependencies(program):
     from . import noncreature_cast_damage
+    from .land_mana_tap_triggers import runtime_dependencies as qualified_land_tap_dependencies
+
+    if _uses_nontoken_owner_loss(program):
+        required = _nontoken_owner_loss_dependencies(program)
+        if not required:
+            raise ValueError("Owner life loss requires one nontoken battlefield departure to its graveyard")
+        return required
+    if required := enchanted_damage_loss_runtime_dependencies(program):
+        return required
+    if required := qualified_land_tap_dependencies(program):
+        return required
 
     if any(noncreature_cast_damage.uses_count(effect.get("amount"))
            for effect in nested_effects((program.effects, program.handlers))):
@@ -913,6 +1022,9 @@ def event_player_damage_runtime_dependencies(program):
     from .source_death_power_rad import runtime_dependencies as source_death_power_rad_dependencies
 
     if required := source_death_power_rad_dependencies(program):
+        return required
+    from .source_death_token_quantity import runtime_dependencies as death_token_dependencies
+    if required := death_token_dependencies(program):
         return required
     if (SACRIFICED_NONCREATURE_TOKEN_POISON_CAPABILITY in program.capability_dependencies
             or any(uses_sacrificed_noncreature_token_poison(effect)
@@ -1147,6 +1259,12 @@ def _land_mana_tap_damage_dependencies(program):
 
 
 def _event_player_reference_is_closed(program,player,*,amount=None):
+    if _uses_nontoken_owner_loss(program):
+        return player == "$context.owner" and _program_satisfies(program, _nontoken_owner_loss_dependencies(program))
+    if player == "$context.stack_controller" and program.target_schema is not None:
+        from .target_announcements import announcing_controller_destroy_program_dependencies
+
+        return amount is None and bool(announcing_controller_destroy_program_dependencies(program))
     if player == "$context.controller" and program.event == "spell.cast_or_copy":
         return (type(amount) is int and amount == 1 and native.native_closed_turn_result(
             program, ("trigger:", "spell.cast_or_copy", "battlefield"),
@@ -1154,8 +1272,11 @@ def _event_player_reference_is_closed(program,player,*,amount=None):
             (), "fixed-typed-effect-magecraft-spell-action-trigger-v1",
         ))
     if player=='$controller':return True
-    if program.event == 'creature.blocks' and is_occurrence_controller_reference(player):
-        return _blocking_controller_event_is_closed(program) and (amount is None or type(amount) is int)
+    if program.event in {'creature.blocks', 'creature.becomes_blocked_by'} and is_occurrence_controller_reference(player):
+        return (
+            (_blocking_controller_event_is_closed(program) if program.event == 'creature.blocks' else _blocking_counterpart_event_is_closed(program))
+            and (amount is None or type(amount) is int)
+        )
     from .event_subscriptions import FixedEventSubscriptionSet
     try:
         subscriptions=FixedEventSubscriptionSet.from_condition(program.event_condition)
@@ -1183,10 +1304,7 @@ def _source_combat_player_scope(condition):
 
 
 def opponent_spell_action_condition():
-    return {"all": [
-        {"field": "controller", "op": "ne", "value": "$source.controller"},
-        {"field": "types", "op": "contains_any", "value": ["instant", "sorcery"]},
-    ]}
+    return opponent_instant_or_sorcery_condition()
 
 
 def _occurrence_player_reference_is_closed(event,condition,coverage,player):

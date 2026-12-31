@@ -17,6 +17,9 @@ fn graveyard_arrival_batch(text: &str) -> Option<Profile> {
         "return to your hand all cards in your graveyard that were put there from the battlefield this turn." => {
             Some(("actor", "hand", None, vec![]))
         }
+        "return to your hand all creature cards in your graveyard that were put there from the battlefield this turn." => {
+            Some(("actor", "hand", None, vec!["creature"]))
+        }
         _ => None,
     }
 }
@@ -43,4 +46,17 @@ fn arrive_kernel() {
     );
     assert!(graveyard_arrival_batch(&body.replace("this turn", "last turn")).is_none());
     assert!(graveyard_arrival_batch(&body.replace("your graveyard", "all graveyards")).is_none());
+    let creatures = body.replace("all cards", "all creature cards");
+    assert_eq!(
+        graveyard_arrival_batch(&creatures),
+        Some(("actor", "hand", None, vec!["creature"]))
+    );
+    for changed in [
+        creatures.replace("this turn", "last turn"),
+        creatures.replace("your graveyard", "all graveyards"),
+        creatures.replace("from the battlefield", "from anywhere"),
+        creatures.replace("creature cards", "artifact cards"),
+    ] {
+        assert!(graveyard_arrival_batch(&changed).is_none());
+    }
 }

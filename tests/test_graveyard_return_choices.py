@@ -13,10 +13,10 @@ from inherited_composition_fixture import InheritedNativeFixture
 from unittest.mock import patch
 
 from common import ROOT
-from inherited_composition_fixture import InheritedNativeFixture
 from quorune.object_query import ObjectQueryResult
 from quorune.replacement.immutable import FrozenMap
 from quorune.rules.graveyard_return_choices import (
+    ARTIFACT_CREATURE_RETURN_CAPABILITY, ARTIFACT_CREATURE_RETURN_VERSION,
     BOUNDED_BATTLEFIELD_RETURN_CAPABILITY, BOUNDED_BATTLEFIELD_RETURN_VERSION,
     COMBINED_MANA_VALUE_RETURN_CAPABILITY, CAPABILITY, MECHANIC, OPERATION,
     GraveyardReturnSelection, graveyard_return_candidates,
@@ -25,7 +25,7 @@ from quorune.rules.graveyard_return_choices import (
 from quorune.semantic_choices.context import SemanticChoiceContext, SnapshotSemanticChoiceQuery
 from quorune.semantic_choices.graveyard_return import GraveyardReturnChoiceHandler
 from quorune.semantic_choices.model import SemanticChoiceError
-from native_database_fixture import native_database_teardown
+from native_database_fixture import finish_bound_native_database, native_database_teardown
 
 
 def row(ref, *, owner='A', controller=None, zone='graveyard', types=('creature',), incarnation=1, token=False,
@@ -136,10 +136,9 @@ class OpponentReturnTests(InheritedNativeFixture, unittest.TestCase):
     def test_skull_withdrawal(self):
         from quorune.rules.opponent_graveyard_return import DEPENDENCIES
         from quorune.oracle_ir import compile_oracle_card
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from scripts.update_capability_evidence import discover_tests
 
         record = self.db.by_oracle_id(self.oracle)
         exact = compile_oracle_card(record, capability_registry=self.registry,
@@ -157,10 +156,7 @@ class OpponentReturnTests(InheritedNativeFixture, unittest.TestCase):
                 row = next(item for item in changed["capabilities"] if item["id"] == cap)
                 row.update(status="blocked", blockers=["Withdrawn graveyard return dependency"],
                            dependency_fail_closed_status="not_run")
-                withheld = CapabilityRegistry(changed)
-                index = build_index(registry_value=changed, declaration_source=declarations,
-                                    discovered_test_ids=known)
-                withheld.mark_evidence_verified(validate_capability_evidence_index(index, registry=withheld))
+                withheld = build_verified_capability_registry(changed, declaration_source=declarations, discovered_test_ids=known)
                 denied = compile_oracle_card(record, capability_registry=withheld,
                                              capability_profile="commander_review")
                 self.assertNotEqual("exact", denied.status, (record.name, cap))
@@ -1437,3 +1433,359 @@ class CombinedManaValueReturnTests(unittest.TestCase):
                         text.replace("up to two", "up to three"),
                         text.replace("your graveyard", "any graveyard")):
             self.assertIsNone(graveyard_return_choice_template(changed))
+
+
+class ArtifactCreatureReturnTests(InheritedNativeFixture, unittest.TestCase):
+    """CR 608.2c–d and both 2022-10-07 rulings on the post-mill choice."""
+
+    @classmethod
+    def setUpClass(cls):
+        from fixture_db_support import write_fixture_card_subset
+        from scripts.build_test_database import build_fixture_database
+
+        cls.temporary = tempfile.TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        fixtures = ROOT / "tests/fixtures"
+        support = write_fixture_card_subset(fixtures, folder, "shared-card-records.json", {
+            "Cloudshift", "Coretapper", "Counterspell", "Memnite", "Murder",
+            "Ornithopter of Paradise", "Platinum Angel", "Sliver Construct", "Sol Ring",
+            "Steel Wall", "Stifle", "Stonecoil Serpent",
+        }, by_sorted_key=True)
+        # Voidwalker's reviewed replacement and generated abilities must share the same rulings.
+        replacement = write_fixture_card_subset(
+            fixtures, folder, "graveyard-exile-replacement-cards.json", {"Dauthi Voidwalker"},
+        )
+        path = folder / "artifact-creature-return.sqlite3"
+        build_fixture_database([fixtures / "bound-effect-program-cards.json",
+                                fixtures / "graveyard-salvage-cards.json", support, replacement], path)
+        finish_bound_native_database(cls, path, deck_name="Post-mill artifact creatures")
+
+    library = GraveyardReturnChoiceNativeTests.library
+    options = GraveyardReturnChoiceNativeTests.options
+
+    def scene(self, seed, library=(), *, on_battlefield=False):
+        game = self.session(seed)
+        source = self.add(game.engine, "Technomancer", zone="battlefield" if on_battlefield else "hand")
+        self.assert_closed(game, source)
+        return game, source, self.library(game, library)
+
+    def cast_entry(self, game, source):
+        self.prepare(game, mana={"C": 5, "B": 2})
+        self.checkpoint(game)
+        self.cast_for(game, "A", source)
+        self.assertEqual("stack", game.state.cards[source.object_id].zone)
+        self.resolve_top(game)
+        self.assertEqual("battlefield", game.state.cards[source.object_id].zone)
+        trigger, = game.state.stack
+        self.assertEqual(("triggered_ability", source.object_id, "A"),
+                         (trigger.kind, trigger.source_object_id, trigger.controller))
+        self.assertFalse(trigger.targets)
+        self.assertFalse(trigger.modes)
+        self.assertEqual("priority", game.state.pending_decision.kind)
+        return trigger
+
+    def offer(self, game):
+        pending = self.resolve(game)
+        self.assertIsNotNone(pending)
+        self.assertEqual(("semantic.choice", ["A"]), (pending.kind, pending.actors))
+        self.assertEqual(["pilot:A"], game.pending_principals())
+        for seat in "BCD":
+            self.assertIsNone(game.packet("pilot:" + seat, full=True)["decision"])
+        decision = game.packet("pilot:A", full=True)["decision"]
+        action = next(item for item in decision["legal_actions"] if item["id"] == "choose")
+        field, = action["form"]["fields"]
+        self.assertEqual(("cards", "refs", 0), (field["name"], field["control"], field["minimum"]))
+        self.assertEqual(self.options(game), set(field["mana_value_budget"]["values"]))
+        return field
+
+    def select(self, game, cards):
+        scenario_fixture.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "cards": cards})
+        self.assertIsNone(self.resolve(game))
+
+    def reject_cards(self, game, cards, *, actor="A"):
+        from runtime_assertion_support import assert_rejected_action_preserves_state_hash
+
+        assert_rejected_action_preserves_state_hash(
+            self, game, "pilot:" + actor, {"action_id": "choose", "cards": cards},
+        )
+
+    def test_entry_binds_one_untargeted_mill_and_return_sequence(self):
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.oracle_ir import compile_oracle_card
+
+        record = self.db.lookup("Technomancer", fuzzy=False)
+        self.assertEqual("{5}{B}{B}", record.mana_cost)
+        self.assertEqual(("5", "1"), (record.power, record.toughness))
+        self.assertEqual({
+            "If a card in your graveyard has an {X} in its mana cost, X is zero.",
+            "The artifact creature cards you choose don't need to be cards that you milled. "
+            "You may choose cards that were already in your graveyard before you milled.",
+        }, {r.comment for r in self.db.rulings(record)})
+        for profile in ("traditional", "commander_duel", "commander_review"):
+            options = {"capability_registry": self.registry, "capability_profile": profile}
+            ir = compile_oracle_card(record, **options)
+            self.assertEqual("exact", ir.status, ir.material_residuals)
+            node, = ir.faces[0].nodes
+            self.assertEqual((record.oracle_text, 0, len(record.oracle_text)),
+                             (node.text, node.span.start, node.span.end))
+            self.assertEqual(("permanent.enter.self", "battlefield"), (node.event, node.active_zone))
+            self.assertIsNone(node.target_schema)
+            self.assertIsNone(node.event_condition)
+            self.assertEqual((
+                {"op": "mill", "player": "$controller", "count": 3},
+                {"op": "choose_own_graveyard_return", "player": "$controller",
+                 "selection": {"schema_version": 13, "types_any": [], "total_mana_value_max": 6}},
+            ), tuple(node.effects))
+            self.assertIn(ARTIFACT_CREATURE_RETURN_CAPABILITY, node.capability_dependencies)
+        for prior, variant in (("mill three", "mill four"), ("artifact creature", "artifact or creature"),
+                               ("any number of", "any number of target"), ("total mana value", "mana value"),
+                               ("6 or less", "7 or less"), ("your graveyard", "any graveyard"),
+                               ("from your graveyard", "milled this way")):
+            changed = replace(record, oracle_text=record.oracle_text.replace(prior, variant))
+            self.assertNotEqual("exact", compile_oracle_card(changed, **options).status, variant)
+        for owner in (ARTIFACT_CREATURE_RETURN_CAPABILITY, CAPABILITY, "zone.mill.fixed",
+                      "resolution.effect_sequence.fixed_clauses"):
+            self.assert_shared_capability_required(record.oracle_id, owner)
+        game, source, _ = self.scene(60821301)
+        program, = game.engine.semantics.programs_for_oracle(source.oracle_id)
+        self.assertTrue(game.engine.semantic_program_is_current_trusted(program))
+        binding = bind_semantic_program_runtime(program, capability_registry=self.registry, profile="commander_review")
+        self.assertTrue(binding["strict"], binding)
+        self.assertIn(ARTIFACT_CREATURE_RETURN_CAPABILITY, binding["required_registered_capabilities"])
+
+    def test_choose_old_and_new_artifact_creatures_in_one_batch_and_replay(self):
+        from quorune.zone_transitions import ZoneTransitionOwner
+
+        game, source, (fresh, artifact, creature) = self.scene(
+            60821302, ("Ornithopter of Paradise", "Sol Ring", "Grizzly Bears"),
+        )
+        old = self.add(game.engine, "Sliver Construct", zone="graveyard")
+        left = self.add(game.engine, "Steel Wall", zone="graveyard")
+        foreign = self.add(game.engine, "Memnite", seat="B", zone="graveyard")
+        other_library = list(game.state.players["B"].zones["library"])
+        self.cast_entry(game, source)
+        self.assertEqual("library", game.state.cards[fresh.object_id].zone)
+        for seat in "BCD":
+            self.assertNotIn(fresh.ref, json.dumps(game.packet("pilot:" + seat, full=True)))
+        self.offer(game)
+        self.assertEqual({old.ref, fresh.ref, left.ref}, self.options(game))
+        self.assertEqual(other_library, game.state.players["B"].zones["library"])
+        for card in (fresh, artifact, creature):
+            self.assertEqual("graveyard", game.state.cards[card.object_id].zone)
+        game = self.replay(game, load=True)
+        prior = {card.object_id: game.state.cards[card.object_id].logical_object_id for card in (old, fresh)}
+        batches = []
+        publish = ZoneTransitionOwner._publish_simultaneous_zone_batch
+
+        def observe(owner, snapshots, *args, **kwargs):
+            members = {card.object_id for card, _ in snapshots if card.object_id in prior}
+            if members:
+                batches.append(members)
+            return publish(owner, snapshots, *args, **kwargs)
+
+        with patch.object(ZoneTransitionOwner, "_publish_simultaneous_zone_batch", observe):
+            self.select(game, [fresh.ref, old.ref])
+        self.assertEqual([set(prior)], batches)
+        for oid, identity in prior.items():
+            current = game.state.cards[oid]
+            self.assertEqual(("battlefield", "A", False), (current.zone, current.controller, current.tapped))
+            self.assertNotEqual(identity, current.logical_object_id)
+        for unused in (left, foreign, artifact, creature):
+            self.assertEqual("graveyard", game.state.cards[unused.object_id].zone)
+        self.replay(game, load=True)
+
+    def test_short_empty_and_replaced_mill_still_offer_old_cards(self):
+        for case, names in enumerate(((), ("Grizzly Bears",), ("Memnite", "Sol Ring"), ("Sol Ring",))):
+            with self.subTest(case=case):
+                game, source, library = self.scene(60821310 + case, names)
+                if case != 3:
+                    old = self.add(game.engine, "Ornithopter", zone="graveyard")
+                if case == 2:
+                    self.add(game.engine, "Dauthi Voidwalker", seat="B")
+                self.cast_entry(game, source)
+                if case == 3:
+                    self.assertIsNone(self.resolve(game))
+                else:
+                    field = self.offer(game)
+                    self.assertEqual(1, field["maximum"])
+                    self.assertEqual({old.ref}, self.options(game))
+                    self.select(game, [] if case == 1 else [old.ref])
+                    self.assertEqual("graveyard" if case == 1 else "battlefield", game.state.cards[old.object_id].zone)
+                self.assertFalse(game.state.players["A"].zones["library"])
+                for card in library:
+                    self.assertEqual("exile" if case == 2 else "graveyard", game.state.cards[card.object_id].zone)
+                self.replay(game, load=True)
+
+    def test_aggregate_six_includes_zero_x_and_allows_more_than_two(self):
+        game, source, (three, two, one) = self.scene(
+            60821320, ("Sliver Construct", "Ornithopter of Paradise", "Steel Wall"),
+        )
+        zeroes = [self.add(game.engine, "Memnite", zone="graveyard", ref=f"same-name-{i}") for i in range(7)]
+        x = self.add(game.engine, "Stonecoil Serpent", zone="graveyard")
+        self.cast_entry(game, source)
+        field = self.offer(game)
+        chosen = [three, two, one, *zeroes, x]
+        self.assertEqual(len(chosen), field["maximum"])
+        self.assertEqual(0, field["mana_value_budget"]["values"][x.ref])
+        before = game.state.cards[x.object_id].zone_change_counter
+        self.select(game, [card.ref for card in chosen])
+        for card in chosen[:-1]:
+            self.assertEqual("battlefield", game.state.cards[card.object_id].zone)
+        # X is zero in the graveyard. With zero counters the Serpent enters
+        # and dies to state-based actions, crossing two zone boundaries.
+        current = game.state.cards[x.object_id]
+        self.assertEqual(("graveyard", before + 2), (current.zone, current.zone_change_counter))
+        self.replay(game, load=True)
+
+    def test_issued_budget_visibility_denials_and_stale_recovery(self):
+        from runtime_assertion_support import assert_rejected_action_preserves_state_hash
+
+        game, source, (three, two, another) = self.scene(
+            60821321, ("Sliver Construct", "Ornithopter of Paradise", "Coretapper"),
+        )
+        foreign = self.add(game.engine, "Memnite", zone="graveyard", seat="B")
+        hidden = self.add(game.engine, "Steel Wall", seat="C", zone="hand", ref="secret-wall")
+        artifact = self.add(game.engine, "Sol Ring", zone="graveyard")
+        creature = self.add(game.engine, "Grizzly Bears", zone="graveyard")
+        over = self.add(game.engine, "Platinum Angel", zone="graveyard")
+        self.cast_entry(game, source)
+        field = self.offer(game)
+        self.assertEqual({"maximum": 6, "values": {three.ref: 3, two.ref: 2, another.ref: 2}},
+                         field["mana_value_budget"])
+        self.assertTrue(field["distinct"])
+        self.assertNotIn(hidden.ref, json.dumps(game.packet("pilot:A", full=True)))
+        self.reject_cards(game, [two.ref], actor="B")
+        for wrong_fields in (
+            {"card": three.ref},
+            {"objects": [two.ref]},
+            {"cards": [two.ref], "card": three.ref},
+            {"cards": [two.ref], "objects": [another.ref]},
+            {"cards": [three.ref, two.ref, another.ref], "mana_value_budget": {"maximum": 99}},
+        ):
+            with self.subTest(wrong_fields=wrong_fields):
+                assert_rejected_action_preserves_state_hash(
+                    self, game, "pilot:A", {"action_id": "choose", **wrong_fields},
+                )
+        for refs in ([three.ref, two.ref, another.ref], [three.ref, three.ref], [foreign.ref],
+                     [hidden.ref], [artifact.ref], [creature.ref], [over.ref], [source.ref],
+                     ["stale"], [True], three.ref):
+            self.reject_cards(game, refs)
+        self.assertFalse(game.state.players["A"].zones["library"])
+        self.assertEqual({three.ref, two.ref, another.ref}, self.options(game))
+        game = self.replay(game, load=True)
+        self.assertEqual(field, self.offer(game))
+        self.select(game, [two.ref, three.ref])
+        self.assertEqual("battlefield", game.state.cards[three.object_id].zone)
+        self.assertEqual("graveyard", game.state.cards[another.object_id].zone)
+        self.reject_cards(game, [two.ref, three.ref])
+        self.replay(game, load=True)
+
+    def test_countered_entry_and_source_departure_preserve_trigger_timing(self):
+        for index, case in enumerate(("counter_spell", "counter_trigger", "depart", "blink")):
+            with self.subTest(case=case):
+                game, source, (new,) = self.scene(60821330 + index, ("Ornithopter",), on_battlefield=case == "blink")
+                old = self.add(game.engine, "Memnite", zone="graveyard")
+                spell_name = {"counter_spell": "Counterspell", "counter_trigger": "Stifle",
+                              "depart": "Murder", "blink": "Cloudshift"}[case]
+                response = self.add(game.engine, spell_name, seat="A" if case == "blink" else "B", zone="hand")
+                game.state.players["B"].mana_pool.update({"C": 1, "B": 2, "U": 2})
+                if case == "blink":
+                    self.prepare(game, mana={"W": 1})
+                    self.checkpoint(game)
+                    self.cast_for(game, "A", response, [source.ref])
+                    self.resolve_top(game)
+                    trigger, = game.state.stack
+                    self.assertEqual(("triggered_ability", source.object_id), (trigger.kind, trigger.source_object_id))
+                elif case == "counter_spell":
+                    self.prepare(game, mana={"C": 5, "B": 2})
+                    self.checkpoint(game)
+                    self.cast_for(game, "A", source)
+                    self.cast_for(game, "B", response, [game.state.stack[-1].ref])
+                else:
+                    trigger = self.cast_entry(game, source)
+                    self.cast_for(game, "B", response, [trigger.ref if case == "counter_trigger" else source.ref])
+                if case in {"counter_spell", "counter_trigger"}:
+                    self.assertIsNone(self.resolve(game))
+                    self.assertEqual("library", game.state.cards[new.object_id].zone)
+                    self.assertEqual("graveyard" if case == "counter_spell" else "battlefield",
+                                     game.state.cards[source.object_id].zone)
+                else:
+                    self.offer(game)
+                    self.assertEqual("graveyard" if case == "depart" else "battlefield",
+                                     game.state.cards[source.object_id].zone)
+                    self.assertEqual({new.ref, old.ref}, self.options(game))
+                    self.select(game, [new.ref])
+                    self.assertEqual("battlefield", game.state.cards[new.object_id].zone)
+                self.assertEqual("graveyard", game.state.cards[old.object_id].zone)
+                self.replay(game, load=True)
+
+    def test_native_selection_mutants_and_legacy_two_card_boundary(self):
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.compiler import graveyard_return_choice_templates as templates
+        from quorune.rules.graveyard_return_choices import COMBINED_MANA_VALUE_RETURN_VERSION
+
+        game, source, _ = self.scene(60821340)
+        program, = game.engine.semantics.programs_for_oracle(source.oracle_id)
+        mill, choice = program.effects
+        raw = choice["selection"]
+        self.assertEqual(ARTIFACT_CREATURE_RETURN_VERSION, raw["schema_version"])
+        self.assertEqual(raw, GraveyardReturnSelection.from_dict(raw).to_dict())
+        for change in ({"types_any": ["creature"]}, {"types_any": ["creature", "artifact"]},
+                       {"schema_version": True}, {"total_mana_value_max": True}, {"total_mana_value_max": 6.0},
+                       {"total_mana_value_max": 7}, {"mana_value_max": 6}, {"count": 2}):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                GraveyardReturnSelection.from_dict({**raw, **change})
+        for changed in (
+            replace(program, event="creature.dies.self"), replace(program, active_zone="graveyard"),
+            replace(program, target_schema={"count": 1}), replace(program, effects=[choice, mill]),
+            replace(program, effects=[{**mill, "count": 2}, choice]), replace(program, effects=[mill]),
+            replace(program, effects=[mill, {**choice, "player": "$target.0"}]),
+            replace(program, capability_dependencies=[], capability_closure=None),
+        ):
+            bound = bind_semantic_program_runtime(changed, capability_registry=self.registry, profile="commander_review")
+            self.assertFalse(bound["strict"], bound)
+        handler = GraveyardReturnChoiceHandler()
+        effect = {**choice, "player": "A"}
+        rows = tuple(row(f"artifact-{i}", types=("artifact", "creature"), mana_value=cost)
+                     for i, cost in enumerate((3, 2, 2)))
+        refs = tuple(card.ref for card in rows)
+        prepared = handler.prepare(effect, context(rows, refs))
+        saved = SimpleNamespace(effect=prepared.continuation_effect)
+        for empty in ({}, {"cards": []}):
+            self.assertFalse(handler.complete(saved, empty, query(rows, refs)).intents)
+        for malformed in ({"card": refs[0]}, {"cards": [refs[0]], "card": refs[1]}):
+            with self.assertRaises(SemanticChoiceError):
+                handler.complete(saved, malformed, query(rows, refs))
+        for bad in (replace(rows[0], logical_object_id="object:artifact-0@2"),
+                    replace(rows[0], physical_card=False), replace(rows[0], token=True),
+                    replace(rows[0], types=("creature",)), replace(rows[0], types=("artifact",)),
+                    replace(rows[0], owner="B")):
+            with self.assertRaises(SemanticChoiceError):
+                handler.complete(saved, {"cards": [refs[0]]}, query((bad, *rows[1:]), refs))
+        with self.assertRaisesRegex(SemanticChoiceError, "exceed the total"):
+            handler.complete(saved, {"cards": refs}, query(rows, refs))
+        changed_costs = (rows[0], rows[1], replace(rows[2], mana_value=1))
+        admitted = handler.complete(saved, {"cards": refs}, query(changed_costs, refs))
+        self.assertEqual(refs, admitted.intents[0].object_refs)
+        legacy = GraveyardReturnSelection(("creature",), schema_version=COMBINED_MANA_VALUE_RETURN_VERSION,
+                                          total_mana_value_max=6)
+        earlier = handler.prepare({**effect, "selection": legacy.to_dict()}, context(changed_costs, refs))
+        self.assertEqual(2, earlier.request.choice.maximum)
+        with self.assertRaises(SemanticChoiceError):
+            handler.complete(SimpleNamespace(effect=earlier.continuation_effect), {"cards": refs},
+                             query(changed_costs, refs))
+
+        original_sum = sum
+
+        def omit_last(values, start=0):
+            return 5 if values == (3, 2, 2) else original_sum(values, start)
+
+        with patch("builtins.sum", side_effect=omit_last):
+            self.assert_mutation_detected(type(self)("test_issued_budget_visibility_denials_and_stale_recovery"))
+        from quorune.oracle_ir import compile_oracle_card
+
+        with patch.object(templates, "_compiler", wraps=templates._compiler) as compiler:
+            compiler.graveyard_return_choice_template.return_value = None
+            denied = compile_oracle_card(self.db.lookup("Technomancer"), capability_registry=self.registry,
+                                         capability_profile="commander_review")
+            self.assertNotEqual("exact", denied.status)

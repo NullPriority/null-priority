@@ -4,7 +4,6 @@ from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
-from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -48,7 +47,6 @@ from quorune.projection import StateProjector
 from quorune.record import (
     authoritative_state_hash,
     checkpoint_envelope,
-    replay_record,
 )
 from quorune.rules.capabilities import (
     CapabilityRegistry,
@@ -60,9 +58,11 @@ from quorune.semantic_runtime.self_entry_counters import (
     DynamicSelfEntryCounterHandler,
 )
 from quorune.semantic_runtime.context import SemanticNodeError
-from scripts.build_test_database import build_fixture_database
+from fixture_db_support import build_fixture_card_database
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from engine_advance_support import reset_session_checkpoint_and_logs, set_phase_step
+from session_fixture_support import teardown_prepared_rules_cls
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -78,23 +78,7 @@ ALL_ENTRY_TEMPLATE_IDS = TEMPLATE_IDS | {
 
 
 def focused_database(directory: str) -> CardDatabase:
-    database = Path(directory) / "fixed-keyword-entry.sqlite3"
-    build_fixture_database(
-        [
-            ROOT / "tests" / "fixtures" / "scryfall-exact-lists.json",
-            ROOT / "tests" / "fixtures" / "counter-replacement-cards.json",
-            ROOT
-            / "tests"
-            / "fixtures"
-            / "fixed-keyword-entry-counter-cards.json",
-            ROOT
-            / "tests"
-            / "fixtures"
-            / "fixed-self-entry-counter-cards.json",
-        ],
-        database,
-    )
-    return CardDatabase(database)
+    return build_fixture_card_database(directory, "fixed-keyword-entry.sqlite3", ('scryfall-exact-lists.json', 'counter-replacement-cards.json', 'fixed-keyword-entry-counter-cards.json', 'fixed-self-entry-counter-cards.json'))
 
 
 class FixedKeywordEntryCompilerTests(unittest.TestCase):
@@ -686,9 +670,7 @@ class FixedKeywordEntryRuntimeTests(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
-        cls.prepared_rules_by_players.clear()
-        cls.db.close()
-        cls.temporary.cleanup()
+        teardown_prepared_rules_cls(cls, rules_attr="prepared_rules_by_players", cleanup_temporary=True)
 
     def session(self, seed: int, *, players: int = 2):
         session = make_session(
@@ -902,9 +884,7 @@ class FixedKeywordEntryRuntimeTests(unittest.TestCase):
         self.assertIsNotNone(projected)
         self.assertNotIn(card.object_id, json.dumps(projected, sort_keys=True))
 
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         self.finish_replacements(session, "C")
         self.assertEqual("battlefield", card.zone)
         self.assertEqual("C", card.controller)
@@ -1093,9 +1073,7 @@ class FixedKeywordEntryRuntimeTests(unittest.TestCase):
         self.assertIsNotNone(projected)
         self.assertNotIn(card.object_id, json.dumps(projected, sort_keys=True))
 
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         self.finish_replacements(session, "C")
         self.assertEqual("battlefield", card.zone)
         self.assertEqual("C", card.controller)
@@ -1491,9 +1469,7 @@ class FixedKeywordEntryRuntimeTests(unittest.TestCase):
         )
         self.register_entry(engine, card)
         engine.state.players["A"].mana_pool.update({"C": 3, "G": 1})
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
         engine.state.pending_decision = None
         engine.state.priority_player = "A"
         engine.state.priority_passes = []
@@ -1841,9 +1817,7 @@ class FixedKeywordEntryRuntimeTests(unittest.TestCase):
         self.assertIsNotNone(projected)
         self.assertNotIn(card.object_id, json.dumps(projected, sort_keys=True))
 
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         self.finish_replacements(session, "C")
         self.assertEqual("battlefield", card.zone)
         self.assertEqual("C", card.controller)

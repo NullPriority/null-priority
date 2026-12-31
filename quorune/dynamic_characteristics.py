@@ -264,7 +264,7 @@ def _reduce_characteristic_collection(host, source, quantity, zone, object_ids, 
     """Filter public collection members and apply the selected reduction."""
     if quantity.query.controlled_by_nonowner:
         from .object_predicate import ObjectQuerySpec
-        from .object_query import ObjectQueryResult, query_objects
+        from .object_query import ObjectQueryResult, count_objects
 
         if (quantity.scope is CharacteristicQuantityScope.CONTROLLER_ZONE
                 and quantity.reduction is CharacteristicQuantityReduction.OBJECT_COUNT
@@ -282,7 +282,7 @@ def _reduce_characteristic_collection(host, source, quantity, zone, object_ids, 
                 for object_id in object_ids
                 if (card := host.state.cards.get(object_id)) is not None
             )
-            return len(query_objects(rows, quantity.query))
+            return count_objects(rows, quantity.query)
     description = ObjectDescription.for_effect(quantity.query)
     matched = []
     for object_id in object_ids:
@@ -300,7 +300,19 @@ def _reduce_characteristic_collection(host, source, quantity, zone, object_ids, 
         if quantity.literal_name is not None and candidate.face_down:
             continue
         if quantity.exclude_source and candidate.ref == source.ref:
-            continue
+            if getattr(source, "zone", None) != "departed":
+                continue
+            # A departed intervening-if source retains its original incarnation.
+            # A returned permanent can share its physical ref, but is another
+            # permanent for an unqualified count of other permanents (CR 400.7).
+            from .object_predicate import ObjectQuerySpec
+
+            other_permanents = CharacteristicQuantitySpec(
+                CharacteristicQuantityScope.CONTROLLER_ZONE,
+                query=ObjectQuerySpec(zones=("battlefield",)), exclude_source=True,
+            )
+            if quantity != other_permanents or candidate.logical_object_id == source.logical_object_id:
+                continue
         if (
             quantity.exclude_attached_object
             and candidate.object_id == getattr(source, "attached_to", None)

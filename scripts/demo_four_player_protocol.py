@@ -17,6 +17,13 @@ from quorune import (
     ProjectedClientView,
     StateProjector,
 )
+if __package__:
+    from scripts.tooling_io import read_json, write_json
+else:
+    _tooling_dir = str(Path(__file__).resolve().parent)
+    if _tooling_dir not in sys.path:
+        sys.path.insert(0, _tooling_dir)
+    from tooling_io import read_json, write_json  # type: ignore[no-redef]
 
 
 EXPECTED_OUTPUT_NAMES = frozenset(
@@ -64,14 +71,12 @@ def validate_protocol_output(out: Path) -> dict[str, object]:
         )
     for name in sorted(EXPECTED_OUTPUT_NAMES - {"SMOKE_TEST.md"}):
         path = out / name
-        value = json.loads(path.read_text(encoding="utf-8"))
+        value = read_json(path)
         _validate_capabilities(value, path=path)
     smoke = (out / "SMOKE_TEST.md").read_text(encoding="utf-8")
     if not smoke.startswith("---\n") or 'status: "generated"' not in smoke[:512]:
         raise ValueError("Protocol demo documentation metadata is missing")
-    benchmark = json.loads(
-        (out / "token-benchmark.json").read_text(encoding="utf-8")
-    )
+    benchmark = read_json(out / "token-benchmark.json")
     return {
         "ok": True,
         "outputs": sorted(EXPECTED_OUTPUT_NAMES),
@@ -127,14 +132,32 @@ def main() -> int:
         public_unchanged = public_fixture_packet(unchanged)
         public_after_declaration = public_fixture_packet(after_declaration)
 
-        (out / "pilot-a-bootstrap.json").write_text(
-            json.dumps(public_full, indent=2, ensure_ascii=False), encoding="utf-8"
+        write_json(
+            out / "pilot-a-bootstrap.json",
+            public_full,
+            indent=2,
+            sort_keys=False,
+            ensure_ascii=False,
+            trailing_newline=False,
+            mkdir=False,
         )
-        (out / "pilot-a-unchanged-delta.json").write_text(
-            json.dumps(public_unchanged, indent=2, ensure_ascii=False), encoding="utf-8"
+        write_json(
+            out / "pilot-a-unchanged-delta.json",
+            public_unchanged,
+            indent=2,
+            sort_keys=False,
+            ensure_ascii=False,
+            trailing_newline=False,
+            mkdir=False,
         )
-        (out / "pilot-a-after-declaration-delta.json").write_text(
-            json.dumps(public_after_declaration, indent=2, ensure_ascii=False), encoding="utf-8"
+        write_json(
+            out / "pilot-a-after-declaration-delta.json",
+            public_after_declaration,
+            indent=2,
+            sort_keys=False,
+            ensure_ascii=False,
+            trailing_newline=False,
+            mkdir=False,
         )
 
         measures = {
@@ -157,8 +180,13 @@ def main() -> int:
             "players": 4,
             "seed": args.seed,
         }
-        (out / "token-benchmark.json").write_text(
-            json.dumps(measures, indent=2), encoding="utf-8"
+        write_json(
+            out / "token-benchmark.json",
+            measures,
+            indent=2,
+            sort_keys=False,
+            trailing_newline=False,
+            mkdir=False,
         )
 
         summary = f"""---

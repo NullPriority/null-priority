@@ -14,7 +14,6 @@ Covers:
 """
 
 from __future__ import annotations
-from quorune.rules.capabilities import read_capability_registry_document
 
 import copy
 import json
@@ -63,6 +62,7 @@ from quorune.rules.echo_capability_shapes import (
 from quorune.rules.target_graveyard_flashback import GRAVEYARD_FLASHBACK_STATS_FIELD
 from quorune.temporary_graveyard_escape import ResolvedGraveyardEscape
 from native_database_fixture import native_database_teardown
+from capability_registry_support import extend_registry_with_templates
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -85,20 +85,11 @@ def _b4w9_echo_record(text: str, suffix: int) -> CardRecord:
 
 
 def _b4w9_registry_with_variable_echo_trusted() -> CapabilityRegistry:
-    raw = read_capability_registry_document(REGISTRY_PATH)
-    template = dict(
-        next(
-            row
-            for row in raw["capabilities"]
-            if row["id"] == "trigger.keyword.echo.fixed_mana"
-        )
+    return extend_registry_with_templates(
+        REGISTRY_PATH,
+        [(VARIABLE_ECHO_CAPABILITY, "trigger.keyword.echo.fixed_mana", {"official_rules": ["702.1b", "702.30a"]})],
+        evidence_fingerprint=load_default_capability_registry().evidence_fingerprint,
     )
-    template["id"] = VARIABLE_ECHO_CAPABILITY
-    template["official_rules"] = ["702.1b", "702.30a"]
-    raw["capabilities"].append(template)
-    registry = CapabilityRegistry(raw)
-    registry.mark_evidence_verified(load_default_capability_registry().evidence_fingerprint)
-    return registry
 
 
 def _b4w9_program(

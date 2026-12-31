@@ -18,7 +18,7 @@ while discarding the card itself remains part of activating the cycling ability.
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
-from typing import Any, Mapping
+from typing import Any
 
 from ..errors import GameRuleError
 from ..replacement.immutable import FrozenMap, thaw_value

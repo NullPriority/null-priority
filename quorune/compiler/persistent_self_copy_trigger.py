@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-"""Compile a targeted upkeep trigger that copies its own permanent."""
+"""Compile triggers that copy the source permanent or change its copiable values."""
 
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..native_rules import native
@@ -13,8 +13,7 @@ from ..rules.persistent_self_copy_trigger import (
 )
 from ..rules.source_references import SourceReferenceSpec, source_self_permanent_pattern
 from . import regex_working_set as re
-from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleNode, append_residual
+from .gated_node import build_gated_triggered_node
 from .optional_effect_templates import FIXED_OPTIONAL_EFFECT_MECHANIC
 
 
@@ -25,7 +24,32 @@ def copy_trigger_node(*, printed_card_types, **scope):
     return (
         attack_trigger_copy_node(**scope)
         or cast_source_copy_node(printed_card_types=printed_card_types, **scope)
+        or _nontoken_entry_pair_node(printed_card_types=printed_card_types, **scope)
         or _persistent_self_copy_trigger_node(**scope)
+    )
+
+
+def _nontoken_entry_pair_node(*, printed_card_types, node_id, line, material_line, span,
+                              source_name, capability_registry, capability_profile, residuals):
+    if "creature" not in {kind.casefold() for kind in printed_card_types}:
+        return None
+    if not re.fullmatch(
+        r"When this creature enters, if it isn['’]t a token, create two tokens that are copies of it\.",
+        " ".join(material_line.split()), re.IGNORECASE,
+    ):
+        return None
+
+    from ..rules import nontoken_entry_copy as pair
+
+    return build_gated_triggered_node(
+        node_id=node_id, line=line, span=span, dependencies=pair.DEPENDENCIES,
+        capability_registry=capability_registry, capability_profile=capability_profile,
+        residuals=residuals, event="permanent.enter.self", event_condition=dict(pair.CONDITION),
+        reason="Nontoken entry copies require the entering object's identity and copiable values",
+        template_id=pair.TEMPLATE, effects=(pair.effect(),),
+        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE, "intervening_condition"),
+        mechanics=("cr-603-handling-triggered-abilities", "cr-111-tokens", "cr-707-copying-objects",
+                   pair.MECHANIC),
     )
 
 
@@ -52,17 +76,12 @@ def _persistent_self_copy_trigger_node(*, node_id, line, material_line, span,
         material_line.strip(), re.IGNORECASE,
     ):
         return None
-    gate = explicit_capabilities_gate(dependencies,
-        capability_registry=capability_registry, capability_profile=capability_profile)
-    blocked = gate.blocked_residuals(residuals, text=line, span=span,
-        reason="Persistent self-copy requires its exact trigger and copiable ability grant",)
-    closure = gate.closure
-    return OracleNode(
-        node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
-        event=event, event_condition=condition, target_schema=target,
-        effects=(effect,), lowerable=True, exact=not blocked, template_id=template, residual_ids=blocked,
-        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+    return build_gated_triggered_node(
+        node_id=node_id, line=line, span=span, dependencies=dependencies,
+        capability_registry=capability_registry, capability_profile=capability_profile,
+        residuals=residuals, event=event,
+        reason="Persistent self-copy requires its exact trigger and copiable ability grant",
+        template_id=template, effects=(effect,), event_condition=condition, target_schema=target,
         mechanics=("cr-603-handling-triggered-abilities", "cr-115-targets", "cr-707-copying-objects",
                    FIXED_OPTIONAL_EFFECT_MECHANIC),
-        **gate.node_capabilities(),
     )

@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
-import { boardCard, castOffer, clickMove, driveTo, startPlaytestPod } from "./support/playtest";
-import { driveUntil } from "./support/progress";
-import { completeCastGesture } from "./support/startup";
+import { boardCard, castOffer, clickMove, driveTo, startPlaytestPod } from "./support/playtest.ts";
+import { driveUntil } from "./support/progress.ts";
+import { completeCastGesture } from "./support/startup.ts";
 
 test("@browser-rules Pass Turn ends a turn with an eligible attacker uncommitted", async ({ browser }, info) => {
   test.setTimeout(220_000);

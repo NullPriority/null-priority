@@ -2,7 +2,9 @@
 
 from dataclasses import dataclass
 
-from _quorune_rules_native import committed_lethal_excess, committed_permanent_damage_totals
+from .native_rules import native
+committed_lethal_excess = native.committed_lethal_excess
+committed_permanent_damage_totals = native.committed_permanent_damage_totals
 
 from .errors import GameRuleError
 from .object_predicate import ObjectQuerySpec

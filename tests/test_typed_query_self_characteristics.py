@@ -44,6 +44,8 @@ from quorune.semantic_runtime.ability_fragments import (
 from quorune.semantic_runtime.context import SemanticNodeError
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from engine_advance_support import keep_all_and_reset_priority, start_precombat_main
+from stub_state_support import NoRulingsDatabase
 
 
 QUERY_HANDLER = "ability.static.query-characteristic-modifier.v1"
@@ -97,11 +99,7 @@ class QueryCharacteristicPrefilterTests(unittest.TestCase):
             "Another Source's power is equal to the number of creature cards in your graveyard.", source_name="Query Source"))
 
 
-class _NoRulingsDatabase:
-    @staticmethod
-    def rulings(record):
-        del record
-        return ()
+_NoRulingsDatabase = NoRulingsDatabase
 
 
 def permanent(text: str, *, suffix: int, name: str = "Query Source") -> CardRecord:
@@ -660,10 +658,7 @@ class SelfCollectionQuantityRuntimeTests(unittest.TestCase):
     def test_combat_land_definition_withdrawal_leaves_the_legacy_additive_owner_available(self):
         from quorune.characteristic_fragments import COMBAT_STATE_BASIC_LAND_COUNT_CAPABILITY
         from quorune.oracle_ir import compile_oracle_card
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from capability_evidence_support import build_verified_capability_registry
 
         from quorune.rules.capabilities import read_capability_registry_document
         root = Path(__file__).parents[1]
@@ -678,13 +673,7 @@ class SelfCollectionQuantityRuntimeTests(unittest.TestCase):
         self.assertEqual("exact", compile_oracle_card(
             source, capability_registry=self.registry, capability_profile=profile,
         ).status)
-        changed = CapabilityRegistry(raw)
-        index = build_index(
-            registry_value=raw,
-            declaration_source=read_evidence_document(root / "platform/capability-evidence-declarations.json"),
-            discovered_test_ids=set(discover_tests(root).values()),
-        )
-        changed.mark_evidence_verified(validate_capability_evidence_index(index, registry=changed))
+        changed = build_verified_capability_registry(raw, root=root)
         blocked = compile_oracle_card(source, capability_registry=changed, capability_profile=profile)
         self.assertNotEqual("exact", blocked.status)
         self.assertTrue(any(COMBAT_STATE_BASIC_LAND_COUNT_CAPABILITY in value
@@ -1182,12 +1171,7 @@ class TypedQuerySelfCharacteristicRuntimeTests(unittest.TestCase):
             seed=122_003_005,
             auto_pass_empty=False,
         )
-        keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
+        engine = keep_all_and_reset_priority(session, keep_all_fn=keep_all, clear_passes=True)
         session.commands.clear()
         session.decisions.clear()
 
@@ -1246,10 +1230,7 @@ class TypedQuerySelfCharacteristicRuntimeTests(unittest.TestCase):
         self.assertIsNotNone(schema)
         self.assertNotIn(source.ref, schema["legal_refs"])
 
-        engine.state.active_player = "A"
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        start_precombat_main(engine)
         engine.state.stack.clear()
         engine.state.players["A"].turns_begun = 1
         engine.state.priority_passes = []

@@ -21,9 +21,40 @@ import re
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from ..characteristic_evaluation import type_parts
-from ..rules.p2_common import apnap_order
-from .context import SemanticNodeError
+from ..rules.p2_common import apnap_order, mana_value_from_cost
+from .context import SemanticNodeError, shared_bind_versioned_actor_source
+
+def _bind_actor_source_optional_ids(
+    host: Any,
+    item: Any,
+    raw_effect: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Copy an effect and conditionally bind ``_source_ref`` and ``_source_object_id``."""
+    bound = dict(raw_effect)
+    controller = str(
+        bound.get("_actor")
+        or getattr(item, "controller", "")
+        or ""
+    )
+    bound["_actor"] = controller
+    source_oid = str(
+        bound.get("_source_object_id")
+        or getattr(item, "source_object_id", "")
+        or getattr(item, "card_object_id", "")
+        or ""
+    )
+    source_ref = str(bound.get("_source_ref") or "")
+    if source_oid and not source_ref:
+        card = _card_by_object_id_or_ref(host, source_oid)
+        if card is not None:
+            source_ref = str(getattr(card, "ref", "") or "")
+    if source_ref:
+        bound["_source_ref"] = source_ref
+    if source_oid:
+        bound["_source_object_id"] = source_oid
+    return bound
+
+from ..target_predicates import legal_battlefield_creature_refs_unsorted
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -80,60 +111,45 @@ _MANA_SYMBOL_RE = re.compile(r"\{([^}]+)\}")
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
+from .state_access import current_turn_sequence as _current_turn_sequence
 
 
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
+from .card_lookup import card_by_ref as _card_by_ref
 
 
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
+from .card_lookup import card_by_object_id_or_ref as _card_by_object_id_or_ref
 
 
-from .semantic_runtime_helpers_01 import shared_card_controller_0e92d43a as _card_controller
+from .state_access import card_controller as _card_controller
 
 
-from .semantic_runtime_helpers_01 import shared_card_owner_b8fc6491 as _card_owner
+from .state_access import card_owner as _card_owner
 
 
-from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_battlefield
+from .state_access import on_battlefield as _on_battlefield
 
 
-from .semantic_runtime_helpers_02 import shared_in_graveyard_4c762151 as _in_graveyard
+from .state_access import in_graveyard as _in_graveyard
 
 
-from .semantic_runtime_helpers_02 import shared_in_exile_1ce0ba5a as _in_exile
+from .state_access import in_exile as _in_exile
 
 
-from .semantic_runtime_helpers_01 import shared_resolve_card_db_d6935d21 as _resolve_card_db
 
 
-from .semantic_runtime_helpers_02 import shared_lookup_card_record_f7917812 as _lookup_card_record
+from .card_type_queries import lookup_card_record_with_attr as _lookup_card_record
 
 
-from .semantic_runtime_helpers_03 import shared_card_type_line_53d94f30 as _card_type_line
 
 
-from .semantic_runtime_helpers_03 import shared_is_creature_card_ae813483 as _is_creature_card
+from .card_type_queries import is_creature_card_or_flag as _is_creature_card
 
 
 def _mana_value_from_cost(mana_cost: str) -> int:
-    total = 0
-    for sym in _MANA_SYMBOL_RE.findall(mana_cost or ""):
-        token = sym.strip().upper()
-        if not token or token in ("X", "Y", "Z"):
-            continue
-        if token.isdigit():
-            total += int(token)
-        elif "/" in token:
-            parts = token.split("/")
-            nums = [int(p) for p in parts if p.isdigit()]
-            total += max(nums) if nums else 1
-        else:
-            total += 1
-    return total
+    return mana_value_from_cost(mana_cost)
 
 
 def _card_mana_value(host_or_query: Any, card: Any) -> int:
@@ -165,19 +181,41 @@ def _card_mana_value(host_or_query: Any, card: Any) -> int:
     return 0
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_bd992ab6 as _ensure_annotations_list
+from .state_mutators import ensure_annotations_list as _ensure_annotations_list
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_e1f1ea9e as _ensure_stats_list
+from .state_mutators import ensure_stats_list as _ensure_stats_list
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_counters_dict_dac18e34 as _ensure_counters_dict
+from ..counter_state import ensure_card_counters_dict as _ensure_counters_dict
 
 
-from .semantic_runtime_helpers_03 import shared_log_event_cf5fe302 as _log_event
+from .event_logging import log_event_with_id
+from .state_access import (
+    current_turn_sequence as _shared_current_turn_sequence,
+    resolve_state as _shared_resolve_state,
+)
 
 
-from .semantic_runtime_helpers_02 import shared_remove_from_zone_list_70e942e6 as _remove_from_zone_list
+def _log_event(
+    sink: Any,
+    actor: str,
+    code: str,
+    summary: str,
+    details: Mapping[str, Any],
+) -> None:
+    log_event_with_id(
+        sink, actor, code, summary, details,
+        event_id_mode="int", revision_mode="state", active_player_mode="raw",
+        turn_sequence_fn=_shared_current_turn_sequence, turn_seq_arg="state",
+        default_phase="main", default_step="main",
+    )
+
+
+def _remove_from_zone_list(zone_list: list[Any], card: Any) -> None:
+    oid = str(getattr(card, "object_id", "") or "")
+    ref = str(getattr(card, "ref", "") or "")
+    zone_list[:] = [x for x in zone_list if x != oid and x != ref]
 
 
 def _move_card_zone_fallback(
@@ -266,8 +304,10 @@ def _move_card_to_zone(
 
 
 def _top_library_card(state: Any, seat: str) -> Any | None:
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(seat)
+    if state is None:
+        return None
+    players = getattr(state, "players", None)
+    pstate = players.get(seat) if isinstance(players, Mapping) else None
     if pstate is None:
         return None
     zones = getattr(pstate, "zones", None)
@@ -276,8 +316,7 @@ def _top_library_card(state: Any, seat: str) -> Any | None:
     lib = zones.get("library")
     if not isinstance(lib, list) or not lib:
         return None
-    top_id = str(lib[0])
-    return _card_by_object_id_or_ref(state, top_id)
+    return _card_by_object_id_or_ref(state, str(lib[0]))
 
 
 def _place_library_card(state: Any, seat: str, card: Any, placement: str) -> str:
@@ -315,18 +354,11 @@ def _place_library_card(state: Any, seat: str, card: Any, placement: str) -> str
 
 def legal_creatures_for_whirlpool_whelm(host_or_query: Any) -> tuple[str, ...]:
     """Return refs of all creatures currently on the battlefield."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs: list[str] = []
-    for card in cards.values():
-        if not _on_battlefield(card):
-            continue
-        ref = str(getattr(card, "ref", "") or "")
-        if not ref:
-            continue
-        if _is_creature_card(host_or_query, card):
-            refs.append(ref)
-    return tuple(refs)
+    return legal_battlefield_creature_refs_unsorted(
+        host_or_query,
+        on_battlefield_fn=_on_battlefield,
+        is_creature_fn=_is_creature_card,
+    )
 
 
 def legal_opponents_for_clash(host_or_query: Any, actor: str) -> tuple[str, ...]:
@@ -457,65 +489,41 @@ P2_B5_02_INTENT_TYPES = (
 # Stack effect binder
 # ---------------------------------------------------------------------------
 
-def bind_p2_b5_02_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = str(raw_effect.get("op") or "")
-    if op not in P2_B5_02_OPS:
-        return None
-    if raw_effect.get("p2_b5_02_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b5_02_version for {op}")
+from .op_guarded_effect_binder import (
+    ContextField,
+    OpBindRule,
+    TargetFallback,
+    from_versioned_actor_source,
+    make_declarative_op_effect_binder,
+)
 
-    bound = dict(raw_effect)
-    controller = str(
-        bound.get("_actor")
-        or getattr(item, "controller", "")
-        or ""
-    )
-    bound["_actor"] = controller
-
-    source_oid = str(
-        bound.get("_source_object_id")
-        or getattr(item, "source_object_id", "")
-        or getattr(item, "card_object_id", "")
-        or ""
-    )
-    source_ref = str(bound.get("_source_ref") or "")
-    if source_oid and not source_ref:
-        card = _card_by_object_id_or_ref(host, source_oid)
-        if card is not None:
-            source_ref = str(getattr(card, "ref", "") or "")
-    if source_ref:
-        bound["_source_ref"] = source_ref
-    if source_oid:
-        bound["_source_object_id"] = source_oid
-
-    item_ctx = getattr(item, "context", None)
-    if isinstance(item_ctx, Mapping):
-        if op == WHIRLPOOL_WHELM_OP:
-            for key in (
-                "target_ref",
-                "opponent_seat",
-                "actor_placement",
-                "opponent_placement",
-                "put_on_top",
-            ):
-                if key not in bound and key in item_ctx and item_ctx[key] is not None:
-                    bound[key] = item_ctx[key]
-        elif op == WHIRLPOOL_WHELM_DEST_OP:
-            for key in ("target_ref", "put_on_top"):
-                if key not in bound and key in item_ctx and item_ctx[key] is not None:
-                    bound[key] = item_ctx[key]
-
-    targets = getattr(item, "targets", None)
-    if targets and op in (WHIRLPOOL_WHELM_OP, WHIRLPOOL_WHELM_DEST_OP):
-        first_target = targets[0]
-        if "target_ref" not in bound and isinstance(first_target, str):
-            bound["target_ref"] = first_target
-
-    return bound
+bind_p2_b5_02_effect = make_declarative_op_effect_binder(
+    P2_B5_02_OPS,
+    from_versioned_actor_source("p2_b5_02_version", _bind_actor_source_optional_ids),
+    rules={
+        WHIRLPOOL_WHELM_OP: OpBindRule(
+            context_fields=tuple(
+                ContextField(k, when="not_none")
+                for k in (
+                    "target_ref",
+                    "opponent_seat",
+                    "actor_placement",
+                    "opponent_placement",
+                    "put_on_top",
+                )
+            ),
+            target_fallback=TargetFallback("target_ref"),
+        ),
+        WHIRLPOOL_WHELM_DEST_OP: OpBindRule(
+            context_fields=(
+                ContextField("target_ref", when="not_none"),
+                ContextField("put_on_top", when="not_none"),
+            ),
+            target_fallback=TargetFallback("target_ref"),
+        ),
+    },
+    coerce_op_str=True,
+)
 
 
 # ---------------------------------------------------------------------------

@@ -15,22 +15,23 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any, Mapping
+from .op_guarded_effect_binder import make_op_guarded_host_effect_binder
 
+from .state_access import resolve_state as _resolve_state
+from .state_mutators import ensure_stats_list as _ensure_stats_list
+from .card_type_queries import card_record_for_oid_hasattr as _card_record_for
+from .zone_move_intent import remove_from_all_player_zones as _remove_from_all_zones
+from .card_lookup import card_by_ref as _card_by_ref
+from .state_access import current_turn_sequence_strict as _current_turn_sequence
+from .card_type_queries import card_type_line_card_ann_rec_oid_hasattr as _card_type_line
+from .event_logging import log_event_main1_strict as _log_event
+from .effect_source_binding import bind_controller_source_fields as _bind_source_fields
+from ..token_creation_identity import create_clue_token_instance
 from ..characteristic_evaluation import type_parts
-from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import (
-    shared_card_record_for_1d70c5ca as _card_record_for,
-    shared_ensure_stats_list_789c30e6 as _ensure_stats_list,
-    shared_remove_from_all_zones_d4d1c28f as _remove_from_all_zones,
-    shared_resolve_state_87928090 as _resolve_state,
+from .context import (
+    shared_player_stats,
+    shared_resolve_state_player,
 )
-from .semantic_runtime_helpers_02 import (
-    shared_card_by_ref_fb1de3e9 as _card_by_ref,
-    shared_card_type_line_e0a3a392 as _card_type_line,
-    shared_current_turn_sequence_3606e6e2 as _current_turn_sequence,
-)
-from .semantic_runtime_helpers_03 import shared_log_event_1bf4bccd as _log_event
-from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -128,28 +129,27 @@ class BurnFromWithinIntent:
 # ---------------------------------------------------------------------------
 
 
-def _card_types_and_subtypes(
-    host_or_query: Any, card: Any
-) -> tuple[frozenset[str], frozenset[str]]:
+def _card_types_and_subtypes(host_or_query: Any, card: Any) -> tuple[frozenset[str], frozenset[str]]:
     if card is None:
         return frozenset(), frozenset()
+    types_out: set[str] = set()
+    subs_out: set[str] = set()
     tl = _card_type_line(host_or_query, card)
     if not tl:
         rec = _card_record_for(host_or_query, card)
-        if rec is not None:
-            tl = str(getattr(rec, "type_line", "") or "")
-    types: set[str] = set()
-    subtypes: set[str] = set()
-    for face_line in (tl or "").split("//"):
-        left, _, right = face_line.partition("\u2014")
-        t_parts, _, _ = type_parts(left)
-        types.update(str(t).strip().lower() for t in t_parts if t)
-        if right:
+        tl = str(getattr(rec, "type_line", "") or "") if rec is not None else ""
+    if tl:
+        for seg in tl.split("//"):
+            s = seg.strip()
+            if not s:
+                continue
+            left, _, right = s.partition("\u2014")
+            t_p, _, _ = type_parts(left)
+            types_out.update(str(t).strip().lower() for t in t_p if t)
             for tok in right.replace("-", " ").split():
-                clean = tok.strip().lower()
-                if clean:
-                    subtypes.add(clean)
-    return frozenset(types), frozenset(subtypes)
+                if tok.strip():
+                    subs_out.add(tok.strip().lower())
+    return frozenset(types_out), frozenset(subs_out)
 
 
 def is_clue_artifact(host_or_query: Any, card: Any | None) -> bool:
@@ -228,8 +228,7 @@ def record_clue_sacrifice(
     reason and regardless of whether Briarbridge Patrol is currently on the
     battlefield (ruling 37924), including non-token Clue artifacts (ruling 37926).
     """
-    state = _resolve_state(state_or_sink)
-    pstate = (getattr(state, "players", None) or {}).get(controller)
+    state, pstate = shared_resolve_state_player(state_or_sink, controller, _resolve_state)
     if pstate is None or not object_id:
         return False
     tseq = (
@@ -264,12 +263,9 @@ def clues_sacrificed_this_turn(
     turn_sequence: int | None = None,
 ) -> int:
     """Count distinct Clue artifacts sacrificed by ``controller`` this turn."""
-    state = _resolve_state(host_or_query)
-    pstate = (getattr(state, "players", None) or {}).get(controller)
-    if pstate is None:
-        return 0
-    stats = getattr(pstate, "stats", None)
-    if not isinstance(stats, Mapping):
+    state, pstate = shared_resolve_state_player(host_or_query, controller, _resolve_state)
+    stats = shared_player_stats(pstate)
+    if stats is None:
         return 0
     records = stats.get(CLUE_SACRIFICES_STATS_KEY)
     if not isinstance(records, list):
@@ -349,8 +345,7 @@ def should_trigger_briarbridge_damage_once(
 
 def legal_hand_creature_refs(host_or_query: Any, controller: str) -> tuple[str, ...]:
     """Return sorted refs of creature cards in ``controller``'s hand."""
-    state = _resolve_state(host_or_query)
-    pstate = (getattr(state, "players", None) or {}).get(controller)
+    state, pstate = shared_resolve_state_player(host_or_query, controller, _resolve_state)
     if pstate is None:
         return ()
     hand_ids = set((getattr(pstate, "zones", None) or {}).get("hand") or ())
@@ -470,38 +465,20 @@ def resolve_death_destination(
 
 
 def _create_clue_token(sink: Any, state: Any, controller: str, source_ref: str) -> str:
-    pstate = (getattr(state, "players", None) or {}).get(controller)
-    if pstate is None:
-        return ""
-    seq = len(getattr(state, "cards", {}) or {}) + 1
-    oid = f"token-clue-{controller}-{seq}"
-    ref = f"ref-clue-{controller}-{seq}"
-    while oid in (getattr(state, "cards", None) or {}):
-        seq += 1
-        oid = f"token-clue-{controller}-{seq}"
-        ref = f"ref-clue-{controller}-{seq}"
-    from ..entity_models import CardInstance
-
-    clue = CardInstance(
-        object_id=oid,
-        ref=ref,
+    _ = sink
+    return create_clue_token_instance(
+        state,
+        controller,
+        oid_prefix=f"token-clue-{controller}-",
+        ref_prefix=f"ref-clue-{controller}-",
         oracle_id="token-clue",
-        printed_name="Clue",
-        marked_damage=0,
-        annotations={
-            "is_token": True,
-            "type_line": "Artifact \u2014 Clue",
+        type_line="Artifact \u2014 Clue",
+        extra_annotations={
             "types": ["artifact"],
             "subtypes": ["clue"],
             "created_by_ref": source_ref,
         },
-        zone="battlefield",
-        owner=controller,
-        controller=controller,
     )
-    state.cards[oid] = clue
-    pstate.zones.setdefault("battlefield", []).append(oid)
-    return ref
 
 
 def _execute_briarbridge_investigate(
@@ -729,14 +706,12 @@ def execute_clue_end_step_and_exile_burn_intent(
 # ---------------------------------------------------------------------------
 
 
-def bind_clue_end_step_and_exile_burn_effect(
+def _bind_clue_end_step_and_exile_burn_effect_impl(
     host: Any,
     item: Any,
     raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in CLUE_CHEATING_AND_EXILE_BURN_OPS:
-        return None
+    op: Any,
+) -> dict[str, Any]:
     controller, source_ref, bound = _bind_source_fields(item, raw_effect, op)
 
     item_ctx = getattr(item, "context", None)
@@ -760,3 +735,9 @@ def bind_clue_end_step_and_exile_burn_effect(
                 if key not in bound and key in item_ctx:
                     bound[key] = item_ctx[key]
     return bound
+
+
+bind_clue_end_step_and_exile_burn_effect = make_op_guarded_host_effect_binder(
+    CLUE_CHEATING_AND_EXILE_BURN_OPS,
+    _bind_clue_end_step_and_exile_burn_effect_impl,
+)

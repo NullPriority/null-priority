@@ -49,6 +49,11 @@ from quorune.semantics import SemanticProgram
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from stack_item_support import pass_session_until
+from engine_advance_support import (
+    enter_main_grant_and_reset_checkpoint,
+    reset_session_checkpoint_and_logs,
+)
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -680,16 +685,7 @@ class FixedCounterPlacementRuntimeTests(unittest.TestCase):
 
     @staticmethod
     def pass_until(session, predicate, *, limit: int = 24) -> None:
-        for _ in range(limit):
-            if predicate():
-                return
-            principals = session.pending_principals()
-            if not principals:
-                raise AssertionError("Resolution stopped without a decision")
-            result = session.act(principals[0], {"action_id": "pass"})
-            if not result.ok:
-                raise AssertionError(result.summary)
-        raise AssertionError("Resolution did not reach the expected state")
+        pass_session_until(session, predicate, limit=limit)
 
     def choose_replacements(self, session) -> None:
         for _ in range(12):
@@ -963,14 +959,7 @@ class FixedCounterPlacementRuntimeTests(unittest.TestCase):
                 visibility=list(engine.seats),
             )
         )
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
-        engine._grant_priority("A")
-        engine._issue_priority("A")
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        enter_main_grant_and_reset_checkpoint(session, 'A', checkpoint_fn=checkpoint_envelope)
 
         for seat in engine.seats:
             result = scenario.accepted_action(self, session.act, f"pilot:{seat}", {"action_id": "pass"})
@@ -1018,9 +1007,7 @@ class FixedCounterPlacementRuntimeTests(unittest.TestCase):
         )
         session.state.players["A"].mana_pool["C"] = 1
         self.prepare_priority(session)
-        session.initial_checkpoint = checkpoint_envelope(session.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, session.state, checkpoint_envelope)
 
         action_id = f"activate:{source.ref}:ab2"
         actions = {
@@ -1119,9 +1106,7 @@ class FixedCounterPlacementRuntimeTests(unittest.TestCase):
         # the canonical priority and public end-step transition below.
         game.state.phase_index = TURN_STEPS.index(("postcombat_main", "main"))
         self.prepare_priority(game, phase="postcombat_main")
-        game.initial_checkpoint = checkpoint_envelope(game.state)
-        game.commands.clear()
-        game.decisions.clear()
+        reset_session_checkpoint_and_logs(game, game.state, checkpoint_envelope)
         self.pass_until(game, lambda: bool(game.state.stack))
         trigger, = game.state.stack
         self.assertEqual((source.object_id, []), (trigger.source_object_id, trigger.targets))

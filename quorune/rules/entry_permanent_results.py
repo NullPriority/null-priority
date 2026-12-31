@@ -8,6 +8,7 @@ from ..event_counter_reference import EVENT_ENTRY_OBJECT
 from ..replacement.immutable import FrozenMap, thaw_value
 from ..saddle import SADDLE_CAPABILITY, SADDLE_OPERATION
 from .effect_shape_walkers import contains_nested_key
+from .rdup_5_common import is_closed_native_program
 
 
 ENTRY_PERMANENT_RESULT_CAPABILITY = "resolution.event_object.fixed_entry_permanent_result"
@@ -68,11 +69,7 @@ def other_subtype_entry_counter_runtime_dependencies(program):
 
 
 def is_closed_other_subtype_entry_counter(program):
-    try:
-        required = other_subtype_entry_counter_runtime_dependencies(program)
-    except (TypeError, ValueError, KeyError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_native_program(other_subtype_entry_counter_runtime_dependencies, program)
 
 
 def untapped_opponent_entry_condition():

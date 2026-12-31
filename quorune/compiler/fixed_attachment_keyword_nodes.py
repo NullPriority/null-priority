@@ -8,9 +8,9 @@ from ..rules.attachment_actions import (
     LIVING_WEAPON_CAPABILITY,
     JOB_SELECT_CAPABILITY,
 )
-from .dependency_gate import explicit_capabilities_gate
+from .gated_node import build_gated_triggered_node
 from .fixed_attachment_templates import created_token_attachment_effect
-from .ir_model import OracleNode, OracleResidual, SourceSpan, append_residual
+from .ir_model import OracleNode, OracleResidual, SourceSpan
 from ..rules.capabilities import CapabilityRegistry
 
 
@@ -51,34 +51,13 @@ def fixed_attachment_keyword_node(
     effect = created_token_attachment_effect(token_text)
     if effect is None:
         raise ValueError("Fixed attachment keyword token profile is unavailable")
-    gate = explicit_capabilities_gate(
-        (capability_id, *CREATED_TOKEN_ATTACHMENT_DEPENDENCIES),
-        capability_registry=capability_registry,
-        capability_profile=capability_profile,
-    )
-    residual_ids = (
-        gate.blocked_residuals(
-            residuals,
-            text=line,
-            span=span,
-            reason="attachment keyword depends on blocked typed capabilities",
-        )
-    )
-    closure = gate.closure
-    return OracleNode(
-        node_id=node_id,
-        kind="triggered_ability",
-        text=line,
-        span=span,
-        active_zone="battlefield",
-        event="permanent.enter.self",
-        lowerable=True,
-        exact=not residual_ids,
-        template_id="create-attached-equipment-token-v2",
-        effects=(effect,),
-        mechanics=(normalized, "cr-701-3-attach"),
-        residual_ids=residual_ids,
-        **gate.node_capabilities(closure_is_not_none=True),
+    return build_gated_triggered_node(
+        node_id=node_id, line=line, span=span,
+        dependencies=(capability_id, *CREATED_TOKEN_ATTACHMENT_DEPENDENCIES),
+        capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+        event='permanent.enter.self', reason='attachment keyword depends on blocked typed capabilities',
+        template_id='create-attached-equipment-token-v2', effects=(effect,),
+        mechanics=(normalized, 'cr-701-3-attach'), runtime_coverage=(), closure_is_not_none=True,
     )
 
 

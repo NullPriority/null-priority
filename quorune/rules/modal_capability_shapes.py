@@ -13,7 +13,7 @@ from ..pawprint_modes import PAWPRINT_MECHANIC, REPEATABLE_MODE_MECHANIC
 from ..targets import target_plan
 from .modal_selection import (
     COMMANDER_CAST_MODE_LIMIT_FIELD, conditional_cast_mode_capability, wizard_cast_mode_limit_matches,
-    DISTINCT_TURN_TRIGGER_MODES_FIELD, has_distinct_turn_trigger_modes, valid_distinct_turn_trigger_modes,
+    DISTINCT_TURN_TRIGGER_MODES_FIELD, valid_distinct_turn_trigger_modes,
 )
 
 
@@ -173,6 +173,17 @@ def fixed_nonrepeating_modal_branches(
     ):
         return None
     fields = {"mode_count", "min_modes", "max_modes", "modes"}
+    from .modal_selection import distinct_player_pair_matches
+
+    player_pair = distinct_player_pair_matches(target_schema)
+    if player_pair:
+        fields.update(("legal_mode_counts", "globally_distinct"))
+    elif "globally_distinct" in target_schema:
+        from .balor import distinct_opponent_modes_match
+
+        if not distinct_opponent_modes_match(target_schema):
+            return None
+        fields.add("globally_distinct")
     from .optional_saga_death_returns import FIELD as OPTIONAL_SAGA_DEATH,matches_schema as saga_death_schema
     if saga_death_schema(target_schema):fields.add(OPTIONAL_SAGA_DEATH)
     if conditional_cast_mode_capability(target_schema):
@@ -195,7 +206,7 @@ def fixed_nonrepeating_modal_branches(
         or not 0 <= minimum_modes <= maximum_modes <= len(definitions)
         or ((minimum_modes, maximum_modes)
             not in {(0, 1), (0, len(definitions)), (1, 1), (1, len(definitions)), (2, 2)}
-            and not wizard_cast_mode_limit_matches(target_schema))
+            and not player_pair and not wizard_cast_mode_limit_matches(target_schema))
     ):
         return None
     from .announced_x_modal import bind_announced_x_modal_targets, uses_announced_x_modal
@@ -231,7 +242,7 @@ def fixed_nonrepeating_modal_branches(
             or not raw_effects
             or any(not isinstance(effect, Mapping) for effect in raw_effects)
             or not isinstance(raw_groups, (list, tuple))
-            or (minimum_modes == 0 and maximum_modes > 1 and raw_groups)
+            or (minimum_modes == 0 and maximum_modes > 1 and raw_groups and not player_pair)
             or not scoped and len(raw_groups) > 1
             or any(not isinstance(group, Mapping) for group in raw_groups)
             or not isinstance(raw_mechanics, (list, tuple))

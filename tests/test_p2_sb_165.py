@@ -15,9 +15,8 @@ import unittest
 from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, StackItem
+from quorune.model import CardInstance, StackItem
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_choices.draw_library_03_choices import (
@@ -45,27 +44,18 @@ from quorune.semantic_runtime.draw_library_blatant_firemind_runtime import (
     legal_blatant_thievery_targets_by_opponent,
     legal_fireminds_foresight_targets_by_mv,
 )
+from session_fixture_support import create_uniform_commander_engine
+from tests.engine_card_fixture_support import _build_card_instance, place_attr_zone_card
 
 
 def _make_engine(seed: int = 165) -> CommanderEngine:
     db = CardDatabase(resolve_pinned_card_db())
-    deck = DeckDefinition(
-        name="Test Deck",
-        entries=(
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-            DeckEntry("Plains", 99, "mainboard"),
-        ),
-        commanders=("Isamaru, Hound of Konda",),
-    )
-    return CommanderEngine.create(
+    return create_uniform_commander_engine(
         db,
-        {
-            "p1": deck,
-            "p2": deck,
-            "p3": deck,
-        },
-        first_player="p1",
-        config=GameConfig(seed=seed),
+        deck_name="Test Deck",
+        fillers=[("Plains", 99)],
+        seats=("p1", "p2", "p3"),
+        seed=seed,
     )
 
 
@@ -82,22 +72,17 @@ def _add_card(
     annotations: dict | None = None,
 ) -> CardInstance:
     ctrl = controller or owner
-    card = CardInstance(
+    card = _build_card_instance(
         object_id=object_id,
         ref=ref,
         oracle_id=oracle_id,
         printed_name=printed_name,
-        marked_damage=0,
-        annotations=dict(annotations or {}),
         zone=zone,
         owner=owner,
         controller=ctrl,
+        annotations=dict(annotations or {}),
     )
-    engine.state.cards[object_id] = card
-    zone_list = engine.state.players[owner].zones.get(zone)
-    if isinstance(zone_list, list) and object_id not in zone_list:
-        zone_list.append(object_id)
-    return card
+    return place_attr_zone_card(engine.state, card, seat=card.owner, use_zones_get=True, dedup=True)
 
 
 def _ctx(engine: CommanderEngine, actor: str = "p1") -> SimpleNamespace:
@@ -295,8 +280,8 @@ class TestP2Sb165(unittest.TestCase):
             engine,
             object_id="inst_3",
             ref="obj:inst_3",
-            oracle_id="oid-inst-3",
-            printed_name="Fact or Fiction Fake",
+            oracle_id="7d00fb28-ea6c-49a9-b4af-ffb38860a9a7",
+            printed_name="Cancel",
             zone="library",
             owner="p1",
             annotations={"type_line": "Instant", "mana_value": 3},
@@ -305,7 +290,7 @@ class TestP2Sb165(unittest.TestCase):
             engine,
             object_id="inst_2",
             ref="obj:inst_2",
-            oracle_id="oid-inst-2",
+            oracle_id="cc187110-1148-4090-bbb8-e205694a39f5",
             printed_name="Counterspell",
             zone="library",
             owner="p1",
@@ -315,7 +300,7 @@ class TestP2Sb165(unittest.TestCase):
             engine,
             object_id="inst_1",
             ref="obj:inst_1",
-            oracle_id="oid-inst-1",
+            oracle_id="36cd2364-d113-47d1-b2c4-b088d9eb88dd",
             printed_name="Brainstorm",
             zone="library",
             owner="p1",
@@ -325,7 +310,7 @@ class TestP2Sb165(unittest.TestCase):
             engine,
             object_id="sorc_2",
             ref="obj:sorc_2",
-            oracle_id="oid-sorc-2",
+            oracle_id="82004860-e589-4e38-8d61-8c0210e4ea39",
             printed_name="Demonic Tutor",
             zone="library",
             owner="p1",

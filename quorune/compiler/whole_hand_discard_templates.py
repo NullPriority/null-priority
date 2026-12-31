@@ -6,6 +6,7 @@ from . import regex_working_set as re
 from copy import deepcopy
 from ..whole_hand_discard_model import WHOLE_HAND_DISCARD_OPERATION,WHOLE_HAND_DISCARD_MECHANIC
 from .draw_templates import fixed_draw_effect_template
+from .descriptor_template_common import player_target_schema
 
 
 def optional_whole_hand_redraw_template(text, *, source_name=""):
@@ -56,12 +57,32 @@ def whole_hand_discard_effect_template(text):
         return None
     players={'you':['$controller'],'each player':'all','each opponent':'opponents'}.get(subject,['$target.0'])
     targeted=subject.startswith('target')
-    schema={'zones':['player'],'categories':['player'],'player_relation':'opponent' if subject=='target opponent' else 'any','count':1} if targeted else None
+    schema=player_target_schema('opponent' if subject=='target opponent' else 'any') if targeted else None
     return ('whole-hand-discard-v1',({'op':WHOLE_HAND_DISCARD_OPERATION,'actor':'$controller','players':players},),schema,
         (WHOLE_HAND_DISCARD_MECHANIC,'cr-402-hand',*(('cr-115-targets',) if targeted else ())))
 
 
 def whole_hand_discard_draw_sequence_template(text):
+    redraw = re.fullmatch(
+        r"(?P<hand>Discard your hand\.) (?P<draw>Draw \w+ (?P<draw_noun>cards?)), then "
+        r"(?P<random>discard \w+ (?P<discard_noun>cards?) at random\.)", text.strip(), re.I,
+    )
+    if redraw:
+        from ..random_discard import random_discard_effect_template
+
+        hand = whole_hand_discard_effect_template(redraw["hand"])
+        draw = fixed_draw_effect_template(redraw["draw"])
+        random_discard = random_discard_effect_template(redraw["random"])
+        if not hand or not draw or not random_discard:
+            return None
+        for instruction, noun in ((draw, "draw_noun"), (random_discard, "discard_noun")):
+            count = instruction[1][0]["count"]
+            if count < 1 or (count == 1) != (redraw[noun].casefold() == "card"):
+                return None
+        mechanics = ("closed-effect-program", *hand[3], *draw[3], *random_discard[3])
+        return ("whole-hand-redraw-random-discard-v1", (*hand[1], *draw[1], *random_discard[1]),
+                None, tuple(dict.fromkeys(mechanics)))
+
     match=re.fullmatch(r'(?P<discard>(?:(?:Each player|Each opponent|Target player|Target opponent|You) )?'
         r'discards? (?:their|your)(?: entire)? hands?)(?:, then| and|\. Then) (?P<draw>draws? .+)\.',text.strip(),re.I)
     if match is None:

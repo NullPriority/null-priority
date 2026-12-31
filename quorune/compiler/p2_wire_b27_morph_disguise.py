@@ -13,8 +13,9 @@ from collections.abc import Sequence
 from typing import Any
 
 from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleFaceIR, OracleNode, SourceSpan, append_residual
-from .p2_face_registry import P2FaceHandler
+from .gated_node import build_gated_activated_node, build_gated_mana_node
+from .ir_model import OracleFaceIR, OracleNode, SourceSpan
+from .p2_face_registry import register_face_handler
 from .p2_wire_helpers import normalize_line
 
 COMPONENT_POUCH_NAME = "Component Pouch"
@@ -37,37 +38,16 @@ COMPONENT_POUCH_TABLE_LOW_TEXT = "1—9 | Put a component counter on this artifa
 COMPONENT_POUCH_TABLE_HIGH_TEXT = "10—20 | Put two component counters on this artifact."
 
 
-def _norm_line(material_line_for: Any, text: str) -> str:
-    return normalize_line(material_line_for(text))
-
-
 def _node_span_and_text(face: OracleFaceIR, node: OracleNode) -> tuple[SourceSpan, str]:
     span = SourceSpan(node.span.start, node.span.end, node.span.line)
     return span, face.oracle_text[span.start : span.end]
 
 
-def _blocked_residual(
-    residuals: list[Any],
-    *,
-    text: str,
-    span: SourceSpan,
-    reason: str,
-    blockers: tuple[str, ...],
-) -> tuple[str, ...]:
-    if not blockers:
-        return ()
-    return (
-        append_residual(
-            residuals,
-            kind="dependency_contract",
-            text=text,
-            span=span,
-            reason=reason,
-            blockers=blockers,
-        ),
-    )
-
-
+@register_face_handler(
+    frozenset({COMPONENT_POUCH_NAME}),
+    source="p2_wire_b27_morph_disguise",
+    required_capabilities=COMPONENT_POUCH_DEPENDENCIES,
+)
 def compile_component_pouch_faces(
     faces: Sequence[OracleFaceIR],
     *,
@@ -83,10 +63,10 @@ def compile_component_pouch_faces(
             updated.append(face)
             continue
         if (
-            _norm_line(material_line_for, nodes[0].text) != COMPONENT_POUCH_MANA_TEXT.casefold()
-            or _norm_line(material_line_for, nodes[1].text) != COMPONENT_POUCH_ROLL_TEXT.casefold()
-            or _norm_line(material_line_for, nodes[2].text) != COMPONENT_POUCH_TABLE_LOW_TEXT.casefold()
-            or _norm_line(material_line_for, nodes[3].text) != COMPONENT_POUCH_TABLE_HIGH_TEXT.casefold()
+            normalize_line(material_line_for(nodes[0].text)) != COMPONENT_POUCH_MANA_TEXT.casefold()
+            or normalize_line(material_line_for(nodes[1].text)) != COMPONENT_POUCH_ROLL_TEXT.casefold()
+            or normalize_line(material_line_for(nodes[2].text)) != COMPONENT_POUCH_TABLE_LOW_TEXT.casefold()
+            or normalize_line(material_line_for(nodes[3].text)) != COMPONENT_POUCH_TABLE_HIGH_TEXT.casefold()
         ):
             updated.append(face)
             continue
@@ -96,7 +76,6 @@ def compile_component_pouch_faces(
             capability_registry=capability_registry,
             capability_profile=capability_profile,
         )
-        closure = gate.closure
         residuals: list[Any] = []
         reason = (
             "Component Pouch requires a two-different-colors mana ability costing a "
@@ -104,16 +83,15 @@ def compile_component_pouch_faces(
         )
 
         span0, text0 = _node_span_and_text(face, nodes[0])
-        blocked0 = _blocked_residual(residuals, text=text0, span=span0, reason=reason, blockers=gate.blockers)
-        mana_node = OracleNode(
+        mana_node = build_gated_mana_node(
             node_id=nodes[0].node_id,
-            kind="mana_ability",
-            text=text0,
+            line=text0,
             span=span0,
-            active_zone="battlefield",
+            gate=gate,
+            residuals=residuals,
+            reason=reason,
             event=None,
             lowerable=False,
-            exact=not blocked0,
             template_id="component-pouch-two-different-colors-v1",
             effects=(
                 {
@@ -127,21 +105,18 @@ def compile_component_pouch_faces(
                 "p2-b27-morph-disguise-component-pouch",
                 "cr-605-mana-abilities",
             ),
-            residual_ids=blocked0,
-            **gate.node_capabilities(),
         )
 
         span1, text1 = _node_span_and_text(face, nodes[1])
-        blocked1 = _blocked_residual(residuals, text=text1, span=span1, reason=reason, blockers=gate.blockers)
-        roll_node = OracleNode(
+        roll_node = build_gated_activated_node(
             node_id=nodes[1].node_id,
-            kind="activated_ability",
-            text=text1,
+            line=text1,
             span=span1,
-            active_zone="battlefield",
+            gate=gate,
+            residuals=residuals,
+            reason=reason,
             event=None,
             lowerable=False,
-            exact=not blocked1,
             template_id="component-pouch-roll-d20-v1",
             effects=(
                 {
@@ -158,12 +133,10 @@ def compile_component_pouch_faces(
                 "p2-b27-morph-disguise-component-pouch",
                 "cr-706-rolling-a-die",
             ),
-            residual_ids=blocked1,
-            **gate.node_capabilities(),
         )
 
         span2, text2 = _node_span_and_text(face, nodes[2])
-        blocked2 = _blocked_residual(residuals, text=text2, span=span2, reason=reason, blockers=gate.blockers)
+        blocked2 = gate.blocked_residuals(residuals, text=text2, span=span2, reason=reason)
         low_node = OracleNode(
             node_id=nodes[2].node_id,
             kind="result_table_row",
@@ -192,7 +165,7 @@ def compile_component_pouch_faces(
         )
 
         span3, text3 = _node_span_and_text(face, nodes[3])
-        blocked3 = _blocked_residual(residuals, text=text3, span=span3, reason=reason, blockers=gate.blockers)
+        blocked3 = gate.blocked_residuals(residuals, text=text3, span=span3, reason=reason)
         high_node = OracleNode(
             node_id=nodes[3].node_id,
             kind="result_table_row",
@@ -232,18 +205,9 @@ def compile_component_pouch_faces(
     return tuple(updated)
 
 
-P2_FACE_HANDLERS: tuple[P2FaceHandler, ...] = (
-    P2FaceHandler(
-        face_names=frozenset({COMPONENT_POUCH_NAME}),
-        compile_fn=compile_component_pouch_faces,
-        required_capabilities=COMPONENT_POUCH_DEPENDENCIES,
-    ),
-)
-
 __all__ = [
     "COMPONENT_POUCH_CAPABILITY",
     "COMPONENT_POUCH_DEPENDENCIES",
     "COMPONENT_POUCH_NAME",
-    "P2_FACE_HANDLERS",
     "compile_component_pouch_faces",
 ]

@@ -42,15 +42,14 @@ def validate_attack_top_exile_program(program):
 
 
 def validate_attack_top_exile_source(host, effect, actor):
-    from ..continuous_effect_state import ResolutionEffectSource
+    from .scope_store_common import resolving_stack_item
     from ..opponent_library_exile_model import (
         ATTACKING_OPPONENT_TOP_EXILE_CAPABILITY, ATTACKING_OPPONENT_TOP_EXILE_VERSION,
     )
     from .opponent_library_exile_triggers import library_exile_trigger_runtime_dependencies
 
     try:
-        source = ResolutionEffectSource.from_effect(effect)
-        item = next((item for item in host.state.stack if item.ref == source.stack_ref), None)
+        source, item = resolving_stack_item(host, effect)
         if (item is None or item.kind != "triggered_ability" or item.controller != actor
                 or item.context.get("event") != ATTACKED_PLAYER_OR_WALKER_EVENT
                 or item.context.get("currently_resolving") is not True or item.targets

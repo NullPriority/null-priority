@@ -18,22 +18,17 @@ Covers 2 single-card bundles:
 
 from __future__ import annotations
 
-from tests import p2_session_fixture as p2_session
 
 import copy
-from dataclasses import replace
 import json
 from pathlib import Path
-import re
 import unittest
 
 from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase, CardRecord
-from quorune.compiler.program_generation import register_generated_programs
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, IdentitySnapshot, StackItem
+from quorune.model import CardInstance, StackItem
 from quorune.permissions import CapabilityManager
 from quorune.projection import ProjectionCursor, StateProjector
 from quorune.record import authoritative_state_hash
@@ -42,28 +37,24 @@ from quorune.rules.capabilities import (
     load_default_capability_registry,
     read_capability_registry_document,
 )
-from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_runtime.combat_triggers_bronzebeak_strax_runtime import (
-    BRONZEBEAK_ACTIVATE_CAPABILITY,
-    BRONZEBEAK_ACTIVATE_DEPS,
     BRONZEBEAK_ACTIVATE_OP,
-    BRONZEBEAK_ETB_CAPABILITY,
-    BRONZEBEAK_ETB_DEPS,
-    BRONZEBEAK_ETB_OP,
     BRONZEBEAK_NAME,
     BRONZEBEAK_ORACLE_ID,
     P2_B2_39_OPS,
-    STRAX_GRENADES_CAPABILITY,
-    STRAX_GRENADES_DEPS,
     STRAX_GRENADES_OP,
     STRAX_NAME,
     STRAX_ORACLE_ID,
     bronzebeak_linked_exiled_cards,
     deterministic_random_player_p2_b2_40,
 )
-from quorune.semantics import SemanticProgram, SemanticRegistry
+from quorune.semantics import SemanticProgram
 from quorune.session import CommanderSession
 from quorune.trigger_processing import begin_pending_trigger_batch
+from tests.capability_registry_support import integrated_registry as _integrated_registry
+from runtime_assertion_support import find_program_key as _find_program_key
+from session_fixture_support import build_predicate_promoted_session
+from tests.engine_card_fixture_support import attach_engine_record_card
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -75,53 +66,23 @@ _TARGET_ORACLE_IDS = (
 )
 
 
-def _integrated_registry() -> CapabilityRegistry:
-    """Use the integrated registry with its real dependencies and evidence."""
-    from quorune.rules.capabilities import load_default_capability_registry
-    return load_default_capability_registry()
-
-
 def _is_sb53_program(prog: SemanticProgram) -> bool:
     return any(hasattr(e, "get") and e.get("op") in (*P2_B2_39_OPS, "linked_exile_return") for e in (prog.effects or ()))
 
 
 def _build_session(db: CardDatabase, seed: int = 5301) -> tuple[CommanderSession, CapabilityRegistry]:
-    deck = DeckDefinition(
-        "P2 SB53 Test",
-        [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 40)],
-        ["Isamaru, Hound of Konda"],
-    )
-    decks = {"A": deck, "B": deck, "C": deck, "D": deck}
     default_reg = load_default_capability_registry()
     trusted_reg = _integrated_registry()
-    sem = SemanticRegistry()
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
-    register_generated_programs(
+    session = build_predicate_promoted_session(
         db,
-        sem,
         records,
-        trust_level="provisional",
+        deck_name="P2 SB53 Test",
+        seed=seed,
         capability_registry=trusted_reg,
-        capability_profile="commander_review",
+        promote_predicate=_is_sb53_program,
+        opening_mode="keep_and_advance_a_main",
     )
-
-    target_keys: set[str] = set()
-    for oid in _TARGET_ORACLE_IDS:
-        for prog in list(sem.programs_for_oracle(oid)):
-            if _is_sb53_program(prog):
-                closure = dict(prog.capability_closure or {})
-                closure["trusted"] = True
-                closure["blockers"] = []
-                sem.put(replace(prog, trust_level="trusted", requires_arbiter=False, capability_closure=closure))
-                target_keys.add(prog.key)
-
-    config = GameConfig(seed=seed)
-    engine = CommanderEngine.create(db, decks, first_player="A", config=config, semantics=sem)
-
-    p2_session.trust_program_keys(engine, target_keys)
-    session = CommanderSession._from_opening(db, decks, engine)
-    p2_session.finish_declared_mulligans(session)
-    p2_session.advance_to_a_precombat_main(engine, session)
     return session, trusted_reg
 
 
@@ -134,30 +95,19 @@ def _attach_card(
     ref: str | None = None,
     is_token: bool = False,
 ) -> CardInstance:
-    if not hasattr(engine, "_p2_sb53_seq"):
-        engine._p2_sb53_seq = 0  # type: ignore[attr-defined]
-    engine._p2_sb53_seq += 1  # type: ignore[attr-defined]
-    object_id = f"sb53obj{engine._p2_sb53_seq:08d}"  # type: ignore[attr-defined]
-    safe_name = re.sub(r"[^a-z0-9]+", "-", record.name.lower()).strip("-")
-    card_ref = ref or f"{seat}-{safe_name}-{object_id[-6:]}"
-    is_public = zone in {"battlefield", "graveyard", "exile", "command"}
-    card = CardInstance(
-        initial_identity=IdentitySnapshot.capture(record),
-        object_id=object_id,
-        ref=card_ref,
-        oracle_id=record.oracle_id,
-        printed_name=record.name,
-        owner=seat,
-        controller=seat,
-        zone=zone,
+    return attach_engine_record_card(
+        engine,
+        record,
+        seat,
+        zone,
+        seq_attr="_p2_sb53_seq",
+        id_format="sb53obj{seq:08d}",
+        ref_suffix_mode="id_suffix6",
+        require_zone=True,
+        public_zones=frozenset({"battlefield", "graveyard", "exile", "command"}),
+        ref=ref,
         is_token=is_token,
-        known_to=list(engine.seats) if is_public else [seat],
-        revealed_to=list(engine.seats) if is_public else [],
-        entered_battlefield_turn_sequence=max(0, engine.state.turn_sequence - 1) if zone == "battlefield" else 0,
     )
-    engine.state.cards[object_id] = card
-    engine.state.players[seat].zones[zone].append(object_id)
-    return card
 
 
 def _add_card(
@@ -172,13 +122,6 @@ def _add_card(
 ) -> CardInstance:
     record = engine.card_db.by_oracle_id(name_or_oid) if by_oid else engine.card_db.lookup(name_or_oid)
     return _attach_card(engine, record, seat, zone, ref=ref, is_token=is_token)
-
-
-def _find_program_key(engine: CommanderEngine, oracle_id: str, op: str) -> str:
-    for prog in engine.semantics.programs_for_oracle(oracle_id):
-        if any(hasattr(e, "get") and e.get("op") == op for e in (prog.effects or ())):
-            return prog.key
-    raise AssertionError(f"Missing semantic program for {oracle_id} op={op}")
 
 
 def _push_and_resolve_item(

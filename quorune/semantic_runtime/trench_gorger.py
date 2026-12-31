@@ -31,9 +31,13 @@ import hashlib
 import random
 from typing import Any, Mapping
 
-from ..characteristic_evaluation import type_parts
-from ..entity_models import Event
+from ..characteristic_evaluation import effective_type_line, type_parts
 from .context import SemanticNodeError
+
+
+def _card_key(card: Any) -> str:
+    return str(getattr(card, "ref", "") or getattr(card, "object_id", "") or "")
+
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -86,28 +90,16 @@ def _resolve_state(host_or_query: Any) -> Any:
     return host_or_query
 
 
-def _resolve_card_db(host_or_query: Any) -> Any | None:
-    for attr in ("card_db", "db"):
-        db = getattr(host_or_query, attr, None)
-        if db is not None:
-            return db
-    host = getattr(host_or_query, "host", None)
-    if host is not None:
-        for attr in ("card_db", "db"):
-            db = getattr(host, attr, None)
-            if db is not None:
-                return db
-    return None
-
-
 def _card_by_ref(host_or_query: Any, card_ref: str) -> Any | None:
     if not card_ref:
         return None
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    direct = cards.get(card_ref)
-    if direct is not None:
-        return direct
+    cards = getattr(_resolve_state(host_or_query), "cards", None)
+    if not cards:
+        return None
+    if isinstance(cards, Mapping):
+        direct = cards.get(card_ref)
+        if direct is not None:
+            return direct
     for card in cards.values():
         if getattr(card, "ref", None) == card_ref or getattr(card, "object_id", None) == card_ref:
             return card
@@ -115,32 +107,7 @@ def _card_by_ref(host_or_query: Any, card_ref: str) -> Any | None:
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        tl = ann.get("type_line")
-        if isinstance(tl, str) and tl.strip():
-            return tl
-    printed_tl = getattr(card, "type_line", None)
-    if isinstance(printed_tl, str) and printed_tl.strip():
-        return printed_tl
-    db = _resolve_card_db(host_or_query)
-    oracle_id = getattr(card, "oracle_id", None)
-    if db is not None and oracle_id and hasattr(db, "by_oracle_id"):
-        try:
-            rec = db.by_oracle_id(oracle_id)
-            if rec is not None and getattr(rec, "type_line", None):
-                return str(rec.type_line)
-        except Exception:
-            pass
-    name = getattr(card, "printed_name", None) or getattr(card, "name", None)
-    if db is not None and name and hasattr(db, "lookup"):
-        try:
-            rec = db.lookup(name)
-            if rec is not None and getattr(rec, "type_line", None):
-                return str(rec.type_line)
-        except Exception:
-            pass
-    return ""
+    return effective_type_line(host_or_query, card)
 
 
 def is_land_card(host_or_query: Any, card: Any) -> bool:
@@ -152,24 +119,10 @@ def is_land_card(host_or_query: Any, card: Any) -> bool:
     return "land" in {t.casefold() for t in types}
 
 
-def _card_key(card: Any) -> str:
-    return str(getattr(card, "ref", "") or getattr(card, "object_id", "") or "")
-
-
 def _zone_list(pstate: Any, zone_name: str, *, create: bool = False) -> list[Any] | None:
-    zones = getattr(pstate, "zones", None)
-    if isinstance(zones, dict):
-        lst = zones.get(zone_name)
-        if isinstance(lst, list):
-            return lst
-        if create:
-            new_lst: list[Any] = []
-            zones[zone_name] = new_lst
-            return new_lst
-    direct = getattr(pstate, zone_name, None)
-    if isinstance(direct, list):
-        return direct
-    return None
+    from ..effect_runtime.state_and_permissions import zone_list
+
+    return zone_list(pstate, zone_name, create=create, fallback_attr=True)
 
 
 def _player_library_cards(host_or_query: Any, seat: str) -> list[Any]:
@@ -226,16 +179,8 @@ def _ensure_annotations(card: Any) -> dict[str, Any]:
     return ann
 
 
-def _ensure_stats_list(pstate: Any, key: str) -> list[dict[str, Any]]:
-    stats = getattr(pstate, "stats", None)
-    if not isinstance(stats, dict):
-        stats = {}
-        setattr(pstate, "stats", stats)
-    bucket = stats.get(key)
-    if not isinstance(bucket, list):
-        bucket = []
-        stats[key] = bucket
-    return bucket
+from .state_mutators import ensure_stats_list as _ensure_stats_list
+from .event_logging import log_event_with_defaults
 
 
 def _log_event(
@@ -245,27 +190,16 @@ def _log_event(
     summary: str,
     details: Mapping[str, Any],
 ) -> None:
-    log_fn = getattr(host_or_query, "_log", None)
-    if callable(log_fn):
-        log_fn(actor, code, summary, dict(details))
-        return
-    state = _resolve_state(host_or_query)
-    events = getattr(state, "events", None)
-    if isinstance(events, list):
-        events.append(
-            Event(
-                event_id=len(events) + 1,
-                revision=int(getattr(state, "revision", 0) or 0),
-                turn_sequence=int(getattr(state, "turn_sequence", 0) or 0),
-                active_player=str(getattr(state, "active_player", actor) or actor),
-                phase=str(getattr(state, "phase", "main1") or "main1"),
-                step=str(getattr(state, "step", "main1") or "main1"),
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
+    log_event_with_defaults(
+        host_or_query,
+        actor,
+        code,
+        summary,
+        details,
+        use_callable_check=True,
+        default_phase="main1",
+        default_step="main1",
+    )
 
 
 def _deterministic_shuffle_library(

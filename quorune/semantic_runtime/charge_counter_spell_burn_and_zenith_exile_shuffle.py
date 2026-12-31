@@ -11,25 +11,42 @@ import random
 from typing import Any, Mapping, Sequence
 
 from ..characteristic_evaluation import type_parts
-from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import (
-    shared_apply_damage_to_planeswalker_4ef69fda as _apply_damage_to_planeswalker,
-    shared_card_controller_0e92d43a as _card_controller,
-    shared_card_owner_b8fc6491 as _card_owner,
-    shared_ensure_counters_dict_dac18e34 as _ensure_counters_dict,
-    shared_ensure_stats_list_789c30e6 as _ensure_stats_list,
-    shared_game_seed_2e1c8756 as _game_seed,
-    shared_is_in_game_player_22edccac as _is_in_game_player,
-    shared_log_event_94dfe0c7 as _log_event,
-    shared_remove_from_all_zones_d4d1c28f as _remove_from_all_zones,
-    shared_resolve_state_87928090 as _resolve_state,
-    shared_resolve_x_value_0c7b331e as _resolve_x_value,
+from ..counter_state import ensure_card_counters_dict as _ensure_counters_dict
+from ..counter_state import remove_planeswalker_loyalty_unprevented as _apply_damage_to_planeswalker
+from .context import SemanticNodeError, shared_bind_controller_source
+from .query_effect_amounts import resolve_x_value as _resolve_x_value
+from .card_type_queries import card_type_parts_resolved as shared_card_type_parts_resolved
+from .event_logging import log_sink_event as _log_event
+from .state_access import (
+    card_controller as _card_controller,
+    card_owner as _card_owner,
+    is_in_game_player as _is_in_game_player,
+    resolve_state as _resolve_state,
 )
-from .semantic_runtime_helpers_02 import (
-    shared_card_by_object_id_or_ref_8f7d3371 as _card_by_oid_or_ref,
-    shared_card_type_line_e0a3a392 as _card_type_line,
-    shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence,
-)
+from .state_mutators import ensure_stats_list as _ensure_stats_list
+from .zone_move_intent import remove_from_all_player_zones as _remove_from_all_zones
+from .card_type_queries import card_type_line_card_ann_rec_oid_hasattr as _card_type_line
+from .card_lookup import card_by_object_id_or_ref as _card_by_oid_or_ref
+from .state_access import current_turn_sequence as _current_turn_sequence
+from ..object_query import is_battlefield_creature
+
+
+def _card_ref_of(card: Any) -> str:
+    return str(getattr(card, "ref", "") or getattr(card, "object_id", "") or "")
+
+
+def _player_state(state: Any, seat: str) -> Any | None:
+    players = getattr(state, "players", None)
+    if isinstance(players, Mapping):
+        return players.get(seat)
+    return None
+
+
+from .card_value_helpers import game_seed_host_or_state as _shared_game_seed_host_or_state
+
+
+def _game_seed(host: Any) -> Any:
+    return _shared_game_seed_host_or_state(host)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -118,23 +135,18 @@ CHARGE_COUNTER_SPELL_BURN_AND_ZENITH_EXILE_SHUFFLE_INTENT_TYPES: tuple[type[Any]
 
 def _iter_state_cards(host_or_query: Any) -> list[Any]:
     state = _resolve_state(host_or_query)
-    if state is None:
-        return []
-    cards = getattr(state, "cards", None)
+    cards = getattr(state, "cards", None) if state is not None else None
     if isinstance(cards, Mapping):
         return list(cards.values())
-    if isinstance(cards, Sequence):
+    if isinstance(cards, (list, tuple)):
         return list(cards)
-    objects = getattr(state, "objects", None)
-    if isinstance(objects, Mapping):
-        return list(objects.values())
-    if isinstance(objects, Sequence):
-        return list(objects)
+    if state is not None:
+        objs = getattr(state, "objects", None)
+        if isinstance(objs, Mapping):
+            return list(objs.values())
+        if isinstance(objs, (list, tuple)):
+            return list(objs)
     return []
-
-
-def _card_ref_of(card: Any) -> str:
-    return str(getattr(card, "ref", "") or getattr(card, "object_id", "") or "")
 
 
 def _card_oid_of(card: Any) -> str:
@@ -142,11 +154,7 @@ def _card_oid_of(card: Any) -> str:
 
 
 def _card_type_parts(host_or_query: Any, card: Any) -> tuple[frozenset[str], frozenset[str], frozenset[str]]:
-    tl = _card_type_line(host_or_query, card)
-    if not tl:
-        tl = str(getattr(card, "type_line", "") or "")
-    types, subtypes, supertypes = type_parts(tl)
-    return frozenset(types), frozenset(subtypes), frozenset(supertypes)
+    return shared_card_type_parts_resolved(host_or_query, card, steps=("type_line_fn", "card"), type_parts_fn=type_parts, type_line_fn=_card_type_line, normalize="none")
 
 
 def _is_on_battlefield_active(card: Any) -> bool:
@@ -203,20 +211,17 @@ def _is_legal_damage_permanent(host_or_query: Any, card: Any) -> bool:
 
 
 def _is_creature_on_battlefield(host_or_query: Any, card: Any) -> bool:
-    if not _is_on_battlefield_active(card):
-        return False
-    types, _, _ = _card_type_parts(host_or_query, card)
-    return "creature" in types
+    return is_battlefield_creature(host_or_query, card, check_phased_out=True, type_parts_fn=_card_type_parts)
 
 
 def legal_any_target_refs(host_or_query: Any) -> tuple[str, ...]:
     """Return deterministic sorted tuple of legal 'any target' refs:
     in-game players plus creatures, planeswalkers, and battles on battlefield.
     """
+    refs: list[str] = []
     state = _resolve_state(host_or_query)
     if state is None:
         return ()
-    refs: list[str] = []
     players = getattr(state, "players", None)
     if isinstance(players, Mapping):
         for seat in sorted(players.keys()):
@@ -226,7 +231,7 @@ def legal_any_target_refs(host_or_query: Any) -> tuple[str, ...]:
     for card in _iter_state_cards(host_or_query):
         if _is_legal_damage_permanent(host_or_query, card):
             ref = _card_ref_of(card)
-            if ref:
+            if isinstance(ref, str) and ref:
                 perm_refs.append(ref)
     refs.extend(sorted(set(perm_refs)))
     return tuple(refs)
@@ -298,13 +303,6 @@ def _apply_damage_to_target(
             counters["defense"] = max(0, current - amount)
         return "battle", card
     return "invalid", None
-
-
-def _player_state(state: Any, seat: str) -> Any:
-    players = getattr(state, "players", None)
-    if isinstance(players, Mapping):
-        return players.get(seat)
-    return None
 
 
 def _move_card_to_owner_zone(
@@ -630,9 +628,7 @@ def bind_charge_counter_spell_burn_and_zenith_exile_shuffle_effect(
         or getattr(item, "ref", "")
         or ""
     )
-    bound = dict(raw_effect)
-    bound["controller"] = controller
-    bound["source_ref"] = source_ref
+    bound = shared_bind_controller_source(raw_effect, controller, source_ref)
 
     item_ctx = getattr(item, "context", None)
     if op == SPHINX_BONE_WAND_OP:

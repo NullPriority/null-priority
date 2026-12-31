@@ -2,7 +2,6 @@
 
 import native_database_fixture as native_fixture
 import scenario_protocol_fixture as scenario
-from copy import deepcopy
 from dataclasses import replace
 import json
 import unittest

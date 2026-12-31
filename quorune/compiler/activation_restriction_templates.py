@@ -11,6 +11,7 @@ from ..semantic_runtime.activation_restrictions import (
     CHOSEN_NAME_NONMANA_PROHIBITION_HANDLER_ID,
     FIXED_PUBLIC_ACTIVATION_PROHIBITION_HANDLER_ID,
 )
+from .descriptor_template_common import descriptor_envelope
 
 
 ActivationRestrictionHandlerTemplate = tuple[str, Mapping[str, Any], str]
@@ -62,16 +63,14 @@ def _fixed_descriptor(
     predicate: ObjectQuerySpec | None = None,
     prevents_untap: bool = False,
 ) -> dict[str, Any]:
-    return {
-        "handler_id": FIXED_PUBLIC_ACTIVATION_PROHIBITION_HANDLER_ID,
-        "schema_version": 1,
-        "event": ACTIVATION_PERMISSION_EVENT,
-        "subject_relation": relation,
-        "controller_relation": controller_relation,
-        "ability_scope": ability_scope,
-        "predicate": (predicate or ObjectQuerySpec()).to_dict(),
-        "prevents_untap": prevents_untap,
-    }
+    return descriptor_envelope(
+        FIXED_PUBLIC_ACTIVATION_PROHIBITION_HANDLER_ID, ACTIVATION_PERMISSION_EVENT,
+        subject_relation=relation,
+        controller_relation=controller_relation,
+        ability_scope=ability_scope,
+        predicate=(predicate or ObjectQuerySpec()).to_dict(),
+        prevents_untap=prevents_untap,
+    )
 
 
 def static_activation_restriction_handler(
@@ -89,13 +88,11 @@ def static_activation_restriction_handler(
     if _CHOSEN_NAME_NONMANA_PROHIBITION.fullmatch(normalized) is not None:
         return (
             "chosen-name-nonmana-activation-prohibition-v1",
-            {
-                "handler_id": CHOSEN_NAME_NONMANA_PROHIBITION_HANDLER_ID,
-                "schema_version": 1,
-                "event": ACTIVATION_PERMISSION_EVENT,
-                "source_name_relation": "chosen_name",
-                "ability_scope": "nonmana",
-            },
+            descriptor_envelope(
+                CHOSEN_NAME_NONMANA_PROHIBITION_HANDLER_ID, ACTIVATION_PERMISSION_EVENT,
+                source_name_relation="chosen_name",
+                ability_scope="nonmana",
+            ),
             "activation.restriction.chosen_name_nonmana",
         )
     if _CHOSEN_NAME_ALL_PROHIBITION.fullmatch(normalized) is not None:

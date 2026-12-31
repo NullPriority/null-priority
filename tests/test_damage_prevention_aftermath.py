@@ -31,11 +31,12 @@ from quorune.model import StackItem
 from quorune.record import (
     authoritative_state_hash,
     checkpoint_envelope,
-    replay_record,
 )
 from quorune.replacement import ReplaceableEvent
 from quorune.semantics import SemanticProgram
 from common import assert_saved_fixture_replay
+from engine_advance_support import enter_main_grant_and_reset_checkpoint
+from fixture_db_support import attach_fixture_db_deck
 
 
 class DamagePreventionAftermathTests(DamageReplacementPipelineBase):
@@ -374,14 +375,7 @@ class DamagePreventionAftermathTests(DamageReplacementPipelineBase):
                 visibility=["A", "B"],
             )
         )
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
-        engine._grant_priority("A")
-        engine._issue_priority("A")
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        enter_main_grant_and_reset_checkpoint(session, 'A', checkpoint_fn=checkpoint_envelope)
 
         for principal in ("pilot:A", "pilot:B"):
             response = scenario.accepted_action(self, session.act, principal, {"action_id": "pass"})
@@ -724,14 +718,7 @@ class DamagePreventionAftermathTests(DamageReplacementPipelineBase):
                 visibility=["A", "B"],
             )
         )
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
-        engine._grant_priority("A")
-        engine._issue_priority("A")
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        enter_main_grant_and_reset_checkpoint(session, 'A', checkpoint_fn=checkpoint_envelope)
 
         for principal in ("pilot:A", "pilot:B"):
             result = scenario.accepted_action(self, session.act, principal, {"action_id": "pass"})
@@ -787,9 +774,6 @@ class CombatPreventionTokenNativeTests(InheritedNativeFixture, unittest.TestCase
     def setUpClass(cls):
         import json
         from common import ROOT
-        from quorune.carddb import CardDatabase
-        from quorune.deck import DeckDefinition, DeckEntry
-        from quorune.rules.capabilities import load_default_capability_registry
         from scripts.build_test_database import build_fixture_database
 
         cls.temporary = tempfile.TemporaryDirectory()
@@ -814,12 +798,7 @@ class CombatPreventionTokenNativeTests(InheritedNativeFixture, unittest.TestCase
             pieces.append(piece)
         database = folder / "combat-prevention-tokens.sqlite3"
         build_fixture_database(pieces, database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Combat prevention tokens", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        attach_fixture_db_deck(cls, database, 'Combat prevention tokens')
 
     def _world(self, seed, mode):
         game = self.session(seed)

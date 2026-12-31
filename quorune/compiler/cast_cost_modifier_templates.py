@@ -3,6 +3,8 @@ from __future__ import annotations
 """Closed Oracle grammar for fixed controller spell-cost reductions."""
 
 from . import regex_working_set as re
+from .descriptor_template_common import descriptor_envelope
+from types import MappingProxyType
 from typing import Any, Mapping
 
 from ..creature_subtypes import canonical_creature_subtype
@@ -159,81 +161,85 @@ def _singular_quality(value: str) -> str:
     return normalized
 
 
+_PLUS_ONE_COUNTER_PREDICATE = PermanentStatePredicateSpec(
+    counter_name="+1/+1",
+    minimum_counter_count=1,
+)
+_OIL_COUNTER_PREDICATE = PermanentStatePredicateSpec(
+    counter_name="oil",
+    minimum_counter_count=1,
+)
+_ATTACKING_CREATURE_PREDICATE = PermanentStatePredicateSpec(attacking=True)
+_QUALITY_QUERY_FIELDS: Mapping[str, Mapping[str, Any]] = MappingProxyType(
+    {
+        alias: MappingProxyType(fields)
+        for aliases, fields in (
+            (("permanent", "permanents", "card", "cards"), {}),
+            (("nonland permanent", "nonland permanents"), {"excluded_types": ("land",)}),
+            (("creature", "creatures"), {"types_all": ("creature",)}),
+            (("land", "lands"), {"types_all": ("land",)}),
+            (("artifact", "artifacts"), {"types_all": ("artifact",)}),
+            (("enchantment", "enchantments"), {"types_all": ("enchantment",)}),
+            (("artifact creature", "artifact creatures"), {"types_all": ("artifact", "creature")}),
+            (
+                ("instant and sorcery", "instant or sorcery", "instant and/or sorcery"),
+                {"types_any": ("instant", "sorcery")},
+            ),
+            (
+                ("artifact and/or creature", "artifact or creature"),
+                {"types_any": ("artifact", "creature")},
+            ),
+            (
+                ("noncreature artifact", "noncreature artifacts"),
+                {"types_all": ("artifact",), "excluded_types": ("creature",)},
+            ),
+            (
+                ("noncreature enchantment", "noncreature enchantments"),
+                {"types_all": ("enchantment",), "excluded_types": ("creature",)},
+            ),
+            (("noncreature, nonland",), {"excluded_types": ("creature", "land")}),
+            (
+                ("legendary creature", "legendary creatures"),
+                {"types_all": ("creature",), "supertypes_all": ("legendary",)},
+            ),
+            (
+                ("basic land", "basic lands"),
+                {"types_all": ("land",), "supertypes_all": ("basic",)},
+            ),
+            (("green permanent",), {"colors_all": ("G",)}),
+            (("green creature", "green creatures"), {"types_all": ("creature",), "colors_all": ("G",)}),
+            (("multicolored permanent",), {"minimum_color_count": 2}),
+            (("creature with flying",), {"types_all": ("creature",), "keywords_all": ("flying",)}),
+            (
+                ("creature with a +1/+1 counter on it",),
+                {"types_all": ("creature",), "state_predicate": _PLUS_ONE_COUNTER_PREDICATE},
+            ),
+            (("permanent with oil counters on it",), {"state_predicate": _OIL_COUNTER_PREDICATE}),
+            (("human creature", "human creatures"), {"types_all": ("creature",), "subtypes_all": ("human",)}),
+            (
+                ("non-human creature", "non-human creatures"),
+                {"types_all": ("creature",), "excluded_subtypes": ("human",)},
+            ),
+        )
+        for alias in aliases
+    }
+)
+
+
 def _quality_query(value: str, *, zone: str) -> ObjectQuerySpec | None:
     normalized = " ".join(value.casefold().split())
     normalized = re.sub(r"^(?:a|an) ", "", normalized)
     normalized = re.sub(r" cards?$", "", normalized)
     fields: dict[str, Any] = {"zones": (zone,)}
-    if zone=='graveyard':fields['token']=False
-    if normalized in {"permanent", "permanents"}:
-        pass
-    elif normalized in {"card", "cards"}:
-        pass
-    elif normalized in {"nonland permanent", "nonland permanents"}:
-        fields["excluded_types"] = ("land",)
-    elif normalized in {"creature", "creatures"}:
-        fields["types_all"] = ("creature",)
-    elif normalized in {"land", "lands"}:
-        fields["types_all"] = ("land",)
-    elif normalized in {"artifact", "artifacts"}:
-        fields["types_all"] = ("artifact",)
-    elif normalized in {"enchantment", "enchantments"}:
-        fields["types_all"] = ("enchantment",)
-    elif normalized in {"artifact creature", "artifact creatures"}:
-        fields["types_all"] = ("artifact", "creature")
-    elif normalized in {
-        "instant and sorcery",
-        "instant or sorcery",
-        "instant and/or sorcery",
-    }:
-        fields["types_any"] = ("instant", "sorcery")
-    elif normalized in {"artifact and/or creature", "artifact or creature"}:
-        fields["types_any"] = ("artifact", "creature")
-    elif normalized in {"noncreature artifact", "noncreature artifacts"}:
-        fields["types_all"] = ("artifact",)
-        fields["excluded_types"] = ("creature",)
-    elif normalized in {"noncreature enchantment", "noncreature enchantments"}:
-        fields["types_all"] = ("enchantment",)
-        fields["excluded_types"] = ("creature",)
-    elif normalized=='noncreature, nonland':
-        fields['excluded_types']=('creature','land')
-    elif normalized in {"legendary creature", "legendary creatures"}:
-        fields["types_all"] = ("creature",)
-        fields["supertypes_all"] = ("legendary",)
-    elif normalized in {"basic land", "basic lands"}:
-        fields["types_all"] = ("land",)
-        fields["supertypes_all"] = ("basic",)
-    elif normalized == "green permanent":
-        fields["colors_all"] = ("G",)
-    elif normalized in {"green creature", "green creatures"}:
-        fields["types_all"] = ("creature",)
-        fields["colors_all"] = ("G",)
-    elif normalized == "multicolored permanent":
-        fields["minimum_color_count"] = 2
-    elif normalized == "creature with flying":
-        fields["types_all"] = ("creature",)
-        fields["keywords_all"] = ("flying",)
-    elif normalized == "creature with a +1/+1 counter on it":
-        fields["types_all"] = ("creature",)
-        fields["state_predicate"] = PermanentStatePredicateSpec(
-            counter_name="+1/+1",
-            minimum_counter_count=1,
-        )
-    elif normalized == "permanent with oil counters on it":
-        fields["state_predicate"] = PermanentStatePredicateSpec(
-            counter_name="oil",
-            minimum_counter_count=1,
-        )
-    elif normalized in {"human creature", "human creatures"}:
-        fields["types_all"] = ("creature",)
-        fields["subtypes_all"] = ("human",)
-    elif normalized in {"non-human creature", "non-human creatures"}:
-        fields["types_all"] = ("creature",)
-        fields["excluded_subtypes"] = ("human",)
+    if zone == "graveyard":
+        fields["token"] = False
+    spec_fields = _QUALITY_QUERY_FIELDS.get(normalized)
+    if spec_fields is not None:
+        fields.update(spec_fields)
     else:
         subtype = _singular_quality(normalized)
         if subtype in LAND_SUBTYPES:
-            return ObjectQuerySpec(**fields,types_all=('land',),subtypes_all=(subtype,))
+            return ObjectQuerySpec(**fields, types_all=("land",), subtypes_all=(subtype,))
         subtype = (
             subtype
             if subtype in _NONCREATURE_SUBTYPES
@@ -485,147 +491,106 @@ def _numeric_creature_count_metric(value: str) -> CastReductionMetric | None:
             ObjectQuerySpec(zones=('battlefield',), types_all=('creature',), numeric_characteristic=predicate)),))
 
 
+_TURN_VALUE_COUNT_FACTS: Mapping[str, CastReductionTurnFact] = MappingProxyType(
+    {
+        "creature that died this turn": CastReductionTurnFact.CREATURE_DEATH_COUNT,
+        "spell your opponents have cast this turn": CastReductionTurnFact.OPPONENT_SPELL_CAST_COUNT,
+        "card you've drawn this turn": CastReductionTurnFact.CONTROLLER_CARD_DRAW_COUNT,
+        "card you've cycled or discarded this turn": CastReductionTurnFact.CONTROLLER_DISCARDED_COUNT,
+        "1 life you gained this turn": CastReductionTurnFact.CONTROLLER_LIFE_GAINED_AMOUNT,
+        "creature you attacked with this turn": CastReductionTurnFact.CONTROLLER_ATTACKED_CREATURE_COUNT,
+        "opponent you attacked this turn": CastReductionTurnFact.OPPONENTS_ATTACKED_COUNT,
+        "creature that attacked this turn": CastReductionTurnFact.CONTROLLER_ATTACKED_CREATURE_COUNT,
+        "permanent sacrificed this turn": CastReductionTurnFact.CONTROLLER_SACRIFICED_PERMANENT_COUNT,
+        "other spell cast this turn": CastReductionTurnFact.CONTROLLER_OTHER_SPELL_CAST_COUNT,
+        "1 life your opponents have lost this turn": CastReductionTurnFact.OPPONENT_LIFE_LOST_AMOUNT,
+    }
+)
+_CONTROLLER_CREATURE_STATE_COUNTS: Mapping[str, PermanentStatePredicateSpec] = MappingProxyType(
+    {
+        "attacking creature you control": _ATTACKING_CREATURE_PREDICATE,
+        "attacking creatures you control": _ATTACKING_CREATURE_PREDICATE,
+        "modified creature you control": PermanentStatePredicateSpec(modified=True),
+        "creature you control with a +1/+1 counter on it": _PLUS_ONE_COUNTER_PREDICATE,
+    }
+)
+_EXACT_OBJECT_COUNT_PARTS: Mapping[str, tuple[tuple[CastReductionQueryScope, str, str], ...]] = MappingProxyType(
+    {
+        "attacking creature": ((CastReductionQueryScope.ALL_ZONES, "creature", "battlefield"),),
+        "attacking creatures": ((CastReductionQueryScope.ALL_ZONES, "creature", "battlefield"),),
+        "cave you control and each cave card in your graveyard": (
+            (CastReductionQueryScope.CONTROLLER_ZONE, "Cave", "battlefield"),
+            (CastReductionQueryScope.CONTROLLER_ZONE, "Cave card", "graveyard"),
+        ),
+        "permanent you control with oil counters on it": (
+            (CastReductionQueryScope.CONTROLLER_ZONE, "permanent with oil counters on it", "battlefield"),
+        ),
+    }
+)
+_OBJECT_COUNT_PART_PATTERNS: tuple[tuple[str, tuple[tuple[CastReductionQueryScope, str], ...]], ...] = (
+    (
+        r"(?P<quality>.+?) you own in exile and in your graveyard",
+        ((CastReductionQueryScope.CONTROLLER_ZONE, "exile"), (CastReductionQueryScope.CONTROLLER_ZONE, "graveyard")),
+    ),
+    (r"(?P<quality>.+?) in your graveyard", ((CastReductionQueryScope.CONTROLLER_ZONE, "graveyard"),)),
+    (r"(?P<quality>.+?) on the battlefield", ((CastReductionQueryScope.ALL_ZONES, "battlefield"),)),
+    (r"(?P<quality>.+?) your opponents control", ((CastReductionQueryScope.OPPONENTS_COMBINED, "battlefield"),)),
+    (r"(?P<quality>.+?) you control", ((CastReductionQueryScope.CONTROLLER_ZONE, "battlefield"),)),
+)
+
+
 def _object_count_metric(value: str) -> CastReductionMetric | None:
     normalized = " ".join(value.casefold().split())
-    if normalized == 'counter among players and permanents':
+    if normalized == "counter among players and permanents":
         return CastReductionMetric(kind=CastReductionMetricKind.PUBLIC_COUNTER_TOTAL, schema_version=2)
     scalar = _scalar_count_metric(normalized) or _numeric_creature_count_metric(normalized)
     if scalar is not None:
         return scalar
-    queries: list[CastReductionObjectQuery] = []
-    turn_value = {
-        "creature that died this turn": CastReductionTurnFact.CREATURE_DEATH_COUNT,
-        "spell your opponents have cast this turn": CastReductionTurnFact.OPPONENT_SPELL_CAST_COUNT,
-        "card you've drawn this turn": CastReductionTurnFact.CONTROLLER_CARD_DRAW_COUNT,
-        "card you've cycled or discarded this turn": (
-            CastReductionTurnFact.CONTROLLER_DISCARDED_COUNT
-        ),
-        "1 life you gained this turn": (
-            CastReductionTurnFact.CONTROLLER_LIFE_GAINED_AMOUNT
-        ),
-        "creature you attacked with this turn": (
-            CastReductionTurnFact.CONTROLLER_ATTACKED_CREATURE_COUNT
-        ),
-        "opponent you attacked this turn": (
-            CastReductionTurnFact.OPPONENTS_ATTACKED_COUNT
-        ),
-        "creature that attacked this turn": (
-            CastReductionTurnFact.CONTROLLER_ATTACKED_CREATURE_COUNT
-        ),
-        "permanent sacrificed this turn": (
-            CastReductionTurnFact.CONTROLLER_SACRIFICED_PERMANENT_COUNT
-        ),
-        "other spell cast this turn": (
-            CastReductionTurnFact.CONTROLLER_OTHER_SPELL_CAST_COUNT
-        ),
-        "1 life your opponents have lost this turn": (
-            CastReductionTurnFact.OPPONENT_LIFE_LOST_AMOUNT
-        ),
-    }.get(normalized)
+    turn_value = _TURN_VALUE_COUNT_FACTS.get(normalized)
     if turn_value is not None:
         return CastReductionMetric(
             kind=CastReductionMetricKind.TURN_VALUE,
             turn_fact=turn_value,
             schema_version=2,
         )
-    if normalized in {"attacking creature", "attacking creatures"}:
-        parts = (
-            (
-                CastReductionQueryScope.ALL_ZONES,
-                "creature",
-                "battlefield",
-            ),
-        )
-    elif normalized in {
-        "attacking creature you control",
-        "attacking creatures you control",
-    }:
-        query = ObjectQuerySpec(
-            zones=("battlefield",),
-            types_all=("creature",),
-            state_predicate=PermanentStatePredicateSpec(attacking=True),
-        )
+    state_predicate = _CONTROLLER_CREATURE_STATE_COUNTS.get(normalized)
+    if state_predicate is not None:
         return CastReductionMetric(
             kind=CastReductionMetricKind.OBJECT_COUNT,
             queries=(
                 CastReductionObjectQuery(
                     CastReductionQueryScope.CONTROLLER_ZONE,
-                    query,
+                    ObjectQuerySpec(
+                        zones=("battlefield",),
+                        types_all=("creature",),
+                        state_predicate=state_predicate,
+                    ),
                 ),
             ),
             schema_version=2,
         )
-    elif normalized == "modified creature you control":
-        query = ObjectQuerySpec(
-            zones=("battlefield",),
-            types_all=("creature",),
-            state_predicate=PermanentStatePredicateSpec(modified=True),
-        )
-        return CastReductionMetric(
-            kind=CastReductionMetricKind.OBJECT_COUNT,
-            queries=(
-                CastReductionObjectQuery(
-                    CastReductionQueryScope.CONTROLLER_ZONE,
-                    query,
-                ),
-            ),
-            schema_version=2,
-        )
-    elif normalized == "creature you control with a +1/+1 counter on it":
-        query = ObjectQuerySpec(
-            zones=("battlefield",),
-            types_all=("creature",),
-            state_predicate=PermanentStatePredicateSpec(
-                counter_name="+1/+1",
-                minimum_counter_count=1,
-            ),
-        )
-        return CastReductionMetric(
-            kind=CastReductionMetricKind.OBJECT_COUNT,
-            queries=(
-                CastReductionObjectQuery(
-                    CastReductionQueryScope.CONTROLLER_ZONE,
-                    query,
-                ),
-            ),
-            schema_version=2,
-        )
-    elif normalized == "cave you control and each cave card in your graveyard":
-        parts = (
-            (CastReductionQueryScope.CONTROLLER_ZONE, "Cave", "battlefield"),
-            (CastReductionQueryScope.CONTROLLER_ZONE, "Cave card", "graveyard"),
-        )
-    elif normalized == "permanent you control with oil counters on it":
-        parts = ((CastReductionQueryScope.CONTROLLER_ZONE, "permanent with oil counters on it", "battlefield"),)
-    elif match := re.fullmatch(
-        r"(?P<quality>.+?) you own in exile and in your graveyard",
-        normalized,
-    ):
-        parts = tuple(
-            (CastReductionQueryScope.CONTROLLER_ZONE, match.group("quality"), zone)
-            for zone in ("exile", "graveyard")
-        )
-    elif match := re.fullmatch(r"(?P<quality>.+?) in your graveyard", normalized):
-        parts = ((CastReductionQueryScope.CONTROLLER_ZONE, match.group("quality"), "graveyard"),)
-    elif match := re.fullmatch(r"(?P<quality>.+?) on the battlefield", normalized):
-        parts = ((CastReductionQueryScope.ALL_ZONES, match.group("quality"), "battlefield"),)
-    elif match := re.fullmatch(r"(?P<quality>.+?) your opponents control", normalized):
-        parts = ((CastReductionQueryScope.OPPONENTS_COMBINED, match.group("quality"), "battlefield"),)
-    elif match := re.fullmatch(r"(?P<quality>.+?) you control", normalized):
-        parts = ((CastReductionQueryScope.CONTROLLER_ZONE, match.group("quality"), "battlefield"),)
-    else:
-        return None
+    parts = _EXACT_OBJECT_COUNT_PARTS.get(normalized)
+    if parts is None:
+        for pattern, targets in _OBJECT_COUNT_PART_PATTERNS:
+            if (match := re.fullmatch(pattern, normalized)) is not None:
+                quality = match.group("quality")
+                parts = tuple((scope, quality, zone) for scope, zone in targets)
+                break
+        if parts is None:
+            return None
+    is_attacking_any = normalized in {"attacking creature", "attacking creatures"}
+    queries: list[CastReductionObjectQuery] = []
     for scope, quality, zone in parts:
         query = _relative_query(scope, _quality_query(quality, zone=zone))
         if query is None:
             return None
-        if normalized in {"attacking creature", "attacking creatures"}:
+        if is_attacking_any:
             query = CastReductionObjectQuery(
                 scope,
                 ObjectQuerySpec(
                     zones=("battlefield",),
                     types_all=("creature",),
-                    state_predicate=PermanentStatePredicateSpec(attacking=True),
+                    state_predicate=_ATTACKING_CREATURE_PREDICATE,
                 ),
             )
         queries.append(query)
@@ -682,7 +647,8 @@ def self_spell_cost_reduction_handler(
 ) -> CastCostModifierTemplate | None:
     """Lower one source-pinned reduction for the spell carrying this line."""
 
-    from _quorune_rules_native import native_graveyard_type_cost_clause
+    from ..native_rules import native
+    native_graveyard_type_cost_clause = native.native_graveyard_type_cost_clause
 
     normalized = _without_ability_word(text)
     normalized = native_graveyard_type_cost_clause(normalized) or normalized
@@ -797,12 +763,11 @@ def self_spell_cost_reduction_handler(
         counted_dependencies = (*counted_dependencies, RECEIVER_UNION_CAPABILITY)
     return (
         "self-spell-cost-public-reduction-v1",
-        {
-            "handler_id": SELF_SPELL_COST_REDUCTION_HANDLER_ID,
-            "schema_version": 1,
-            "event": FIXED_SPELL_COST_REDUCTION_EVENT,
-            "reduction": specification.to_dict(),
-        },
+        descriptor_envelope(
+            SELF_SPELL_COST_REDUCTION_HANDLER_ID,
+            FIXED_SPELL_COST_REDUCTION_EVENT,
+            reduction=specification.to_dict(),
+        ),
         ((SELF_SPELL_COST_REDUCTION_CAPABILITY_ID, *counted_dependencies)
          if counted_dependencies else SELF_SPELL_COST_REDUCTION_CAPABILITY_ID),
     )

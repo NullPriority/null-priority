@@ -6,7 +6,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, replace
 
 
-import _quorune_rules_native as _native_codecs
+from .native_rules import native as _native_codecs
 
 ADDITIONAL_END_STEPS_FIELD = "additional_end_steps"
 END_STEP_INSTANCE_FIELD = "end_step_instance"

@@ -1,110 +1,73 @@
 import { BufferGeometry, Color, Float32BufferAttribute } from "three";
-import { hash, rad } from "./atlas/motionMath";
 
-type Point = [number, number];
-const offset = ([x,y]: Point, a:number, distance:number):Point =>
- [x+distance*Math.cos(a),y+distance*Math.sin(a)];
-
-// One low relief mesh underneath the cards. A leaf unfolds along the midrib,
-// revealing the seam and lighter upper blade before its buds appear.
+// Color combinations share one cached program, but have distinct topology,
+// palette, launch positions, wind and reveal times. No per-vertex CPU updates.
 export const growthProgram = {
- vertexShader:`
- attribute vec3 sprout;
- attribute vec3 pigment;
- varying vec3 rgb;
- uniform float time;
- void main(){
-   float born=sprout.z;
-   float open=smoothstep(born,born+.102,time);
-   float release=smoothstep(.64+born*.28,1.+born*.035,time);
-   vec2 p=mix(sprout.xy,position.xz,open*(1.-.92*release*release));
-   p.y+=.006*sin(p.x*16.+time*10.+born*5.)*open;
-   rgb=pigment*(.76+.32*open+.38*exp(-abs(time-born-.09)*12.));
-   gl_Position=projectionMatrix*modelViewMatrix*vec4(p.x,position.y,p.y,1.);
- }`,
- fragmentShader:`
- uniform float time;varying vec3 rgb;
- void main(){
-   gl_FragColor=vec4(rgb,1.-smoothstep(.73,1.,time));
-   #include <colorspace_fragment>
- }`
+ vertexShader: `
+  attribute vec3 sprout, pigment, clock;
+  uniform float time, seed, aspect, pressure, mirror, mass, steel;
+  uniform vec2 space;
+  varying vec3 rgb, local;
+  varying float opacity;
+  void main(){
+    float t=clamp((time-clock.x)/clock.y,0.,1.);
+    float growth=1.-pow(1.-t,2.3);
+    float fall=smoothstep(.59+clock.x*.26,1.,time);
+    float surge=sin(3.14159*t)*.115;
+    vec3 p=mix(sprout,position,growth*(1.-fall*.22)+surge);
+    p.x*=mirror;
+    // Heavy prints throw the material farther. The metal teeth kick
+    // a second time as the rack engages.
+    float kick=steel*smoothstep(.58,.71,mass)*sin(3.14159*clamp((time-.29)/.24,0.,1.));
+    float throwScale=.52+.55*mass+.13*kick;
+    vec2 rim=vec2(.5,aspect*.5);
+    p.xz=clamp(p.xz,-rim,rim)+(p.xz-clamp(p.xz,-rim,rim))*throwScale;
+    p.y*=.70+.46*mass+.37*kick;
+    float wind=sin(seed*9.43+p.x*3.52+time*6.71)+.38*sin(p.z*7.-time*11.);
+    float loose=clamp(length(p.xz-sprout.xz*vec2(mirror,1.))+p.y*.82,0.,1.);
+    float lift=clock.z*4.*t*(1.-t) + .047*loose*sin(4.9*t+time*7.)*(1.-fall);
+    p.y+=lift+loose*(.042*wind+fall*.14);
+    p.x+=loose*(.032*wind+fall*.09);
+    p.z+=loose*.022*cos(time*6.+p.x*4.2);
+    float room=mix(space.x,space.y,step(0.,p.x));
+    float beyond=max(abs(p.x)-.49,0.);
+    float side=1.-smoothstep(.42*aspect,.61*aspect,abs(p.z));
+    float displaced=beyond*(1.-room)*side;
+    p.x-=sign(p.x)*displaced;
+    p.y+=displaced*.67;
+    p.z+=displaced*.53*sign(p.z+.01);
+    float guard=1.-(1.-smoothstep(.35,.95,room))*side*smoothstep(.48,.64,abs(p.x));
+    p.xz+=normalize(p.xz+vec2(.0001))*(pressure-1.)*.11*loose;
+    float clearance=max(abs(p.x)-.5,abs(p.z)-aspect*.5);
+    float contact=smoothstep(0.,.18,t);
+    float spark=exp(-20.25*(t-.64)*(t-.64));
+    rgb=pigment*(1.+.39*spark)+vec3(.13,.115,.08)*spark;
+    opacity=contact*(1.-fall)*smoothstep(-.13,.021,clearance)*guard;
+    local=p;
+    gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);
+  }`,
+ fragmentShader: `
+  uniform float aspect;
+  uniform vec2 space;
+  varying vec3 rgb, local;
+  varying float opacity;
+  void main(){
+    vec3 n=cross(dFdx(local),dFdy(local));
+    n/=max(length(n),.0000001);
+    float side=abs(dot(n,normalize(vec3(-.32,.82,.41))));
+    float fresnel=pow(1.-abs(n.y),3.);
+    float tip=pow(max(0.,side),5.);
+    vec3 c=rgb*(.66+.51*side+.27*tip)+vec3(.061,.077,.093)*fresnel;
+    float lip=max(abs(local.x)-.51,abs(local.z)-aspect*.51);
+    float room=local.x>0.?space.y:space.x;
+    float sideCover=(1.-smoothstep(.29,.91,room))*(1.-smoothstep(.44,.63,abs(local.z)/aspect));
+    float mask=(1.-sideCover*smoothstep(.495,.585,abs(local.x)))*smoothstep(-.027,.036,lip);
+    gl_FragColor=vec4(c,opacity*mask);
+    #include <colorspace_fragment>
+  }`,
 };
 
-export function growIvy(seed:number,aspect:number,mixed:boolean){
- const xyz:number[]=[],origins:number[]=[],colors:number[]=[];
- const paint=new Color();
- let origin:Point=[0,0],start=0,level=.001;
- const vertex=(p:Point,col:string)=>{
-   xyz.push(p[0],level,p[1]);
-   origins.push(...origin,start);
-   paint.set(col);colors.push(paint.r,paint.g,paint.b);
- };
- const tri=(a:Point,b:Point,c:Point,ca:string,cb=ca,cc=ca)=>{
-   vertex(a,ca);vertex(b,cb);vertex(c,cc);
- };
- function stem(a:Point,b:Point,w:number,base:string,shine:string){
-   const theta=Math.atan2(b[1]-a[1],b[0]-a[0])+Math.PI*.5;
-   const l=offset(a,theta,w),r=offset(a,theta,-w),v=offset(b,theta,w*.87),u=offset(b,theta,-w*.87);
-   tri(l,r,u,shine,base,base);tri(l,u,v,shine,base,shine);
- }
- function blade(node:Point,angle:number,len:number,t:number,k:number){
-   level=.002;origin=node;start=t;
-   const tip=offset(node,angle,len),mid=offset(node,angle,len*.44);
-   const a=offset(mid,angle+1.47,len*.25),b=offset(mid,angle-1.36,len*.24);
-   const top=k>.65?"#badd50":k>.3?"#87c847":"#4dbe69";
-   const dark=k>.65?"#47721f":"#12462a";
-   tri(node,mid,a,"#103f18",top,"#578e27");
-   tri(a,mid,tip,"#578e27",top,"#ddf787");
-   tri(node,mid,b,"#13371b","#538b20",dark);
-   tri(b,mid,tip,dark,"#639731",top);
-   stem(node,tip,.0028,"#a7ce48","#eff595");
- }
- // Staggered fans around four sides, with roots tucked below the print.
- for(let i=0;i<18;i++){
-   const p=hash(seed+i*97),q=hash(seed+i*121);
-   const theta=rad*(i+q*.47)/18;
-   const r=.467/Math.max(Math.abs(Math.cos(theta)),Math.abs(Math.sin(theta))/aspect);
-   const base=offset([0,0],theta,r);
-   const span=(mixed?.62:1)*(.31+.22*p);
-   const turn=i%2?1:-1;
-   let at=base;
-   for(let s=1;s<=16;s++){
-     const f=s/16;
-     const a=theta+turn*(.12+1.16*f+1.65*f**4+.28*Math.sin(f*7.+p*4));
-     const next=offset(at,a,span/16);
-     origin=base;start=.012+.04*q+f*.25;level=.001;
-     stem(at,next,.013*(1-.71*f),"#313a13","#c0b848");
-     if(s===5||s===9||s===13){
-       const side=s===9?turn:-turn;
-       const fork=a+side*1.11;
-       const joint=offset(next,fork,span*.126);
-       const born=start+.02;
-       stem(next,joint,.006,"#526818","#c7d660");
-       blade(next,a-side*.88,span*(.35-.14*f),born,q);
-       blade(joint,fork+.45,span*.21,born+.033,p);
-       blade(joint,fork-.54,span*.18,born+.044,q);
-     }
-     if(s===16){
-       blade(next,a,span*.163,.31+.07*p,p);
-       if(q>.31){
-         origin=next;start=.37+.064*p;
-         for(let k=0;k<6;k++){
-           const phi=k*rad/6;
-           tri(next,offset(next,phi,span*.068),offset(next,phi+rad/6,span*.068),"#fffacb","#f9ce44","#ffe696");
-         }
-       }
-     }
-     at=next;
-   }
- }
- const geo=new BufferGeometry();
- for(const [name,values] of [["position",xyz],["sprout",origins],["pigment",colors]] as const)
-   geo.setAttribute(name,new Float32BufferAttribute(values,3));
- return geo;
-}
-
-// Broken cedar profile. Outer bark and exposed pale fibres are separate
-// longitudinal facets. A pair of these initially travels as a single piece.
+// Tapered bark fragments under the growing green branches.
 export function cedarChip(){
  const geo=new BufferGeometry(),xyz:number[]=[],colors:number[]=[];
  const cuts=[[-.92,-.25,-.4],[-1.17,-.13,-.13],[-1,.21,.06],[-.81,.24,.39],[-.91,-.25,.31]];

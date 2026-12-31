@@ -6,6 +6,7 @@ from contextvars import ContextVar
 
 from ..replacement.immutable import thaw_value
 from ..source_entry_cast_information import EntryCastInformation
+from .rdup_5_common import is_closed_native_program
 
 
 CAPABILITY = "trigger.event.unpaid_creature_entry_group"
@@ -190,11 +191,7 @@ def graveyard_copy_program_dependencies(program):
 
 
 def is_closed_graveyard_copy_program(program):
-    try:
-        required = graveyard_copy_program_dependencies(program)
-    except (TypeError, ValueError, KeyError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_native_program(graveyard_copy_program_dependencies, program)
 
 
 def graveyard_copy_members(context, *, controller, excluded_id):

@@ -2,12 +2,10 @@
 
 use pyo3::exceptions::{PyKeyError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::{PyBool, PyDict, PyList, PySet, PyTuple};
+use pyo3::types::{PyBool, PyDict, PyList, PySet};
 
 use crate::python_affected_sacrifice_alternative::AffectedSacrificeAlternative as Affected;
-use crate::python_fixed_effect_payment_spec::{
-    decode, frozen, integer, none, rule, spec, text, thaw,
-};
+use crate::python_fixed_effect_payment_spec::{decode, frozen, integer, none, spec, thaw};
 use crate::python_fixed_payment_shapes::decline_branch_is_closed;
 use crate::python_scalar_bridge::{
     Value, attr, call, dict_copy, exact_fields, exact_int, fields, get, map, sequence, string,

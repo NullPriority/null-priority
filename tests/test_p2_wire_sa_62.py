@@ -4,7 +4,6 @@ from __future__ import annotations
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
-import os
 from pathlib import Path
 import unittest
 
@@ -39,42 +38,13 @@ from quorune.rules.p2_sa_62 import (
     tenuous_truce_should_sacrifice,
 )
 from common import resolve_pinned_card_db
-from capability_registry_fixture import (
-    promote_fragment_capabilities,
-    without_capabilities_preserving_missing_dependencies,
-)
+from capability_registry_support import registry_with_fragment_caps_from_path, registry_without_caps
+from session_fixture_support import all_face_blockers as _all_blockers
+from runtime_assertion_support import assert_p2_wire_exact_and_fail_closed
 
 PINNED_DB = resolve_pinned_card_db()
 FRAGMENT_PATH = (Path(__file__).resolve().parent / "fixtures" / "cap-fragments" / "P2_wire_sa_62_capabilities.json")
 PROFILE = "commander_review"
-
-
-def _load_raw_registry() -> dict:
-    return read_capability_registry_document(Path("quorune/rules/capability-registry.json"))
-
-
-def _registry_with_fragment_caps(base: CapabilityRegistry) -> CapabilityRegistry:
-    return promote_fragment_capabilities(
-        base, _load_raw_registry(),
-        json.loads(FRAGMENT_PATH.read_text(encoding="utf-8")),
-        registry_type=CapabilityRegistry,
-    )
-
-
-def _registry_without(base: CapabilityRegistry, *cap_ids: str) -> CapabilityRegistry:
-    removed = set(cap_ids)
-    return without_capabilities_preserving_missing_dependencies(
-        base, _load_raw_registry(), removed, registry_type=CapabilityRegistry,
-    )
-
-
-def _all_blockers(ir) -> set[str]:
-    return {
-        blocker
-        for face in ir.faces
-        for residual in face.residuals
-        for blocker in residual.blockers
-    }
 
 
 class P2WireSa62Tests(unittest.TestCase):
@@ -82,7 +52,7 @@ class P2WireSa62Tests(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.db = CardDatabase(PINNED_DB)
         cls.base_reg = load_default_capability_registry()
-        cls.reg_with_caps = _registry_with_fragment_caps(cls.base_reg)
+        cls.reg_with_caps = registry_with_fragment_caps_from_path(cls.base_reg, read_capability_registry_document(Path("quorune/rules/capability-registry.json")), FRAGMENT_PATH)
 
     def _assert_exact_and_fail_closed(
         self,
@@ -92,39 +62,12 @@ class P2WireSa62Tests(unittest.TestCase):
         expected_node_count: int,
         preserved_templates: dict[int, str] | None = None,
     ) -> None:
-        card = self.db.lookup(card_name)
-
-        ir = compile_oracle_card(card, capability_registry=self.reg_with_caps, capability_profile=PROFILE)
-        self.assertEqual(ir.status, "exact", f"{card_name} expected exact, got {ir.status} ({ir.material_residuals})")
-        self.assertEqual(len(ir.material_residuals), 0)
-        face = ir.faces[0]
-        self.assertTrue(face.exact)
-        self.assertEqual(len(face.nodes), expected_node_count)
-        if preserved_templates:
-            for idx, tpl in preserved_templates.items():
-                self.assertEqual(face.nodes[idx].template_id, tpl)
-                self.assertTrue(face.nodes[idx].exact)
-                self.assertTrue(face.nodes[idx].lowerable)
-
-        progs = generated_programs(
-            self.db,
-            card,
-            capability_registry=self.reg_with_caps,
-            capability_profile=PROFILE,
+        assert_p2_wire_exact_and_fail_closed(
+            self, card_name, self.db.lookup(card_name), cap_ids,
+            expected_node_count=expected_node_count, preserved_templates=preserved_templates,
+            compile_fn=compile_oracle_card, generated_programs_fn=generated_programs,
+            registry_without_fn=registry_without_caps, all_blockers_fn=_all_blockers, capability_profile=PROFILE,
         )
-        self.assertIsInstance(progs, list)
-
-        for cap_id in cap_ids:
-            stripped = _registry_without(self.reg_with_caps, cap_id)
-            bad_ir = compile_oracle_card(card, capability_registry=stripped, capability_profile=PROFILE)
-            self.assertNotEqual(bad_ir.status, "exact")
-            self.assertIn(f"capability:missing:{cap_id}", _all_blockers(bad_ir))
-
-        none_ir = compile_oracle_card(card, capability_registry=None, capability_profile=PROFILE)
-        self.assertNotEqual(none_ir.status, "exact")
-        none_blockers = _all_blockers(none_ir)
-        for cap_id in cap_ids:
-            self.assertIn(f"capability:{cap_id}", none_blockers)
 
     def test_p2_wire_sa_62_tamiyo_exact_and_fail_closed(self) -> None:
         self._assert_exact_and_fail_closed(
@@ -296,15 +239,35 @@ class P2WireSa62Tests(unittest.TestCase):
             resolve_aether_refinery_activation("p1", current_energy=0, refinery_count=1, energy_to_pay=5)
 
     def test_p2_wire_sa_62_aetherstorm_roc_exact_and_fail_closed(self) -> None:
-        self._assert_exact_and_fail_closed(
-            "Aetherstorm Roc",
-            (CAP_AETHERSTORM_ROC_ATTACK,),
-            expected_node_count=3,
-            preserved_templates={
-                0: "printed-keyword-list-v1",
-                1: "fixed-counter-creature-entry-trigger-v1",
-            },
-        )
+        card = self.db.lookup("Aetherstorm Roc")
+        ir = compile_oracle_card(card, capability_registry=self.base_reg, capability_profile=PROFILE)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        nodes = ir.faces[0].nodes
+        self.assertEqual(3, len(nodes))
+        self.assertTrue(all(n.lowerable and n.exact and not n.residual_ids for n in nodes))
+        self.assertEqual("printed-keyword-list-v1", nodes[0].template_id)
+        self.assertEqual("fixed-counter-creature-entry-trigger-v1", nodes[1].template_id)
+        self.assertEqual("fixed-counter-source-attacks-trigger-v1", nodes[-1].template_id)
+        self.assertIn(CAP_AETHERSTORM_ROC_ATTACK, nodes[-1].capability_dependencies)
+        programs = generated_programs(self.db, card, capability_registry=self.base_reg, capability_profile=PROFILE)
+        self.assertEqual(3, len(programs))
+        missing = registry_without_caps(self.base_reg, CAP_AETHERSTORM_ROC_ATTACK, normalize_dependencies=True)
+        denied = compile_oracle_card(card, capability_registry=missing, capability_profile=PROFILE)
+        self.assertTrue(all(n.exact for n in denied.faces[0].nodes[:-1]))
+        self.assertFalse(denied.faces[0].nodes[-1].exact)
+        blockers = {b for r in denied.faces[0].residuals for b in r.blockers}
+        self.assertIn("capability:missing:" + CAP_AETHERSTORM_ROC_ATTACK, blockers)
+        unregistered = compile_oracle_card(card, capability_registry=None, capability_profile=PROFILE)
+        # Without a registry the generic trigger gate reports untrusted mechanics.
+        self.assertNotEqual("exact", unregistered.status)
+        attack = unregistered.faces[0].nodes[-1]
+        self.assertEqual(nodes[-1].template_id, attack.template_id)
+        self.assertFalse(attack.exact)
+        self.assertTrue(attack.residual_ids)
+        attack_blockers = {b for r in unregistered.material_residuals
+                           if r.residual_id in attack.residual_ids for b in r.blockers}
+        self.assertLessEqual({"mechanic:fixed-counter-event-trigger", "mechanic:fixed-optional-mana-payment"},
+                             attack_blockers)
 
     def test_p2_wire_sa_62_aetherstorm_roc_rulings(self) -> None:
         # Ruling 2016-09-20: if chosen target becomes illegal, entire ability fizzles and cannot pay {E}{E}.

@@ -10,11 +10,9 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 import test_match_outcome_rules as outcome_witnesses
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.model import GameState
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.evidence import validate_capability_evidence_index
 from quorune.rules.evidence_storage import read_evidence_document
 from quorune.rules.match_outcome_restrictions import current_match_outcome_restrictions
@@ -24,6 +22,7 @@ from quorune.rules.turn_match_outcome_protection import (
 from quorune.turn_match_outcome_model import TURN_OUTCOME_FIELD, ResolvedTurnMatchOutcomeProtection
 from scripts.build_test_database import build_fixture_database
 from scripts.update_capability_evidence import build_index, discover_tests
+from fixture_db_support import attach_fixture_db_deck
 
 
 class TurnMatchOutcomeProtectionTests(InheritedNativeFixture, unittest.TestCase):
@@ -32,11 +31,13 @@ class TurnMatchOutcomeProtectionTests(InheritedNativeFixture, unittest.TestCase)
 
     @classmethod
     def use_database(cls, path):
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Turn protection witnesses", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+        attach_fixture_db_deck(
+            cls,
+            path,
+            'Turn protection witnesses',
+            commander='Isamaru, Hound of Konda',
+            land='Plains',
+        )
 
     @classmethod
     def setUpClass(cls):

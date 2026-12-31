@@ -14,7 +14,7 @@ from quorune.errors import GameRuleError
 from quorune.runtime import GameActorClosed, GameActorUnavailable
 
 from .game_reconnect_presence import HumanGameSeat, current_human_game_seats
-from .request_auth import StrictModel, _bearer, _csrf, _guest, _runtime, _translate_store_error
+from .request_auth import StrictModel, _bearer, _csrf, _guest, _runtime, _translate_store_error, private_no_store
 from .store import StoreForbidden, StoreNotFound
 from .table_emotes import _EmoteRuntime, _GameID, _human_sender
 
@@ -58,7 +58,7 @@ class ConsultationPost(ChatPost):
 
 async def _consultation(runtime, game_id, guest_id, request, response, body=None):
     """Seat-only ephemeral delivery. Never publish via table history or Codex mentions."""
-    response.headers["Cache-Control"] = "private, no-store"
+    private_no_store(response)
     try:
         sender = _sender(runtime, game_id, guest_id)
         actor = await runtime.actor(game_id)
@@ -107,7 +107,7 @@ def register_table_chat_routes(app: FastAPI) -> None:
         game_id: _GameID, response: Response, guest: dict[str, Any] = Depends(_guest),
         runtime: _EmoteRuntime = Depends(_runtime),
     ) -> dict[str, Any]:
-        response.headers["Cache-Control"] = "private, no-store"
+        private_no_store(response)
         try:
             _sender(runtime, game_id, guest["guest_id"])
             active = runtime.store.game_row(game_id)["status"] in {"active", "paused"}
@@ -121,7 +121,7 @@ def register_table_chat_routes(app: FastAPI) -> None:
         game_id: _GameID, body: ChatPost, request: Request, response: Response,
         guest: dict[str, Any] = Depends(_guest), runtime: _EmoteRuntime = Depends(_runtime),
     ) -> dict[str, Any]:
-        response.headers["Cache-Control"] = "private, no-store"
+        private_no_store(response)
         guest_id = guest["guest_id"]
         target, message = body.addressed_message()
         try:

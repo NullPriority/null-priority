@@ -257,3 +257,30 @@
     align-self: stretch;
   }
 }
+
+/* Keep the tabletop form palette consistent with the surrounding dock. */
+.game-shell[data-tabletop] .decision-panel .choice-field,
+.game-shell[data-tabletop] .decision-panel :is(select, textarea, input:not([type=checkbox],[type=radio])) {
+  background-color: var(--surface-raised);
+  border-color: var(--line-strong);
+  color: var(--ink);
+}
+.game-shell[data-tabletop] .decision-panel :is(input,select,textarea):focus-visible {
+  outline: 2px solid var(--accent);
+  box-shadow: none;
+}
+.game-shell[data-tabletop] .adaptive-decision-surface > .decision-panel {
+  background-color: var(--surface);
+  border-color: var(--line);
+}
+.game-shell[data-tabletop] [data-meridian-rail] :is(.card-inspector-panel,.activity-panel,.stack-panel) {
+  background-color: var(--surface);
+}
+.game-shell[data-tabletop] [data-meridian-rail] :is(.inspector-text,select,textarea) {
+  background-color: var(--surface-raised);
+  color: var(--ink);
+}
+.game-shell[data-tabletop] [data-meridian-rail] .stack-row.resolves-next {
+  background-color: #223942;
+  border-color: var(--accent);
+}

@@ -6,6 +6,7 @@ import re
 
 from .library_selection import LibrarySelectionObjectIdentity
 from .shared_type_library_model import (
+    LAND_COUNT_REVEAL_VERSION,
     SHARED_TYPE_LIBRARY_OPERATION, SHARED_TYPE_PLAY_MECHANIC,
     SharedCreatureTypeComparison, SharedTypeLibraryResult,
 )
@@ -13,11 +14,24 @@ from ..replacement.immutable import FrozenMap, thaw_value
 
 
 PLAY_STAGE = "play"
+PUT_LAND_STAGE = "put_revealed_land"
+DRAW_STAGE = "draw_if_still_top"
 _EFFECT_FIELDS = {"op", "player", "result", "_shared_type_stage", "_top", "_comparison"}
 _REVEAL_CAST_EFFECT_FIELDS = {
     "op", "player", "result", "_shared_type_stage", "_revealed_identity", "_stack_label",
 }
 _OFFER_FIELDS = {"_stack_ref", "_options_fingerprint"}
+
+
+def revealed_top_followup_identity(effect, *, actor, stack_ref):
+    if (not isinstance(effect, Mapping) or set(effect) != _REVEAL_CAST_EFFECT_FIELDS | {"_stack_ref"}
+            or effect["op"] != SHARED_TYPE_LIBRARY_OPERATION or effect["player"] != actor
+            or effect["_shared_type_stage"] not in (PUT_LAND_STAGE, DRAW_STAGE)
+            or not stack_ref or effect["_stack_ref"] != stack_ref
+            or type(effect["_stack_label"]) is not str or not effect["_stack_label"]
+            or SharedTypeLibraryResult.from_dict(effect["result"]).schema_version != LAND_COUNT_REVEAL_VERSION):
+        raise ValueError("The revealed-top follow-up lost its original stack instruction")
+    return LibrarySelectionObjectIdentity.from_dict(effect["_revealed_identity"])
 
 
 def revealed_shared_type_card(effect, *, actor, issued_stack=None):

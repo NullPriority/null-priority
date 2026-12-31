@@ -2,7 +2,6 @@ from __future__ import annotations
 
 """Typed cast-or-graveyard choice for a discarded Madness card."""
 
-import hashlib
 from dataclasses import dataclass
 from typing import Any, Mapping
 
@@ -12,10 +11,10 @@ from ..cast_lifecycles import (
     FixedCastLifecycleSpec,
 )
 from ..madness import MADNESS_CAPABILITY_ID, MADNESS_CHOICE_OPERATION
-from ..replacement.immutable import FrozenMap, thaw_value
+from ..replacement.immutable import FrozenMap
 from ..semantic_runtime.context import SemanticSourceContext
 from ..semantic_runtime.intents import MadnessChoiceIntent
-from ..util import stable_json
+from .choice_row_helpers import options_fingerprint
 from .context import SemanticChoiceContext, SemanticChoiceQuery
 from .model import (
     ScalarChoice,
@@ -25,12 +24,6 @@ from .model import (
     SemanticChoicePreparation,
 )
 from .model import intent_completion, requested_preparation
-
-
-def _options_fingerprint(options: tuple[Mapping[str, Any], ...]) -> str:
-    return hashlib.sha256(
-        stable_json([thaw_value(option) for option in options]).encode()
-    ).hexdigest()
 
 
 def _spec(value: Any) -> FixedCastLifecycleSpec:
@@ -113,7 +106,7 @@ class MadnessCastChoiceHandler:
                     "_source_logical_object_id": (
                         context.source_logical_object_id
                     ),
-                    "_options_fingerprint": _options_fingerprint(options),
+                    "_options_fingerprint": options_fingerprint(options),
                 }
             ),
         )
@@ -127,7 +120,7 @@ class MadnessCastChoiceHandler:
         effect = continuation.effect
         spec = _spec(effect.get("madness"))
         options = tuple(query.authorized_cast_options())
-        if _options_fingerprint(options) != effect.get("_options_fingerprint"):
+        if options_fingerprint(options) != effect.get("_options_fingerprint"):
             raise SemanticChoiceError("Madness cast options changed")
         choice = str(response.get("choice") or "")
         legal = {"decline", "cast"} if options else {"decline"}

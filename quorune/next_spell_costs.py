@@ -4,9 +4,109 @@ from __future__ import annotations
 from .continuous_effect_model import ContinuousEffectDuration
 from .next_spell_cost_model import (
     NEXT_TURN_SPELL_COST_VERSION, NEXT_ELIGIBLE_FREE_VERSION, ResolvedNextSpellCostReduction, validate_next_spell_cost_instruction,
+    UNDAUNTED_GRANT_VERSION, UNDAUNTED_SUBJECTS,
 )
 from .cast_cost_modifiers import CastCostAffectedController,PublicCastCostModifierSpec
 from .object_query import object_matches_query,object_query_result
+
+
+def _undaunted_component():
+    from .continuous_effect_model import ContinuousOperation, Layer
+    from .continuous_effect_state import ResolutionContinuousComponent
+
+    return ResolutionContinuousComponent(Layer.ABILITY, "6", (ContinuousOperation("add_ability", "Undaunted"),))
+
+
+def _grant_undaunted(host, actor, source):
+    """Give the two next-match windows one resolution identity, not a locked price."""
+    from .continuous_effect_state import PendingNextSpellEffect, register_pending_next_spell_effect
+    from .errors import GameRuleError
+    from .next_spell_cost_model import UNDAUNTED_GRANT_CAPABILITY
+    from .rules.temporary_cast_restrictions import temporary_cast_runtime_dependencies
+
+    item = next((entry for entry in host.state.stack if entry.ref == source.stack_ref), None)
+    program = host.semantics.get(item.semantic_key) if item and item.semantic_key else None
+    if (source.object_id is None or source.logical_object_id is None or program is None
+            or item.kind not in {"triggered_ability", "triggered_ability_copy"}
+            or item.controller != actor or item.context.get("currently_resolving") is not True
+            or item.source_object_id != source.object_id
+            or item.context.get("source_logical_object_id") != source.logical_object_id
+            or not host.semantic_program_is_current_trusted(program)
+            or UNDAUNTED_GRANT_CAPABILITY not in temporary_cast_runtime_dependencies(program)):
+        raise GameRuleError("Next-spell Undaunted requires its original resolving trigger")
+    stamp = host._next_zone_timestamp()
+    group = f"undaunted:{source.stack_ref}:{stamp}"
+    for index, query in enumerate(UNDAUNTED_SUBJECTS):
+        register_pending_next_spell_effect(host, PendingNextSpellEffect(
+            effect_id=f"{group}:{index}", source_id=source.stack_ref, timestamp=stamp, controller=actor,
+            spell_query=query, components=(_undaunted_component(),), carry_to_permanent=False,
+            created_turn_sequence=host.state.turn_sequence,
+        ))
+    host._log(actor, "casting.next_undaunted.created",
+              "The next artifact creature spell and the next Spacecraft spell gain undaunted this turn.",
+              {"source": source.stack_ref}, importance=1)
+    return group
+
+
+def _undaunted_group(entry, seat):
+    if not entry.effect_id.startswith("undaunted:"):
+        if any(op.op == "add_ability" and op.value == "Undaunted"
+               for component in entry.components for op in component.operations):
+            raise ValueError("Undaunted has no authenticated next-spell grant")
+        return None
+    group = f"undaunted:{entry.source_id}:{entry.timestamp}"
+    if (entry.controller != seat or entry.duration is not ContinuousEffectDuration.UNTIL_END_OF_TURN
+            or entry.carry_to_permanent or not entry.consume_on_match
+            or entry.components != (_undaunted_component(),)
+            or entry.spell_query not in UNDAUNTED_SUBJECTS
+            or entry.effect_id != f"{group}:{UNDAUNTED_SUBJECTS.index(entry.spell_query)}"):
+        raise ValueError("Invalid pending Undaunted subject or grant")
+    return group
+
+
+def _unique_spell_grants(entries, seat):
+    """One spell can be both subjects of a single resolution (CR 611.2f)."""
+    seen = set()
+    for entry in entries:
+        group = _undaunted_group(entry, seat)
+        if group is not None:
+            if group in seen:
+                continue
+            seen.add(group)
+        yield entry
+
+
+def attach_reserved_spell_grants(reservation, host, proposal, card, *, consume):
+    """Attach each ability once. Consume every matched window, including overlaps."""
+    unique = tuple(_unique_spell_grants(reservation.effects, proposal.seat))
+    if len(unique) == len(reservation.effects):
+        return reservation.attach(host, proposal, card, consume=consume)
+    from .continuous_effect_state import attach_pending_next_spell_effects
+
+    attached = attach_pending_next_spell_effects(host, proposal.seat, card, unique, consume=False)
+    if consume:
+        reservation.consume(host, proposal)
+    return attached
+
+
+def _undaunted_prices(host, seat, card, cast_type_line, face_down_method):
+    from .continuous_effect_state import PENDING_NEXT_SPELL_EFFECTS_WINDOW, pending_next_spell_effects
+
+    if PENDING_NEXT_SPELL_EFFECTS_WINDOW not in host.state.players[seat].stats:
+        return ()
+    grants = tuple(e for e in pending_next_spell_effects(host.state, seat) if _undaunted_group(e, seat))
+    if not grants:
+        return ()
+    from .rules.casting.source_placement import prospective_cost_spell_row
+    from .self_cast_reductions import CastReductionMetric, CastReductionMetricKind, cast_reduction_multiplier
+
+    row = prospective_cost_spell_row(host, seat, card, cast_type_line=cast_type_line,
+                                     face_down_method=face_down_method)
+    matches = (e for e in grants if object_matches_query(row, e.spell_query))
+    count = cast_reduction_multiplier(host, seat, CastReductionMetric(kind=CastReductionMetricKind.OPPONENT_COUNT))
+    return tuple(PublicCastCostModifierSpec(CastCostAffectedController.SOURCE_CONTROLLER,
+                                            (e.spell_query,), -count)
+                 for e in _unique_spell_grants(matches, seat) if count)
 
 
 def apply_next_spell_cost_reduction(host,effect,*,actor,reason,operation=None):
@@ -15,6 +115,8 @@ def apply_next_spell_cost_reduction(host,effect,*,actor,reason,operation=None):
     query,_=validate_next_spell_cost_instruction(public,resolved=True)
     host._require_seat(actor,in_game=True)
     source=resolution_effect_source(host,effect)
+    if public["schema_version"] == UNDAUNTED_GRANT_VERSION:
+        return _grant_undaunted(host, actor, source)
     next_turn = public['schema_version'] == NEXT_TURN_SPELL_COST_VERSION
     pending=ResolvedNextSpellCostReduction(host._next_ref('NC'),source.stack_ref,
         host._next_zone_timestamp(),actor,query,public['amount'],schema_version=public['schema_version'],
@@ -55,9 +157,10 @@ def matching_next_spell_cost_reductions(host,seat,card,cast_type_line=None,face_
 
 
 def active_next_spell_cost_reductions(host,seat,card,cast_type_line=None,face_down_method=None):
-    return tuple(PublicCastCostModifierSpec(CastCostAffectedController.SOURCE_CONTROLLER,
+    ordinary = tuple(PublicCastCostModifierSpec(CastCostAffectedController.SOURCE_CONTROLLER,
         (effect.spell_query,),-effect.amount)
         for effect in matching_next_spell_cost_reductions(host,seat,card,cast_type_line,face_down_method) if effect.amount)
+    return ordinary + _undaunted_prices(host, seat, card, cast_type_line, face_down_method)
 
 
 def next_eligible_free_base_options(host, seat, card, *, cast_type_line, has_mana_x, x_value, commander_tax):

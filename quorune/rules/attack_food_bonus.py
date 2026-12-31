@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
-from ..continuous_effect_state import ResolutionEffectSource, matching_battlefield_objects
+from ..continuous_effect_state import matching_battlefield_objects
+from .scope_store_common import resolving_stack_item
 from ..object_predicate import ObjectQuerySpec, PermanentStatePredicateSpec
 from ..public_history_query_model import controller_food_entry_query, matching_public_history_events
 from ..replacement.immutable import FrozenMap
@@ -86,8 +87,7 @@ def attack_food_stats_program_dependencies(program):
 def resolve_attack_food_stats(host, effect, *, actor):
     """Read one source-bound Food fact and one current attacking snapshot."""
     validate_attack_food_stats_effect(effect, resolved=True)
-    source = ResolutionEffectSource.from_effect(effect)
-    trigger = next((item for item in host.state.stack if item.ref == source.stack_ref), None)
+    source, trigger = resolving_stack_item(host, effect)
     if (
         trigger is None or trigger.kind != "triggered_ability" or trigger.controller != actor
         or trigger.context.get("currently_resolving") is not True

@@ -587,7 +587,6 @@ class TurnStepOwner:
         if first.kind == "combat":
             return _COMBAT_START_INDEX
         if first.kind == "main":
-            self.state.inserted_main_phase_count += 1
             return _COMBAT_END_INDEX
         if extra is None or not extra.pending:
             raise StateInvariantError("The additional beginning phase lost its canonical queue")
@@ -630,7 +629,7 @@ class TurnStepOwner:
             from .turn_skip_replacements import schedule_skip_then_lose_life
             return schedule_skip_then_lose_life(self._host, seat, spec.boundary, spec.amount)
         seat = self.turn_anchor(seat)
-        if spec.scope is TurnSkipScope.THIS_TURN and (
+        if spec.scope.binds_current_turn and (
             self.state.active_player is None
             or seat not in TeamCombat.turn_members(self.state, self.state.active_player)
         ):
@@ -642,7 +641,7 @@ class TurnStepOwner:
         if previous is None:
             grant = ScheduledTurnSkip(
                 self._host._next_ref("TS"), seat, spec,
-                self.state.turn_sequence if spec.scope is TurnSkipScope.THIS_TURN else None,
+                self.state.turn_sequence if spec.scope.binds_current_turn else None,
             )
             self.state.scheduled_turn_skips.append(grant)
         else:
@@ -656,7 +655,7 @@ class TurnStepOwner:
         return grant
 
     def consume_skip(self, grant: ScheduledTurnSkip) -> None:
-        if grant.spec.scope is TurnSkipScope.ALL_OF_NEXT_TURN:
+        if grant.spec.scope.repeats:
             return
         index = self.state.scheduled_turn_skips.index(grant)
         if grant.spec.count == 1:
@@ -667,14 +666,23 @@ class TurnStepOwner:
             )
 
     def _departure_expiry_players(self) -> frozenset[str]:
-        players = next_turn_expiry_players(self.state)
+        from .rules.extra_turn_player_protection import (
+            PROTECTION_FROM_PLAYERS_UNTIL_NEXT_TURN_KEY,
+        )
+
+        players = set(next_turn_expiry_players(self.state))
+        players.update(
+            seat
+            for seat, record in self.state.players.items()
+            if PROTECTION_FROM_PLAYERS_UNTIL_NEXT_TURN_KEY in (getattr(record, "stats", None) or ())
+        )
         if self.state.departed_turn_boundary_version == 1:
             from .turn_history import departed_last_turn_players
-            players = players.union(departed_last_turn_players(self.state))
-            players = players.union(
+            players.update(departed_last_turn_players(self.state))
+            players.update(
                 designation.player for card in self.state.cards.values() for designation in card.goaded_by
             )
-        return players
+        return frozenset(players)
 
     def retire_departed_turns(self, seat: str) -> None:
         retain_boundary = seat in self._departure_expiry_players()
@@ -696,7 +704,12 @@ class TurnStepOwner:
         if skip is not None:
             self.consume_skip(skip)
         else:
+            from .rules.extra_turn_player_protection import (
+                expire_player_protection_from_players,
+            )
+
             expire_next_turn_continuous_effects(self.state, seat, departed_turn=True)
+            expire_player_protection_from_players(self.state, seat)
             expire_next_turn_damage_modifiers(self.state, seat)
             if self.state.departed_turn_boundary_version == 1:
                 from .turn_history import expire_last_turn
@@ -722,7 +735,9 @@ class TurnStepOwner:
         previous = self.state.last_normal_turn_player
         expiry_players = self._departure_expiry_players() if self.state.eliminated_players else frozenset()
         if previous is not None and expiry_players.intersection(self.state.eliminated_players):
-            seats = self.state.turn_order
+            from .turn_direction import directed_roster
+
+            seats = directed_roster(self.state)
             for seat in apnap_participants(seats, seats, previous)[1:]:
                 if seat == entry.player or self.state.players[seat].in_game:
                     break
@@ -820,7 +835,13 @@ class TurnStepOwner:
         self.state.current_turn = entry
         self.state.active_player = entry.player
         self.state.reset_upkeep_completion()
+        from .rules.extra_turn_player_protection import (
+            expire_player_protection_from_players,
+        )
+
         expire_next_turn_continuous_effects(self.state, entry.player)
+        for member in TeamCombat.turn_members(self.state, entry.player):
+            expire_player_protection_from_players(self.state, member)
         self.state.turn_sequence += 1
         if getattr(self.state, "planar_table", None) is not None and self.state.started:
             self.state.planar_table = self.state.planar_table.begin_turn(self.state)
@@ -918,7 +939,12 @@ class TurnStepOwner:
 
     def _enter_scheduled_main(self, phase: str, step: str) -> None:
         schedule = self.state.main_phase_combat_schedule
-        if (phase, step) == (POSTCOMBAT_MAIN, "main") and schedule is not None and schedule.active_phase == POSTCOMBAT_MAIN:
+        queue = self.state.main_phase_extra_combats
+        if (phase, step) == (POSTCOMBAT_MAIN, "main") and (
+            schedule is not None and schedule.active_phase == POSTCOMBAT_MAIN
+            or queue is not None and queue.engaged and queue.reached_added_main
+        ):
+            # Count only real entries. A proposed inserted main can itself be skipped.
             self.state.inserted_main_phase_count += 1
         if (phase, step) == (POSTCOMBAT_MAIN, "main") and self.state.delayed_triggers:
             from .rules.main_phase_combat_runtime import pending_second_main_grants
@@ -1165,6 +1191,11 @@ class TurnStepOwner:
         self._host._complete_draw_step_entry(active)
 
     def _expire_boundary(self, duration: ContinuousEffectDuration) -> None:
+        if duration is ContinuousEffectDuration.UNTIL_END_OF_COMBAT and self.state.delayed_triggers:
+            from .rules.delayed_counter_shapes import WATCH_FIELD, expire_combat_counters
+
+            if any(WATCH_FIELD in row.condition for row in self.state.delayed_triggers):
+                expire_combat_counters(self._host)
         from .continuous_effect_state import consume_continuous_effects
 
         expired = [

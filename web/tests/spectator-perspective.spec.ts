@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Response } from "@playwright/test";
-import { castOffer, clickMove, driveTo, evidence, projectedPacket, startPlaytestPod } from "./support/playtest";
-import { completeCastGesture } from "./support/startup";
+import { castOffer, clickMove, driveTo, evidence, projectedPacket, startPlaytestPod } from "./support/playtest.ts";
+import { completeCastGesture } from "./support/startup.ts";
 
 const basicDeck = { commander: "Yargle and Multani", cards: "99 Swamp" };
 

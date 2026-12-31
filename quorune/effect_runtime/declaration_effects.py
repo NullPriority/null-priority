@@ -266,9 +266,34 @@ def _apply_opponent_block_control(host,effect,*,actor,operation,reason):
     return apply(host,effect,actor=actor,reason=reason)
 
 
+def _apply_opponent_choose_lone_blocker(host, effect, *, actor, operation, reason):
+    from ..continuous_effect_state import ResolutionEffectSource
+    from ..rules.opponent_choose_lone_blocker import apply_opponent_choose_lone_blocker
+    raw_src = effect.get("_runtime_source")
+    if isinstance(raw_src, Mapping) and raw_src.get("stack_ref"):
+        source = ResolutionEffectSource(
+            stack_ref=str(raw_src["stack_ref"]),
+            object_id=str(raw_src["object_id"]),
+            logical_object_id=str(raw_src["logical_object_id"]),
+            card_ref=raw_src.get("card_ref"),
+        )
+    else:
+        source = ResolutionEffectSource.from_effect(effect)
+    result = apply_opponent_choose_lone_blocker(
+        host,
+        actor=actor,
+        opponent=str(effect.get("player") or ""),
+        source=source,
+        chosen_ref=effect.get("chosen_ref"),
+        reason=reason,
+    )
+    return list(result.restricted_refs)
+
+
 HANDLERS = {
     "grant_combat_controller_override_this_turn": _apply_declaration_override,
     'grant_opponent_block_control_this_turn':_apply_opponent_block_control,
+    "opponent_choose_lone_blocker": _apply_opponent_choose_lone_blocker,
     DETAIN_OPERATION: _apply_locked_action_prohibition,
     DIRECT_PROHIBITION_OPERATION: _apply_locked_action_prohibition,
     'require_blocking_this_combat':_apply_require_blocking_this_combat,

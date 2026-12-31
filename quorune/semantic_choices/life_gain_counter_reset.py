@@ -9,7 +9,7 @@ from ..rules.life_gain_counter_reset import (
 from ..rules.source_counter_token_release import (
     CAPABILITY as TOKEN_RELEASE_CAPABILITY, OPERATION as TOKEN_RELEASE_OPERATION, resolved_release_count,
 )
-from .model import AutoContinue, SemanticChoiceError, SemanticChoicePreparation
+from .model import AutoContinue, SemanticChoiceError
 from .model import automatic_preparation
 
 

@@ -41,6 +41,14 @@ SOURCE_TARGET_COUNTER_BATCH_CARD_FIELD = "paired_source_card"
 _SOURCE_TARGET_COUNTER_BATCH_FIELDS = {SOURCE_TARGET_COUNTER_BATCH_VERSION_FIELD, SOURCE_TARGET_COUNTER_BATCH_CARD_FIELD}
 
 
+def closed_entrant_counter_pair(effects):
+    """Admit two distinct, fixed recipients, never a caller-supplied amount."""
+    from .rules.counter_placement_capability_shapes import entrant_source_counters
+
+    return (tuple(effects) == entrant_source_counters()
+            and all(type(effect.get("amount")) is int for effect in effects))
+
+
 def uses_source_target_counter_batch(effect):
     return isinstance(effect, Mapping) and bool(_SOURCE_TARGET_COUNTER_BATCH_FIELDS.intersection(effect))
 
@@ -325,6 +333,9 @@ def scalar_counter_set_program_dependencies(program):
     from .rules.combat_source_power_subtype import runtime_dependencies
     if required := runtime_dependencies(program):
         return required
+    from .rules.animate_land_source_power import animate_land_source_power_runtime_dependencies
+    if required := animate_land_source_power_runtime_dependencies(program):
+        return required
     from .rules.source_death_legendary_counters import source_death_legendary_counter_program_dependencies
     from .rules.optional_life_counters import exact_life_counter_limit_program
     from .rules.trigger_limits import LIFE_GAIN_COUNTER_SET_LIMIT_VERSION, trigger_limit_capabilities
@@ -334,8 +345,20 @@ def scalar_counter_set_program_dependencies(program):
             and exact_life_counter_limit_program(program)):
         return trigger_limit_capabilities(limit)
 
-    return (source_death_legendary_counter_program_dependencies(program)
-            or source_power_combat_counter_program_dependencies(program))
+    if required := source_death_legendary_counter_program_dependencies(program):
+        return required
+
+    # The named death result also reads source power, without the combat
+    # binding. Validate its entire trigger before the broad scalar fallback.
+    from .rules import source_death_named_counters
+
+    if required := source_death_named_counters.runtime_dependencies(program):
+        if {SOURCE_POWER_COMBAT_TARGET_COUNTER_CAPABILITY, SOURCE_POWER_COMBAT_TARGET_HASTE_CAPABILITY}.intersection(
+            program.capability_dependencies
+        ):
+            raise CounterPlacementSetError("Named death counters cannot declare a combat target")
+        return required
+    return source_power_combat_counter_program_dependencies(program)
 
 
 def source_and_controlled_subtype_dependencies(effect, *, source_ref="$source"):

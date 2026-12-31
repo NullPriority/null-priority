@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from quorune.carddb import CardDatabase
-from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, GameState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_choices.tokens_counters_13_choices import (
@@ -23,14 +23,12 @@ from quorune.semantic_runtime.creation_execution import (
     execute_creation_intent,
 )
 from quorune.semantic_runtime.tokens_counters_18_runtime import (
-    ANGELIC_INTERVENTION_CAPABILITY,
     ANGELIC_INTERVENTION_EVENT,
     ANGELIC_INTERVENTION_FIZZLE_EVENT,
     ANGELIC_INTERVENTION_NAME,
     ANGELIC_INTERVENTION_OP,
     ANGELIC_INTERVENTION_QUALITY_OP,
     ANGELIC_PROTECTION_QUALITIES,
-    TILLER_OF_FLESH_CAPABILITY,
     TILLER_OF_FLESH_EVENT,
     TILLER_OF_FLESH_NAME,
     TILLER_OF_FLESH_OP,
@@ -43,6 +41,10 @@ from quorune.semantic_runtime.tokens_counters_18_runtime import (
 )
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from tests.common import resolve_pinned_card_db
+from stack_item_support import make_effect_stack_item as _build_effect_stack_item
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
+from runtime_assertion_support import make_basic_state
+from fake_runtime_support import ConfigurableEventSink
 
 TILLER_OID = "b6d2f392-5637-49ec-b6cb-603edd89e788"
 ANGELIC_OID = "3d036f68-5f3a-4182-88f0-cdd685817dd0"
@@ -55,48 +57,11 @@ GIDEON_OID = "813c19f5-3580-488d-9eee-c7a563def532"
 WIRE_SPEC_PATH = Path(__file__).resolve().parents[1] / "quorune" / "compiler" / "p2_wire_specs" / "p2_b6_38.json"
 
 
-class _FakeSink:
-    def __init__(self, state: GameState, card_db: CardDatabase) -> None:
-        self.state = state
-        self.card_db = card_db
-
-    def _log(self, actor: str, code: str, summary: str, details: dict[str, Any]) -> None:
-        ev = Event(
-            event_id=len(self.state.events) + 1,
-            revision=len(self.state.events) + 1,
-            turn_sequence=self.state.turn_sequence,
-            active_player=self.state.active_player,
-            phase=self.state.phase,
-            step=self.state.step,
-            actor=actor,
-            code=code,
-            summary=summary,
-            details=dict(details),
-        )
-        self.state.events.append(ev)
+_FakeSink = ConfigurableEventSink
 
 
 def _make_state(turn_sequence: int = 1) -> GameState:
-    players = {
-        "p1": PlayerState(seat="p1", name="p1", in_game=True),
-        "p2": PlayerState(seat="p2", name="p2", in_game=True),
-    }
-    state = GameState(
-        game_id="test_p2_sb_278_game",
-        config=GameConfig(seed=278),
-        players=players,
-        turn_order=["p1", "p2"],
-        cards={},
-        deck_names={"p1": "d1", "p2": "d2"},
-        commander_oracle_ids={"p1": (), "p2": ()},
-        current_turn=None,
-        last_normal_turn_player=None,
-    )
-    state.turn_sequence = turn_sequence
-    state.active_player = "p1"
-    state.phase = "main1"
-    state.step = "main"
-    return state
+    return make_basic_state('test_p2_sb_278_game', seed=278, turn_sequence=turn_sequence, phase='main1', step='main', deck_names={'p1': 'd1', 'p2': 'd2'}, commander_empty_tuple=True)
 
 
 def _add_card(
@@ -112,22 +77,18 @@ def _add_card(
     annotations: dict[str, Any] | None = None,
     counters: dict[str, int] | None = None,
 ) -> CardInstance:
-    card = CardInstance(
+    card = _build_card_instance(
         object_id=oid,
         ref=ref,
         oracle_id=oracle_id,
         printed_name=printed_name,
-        counters=dict(counters or {}),
-        marked_damage=0,
-        annotations=dict(annotations or {}),
         zone=zone,
         owner=owner,
         controller=controller,
+        annotations=dict(annotations or {}),
+        counters=dict(counters or {}),
     )
-    state.cards[oid] = card
-    if zone in state.players[controller].zones:
-        state.players[controller].zones[zone].append(oid)
-    return card
+    return place_zone_card(state, card, seat=card.controller, if_present=True)
 
 
 def _make_stack_item(
@@ -140,18 +101,10 @@ def _make_stack_item(
     effects: list[dict[str, Any]] | None = None,
     context_extra: dict[str, Any] | None = None,
 ) -> StackItem:
-    ctx: dict[str, Any] = {"effects": list(effects or [])}
-    if context_extra:
-        ctx.update(context_extra)
-    return StackItem(
-        ref=ref,
-        stack_id=stack_id,
-        label=label,
-        kind=kind,
-        controller=controller,
-        source_object_id=source_object_id,
-        card_object_id=None if kind == "trigger" else source_object_id,
-        context=ctx,
+    return _build_effect_stack_item(
+        ref=ref, stack_id=stack_id, label=label, kind=kind, controller=controller,
+        source_object_id=source_object_id, non_card_kind="trigger",
+        effects=list(effects or []), extra_context=context_extra,
     )
 
 

@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import unittest
-from dataclasses import replace
 from unittest.mock import patch
 
 from common import load_assets
@@ -14,8 +13,7 @@ from quorune.errors import GameRuleError
 from quorune.model import GameConfig, GameState, PlayerState, StackItem
 from quorune.record import authoritative_state_hash
 from quorune.schemes import Function, SchemeEngine, SchemeText
-from quorune.semantic_choices.attraction import AttractionAction, AttractionTable
-from quorune.session import ArchenemyCommanderPreparation
+from quorune.semantic_choices.attraction import AttractionAction
 from quorune.variant_setup import Profile, Seat, VariantSetup
 from native_database_fixture import native_database_teardown
 

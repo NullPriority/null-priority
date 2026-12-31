@@ -57,6 +57,7 @@ def _basic_land_event(obj_id: str, ref: str, *, life_budget: int, committed: int
             BASIC_LAND_ENTRY_LIFE_FIELD: life_budget,
             BASIC_LAND_ENTRY_PAID_FIELD: None,
         },
+        applied_effects=(f"{BASIC_LAND_ENTRY_HANDLER_ID}:{ref}:choose",),
     )
 
 
@@ -169,6 +170,8 @@ class Rw614ReplacementTests(unittest.TestCase):
         updated = available_basic_land_payments(batch, (basic_fx, shock_fx))
         self.assertFalse(updated[0].optional)
         self.assertEqual(basic_fx.decline_operations, updated[0].operations)
+        unchosen = replace(batch, events=(replace(basic, applied_effects=()), shock))
+        self.assertTrue(available_basic_land_payments(unchosen, (basic_fx, shock_fx))[0].optional)
 
         # End-to-end batch resolution applies basic land tapped and commits shockland's 2 life.
         progress = advance_replacement_batch(batch, (basic_fx, shock_fx))

@@ -89,7 +89,8 @@ def _target_owner_shuffle_draw_template(text, *, compile_component):
 
 
 def target_destruction_mana_token_template(text, *, compile_component):
-    from _quorune_rules_native import native_target_mana_value_token_grammar
+    from ..native_rules import native
+    native_target_mana_value_token_grammar = native.native_target_mana_value_token_grammar
 
     from ..rules.target_destruction_mana_value_tokens import (
         TARGET_DESTRUCTION_MANA_TOKEN_AMOUNT, target_destruction_mana_token_node_capabilities,

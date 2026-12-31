@@ -1,11 +1,10 @@
 from __future__ import annotations
 
-"""Lower triggered mana before ordinary stack-trigger composition."""
+"""Distinguish immediate mana contributions from ordinary land mana tap results."""
 
 from . import regex_working_set as re
 from collections import Counter
 
-from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..chosen_color_mana_model import ChosenColorManaOutput
 from ..fixed_mana_abilities import FixedManaMode
 from ..native_rules import native
@@ -20,8 +19,7 @@ from ..triggered_mana_model import (
     FixedTriggeredManaSpec,
     TriggeredManaChoice,
 )
-from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleNode, append_residual
+from .gated_node import build_gated_triggered_node
 
 
 _SUBJECT = r"permanent|land|creature|plains|island|swamp|mountain|forest"
@@ -79,6 +77,8 @@ def _triggered_mana_template(spec):
 
 
 def _fixed_spec(material_line):
+    if material_line.casefold() == "whenever you tap a land creature for mana, add an additional {g}.":
+        return FixedTriggeredManaSpec("controller", "land creature", FixedManaMode.from_bundle({"G": 1}))
     match = _OWN_TAP.fullmatch(material_line)
     if match is not None:
         scope, subject, color = "controller", match["subject"].casefold(), match["color"]
@@ -116,19 +116,37 @@ def _choice_spec(material_line):
                                  requires_monarch=monarch is not None)
 
 
+_LAND_TAP_RESULTS = {
+    "whenever you tap a land for mana, remove a +1/+1 counter from this creature.": "remove_counter",
+    "whenever an opponent taps a mountain for mana, you may gain 1 life.": "mountain_life",
+    "whenever a player taps an island for mana, this enchantment deals 1 damage to that player.": "island_damage",
+    "whenever a player taps a land for mana, if it's not that player's turn, destroy that land.": "off_turn_destroy",
+}
+
+
 def fixed_triggered_mana_node(*, node_id, line, material_line, span, capability_registry, capability_profile, residuals):
+    # CR 605.1b. A mana occurrence alone does not make the observing ability a mana ability.
+    if kind := _LAND_TAP_RESULTS.get(material_line.casefold().replace("â€™", "'")):
+        from ..rules.land_mana_tap_triggers import coverage, land_mana_tap_trigger
+        from ..triggered_mana_model import LAND_MANA_TAP_EVENT
+
+        template, condition, effects, owners = land_mana_tap_trigger(kind)
+        return build_gated_triggered_node(
+            node_id=node_id, line=line, span=span, dependencies=owners,
+            capability_registry=capability_registry, capability_profile=capability_profile,
+            residuals=residuals, event=LAND_MANA_TAP_EVENT, event_condition=condition,
+            template_id=template, effects=effects, runtime_coverage=coverage(kind),
+            mechanics=("cr-603-handling-triggered-abilities",),
+            reason="The ordinary land mana trigger requires its exact activating player and result",
+        )
     spec = _fixed_spec(material_line) or _choice_spec(material_line) or _source_chosen_spec(material_line)
     if spec is None:
         return None
-    gate = explicit_capabilities_gate((spec.capability,), capability_registry=capability_registry,
-                                     capability_profile=capability_profile)
-    residual_ids = gate.blocked_residuals(residuals, text=line, span=span,
-        reason="Fixed triggered mana requires its production and funding owner",)
-    closure = gate.closure
-    return OracleNode(
-        node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
-        event=FIXED_TRIGGERED_MANA_EVENT, event_condition={FIXED_TRIGGERED_MANA_FIELD: spec.to_dict()},
-        lowerable=True, exact=not residual_ids, template_id=_triggered_mana_template(spec),
-        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,), residual_ids=residual_ids,
-        **gate.node_capabilities(),
+    return build_gated_triggered_node(
+        node_id=node_id, line=line, span=span, dependencies=(spec.capability,),
+        capability_registry=capability_registry, capability_profile=capability_profile,
+        residuals=residuals, event=FIXED_TRIGGERED_MANA_EVENT,
+        reason="Fixed triggered mana requires its production and funding owner",
+        template_id=_triggered_mana_template(spec), effects=(),
+        event_condition={FIXED_TRIGGERED_MANA_FIELD: spec.to_dict()},
     )

@@ -1,14 +1,16 @@
-import { useState, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import type { useTablePriority } from "../useTablePriority";
 import type { Decision, LegalAction } from "../generated/protocol";
-import { actionTitle, openingActionLabel, type ActionWindow } from "../tablePresentation";
+import { openingActionLabel, type ActionWindow } from "../tablePresentation";
 import type { ProjectedView } from "../protocol";
 import { list, record, executableChoices, validateChoices, type ChoiceValues } from "../choices";
 import { nextPriorityPhase, type PriorityDestination } from "./priorityAdvance";
 import { useOpeningReadiness } from "./useOpeningReadiness";
+import { PriorityPrompt } from "./PriorityPrompt";
 import styles from "./priorityCluster.module.css";
 
-export function PriorityButtonCluster({ primary, secondary, layout = "turn" }: {
+export function PriorityButtonCluster({ primary, secondary, prompt, layout = "turn" }: {
+  prompt?: ReactNode;
   primary: ReactNode; secondary?: ReactNode; layout?: "turn" | "opening-hand" | "attack" | "block" | "hand";
 }) {
   const openingHand = layout === "opening-hand";
@@ -18,6 +20,7 @@ export function PriorityButtonCluster({ primary, secondary, layout = "turn" }: {
     data-meridian-action-cluster={layout === "turn" || undefined}
     data-meridian-attack-actions={layout === "attack" || undefined}
     data-meridian-opening-actions={openingHand || undefined}>
+    {prompt}
     {openingHand && primaryRow}
     {secondary && <div className={styles.secondary} data-meridian-secondary-actions={layout === "turn" || undefined}>{secondary}</div>}
     {!openingHand && primaryRow}
@@ -91,7 +94,9 @@ export function HandChoiceControls({ choice, disabled }: {
   </div>;
 }
 
-export function MeridianPriorityActions({ actions, window, disabled, canAdvance, advance, turnPass, stopMenu, choose, guidedAction }: {
+export function MeridianPriorityActions({ actions, window, disabled, canAdvance, advance, turnPass, stopMenu, choose, guidedAction, prompt, labelFor }: {
+  prompt?: ReturnType<typeof useTablePriority>["priorityPrompt"];
+  labelFor?: (ref: string) => string;
   guidedAction?: string;
   actions: readonly LegalAction[];
   window: ActionWindow;
@@ -102,6 +107,7 @@ export function MeridianPriorityActions({ actions, window, disabled, canAdvance,
   advance: (target: PriorityDestination) => void;
   choose: (action: LegalAction, opener: HTMLButtonElement) => void;
 }) {
+  const promptId = useId();
   const pass = actions.find(action => action.action === "pass");
   // A guided Combat or End turn advances by passing this window only.
   // The lesson stops again at the next required decision, including attacks.
@@ -132,12 +138,17 @@ export function MeridianPriorityActions({ actions, window, disabled, canAdvance,
   const companion = actions.find(action => action.action === "companion_to_hand");
   const price = companion?.requirements;
   const amount = price && typeof price === "object" && "GENERIC" in price ? price.GENERIC : undefined;
-  return <PriorityButtonCluster primary={<>
+  const notice = pass && !disabled && prompt && labelFor
+    ? <PriorityPrompt key={prompt.key} id={promptId} prompt={prompt} labelFor={labelFor}
+        resolving={window.stackDepth > 0} compact={!stopMenu} untilTurn={!!turnPass && !turnPass.selected} />
+    : undefined;
+  return <PriorityButtonCluster prompt={notice} primary={<>
     {companion && <button type="button" data-testid={"action-" + companion.id} disabled={disabled}
       onClick={event => choose(companion, event.currentTarget)}>
       Companion to hand{typeof amount === "number" && " · Pay " + amount}
     </button>}
     <button type="button" data-testid={pass ? `action-${pass.id}` : "meridian-waiting-action"}
+      aria-describedby={notice ? promptId : undefined} data-priority-needed={notice ? "" : undefined}
       data-resolve-pass={pass && window.stackDepth > 0 ? "true" : undefined}
       aria-label={label || "Waiting for priority"} disabled={disabled || !pass}
       onClick={event => { if (pass) choose(pass, event.currentTarget); }}>{label}</button>

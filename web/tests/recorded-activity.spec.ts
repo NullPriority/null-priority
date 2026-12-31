@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
+import { canonicalizeState } from "./support/tableAuth.ts";
 import { expect, test, type WebSocketRoute } from "@playwright/test";
 import path from "node:path";
-import type { GameLifecycle, Room } from "../src/api";
+import type { GameLifecycle, Room } from "../src/api.ts";
 
 test("recent activity filters authorized events and preserves reduced-motion outcome text", async ({ page }, info) => {
   const artPath = process.env.QUORUNE_COMBAT_ART_FIXTURES;
@@ -107,11 +108,7 @@ test("full-screen recent activity fits short desktop and phone views and hosts o
     const spectator = principal === "spectator";
     const state = { game: { id: gameId }, players: { A: { in: spectator ? 0 : 1, life: 40 }, B: { in: 1, life: 40, turns_begun: 1 } },
       turn: { active: "B", phase: "precombat_main", priority: "B", step: "main", seq: 1 }, stack };
-    const canonical = JSON.stringify(state, (_key, value: unknown) => {
-      if (value === null || typeof value !== "object" || Array.isArray(value)) return value;
-      const row = value as Record<string, unknown>;
-      return Object.fromEntries(Object.keys(row).sort().map((key) => [key, row[key]]));
-    });
+    const canonical = canonicalizeState(state);
     stream?.send(JSON.stringify({ type: "projection", game: game(revision), packet: {
       v: "3.0", mode: "full", principal, base: null, view_revision: revision, pkt: revision, decision: null,
       view: createHash("sha256").update(canonical).digest("hex").slice(0, 20), state,

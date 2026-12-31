@@ -349,83 +349,55 @@ def build_turn_face_up_offers(host, seat, card, *, max_x: int | None = None):
     return tuple(offers)
 
 
-def commit_turn_face_up(
+def _resolve_turn_face_up_offer_and_spec(
     host: MorphActionHost,
-    *,
     seat: str,
+    card: Any,
     response: Mapping[str, Any],
-) -> None:
-    host._check_priority(seat)
-    from .game_numbers import reject_fixed_special_action_x
-    ref = response.get("card") or response.get("id")
-    if type(ref) is not str or not ref:
-        reject_fixed_special_action_x(response)
-        raise GameRuleError("Turn-face-up actions require a card ref")
-    # CR 107.3d / 702.37f: variable-{X} turn-face-up costs require resolving the
-    # face-down permanent's spec, so reject injected X before _resolve_object
-    # whenever the seat controls no face-down battlefield permanent at all.
-    if "x" in response or "x_value" in response:
-        cards = getattr(getattr(host, "state", None), "cards", None)
-        if isinstance(cards, Mapping) and not any(
-            getattr(candidate, "zone", None) == "battlefield"
-            and getattr(candidate, "controller", None) == seat
-            and bool(getattr(candidate, "face_down", False))
-            and not bool(getattr(candidate, "phased_out", False))
-            for candidate in cards.values()
-        ):
-            reject_fixed_special_action_x(response)
-    card = host._resolve_object(
-        seat,
-        ref,
-        zones={"battlefield"},
-        controlled_only=True,
-    )
-    method = response.get('method')
-    if method is not None and type(method) is not str:
-        reject_fixed_special_action_x(response)
-        raise GameRuleError("Invalid turn-face-up method")
+    method: str | None,
+    *,
+    reject_fixed_special_action_x: Any,
+) -> tuple[ActionOffer | None, Any, int | None]:
     announced_x: int | None = None
     if getattr(card, "permanent_composition", None) is not None:
         reject_fixed_special_action_x(response)
-        offer, spec = _composed_offer_and_spec(host, seat, card, method=method,
-            mana_cost_option=response.get('mana_cost_option'), face_up_ability=response.get('face_up_ability'))
+        offer, spec = _composed_offer_and_spec(
+            host, seat, card, method=method,
+            mana_cost_option=response.get('mana_cost_option'),
+            face_up_ability=response.get('face_up_ability'),
+        )
+        return offer, spec, announced_x
+    spec = _eligible_spec(host, seat, card, method=method, face_up_ability=response.get('face_up_ability'))
+    if isinstance(spec, VariableXFaceDownMethodSpec):
+        try:
+            announced_x = parse_morph_turn_up_x(response)
+        except MorphError as exc:
+            raise GameRuleError(str(exc)) from exc
+        offer = _build_turn_face_up_offer(
+            host, seat, card, spec, method=method,
+            mana_cost_option=response.get('mana_cost_option'),
+            announced_x=announced_x,
+        )
     else:
-        spec = _eligible_spec(host, seat, card, method=method, face_up_ability=response.get('face_up_ability'))
-        if isinstance(spec, VariableXFaceDownMethodSpec):
-            try:
-                announced_x = parse_morph_turn_up_x(response)
-            except MorphError as exc:
-                raise GameRuleError(str(exc)) from exc
-            offer = _build_turn_face_up_offer(
+        reject_fixed_special_action_x(response)
+        offer = (
+            _build_turn_face_up_offer(
                 host, seat, card, spec, method=method,
                 mana_cost_option=response.get('mana_cost_option'),
-                announced_x=announced_x,
             )
-        else:
-            reject_fixed_special_action_x(response)
-            offer = (
-                _build_turn_face_up_offer(
-                    host, seat, card, spec, method=method,
-                    mana_cost_option=response.get('mana_cost_option'),
-                )
-                if spec is not None
-                else None
-            )
-    if offer is None:
-        raise GameRuleError("This permanent cannot currently be turned face up")
-    if not offer.matches_submission(response, revision=host.state.revision):
-        raise GameRuleError("The advertised turn-face-up action is stale")
-    from ..replacement.face_status_copy import split_face_up_copy_payment
+            if spec is not None
+            else None
+        )
+    return offer, spec, announced_x
 
-    try:
-        response,copy_selections=split_face_up_copy_payment(card,response)
-    except ValueError as exc:
-        raise GameRuleError(str(exc)) from exc
-    price = offer.to_dict()
-    requirements = price['requirements']
-    from ..composition_face_changes import current_face_up_subject
-    subject = current_face_up_subject(host.state, card)
-    incarnation = card.logical_object_id
+
+def _log_public_turn_face_up_cost(
+    host: MorphActionHost,
+    seat: str,
+    card: Any,
+    spec: Any,
+    announced_x: int | None,
+) -> None:
     from ..face_down_characteristics_model import face_down_characteristics_mode
     from ..morph import DISGUISE_CAST_METHOD
 
@@ -448,43 +420,19 @@ def commit_turn_face_up(
                 **({TURN_UP_ANNOUNCED_X_FIELD: announced_x} if announced_x is not None else {}),
             },
         )
-    clear_mana_undo_stack(host.state.players[seat].stats)
-    mana_payment = host._pay_for_cost(
-        seat,
-        requirements,
-        response,
-        spend_context=_turn_face_up_context(host, card),
-        **cast_snow_payment_kwargs(price),
-    )
-    if current_face_up_subject(host.state, card) != subject:
-        raise GameRuleError("The face-down permanent changed during mana payment")
-    spent, activations = mana_payment.spent, mana_payment.activations
-    life_paid = printed_phyrexian_life_payment(price)
-    if life_paid:
-        try:
-            pay_life_cost(host, seat, life_paid)
-        except LifeStateError as exc:
-            raise GameRuleError(str(exc)) from exc
-    from .nonmana_morph_costs import pay_nonmana_morph_cost, morph_zone_cost
-    pay_nonmana_morph_cost(host, seat, card, spec, response)
-    if card.zone != 'battlefield' or card.logical_object_id != incarnation:
-        # Returning this very permanent can be the advertised cost. Other
-        # changes invalidate the quote and unwind via the priority transaction.
-        zone_cost = morph_zone_cost(spec)
-        if (zone_cost is None or zone_cost.choice_field != "return_cards"
-                or ref not in (response.get(zone_cost.choice_field) or ())):
-            raise GameRuleError("The face-down permanent changed during payment")
-        host.turn_priority.complete_special_action(seat)
-        return
-    if current_face_up_subject(host.state, card) != subject:
-        raise GameRuleError("The face-down permanent changed during payment")
-    try:
-        changed=ZoneTransitionOwner(host).turn_face_up(card,viewers=tuple(host.seats),copy_selections=copy_selections)
-    except ZoneObjectStateError as exc:
-        raise GameRuleError(str(exc)) from exc
-    if not changed:
-        host.turn_priority.complete_special_action(seat)
-        return
+
+
+def _apply_megamorph_counters_or_validate_journal(
+    host: MorphActionHost,
+    seat: str,
+    card: Any,
+    spec: Any,
+    offer: ActionOffer,
+    response: Mapping[str, Any],
+    copy_selections: Any,
+    *,
+    morph_zone_cost: Any,
+) -> None:
     if spec.method == MEGAMORPH_CAST_METHOD:
         payment_id = str(
             response.get("_mana_payment_id") or offer.fingerprint
@@ -535,6 +483,104 @@ def commit_turn_face_up(
         if not copy_selections or not all(mana_result_event_belongs_to_payment(event_id, response["_mana_payment_id"])
                 for event_id in journal):
             raise GameRuleError("Turn-face-up replacement selections require Megamorph")
+
+
+def commit_turn_face_up(
+    host: MorphActionHost,
+    *,
+    seat: str,
+    response: Mapping[str, Any],
+) -> None:
+    host._check_priority(seat)
+    from .game_numbers import reject_fixed_special_action_x
+    ref = response.get("card") or response.get("id")
+    if type(ref) is not str or not ref:
+        reject_fixed_special_action_x(response)
+        raise GameRuleError("Turn-face-up actions require a card ref")
+    # CR 107.3d / 702.37f: variable-{X} turn-face-up costs require resolving the
+    # face-down permanent's spec, so reject injected X before _resolve_object
+    # whenever the seat controls no face-down battlefield permanent at all.
+    if "x" in response or "x_value" in response:
+        cards = getattr(getattr(host, "state", None), "cards", None)
+        if isinstance(cards, Mapping) and not any(
+            getattr(candidate, "zone", None) == "battlefield"
+            and getattr(candidate, "controller", None) == seat
+            and bool(getattr(candidate, "face_down", False))
+            and not bool(getattr(candidate, "phased_out", False))
+            for candidate in cards.values()
+        ):
+            reject_fixed_special_action_x(response)
+    card = host._resolve_object(
+        seat,
+        ref,
+        zones={"battlefield"},
+        controlled_only=True,
+    )
+    method = response.get('method')
+    if method is not None and type(method) is not str:
+        reject_fixed_special_action_x(response)
+        raise GameRuleError("Invalid turn-face-up method")
+    offer, spec, announced_x = _resolve_turn_face_up_offer_and_spec(
+        host, seat, card, response, method,
+        reject_fixed_special_action_x=reject_fixed_special_action_x,
+    )
+    if offer is None:
+        raise GameRuleError("This permanent cannot currently be turned face up")
+    if not offer.matches_submission(response, revision=host.state.revision):
+        raise GameRuleError("The advertised turn-face-up action is stale")
+    from ..replacement.face_status_copy import split_face_up_copy_payment
+
+    try:
+        response,copy_selections=split_face_up_copy_payment(card,response)
+    except ValueError as exc:
+        raise GameRuleError(str(exc)) from exc
+    price = offer.to_dict()
+    requirements = price['requirements']
+    from ..composition_face_changes import current_face_up_subject
+    subject = current_face_up_subject(host.state, card)
+    incarnation = card.logical_object_id
+    _log_public_turn_face_up_cost(host, seat, card, spec, announced_x)
+    clear_mana_undo_stack(host.state.players[seat].stats)
+    mana_payment = host._pay_for_cost(
+        seat,
+        requirements,
+        response,
+        spend_context=_turn_face_up_context(host, card),
+        **cast_snow_payment_kwargs(price),
+    )
+    if current_face_up_subject(host.state, card) != subject:
+        raise GameRuleError("The face-down permanent changed during mana payment")
+    spent, activations = mana_payment.spent, mana_payment.activations
+    life_paid = printed_phyrexian_life_payment(price)
+    if life_paid:
+        try:
+            pay_life_cost(host, seat, life_paid)
+        except LifeStateError as exc:
+            raise GameRuleError(str(exc)) from exc
+    from .nonmana_morph_costs import pay_nonmana_morph_cost, morph_zone_cost
+    pay_nonmana_morph_cost(host, seat, card, spec, response)
+    if card.zone != 'battlefield' or card.logical_object_id != incarnation:
+        # Returning this very permanent can be the advertised cost. Other
+        # changes invalidate the quote and unwind via the priority transaction.
+        zone_cost = morph_zone_cost(spec)
+        if (zone_cost is None or zone_cost.choice_field != "return_cards"
+                or ref not in (response.get(zone_cost.choice_field) or ())):
+            raise GameRuleError("The face-down permanent changed during payment")
+        host.turn_priority.complete_special_action(seat)
+        return
+    if current_face_up_subject(host.state, card) != subject:
+        raise GameRuleError("The face-down permanent changed during payment")
+    try:
+        changed=ZoneTransitionOwner(host).turn_face_up(card,viewers=tuple(host.seats),copy_selections=copy_selections)
+    except ZoneObjectStateError as exc:
+        raise GameRuleError(str(exc)) from exc
+    if not changed:
+        host.turn_priority.complete_special_action(seat)
+        return
+    _apply_megamorph_counters_or_validate_journal(
+        host, seat, card, spec, offer, response, copy_selections,
+        morph_zone_cost=morph_zone_cost,
+    )
     if announced_x is not None:
         card.annotations[MORPH_TURN_UP_X_ANNOTATION] = morph_turn_up_x_annotation(
             card,

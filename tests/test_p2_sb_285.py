@@ -12,7 +12,7 @@ from pathlib import Path
 import unittest
 
 from quorune.carddb import CardDatabase
-from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, Event, GameState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
@@ -38,6 +38,10 @@ from quorune.semantic_runtime.combat_triggers_09_runtime import (
 )
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from tests.common import resolve_pinned_card_db
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card, seat_for_zone
+from stack_item_support import make_effect_stack_item as _build_effect_stack_item
+from runtime_assertion_support import make_basic_state
+from fake_runtime_support import ConfigurableEventSink
 
 FOREST_OID = "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6"
 SWAMP_OID = "56719f6a-1a6c-4c0a-8d21-18f7d7350b68"
@@ -46,51 +50,17 @@ GRIZZLY_BEARS_OID = "14c8f55d-d177-4c25-a931-ebeb9e6062a0"
 LLANOWAR_ELVES_OID = "68954295-54e3-4303-a6bc-fc4547a4e3a3"
 
 
-class _FakeSink:
-    def __init__(self, state: GameState, card_db: CardDatabase) -> None:
-        self.state = state
-        self.card_db = card_db
-        self._next_event_id = len(state.events) + 1
-        self.shuffle_calls: list[str] = []
+class _FakeSink(ConfigurableEventSink):
+    _counter_attr = "_next_event_id"
+    _counter_from_events = True
 
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        ev = Event(
-            event_id=self._next_event_id,
-            revision=self._next_event_id,
-            turn_sequence=self.state.turn_sequence,
-            active_player=self.state.active_player,
-            phase=self.state.phase,
-            step=self.state.step,
-            actor=actor,
-            code=code,
-            summary=summary,
-            details=dict(details),
-        )
-        self._next_event_id += 1
-        self.state.events.append(ev)
+    def __init__(self, state: GameState, card_db: CardDatabase) -> None:
+        super().__init__(state, card_db)
+        self.shuffle_calls: list[str] = []
 
 
 def _make_state(turn_sequence: int = 3, active_player: str = "p1", seed: int = 285) -> GameState:
-    players = {
-        "p1": PlayerState(seat="p1", name="p1", in_game=True),
-        "p2": PlayerState(seat="p2", name="p2", in_game=True),
-    }
-    state = GameState(
-        game_id="test_p2_sb_285",
-        config=GameConfig(seed=seed),
-        players=players,
-        turn_order=["p1", "p2"],
-        cards={},
-        deck_names={"p1": "d1", "p2": "d2"},
-        commander_oracle_ids={"p1": [], "p2": []},
-        current_turn=None,
-        last_normal_turn_player=None,
-    )
-    state.turn_sequence = turn_sequence
-    state.active_player = active_player
-    state.phase = "beginning"
-    state.step = "upkeep"
-    return state
+    return make_basic_state('test_p2_sb_285', active_player=active_player, seed=seed, turn_sequence=turn_sequence, phase='beginning', step='upkeep', deck_names={'p1': 'd1', 'p2': 'd2'})
 
 
 def _add_card(
@@ -105,22 +75,18 @@ def _add_card(
     controller: str,
     counters: dict[str, int] | None = None,
 ) -> CardInstance:
-    card = CardInstance(
+    card = _build_card_instance(
         object_id=object_id,
         ref=ref,
         oracle_id=oracle_id,
         printed_name=printed_name,
-        marked_damage=0,
-        annotations={},
         zone=zone,
         owner=owner,
         controller=controller,
     )
     if counters:
         card.counters = dict(counters)
-    state.cards[object_id] = card
-    state.players[owner if zone == "library" else controller].zones.setdefault(zone, []).append(object_id)
-    return card
+    return place_zone_card(state, card, seat=seat_for_zone(card.owner, card.controller, card.zone, 'library_owner'))
 
 
 def _make_stack_item(
@@ -133,14 +99,9 @@ def _make_stack_item(
     source_object_id: str,
     effect: dict,
 ) -> StackItem:
-    return StackItem(
-        ref=ref,
-        stack_id=stack_id,
-        label=label,
-        kind=kind,
-        controller=controller,
-        source_object_id=source_object_id,
-        context={"effects": [effect]},
+    return _build_effect_stack_item(
+        ref=ref, stack_id=stack_id, label=label, kind=kind, controller=controller,
+        source_object_id=source_object_id, effect=effect,
     )
 
 

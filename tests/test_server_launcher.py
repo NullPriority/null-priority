@@ -85,6 +85,21 @@ class ManagedRestartTests(unittest.TestCase):
             self.assertEqual(503, client.post("/write").status_code)
             self.assertEqual("restarting", client.get(RESTART_PATH, headers=bearer).json()["status"])
 
+    def test_restart_supervisor_does_not_import_the_worker_application(self):
+        root = Path(__file__).resolve().parents[1]
+        script = (
+            "import sys\n"
+            "from server import managed_restart\n"
+            "assert 'server.app' not in sys.modules\n"
+            "assert 'quorune.engine' not in sys.modules\n"
+        )
+        env = {k: v for k, v in os.environ.items() if k != "QUORUNE_RUST_MIGRATION_PACK"}
+        subprocess.run([sys.executable, "-B", "-c", script], cwd=root, env=env, check=True, timeout=60)
+        from server import app
+
+        self.assertIs(ServerSettings, app.ServerSettings)
+        self.assertIs(create_app, app.create_app)
+
     def test_weak_operator_secret_is_rejected(self):
         with self.assertRaises(ValueError):
             RestartControl("short", lambda: None)

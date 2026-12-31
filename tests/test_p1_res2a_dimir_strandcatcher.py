@@ -1,13 +1,11 @@
 from __future__ import annotations
 from quorune.rules.capabilities import read_capability_registry_document
+from capability_registry_support import extend_registry_with_templates
 
 """Focused unit, fail-closed, and replay tests for Dimir Strandcatcher (p1_res2 row 6)."""
 
 from dataclasses import replace
 import json
-import os
-from pathlib import Path
-import tempfile
 from types import SimpleNamespace
 import unittest
 
@@ -16,7 +14,6 @@ from inherited_composition_fixture import InheritedNativeFixture
 from quorune.attack_history_quantity import BEING_ATTACKED_CAPABILITY, OpponentsBeingAttacked
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.public_history_query_model import (
     NONBATTLEFIELD_GRAVEYARD_ARRIVAL_QUERY_VERSION,
@@ -34,27 +31,27 @@ from quorune.query_effect_amount_model import (
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.opponents_attacked import opponents_being_attacked
 from quorune.turn_history_model import TurnHistory, TurnHistoryEvent
-from scripts.build_test_database import build_fixture_database
+from session_fixture_support import setup_fixture_db_cls
 
 PINNED_DB = resolve_pinned_card_db()
 
 
 def _extended_registry(base: CapabilityRegistry) -> CapabilityRegistry:
-    raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
-    tmpl = next(
-        row for row in raw["capabilities"] if row["id"] == "quantity_expression.opponents_attacked_this_turn"
+    return extend_registry_with_templates(
+        ROOT / "quorune/rules/capability-registry.json",
+        [
+            (
+                BEING_ATTACKED_CAPABILITY,
+                "quantity_expression.opponents_attacked_this_turn",
+                {
+                    "dependencies": [PUBLIC_QUERY_AMOUNT_CAPABILITY],
+                    "status": "trusted",
+                    "blockers": [],
+                },
+            ),
+        ],
+        evidence_fingerprint=base.evidence_fingerprint,
     )
-    raw["capabilities"] = [row for row in raw["capabilities"] if row["id"] != BEING_ATTACKED_CAPABILITY]
-    raw["capabilities"].append({
-        **tmpl,
-        "id": BEING_ATTACKED_CAPABILITY,
-        "dependencies": [PUBLIC_QUERY_AMOUNT_CAPABILITY],
-        "status": "trusted",
-        "blockers": [],
-    })
-    extended = CapabilityRegistry(raw)
-    extended.mark_evidence_verified(base.evidence_fingerprint)
-    return extended
 
 
 class DimirStrandcatcherCompilerTests(unittest.TestCase):
@@ -226,27 +223,16 @@ class DimirStrandcatcherCompilerTests(unittest.TestCase):
 class DimirStrandcatcherReplayTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.temporary = tempfile.TemporaryDirectory()
-        cls.addClassCleanup(cls.temporary.cleanup)
-        database = Path(cls.temporary.name) / "p1-res2a-strandcatcher.sqlite3"
-        build_fixture_database(
-            [
-                ROOT / "tests/fixtures/bound-effect-program-cards.json",
-                ROOT / "tests/fixtures/p1-res2a-cards.json",
-            ],
-            database,
-        )
-        cls.db = CardDatabase(database)
-        cls.addClassCleanup(cls.db.close)
-        cls.base_registry = load_default_capability_registry()
-        cls.registry = _extended_registry(cls.base_registry)
-        cls.deck = DeckDefinition(
-            "Strandcatcher Replay",
-            [
-                DeckEntry("Generic Bound Commander", 1, "commander"),
-                DeckEntry("Generic Bound Plains", 20),
-            ],
-            ["Generic Bound Commander"],
+        setup_fixture_db_cls(
+            cls,
+            fixture_paths=[ROOT / 'tests/fixtures/bound-effect-program-cards.json', ROOT / 'tests/fixtures/p1-res2a-cards.json'],
+            db_filename='p1-res2a-strandcatcher.sqlite3',
+            deck_name='Strandcatcher Replay',
+            fillers=(('Generic Bound Plains', 20),),
+            commander='Generic Bound Commander',
+            extended_registry_fn=_extended_registry,
+            register_cleanup=True,
+            set_base_registry=True,
         )
 
     def test_attack_two_opponents_surveils_two_privately_and_replays(self) -> None:

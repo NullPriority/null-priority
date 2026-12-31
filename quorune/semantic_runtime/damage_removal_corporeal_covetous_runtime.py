@@ -17,10 +17,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from ..characteristic_evaluation import type_parts
 from ..rules.p2_common import apnap_order
-from .context import SemanticNodeError
-from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
+from ..characteristic_evaluation import type_parts
+from .effect_source_binding import bind_controller_source_fields as _bind_source_fields
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -78,10 +77,10 @@ P2_B6_26_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 
 
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
+from .state_access import current_turn_sequence_strict as _current_turn_sequence
 
 
 def _active_seat(host_or_query: Any, fallback: str = "") -> str:
@@ -114,16 +113,18 @@ def _ordered_in_game_players(host_or_query: Any, fallback_active: str = "") -> t
     )
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
 
 
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_2de45d10 as _card_by_object_id_or_ref
+from .card_lookup import card_by_key_or_ref as _card_by_object_id_or_ref
 
 
-from .semantic_runtime_helpers_01 import shared_card_record_for_cd29ebf8 as _card_record_for
 
 
-from .semantic_runtime_helpers_02 import shared_card_type_line_e4b918c3 as _card_type_line
+from .card_type_queries import card_record_for_str_oid_hasattr as _card_record_for, card_type_line_ordered
+
+
+def _card_type_line(host_or_query: Any, card: Any) -> str:
+    return card_type_line_ordered(host_or_query, card, steps=("ann", "rec"), record_for_fn=_card_record_for, require_card=True, require_str=True, require_strip=False)
 
 
 def _card_is_creature(host_or_query: Any, card: Any) -> bool:
@@ -131,16 +132,25 @@ def _card_is_creature(host_or_query: Any, card: Any) -> bool:
     if not tl:
         return False
     types, _, _ = type_parts(tl)
-    return "creature" in {t.lower() for t in types}
+    return "creature" in types
 
 
-from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
+from .event_logging import log_sink_event as _log_event
 
 
-from .semantic_runtime_helpers_02 import shared_ensure_stats_list_f601924e as _ensure_stats_list
+from .state_mutators import ensure_stats_list_for_player as _ensure_stats_list
 
 
-from .semantic_runtime_helpers_02 import shared_next_token_object_id_02d20422 as _next_token_object_id
+
+
+def _next_token_object_id(state: Any, prefix: str) -> str:
+    cards = getattr(state, "cards", None) or {}
+    idx = 1
+    while f"{prefix}_{idx}" in cards:
+        idx += 1
+    return f"{prefix}_{idx}"
+
+
 
 
 # ---------------------------------------------------------------------------
@@ -155,37 +165,33 @@ def legal_controlled_creatures(host_or_query: Any, controller: str) -> tuple[str
     for card in cards.values():
         if getattr(card, "zone", None) != "battlefield":
             continue
-        if getattr(card, "controller", None) != controller:
-            continue
-        if _card_is_creature(host_or_query, card):
-            ref = str(getattr(card, "ref", "") or "")
-            if ref:
-                refs.append(ref)
-    refs.sort()
-    return tuple(refs)
+        ref = str(getattr(card, "ref", "") or "")
+        ctrl = str(getattr(card, "controller", None) or getattr(card, "owner", "") or "")
+        if ref and ctrl == controller and _card_is_creature(host_or_query, card):
+            refs.append(ref)
+    return tuple(sorted(refs))
 
 
 def legal_opponent_creatures(host_or_query: Any, controller: str) -> tuple[str, ...]:
     """Return sorted refs of battlefield creatures controlled by in-game opponents."""
     state = _resolve_state(host_or_query)
-    players = getattr(state, "players", None) or {}
     cards = getattr(state, "cards", None) or {}
+    players = getattr(state, "players", None) or {}
     refs: list[str] = []
     for card in cards.values():
         if getattr(card, "zone", None) != "battlefield":
             continue
-        seat = str(getattr(card, "controller", "") or "")
-        if not seat or seat == controller:
-            continue
-        pstate = players.get(seat)
-        if pstate is None or not bool(getattr(pstate, "in_game", True)):
-            continue
-        if _card_is_creature(host_or_query, card):
-            ref = str(getattr(card, "ref", "") or "")
-            if ref:
-                refs.append(ref)
-    refs.sort()
-    return tuple(refs)
+        ref = str(getattr(card, "ref", "") or "")
+        ctrl = str(getattr(card, "controller", None) or getattr(card, "owner", "") or "")
+        if (
+            ref
+            and ctrl
+            and ctrl != controller
+            and bool(getattr(players.get(ctrl), "in_game", False))
+            and _card_is_creature(host_or_query, card)
+        ):
+            refs.append(ref)
+    return tuple(sorted(refs))
 
 
 def myriad_grant_count(

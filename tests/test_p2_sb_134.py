@@ -7,21 +7,15 @@ Cards covered:
 
 from __future__ import annotations
 
-import copy
 from pathlib import Path
 from types import SimpleNamespace
 import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, StackItem
+from quorune.model import CardInstance, StackItem
 from tests.common import resolve_pinned_card_db
-from quorune.rules.capabilities import (
-    CapabilityRegistry,
-    read_capability_registry_document,
-)
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_choices.damage_removal_12_choices import (
@@ -35,13 +29,11 @@ from quorune.semantic_runtime.creation_execution import (
     execute_creation_intent,
 )
 from quorune.semantic_runtime.damage_removal_05_runtime import (
-    GRAVE_ENDEAVOR_CAPABILITY,
     GRAVE_ENDEAVOR_EVENT,
     GRAVE_ENDEAVOR_NAME,
     GRAVE_ENDEAVOR_OP,
     GRAVE_ENDEAVOR_ORACLE_ID,
     GRAVE_ENDEAVOR_RETURN_OP,
-    HELLISH_REBUKE_CAPABILITY,
     HELLISH_REBUKE_EVENT,
     HELLISH_REBUKE_NAME,
     HELLISH_REBUKE_OP,
@@ -58,16 +50,12 @@ from quorune.semantic_runtime.damage_removal_05_runtime import (
     enqueue_hellish_rebuke_triggers_for_damage,
     roll_two_d10,
 )
-from quorune.semantics import SemanticRegistry
+from tests.capability_registry_support import integrated_registry as _integrated_registry
+from session_fixture_support import create_uniform_commander_engine
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card, seat_for_zone
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
-
-
-def _integrated_registry() -> CapabilityRegistry:
-    """Use the integrated registry with its real dependencies and evidence."""
-    from quorune.rules.capabilities import load_default_capability_registry
-    return load_default_capability_registry()
 
 
 def _build_engine(
@@ -76,22 +64,15 @@ def _build_engine(
     seats: tuple[str, ...] = ("A", "B", "C"),
     seed: int = 134,
 ) -> CommanderEngine:
-    deck = DeckDefinition(
-        "P2 SB134 Test",
-        (DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 40)),
-        ("Isamaru, Hound of Konda",),
-    )
-    decks = {seat: deck for seat in seats}
-    engine = CommanderEngine.create(
+    return create_uniform_commander_engine(
         db,
-        decks,
-        first_player=seats[0],
-        config=GameConfig(seed=seed),
+        deck_name="P2 SB134 Test",
+        seats=seats,
+        seed=seed,
+        capability_registry=_integrated_registry(),
+        attach_capabilities=True,
+        ensure_semantics=True,
     )
-    engine.capabilities = _integrated_registry()
-    if engine.semantics is None:
-        engine.semantics = SemanticRegistry()
-    return engine
 
 
 def _put_card_in_zone(
@@ -106,19 +87,18 @@ def _put_card_in_zone(
     type_line: str,
     controller: str | None = None,
 ) -> CardInstance:
-    card = CardInstance(
+    target = getattr(engine, "state", engine)
+    card = _build_card_instance(
         object_id=object_id,
         ref=ref,
         oracle_id=oracle_id,
         printed_name=name,
         owner=owner,
-        controller=controller or owner,
+        controller=controller,
         zone=zone,
         annotations={"type_line": type_line},
     )
-    engine.state.cards[object_id] = card
-    engine.state.players[card.controller if zone == "battlefield" else owner].zones[zone].append(object_id)
-    return card
+    return place_zone_card(target, card, seat=seat_for_zone(card.owner, card.controller, card.zone, "bf_controller"), strict=True)
 
 
 def _find_seed_with_distinct_rolls(actor: str = "A") -> tuple[int, tuple[int, int]]:

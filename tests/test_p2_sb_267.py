@@ -29,19 +29,17 @@ from pathlib import Path
 from typing import Any
 
 from quorune.carddb import CardDatabase
-from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, GameState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
 from quorune.semantic_runtime.static_control_elrond_fear_runtime import (
-    ELROND_CAPABILITY,
     ELROND_EVENT,
     ELROND_NAME,
     ELROND_OP,
     ELROND_RING_BEARER_OP,
     ELROND_SCRY_BOTTOM,
     ELROND_SCRY_TOP,
-    FEAR_FIRE_FOES_CAPABILITY,
     FEAR_FIRE_FOES_EVENT,
     FEAR_FIRE_FOES_NAME,
     FEAR_FIRE_FOES_OP,
@@ -54,6 +52,10 @@ from quorune.semantic_runtime.static_control_elrond_fear_runtime import (
 )
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from tests.common import resolve_pinned_card_db
+from stack_item_support import make_effect_stack_item as _build_effect_stack_item
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
+from runtime_assertion_support import make_basic_state
+from fake_runtime_support import ConfigurableEventSink
 
 ELROND_OID = "099ae8f2-5c84-43ab-aaa1-ea69f2bba784"
 FEAR_FIRE_FOES_OID = "35a0e085-df04-454d-b4d3-42db387bbad0"
@@ -64,49 +66,16 @@ ISLAND_OID = "b2c6aa39-2d2a-459c-a555-fb48ba993373"
 MOUNTAIN_OID = "a3fb7228-e76b-4e96-a40e-20b5fed75685"
 
 
-class _MockSink:
+class _MockSink(ConfigurableEventSink):
     """Lightweight host/sink wrapper around a real ``GameState``."""
 
-    def __init__(self, state: GameState, card_db: CardDatabase | None = None) -> None:
-        self.state = state
-        self.card_db = card_db
-
-    def _log(self, actor: str, code: str, summary: str, details: dict[str, Any]) -> None:
-        idx = len(self.state.events) + 1
-        self.state.events.append(
-            Event(
-                event_id=idx,
-                revision=idx,
-                turn_sequence=self.state.turn_sequence,
-                active_player=actor,
-                phase="main1",
-                step="main",
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
+    _active_player_mode = "actor"
+    _phase = "main1"
+    _step = "main"
 
 
 def _make_state(turn_sequence: int = 1) -> GameState:
-    p1 = PlayerState(seat="p1", name="p1", in_game=True)
-    p2 = PlayerState(seat="p2", name="p2", in_game=True)
-    for p in (p1, p2):
-        for zone_name in ("library", "hand", "battlefield", "graveyard", "exile", "command", "stack"):
-            p.zones.setdefault(zone_name, [])
-    return GameState(
-        game_id="test_p2_sb_267",
-        config=GameConfig(seed=42),
-        players={"p1": p1, "p2": p2},
-        turn_order=["p1", "p2"],
-        cards={},
-        deck_names={"p1": "D1", "p2": "D2"},
-        commander_oracle_ids={"p1": (), "p2": ()},
-        current_turn=None,
-        last_normal_turn_player=None,
-        turn_sequence=turn_sequence,
-    )
+    return make_basic_state('test_p2_sb_267', active_player=None, turn_sequence=turn_sequence, zones=('stack',), deck_names={'p1': 'D1', 'p2': 'D2'}, commander_empty_tuple=True)
 
 
 def _add_card(
@@ -122,20 +91,18 @@ def _add_card(
     marked_damage: int = 0,
 ) -> CardInstance:
     ctrl = owner if controller is None else controller
-    card = CardInstance(
+    card = _build_card_instance(
         object_id=object_id,
-        ref=f"obj:{object_id}",
+        ref=f'obj:{object_id}',
         oracle_id=oracle_id,
         printed_name=name,
-        marked_damage=marked_damage,
-        annotations={"type_line": type_line},
         zone=zone,
         owner=owner,
         controller=ctrl,
+        annotations={'type_line': type_line},
+        marked_damage=marked_damage,
     )
-    state.cards[object_id] = card
-    state.players[ctrl].zones.setdefault(zone, []).append(object_id)
-    return card
+    return place_zone_card(state, card, seat=card.controller)
 
 
 def _make_stack_item(
@@ -148,18 +115,10 @@ def _make_stack_item(
     effects: list[dict[str, Any]],
     context_extra: dict[str, Any] | None = None,
 ) -> StackItem:
-    ctx: dict[str, Any] = {"effects": effects}
-    if context_extra:
-        ctx.update(context_extra)
-    return StackItem(
-        ref=f"stack:{stack_id}",
-        stack_id=stack_id,
-        label=label,
-        kind=kind,
-        controller=controller,
-        source_object_id=source_object_id,
-        card_object_id=None,
-        context=ctx,
+    return _build_effect_stack_item(
+        ref=f"stack:{stack_id}", stack_id=stack_id, label=label, kind=kind,
+        controller=controller, source_object_id=source_object_id,
+        card_object_id=None, effects=effects, extra_context=context_extra,
     )
 
 

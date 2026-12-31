@@ -8,7 +8,8 @@ from .semantic_runtime.energy_payment import PayEnergyIntent
 def execute_energy_payment(sink, intent: PayEnergyIntent):
     from .counter_state import CounterChange, plan_counter_changes, commit_counter_changes
     from .errors import GameRuleError
-    from _quorune_rules_native import FixedPaymentShapes
+    from .native_rules import native
+    FixedPaymentShapes = native.FixedPaymentShapes
     player = sink.state.players.get(intent.player)
     if player is None or not FixedPaymentShapes.resolved_energy_cost(player.energy, intent.amount, None):
         raise GameRuleError('The energy payment is no longer payable')

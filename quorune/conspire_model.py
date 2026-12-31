@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 import re
-import _quorune_rules_native as _native_codecs
+from .native_rules import native as _native_codecs
 
 
 

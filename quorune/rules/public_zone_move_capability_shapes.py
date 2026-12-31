@@ -1,9 +1,11 @@
 from __future__ import annotations
+from .rdup_5_common import is_closed_native_program
 
 """Capability closure for fixed public-origin zone-move effects."""
 
 from typing import Any, Iterable, Mapping, Sequence
 from .linked_exile_return_shapes import linked_exile_return_node_capabilities
+from .spell_closure_common import is_unconditional_direct_spell_program, require_single_direct_spell_program
 from ..linked_exile_return_model import LINKED_EXILE_RETURN_CAPABILITY, LINKED_EXILE_RETURN_MECHANIC
 
 from ..affected_permanents import (
@@ -35,6 +37,8 @@ from ..public_zone_moves import (
     PUBLIC_GRAVEYARD_POWER_RETURN_VERSION,
     FIXED_OWNER_ZONE_MOVE_CAPABILITY,
     FIXED_OWNER_ZONE_MOVE_MECHANIC,
+    TARGET_PLAYER_COMMANDER_RETURN_CAPABILITY, TARGET_PLAYER_COMMANDER_RETURN_VERSION,
+    target_player_commander_return_spec,
     owned_permanent_library_bottom_target_schema,
     OWNER_LIBRARY_POSITION_CAPABILITY, OWNER_LIBRARY_POSITION_MECHANIC, OWNER_LIBRARY_POSITION_OPERATION,
     GRAVEYARD_LIBRARY_TARGET_CAPABILITY,
@@ -120,11 +124,7 @@ def selected_graveyards_draw_runtime_dependencies(program):
 
 
 def is_closed_selected_graveyards_draw(program):
-    try:
-        required = selected_graveyards_draw_runtime_dependencies(program)
-    except (TypeError, ValueError, KeyError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_native_program(selected_graveyards_draw_runtime_dependencies, program)
 
 
 _PLAYER_TARGETS = (
@@ -185,6 +185,7 @@ def fixed_owner_zone_move_covered_mechanics(
 
     covered: set[str] = set()
     for capability, mechanics in (
+        (TARGET_PLAYER_COMMANDER_RETURN_CAPABILITY, ("return-to-command-zone",)),
         (CREATURE_EXILE_INCUBATE_CAPABILITY, (CREATURE_EXILE_INCUBATE_MECHANIC,)),
         (EVENT_HAND_RETURN_CAPABILITY, (EVENT_HAND_RETURN_MECHANIC,)),
         (ATTACKING_EXILE_SEARCH_CAPABILITY, (ATTACKING_EXILE_SEARCH_MECHANIC,)),
@@ -307,6 +308,38 @@ def _closed_return_choice(effect: Mapping[str, Any]) -> bool:
     return bool(expected is not None and predicate == expected)
 
 
+EXILED_FLASHBACK_HAND_CAPABILITY = "zone.single_owner_move.exiled_flashback_to_hand"
+EXILED_FLASHBACK_HAND_DEPENDENCIES = (
+    EXILED_FLASHBACK_HAND_CAPABILITY, FIXED_OWNER_ZONE_MOVE_CAPABILITY,
+    "target.revalidate_resolution", "zone.change.destination_replacement",
+)
+
+
+def owned_exiled_flashback_target():
+    return {"zones": ["exile"], "categories": ["card"], "count": 1, "owner_relation": "you",
+            "face_down": False, "keywords_all": ["flashback"]}
+
+
+def _owned_exiled_flashback_move(effect, target_schema):
+    return (effect == {"op": "move", "card": "$target.0", "destination": "hand"}
+            and isinstance(target_schema, Mapping)
+            and stable_json(thaw_value(target_schema)) == stable_json(owned_exiled_flashback_target()))
+
+
+def exiled_flashback_hand_runtime_dependencies(program):
+    schema = program.target_schema
+    candidate = (isinstance(schema, Mapping) and "exile" in (schema.get("zones") or ())
+                 and any(e.get("op") == "move" and e.get("destination") == "hand"
+                         and e.get("card") == "$target.0" for e in program.effects))
+    if EXILED_FLASHBACK_HAND_CAPABILITY not in program.capability_dependencies and not candidate:
+        return ()
+    if (not is_unconditional_direct_spell_program(program) or program.trigger_limit is not None
+            or len(program.effects) != 1 or FIXED_OWNER_ZONE_MOVE_MECHANIC not in program.coverage
+            or not _owned_exiled_flashback_move(program.effects[0], schema)):
+        raise ValueError("Exile to hand requires the original owned face-up flashback target and move")
+    return EXILED_FLASHBACK_HAND_DEPENDENCIES
+
+
 def fixed_owner_zone_move_node_capabilities(
     *,
     effects: Sequence[Mapping[str, Any]],
@@ -357,6 +390,8 @@ def fixed_owner_zone_move_node_capabilities(
         return mixed_ordinal_capabilities(effect, target_schema)
     if {FIELD, ENTRY_FIELD, SPELL_FIELD, OPPOSING_SPELL_FIELD}.intersection(effect):
         return opponent_spell_or_permanent_return_capabilities(effect, target_schema)
+    if _owned_exiled_flashback_move(effect, target_schema):
+        return EXILED_FLASHBACK_HAND_DEPENDENCIES
     if target_schema == owned_permanent_library_bottom_target_schema():
         expected = {"op": "move", "card": "$target.0", "destination": "library", "position": "bottom"}
         return (FIXED_OWNER_ZONE_MOVE_CAPABILITY, "target.revalidate_resolution") if effect == expected else ()
@@ -540,12 +575,44 @@ def artifact_haste_return_program_dependencies(program):
     if not values and ARTIFACT_HASTE_RETURN_CAPABILITY not in program.capability_dependencies:
         return ()
     if (len(values) != 1 or tuple(program.effects) != values
-            or (program.event, program.active_zone) != ("resolve", "stack")
-            or not program.ability_id.startswith("spell:") or program.target_schema is not None
-            or program.cost_schema is not None or program.event_condition is not None
-            or program.handlers or program.trigger_limit is not None):
+            or not is_unconditional_direct_spell_program(program)
+            or program.target_schema is not None or program.trigger_limit is not None):
         raise ValueError("Artifact haste return requires its original complete untargeted spell")
     return public_zone_move_set_payload_dependencies(values[0])
+
+
+def _commander_return_dependencies(value, spec):
+    from ..replacement.immutable import immutable_fingerprint
+    from .commander_keyword_grants import commander_permanent_query_dependencies
+
+    expected = {"op": "move_public_zone_set", "source": "$source",
+                "set": target_player_commander_return_spec().to_dict()}
+    if immutable_fingerprint(value) != immutable_fingerprint(expected):
+        raise ValueError("Commander return requires the exact targeted, controlled battlefield set")
+    return (
+        "zone.move.fixed_public_set", "zone.change.destination_replacement",
+        TARGET_PLAYER_COMMANDER_RETURN_CAPABILITY, *object_query_capabilities(spec.query),
+        *commander_permanent_query_dependencies(spec.query.to_dict()),
+    )
+
+
+def target_player_commander_return_program_dependencies(program):
+    """Bind the direct command movement only as the first half of its complete physical spell."""
+    from .effect_shape_walkers import nested_effects
+
+    from ..compiler.program_composition import commander_return_sequence_is_closed, uses_commander_return_sequence
+
+    if (not uses_commander_return_sequence(program)
+            and not any(row.get("op") == "move_public_zone_set" and isinstance(row.get("set"), Mapping)
+                        and (row["set"].get("schema_version") == TARGET_PLAYER_COMMANDER_RETURN_VERSION
+                             or row["set"].get("destination") == "command")
+                        for row in nested_effects((program.effects, program.handlers, program.target_schema)))):
+        return ()
+
+    if not commander_return_sequence_is_closed(program):
+        raise ValueError("Returning controlled commanders requires one targeted set followed by one controller draw")
+    return (*public_zone_move_set_payload_dependencies(program.effects[0]), "target.revalidate_resolution",
+            "zone.draw.library_to_hand")
 
 
 def public_zone_move_set_payload_dependencies(value: Mapping[str, Any]) -> tuple[str, ...]:
@@ -555,6 +622,8 @@ def public_zone_move_set_payload_dependencies(value: Mapping[str, Any]) -> tuple
     if is_mixed_zone_exile_spec(value["set"]):
         return _mixed_zone_exile_payload_dependencies(value)
     spec = PublicZoneMoveSetSpec.from_dict(value["set"])
+    if spec.schema_version == TARGET_PLAYER_COMMANDER_RETURN_VERSION:
+        return _commander_return_dependencies(value, spec)
     from ..public_zone_moves import (
         ARTIFACT_HASTE_RETURN_CAPABILITY, NONHISTORIC_NONLAND_RETURN_CAPABILITY,
         PUBLIC_NONHISTORIC_NONLAND_RETURN_VERSION,
@@ -573,7 +642,16 @@ def public_zone_move_set_payload_dependencies(value: Mapping[str, Any]) -> tuple
         return ("zone.move.fixed_public_set", "zone.change.destination_replacement", NONHISTORIC_NONLAND_RETURN_CAPABILITY)
     from .cast_name_graveyard_returns import CAST_NAME_RETURN_CAPABILITY, CAST_NAME_RETURN_VERSION
 
-    from ..public_zone_moves import ARRIVAL_BATCH_VERSION
+    from ..public_zone_moves import ARRIVAL_BATCH_VERSION, OPPONENT_GRAVEYARD_ASSIMILATION_VERSION
+
+    arrival = ()
+    if spec.schema_version == OPPONENT_GRAVEYARD_ASSIMILATION_VERSION:
+        from .opponent_graveyard_trigger_return import ARRIVAL_DEPENDENCIES
+
+        if (set(value) != {"op", "source", "set"} or value.get("source") != "$source"
+                or value.get("op") != "move_public_zone_set"):
+            raise ValueError("Opponent graveyard assimilation requires the original spell effect")
+        arrival = ARRIVAL_DEPENDENCIES
     history = (
         same_turn_graveyard_return_history_query(spec.seat_relation).capability_dependencies
         if spec.schema_version in SAME_TURN_GRAVEYARD_RETURN_VERSIONS else ()
@@ -583,6 +661,7 @@ def public_zone_move_set_payload_dependencies(value: Mapping[str, Any]) -> tuple
     return (
         "zone.move.fixed_public_set",
         *history,
+        *arrival,
         *(("zone.move.current_turn_graveyard_arrivals",) if spec.schema_version == ARRIVAL_BATCH_VERSION else ()),
         *object_query_capabilities(spec.query),
         *((TARGET_OWNER_INFORMATION_CAPABILITY,) if isinstance(spec.target_seat, Mapping) else ()),
@@ -635,6 +714,7 @@ def public_zone_move_set_runtime_dependencies(value: Mapping[str, Any]) -> tuple
     from ..public_zone_moves import PUBLIC_NONHISTORIC_NONLAND_RETURN_VERSION, PUBLIC_NEGATIVE_POWER_EXILE_VERSION
 
     return public_zone_move_set_payload_dependencies(value) if spec.schema_version in {
+        TARGET_PLAYER_COMMANDER_RETURN_VERSION,
         *PUBLIC_AURA_ENTRY_VERSIONS, PUBLIC_GRAVEYARD_POWER_RETURN_VERSION,
         PUBLIC_NONHISTORIC_NONLAND_RETURN_VERSION, PUBLIC_NEGATIVE_POWER_EXILE_VERSION,
     } else ()
@@ -749,11 +829,12 @@ def chosen_type_tap_state_capabilities(effect, target_schema, mechanics):
 def targeted_same_turn_graveyard_return_runtime_dependencies(program):
     if "zone.move.fixed_public_set" not in program.capability_dependencies:
         return ()
+    from ..public_zone_moves import TARGETED_SAME_TURN_GRAVEYARD_RETURN_VERSIONS
     from .effect_shape_walkers import nested_effects
 
     if not any(
         effect.get("op") == "move_public_zone_set" and isinstance(effect.get("set"), Mapping)
-        and effect["set"].get("schema_version") == TARGETED_SAME_TURN_GRAVEYARD_RETURN_VERSION
+        and effect["set"].get("schema_version") in TARGETED_SAME_TURN_GRAVEYARD_RETURN_VERSIONS
         for effect in nested_effects((program.effects, program.handlers))
     ):
         return ()
@@ -772,12 +853,9 @@ def chosen_type_tap_state_runtime_dependencies(program):
         program.provenance.get("template_id") != CHOSEN_TYPE_TAP_STATE_TEMPLATE
     ):
         return ()
-    if (
-        (program.event, program.active_zone) != ("resolve", "stack")
-        or not program.ability_id.startswith("spell:")
-        or len(program.effects) != 1 or program.cost_schema is not None or program.handlers
-    ):
-        raise ValueError("A chosen type tap-state set requires one complete resolving spell instruction")
+    require_single_direct_spell_program(
+        program, "A chosen type tap-state set requires one complete resolving spell instruction",
+    )
     required = chosen_type_tap_state_capabilities(program.effects[0], program.target_schema, program.coverage)
     if not required:
         raise ValueError("A chosen type tap-state set requires six exact results and the original target player")
@@ -875,6 +953,10 @@ def fixed_public_zone_move_set_node_capabilities(
             return own_graveyard_type_return_dependencies(effect)
         except (TypeError, ValueError):
             return ()
+    return _public_move_payload_capabilities(effect, target_schema, mechanics)
+
+
+def _public_move_payload_capabilities(effect, target_schema, mechanics) -> tuple[str, ...]:
     from .public_exile_result_model import (
         ATTACKING_EXILE_SEARCH_MECHANIC, CREATURE_EXILE_INCUBATE_MECHANIC, PUBLIC_EXILE_RESULT_MECHANIC,
         PublicExileFollowup,
@@ -926,6 +1008,16 @@ def fixed_public_zone_move_set_node_capabilities(
         has_followup or spec.cast_spell_names != CAST_NAMES_VALUE
     ):
         return ()
+    if spec.schema_version == TARGET_PLAYER_COMMANDER_RETURN_VERSION:
+        if (has_followup or not isinstance(target_schema, Mapping)
+                or type(target_schema.get("count")) is not int
+                or thaw_value(target_schema) != _PLAYER_TARGETS[0]
+                or not {"cr-115-targets", "return-to-command-zone"} <= mechanics):
+            return ()
+        try:
+            return (*_commander_return_dependencies(effect, spec), "target.revalidate_resolution")
+        except (KeyError, TypeError, ValueError):
+            return ()
     if spec.schema_version == TARGET_PLAYER_GRAVEYARD_EXILE_VERSION and (
         has_followup or dict(target_schema or {}) != _PLAYER_TARGETS[0]
         or type(target_schema.get("count")) is not int or "exile" not in mechanics
@@ -933,7 +1025,17 @@ def fixed_public_zone_move_set_node_capabilities(
         return ()
     if spec.schema_version == PUBLIC_ARTIFACT_HASTE_RETURN_VERSION and (target_schema is not None or has_followup):
         return ()
+    from ..public_zone_moves import OPPONENT_GRAVEYARD_ASSIMILATION_VERSION
+
+    if spec.schema_version == OPPONENT_GRAVEYARD_ASSIMILATION_VERSION:
+        from .opponent_graveyard_trigger_return import is_opponent_arrival_schema
+
+        if (has_followup or spec.target_refs != "$targets" or "cr-115-targets" not in mechanics
+                or "fixed-per-player-target-set" not in mechanics or not is_opponent_arrival_schema(target_schema)):
+            return ()
     dependencies = (*public_zone_move_set_payload_dependencies(effect), *result_caps)
+    if spec.schema_version == OPPONENT_GRAVEYARD_ASSIMILATION_VERSION:
+        return dependencies
     if spec.schema_version == TARGETED_SAME_TURN_GRAVEYARD_RETURN_VERSION:
         return _targeted_same_turn_return_capabilities(spec, target_schema, mechanics, dependencies)
     targeted = spec.seat_relation is PublicZoneSeatRelation.TARGET_PLAYER
@@ -983,7 +1085,9 @@ def fixed_private_hand_entry_node_capabilities(
         or type(effect.get("tapped")) is not bool
     ):
         return ()
-    from ..hand_entry_queries import decode_hand_entry_queries, hand_entry_query_capabilities
+    from ..hand_entry_queries import decode_hand_entry_queries, hand_entry_query_capabilities, uses_distinct_land_entry
+    if uses_distinct_land_entry(effect["query"]) and (effect["tapped"] or VERSIONED_HAND_ENTRY_FIELDS.intersection(effect)):
+        return ()
     try:
         decode_hand_entry_queries(effect["query"])
         followup = decode_hand_entry_followup(effect)
@@ -996,6 +1100,9 @@ def fixed_private_hand_entry_node_capabilities(
         return tuple(dict.fromkeys((*base, ATTACKING_CARD_ENTRY_CAPABILITY, *return_caps)))
     if followup is None:
         return base
+    from .reanimation_followup import LandfallHandEntry, landfall_entry_dependencies
+    if isinstance(followup, LandfallHandEntry):
+        return tuple(dict.fromkeys((*base, *landfall_entry_dependencies())))
     if isinstance(followup, HandEntrySubtypeLife):
         return (*base, *HAND_ENTRY_SUBTYPE_LIFE_CAPABILITIES)
     if isinstance(followup, HandEntryDrawRepeat):
@@ -1041,9 +1148,25 @@ def fixed_public_tap_state_set_node_capabilities(
             return ("permanent.tap_state.fixed_set", event_cap, *object_query_capabilities(group.query))
 
     from ..affected_permanents import (
-        TARGET_UNSPENT_MANA_FIELD, decode_target_unspent_mana_tap, target_unspent_mana_target_schema,
+        TARGET_UNSPENT_MANA_FIELD,
+        UNTARGETED_CONTROLLER_UNTAP_SNAPSHOT_FIELD,
+        decode_target_unspent_mana_tap,
+        decode_untargeted_controller_untap_snapshot,
+        target_unspent_mana_target_schema,
     )
 
+    if UNTARGETED_CONTROLLER_UNTAP_SNAPSHOT_FIELD in effects[0]:
+        if target_schema is not None or "cr-115-targets" in mechanics:
+            return ()
+        try:
+            spec = decode_untargeted_controller_untap_snapshot(effects[0])
+        except (TypeError, AffectedPermanentSetError):
+            return ()
+        return (
+            "permanent.tap_state.fixed_set",
+            "untap.step.prohibit_next_controller",
+            *object_query_capabilities(spec.query),
+        )
     if TARGET_OPPONENT_NONLAND_UNTAP_SNAPSHOT_FIELD in effects[0]:
         from .tap_state_capability_shapes import opponent_nonland_tap_capabilities
         return opponent_nonland_tap_capabilities(effects[0], target_schema, mechanics)

@@ -36,6 +36,7 @@ from quorune.trigger_processing import (
 )
 from quorune.turn_match_outcome_model import ResolvedTurnMatchOutcomeProtection
 from native_database_fixture import native_database_teardown
+from engine_advance_support import keep_all_and_reset_priority
 
 
 def _pending_item(ref: str, controller: str, label: str) -> PendingTriggerItem:
@@ -72,11 +73,7 @@ class Cr405_3SimultaneousStackOrderTests(unittest.TestCase):
                 auto_pass_empty_priority=False,
             ),
         )
-        keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
+        engine = keep_all_and_reset_priority(session, keep_all_fn=keep_all)
         engine.state.priority_passes = []
         engine.state.stack.clear()
         engine.state.pending_trigger_batches.clear()

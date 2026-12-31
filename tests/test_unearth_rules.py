@@ -10,7 +10,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from common import ROOT, keep_all, make_session, load_fixture_decks, prepare_fixture_main_phase
+from common import ROOT, load_fixture_decks, prepare_fixture_main_phase
 from quorune.carddb import CardDatabase
 from quorune.compiler import unearth_nodes as unearth_nodes_module
 from quorune.haste import has_effective_haste, summoning_sickness_prohibits_attack
@@ -33,6 +33,8 @@ from quorune.semantic_runtime.unearth import (
 from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
 from quorune.unearth import (
+    ENERGY_UNEARTH_CAPABILITY, ENERGY_UNEARTH_DEPENDENCIES, ENERGY_UNEARTH_HANDLER_ID,
+    ENERGY_UNEARTH_TEMPLATE, EnergyUnearthAbilitySpec,
     compile_ordinary_unearth_ability,
     OrdinaryUnearthAbilitySpec,
     ordinary_unearth_handler_descriptor,
@@ -42,9 +44,16 @@ from quorune.unearth import (
     UnearthError,
     UnearthIntent,
 )
-from scripts.build_test_database import build_fixture_database
+from fixture_db_support import attach_fixture_db_deck, build_fixture_card_database
+from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_teardown
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 from common import assert_saved_fixture_replay
+from stack_item_support import make_rules_fixture_session
+from engine_advance_support import (
+    clear_engine_priority,
+    reset_session_checkpoint_and_logs,
+)
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -55,17 +64,7 @@ PARTIAL_FIXTURE_PATH = (
 
 
 def focused_card_database(directory: str) -> CardDatabase:
-    database = Path(directory) / "unearth-rules.sqlite3"
-    build_fixture_database(
-        [
-            ROOT / "tests" / "fixtures" / "scryfall-exact-lists.json",
-            ROOT / "tests" / "fixtures" / "bound-effect-program-cards.json",
-            FIXTURE_PATH,
-            PARTIAL_FIXTURE_PATH,
-        ],
-        database,
-    )
-    return CardDatabase(database)
+    return build_fixture_card_database(directory, "unearth-rules.sqlite3", ('scryfall-exact-lists.json', 'bound-effect-program-cards.json', FIXTURE_PATH, PARTIAL_FIXTURE_PATH))
 
 
 class OrdinaryUnearthModelTests(unittest.TestCase):
@@ -277,22 +276,10 @@ class OrdinaryUnearthRuntimeTests(unittest.TestCase):
     tearDownClass = native_database_teardown()
 
     def session(self, seed: int, *, players: int = 4):
-        session = make_session(
-            self.db,
-            self.mishra,
-            self.zimone,
-            players=players,
-            seed=seed,
-            auto_pass_empty=False,
+        return make_rules_fixture_session(
+            self.db, self.mishra, self.zimone, players=players, seed=seed,
+            priority_player=None, clear_passes=True, clear_logs=True,
         )
-        keep_all(session)
-        session.engine.permissions.invalidate_current()
-        session.engine.state.pending_decision = None
-        session.engine.state.priority_player = None
-        session.engine.state.priority_passes = []
-        session.commands.clear()
-        session.decisions.clear()
-        return session
 
     def add_card(
         self,
@@ -372,9 +359,7 @@ class OrdinaryUnearthRuntimeTests(unittest.TestCase):
         )
         if not triggers:
             raise AssertionError("Unearth delayed trigger was not available")
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
+        clear_engine_priority(engine)
         engine._start_trigger_batch(triggers, after="grant_priority")
         engine.state.priority_player = None
         engine._prepare_stack_resolution()
@@ -455,9 +440,7 @@ class OrdinaryUnearthRuntimeTests(unittest.TestCase):
         card = self.add_card(session, name="Dregscape Zombie", ref="UNE1")
         engine.state.players["B"].mana_pool["B"] = 1
         self.prepare_main(session)
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         owner_actions = engine._priority_action_hints("B")["actions"]
         action = next(
@@ -716,6 +699,438 @@ class OrdinaryUnearthRuntimeTests(unittest.TestCase):
         engine.move_card(card.object_id, "battlefield", controller="B", log=False)
         self.assertFalse(card.unearthed)
         self.assertFalse(has_effective_haste(engine, card))
+
+
+SALVATION_COLOSSUS_ID = "8b5c6754-36bd-44ac-b0c0-5a3cd2d9f2c3"
+
+
+class EnergyUnearthNativeTests(InheritedNativeFixture, unittest.TestCase):
+    NAME = "Salvation Colossus"
+    ID = SALVATION_COLOSSUS_ID
+
+    @classmethod
+    def setUpClass(cls):
+        from common import DB_PATH
+
+        attach_fixture_db_deck(
+            cls, DB_PATH, "Graveyard energy activation",
+            commander="Isamaru, Hound of Konda", land="Plains", land_count=30,
+        )
+
+    tearDownClass = native_database_teardown(temporary_attribute=None)
+
+    def _scene(self, seed, *, zone="graveyard", amount=8):
+        game = self.session(seed)
+        game.state.config.semantic_policy = "trusted_only"
+        source = self.add(game.engine, self.NAME, zone=zone, ref="energy-colossus")
+        self.assertEqual(self.ID, source.oracle_id)
+        self.assert_closed(game, source)
+        game.state.players["A"].energy = amount
+        return game, source
+
+    def _offers(self, game, source, seat="A"):
+        legal = game.packet("pilot:" + seat, full=True)["decision"]["ctx"]["legal"]["actions"]
+        return [row for row in legal if row["id"].startswith(f"activate:{source.ref}:")]
+
+    def _activate(self, game, source):
+        offer, = self._offers(game, source)
+        self.assertEqual(8, offer["cost_summary"]["energy"])
+        self.assertFalse(offer.get("target_schema"))
+        before = game.state.players["A"].energy
+        incarnation = game.state.cards[source.object_id].logical_object_id
+        cursor = len(game.state.events)
+        command = {"action_id": offer["id"], "pay": "auto"}
+        scenario.accepted_action(self, game.act, "pilot:A", command)
+        top, = game.state.stack
+        self.assertEqual(("activated_ability", "A", source.object_id), (top.kind, top.controller, top.source_object_id))
+        current = game.state.cards[source.object_id]
+        self.assertEqual(("graveyard", incarnation, False), (current.zone, current.logical_object_id, current.unearthed))
+        self.assertFalse(current.tapped)
+        self.assertEqual(before - 8, game.state.players["A"].energy)
+        events = game.state.events[cursor:]
+        paid, = [e for e in events if e.code == "stack.activate"]
+        self.assertEqual((8, "graveyard", {}, [], []), (paid.details["energy_paid"], paid.details["from"],
+                         paid.details["payment"], paid.details["cost_objects"], paid.details["targets"]))
+        self.assertFalse(any(e.code in {"stack.cast", "spell.cast"} for e in events))
+        return command
+
+    def _returned(self, game, source):
+        self.assertIsNone(self.resolve(game))
+        current = game.state.cards[source.object_id]
+        self.assertEqual(("battlefield", "A", True), (current.zone, current.controller, current.unearthed))
+        self.assertTrue(has_effective_haste(game.engine, current))
+        self.assertFalse(summoning_sickness_prohibits_attack(game.engine, current))
+        self.assertEqual(1, sum(t.active and t.source_object_id == current.object_id
+                                for t in game.state.delayed_triggers))
+        return current
+
+    def _delay(self, game):
+        self.until(game, lambda g: g.state.step == "end_step" and bool(g.state.stack))
+        item, = game.state.stack
+        self.assertTrue(item.context.get("delayed_trigger_ref"))
+        return item
+
+    def test_colossus_eight_energy_graveyard_offer_and_atomicity(self):
+        game, source = self._scene(70284901)
+        private = self.add(game.engine, "Memnite", seat="D", zone="hand", ref="unearth-private-card")
+        game.state.players["B"].energy = 12
+        scenario.prepare_checkpoint(self, game, mana={})
+        offer, = self._offers(game, source)
+        command = {"action_id": offer["id"], "pay": "auto"}
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:A", {**command, "targets": ["B"]})
+        from quorune.errors import GameRuleError
+        from quorune.rules.activation import commit
+
+        pay_resources = commit._commit_resource_costs
+        charged = []
+
+        def fail_after_charge(host, *args, **kwargs):
+            pay_resources(host, *args, **kwargs)
+            charged.append((host.state.players["A"].energy, host.state.players["B"].energy))
+            raise GameRuleError("Injected failure after real energy payment")
+
+        with mock.patch.object(commit, "_commit_resource_costs", side_effect=fail_after_charge):
+            assert_rejected_action_preserves_state_hash(self, game, "pilot:A", command)
+        self.assertEqual([(0, 12)], charged)
+        self.assertEqual((8, 12), (game.state.players["A"].energy, game.state.players["B"].energy))
+        self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
+        self.assertFalse(game.state.cards[source.object_id].unearthed)
+        self.assertFalse(game.state.stack)
+        self._activate(game, source)
+        self.assertEqual((0, 12), (game.state.players["A"].energy, game.state.players["B"].energy))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:A", command)
+        for viewer in ("pilot:A", "pilot:B", "pilot:C", "spectator"):
+            packet = json.dumps(game.packet(viewer, full=True))
+            self.assertNotIn(private.ref, packet)
+            self.assertNotIn(source.object_id, packet)
+        game = self.replay(game, load=True)
+        self._returned(game, source)
+        for viewer in ("pilot:A", "pilot:B", "spectator"):
+            visible = game.packet(viewer, full=True)["state"]["players"]["A"]["bf"]
+            self.assertTrue(next(row for row in visible if row["id"] == source.ref)["unearthed"])
+        self.replay(game, load=True)
+
+        for index, (amount, actor, active) in enumerate(((7, "A", "A"), (8, "B", "B"), (8, "A", "B"))):
+            with self.subTest(amount=amount, actor=actor, active=active):
+                game, source = self._scene(70284902 + index, amount=amount)
+                game.state.players["B"].energy = 12
+                scenario.prepare_checkpoint(self, game, actor=actor, active=active, mana={"C": 20})
+                self.assertFalse(self._offers(game, source, actor))
+                assert_rejected_action_preserves_state_hash(self, game, "pilot:" + actor, command)
+                self.assertEqual((amount, 12), (game.state.players["A"].energy, game.state.players["B"].energy))
+
+        # The tap earns one energy through the ordinary player-counter replacement path.
+        for index, (name, seat, gained) in enumerate((
+            ("Solemnity", "B", 0), ("Vorinclex, Monstrous Raider", "A", 2),
+            ("Vorinclex, Monstrous Raider", "B", 0),
+        )):
+            with self.subTest(replacement=name, controller=seat):
+                game, source = self._scene(70284905 + index)
+                self.add(game.engine, name, seat=seat)
+                turret = self.add(game.engine, "Consulate Turret")
+                scenario.prepare_checkpoint(self, game, turret, mana={})
+                earn, = [row for row in self._offers(game, turret) if not row["cost_summary"].get("energy")]
+                scenario.accepted_action(self, game.act, "pilot:A", {"action_id": earn["id"], "pay": "auto"})
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(8 + gained, game.state.players["A"].energy)
+                self._activate(game, source)
+                self.assertEqual(gained, game.state.players["A"].energy)
+                self._returned(game, source)
+                self.replay(game, load=True)
+
+    def test_colossus_source_leaves_or_ability_countered(self):
+        game, source = self._scene(70284911)
+        stifle = self.add(game.engine, "Stifle", seat="B", zone="hand")
+        counter = self.add(game.engine, "Counterspell", seat="B", zone="hand")
+        self.prepare(game, mana={})
+        game.state.players["B"].mana_pool.update({"U": 3})
+        self.checkpoint(game)
+        self._activate(game, source)
+        self.priority(game, "B")
+        target = game.state.stack[-1].ref
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B",
+            {"action_id": "cast:" + counter.ref, "targets": [target], "pay": "auto"})
+        self.cast_for(game, "B", stifle, [target])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
+        self.assertEqual(0, game.state.players["A"].energy)
+        self.assertFalse(any(t.source_object_id == source.object_id for t in game.state.delayed_triggers))
+        self.replay(game, load=True)
+
+        game, source = self._scene(70284912)
+        reclaim = self.add(game.engine, "Reclaim", zone="hand")
+        scour = self.add(game.engine, "Thought Scour", zone="hand")
+        scenario.prepare_checkpoint(self, game, reclaim, scour, mana={"G": 1, "U": 1})
+        original = source.logical_object_id
+        self._activate(game, source)
+        self.cast_for(game, "A", reclaim, [source.ref])
+        self.resolve_top(game)
+        self.assertEqual("library", game.state.cards[source.object_id].zone)
+        self.cast_for(game, "A", scour, ["A"])
+        self.resolve_top(game)
+        game = self.replay(game, load=True)
+        returned = game.state.cards[source.object_id]
+        self.assertEqual("graveyard", returned.zone)
+        self.assertNotEqual(original, returned.logical_object_id)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
+        self.assertFalse(game.state.cards[source.object_id].unearthed)
+        self.assertEqual(0, game.state.players["A"].energy)
+        self.assertFalse(any(t.source_object_id == source.object_id for t in game.state.delayed_triggers))
+        self.replay(game, load=True)
+
+    def test_colossus_keywords_and_declare_attack(self):
+        game, source = self._scene(70284921)
+        ground = self.add(game.engine, "Grizzly Bears", seat="B")
+        flying = self.add(game.engine, "Wind Drake", seat="B")
+        scenario.prepare_checkpoint(self, game, mana={})
+        self._activate(game, source)
+        attacker = self._returned(game, source)
+        self.assertLessEqual({"flying", "vigilance", "trample", "haste"}, set(game.engine._combat_keywords(attacker)))
+        self.attack(game, [(attacker, "B")])
+        self.until(game, lambda g: g.state.pending_decision.kind == "combat.blockers")
+        self.assertFalse(game.state.cards[source.object_id].tapped)
+        legal = game.packet("pilot:B", full=True)["decision"]["ctx"]["legal_blocks"]
+        self.assertNotIn(source.ref, legal.get(ground.ref, []))
+        self.assertIn(source.ref, legal[flying.ref])
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B",
+            {"action_id": "block", "blocks": {ground.ref: source.ref}})
+        scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "block", "blocks": {flying.ref: source.ref}})
+        self.until(game, lambda g: g.state.pending_decision.kind == "combat.damage")
+        def assign(amount):
+            return {"a": "dmg", "assignments": [
+                {"source": source.ref, "target": flying.ref, "amount": amount},
+                {"source": source.ref, "target": "B", "amount": 9 - amount},
+            ]}
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:A", assign(1))
+        scenario.accepted_action(self, game.act, "pilot:A", assign(2))
+        self.until(game, lambda g: g.state.phase == "postcombat_main")
+        self.assertEqual("graveyard", game.state.cards[flying.object_id].zone)
+        self.assertEqual(33, game.state.players["B"].life)
+        self.assertFalse(game.state.cards[source.object_id].tapped)
+        self.replay(game, load=True)
+
+    def test_colossus_attack_excludes_itself_and_rechecks_recipients(self):
+        for countered in (False, True):
+            with self.subTest(countered=countered):
+                game, source = self._scene(70284930 + int(countered), zone="battlefield")
+                lead = self.add(game.engine, "Grizzly Bears")
+                second = self.add(game.engine, "Runeclaw Bear")
+                for attacker in (lead, second):
+                    attacker.acquired_control_turn_count = -1
+                friend = self.add(game.engine, "Grizzly Bears", ref="colossus-friend")
+                enemy = self.add(game.engine, "Grizzly Bears", seat="D", ref="colossus-opponent")
+                early = self.add(game.engine, "Ashcoat Bear", zone="hand", ref="colossus-before")
+                late = self.add(game.engine, "Ashcoat Bear", zone="hand", ref="colossus-after")
+                stifle = self.add(game.engine, "Stifle", seat="B", zone="hand")
+                for index in range(4):
+                    self.add(game.engine, "Forest", ref=f"colossus-forest-{index}")
+                self.add(game.engine, "Island", seat="B")
+                scenario.prepare_checkpoint(self, game, early, stifle)
+                self.attack(game, [(lead, "B"), (second, "C")])
+                self.assertEqual(1, self.trigger_count(game, source))
+                trigger, = game.state.stack
+                self.assertEqual(("A", source.object_id), (trigger.controller, trigger.source_object_id))
+                self.assertFalse(game.state.cards[source.object_id].tapped)
+                self.cast_for(game, "A", early)
+                self.resolve_top(game)
+                self.assertEqual("battlefield", game.state.cards[early.object_id].zone)
+                game = self.replay(game, load=True)
+                if countered:
+                    self.cast_for(game, "B", stifle, [trigger.ref])
+                self.assertIsNone(self.resolve(game))
+                self.cast_for(game, "A", late)
+                self.assertIsNone(self.resolve(game))
+
+                def check(card, stats, protected):
+                    current = game.state.cards[card.object_id]
+                    self.assertEqual((stats, stats), tuple(game.engine._numeric_stat(card.object_id, field)
+                                                          for field in ("power", "toughness")))
+                    self.assertEqual(protected, "indestructible" in game.engine._combat_keywords(current))
+
+                for creature in (lead, second, friend, early):
+                    check(creature, 2 if countered else 4, not countered)
+                check(source, 9, False)
+                for unmodified in (late, enemy):
+                    check(unmodified, 2, False)
+                turn = game.state.turn_sequence
+                self.until(game, lambda g: g.state.turn_sequence > turn)
+                for creature in (lead, second, friend, early):
+                    check(creature, 2, False)
+                self.replay(game, load=True)
+
+    def test_colossus_end_step_exile_and_leave_replacement(self):
+        for index, case in enumerate(("ordinary", "ability-loss", "stifled", "blink")):
+            with self.subTest(case=case):
+                game, source = self._scene(70284940 + index)
+                if case == "ability-loss":
+                    aura = self.add(game.engine, "Frogify", zone="hand")
+                if case == "stifled":
+                    stifle = self.add(game.engine, "Stifle", seat="B", zone="hand")
+                    bounce = self.add(game.engine, "Unsummon", seat="B", zone="hand")
+                    for slot in range(2):
+                        self.add(game.engine, "Island", seat="B", ref=f"colossus-island-{slot}")
+                if case == "blink":
+                    blink = self.add(game.engine, "Cloudshift", zone="hand")
+                scenario.prepare_checkpoint(self, game, mana={"U": 2, "W": 1})
+                self._activate(game, source)
+                active = self._returned(game, source)
+                original = active.logical_object_id
+                if case == "ability-loss":
+                    self.cast_for(game, "A", aura, [active.ref])
+                    self.assertIsNone(self.resolve(game))
+                    self.assertNotIn("flying", game.engine._combat_keywords(game.state.cards[source.object_id]))
+                if case == "blink":
+                    self.cast_for(game, "A", blink, [active.ref])
+                    self.assertIsNone(self.resolve(game))
+                    fresh = game.state.cards[source.object_id]
+                    self.assertEqual("battlefield", fresh.zone)
+                    self.assertNotEqual(original, fresh.logical_object_id)
+                    self.assertFalse(fresh.unearthed)
+                    self.assertFalse(has_effective_haste(game.engine, fresh))
+                    turn = game.state.turn_sequence
+                    self.until(game, lambda g: g.state.turn_sequence > turn)
+                    self.assertEqual("battlefield", game.state.cards[source.object_id].zone)
+                else:
+                    delayed = self._delay(game)
+                    game = self.replay(game, load=True)
+                    if case == "stifled":
+                        self.cast_for(game, "B", stifle, [delayed.ref])
+                        self.assertIsNone(self.resolve(game))
+                        remaining = game.state.cards[source.object_id]
+                        self.assertEqual(("battlefield", original, True),
+                                         (remaining.zone, remaining.logical_object_id, remaining.unearthed))
+                        self.assertFalse(any(t.active and t.source_object_id == source.object_id
+                                             for t in game.state.delayed_triggers))
+                        self.cast_for(game, "B", bounce, [remaining.ref])
+                    self.assertIsNone(self.resolve(game))
+                    exiled = game.state.cards[source.object_id]
+                    self.assertEqual(("exile", False), (exiled.zone, exiled.unearthed))
+                self.replay(game, load=True)
+
+        game, source = self._scene(70284945)
+        self.add(game.engine, "Dauthi Voidwalker", seat="B")
+        murder = self.add(game.engine, "Murder", zone="hand")
+        scenario.prepare_checkpoint(self, game, murder, mana={"B": 3})
+        self._activate(game, source)
+        self._returned(game, source)
+        self.cast_for(game, "A", murder, [source.ref])
+        self.assertEqual("replacement.order", self.resolve(game).kind)
+        self.assertIsNone(game.packet("pilot:B", full=True)["decision"])
+        options = game.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
+        self.assertEqual(2, len(options))
+        self.assertEqual(1, sum(o["id"].startswith("rule:unearth:") for o in options))
+        for option in options:
+            with self.subTest(replacement=option["id"]):
+                resumed = self.replay(game, load=True)
+                command = {"action_id": "choose", "replacement": option["id"]}
+                assert_rejected_action_preserves_state_hash(self, resumed, "pilot:B", command)
+                scenario.accepted_action(self, resumed.act, "pilot:A", command)
+                self.assertIsNone(self.resolve(resumed))
+                exiled = resumed.state.cards[source.object_id]
+                expected = 0 if option["id"].startswith("rule:unearth:") else 1
+                self.assertEqual(("exile", False, expected), (exiled.zone, exiled.unearthed, exiled.counters.get("void", 0)))
+                self.replay(resumed, load=True)
+
+    def test_colossus_price_and_lifecycle_withdrawal(self):
+        from hashlib import sha256
+        from quorune import unearth
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.compiled_activated_abilities import compiled_activated_abilities
+        from quorune.rules.activation import commit
+        from quorune.semantic_runtime.unearth import energy_unearth_program_dependencies
+
+        game, source = self._scene(70284950)
+        record = self.db.by_oracle_id(SALVATION_COLOSSUS_ID)
+        self.assertEqual(("{6}{W}{W}", "9", "9"), (record.mana_cost, str(record.power), str(record.toughness)))
+        rulings = sorted((row.published_at, row.source, row.comment) for row in self.db.rulings(record))
+        self.assertEqual(14, len(rulings))
+        self.assertEqual("cd74eb5ddf9ea90bc4f6c6e02a1f839fd3dbbc65a0c0d957475f5dccaaa785a8",
+                         sha256("\n".join("|".join(row) for row in rulings).encode()).hexdigest())
+        opts = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        ir = compile_oracle_card(record, **opts)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        self.assertFalse(ir.material_residuals)
+        face, = ir.faces
+        self.assertEqual(["printed-keyword-list-v1", "fixed-typed-effect-public-attack-trigger-v1", ENERGY_UNEARTH_TEMPLATE],
+                         [n.template_id for n in face.nodes])
+        for n in face.nodes:
+            self.assertEqual(n.text, record.oracle_text[n.span.start:n.span.end])
+        node = face.nodes[-1]
+        self.assertEqual(("activate", "graveyard"), (node.event, node.active_zone))
+        self.assertTrue(node.exact and node.lowerable)
+        self.assertEqual(set(ENERGY_UNEARTH_DEPENDENCIES), set(node.capability_dependencies))
+        programs = game.engine.semantics.programs_for_oracle(self.ID)
+        self.assertCountEqual(["static:front:n1", "trigger:front:n2", "ability:ab3"], [p.ability_id for p in programs])
+        self.assertTrue(all(game.engine.semantic_program_is_current_trusted(p) for p in programs))
+        program, = [p for p in programs if p.event == "activate"]
+        self.assertEqual(ENERGY_UNEARTH_DEPENDENCIES, energy_unearth_program_dependencies(program))
+        printed, catalog = program.handlers
+        self.assertEqual((ENERGY_UNEARTH_HANDLER_ID, 2), (printed["handler_id"], printed["schema_version"]))
+        self.assertEqual([{"op": "unearth", "action": "return"}], list(program.effects))
+        spec = EnergyUnearthAbilitySpec.from_dict(printed["ability"])
+        self.assertEqual(("Pay eight {E}", 8, 2), (spec.cost_text, spec.energy_payment, spec.line_index))
+        ability, = compiled_activated_abilities(game.engine, source)
+        self.assertEqual(("ab3", ("graveyard",), 8, True), (ability.ability_id, ability.zones,
+                                                       ability.energy_payment, ability.sorcery_speed))
+        self.assertFalse(any(ability.mana.values()) or ability.tap_source or ability.sacrifice_source)
+        self.assertEqual(program.key, ability.builtin_semantic_key)
+        for supplier in (*ENERGY_UNEARTH_DEPENDENCIES, "combat.attack.haste", "trigger.placement.apnap",
+                         "continuous.resolution.fixed_keyword_zone_object", "zone.change.destination_replacement"):
+            with self.subTest(withdrawn=supplier):
+                self.assert_shared_capability_required(self.ID, supplier)
+        for altered in ("Unearth-Pay eight {E}.", "Unearth Pay eight {E}.", "Unearth—Pay seven {E}.",
+                        "Unearth—Pay X {E}.", "Unearth—Pay eight {E}, {1}.", "Unearth—Pay eight {E}"):
+            with self.subTest(printed=altered):
+                candidate = replace(record, oracle_text="\n".join((*record.oracle_text.splitlines()[:2], altered)))
+                other = compile_oracle_card(candidate, **opts)
+                self.assertNotEqual("exact", other.status)
+                self.assertNotIn(ENERGY_UNEARTH_TEMPLATE, {n.template_id for f in other.faces for n in f.nodes})
+        for change in ({"energy_payment": True}, {"energy_payment": 8.0}, {"energy_payment": 7},
+                       {"cost_text": "{8}"}, {"schema_version": 1}, {"line_index": 3},
+                       {"mana_cost": {"GENERIC": 1}}, {"oracle_line": "Unearth {8}"}):
+            with self.subTest(spec=change), self.assertRaises(UnearthError):
+                EnergyUnearthAbilitySpec.from_dict({**spec.to_dict(), **change})
+        with self.assertRaises(UnearthError):
+            EnergyUnearthAbilitySpec.from_dict({k: v for k, v in spec.to_dict().items() if k != "energy_payment"})
+        forged = deepcopy(catalog)
+        forged["ability"]["energy_payment"] = 7
+        for change in ({"cost_schema": None}, {"cost_schema": {**program.cost_schema, "energy_payment": 0}},
+                       {"cost_schema": {**program.cost_schema, "mana": {"GENERIC": 1}}},
+                       {"active_zone": "battlefield"}, {"handlers": [printed, catalog, catalog]},
+                       {"handlers": [printed, forged]}, {"handlers": [catalog]}, {"effects": []},
+                       {"effects": [{"op": "unearth", "action": "exile"}]}):
+            with self.subTest(fields=tuple(change)):
+                altered = replace(program, **change)
+                with self.assertRaises(ValueError):
+                    energy_unearth_program_dependencies(altered)
+                binding = bind_semantic_program_runtime(altered, capability_registry=self.registry, profile="commander_review")
+                self.assertFalse(binding["strict"], binding)
+
+        scenario.prepare_checkpoint(self, game, mana={})
+        unpaid = self.replay(game, load=True)
+        restored = self.replay(game, load=True)
+        offer, = self._offers(unpaid, source)
+        with mock.patch.object(commit, "_commit_resource_costs", return_value=None) as skipped:
+            scenario.accepted_action(self, unpaid.act, "pilot:A", {"action_id": offer["id"], "pay": "auto"})
+        skipped.assert_called_once()
+        self.assertEqual(8, unpaid.state.players["A"].energy)
+        self.assertEqual("graveyard", unpaid.state.cards[source.object_id].zone)
+        self._activate(game, source)
+        missing = self.replay(game, load=True)
+        with mock.patch.object(unearth, "_resolve_unearth_return", return_value=None) as skipped:
+            self.assertIsNone(self.resolve(missing))
+        skipped.assert_called_once()
+        self.assertEqual(0, missing.state.players["A"].energy)
+        self.assertEqual("graveyard", missing.state.cards[source.object_id].zone)
+        self.assertFalse(missing.state.cards[source.object_id].unearthed)
+        self.assertFalse(any(t.source_object_id == source.object_id for t in missing.state.delayed_triggers))
+        self._returned(game, source)
+        self._activate(restored, source)
+        self._returned(restored, source)
+        self.assertEqual(authoritative_state_hash(game.state), authoritative_state_hash(restored.state))
+        self.replay(restored, load=True)
 
 
 if __name__ == "__main__":

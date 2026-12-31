@@ -9,7 +9,6 @@ import unittest
 from common import ROOT
 from scripts.build_test_database import build_fixture_database
 import test_static_land_animation as controls
-from quorune.rules.evidence_storage import read_evidence_document
 from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
@@ -33,7 +32,8 @@ class AbilityKindCostModifierTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'ability-kind-costs.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/attached-protection-cards.json',
-            ROOT/'tests/fixtures/ability-kind-cost-modifier-cards.json',ROOT/'tests/fixtures/attached-occurrence-cards.json'],path)
+            ROOT/'tests/fixtures/ability-kind-cost-modifier-cards.json',ROOT/'tests/fixtures/attached-occurrence-cards.json',
+            ROOT/'tests/fixtures/equipment-unattach-protection-cards.json',ROOT/'tests/fixtures/whispersilk-cloak-cards.json'],path)
         finish_bound_native_database(cls, path, deck_name='Ability kind costs')
 
     tearDownClass = native_database_teardown(temporary_attribute='temp')
@@ -104,6 +104,88 @@ class AbilityKindCostModifierTests(unittest.TestCase):
         self.assertEqual((4,2),(session.engine._numeric_stat(source.object_id,'power'),session.engine._numeric_stat(source.object_id,'toughness')))
         self.assertEqual((2,2),(session.engine._numeric_stat(other.object_id,'power'),session.engine._numeric_stat(other.object_id,'toughness')))
         self.private_replay(session,private)
+
+    def test_equip_wire_price_at_zero_preserves_the_cast_cost_and_stored_offer(self):
+        # CR 702.6a, 602.2b, 601.2f and 118.7a. One generic mana buys the
+        # artifact. No mana remains for the activation unless Equip is reduced.
+        from quorune.record import authoritative_state_hash
+
+        session = self.session(752210)
+        maker = self.add(session.engine, "Auriok Steelshaper")
+        equipment = self.add(session.engine, "Leonin Scimitar", zone="hand")
+        self.prepare(session, mana={"C": 1})
+        self.checkpoint(session)
+        self.offered_cast(session, equipment, {"C": 1})
+        self.assertIsNone(self.resolve(session))
+        self.assertFalse(any(session.state.players["A"].mana_pool.values()))
+        stored = self.activation(session, equipment)
+        before = authoritative_state_hash(session.state)
+        packet = session.packet("pilot:A", full=True)
+        shown, = (row for row in packet["decision"]["legal_actions"] if row["id"] == stored["id"])
+        self.assertEqual({"kind": "equip", "printed": {"GENERIC": 1}, "current": {"GENERIC": 0}},
+                         shown["activation_mana"])
+        self.assertEqual(stored["cost_summary"], shown["cost_summary"])
+        self.assertNotIn("activation_mana", stored)
+        self.assertEqual(stored["proposal_fingerprint"], shown["proposal_fingerprint"])
+        card, = (row for row in packet["state"]["players"]["A"]["bf"] if row["id"] == equipment.ref)
+        self.assertEqual("{1}", card["activation_rows"][0]["cost"])
+        self.assertNotIn("activation_mana", str(session.packet("pilot:B", full=True)))
+        self.assertEqual(before, authoritative_state_hash(session.state))
+        answer = {"action_id": shown["id"], "targets": [maker.ref], "pay": "manual", "payment": {}}
+        result = session.act("pilot:A", answer)
+        self.assertTrue(result.ok, result.summary)
+        self.assertIsNone(self.resolve(session))
+        loaded = self.replay(session, load=True)
+        self.assertEqual(maker.object_id, loaded.state.cards[equipment.object_id].attached_to)
+
+    def test_fixed_equip_preview_stacks_without_discounting_an_unrelated_ability(self):
+        # Two independent reductions can pay the two generic mana on this
+        # Equipment. The same player's unrelated activation still costs one.
+        for two in (False, True):
+            with self.subTest(stacked=two):
+                session = self.session(752214 + int(two))
+                self.add(session.engine, "Auriok Steelshaper")
+                if two:
+                    self.add(session.engine, "Bureau Headmaster")
+                target = self.add(session.engine, "Grizzly Bears")
+                cloak = self.add(session.engine, "Whispersilk Cloak")
+                mentor = self.add(session.engine, "Generic Bound Mentor")
+                mentor.acquired_control_turn_count = -1
+                self.prepare(session, mana={"C": 1})
+                self.checkpoint(session)
+                self.priority(session, "A")
+                decision = session.packet("pilot:A", full=True)["decision"]
+                equip, = (row for row in decision["legal_actions"] if row.get("source") == cloak.ref)
+                other, = (row for row in decision["legal_actions"] if row.get("source") == mentor.ref)
+                self.assertNotIn("activation_mana", other)
+                self.assertEqual({"GENERIC": 1}, other["cost_summary"]["m"])
+                self.assertEqual({"kind": "equip", "printed": {"GENERIC": 2}, "current": {"GENERIC": 0 if two else 1}},
+                                 equip["activation_mana"])
+                result = session.act("pilot:A", {"action_id": equip["id"], "targets": [target.ref],
+                                                "pay": "manual", "payment": {} if two else {"C": 1}})
+                self.assertTrue(result.ok, result.summary)
+                self.assertEqual(int(two), session.state.players["A"].mana_pool.get("C", 0))
+                self.assertIsNone(self.resolve(session))
+                self.assertEqual(target.object_id, session.state.cards[cloak.object_id].attached_to)
+
+    def test_withdrawn_equip_discount_does_not_survive_an_old_grant(self):
+        from quorune.record import authoritative_state_hash
+
+        session = self.session(752211)
+        maker = self.add(session.engine, "Auriok Steelshaper")
+        target = self.add(session.engine, "Grizzly Bears")
+        equipment = self.add(session.engine, "Leonin Scimitar")
+        self.prepare(session)
+        self.checkpoint(session)
+        action = self.activation(session, equipment)
+        session.engine.move_card(maker.object_id, "graveyard", log=False)
+        self.checkpoint(session)
+        before = authoritative_state_hash(session.state)
+        shown = session.packet("pilot:A", full=True)["decision"]["legal_actions"]
+        self.assertFalse(any(row.get("activation_mana") for row in shown if row["id"] == action["id"]))
+        result = session.act("pilot:A", {"action_id": action["id"], "targets": [target.ref], "pay": "manual", "payment": {}})
+        self.assertFalse(result.ok)
+        self.assertEqual(before, authoritative_state_hash(session.state))
 
     def test_fluctuator_reduces_typecycling_but_does_not_discount_another_seat(self):
         from quorune.record import authoritative_state_hash
@@ -190,15 +272,11 @@ class AbilityKindCostModifierTests(unittest.TestCase):
     def test_canonically_verified_cost_owner_withdrawal_blocks_all_three_originals(self):
         import json
         from copy import deepcopy
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.oracle_ir import compile_oracle_card
         raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json');changed=deepcopy(raw);cap='activation.mana_cost.static_generic'
         next(r for r in changed['capabilities'] if r['id']==cap).update(status='blocked',blockers=['withdrawn ability-kind cost authority'])
-        registry=CapabilityRegistry(changed);decl=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
-        index=build_index(registry_value=changed,declaration_source=decl,discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+        registry = build_verified_capability_registry(changed)
         for name in ('Fluctuator','Bureau Headmaster','Auriok Steelshaper'):
             ir=compile_oracle_card(self.db.lookup(name),capability_registry=registry,capability_profile='commander_review')
             self.assertNotEqual('exact',ir.status,name);blockers=[b for r in ir.material_residuals for b in r.blockers]

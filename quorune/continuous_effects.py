@@ -38,6 +38,7 @@ from .creature_subtypes import CREATURE_SUBTYPES, canonical_creature_subtype
 from .intrinsic_land_abilities import intrinsic_land_mana_abilities
 from .basic_land_types import LAND_SUBTYPES
 from .continuous_stat_operations import PowerToughness, advance_stat_baseline, is_expiring_resolution
+from .linked_exile_characteristic_model import MODIFIER_OPERATION as LINKED_STAT_MODIFIER
 
 
 _SUBLAYER_ORDER = {
@@ -852,6 +853,11 @@ def _apply_operation(
     if op == "set_controller":
         state.controller = str(value)
         return
+    if op == "set_captured_text_box":
+        from .text_box_exchange_model import apply_captured_text_box
+
+        apply_captured_text_box(state, value)
+        return
     if op == "add_oracle_names":
         index = context.get("oracle_name_index")
         if type(index) is not OracleNameIndex or index.digest != value:
@@ -885,6 +891,15 @@ def _apply_operation(
         state.abilities=[]
         state.ability_fragments=[]
         state.activated_abilities=[]
+        return
+    if op == LINKED_STAT_MODIFIER:
+        from .continuous_stat_operations import apply_stat_operation
+
+        resolver = context.get("linked_exile_characteristics")
+        if not callable(resolver):
+            raise ContinuousEffectError("A linked adjustment requires the current exile reader")
+        delta = resolver(value, statistics=True)
+        apply_stat_operation(state, ContinuousOperation("modify_power_toughness", delta), context)
         return
     if op in {"set_linked_exile_creature_subtypes", "set_linked_exile_creature_stats"}:
         resolver = context.get("linked_exile_characteristics")
@@ -1118,7 +1133,7 @@ def evaluate_continuous_effects(
         for op in effect.operations
     )
     # Empty, unordered evaluations always fall through the native evaluator.
-    text_program = any(op.op in {"replace_text", "transfer_text", "add_oracle_names"}
+    text_program = any(op.op in {"replace_text", "transfer_text", "add_oracle_names", "set_captured_text_box"}
                        for effect in present if effect.layer is Layer.TEXT for op in effect.operations)
     if (not text_program and not base.additional_rules_names and not live_layers and not needs_keyword_fold and not needs_subtype_check
             and (present or order is not None)

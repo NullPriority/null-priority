@@ -7,8 +7,7 @@ from ..rules.named_artifact_echo import (
 )
 from ..source_entry_cast_information import source_entry_cast_condition, source_entry_cast_runtime_coverage
 from . import regex_working_set as re
-from .ir_model import OracleNode, append_residual
-from .dependency_gate import explicit_capabilities_gate
+from .gated_node import build_gated_triggered_node
 
 _ENTRY = "when this artifact enters, if it was cast, target opponent creates a token that's a copy of it."
 _ECHO = re.compile(r"Whenever an opponent who controls an artifact named (?P<name>.+?) "
@@ -37,17 +36,15 @@ def named_artifact_echo_compiler(fallback, *, material_rows, permanent, card_typ
         if span.line not in recipes:
             return fallback(**values)
         event, condition, required, effect, targets = recipes[span.line]
-        gate = explicit_capabilities_gate(required, capability_registry=values["capability_registry"],
-                                          capability_profile=values["capability_profile"])
-        line = values["line"]
-        blocked = gate.blocked_residuals(values["residuals"], text=line, span=span,
-                                   reason="Named-artifact echo requires its exact copy or committed public event",)
-        closure = gate.closure
-        return OracleNode(node_id=values["node_id"], kind="triggered_ability", text=line, span=span,
-            active_zone="battlefield", event=event, event_condition=condition, lowerable=True, exact=not blocked,
+        return build_gated_triggered_node(
+            node_id=values["node_id"], line=values["line"], span=span,
+            dependencies=required, capability_registry=values["capability_registry"],
+            capability_profile=values["capability_profile"], residuals=values["residuals"],
+            event=event, event_condition=condition,
+            reason="Named-artifact echo requires its exact copy or committed public event",
             template_id=f"named-artifact-echo-{event}-v1", effects=(effect,), target_schema=targets,
             runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE, COVERAGE, *source_entry_cast_runtime_coverage(condition)),
-            mechanics=("cr-603-handling-triggered-abilities",), residual_ids=blocked,
-            **gate.node_capabilities(),)
+            mechanics=("cr-603-handling-triggered-abilities",),
+        )
 
     return compile_trigger

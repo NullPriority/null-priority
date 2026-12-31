@@ -2,6 +2,7 @@
 import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
+from copy import deepcopy
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -11,7 +12,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup, bound_native_database_setup
+from native_database_fixture import bound_native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -28,6 +29,7 @@ from quorune.rules.optional_source_damage import (
 from scripts.build_test_database import build_fixture_database, read_card_fixture
 from scripts.update_capability_evidence import build_index, discover_tests
 from test_controller_creature_keyword_absence import register_card
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class OptionalSourceDamageTests(InheritedNativeFixture, unittest.TestCase):
@@ -391,6 +393,184 @@ class OptionalSourceDamageTests(InheritedNativeFixture, unittest.TestCase):
                    return_value=None):
             self.assertNotEqual("exact", compile_card(card).status)
 
+class DwarvenScorcherTests(InheritedNativeFixture, unittest.TestCase):
+    choice = OptionalSourceDamageTests.choice
+    commit = OptionalSourceDamageTests.commit
+
+    @classmethod
+    def setUpClass(cls):
+        from common import resolve_pinned_card_db
+
+        cls.db = CardDatabase(resolve_pinned_card_db())
+        cls.registry = load_default_capability_registry()
+        commander = "Isamaru, Hound of Konda"
+        cls.deck = DeckDefinition("Sacrificed damage source", [
+            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
+        ], [commander])
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.db.close()
+
+    def test_only_source_sacrifice_and_exact_controller_choice_bind(self):
+        from quorune.replacement.immutable import thaw_value
+        from quorune.rules.optional_source_damage import (
+            OPTIONAL_SOURCE_DAMAGE_FIELD, OPTIONAL_TARGET_CONTROLLER_DAMAGE_CAPABILITY,
+            SACRIFICED_SOURCE_CHOICE_VERSION,
+        )
+
+        record = self.db.lookup("Dwarven Scorcher", fuzzy=False)
+        self.assertEqual("a896cedb-f10a-48ac-82e7-6ae1e8b5a439", record.oracle_id)
+        self.assertEqual([], self.db.rulings(record))
+        profile = "commander_review"
+
+        def compile_card(card):
+            return compile_oracle_card(card, capability_registry=self.registry, capability_profile=profile)
+
+        ir = compile_card(record)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        node, = ir.faces[0].nodes
+        self.assertEqual(record.oracle_text, record.oracle_text[node.span.start:node.span.end])
+        self.assertIs(True, node.cost["sacrifice_source"])
+        self.assertIs(False, node.cost["tap_source"])
+        report, semantics = register_card(self.db, self.registry, "Dwarven Scorcher")
+        self.assertTrue(report["strict_capability_ready"], report["blockers"])
+        program, = semantics.programs_for_oracle(record.oracle_id)
+        self.assertEqual(("activate", "battlefield"), (program.event, program.active_zone))
+        effect = thaw_value(program.effects[0])
+        self.assertEqual(SACRIFICED_SOURCE_CHOICE_VERSION, effect[OPTIONAL_SOURCE_DAMAGE_FIELD])
+        branches = effect["then_by_choice"]
+        self.assertEqual(2, branches["accept_damage"][0]["amount"])
+        self.assertEqual(1, branches["decline_damage"][0]["amount"])
+        self.assertEqual("$target.0", branches["decline_damage"][0]["target"])
+        with self.assertRaisesRegex(ValueError, "Runtime handler event must match"):
+            replace(program, event="resolve", active_zone="stack")
+        wrong_source = deepcopy(effect)
+        wrong_source["then_by_choice"]["accept_damage"][0]["source"] = "$target.0"
+        dependency = OPTIONAL_TARGET_CONTROLLER_DAMAGE_CAPABILITY
+        self.assertIn(dependency, program.capability_dependencies)
+        kept = tuple(key for key in program.capability_dependencies if key != dependency)
+        for malformed in (
+            replace(program, handlers=()),
+            replace(program, handlers=(*program.handlers, *program.handlers)),
+            replace(program, ability_id="ability:wrong"),
+            replace(program, cost_schema={**program.cost_schema, "sacrifice_source": False}),
+            replace(program, cost_schema={**program.cost_schema, "tap_source": True}),
+            replace(program, cost_schema={**program.cost_schema, "life_payment": 1}),
+            replace(program, event="resolve", active_zone="stack", handlers=()),
+            replace(program, effects=({**effect, "player": "$controller"},)),
+            replace(program, effects=(wrong_source,)),
+            replace(program, effects=({**effect, OPTIONAL_SOURCE_DAMAGE_FIELD: 1},)),
+            replace(program, capability_dependencies=kept,
+                    capability_closure=self.registry.closure(kept, profile=profile).to_dict()),
+        ):
+            self.assertFalse(bind_semantic_program_runtime(
+                malformed, capability_registry=self.registry, profile=profile,
+            )["strict"])
+        for old, new in (("This creature deals", "Another creature deals"),
+                         ("has this creature", "has another creature"),
+                         ("creature's controller", "creature's owner")):
+            altered = replace(record, oracle_text=record.oracle_text.replace(old, new))
+            self.assertNotEqual("exact", compile_card(altered).status)
+
+    def activate(self, seed, *, response=None, prevent=False, self_target=False):
+        from common import resolve_pinned_card_db
+        from quorune.haste import is_summoning_sick
+
+        game = self.session(seed)
+        self.assertIs(self.db, game.engine.card_db)
+        self.assertTrue(self.db.path.samefile(resolve_pinned_card_db()))
+        game.state.config.semantic_policy = "trusted_only"
+        source = self.add(game.engine, "Dwarven Scorcher", zone="hand")
+        target = self.add(game.engine, "Grizzly Bears", seat="B")
+        hidden = self.add(game.engine, "Plains", seat="D", zone="hand", ref="private-control")
+        self.assert_closed(game, source)
+        if response == "transfer":
+            reply = self.add(game.engine, "Act of Aggression", seat="C", zone="hand")
+        if response == "bounce":
+            reply = self.add(game.engine, "Unsummon", seat="C", zone="hand")
+        if prevent:
+            self.add(game.engine, "Solitary Confinement", seat="C")
+        self.prepare(game, actor="A", active="A", mana={"R": 1})
+        game.state.players["C"].mana_pool.update(R=5, U=1)
+        self.checkpoint(game)
+        self.assertNotIn(source.ref, json.dumps(game.packet("pilot:B", full=True)))
+        self.cast_for(game, "A", source, [])
+        self.assertFalse(any(game.state.players["A"].mana_pool.values()))
+        self.assertIsNone(self.resolve(game))
+        self.priority(game, "A")
+        source = game.state.cards[source.object_id]
+        self.assertTrue(is_summoning_sick(game.engine, source))
+        actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        action, = [row for row in actions if row["id"].startswith(f"activate:{source.ref}:")]
+        command = {"action_id": action["id"], "targets": [source.ref if self_target else target.ref]}
+        for seat, attempted in (("B", command), ("A", {**command, "targets": ["B"]}),
+                                ("A", {**command, "targets": []})):
+            assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, attempted)
+        self.assertEqual("battlefield", game.state.cards[source.object_id].zone)
+        scenario.accepted_action(self, game.act, "pilot:A", command)
+        self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
+        item, = game.state.stack
+        self.assertEqual(("activated_ability", source.object_id), (item.kind, item.source_object_id))
+        self.assertEqual(0, game.state.cards[target.object_id].marked_damage)
+        self.assertEqual(40, game.state.players["B"].life)
+        game = self.replay(game, load=True)
+        self.assertIs(self.db, game.engine.card_db)
+        if response == "transfer":
+            self.priority(game, "C")
+            offered = self.action(game, "C", reply)
+            mana_only, = (option for option in offered["cost_options"] if not option.get("additional_life"))
+            scenario.accepted_action(self, game.act, "pilot:C", {
+                "action_id": offered["id"], "cost_option": mana_only["id"],
+                "targets": [target.ref], "pay": "auto",
+            })
+            self.resolve_top(game)
+            self.assertEqual("C", game.state.cards[target.object_id].controller)
+        elif response == "bounce":
+            self.cast_for(game, "C", reply, [target.ref])
+            self.resolve_top(game)
+            self.assertEqual("hand", game.state.cards[target.object_id].zone)
+        return game, source, target, hidden
+
+    def test_current_controller_chooses_one_damage_result_after_cost_and_replay(self):
+        for i, (response, prevent, answer, loss, marked) in enumerate((
+            (None, False, "accept_damage", 2, 0),
+            (None, False, "decline_damage", 0, 1),
+            ("transfer", False, "accept_damage", 2, 0),
+            ("transfer", False, "decline_damage", 0, 1),
+            ("transfer", True, "accept_damage", 0, 0),
+        )):
+            with self.subTest(response=response, prevent=prevent, answer=answer):
+                game, source, target, hidden = self.activate(61127310 + i, response=response, prevent=prevent)
+                chooser = "C" if response else "B"
+                self.choice(game, chooser, hidden)
+                self.assertNotIn(hidden.ref, json.dumps(game.packet("spectator", full=True)))
+                game = self.replay(game, load=True)
+                if response:
+                    assert_rejected_action_preserves_state_hash(
+                        self, game, "pilot:B", {"action_id": "choose", "choice": answer},
+                    )
+                self.commit(game, chooser, answer)
+                self.assertEqual(marked, game.state.cards[target.object_id].marked_damage)
+                self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
+                for seat in "ABCD":
+                    self.assertEqual(40 - (loss if seat == chooser else 0), game.state.players[seat].life)
+                self.replay(game, load=True)
+
+    def test_sacrificed_or_bounced_target_gives_no_choice_and_no_refund(self):
+        for self_target in (True, False):
+            with self.subTest(self_target=self_target):
+                game, source, target, _ = self.activate(
+                    61127320 + self_target, response=None if self_target else "bounce", self_target=self_target,
+                )
+                self.assertIsNone(self.resolve(game))
+                self.assertFalse(game.state.stack)
+                self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
+                self.assertEqual(0, game.state.cards[target.object_id].marked_damage)
+                self.assertEqual([40] * 4, [game.state.players[seat].life for seat in "ABCD"])
+                self.replay(game, load=True)
+
+
 class CombustibleGearhulkTests(InheritedNativeFixture, unittest.TestCase):
     gearhulk = "Combustible Gearhulk"
 
@@ -424,9 +604,7 @@ class CombustibleGearhulkTests(InheritedNativeFixture, unittest.TestCase):
         ], [commander])
 
     def reject(self, game, seat, command):
-        before = authoritative_state_hash(game.state)
-        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, command)
 
     def scene(self, seed, *, short=False, exile=False):
         from quorune.zone_transitions import ZoneTransitionOwner

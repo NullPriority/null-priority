@@ -1,8 +1,8 @@
 import { createRoot } from "react-dom/client";
-import { ContextualDecision } from "../../src/ContextualDecision";
-import { MatchArtworkProvider } from "../../src/MatchArtwork";
-import type { ChoiceForm, Decision, LegalAction } from "../../src/generated/protocol";
-import type { ProjectedView } from "../../src/protocol";
+import { ContextualDecision } from "../../src/ContextualDecision.tsx";
+import { MatchArtworkProvider } from "../../src/MatchArtwork.tsx";
+import type { ChoiceForm, Decision, LegalAction } from "../../src/generated/protocol.ts";
+import type { ProjectedView } from "../../src/protocol.ts";
 
 export function mountLibraryLook(operation: "scry" | "surveil", count: 1 | 3, authorized: boolean, useCache = false) {
   const alternate = operation === "scry" ? "bottom" : "graveyard";

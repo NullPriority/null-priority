@@ -3,6 +3,7 @@
 from ..replacement.immutable import FrozenMap
 from ..scalar_effect_amount_model import SCALAR_AMOUNT_CAPABILITY, ScalarAmountOrigin, ScalarEffectAmountSpec
 from .optional_draw_discard import _controller_discard_dependencies
+from .spell_closure_common import is_unconditional_direct_spell_program
 
 POWER = ScalarEffectAmountSpec(ScalarAmountOrigin.SOURCE, "power")
 FIELD = "hand_draw_link_version"
@@ -51,10 +52,8 @@ def dependencies(effects):
 def hand_program_dependencies(program):
     if not any(FIELD in effect for effect in program.effects):
         return ()
-    if (len(program.effects) != 2 or (program.event, program.active_zone) != ("resolve", "stack")
-            or not program.ability_id.startswith("spell:") or program.handlers
-            or program.target_schema is not None or program.cost_schema is not None
-            or program.event_condition is not None):
+    if (len(program.effects) != 2 or not is_unconditional_direct_spell_program(program)
+            or program.target_schema is not None):
         raise ValueError("Hand draw requires its complete untargeted resolving spell")
     required = dependencies(program.effects)
     if not required:

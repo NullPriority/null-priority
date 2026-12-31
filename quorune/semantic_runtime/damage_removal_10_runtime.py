@@ -6,24 +6,50 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any, Mapping
+from functools import partial
+from .op_guarded_effect_binder import make_op_guarded_effect_binder
 
 from ..characteristic_evaluation import type_parts
-from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
-from .semantic_runtime_helpers_01 import shared_card_record_for_1d70c5ca as _card_record_for
-from .semantic_runtime_helpers_02 import shared_card_type_line_e0a3a392 as _card_type_line
-from .semantic_runtime_helpers_03 import shared_card_types_f2200280 as _card_types
-from .semantic_runtime_helpers_03 import shared_is_battlefield_creature_b2445c55 as _is_battlefield_creature
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_789c30e6 as _ensure_stats_list
-from .semantic_runtime_helpers_01 import shared_ensure_stats_dict_c290c436 as _ensure_stats_dict
-from .semantic_runtime_helpers_01 import shared_ensure_annotations_1c056b46 as _ensure_annotations
-from .semantic_runtime_helpers_03 import shared_log_event_1bf4bccd as _log_event
+from .context import SemanticNodeError, shared_resolve_state_cards, shared_resolve_state_player
+from .state_access import resolve_state as _resolve_state
+from .state_access import current_turn_sequence_strict as _current_turn_sequence
+from .card_lookup import card_by_ref as _card_by_ref
+from .card_type_queries import card_record_for_oid_hasattr as _card_record_for
+from .card_type_queries import card_type_line_card_ann_rec_oid_hasattr as _card_type_line
+
+def _is_battlefield_creature(host_or_query: Any, card: Any) -> bool:
+    from .card_type_queries import card_types_with_added as shared_card_types_f2200280
+
+    return (
+        card is not None
+        and getattr(card, "zone", None) == "battlefield"
+        and "creature" in shared_card_types_f2200280(host_or_query, card)
+    )
+
+from .state_mutators import ensure_stats_list as _ensure_stats_list
+from .state_mutators import ensure_stats_dict as _ensure_stats_dict
+from .state_mutators import ensure_card_annotations_dict as _ensure_annotations
+from .event_logging import log_event_main1_strict as _log_event
 from ..rules.random_selection import flip_fixed_coin
-from .semantic_runtime_helpers_02 import shared_game_seed_93ed2d1b as _game_seed
-from .semantic_runtime_helpers_01 import shared_remove_from_all_zones_d4d1c28f as _remove_from_all_zones
-from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
+from .state_access import resolve_state as shared_resolve_state_87928090
+
+
+from .card_value_helpers import game_seed_from_state_config as _shared_game_seed_from_state_config
+
+
+def _game_seed(host_or_query: Any) -> int:
+    return _shared_game_seed_from_state_config(host_or_query)
+
+
+from .effect_source_binding import require_controller_and_bind_source as shared_require_controller_and_bind_source
+from .zone_move_intent import (
+    ZoneMoveRequest,
+    dispatch_zone_move,
+    remove_from_all_player_zones as _remove_from_all_zones,
+)
+from .effect_source_binding import bind_controller_source_fields as _bind_source_fields
+from ..target_predicates import battlefield_creature_refs_from_cards
+from .card_type_queries import is_creature_card_checked as shared_is_creature_card_checked
 
 
 # === p2_b7_02_runtime ===
@@ -109,14 +135,10 @@ def _grant_deathtouch_eot(card: Any, source_ref: str, turn_seq: int) -> None:
 # ---------------------------------------------------------------------------
 
 def legal_burn_the_accursed_targets(host_or_query: Any) -> tuple[str, ...]:
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs = [
-        str(card.ref)
-        for card in cards.values()
-        if getattr(card, "ref", None) and _is_battlefield_creature(host_or_query, card)
-    ]
-    return tuple(sorted(set(refs)))
+    return battlefield_creature_refs_from_cards(
+        host_or_query,
+        is_bf_creature_fn=_is_battlefield_creature,
+    )
 
 
 def maybe_exile_instead_of_die_p2_b7_02(
@@ -353,27 +375,10 @@ def execute_p2_b7_02_intent(sink: Any, intent: Any) -> tuple[str, dict[str, Any]
 # Stack effect binding
 # ---------------------------------------------------------------------------
 
-def bind_p2_b7_02_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in P2_B7_02_OPS:
-        return None
-    controller = str(raw_effect.get("controller") or getattr(item, "controller", "") or "")
-    if not controller:
-        raise SemanticNodeError(f"Missing controller for {op}")
-    source_ref = str(
-        raw_effect.get("source_ref")
-        or getattr(item, "source_object_id", None)
-        or getattr(item, "ref", "")
-        or ""
-    )
-    bound = dict(raw_effect)
-    bound["controller"] = controller
-    bound["source_ref"] = source_ref
-    return bound
+bind_p2_b7_02_effect = make_op_guarded_effect_binder(
+    P2_B7_02_OPS,
+    partial(shared_require_controller_and_bind_source, error_cls=SemanticNodeError),
+)
 
 
 # === p2_b7_18_runtime ===
@@ -428,43 +433,33 @@ P2_B7_18_OPS: frozenset[str] = frozenset(
 
 
 def _is_creature_card(host_or_query: Any, card: Any) -> bool:
-    if card is None:
-        return False
-    types_found: set[str] = set()
-    tl = _card_type_line(host_or_query, card)
-    if tl:
-        types, _, _ = type_parts(tl)
-        types_found.update(t.lower() for t in types)
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        added = ann.get("added_types")
-        if isinstance(added, (list, tuple, set, frozenset)):
-            types_found.update(str(t).strip().lower() for t in added if str(t).strip())
-    return "creature" in types_found
+    return shared_is_creature_card_checked(host_or_query, card, type_line_fn=_card_type_line, type_parts_fn=type_parts, require_card=True, check_ann_added_types=True)
 
 
 def _card_power(host_or_query: Any, card: Any) -> int:
     if card is None:
         return 0
-    numeric_stat = getattr(host_or_query, "_numeric_stat", None)
-    if callable(numeric_stat) and getattr(card, "object_id", None) is not None:
+    def _parse_int(val: Any) -> int | None:
+        if isinstance(val, bool) or val is None:
+            return None
+        if isinstance(val, int):
+            return val
+        if isinstance(val, str) and (s := val.strip()).lstrip("-").isdigit() and s not in ("", "-"):
+            return int(s)
+        return None
+    oid = getattr(card, "object_id", None)
+    if host_or_query is not None and oid is not None and callable(fn := getattr(host_or_query, "_numeric_stat", None)):
         try:
-            return max(0, int(numeric_stat(card.object_id, "power")))
+            if (v := _parse_int(fn(oid, "power"))) is not None:
+                return max(0, v)
         except Exception:
             pass
     ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping) and "power" in ann:
-        try:
-            return max(0, int(ann["power"]))
-        except (TypeError, ValueError):
-            pass
-    rec = _card_record_for(host_or_query, card)
-    raw = getattr(rec, "power", None) if rec is not None else None
-    if raw is not None:
-        try:
-            return max(0, int(raw))
-        except (TypeError, ValueError):
-            pass
+    if isinstance(ann, Mapping) and (v := _parse_int(ann.get("power"))) is not None:
+        return max(0, v)
+    if (rec := _card_record_for(host_or_query, card)) is not None:
+        if (v := _parse_int(getattr(rec, "power", None))) is not None:
+            return max(0, v)
     return 0
 
 
@@ -575,8 +570,7 @@ def can_activate_tavern_swindler(
         return False
     if bool(getattr(card, "tapped", False)):
         return False
-    state = _resolve_state(host_or_query)
-    pstate = (getattr(state, "players", None) or {}).get(controller)
+    state, pstate = shared_resolve_state_player(host_or_query, controller, _resolve_state)
     if pstate is None:
         return False
     return int(getattr(pstate, "life", 0) or 0) >= TAVERN_SWINDLER_LIFE_COST
@@ -611,8 +605,7 @@ def legal_back_for_more_graveyard_refs(
     controller: str,
 ) -> tuple[str, ...]:
     """Return refs of creature cards in ``controller``'s graveyard."""
-    state = _resolve_state(host_or_query)
-    pstate = (getattr(state, "players", None) or {}).get(controller)
+    state, pstate = shared_resolve_state_player(host_or_query, controller, _resolve_state)
     if pstate is None:
         return ()
     cards = getattr(state, "cards", None) or {}
@@ -633,8 +626,7 @@ def legal_back_for_more_fight_refs(
     exclude_ref: str = "",
 ) -> tuple[str, ...]:
     """Return refs of creatures on the battlefield not controlled by ``controller``."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if getattr(card, "zone", None) != "battlefield":
@@ -696,8 +688,7 @@ def _execute_tavern_swindler(
     sink: Any,
     intent: TavernSwindlerIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    pstate = (getattr(state, "players", None) or {}).get(intent.controller)
+    state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
     life_gained = 0
     if intent.won_flip and pstate is not None:
         pstate.life = int(getattr(pstate, "life", 0) or 0) + TAVERN_SWINDLER_LIFE_GAIN
@@ -725,40 +716,25 @@ def _move_graveyard_creature_to_battlefield(
     controller: str,
     card: Any,
 ) -> bool:
-    state = _resolve_state(sink)
     oid = getattr(card, "object_id", None)
-    if oid is None:
+    if not oid:
         return False
-    if callable(getattr(sink, "active_seats", None)):
-        from ..zone_transitions import ZoneTransitionOwner
-
-        ZoneTransitionOwner(sink).move_card(oid, "battlefield", controller=controller)
-        return getattr(card, "zone", None) == "battlefield"
-
-    owner = str(getattr(card, "owner", controller) or controller)
-    owner_state = (getattr(state, "players", None) or {}).get(owner)
-    ctrl_state = (getattr(state, "players", None) or {}).get(controller)
-    if owner_state is not None:
-        gy = owner_state.zones.get("graveyard")
-        if isinstance(gy, list) and oid in gy:
-            gy.remove(oid)
-    if ctrl_state is not None:
-        bf = ctrl_state.zones.setdefault("battlefield", [])
-        if oid not in bf:
-            bf.append(oid)
-    card.zone = "battlefield"
-    card.controller = controller
-    card.tapped = False
-    card.marked_damage = 0
-    return True
+    return dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
+            str(oid),
+            "battlefield",
+            controller=controller or None,
+        ),
+    ).moved
 
 
 def _execute_back_for_more(
     sink: Any,
     intent: BackForMoreIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    pstate = (getattr(state, "players", None) or {}).get(intent.controller)
+    state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
     reanimated = False
     fight_result: dict[str, Any] = {"fought": False, "a_damage": 0, "b_damage": 0}
     reason = "no_legal_target"
@@ -824,8 +800,7 @@ def _execute_back_for_more_fight(
     sink: Any,
     intent: BackForMoreFightIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    pstate = (getattr(state, "players", None) or {}).get(intent.controller)
+    state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
     fight_result: dict[str, Any] = {"fought": False, "a_damage": 0, "b_damage": 0}
     reason = "declined_fight"
 
@@ -883,31 +858,24 @@ def execute_p2_b7_18_intent(sink: Any, intent: Any) -> tuple[str, dict[str, Any]
 # Stack effect binding
 # ---------------------------------------------------------------------------
 
-def bind_p2_b7_18_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in P2_B7_18_OPS:
-        return None
-    controller, source_ref, bound = _bind_source_fields(item, raw_effect, op)
+from .op_guarded_effect_binder import (
+    ContextField,
+    OpBindRule,
+    from_fields_binder,
+    make_declarative_op_effect_binder,
+)
 
-    item_ctx = getattr(item, "context", None)
-    if isinstance(item_ctx, Mapping):
-        if op == TAVERN_SWINDLER_OP:
-            if "coin_flip_won_override" not in bound and "coin_flip_won_override" in item_ctx:
-                bound["coin_flip_won_override"] = item_ctx["coin_flip_won_override"]
-        elif op == BACK_FOR_MORE_OP:
-            for key in ("reanimated_ref", "fight_target_ref"):
-                if key not in bound and key in item_ctx:
-                    bound[key] = item_ctx[key]
-        elif op == BACK_FOR_MORE_FIGHT_OP:
-            for key in ("reanimated_ref", "fight_target_ref"):
-                if key not in bound and key in item_ctx:
-                    bound[key] = item_ctx[key]
+_BACK_FOR_MORE_RULE = OpBindRule(copy_context_keys=("reanimated_ref", "fight_target_ref"))
 
-    return bound
+bind_p2_b7_18_effect = make_declarative_op_effect_binder(
+    P2_B7_18_OPS,
+    from_fields_binder(_bind_source_fields),
+    rules={
+        TAVERN_SWINDLER_OP: OpBindRule(copy_context_keys=("coin_flip_won_override",)),
+        BACK_FOR_MORE_OP: _BACK_FOR_MORE_RULE,
+        BACK_FOR_MORE_FIGHT_OP: _BACK_FOR_MORE_RULE,
+    },
+)
 
 
 # === p2_b7_36_runtime ===
@@ -977,8 +945,7 @@ def player_hand_cards(host_or_query: Any, seat: str) -> list[Any]:
     """Return card instances currently in ``seat``'s hand in zone order."""
     if not seat:
         return []
-    state = _resolve_state(host_or_query)
-    pstate = (getattr(state, "players", None) or {}).get(seat)
+    state, pstate = shared_resolve_state_player(host_or_query, seat, _resolve_state)
     if pstate is None:
         return []
     cards = getattr(state, "cards", None) or {}
@@ -1039,12 +1006,10 @@ def _discard_cards(
     discard_refs: tuple[str, ...],
 ) -> list[str]:
     """Move ``discard_refs`` from ``seat``'s hand to graveyard (CR 701.8a)."""
-    state = _resolve_state(sink)
-    pstate = (getattr(state, "players", None) or {}).get(seat)
+    state, pstate = shared_resolve_state_player(sink, seat, _resolve_state)
     if pstate is None:
         return []
     discarded: list[str] = []
-    use_zto = callable(getattr(sink, "active_seats", None))
     for ref in discard_refs:
         card = _card_by_ref(sink, ref)
         if card is None:
@@ -1054,15 +1019,11 @@ def _discard_cards(
         if str(getattr(card, "owner", "") or "") != seat:
             continue
         oid = str(card.object_id)
-        if use_zto:
-            from ..zone_transitions import ZoneTransitionOwner
-
-            ZoneTransitionOwner(sink).move_card(oid, "graveyard")
-        else:
-            _remove_from_all_zones(state, oid)
-            pstate.zones.setdefault("graveyard", []).append(oid)
-            card.zone = "graveyard"
-            card.controller = seat
+        dispatch_zone_move(
+            sink,
+            card,
+            ZoneMoveRequest(oid, "graveyard"),
+        )
         discarded.append(ref)
     return discarded
 
@@ -1282,36 +1243,9 @@ def execute_p2_b7_36_intent(sink: Any, intent: Any) -> tuple[str, dict[str, Any]
 # Stack effect binding
 # ---------------------------------------------------------------------------
 
-def bind_p2_b7_36_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in P2_B7_36_OPS:
-        return None
-    controller, source_ref, bound = _bind_source_fields(item, raw_effect, op)
-
-    item_ctx = getattr(item, "context", None)
-    if isinstance(item_ctx, Mapping):
-        if op == BURNING_TREE_SHAMAN_OP:
-            for key in ("activating_player", "is_mana_ability", "mana_ability", "ability_kind"):
-                if key not in bound and key in item_ctx:
-                    bound[key] = item_ctx[key]
-        elif op == JAGGED_POPPET_DEALT_DAMAGE_OP:
-            if "damage_amount" not in bound and "damage_amount" in item_ctx:
-                bound["damage_amount"] = item_ctx["damage_amount"]
-            elif "damage_amount" not in bound and "amount" in item_ctx:
-                bound["damage_amount"] = item_ctx["amount"]
-        elif op == JAGGED_POPPET_HELLBENT_OP:
-            for key in ("damaged_player", "is_combat_damage"):
-                if key not in bound and key in item_ctx:
-                    bound[key] = item_ctx[key]
-            if "damage_amount" not in bound and "damage_amount" in item_ctx:
-                bound["damage_amount"] = item_ctx["damage_amount"]
-            elif "damage_amount" not in bound and "amount" in item_ctx:
-                bound["damage_amount"] = item_ctx["amount"]
-
+def _post_bind_p2_b7_36(
+    host: Any, item: Any, raw_effect: Mapping[str, Any], op: Any, bound: dict[str, Any]
+) -> dict[str, Any]:
     if op == BURNING_TREE_SHAMAN_OP:
         bound["is_mana_ability"] = not is_non_mana_ability_activation(bound)
     elif op == JAGGED_POPPET_DEALT_DAMAGE_OP:
@@ -1320,5 +1254,23 @@ def bind_p2_b7_36_effect(
         bound["damage_amount"] = _coerce_non_negative_int(bound.get("damage_amount", 0))
         if "is_combat_damage" in bound:
             bound["is_combat_damage"] = bool(bound["is_combat_damage"])
-
     return bound
+
+
+bind_p2_b7_36_effect = make_declarative_op_effect_binder(
+    P2_B7_36_OPS,
+    from_fields_binder(_bind_source_fields),
+    rules={
+        BURNING_TREE_SHAMAN_OP: OpBindRule(
+            copy_context_keys=("activating_player", "is_mana_ability", "mana_ability", "ability_kind"),
+        ),
+        JAGGED_POPPET_DEALT_DAMAGE_OP: OpBindRule(
+            context_fields=(ContextField("damage_amount", keys=("damage_amount", "amount"), when="present"),),
+        ),
+        JAGGED_POPPET_HELLBENT_OP: OpBindRule(
+            copy_context_keys=("damaged_player", "is_combat_damage"),
+            context_fields=(ContextField("damage_amount", keys=("damage_amount", "amount"), when="present"),),
+        ),
+    },
+    post_bind=_post_bind_p2_b7_36,
+)

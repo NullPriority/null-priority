@@ -4,14 +4,13 @@ import json
 import unittest
 from unittest.mock import patch
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
 from quorune.rules.opponent_library_exile_triggers import DRAW_THEN_OPPONENT_EXILE_CAPABILITY
 from test_controller_creature_keyword_absence import register_card
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 CARD_NAME = "Fathom Feeder"
 PROFILE = "commander_review"
@@ -48,9 +47,7 @@ class FathomFeederTests(InheritedNativeFixture, unittest.TestCase):
         grant, = [row for row in game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
                   if row["id"].startswith(f"activate:{source.ref}:")]
         command = {"action_id": grant["id"], "pay": "manual", "payment": {"C": 3, "U": 1, "B": 1}}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:B", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
         accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertFalse(any(game.state.players["A"].mana_pool.values()))
         self.assertFalse(game.state.cards[source.object_id].tapped)

@@ -8,6 +8,7 @@ from ..escalate_tap_model import (
     ESCALATE_TAP_CAPABILITY, ESCALATE_TAP_FIELD, EscalateTapModeSpec,
 )
 from .tap_additional_cost import TAP_ADDITIONAL_COST_CAPABILITY
+from .spell_closure_common import is_unconditional_direct_spell_program
 
 
 _POLICIES = {
@@ -71,8 +72,7 @@ def _runtime_price(program, fields):
     marker = ESCALATE_DISCARD_FIELD in fields and ESCALATE_DISCARD_MECHANIC in getattr(program, "coverage", ())
     if not fields.intersection(schema) and not declared and not marker:
         return ()
-    if (program.effects or program.handlers or (program.event, program.active_zone) != ("resolve", "stack")
-            or not program.ability_id.startswith("spell:") or program.event_condition is not None):
+    if (program.effects or not is_unconditional_direct_spell_program(program, check_cost_schema=False)):
         raise ValueError("Escalate requires a complete resolving spell")
     _, dependencies = escalate_price(schema, program.target_schema, program.coverage)
     if not fields.intersection(schema) or declared.difference(dependencies):

@@ -4,12 +4,11 @@ import scenario_protocol_fixture as scenario
 import json
 import unittest
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.library_battlefield_model import private_top_land_or_hand_effect
-from quorune.record import authoritative_state_hash
 from test_controller_creature_keyword_absence import register_card
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 ORIGINAL = "Fecund Greenshell"
@@ -76,9 +75,7 @@ class EntryToughnessPrivateLandTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(options, tuple(action["choice_schema"]["legal_values"]))
         self.assertNotIn(top.ref, json.dumps(game.packet("pilot:B", full=True)))
         command = {"action_id": action["id"], "choice": "put_into_hand"}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:B", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
         game = self.replay(game, load=True)
         result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertIsNone(self.resolve(game))

@@ -6,6 +6,7 @@ from quorune.rules.casting import proposal as p
 from quorune.rules.temporary_cast_timing import TEMPORARY_CAST_TIMING_FIELD
 from quorune.cast_timing import SURCHARGE_FLASH_OPTION_FIELD
 from quorune.rules.casting.offering_costs import OFFERING_FIELD
+from quorune.rules.tap_creatures_flash_cost import TAP_FLASH_OPTION_FIELD
 
 
 class CastingConnections(TestCase):
@@ -27,14 +28,23 @@ class CastingConnections(TestCase):
     def test_two_conditional_prices(self):
         options = (NS(to_dict=lambda: {}), NS(to_dict=lambda: {OFFERING_FIELD: {"ref": "1"}}),
                    NS(to_dict=lambda: {SURCHARGE_FLASH_OPTION_FIELD: {"generic": 2}}))
+        tap_paid = NS(to_dict=lambda: {TAP_FLASH_OPTION_FIELD: {"refs": ["2"]}})
         with (patch("quorune.compiled_cast_timing.compiled_mana_surcharge_flash_spec"),
               patch("quorune.rules.casting.offering_costs.compiled_offering_spec"),
+              patch("quorune.rules.tap_creatures_flash_cost.compiled_tap_permanents_flash_spec",
+                    return_value=None) as tap_flash,
+              patch.object(p, "compiled_sneak_timing_permissions", return_value=()),
               patch.object(p, "_combined_cast_timing_permissions", return_value=()) as permissions,
               patch("quorune.cast_timing.cast_timing_is_legal", return_value=False) as timing):
             args = (NS(state=NS(active_player="B", phase="main", step="main", combat=None)), "A", object(), None, "Creature", options)
             self.assertEqual(p._timed_prices(*args, skip=False), options[1:])
             self.assertFalse(permissions.call_args.kwargs["include_surcharge"])
             self.assertFalse(permissions.call_args.kwargs["include_offering"])
+            self.assertFalse(permissions.call_args.kwargs["include_tap_flash"])
+            self.assertEqual(p._timed_prices(*args[:-1], options + (tap_paid,), skip=False), options[1:])
+            tap_flash.return_value = object()
+            self.assertEqual(p._timed_prices(*args[:-1], options + (tap_paid,), skip=False),
+                             options[1:] + (tap_paid,))
             timing.return_value = True
             self.assertEqual(p._timed_prices(*args, skip=False), options)
 

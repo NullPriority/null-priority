@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from ..replacement.immutable import FrozenMap, thaw_value
 from .committed_quantity_followups import CommittedQuantityFollowup, fixed_followup_capabilities, fixed_quantity_effect
 from .effect_shape_walkers import nested_effects
+from .spell_closure_common import is_unconditional_direct_spell_program
 
 
 ARTIFACT_DESTRUCTION_TREASURE_CAPABILITY = "permanent.destroy.target_artifact_treasure_result"
@@ -59,6 +60,7 @@ def uses_artifact_destruction_treasure(value):
     from .destroy_nonbasic_land_damage import uses_destroy_nonbasic_land_damage
     from .destroy_other_died_draw import uses_destroy_other_died_draw
     from .destroy_subtype_toughness_life import uses_destroy_subtype_toughness_life
+    from .destruction_result_model import uses_conditional_subtype_exile
     from .nonbasic_land_source_untap import uses_nonbasic_land_source_untap
     from .target_controller_library_reveal import uses_target_controller_library_reveal
 
@@ -68,6 +70,7 @@ def uses_artifact_destruction_treasure(value):
             and not uses_destroy_nonbasic_land_damage(value)
             and not uses_destroy_other_died_draw(value)
             and not uses_destroy_subtype_toughness_life(value)
+            and not uses_conditional_subtype_exile(value)
             and not uses_target_controller_library_reveal(value))
 
 
@@ -88,8 +91,7 @@ def artifact_destruction_treasure_program_dependencies(program):
                    if uses_artifact_destruction_treasure(effect))
     if not marked and ARTIFACT_DESTRUCTION_TREASURE_CAPABILITY not in program.capability_dependencies:
         return ()
-    if (len(marked) != 1 or marked != tuple(program.effects) or program.handlers or program.event_condition is not None
-            or (program.event, program.active_zone) != ("resolve", "stack")
-            or not program.ability_id.startswith("spell:")):
+    if (len(marked) != 1 or marked != tuple(program.effects)
+            or not is_unconditional_direct_spell_program(program, check_cost_schema=False)):
         raise ValueError("The committed artifact result requires its original direct spell instruction")
     return artifact_destruction_treasure_dependencies(marked[0], program.target_schema)

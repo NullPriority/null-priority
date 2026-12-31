@@ -1,21 +1,18 @@
 """Wave 11: 4-player Commander E2E replay tests for Spreading Plague, Great Unclean One, Indulgent Tormentor."""
 
 from __future__ import annotations
+from capability_registry_support import build_cap_entry, build_registry_from_entries
 import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
-import os
 from pathlib import Path
 import tempfile
 import unittest
 
 from common import ROOT, resolve_pinned_card_db
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.card_programs import bind_card_program_runtime
-from quorune.card_programs.adapters import compile_best_available_card_program
 from quorune.carddb import CardDatabase
-from quorune.compiler.program_generation import register_generated_programs
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
@@ -35,56 +32,49 @@ from quorune.rules.laezels_acrobatics import (
     effect_spec as la_effect_spec,
 )
 from quorune.rules.spreading_plague import CAPABILITY as SP_CAP, DEPENDENCIES as SP_DEPS
-from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
+from session_fixture_support import register_exact_card_programs
+from engine_card_fixture_support import place_zone_card
 
 
 PINNED_DB = resolve_pinned_card_db()
 
 
 def _extended_registry() -> CapabilityRegistry:
-    raw = read_capability_registry_document(Path(DEFAULT_CAPABILITY_REGISTRY))
-    existing = {row["id"] for row in raw["capabilities"]}
     entries = [
         (SP_CAP, ["105.4", "603.6a", "701.8a", "701.19c"], SP_DEPS, "quorune.rules.spreading_plague"),
         (GUO_CAP, ["111.6", "119.3", "603.2", "608.2c"], GUO_DEPS, "quorune.rules.great_unclean_one"),
         (IT_CAP, ["119.4", "121.1", "603.2", "701.14a"], IT_DEPS, "quorune.rules.indulgent_tormentor"),
         (LA_CAP, ["400.7", "603.7", "706.2"], LA_DEPS, "quorune.rules.laezels_acrobatics"),
     ]
-    for cap_id, rules, deps, module in entries:
-        if cap_id in existing:
-            continue
-        raw["capabilities"].append({
-            "id": cap_id,
-            "version": 1,
-            "status": "trusted",
-            "supported_profiles": ["traditional", "commander_duel", "commander_review"],
-            "required_evidence": ["positive", "negative", "interaction", "multiplayer", "replay"],
-            "dependencies": [d for d in deps if d != cap_id],
-            "official_rules": rules,
-            "blockers": [],
-            "applicability": {
-                "summary": f"Isolated Wave 11 E2E verification capability for {cap_id}.",
-                "inputs": ["compiled trigger event"],
-                "outputs": ["closed effect sequence"],
-                "exclusions": ["uncompiled variants"],
-            },
-            "implementation_components": [module],
-            "dependency_fail_closed_status": "passed",
-            "dependency_fail_closed_rationale": "Fails closed when absent from the active registry.",
-            "implementation_mutation_status": "killed",
-            "implementation_mutation_rationale": "Removing validation alters observed outcomes.",
-            "positive_tests": ["test_p1_wave11_e2e_and_acrobatics"],
-            "negative_tests": ["test_p1_wave11_e2e_and_acrobatics"],
-            "interaction_tests": ["test_p1_wave11_e2e_and_acrobatics"],
-            "multiplayer_tests": ["test_p1_wave11_e2e_and_acrobatics"],
-            "privacy_tests": ["test_p1_wave11_e2e_and_acrobatics"],
-            "replay_tests": ["test_p1_wave11_e2e_and_acrobatics"],
-        })
-    reg = CapabilityRegistry(raw)
-    reg.mark_evidence_verified("0" * 64)
-    return reg
+    return build_registry_from_entries(
+        [
+            build_cap_entry(
+            cap_id=cap_id,
+            official_rules=rules,
+            dependencies=[d for d in deps if d != cap_id],
+            implementation_components=[module],
+            summary=f'Isolated Wave 11 E2E verification capability for {cap_id}.',
+            inputs=['compiled trigger event'],
+            outputs=['closed effect sequence'],
+            exclusions=['uncompiled variants'],
+            positive_tests=['test_p1_wave11_e2e_and_acrobatics'],
+            negative_tests=['test_p1_wave11_e2e_and_acrobatics'],
+            interaction_tests=['test_p1_wave11_e2e_and_acrobatics'],
+            multiplayer_tests=['test_p1_wave11_e2e_and_acrobatics'],
+            privacy_tests=['test_p1_wave11_e2e_and_acrobatics'],
+            replay_tests=['test_p1_wave11_e2e_and_acrobatics'],
+            dependency_fail_closed_rationale='Fails closed when absent from the active registry.',
+            implementation_mutation_rationale='Removing validation alters observed outcomes.',
+            required_evidence=['positive', 'negative', 'interaction', 'multiplayer', 'replay'],
+            )
+            for (cap_id, rules, deps, module) in entries
+        ],
+        registry_path=Path(DEFAULT_CAPABILITY_REGISTRY),
+        replace_existing=False,
+        evidence_fingerprint="0" * 64,
+    )
 
 
 class Wave11FourPlayerE2EReplayTests(InheritedNativeFixture, unittest.TestCase):
@@ -102,19 +92,7 @@ class Wave11FourPlayerE2EReplayTests(InheritedNativeFixture, unittest.TestCase):
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def _register_p1(self, engine, name: str):
-        record = self.pinned_db.lookup(name, fuzzy=False)
-        register_generated_programs(
-            self.pinned_db,
-            engine.semantics,
-            (record,),
-            capability_registry=self.registry,
-            capability_profile="commander_review",
-            promote_exact_runtime_handlers=True,
-            promote_exact_trigger_programs=True,
-            promote_exact_effect_programs=True,
-            promote_exact_capability_declarations=True,
-        )
-        return record
+        return register_exact_card_programs(self.pinned_db, engine.semantics, self.pinned_db.lookup(name, fuzzy=False), capability_registry=self.registry)
 
     def _place_card(self, engine, name: str, *, seat: str, zone: str = "battlefield", ref: str):
         from quorune.model import CardInstance
@@ -131,10 +109,7 @@ class Wave11FourPlayerE2EReplayTests(InheritedNativeFixture, unittest.TestCase):
             known_to=list(engine.seats) if zone == "battlefield" else [seat],
             revealed_to=list(engine.seats) if zone == "battlefield" else [seat],
         )
-        engine.state.cards[card.object_id] = card
-        if zone in engine.state.players[seat].zones:
-            engine.state.players[seat].zones[zone].append(card.object_id)
-        return card
+        return place_zone_card(engine.state, card, seat=seat, if_present=True)
 
     def _add_body(self, engine, seat: str, ref: str, *, colors=("B",), zone: str = "battlefield"):
         # Use real colored vanilla creatures from PINNED_DB so effective_card_data computes true CR 105 colors.

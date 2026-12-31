@@ -1,0 +1,87 @@
+.system-colors {
+  min-width: 0;
+  border-block: 1px solid var(--line);
+}
+.system-colors summary {
+  padding: .9rem 0;
+  cursor: pointer;
+  font-weight: 700;
+}
+.system-colors summary span {
+  display: inline-flex;
+  margin-inline-start: .8rem;
+  vertical-align: middle;
+}
+.system-colors summary i {
+  inline-size: 1rem;
+  block-size: 1rem;
+  border-radius: 50%;
+  border: 1px solid var(--line-strong);
+  margin-inline-start: -.2rem;
+}
+.system-colors-editor {
+  display: grid;
+  gap: .8rem;
+  padding-bottom: .9rem;
+}
+.system-colors-preview {
+  padding: .85rem;
+  background: var(--surface);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line-strong);
+}
+.system-colors-preview strong {
+  color: var(--accent);
+  font-size: .85rem;
+}
+.system-colors-preview div, .system-colors-actions {
+  display: flex;
+  gap: .65rem;
+  flex-wrap: wrap;
+}
+.system-colors-preview div { margin-top: .75rem; }
+.system-colors-preview span {
+  flex: 1;
+  padding: .6rem .2rem;
+  text-align: center;
+  border-radius: var(--radius-sm);
+  font-size: .8rem;
+  font-weight: 700;
+  color: var(--button-inactive-ink);
+  background: var(--button-inactive);
+}
+.system-colors-preview span:first-child {
+  color: var(--button-active-ink);
+  background: var(--button-active);
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.system-colors-preview span:last-child {
+  color: var(--button-hover-ink);
+  background: var(--button-hover);
+}
+.system-colors-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .5rem;
+}
+.system-colors-fields label {
+  display: flex;
+  align-items: center;
+  text-transform: none;
+  letter-spacing: normal;
+  font-size: .85rem;
+  font-weight: 600;
+  color: var(--ink);
+  cursor: pointer;
+}
+.system-colors-fields input {
+  flex: none;
+  width: 2.75rem;
+  height: 2.75rem;
+  padding: .2rem;
+  cursor: pointer;
+}
+.system-colors-fields input::-webkit-color-swatch-wrapper { padding: 0; }
+.system-colors-fields input::-webkit-color-swatch { border: none; border-radius: .25rem; }
+.system-colors-actions button { flex: auto; padding-inline: .6rem; }

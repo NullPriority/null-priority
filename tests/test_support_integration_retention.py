@@ -201,10 +201,9 @@ class SupportIntegrationRetentionRuntimeTests(unittest.TestCase):
 
     def test_temporary_union_dependencies_are_specific_and_implicitly_required(self):
         from copy import deepcopy
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from scripts.update_capability_evidence import discover_tests
         from quorune.card_programs.binding import bind_semantic_program_runtime
         raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
@@ -213,9 +212,7 @@ class SupportIntegrationRetentionRuntimeTests(unittest.TestCase):
             changed=deepcopy(raw)
             next(row for row in changed['capabilities'] if row['id']==cap).update(status='blocked',
                 blockers=['withdrawn temporary subtype-union authority'],dependency_fail_closed_status='not_run')
-            registry=CapabilityRegistry(changed)
-            index=build_index(registry_value=changed,declaration_source=declarations,discovered_test_ids=tests)
-            registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+            registry = build_verified_capability_registry(changed, declaration_source=declarations, discovered_test_ids=tests)
             for name in ("Kaito's Pursuit",'Captain America, Unbowed'):
                 ir=compile_oracle_card(self.db.lookup(name),capability_registry=registry,capability_profile='commander_review')
                 blockers=[b for r in ir.material_residuals for b in r.blockers]

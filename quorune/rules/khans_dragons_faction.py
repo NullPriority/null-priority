@@ -5,6 +5,7 @@ from collections.abc import Mapping
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..entry_designations import ENTRY_DESIGNATION_CAPABILITY, ENTRY_FACTION_CAPABILITY, KHANS_DRAGONS_FACTIONS
 from ..replacement.immutable import thaw_value
+from .damage_capability_shapes import damageable_target_schema
 from .faction_trigger_model import FACTION_CONDITION_FIELD
 from .frontier_siege import frontier_siege_branch
 
@@ -33,8 +34,7 @@ def khans_dragons_branch(faction):
             chosen,
         ]}
         effects = ({"op": "damage", "source": "$source", "target": "$target.0", "amount": 1},)
-        target = {"zones": ["player", "battlefield"], "categories": ["player", "permanent"],
-                  "predicate": "damageable", "count": 1}
+        target = damageable_target_schema()
         return ("permanent.leave", "fixed-typed-effect-public-zone-trigger-v1", condition, effects, target,
                 ("trigger-event-normalized-zone-change", "cr-115-targets", "cr-120-damage"),
                 (*_COMMON, "trigger.event.normalized_zone_change", "trigger.event.qualified_zone_change",

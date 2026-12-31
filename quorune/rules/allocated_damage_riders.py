@@ -26,7 +26,8 @@ def allocated_damage_rider_dependencies(effect, *, group=None, max_targets=None)
 
 
 def apply_allocated_damage_riders(host, intent, events):
-    from _quorune_rules_native import committed_allocated_damage_recipients
+    from ..native_rules import native
+    committed_allocated_damage_recipients = native.committed_allocated_damage_recipients
 
     dealt = tuple(event for event in events if event.source == intent.source_ref and event.dealt_amount > 0)
     if not dealt:

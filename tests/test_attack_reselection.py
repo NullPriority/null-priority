@@ -11,13 +11,14 @@ from unittest.mock import patch
 from common import ROOT
 import test_attacking_card_entry as entry
 from quorune.attack_reselection import ReselectAttackIntent, commit_reselection
+from quorune.combat_relationship_state import previous_defender, sealed_attack_recipient
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.errors import GameRuleError
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.attacking_card_entry import AttackingEntryRecipient
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown, finish_bound_native_database
 
@@ -75,7 +76,69 @@ class ReselectionTests(unittest.TestCase):
             self.assertEqual(expected, game.state.combat.attackers[attacker.object_id])
             self.assertEqual(expected, game.state.combat.attack_target_context[attacker.object_id]["defending_player"])
             self.assertEqual(history, game.state.combat.declared_player_attacks)
-            self.replay(game)
+            game = self.replay(game, load=True)
+            combat = game.state.combat
+            current = game.state.cards[attacker.object_id]
+            last = combat.last_attacks[current.object_id]
+            self.assertEqual((current.logical_object_id, expected, expected),
+                             (last["attacker"], last["target"], last["defending_player"]))
+            self.assertTrue(sealed_attack_recipient(
+                game.engine, current.object_id, expected, combat.attack_target_context[current.object_id],
+            ))
+            self.assertEqual(expected, previous_defender(game.engine, current.object_id, expected))
+
+    def test_reselection_offer_respects_defender_and_range_after_reload(self):
+        from quorune.rules.variant_spec import Attack, Variant, VariantSpec
+
+        for mode, radius, defender in (
+            (Attack.LEFT, None, "B"), (Attack.RIGHT, None, "D"), (Attack.MULTIPLE, 1, "B"),
+        ):
+            with self.subTest(mode=mode, radius=radius):
+                game = self.session(508704)
+                spec = VariantSpec.resolve(Variant.FREE_FOR_ALL, tuple(game.state.turn_order),
+                                           attack=mode, radius=radius)
+                game.state.config.multiplayer = spec
+                game.state.influence_snapshot = spec.turn_start(spec.seats).influence
+                attacker, = self.attack_with(game, "Generic Bound Body")
+                signpost = self.add(game.engine, "Misleading Signpost", seat=defender, zone="hand")
+
+                def walker(seat):
+                    ref, = game.engine.create_token(seat, name="Boundary walker", characteristics={
+                        "type_line": "Token Planeswalker", "loyalty": "3",
+                    })
+                    return ref
+
+                def siege(seat, protector):
+                    ref, = game.engine.create_token(seat, name="Boundary siege", battle_protector=protector,
+                                                    characteristics={"type_line": "Token Battle — Siege", "defense": "3"})
+                    return ref
+
+                valid_walker, invalid_walker = walker(defender), walker("C")
+                # CR 801.2d and 508.7c–e. The protector, not necessarily the
+                # battle's controller, is the defender.
+                allowed, excluded = siege("C", defender), siege(defender, "C")
+                self.prepare(game)
+                self.declare_attackers(game, {attacker.ref: defender})
+                game.state.players[defender].mana_pool.update({"U": 3})
+                self.checkpoint(game)
+                self.cast(game, defender, signpost)
+                self.assertEqual("semantic.target", self.resolve(game).kind)
+                actor = "pilot:" + defender
+                scenario.accepted_action(self, game.act, actor, {"action_id": "choose", "targets": [attacker.ref]})
+                self.assertEqual("semantic.choice", self.resolve(game).kind)
+                game = self.replay(game, load=True)
+                options = game.packet(actor, full=True)["decision"]["ctx"]["options"]
+                self.assertCountEqual(["decline", defender, valid_walker, allowed], [o["id"] for o in options])
+                before = authoritative_state_hash(game.state)
+                for denied in ("C", invalid_walker, excluded):
+                    scenario.rejected_action(self, game.act, actor, {"action_id": "choose", "choice": denied})
+                    self.assertEqual(before, authoritative_state_hash(game.state))
+                declared = game.state.combat.declared_player_attacks
+                scenario.accepted_action(self, game.act, actor, {"action_id": "choose", "choice": allowed})
+                edge = game.state.combat.attack_target_context[attacker.object_id]
+                self.assertEqual((allowed, "battle", defender), (edge["target"], edge["kind"], edge["defending_player"]))
+                self.assertEqual(declared, game.state.combat.declared_player_attacks)
+                self.replay(game, load=True)
 
     def test_reselection_outside_step_and_stale_identity(self):
         game = self.session(508702)
@@ -95,9 +158,7 @@ class ReselectionTests(unittest.TestCase):
         self.replay(game)
 
     def test_reselection_withdrawal_and_mutation(self):
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from capability_evidence_support import build_verified_capability_registry
 
         card = self.db.lookup("Misleading Signpost")
         def compile_card(record, registry):
@@ -111,11 +172,7 @@ class ReselectionTests(unittest.TestCase):
         raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         row = next(r for r in raw["capabilities"] if r["id"] == "combat.attack.defender")
         row.update(status="blocked", blockers=["withdrawn for reselection"])
-        registry = CapabilityRegistry(raw)
-        declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
-        evidence = build_index(registry_value=raw, declaration_source=declarations,
-                               discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(evidence, registry=registry))
+        registry = build_verified_capability_registry(raw)
         self.assertNotEqual("exact", compile_card(card, registry).status)
 
 

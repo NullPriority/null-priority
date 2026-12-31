@@ -1,4 +1,5 @@
 import type { DecisionPacket } from "../../generated/protocol";
+import { isJsonRecord } from "../../jsonRecord.ts";
 
 export const DISPLAY_TEXT_PROTOCOL = "commander.display-text.v1";
 const textPath = "/display_v1/text";
@@ -10,9 +11,7 @@ function isLegacyRulesPath(path: string): boolean {
   return parts.length === 6 && parts[1] === "players" && parts[3] === "bf";
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
-}
+const isRecord = isJsonRecord;
 
 // Restore the freshly parsed frame before any state hash or consumer can see it.
 export function restoreProjectionText(packet: DecisionPacket, texts: unknown): DecisionPacket {

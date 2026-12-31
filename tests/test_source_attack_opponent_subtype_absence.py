@@ -175,19 +175,16 @@ class SourceAttackOpponentSubtypeAbsenceTests(InheritedNativeFixture, unittest.T
                 self.test_actual_attack_reads_all_current_opponents_and_one_atomic_loss()
 
     def test_verified_withdrawals_preserve_v1_when_only_source_attacks_are_removed(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from scripts.update_capability_evidence import discover_tests
 
         source = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         known = set(discover_tests(ROOT).values())
 
         def verified(rows):
-            registry = CapabilityRegistry(rows)
-            index = build_index(registry_value=rows, declaration_source=declarations, discovered_test_ids=known)
-            registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+            registry = build_verified_capability_registry(rows, declaration_source=declarations, discovered_test_ids=known)
             return registry
 
         prior = "Stronghold Discipline"

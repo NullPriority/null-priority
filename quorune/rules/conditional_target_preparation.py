@@ -5,11 +5,13 @@ from ..conditional_target_preparation import (
     validate_preparation_instruction, preparation_branch_capabilities,
 )
 from ..replacement.immutable import thaw_value
+from .spell_closure_common import is_unconditional_direct_spell_program
 
 
 def conditional_prepared_power_capabilities(*, effects, target_schema, mechanic_ids):
     from .creature_power_damage_capability_shapes import fixed_creature_power_damage_node_capabilities
     from ..characteristic_fragments import characteristic_quantity_capabilities
+    from ..continuous_conditions import FixedPublicStateConditionKind
     from ..public_history_query_model import public_history_query_dependencies
     from ..public_zone_condition_model import public_zone_condition_capabilities
 
@@ -37,6 +39,9 @@ def conditional_prepared_power_capabilities(*, effects, target_schema, mechanic_
     if predicate.scope == 'night':owners.add('card_form.day_night')
     else:
         raw = predicate.condition.to_dict()
+        if any(leaf.kind is FixedPublicStateConditionKind.CONTROLLER_CREATURE_NUMERIC_EXISTS
+               for leaf in predicate.condition.leaf_conditions()):
+            owners.add('condition.creature.fixed_numeric_exists')
         owners.update(characteristic_quantity_capabilities(raw))
         owners.update(public_history_query_dependencies(raw));owners.update(public_zone_condition_capabilities(raw))
     return tuple(sorted(owners))
@@ -95,9 +100,7 @@ def resolution_target_color_program_dependencies(program):
                     if RESOLUTION_TARGET_COLOR_FIELD in effect)
     if not guarded:
         return ()
-    if (program.event != "resolve" or program.active_zone != "stack"
-            or program.event_condition is not None or program.handlers
-            or not program.ability_id.startswith("spell:")):
+    if not is_unconditional_direct_spell_program(program, check_cost_schema=False):
         raise ValueError("A current-color result requires an ordinary resolving spell body")
     schema = program.target_schema
     modes = schema.get("modes") if isinstance(schema, Mapping) else None

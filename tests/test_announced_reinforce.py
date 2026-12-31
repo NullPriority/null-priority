@@ -1,5 +1,4 @@
 """Pinned CR107.3a/602.2/702.77: one hand price and X counters on one creature."""
-from copy import deepcopy
 from dataclasses import replace
 from pathlib import Path
 import json,tempfile,unittest
@@ -14,7 +13,6 @@ from quorune.rules.capabilities import load_default_capability_registry
 from quorune.card_programs.adapters import compile_best_available_card_program
 from quorune.card_programs.binding import bind_card_program_runtime,bind_semantic_program_runtime
 from quorune.compiler.announced_reinforce_nodes import announced_reinforce_material
-from quorune.compiler.activated_costs import parse_compiled_activated_abilities
 from quorune.compiler.activated_ability_catalog import compile_activated_ability_catalog
 from quorune.query_effect_amount_model import CastXAmountSpec
 from quorune.activation_x import ANNOUNCED_ACTIVATION_X_SOURCE_DISCARD_CAPABILITY as PRICE_CAP

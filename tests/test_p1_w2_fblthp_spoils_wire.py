@@ -3,14 +3,12 @@ from __future__ import annotations
 import scenario_protocol_fixture as scenario
 """Live E2E hook tests for Fblthp, Lost on the Range (#108) and Share the Spoils (#73)."""
 
-import os
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from common import ROOT, resolve_pinned_card_db
+from common import resolve_pinned_card_db
 from inherited_composition_fixture import InheritedNativeFixture
+from fixture_db_support import setup_bound_effect_program_cls
 from quorune.carddb import CardDatabase
 from quorune.cast_lifecycles import (
     FixedCastLifecycleKind,
@@ -42,8 +40,8 @@ from quorune.semantic_runtime.action_permissions import (
     library_top_visibility,
 )
 from quorune.semantic_runtime.mana_spending import current_mana_spending_policy
-from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 PINNED_DB = resolve_pinned_card_db()
@@ -54,21 +52,7 @@ class FblthpSpoilsWireTests(InheritedNativeFixture, unittest.TestCase):
 
     @classmethod
     def setUpClass(cls) -> None:
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "p1-w2-wire.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.pinned_db = CardDatabase(PINNED_DB)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "Bound",
-            [
-                DeckEntry("Generic Bound Commander", 1),
-                DeckEntry("Generic Bound Body", 29),
-                DeckEntry("Generic Bound Plains", 30),
-            ],
-            ["Generic Bound Commander"],
-        )
+        setup_bound_effect_program_cls(cls, "p1-w2-wire.sqlite3", PINNED_DB)
 
     tearDownClass = native_database_teardown(database_attributes=('pinned_db', 'db'))
 
@@ -291,7 +275,6 @@ class LibraryPlotSessionTests(InheritedNativeFixture, unittest.TestCase):
     def test_private_top_staging_and_later_cast_survive_provider_departure(self):
         import json
         from common import advance_fixture_turn
-        from quorune.record import authoritative_state_hash
 
         game = self.session(108021)
         source = self.add(game.engine, FBLTHP_NAME)
@@ -309,9 +292,7 @@ class LibraryPlotSessionTests(InheritedNativeFixture, unittest.TestCase):
             self.assertNotIn(top.ref, json.dumps(game.packet(principal, full=True)))
         offer, = self.stage_actions(game, top)
         command = {"action_id": offer["id"], "pay": "auto"}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:B", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
         result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertFalse(game.state.stack)
         self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
@@ -407,10 +388,7 @@ class SharedExilePlayTests(InheritedNativeFixture, unittest.TestCase):
         return game, source, cards, next_top
 
     def reject(self, game, actor, command):
-        from quorune.record import authoritative_state_hash
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:" + actor, command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + actor, command)
 
     def offers(self, game, seat):
         self.priority(game, seat)

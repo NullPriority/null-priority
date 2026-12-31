@@ -21,14 +21,15 @@ from quorune.rules.ability_resolution_ordinal_shapes import (
 )
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 CARD = "Rumor Gatherer"
 PROFILE = "commander_review"
 
 
+@bind_witness_methods(OptionalResultFollowupFixture, "finish_turn")
 class SecondCreatureEntryScryTests(InheritedNativeFixture, unittest.TestCase):
-    finish_turn = OptionalResultFollowupFixture.finish_turn
 
     @classmethod
     def setUpClass(cls):

@@ -24,9 +24,8 @@ from ..semantic_runtime.plus_counter_transfer_and_mill_creature_draw import (
     legal_coerced_confession_targets,
     plus_one_counter_count,
 )
-from ..semantic_runtime.semantic_runtime_helpers_02 import (
-    shared_card_by_ref_fb1de3e9 as _card_by_ref,
-)
+from ..semantic_runtime.card_lookup import card_by_ref as _card_by_ref
+from .response_extraction import shared_extract_mapping_scalar
 from .model import (
     ScalarChoice,
     SemanticChoiceCompletion,
@@ -39,9 +38,7 @@ from .model import choice_source_binding
 
 
 def _extract_scalar_value(response: Any, field_name: str) -> Any:
-    if isinstance(response, Mapping):
-        return response.get(field_name)
-    return response
+    return shared_extract_mapping_scalar(response, field_name, allow_non_mapping=True)
 
 
 @dataclass(frozen=True)

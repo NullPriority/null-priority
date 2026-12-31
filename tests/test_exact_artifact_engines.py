@@ -9,6 +9,12 @@ from common import keep_all, load_assets, make_session, pass_current
 from quorune.preflight import card_semantic_status
 from quorune.record import authoritative_state_hash, checkpoint_envelope, replay_record
 from quorune.turn_step_owner import TURN_STEPS
+from engine_advance_support import (
+    clear_engine_priority,
+    reset_session_checkpoint_and_logs,
+    set_phase_step,
+)
+from session_fixture_support import teardown_prepared_rules_cls
 
 
 class ExactArtifactEngineTests(unittest.TestCase):
@@ -19,8 +25,7 @@ class ExactArtifactEngineTests(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
-        cls._prepared_rules_by_players.clear()
-        cls.db.close()
+        teardown_prepared_rules_cls(cls)
 
     def make_session(self, seed: int, *, players: int = 2):
         session = make_session(
@@ -33,9 +38,7 @@ class ExactArtifactEngineTests(unittest.TestCase):
         )
         keep_all(session)
         engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
+        clear_engine_priority(engine)
         return session
 
     @staticmethod
@@ -48,9 +51,7 @@ class ExactArtifactEngineTests(unittest.TestCase):
 
     @staticmethod
     def resolve_top(engine):
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
+        clear_engine_priority(engine)
         engine._prepare_stack_resolution()
 
     def test_sai_cast_trigger_and_two_artifact_draw_cost(self):
@@ -62,9 +63,7 @@ class ExactArtifactEngineTests(unittest.TestCase):
         engine.move_card(sai.object_id, "battlefield", controller="A")
         engine.move_card(sol_ring.object_id, "hand")
         engine.move_card(idol.object_id, "battlefield", controller="A")
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
         engine.state.players["A"].mana_pool["C"] = 1
         engine.state.priority_player = "A"
 
@@ -201,9 +200,7 @@ class ExactArtifactEngineTests(unittest.TestCase):
         self.assertFalse(engine._stabilize())
         engine._grant_priority("B")
         engine.pump()
-        session.initial_checkpoint = checkpoint_envelope(state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, state, checkpoint_envelope)
         for principal in ("pilot:B", "pilot:A"):
             self.assertEqual([principal], session.pending_principals())
             pass_current(session)
@@ -386,9 +383,7 @@ class ExactArtifactEngineTests(unittest.TestCase):
         engine.move_card(sol_ring.object_id, "battlefield", controller="A")
         engine.move_card(target.object_id, "library")
         engine.move_card(wrong_value.object_id, "library")
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
         engine.state.players["A"].mana_pool["C"] = 2
         engine.state.priority_player = "A"
         engine._activate(
@@ -569,9 +564,7 @@ class ExactArtifactEngineTests(unittest.TestCase):
         mishra = self.card(engine, "A", "Mishra, Eminent One")
         engine.move_card(greaves.object_id, "battlefield", controller="A")
         engine.move_card(mishra.object_id, "battlefield", controller="A")
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
         engine.state.priority_player = "A"
         engine._activate(
             "A",
@@ -595,9 +588,7 @@ class ExactArtifactEngineTests(unittest.TestCase):
         mishra = self.card(engine, "A", "Mishra, Eminent One")
         engine.move_card(greaves.object_id, "battlefield", controller="A")
         engine.move_card(mishra.object_id, "battlefield", controller="A")
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
         engine.state.priority_player = "A"
         engine._activate(
             "A",
@@ -643,9 +634,7 @@ class ExactArtifactEngineTests(unittest.TestCase):
             },
         )[0]
         token = engine._resolve_object("B", token_ref)
-        engine.state.active_player = "B"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'B')
         engine.state.players["B"].mana_pool["C"] = 1
         engine.state.priority_player = "B"
         before_hand = len(engine.state.players["B"].zones["hand"])

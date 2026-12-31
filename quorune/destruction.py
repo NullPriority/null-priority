@@ -184,6 +184,9 @@ class DestructionPlan:
     umbra_protections: tuple[object, ...] = ()
     destruction_replacement_selections: tuple[str | FrozenMap, ...] = ()
     damage_clear_object_ids: tuple[str, ...] = ()
+    # An omitted order sorts all casualties together, including added Auras.
+    # An explicit order gives the surviving original requests precedence.
+    supplied_event_order: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         if not isinstance(self.cause, DestructionCause):
@@ -246,6 +249,10 @@ class DestructionPlan:
             raise DestructionError(
                 "Destruction shield changes require a typed counter plan"
             )
+        if not isinstance(self.supplied_event_order, tuple) or (
+            self.supplied_event_order and self.supplied_event_order != self.requested_object_ids
+        ):
+            raise DestructionError("Supplied destruction order must match the original requests")
         if self.replacement_subjects:
             from .destruction_replacement_options import DestructionReplacementSubject
             from .umbra_armor_model import UmbraArmorProtection
@@ -621,7 +628,7 @@ def validate_destruction_plan(
                             for object_id in plan.requested_object_ids),
                 cause=plan.cause, actor=plan.actor, reason=plan.reason,
                 regeneration_prohibited=plan.regeneration_prohibited,
-                event_order=plan.requested_object_ids,
+                event_order=plan.supplied_event_order,
                 replacement_selections=selections,
             )
         except (ReplacementChoiceRequired, DestructionError) as exc:

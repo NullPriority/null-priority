@@ -5,13 +5,11 @@ from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
 import json
-from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
 
-from common import reset_rules_fixture_session_with_empty_triggers
-from common import ROOT, keep_all, make_session, load_fixture_decks
+from common import ROOT, load_fixture_decks
 from quorune.carddb import CardDatabase
 from quorune.continuous_effect_state import commit_continuous_effect
 from quorune.continuous_effects import (
@@ -29,31 +27,28 @@ from quorune.projection import StateProjector
 from quorune.record import (
     authoritative_state_hash,
     checkpoint_envelope,
-    replay_record,
 )
 from quorune.rules.capabilities import (
     CapabilityRegistry,
     load_default_capability_registry,
 )
 from quorune.rules.spell_cast_events import SpellCastEvent, SpellCastEventError
-from scripts.build_test_database import build_fixture_database
+from fixture_db_support import build_fixture_card_database
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from stack_item_support import make_rules_fixture_session
+from engine_advance_support import (
+    enter_main_grant_and_reset_checkpoint,
+    resolve_top_stack_item,
+    set_phase_step,
+)
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
 
 
 def focused_card_database(directory: str) -> CardDatabase:
-    database = Path(directory) / "prowess.sqlite3"
-    build_fixture_database(
-        [
-            ROOT / "tests" / "fixtures" / "scryfall-exact-lists.json",
-            ROOT / "tests" / "fixtures" / "prowess-cards.json",
-        ],
-        database,
-    )
-    return CardDatabase(database)
+    return build_fixture_card_database(directory, "prowess.sqlite3", ('scryfall-exact-lists.json', 'prowess-cards.json'))
 
 
 class ProwessCompilerTests(unittest.TestCase):
@@ -373,16 +368,9 @@ class ProwessRuntimeTests(unittest.TestCase):
     tearDownClass = native_database_teardown()
 
     def session(self, seed: int, *, players: int = 2):
-        session = make_session(
-            self.db,
-            self.mishra,
-            self.zimone,
-            players=players,
-            seed=seed,
-            auto_pass_empty=False,
+        return make_rules_fixture_session(
+            self.db, self.mishra, self.zimone, players=players, seed=seed, reset_mode="empty_triggers",
         )
-        keep_all(session)
-        return reset_rules_fixture_session_with_empty_triggers(session)
 
     def add_card(
         self,
@@ -447,17 +435,8 @@ class ProwessRuntimeTests(unittest.TestCase):
             engine.semantics.put(program)
         return programs
 
-    @staticmethod
-    def resolve_top(engine):
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine._prepare_stack_resolution()
-
     def prepare_noncreature_cast(self, engine, *, seat: str = "A") -> CardInstance:
-        engine.state.active_player = seat
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, seat)
         engine.permissions.invalidate_current()
         engine.state.pending_decision = None
         engine.state.priority_player = seat
@@ -503,7 +482,7 @@ class ProwessRuntimeTests(unittest.TestCase):
             source.logical_object_id,
             engine.state.stack[-1].context["source_logical_object_id"],
         )
-        self.resolve_top(engine)
+        resolve_top_stack_item(engine)
         self.assertEqual(2, engine._numeric_stat(source.object_id, "power"))
         self.assertEqual(3, engine._numeric_stat(source.object_id, "toughness"))
 
@@ -577,8 +556,8 @@ class ProwessRuntimeTests(unittest.TestCase):
             {item.semantic_key for item in engine.state.stack[-2:]},
         )
 
-        self.resolve_top(engine)
-        self.resolve_top(engine)
+        resolve_top_stack_item(engine)
+        resolve_top_stack_item(engine)
         self.assertEqual(3, engine._numeric_stat(source.object_id, "power"))
         self.assertEqual(4, engine._numeric_stat(source.object_id, "toughness"))
 
@@ -689,7 +668,7 @@ class ProwessRuntimeTests(unittest.TestCase):
             reason="Prowess control-change fixture",
         )
 
-        self.resolve_top(engine)
+        resolve_top_stack_item(engine)
 
         self.assertEqual("B", source.controller)
         self.assertEqual(2, engine._numeric_stat(source.object_id, "power"))
@@ -714,7 +693,7 @@ class ProwessRuntimeTests(unittest.TestCase):
             log=False,
         )
 
-        self.resolve_top(engine)
+        resolve_top_stack_item(engine)
 
         self.assertEqual(1, engine._numeric_stat(source.object_id, "power"))
 
@@ -799,14 +778,7 @@ class ProwessRuntimeTests(unittest.TestCase):
         self.register_prowess(engine, source)
         self.prepare_noncreature_cast(engine)
         engine._stabilize()
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
-        engine._grant_priority("A")
-        engine._issue_priority("A")
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        enter_main_grant_and_reset_checkpoint(session, 'A', checkpoint_fn=checkpoint_envelope)
 
         for seat in engine.seats:
             result = scenario.accepted_action(self, session.act, f"pilot:{seat}", {"action_id": "pass"})

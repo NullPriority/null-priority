@@ -2,12 +2,13 @@
 
 from collections.abc import Mapping
 
-from ..continuous_effect_state import ResolutionEffectSource
+from .scope_store_common import resolving_stack_item
 from ..errors import GameRuleError
 from ..impulse_access_model import ImpulseAccessDuration
 from ..linked_exile_return_model import ExiledObjectIdentity
 from ..replacement.immutable import FrozenMap, thaw_value
 from .effect_shape_walkers import nested_effect_operations
+from .spell_closure_common import is_unconditional_direct_spell_program
 
 
 EXILE_OPERATION = "exile_opponents_graveyards_for_turn_cast"
@@ -22,9 +23,9 @@ TARGET_INSTRUCTION = FrozenMap({
     "card": "$target.0", "exile_on_graveyard": True,
 })
 RIDER = "exiled_spell_graveyard_replacement"
+TARGET_CAPABILITY = "casting.permission.targeted_opposing_graveyard_spell"
 TARGET_REQUIREMENTS = (
-    CAPABILITY, "zone.change.destination_replacement", "target.revalidate_resolution",
-    "casting.permission.source_graveyard_exile",
+    TARGET_CAPABILITY, "zone.change.destination_replacement", "target.revalidate_resolution",
 )
 DELAYED_MARKER = "opponents_graveyard_exile_pool_due"
 PERMISSION_FIELD = "opponents_graveyard_exile_cast"
@@ -73,13 +74,17 @@ def exile_pool_runtime_dependencies(program):
         return ()
     required = exile_pool_node_capabilities(program.effects, program.target_schema, program.coverage)
     if required == TARGET_REQUIREMENTS:
-        if ((program.event, program.active_zone) != ("permanent.enter.self", "battlefield")
-                or program.event_condition is not None or program.cost_schema is not None):
-            raise ValueError("The targeted exile cast grant requires its original entry trigger")
+        from .rdup_4_common import matching_activation_catalog
+
+        is_entry = (program.event == "permanent.enter.self" and program.cost_schema is None
+                    and not program.handlers)
+        is_activated = (program.event == "activate" and program.cost_schema is not None
+                        and program.ability_id.startswith("ability:") and matching_activation_catalog(program))
+        if (program.active_zone != "battlefield" or not (is_entry or is_activated)
+                or program.event_condition is not None):
+            raise ValueError("The targeted exile cast grant requires its original entry trigger or battlefield activation")
         return required
-    if (not required or (program.event, program.active_zone) != ("resolve", "stack")
-            or program.handlers or program.event_condition is not None or program.cost_schema is not None
-            or not program.ability_id.startswith("spell:") or program.destination != "exile"):
+    if (not required or not is_unconditional_direct_spell_program(program) or program.destination != "exile"):
         raise ValueError("Graveyard exile cast requires its whole self-exiling resolving spell")
     return required
 
@@ -175,17 +180,16 @@ def commit_targeted_exile_rider(selected, card, proposal):
 def _targeted_exile(host, effect, body, actor, reason):
     from ..zone_transitions import ZoneTransitionOwner
 
-    source = ResolutionEffectSource.from_effect(effect)
-    item = next((row for row in host.state.stack if row.ref == source.stack_ref), None)
-    if (item is None or item.kind != "triggered_ability" or item.controller != actor
+    source, item = resolving_stack_item(host, effect)
+    if (item is None or item.kind not in {"triggered_ability", "activated_ability"} or item.controller != actor
             or item.context.get("currently_resolving") is not True or len(item.targets) != 1
             or type(body["schema_version"]) is not int or body.get("exile_on_graveyard") is not True
             or body != {**TARGET_INSTRUCTION, "player": actor, "card": item.targets[0]}):
-        raise GameRuleError("Targeted graveyard exile requires its original trigger and target")
+        raise GameRuleError("Targeted graveyard exile requires its original trigger or activation and target")
     program = host.semantics.get(item.semantic_key)
     if (program is None or not host.semantic_program_is_current_trusted(program)
             or exile_pool_runtime_dependencies(program) != TARGET_REQUIREMENTS):
-        raise GameRuleError("Targeted graveyard exile requires the trusted entry grant")
+        raise GameRuleError("Targeted graveyard exile requires its trusted trigger or activation")
     card = host._resolve_object(actor, body["card"], zones={"graveyard"}, owned_only=False)
     if card.owner == actor or not card.is_card_object or card.face_down:
         raise GameRuleError("The player must target a card in an opponent's graveyard")
@@ -212,8 +216,7 @@ def apply_exile_pool_cast(host, effect, *, actor, operation, reason):
         if body.get("schema_version") == 2:
             return _targeted_exile(host, effect, body, actor, reason)
         validate_exile_pool_instruction(body, actor=actor)
-        source = ResolutionEffectSource.from_effect(effect)
-        item = next((row for row in host.state.stack if row.ref == source.stack_ref), None)
+        source, item = resolving_stack_item(host, effect)
         if (item is None or item.kind not in {"spell", "spell_copy"} or item.controller != actor
                 or item.context.get("currently_resolving") is not True or item.targets):
             raise ValueError("Graveyard exile cast requires its original resolving spell")
@@ -257,8 +260,7 @@ def apply_return_exile_pool(host, effect, *, actor, operation, reason):
         raw = {key: value for key, value in thaw_value(effect).items()
                if key not in {"reason", "_runtime_source", "_replacement_selections"}}
         validate_graveyard_exile_pool_return(raw)
-        source = ResolutionEffectSource.from_effect(effect)
-        item = next((row for row in host.state.stack if row.ref == source.stack_ref), None)
+        source, item = resolving_stack_item(host, effect)
         if (item is None or item.kind != "triggered_ability" or item.controller != actor
                 or item.context.get("currently_resolving") is not True
                 or item.context.get("event") != "step.begin" or not item.context.get("delayed_trigger_ref")

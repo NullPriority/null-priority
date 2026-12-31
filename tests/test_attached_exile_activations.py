@@ -22,6 +22,7 @@ from test_qualified_zone_event_queries import query_record
 from scripts.build_test_database import build_fixture_database
 import test_life_gain_prohibitions as native
 from native_database_fixture import native_database_teardown, finish_bound_native_database
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 class AttachedExileActivationCompilerTests(unittest.TestCase):
@@ -187,6 +188,7 @@ class AttachedExileActivationCompilerTests(unittest.TestCase):
 NAMES = ('Cooped Up','Choking Restraints','Utter Insignificance','Dreadful Apathy')
 
 
+@bind_witness_methods(InheritedNativeFixture, "resolve_top", "until")
 class AttachedExileActivationRuntimeTests(unittest.TestCase):
     register_fixture_cards_on_add = True
     session = native.LifeGainProhibitionRuntimeTests.session
@@ -205,8 +207,6 @@ class AttachedExileActivationRuntimeTests(unittest.TestCase):
     activate = native.LifeGainProhibitionRuntimeTests.activate
     resume = native.LifeGainProhibitionRuntimeTests.resume
     settle = native.LifeGainProhibitionRuntimeTests.settle
-    resolve_top = InheritedNativeFixture.resolve_top
-    until = InheritedNativeFixture.until
 
     @classmethod
     def setUpClass(cls):
@@ -528,10 +528,9 @@ class AttachedExileActivationRuntimeTests(unittest.TestCase):
 
     def test_verified_attached_exile_authority_withdrawals_are_specific_rules_blocks(self):
         from copy import deepcopy
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from scripts.update_capability_evidence import discover_tests
         value = read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         declarations = read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         discovered = set(discover_tests(ROOT).values())
@@ -539,9 +538,7 @@ class AttachedExileActivationRuntimeTests(unittest.TestCase):
             changed = deepcopy(value)
             next(row for row in changed['capabilities'] if row['id']==cap).update(
                 status='blocked',blockers=['withdrawn attached-exile authority'],dependency_fail_closed_status='not_run')
-            registry = CapabilityRegistry(changed)
-            index = build_index(registry_value=changed,declaration_source=declarations,discovered_test_ids=discovered)
-            registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+            registry = build_verified_capability_registry(changed, declaration_source=declarations, discovered_test_ids=discovered)
             for name in NAMES:
                 ir = compile_oracle_card(self.db.lookup(name),capability_registry=registry,capability_profile='commander_review')
                 blockers = [blocker for residual in ir.material_residuals for blocker in residual.blockers]

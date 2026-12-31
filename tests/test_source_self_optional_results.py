@@ -2,6 +2,7 @@ from __future__ import annotations
 import native_database_fixture as native_fixture
 import scenario_protocol_fixture as scenario_fixture
 from quorune.rules.capabilities import read_capability_registry_document
+from tests.engine_card_fixture_support import bind_witness_methods
 
 """CR 603.5: source-self optional results choose targets before resolution."""
 
@@ -207,10 +208,7 @@ class SourceSelfOptionalCompilerTests(unittest.TestCase):
     def test_block_counterpart_grant_shape_and_authority_withdrawal_fail_closed(self):
         from quorune.compiler.fixed_target_effect_sequences import FixedSourceCharacteristicsTemplate
         from quorune.rules.node_capability_shapes import fixed_source_characteristics_node_capabilities
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from capability_evidence_support import build_verified_capability_registry
         template = FixedSourceCharacteristicsTemplate(source_kind='block-counterpart', keywords=('Wither',))
         effect = {**template.effects[0], 'card': '$event.block_counterpart'}
         self.assertIn('trigger.event.block_pair_counterpart', fixed_source_characteristics_node_capabilities(
@@ -225,11 +223,7 @@ class SourceSelfOptionalCompilerTests(unittest.TestCase):
         raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         next(row for row in raw['capabilities'] if row['id'] == 'trigger.event.block_pair_counterpart').update(
             status='blocked', blockers=['Counterpart authority withdrawn'])
-        registry = CapabilityRegistry(raw)
-        index = build_index(registry_value=raw,
-            declaration_source=read_evidence_document(ROOT / 'platform/capability-evidence-declarations.json'),
-            discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+        registry = build_verified_capability_registry(raw)
         text = ('Whenever this creature blocks or becomes blocked by a creature, '
                 'that creature gains wither until end of turn.')
         ir = compile_oracle_card(record(text, 'Creature — Wurm'), capability_registry=registry,
@@ -347,13 +341,9 @@ class SourceSelfOptionalCompilerTests(unittest.TestCase):
                 self.assertNotEqual('exact',ir.status)
 
 
+@bind_witness_methods(actions.BoundEffectProgramRuntimeTests, "session", "add", "checkpoint", "resolve", "replay")
 class SourceSelfOptionalRuntimeTests(unittest.TestCase):
     register_fixture_cards_on_add=True
-    session=actions.BoundEffectProgramRuntimeTests.session
-    add=actions.BoundEffectProgramRuntimeTests.add
-    checkpoint=actions.BoundEffectProgramRuntimeTests.checkpoint
-    resolve=actions.BoundEffectProgramRuntimeTests.resolve
-    replay=actions.BoundEffectProgramRuntimeTests.replay
     prepare=zone_actions.SelfPublicZoneRuntimeTests.prepare
     cast=zone_actions.SelfPublicZoneRuntimeTests.cast
     assert_closed=zone_actions.SelfPublicZoneRuntimeTests.assert_closed
@@ -1006,13 +996,9 @@ class LegendarySourceEquipmentCompilerTests(unittest.TestCase):
                     effects=node.effects, target_schema={**node.target_schema, **change}, mechanic_ids=node.mechanics))
 
 
+@bind_witness_methods(actions.BoundEffectProgramRuntimeTests, "session", "add", "checkpoint", "resolve", "replay")
 class LegendarySourceEquipmentNativeTests(unittest.TestCase):
     register_fixture_cards_on_add = True
-    session = actions.BoundEffectProgramRuntimeTests.session
-    add = actions.BoundEffectProgramRuntimeTests.add
-    checkpoint = actions.BoundEffectProgramRuntimeTests.checkpoint
-    resolve = actions.BoundEffectProgramRuntimeTests.resolve
-    replay = actions.BoundEffectProgramRuntimeTests.replay
     prepare = zone_actions.SelfPublicZoneRuntimeTests.prepare
     cast = zone_actions.SelfPublicZoneRuntimeTests.cast
     assert_closed = zone_actions.SelfPublicZoneRuntimeTests.assert_closed

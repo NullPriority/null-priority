@@ -9,6 +9,7 @@ from ..semantic_runtime.player_target_protection import (
 )
 from .continuous_templates import fixed_public_state_characteristics_handler, fixed_query_keyword_grant_handler
 from .static_runtime_nodes import runtime_handler_node
+from .descriptor_template_common import descriptor_envelope
 
 
 PLAYER_HUMAN_HEXPROOF_TEMPLATE = "controller-player-human-hexproof-v1"
@@ -26,12 +27,11 @@ _COMPOUND_HEXPROOF = {
 
 
 def _player_protection_descriptor(keyword):
-    return {
-        "handler_id": PLAYER_TARGET_PROTECTION_HANDLER_ID,
-        "schema_version": 1,
-        "event": "characteristics.evaluate",
-        "keyword": keyword,
-    }
+    return descriptor_envelope(
+        PLAYER_TARGET_PROTECTION_HANDLER_ID,
+        "characteristics.evaluate",
+        keyword=keyword,
+    )
 
 
 def _turn_player_and_source_hexproof(source_name):

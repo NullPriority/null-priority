@@ -190,19 +190,12 @@ class FixedDamageDealtLifeGainTests(InheritedNativeFixture, unittest.TestCase):
                 self.test_actual_syphon_gains_committed_damage_after_choice_and_redirect()
 
     def test_verified_withdrawal_keeps_independent_damage_and_life_owners(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from capability_evidence_support import build_verified_capability_registry
 
         raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == CAPABILITY).update(
             status="blocked", blockers=["Actual dealt damage life authority withdrawn"])
-        registry = CapabilityRegistry(raw)
-        declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
-        index = build_index(registry_value=raw, declaration_source=declarations,
-                            discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+        registry = build_verified_capability_registry(raw)
         for name in (*NAMES, "Pestilence Demon", "Soul's Grace"):
             result, _ = register_card(self.db, registry, name)
             self.assertEqual(name not in NAMES, result["strict_capability_ready"], result["blockers"])

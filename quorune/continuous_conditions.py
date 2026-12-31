@@ -160,6 +160,7 @@ class FixedPublicStateFact(StrEnum):
     CONTROLLER_LANDS_ENTERED_THIS_TURN='controller_lands_entered_this_turn'
     OPPONENT_HAND_EMPTY = 'opponent_hand_empty'
     OPPONENT_OWNS_EXILED_CARD = 'opponent_owns_exiled_card'
+    CONTROLLER_OWNS_EXILED_CARD = 'controller_owns_exiled_card'
     CONTROLLER_LIBRARY_EMPTY = "controller_library_empty"
     ANY_LIBRARY_COUNT_AT_MOST = 'any_library_count_at_most'
     ANY_GRAVEYARD_COUNT_AT_LEAST = "any_graveyard_count_at_least"

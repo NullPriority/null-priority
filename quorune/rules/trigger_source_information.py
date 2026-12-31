@@ -112,9 +112,9 @@ def trigger_attachment_context(
     }
 
 
-def trigger_result_source_information(host, *, source, program, event, stack_context, occurrence_context,
-        source_characteristics, active_zone):
-    """Collect typed result-source information after the occurrence has been sealed."""
+def _collect_entry_and_death_source_information(
+    host, *, source, program, event, stack_context, occurrence_context, source_characteristics,
+):
     from .entry_x_graveyard_target import entry_x_graveyard_trigger_context
     from .entry_x_support import entry_x_support_trigger_context
 
@@ -142,6 +142,8 @@ def trigger_result_source_information(host, *, source, program, event, stack_con
     result.update(capture_mirko_lki_power(host, source, program, source_characteristics))
     result.update(capture_taggerdy_lki_power(host, source, program, source_characteristics))
     result.update(capture_nacatl_copy_snapshot(host, source, program, source_characteristics))
+    from .animate_land_source_power import capture_animate_land_source_lki
+    result.update(capture_animate_land_source_lki(host, source, program, source_characteristics))
     result.update(source_equipment_trigger_context(program, source, event))
     result.update(original_entry_counter_source_power(program, source))
     result.update(linked_graveyard_mana_source_context(source, program, event))
@@ -155,9 +157,20 @@ def trigger_result_source_information(host, *, source, program, event, stack_con
     result.update(linked_play_source_context(program, source))
     result.update(death_manifest_context(source, program, event, occurrence_context))
     result.update(death_counter_shuffle_context(source, program, event, occurrence_context))
+    from .dies_distribute_source_counters import capture_dies_distribute_source_counters_context
+    result.update(capture_dies_distribute_source_counters_context(source, program, event, occurrence_context))
+    from .etb_counter_on_convoke_payers import capture_etb_convoke_payers_context
+    result.update(capture_etb_convoke_payers_context(source, program, event, occurrence_context))
+    from .dies_create_token_triggers import capture_dies_create_token_source_context
+    result.update(capture_dies_create_token_source_context(source, program, event, occurrence_context))
+    from .etb_divided_damage_per_controller_power import capture_etb_divided_damage_source_context
+    result.update(capture_etb_divided_damage_source_context(host, source, program, event, source_characteristics))
     result.update(end_step_source_owner_shuffle_context(source, program))
     result.update(entry_x_support_trigger_context(program, source, stack_context))
     result.update(enchanted_departure_observer_context(source, program, event, occurrence_context))
+    from .enchanted_death_lesser_mv_hand import capture_enchanted_death_context
+
+    result.update(capture_enchanted_death_context(source, program, event, occurrence_context))
     result.update(opposing_death_observer_context(source, program))
     result.update(linked_death_token_leave_context(source, program, event, occurrence_context))
     from .event_subscriptions import (
@@ -175,11 +188,17 @@ def trigger_result_source_information(host, *, source, program, event, stack_con
     from .upkeep_game_win import source_counter_upkeep_win_context
 
     result.update(source_counter_upkeep_win_context(source, program))
-    from ..phasing_model import phase_out_effect
+    return result
+
+
+def _collect_spell_cast_copy_source_information(
+    host, result, *, source, program, event, stack_context, occurrence_context, source_characteristics, active_zone,
+):
+    from ..phasing_model import phase_out_effect, source_entry_phase_out_effect
     from ..extra_combat_model import uses_other_creature_extra_combat
     from .source_counter_distribution import uses_source_counter_distribution
 
-    if (tuple(program.effects) == (phase_out_effect(),)
+    if (tuple(program.effects) in ((phase_out_effect(),), (source_entry_phase_out_effect(),))
             or any(uses_source_counter_distribution(effect) or uses_other_creature_extra_combat(effect)
                    for effect in program.effects)):
         result["source_logical_object_id"] = source.logical_object_id
@@ -190,6 +209,17 @@ def trigger_result_source_information(host, *, source, program, event, stack_con
         gravestorm_program_dependencies(program)
         from ..event_spell_copy_model import EVENT_SPELL_COPY_CONTEXT
         result[EVENT_SPELL_COPY_CONTEXT] = capture_gravestorm_cast_source(host,source,stack_context).to_dict()
+    from .all_kind_counter_shapes import (
+        COUNTER_KINDS_CAST_COPY_FIELD,
+        capture_counter_kinds_cast_copy_source,
+        counter_kinds_cast_copy_program_dependencies,
+    )
+    if any(COUNTER_KINDS_CAST_COPY_FIELD in effect for effect in program.effects):
+        if event != 'spell.cast' or active_zone != 'stack':
+            raise ValueError('Counter-kind cast copy requires its source spell cast')
+        counter_kinds_cast_copy_program_dependencies(program)
+        from ..event_spell_copy_model import EVENT_SPELL_COPY_CONTEXT
+        result[EVENT_SPELL_COPY_CONTEXT] = capture_counter_kinds_cast_copy_source(host, source, stack_context).to_dict()
     from .demonstrate import DEMONSTRATE_FIELD, demonstrate_program_dependencies, capture_demonstrate_cast_source
     if any(DEMONSTRATE_FIELD in effect for effect in program.effects):
         if event != 'spell.cast' or active_zone != 'stack':
@@ -205,10 +235,11 @@ def trigger_result_source_information(host, *, source, program, event, stack_con
             characteristics=source_characteristics).to_dict()
     from .revealed_library_cast import (
         MANA_VALUE_CAST_CONTEXT, MANA_VALUE_CAST_FIELD, capture_hand_cast_reveal_snapshot,
-        uses_attacking_power_library_look,
+        uses_attacking_power_library_look, uses_odd_library_cast,
         mana_value_cast_program_dependencies,
     )
     if any(MANA_VALUE_CAST_FIELD in effect and not uses_attacking_power_library_look(effect)
+           and not uses_odd_library_cast(effect)
            for effect in program.effects):
         mana_value_cast_program_dependencies(program)
         result[MANA_VALUE_CAST_CONTEXT] = capture_hand_cast_reveal_snapshot(occurrence_context, source.controller).to_dict()
@@ -229,6 +260,11 @@ def trigger_result_source_information(host, *, source, program, event, stack_con
         from .spell_cast_events import shortfall_trigger_context
 
         result.update(shortfall_trigger_context(program, event, occurrence_context, source.controller))
+
+
+def _collect_targeting_and_event_source_information(
+    host, result, *, source, program, event, stack_context, occurrence_context, source_characteristics, active_zone,
+):
     from ..target_source import capture_targeting_source, TARGETING_SOURCE_CONTEXT
     from ..ability_source_information import complete_ability_source_information
     from ..fixed_token_production import uses_source_bound_populate
@@ -276,12 +312,61 @@ def trigger_result_source_information(host, *, source, program, event, stack_con
     if any(ANY_NUMBER_SACRIFICE_FIELD in effect and effect.get("exclude_ref") == "$source.zone_object"
            for effect in program.effects):
         result["source_logical_object_id"] = source.logical_object_id
+
+
+def trigger_result_source_information(host, *, source, program, event, stack_context, occurrence_context,
+        source_characteristics, active_zone):
+    """Collect typed result-source information after the occurrence has been sealed."""
+    result = _collect_entry_and_death_source_information(
+        host,
+        source=source,
+        program=program,
+        event=event,
+        stack_context=stack_context,
+        occurrence_context=occurrence_context,
+        source_characteristics=source_characteristics,
+    )
+    _collect_spell_cast_copy_source_information(
+        host,
+        result,
+        source=source,
+        program=program,
+        event=event,
+        stack_context=stack_context,
+        occurrence_context=occurrence_context,
+        source_characteristics=source_characteristics,
+        active_zone=active_zone,
+    )
+    _collect_targeting_and_event_source_information(
+        host,
+        result,
+        source=source,
+        program=program,
+        event=event,
+        stack_context=stack_context,
+        occurrence_context=occurrence_context,
+        source_characteristics=source_characteristics,
+        active_zone=active_zone,
+    )
     return result
 
 
 def trigger_public_predicate_value(host, field, *, source, context):
     from .experience_casts import FIELD as EXPERIENCE_CAST_THRESHOLD, cast_exceeds_experience
 
+    if field == "played_land":
+        from .unplayed_opponent_land_entry import is_played_land_entry_context
+
+        return is_played_land_entry_context(context)
+    if field == "source_controller_is_active_player":
+        return source.controller == host.state.active_player
+    if field == "defender_is_source_opponent":
+        defender = context.get("defender")
+        if type(defender) is not str or defender not in host.state.players:
+            return False
+        from ..team import TeamLedger
+
+        return TeamLedger.read(host.state).are_opponents(source.controller, defender)
     if field == "source_is_tapped":
         return bool(getattr(source, "tapped", False)) and not getattr(source, "phased_out", False)
     if field == "player_is_source_opponent":
@@ -507,3 +592,63 @@ def recheck_original_source_tap(host, context, *, event, controller, source_obje
     if value["departure_tapped"] is None:
         raise ValueError("A departed source requires its last known tap status")
     return value["departure_tapped"] is expected_tapped
+
+
+def match_death_or_damage_source(program, source, event, context):
+    """Use the death or damage occurrence's source identity before generic conditions."""
+    from ..errors import GameRuleError
+
+    if event in ("creature.dies", "damage.dealt"):
+        from .nontoken_subtype_death_or_damage import (
+            CAPABILITY_ID as NONTOKEN_SUBTYPE_DEATH_OR_DAMAGE_CAPABILITY,
+            extract_nontoken_subtype_from_condition,
+            matches_nontoken_subtype_death_or_damage_event,
+        )
+
+        is_nontoken_subtype = (
+            NONTOKEN_SUBTYPE_DEATH_OR_DAMAGE_CAPABILITY in program.capability_dependencies
+            or (
+                isinstance(program.event_condition, Mapping)
+                and "event_subscriptions" in program.event_condition
+                and extract_nontoken_subtype_from_condition(program.event_condition) is not None
+            )
+        )
+        if is_nontoken_subtype:
+            subtype = extract_nontoken_subtype_from_condition(program.event_condition)
+            if subtype is None:
+                return False
+            observer_logical_id = (
+                context.get("source_logical_object_id")
+                if "intervening_condition_controller" in context
+                else source.logical_object_id
+            )
+            observer_controller = context.get(
+                "intervening_condition_controller",
+                source.controller,
+            )
+            return matches_nontoken_subtype_death_or_damage_event(
+                event,
+                context,
+                subtype=subtype,
+                source_ref=source.ref,
+                source_logical_object_id=observer_logical_id,
+                source_controller=observer_controller,
+            )
+    if event == "creature.dies":
+        from .alone_combat_death_exile import (
+            CAPABILITY as ALONE_COMBAT_DEATH_CAPABILITY,
+            SNAPSHOT_FIELD as ALONE_COMBAT_DEATH_SNAPSHOT,
+            is_alone_combat_death_event,
+        )
+
+        if ALONE_COMBAT_DEATH_CAPABILITY in program.capability_dependencies:
+            if ALONE_COMBAT_DEATH_SNAPSHOT not in context:
+                return False
+            try:
+                return is_alone_combat_death_event(
+                    {**context, "event": event},
+                    source_object_id=source.object_id,
+                )
+            except ValueError as exc:
+                raise GameRuleError(str(exc)) from exc
+    return None

@@ -12,7 +12,7 @@ from pathlib import Path
 import unittest
 
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
-from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, Event, GameState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
@@ -37,11 +37,13 @@ from quorune.semantic_runtime.mana_casting_09_runtime import (
     record_spell_cast_for_alania,
 )
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
+from tests.engine_card_fixture_support import _build_card_instance, make_gamestate, place_zone_card, seat_for_zone
 
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b6_12.json"
 
+from fake_runtime_support import ConfigurableEventSink
 # Generic real-format fixture IDs for synthetic test cards.
 FIXTURE_BEAR_OID = "00000000-0000-0000-0000-000000000101"
 FIXTURE_TITAN_OID = "00000000-0000-0000-0000-000000000102"
@@ -50,29 +52,14 @@ FIXTURE_INSTANT_OID = "00000000-0000-0000-0000-000000000104"
 FIXTURE_SORCERY_OID = "00000000-0000-0000-0000-000000000105"
 
 
-class _TestSink:
+class _TestSink(ConfigurableEventSink):
     """Lightweight GameState-backed sink implementing _log and move_card."""
 
-    def __init__(self, state: GameState) -> None:
-        self.state = state
-        self._event_seq = 0
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        self._event_seq += 1
-        self.state.events.append(
-            Event(
-                event_id=self._event_seq,
-                revision=self._event_seq,
-                turn_sequence=self.state.turn_sequence,
-                active_player=self.state.active_player or "p1",
-                phase="main1",
-                step="main",
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
+    _counter_attr = "_event_seq"
+    _counter_start = 0
+    _active_player_mode = "state_or_actor"
+    _phase = "main1"
+    _step = "main"
 
     def move_card(
         self,
@@ -99,26 +86,19 @@ class _TestSink:
 
 
 def _make_state(turn_sequence: int = 1) -> GameState:
-    p1 = PlayerState(seat="p1", name="p1", in_game=True)
-    p2 = PlayerState(seat="p2", name="p2", in_game=True)
-    p1.zones = {"battlefield": [], "graveyard": [], "hand": [], "library": []}
-    p2.zones = {"battlefield": [], "graveyard": [], "hand": [], "library": []}
-    state = GameState(
-        game_id="test_p2_sb_252",
-        config=GameConfig(seed=252),
-        players={"p1": p1, "p2": p2},
-        turn_order=["p1", "p2"],
-        cards={},
-        deck_names={"p1": "deck1", "p2": "deck2"},
-        commander_oracle_ids={"p1": [], "p2": []},
-        current_turn=None,
-        last_normal_turn_player=None,
+    return make_gamestate(
+        game_id="test-p2-sb-252",
+        seats=("p1", "p2"),
+        zone_names=("battlefield", "graveyard", "hand", "library"),
+        replace_zones=True,
+        seed=252,
+        deck_prefix="deck",
+        commander_empty=list,
+        turn_sequence=turn_sequence,
+        active_player="p1",
+        init_stack=True,
+        init_events=True,
     )
-    state.turn_sequence = turn_sequence
-    state.active_player = "p1"
-    state.stack = []
-    state.events = []
-    return state
 
 
 def _add_card(
@@ -134,22 +114,17 @@ def _add_card(
     mana_value: int = 0,
     controller: str | None = None,
 ) -> CardInstance:
-    card = CardInstance(
+    card = _build_card_instance(
         object_id=object_id,
         ref=ref,
         oracle_id=oracle_id,
         printed_name=name,
-        marked_damage=0,
-        annotations={"type_line": type_line, "mana_value": mana_value},
         zone=zone,
         owner=owner,
         controller=controller or owner,
+        annotations={'type_line': type_line, 'mana_value': mana_value},
     )
-    state.cards[object_id] = card
-    state.players[card.controller if zone == "battlefield" else owner].zones.setdefault(
-        zone, []
-    ).append(object_id)
-    return card
+    return place_zone_card(state, card, seat=seat_for_zone(card.owner, card.controller, card.zone, "bf_controller"))
 
 
 class TestP2Sb252(unittest.TestCase):

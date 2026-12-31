@@ -8,7 +8,6 @@ export const mapRecording = (world: World) => recordings["./recordings/" + world
 
 export function warmScore(world: World | undefined) {
   const mix = getMix();
-  if (!world || !audible(mix) || !mix.music) return;
-  const track = mapRecording(world);
-  if (validRecording(track, world)) warmIntro(track);
+  const track = world && audible(mix) && mix.music && mapRecording(world);
+  warmIntro(world && validRecording(track, world) ? track : undefined);
 }

@@ -23,21 +23,18 @@ from quorune.session import CommanderSession
 from scripts.build_test_database import build_fixture_database
 import test_bound_effect_programs as bound_controls
 import test_self_public_zone_casting as zone_controls
-from quorune.rules.evidence_storage import read_evidence_document
 from native_database_fixture import native_database_teardown, finish_bound_native_database
+from tests.engine_card_fixture_support import bind_witness_methods
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 CAPABILITY = 'damage.prevention.static_fixed'
 TEXT = 'If a source an opponent controls would deal damage to you, prevent 1 of that damage.'
 
 
+@bind_witness_methods(bound_controls.BoundEffectProgramRuntimeTests, "session", "add", "checkpoint", "resolve", "replay")
 class StaticDamageAbilityPresenceTests(unittest.TestCase):
     register_fixture_cards_on_add = True
-    session = bound_controls.BoundEffectProgramRuntimeTests.session
-    add = bound_controls.BoundEffectProgramRuntimeTests.add
-    checkpoint = bound_controls.BoundEffectProgramRuntimeTests.checkpoint
-    resolve = bound_controls.BoundEffectProgramRuntimeTests.resolve
-    replay = bound_controls.BoundEffectProgramRuntimeTests.replay
     prepare = zone_controls.SelfPublicZoneRuntimeTests.prepare
 
     @classmethod
@@ -65,9 +62,7 @@ class StaticDamageAbilityPresenceTests(unittest.TestCase):
         self.fail('Expected ordinary priority for '+seat)
 
     def reject(self, s, command, *, seat='D'):
-        before = authoritative_state_hash(s.state)
-        result = scenario.rejected_action(self, s.act, 'pilot:'+seat, command)
-        self.assertEqual(before, authoritative_state_hash(s.state))
+        assert_rejected_action_preserves_state_hash(self, s, 'pilot:'+seat, command)
 
     def cast(self, s, card, targets=(), *, seat='A', payment):
         self.priority(s, seat)
@@ -149,9 +144,7 @@ class StaticDamageAbilityPresenceTests(unittest.TestCase):
             self.assertIsNone(runtime_templates.static_runtime_template(text))
 
     def test_verified_static_damage_owners_withdrawal_stays_fail_closed(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from capability_evidence_support import build_verified_capability_registry
         raw = read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         for capability, name in ((CAPABILITY, 'Guardian Seraph'),
                 ('damage.replacement.static_quantity', 'Torbran, Thane of Red Fell'),
@@ -159,11 +152,7 @@ class StaticDamageAbilityPresenceTests(unittest.TestCase):
             changed = deepcopy(raw)
             next(c for c in changed['capabilities'] if c['id'] == capability).update(
                 status='blocked', blockers=['withdrawn static damage owner'], dependency_fail_closed_status='not_run')
-            registry = CapabilityRegistry(changed)
-            index = build_index(registry_value=changed,
-                declaration_source=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json'),
-                discovered_test_ids=set(discover_tests(ROOT).values()))
-            registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+            registry = build_verified_capability_registry(changed)
             ir = compile_oracle_card(self.db.lookup(name), capability_registry=registry, capability_profile='commander_review')
             blockers = [b for residual in ir.material_residuals for b in residual.blockers]
             self.assertTrue(any('status:'+capability+':blocked' in b for b in blockers), blockers)
@@ -294,10 +283,8 @@ class StaticDamageAbilityPresenceTests(unittest.TestCase):
                 self.replay(game, load=True)
 
     def test_pariah_dependency_withdrawal_fails_closed(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.semantic_runtime.damage_replacements import ATTACHED_CREATURE_REDIRECTION_CAPABILITY
-        from scripts.update_capability_evidence import build_index, discover_tests
 
         raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         owner = next(row for row in raw["capabilities"] if row["id"] == ATTACHED_CREATURE_REDIRECTION_CAPABILITY)
@@ -307,13 +294,7 @@ class StaticDamageAbilityPresenceTests(unittest.TestCase):
                 next(c for c in changed["capabilities"] if c["id"] == capability).update(
                     status="blocked", blockers=["withdrawn Pariah dependency"],
                 )
-                registry = CapabilityRegistry(changed)
-                index = build_index(
-                    registry_value=changed,
-                    declaration_source=read_evidence_document(ROOT / "platform/capability-evidence-declarations.json"),
-                    discovered_test_ids=set(discover_tests(ROOT).values()),
-                )
-                registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+                registry = build_verified_capability_registry(changed)
                 ir = compile_oracle_card(self.db.lookup("Pariah"), capability_registry=registry,
                                          capability_profile="commander_review")
                 blockers = [item for residual in ir.material_residuals for item in residual.blockers]

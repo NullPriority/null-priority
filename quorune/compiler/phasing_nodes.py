@@ -8,6 +8,7 @@ from ..replacement.immutable import thaw_value
 from ..source_control_phase_in_model import SOURCE_CONTROL_PHASE_OUT_TARGET, source_control_phase_out_effect
 from .dependency_gate import explicit_capability_gate
 from .ir_model import OracleNode, append_residual
+from .descriptor_template_common import descriptor_envelope
 
 
 def controlled_saga_phase_out_template(text):
@@ -33,12 +34,11 @@ def printed_phasing_keyword_node(
         residuals, kind="dependency_contract" if ordinary else "keyword_grammar",
         text=line, span=span, reason="Phasing requires its live untap lifecycle owner", blockers=blockers,
     ),) if blockers else ()
-    closure = gate.closure
     return OracleNode(
         node_id=node_id, kind="keyword_ability", text=line, span=span,
         active_zone="battlefield", event=PHASING_EVENT, lowerable=ordinary,
         exact=ordinary and not residual_ids, template_id="printed-untap-phasing-v1" if ordinary else None,
-        handlers=({"handler_id": PHASING_HANDLER_ID, "schema_version": 1, "event": PHASING_EVENT},) if ordinary else (),
+        handlers=(descriptor_envelope(PHASING_HANDLER_ID, PHASING_EVENT),) if ordinary else (),
         runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE, "typed_untap_phasing") if ordinary else (),
         mechanics=mechanics, residual_ids=residual_ids, **gate.node_capabilities(closure_is_not_none=True),
     )

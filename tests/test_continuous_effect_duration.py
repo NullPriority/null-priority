@@ -69,6 +69,7 @@ from quorune.semantic_runtime.intents import (
 from quorune.semantics import SemanticProgram
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from fixture_db_support import attach_fixture_db_deck
 
 
 def activated_characteristic_card(text: str) -> CardRecord:
@@ -1434,6 +1435,14 @@ class ContinuousEffectModelTests(unittest.TestCase):
                 None,
                 "attacking",
             ),
+            (
+                "spell-target-opponent",
+                "Creatures target opponent controls get -1/-1 until end of turn.",
+                "Instant",
+                "$target.0",
+                None,
+                None,
+            ),
         )
         for index, (
             context,
@@ -1502,12 +1511,12 @@ class ContinuousEffectModelTests(unittest.TestCase):
                     "triggered-other-attacking",
                 }:
                     self.assertEqual("$source", predicate["exclude_ref"])
-                if context == "spell-target-player":
+                if context in {"spell-target-player", "spell-target-opponent"}:
                     self.assertEqual(
                         {
                             "zones": ["player"],
                             "categories": ["player"],
-                            "player_relation": "any",
+                            "player_relation": "opponent" if context == "spell-target-opponent" else "any",
                             "count": 1,
                         },
                         nodes[0].target_schema,
@@ -1520,7 +1529,7 @@ class ContinuousEffectModelTests(unittest.TestCase):
         cases = (
             "Tapped creatures get -1/-1 until end of turn.",
             "Attacking creatures with flying get +1/+1 until end of turn.",
-            "Creatures target opponent controls get -1/-1 until end of turn.",
+            "Creatures target opponent controls with ward get -1/-1 until end of turn.",
             "Creatures your opponents control get +X/+X until end of turn.",
             "All creatures become artifacts until end of turn.",
             "All creatures get -1/-1 until the end of your next turn.",
@@ -2886,8 +2895,6 @@ class EntryDeathShrinkNativeTests(InheritedNativeFixture, unittest.TestCase):
         from os import environ
 
         from common import ROOT
-        from quorune.carddb import CardDatabase
-        from quorune.deck import DeckDefinition, DeckEntry
         from scripts.build_test_database import build_fixture_database
 
         cls.temporary = tempfile.TemporaryDirectory()
@@ -2895,11 +2902,12 @@ class EntryDeathShrinkNativeTests(InheritedNativeFixture, unittest.TestCase):
         path = Path(cls.temporary.name) / "own-entry-death-shrink.sqlite3"
         target = Path(environ.get("QUORUNE_MASSACRE_GIRL_TEST_FIXTURE", fixtures / "massacre-girl-cards.json"))
         build_fixture_database([fixtures / "bound-effect-program-cards.json", target], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Entry and death shrink", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+        attach_fixture_db_deck(
+            cls,
+            path,
+            'Entry and death shrink',
+            commander='Isamaru, Hound of Konda',
+        )
 
     def scene(self, seed, *, mana=None):
         game = self.session(seed)
@@ -3160,3 +3168,313 @@ class EntryDeathShrinkNativeTests(InheritedNativeFixture, unittest.TestCase):
         effect[FIELD]["schema_version"] = True
         with self.assertRaises(ValueError):
             entry_death_shrink_program_dependencies(replace(program, effects=(effect,)))
+
+
+class OpponentCreatureSetNativeTests(InheritedNativeFixture, unittest.TestCase):
+    """CR 115.1a, 608.2b and 611.2c. Target one opponent, snapshot their creatures on resolution."""
+
+    stats = EntryDeathShrinkNativeTests.stats
+    assert_private = EntryDeathShrinkNativeTests.assert_private
+
+    @classmethod
+    def setUpClass(cls):
+        from common import ROOT
+        from fixture_db_support import write_fixture_card_subset
+        from native_database_fixture import finish_bound_native_database
+        from scripts.build_test_database import build_fixture_database
+
+        cls.temporary = tempfile.TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        fixtures = ROOT / "tests" / "fixtures"
+        shared = json.loads((fixtures / "shared-card-records.json").read_bytes())["cards"]
+        support = ("Swamp", "Ashcoat Bear", "Gladecover Scout", "Runeclaw Bear", "Ivory Mask",
+                   "Raging Goblin", "Cremate", "Counterspell")
+        legalities = {
+            "alchemy": "legal", "brawl": "legal", "commander": "legal", "competitivebrawl": "legal",
+            "duel": "legal", "future": "legal", "gladiator": "legal", "historic": "legal",
+            "legacy": "legal", "modern": "legal", "oathbreaker": "legal", "oldschool": "not_legal",
+            "pauper": "not_legal", "paupercommander": "not_legal", "penny": "not_legal", "pioneer": "legal",
+            "predh": "not_legal", "premodern": "not_legal", "standard": "legal", "standardbrawl": "legal",
+            "timeless": "legal", "tlr": "legal", "vintage": "legal",
+        }
+        common = {
+            "mana_cost": "{2}{B}", "cmc": 3.0, "type_line": "Instant", "layout": "normal",
+            "power": None, "toughness": None, "loyalty": None, "defense": None,
+            "colors": ["B"], "color_identity": ["B"], "produced_mana": [], "faces": [],
+        }
+        shrink = "Creatures target opponent controls get -1/-1 until end of turn."
+        cards = [
+            {
+                **common, "oracle_id": "b793141d-581c-4cc7-b09f-1fe8bd5536c5", "name": "Neutralize the Guards",
+                "oracle_text": shrink + " Surveil 2. (Look at the top two cards of your library, then put any number "
+                              "of them into your graveyard and the rest on top of your library in any order.)",
+                "keywords": ["Surveil"], "released_at": "2024-04-19",
+                "legalities": {**legalities, "alchemy": "not_legal", "future": "not_legal"},
+            },
+            {
+                **common, "oracle_id": "fc0abdf3-3a88-4cb2-ba79-35fcaebbf7d2", "name": "Wail of War",
+                "oracle_text": "Choose one —\n• " + shrink
+                               + "\n• Return up to two target creature cards from your graveyard to your hand.",
+                "keywords": [], "released_at": "2025-04-11", "legalities": legalities,
+            },
+        ]
+        fixture = folder / "opponent-creature-sets.json"
+        fixture.write_text(json.dumps({
+            "schema_version": 1,
+            "source": "pinned Oracle 0ec26cce4105ca96083453d98cfa50974b149de096aeb276f4844394bfd9a813",
+            "cards": [*cards, *(shared[name] for name in support)],
+            "rulings": [],
+        }), encoding="utf-8")
+        path = folder / "opponent-creature-sets.sqlite3"
+        # Veil's reviewed spell and its current generated program share both source pins.
+        veil = write_fixture_card_subset(fixtures, folder, "veil-color-spell-protection-cards.json", {"Veil of Summer"})
+        build_fixture_database([fixtures / "bound-effect-program-cards.json", fixture, veil], path)
+        finish_bound_native_database(cls, path, deck_name="Target opponent's creatures")
+
+    def test_exact_opponent_only_scope_and_independent_followup_authority(self):
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+
+        game = self.session(6112300)
+        for name, modal in (("Neutralize the Guards", False), ("Wail of War", True)):
+            with self.subTest(card=name):
+                record = self.db.lookup(name, fuzzy=False)
+                options = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+                ir = compile_oracle_card(record, **options)
+                self.assertEqual("exact", ir.status, ir.material_residuals)
+                self.assertEqual((), ir.material_residuals)
+                face, = ir.faces
+                node, = face.nodes
+                self.assertEqual(record.oracle_text, record.oracle_text[node.span.start:node.span.end])
+                if modal:
+                    self.assertEqual(1, node.target_schema["mode_count"])
+                    modes = node.target_schema["modes"]
+                    self.assertEqual(["mode_1", "mode_2"], list(modes))
+                    schema = {k: v for k, v in modes["mode_1"].items() if k not in ("effects", "mechanics")}
+                    shrink, = modes["mode_1"]["effects"]
+                    self.assertEqual(2, modes["mode_2"]["up_to"])
+                    returned, = modes["mode_2"]["effects"]
+                    self.assertEqual("return_graveyard_targets_to_owner_hand", returned["op"])
+                    followup = "choice.modal.fixed_one"
+                else:
+                    self.assertEqual("closed-effect-program-v1", node.template_id)
+                    self.assertIn("resolution.effect_program.closed_components", node.capability_dependencies)
+                    schema = node.target_schema
+                    shrink, surveil = node.effects
+                    self.assertEqual({"op": "surveil", "player": "$controller", "count": 2}, surveil)
+                    followup = "library.surveil.fixed_controller"
+                self.assertEqual({"zones": ["player"], "categories": ["player"],
+                                  "player_relation": "opponent", "count": 1}, schema)
+                self.assertEqual("modify_all_matching_permanents_until_end_of_turn", shrink["op"])
+                self.assertEqual((-1, -1), (shrink["power"], shrink["toughness"]))
+                query = ObjectQuerySpec.from_dict(shrink["predicate"])
+                self.assertEqual(ObjectQuerySpec(zones=("battlefield",), controller="$target.0",
+                                                 types_all=("creature",)), query)
+                for patch_fields in ({"count": True}, {"count": 2}, {"player_relation": "controller"},
+                                     {"zones": ["battlefield"]}, {"optional": True}):
+                    self.assertFalse(fixed_resolution_characteristic_query_is_closed(
+                        query, target_schema={**schema, **patch_fields},
+                    ))
+                unsupported = replace(
+                    record, oracle_text=record.oracle_text.replace("target opponent", "two target opponents"),
+                )
+                self.assertNotEqual("exact", compile_oracle_card(unsupported, **options).status)
+
+                source = self.add(game.engine, name, zone="hand")
+                self.assert_closed(game, source)
+                program, = game.engine.semantics.programs_for_oracle(source.oracle_id)
+                self.assertTrue(game.engine.semantic_program_is_current_trusted(program))
+                binding = {"capability_registry": self.registry, "profile": "commander_review"}
+                bound = bind_semantic_program_runtime(program, **binding)
+                self.assertTrue(bound["strict"], bound)
+                required = ("continuous.resolution.fixed_characteristics_until_end_of_turn", followup)
+                if not modal:
+                    required += ("resolution.effect_program.closed_components",)
+                for cap in required:
+                    self.assertIn(cap, program.capability_dependencies)
+                    self.assertIn(cap, bound["required_registered_capabilities"])
+                    deps = tuple(c for c in program.capability_dependencies if c != cap)
+                    reduced = replace(program, capability_dependencies=deps,
+                                      capability_closure=self.registry.closure(deps, profile="commander_review").to_dict())
+                    refused = bind_semantic_program_runtime(reduced, **binding)
+                    self.assertFalse(refused["strict"], refused)
+                    self.assertIn("capability:undeclared_runtime_dependency:" + cap, refused["blockers"])
+
+    def _scene(self, seed, name):
+        game = self.session(seed)
+        game.state.config.semantic_policy = "trusted_only"
+        spell = self.add(game.engine, name, zone="hand")
+        private = self.add(game.engine, "Counterspell", zone="hand", seat="D", ref="opponent-set-private")
+        for i in range(3):
+            self.add(game.engine, "Swamp", ref=f"opponent-set-land-{i}")
+        return game, spell, private
+
+    def _reject(self, game, seat, command):
+        from runtime_assertion_support import assert_rejected_action_preserves_state_hash
+
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, command)
+
+    def _cast_shrink(self, game, spell, *, modal):
+        self.add(game.engine, "Ivory Mask", seat="D")
+        scenario.prepare_checkpoint(self, game, spell)
+        offer = self.action(game, "A", spell)
+        schema = offer["target_schema"]
+        if modal:
+            schema, = schema["mode_schemas"]["mode_1"]["groups"]
+        self.assertEqual({"B", "C"}, set(schema["legal_refs"]))
+        command = {"action_id": offer["id"], "targets": ["B"], "pay": "auto"}
+        if modal:
+            command["modes"] = ["mode_1"]
+        self._reject(game, "C", command)
+        for targets in ([], ["A"], ["D"], ["B", "C"]):
+            self._reject(game, "A", {**command, "targets": targets})
+        scenario.accepted_action(self, game.act, "pilot:A", command)
+        self.assertEqual(["B"], game.state.stack[-1].targets)
+        return game.state.stack[-1].ref
+
+    def _surveil(self, game, top, below):
+        from quorune.semantic_choices.defaults import default_semantic_choice_registry
+        from quorune.semantic_choices.surveil import SurveilChoiceHandler
+
+        self.assertEqual("semantic.choice", game.state.pending_decision.kind)
+        registry = default_semantic_choice_registry()
+        descriptor = registry.describe_exact_choice(SurveilChoiceHandler())
+        self.assertEqual(["library.surveil.fixed_controller"], descriptor["capability_dependencies"])
+        handler, pending = registry.decode_continuation(game.state.pending_decision.continuation)
+        self.assertIs(handler, registry.handler_for_operation("surveil"))
+        self.assertEqual(("choice.library.surveil.v1", 1), (pending.handler_id, pending.handler_version))
+        self.assertEqual(game.state.stack[-1].ref, pending.stack_ref)
+        choice = game.packet("pilot:A", full=True)["decision"]["ctx"]
+        self.assertEqual([top.ref, below.ref], [row["id"] for row in choice["objects"]])
+        for seat in "BCD":
+            packet = game.packet("pilot:" + seat, full=True)
+            self.assertIsNone(packet["decision"])
+            for card in (top, below):
+                self.assertNotIn(card.ref, json.dumps(packet))
+        command = {"action_id": "choose", "cards": {"top": [below.ref], "graveyard": [top.ref]}}
+        self._reject(game, "B", command)
+        self._reject(game, "A", {"action_id": "choose", "cards": {"top": [top.ref], "graveyard": [top.ref]}})
+        game = self.replay(game, load=True)
+        scenario.accepted_action(self, game.act, "pilot:A", command)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(below.object_id, game.state.players["A"].zones["library"][-1])
+        self.assertIn(top.object_id, game.state.players["A"].zones["graveyard"])
+        event, = (event for event in game.state.events if event.code == "library.surveil")
+        self.assertEqual((2, [top.ref]), (event.details["looked_count"], event.details["objects"]))
+        for seat in "BCD":
+            self.assertNotIn(below.ref, json.dumps(game.packet("pilot:" + seat, full=True)))
+        return game
+
+    def test_both_spells_snapshot_one_opponents_creatures_and_expire_in_cleanup(self):
+        for modal, name in ((False, "Neutralize the Guards"), (True, "Wail of War")):
+            with self.subTest(card=name):
+                game, spell, private = self._scene(6112301 + modal, name)
+                own = self.add(game.engine, "Grizzly Bears")
+                victim = self.add(game.engine, "Runeclaw Bear", seat="B")
+                protected = self.add(game.engine, "Gladecover Scout", seat="B")
+                other = self.add(game.engine, "Grizzly Bears", seat="C", ref="other-controller")
+                early = self.add(game.engine, "Ashcoat Bear", seat="B", zone="hand", ref="before-resolution")
+                late = self.add(game.engine, "Ashcoat Bear", seat="B", zone="hand", ref="after-resolution")
+                for i in range(4):
+                    self.add(game.engine, "Forest", seat="B", ref=f"flash-land-{i}")
+                below = self.add(game.engine, "Grizzly Bears", zone="library", ref="second-private-look")
+                top = self.add(game.engine, "Runeclaw Bear", zone="library", ref="first-private-look")
+                self._cast_shrink(game, spell, modal=modal)
+                self.cast_for(game, "B", early)
+                self.resolve_top(game)
+                game = self.replay(game, load=True)
+                decision = self.resolve(game)
+                self.assertEqual((1, 1), self.stats(game, victim))
+                self.assertEqual((1, 1), self.stats(game, early))
+                self.assertEqual((2, 2), self.stats(game, own))
+                self.assertEqual((2, 2), self.stats(game, other))
+                if modal:
+                    self.assertIsNone(decision)
+                    self.assertEqual(top.object_id, game.state.players["A"].zones["library"][-1])
+                else:
+                    game = self._surveil(game, top, below)
+                self.assertEqual("graveyard", game.state.cards[protected.object_id].zone)
+                self.assertEqual("graveyard", game.state.cards[spell.object_id].zone)
+                self.cast_for(game, "B", late)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual((2, 2), self.stats(game, late))
+                self.assertEqual((1, 1), self.stats(game, early))
+                turn = game.state.turn_sequence
+                self.until(game, lambda current: current.state.turn_sequence > turn)
+                for card in (victim, early, late):
+                    self.assertEqual((2, 2), self.stats(game, card))
+                self.assert_private(game, private)
+                self.replay(game, load=True)
+
+    def test_opponent_gaining_hexproof_in_response_prevents_the_modifier_and_surveil(self):
+        game, spell, private = self._scene(6112303, "Neutralize the Guards")
+        creature = self.add(game.engine, "Grizzly Bears", seat="B")
+        veil = self.add(game.engine, "Veil of Summer", zone="hand", seat="B")
+        forest = self.add(game.engine, "Forest", seat="B")
+        self.assert_closed(game, veil)
+        ref = self._cast_shrink(game, spell, modal=False)
+        library = list(game.state.players["A"].zones["library"])
+        self.cast_for(game, "B", veil)
+        self.resolve_top(game)
+        self.assertTrue(game.state.cards[forest.object_id].tapped)
+        self.assertEqual("graveyard", game.state.cards[veil.object_id].zone)
+        self.assertTrue(any(e.code == "effect.temporary_spell_and_hexproof_permissions"
+                            and e.details["player"] == "B" and "B" in e.details["colors"]
+                            for e in game.state.events))
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertTrue(any(e.details.get("stack") == ref and e.details.get("reason") == "all targets illegal on resolution"
+                            for e in game.state.events))
+        self.assertEqual("graveyard", game.state.cards[spell.object_id].zone)
+        self.assertEqual((2, 2), self.stats(game, creature))
+        self.assertEqual(library, game.state.players["A"].zones["library"])
+        self.assertFalse(any(e.code == "library.surveil" for e in game.state.events))
+        self.assert_private(game, private)
+        self.replay(game, load=True)
+
+    def test_return_mode_uses_zero_to_two_distinct_own_creature_cards_and_rechecks_each(self):
+        for count, exile_first in ((0, False), (1, False), (2, False), (1, True), (2, True)):
+            with self.subTest(count=count, exile_first=exile_first):
+                game, spell, private = self._scene(6112310 + 2 * count + exile_first, "Wail of War")
+                creatures = [self.add(game.engine, name, zone="graveyard") for name in
+                             ("Grizzly Bears", "Runeclaw Bear", "Raging Goblin")]
+                noncreature = self.add(game.engine, "Generic Bound Growth", zone="graveyard")
+                foreign = self.add(game.engine, "Generic Bound Body", zone="graveyard", seat="B")
+                body = self.add(game.engine, "Generic Bound Body", seat="B", ref="unaffected-by-return")
+                if exile_first:
+                    removal = self.add(game.engine, "Cremate", zone="hand", seat="B")
+                    self.add(game.engine, "Swamp", seat="B", ref="response-land")
+                scenario.prepare_checkpoint(self, game, spell)
+                offer = self.action(game, "A", spell)
+                self.assertEqual(["mode_1", "mode_2"], offer["target_schema"]["legal_modes"])
+                refs = [c.ref for c in creatures]
+                group, = offer["target_schema"]["mode_schemas"]["mode_2"]["groups"]
+                self.assertEqual(set(refs), set(group["legal_refs"]))
+                command = {"action_id": offer["id"], "pay": "auto", "modes": ["mode_2"], "targets": refs[:count]}
+                if count == 0:
+                    for targets in (refs, refs[:1] * 2, [noncreature.ref], [foreign.ref], ["B"]):
+                        self._reject(game, "A", {**command, "targets": targets})
+                    for modes in ([], ["mode_1", "mode_2"]):
+                        self._reject(game, "A", {**command, "modes": modes})
+                scenario.accepted_action(self, game.act, "pilot:A", command)
+                item, = game.state.stack
+                self.assertEqual(["mode_2"], item.modes)
+                if exile_first:
+                    self.cast_for(game, "B", removal, refs[:1])
+                    self.resolve_top(game)
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                resolved = any(e.code == "stack.resolve" and e.details.get("stack") == item.ref
+                               for e in game.state.events)
+                self.assertEqual(not (count == 1 and exile_first), resolved)
+                self.assertEqual("graveyard", game.state.cards[spell.object_id].zone)
+                for index, card in enumerate(creatures):
+                    zone = "hand" if index < count else "graveyard"
+                    if exile_first and index == 0:
+                        zone = "exile"
+                    self.assertEqual(zone, game.state.cards[card.object_id].zone)
+                    self.assertIn(card.object_id, game.state.players["A"].zones[zone])
+                for card in (noncreature, foreign):
+                    self.assertEqual("graveyard", game.state.cards[card.object_id].zone)
+                self.assertEqual((2, 6), self.stats(game, body))
+                self.assert_private(game, private)
+                self.replay(game, load=True)

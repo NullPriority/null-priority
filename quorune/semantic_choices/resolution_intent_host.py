@@ -292,6 +292,10 @@ class ResolutionIntentMixin:
             raise GameRuleError(
                 "The stack object selected for retargeting no longer exists"
             )
+        if intent.excluded_name is not None:
+            from .revealed_library_top import require_reveal_target_intent
+
+            require_reveal_target_intent(self, intent, target)
         previous_targets = tuple(target.targets)
         previous_target_snapshots = target.context.get("target_snapshots", {})
         target.targets = list(intent.targets)
@@ -304,6 +308,10 @@ class ResolutionIntentMixin:
         from ..rules.target_announcements import dispatch_target_announcements
         dispatch_target_announcements(
             self, target, previous_targets=previous_targets, previous_target_snapshots=previous_target_snapshots,
+            chooser=intent.actor, excluded_name=intent.excluded_name,
+            chose_targets=bool(intent.targets) and (
+                previous_targets != tuple(intent.targets) or previous_target_snapshots != target.context["target_snapshots"]
+            ),
             collect_ward=intent.collect_single_target_ward or intent.target_snapshots is not None,
         )
         self._log(

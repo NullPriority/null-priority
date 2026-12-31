@@ -25,9 +25,8 @@ from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, StackItem
+from quorune.model import CardInstance, StackItem
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_choices.model import AutoContinue, ScalarChoice, SemanticChoiceError
 from quorune.semantic_runtime.static_control_fiery_frenetic_runtime import (
@@ -59,6 +58,8 @@ from quorune.semantic_runtime.static_control_fiery_frenetic_runtime import (
     is_frenetic_sliver_ability_available,
     resolve_frenetic_sliver_end_step_returns,
 )
+from session_fixture_support import create_uniform_commander_engine
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
 
 _ROOT = Path(__file__).resolve().parents[1]
 _WIRE_SPEC_PATH = _ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b3_53.json"
@@ -67,21 +68,14 @@ _WIRE_SPEC_PATH = _ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b3_53.j
 def _build_engine(db: CardDatabase, *, seed: int = 113) -> CommanderEngine:
     commander_card = db.lookup("Denry Klin, Editor in Chief")
     filler_card = db.lookup("Mountain")
-    decks = {}
-    for seat in ("A", "B", "C"):
-        decks[seat] = DeckDefinition(
-            name=f"p2-sb-113-{seat}",
-            commanders=(commander_card.name,),
-            entries=(
-                DeckEntry(commander_card.name, 1, "commander"),
-                DeckEntry(filler_card.name, 99, "mainboard"),
-            ),
-        )
-    return CommanderEngine.create(
+    return create_uniform_commander_engine(
         db,
-        decks,
-        first_player="A",
-        config=GameConfig(seed=seed),
+        deck_name="p2-sb-113",
+        commander=commander_card.name,
+        fillers=[(filler_card.name, 99)],
+        seats=("A", "B", "C"),
+        seed=seed,
+        per_seat_deck_name=True,
     )
 
 
@@ -99,20 +93,19 @@ def _add_card(
     tapped: bool = False,
 ) -> CardInstance:
     ctrl = controller or owner
-    card = CardInstance(
+    card = _build_card_instance(
         object_id=object_id,
         ref=ref,
         oracle_id=oracle_id,
         printed_name=printed_name,
+        zone=zone,
         owner=owner,
         controller=ctrl,
-        zone=zone,
+        annotations={},
     )
+    card.annotations = {'type_line': type_line} if type_line else {}
     card.tapped = tapped
-    card.annotations = {"type_line": type_line} if type_line else {}
-    engine.state.cards[card.object_id] = card
-    engine.state.players[ctrl].zones.setdefault(zone, []).append(card.object_id)
-    return card
+    return place_zone_card(engine.state, card, seat=card.controller)
 
 
 def _find_seed_for_fiery_gambit(

@@ -1,5 +1,4 @@
 from __future__ import annotations
-from quorune.rules.capabilities import read_capability_registry_document
 
 """Compiler wiring and Scryfall rulings tests for ``quorune/compiler/p2_wire_b44.py``."""
 
@@ -10,6 +9,7 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
+from capability_registry_support import build_registry_with_caps, build_cap_entry
 # Constants migrated from retired quorune.compiler.p2_wire_b44 handlers to p2_wire_specs/sb_2.json.
 KUJATA_CH3_TEMPLATE_ID = 'summon-kujata-chapter-3-v1'
 MOG_XII_CH23_TEMPLATE_ID = 'summon-good-king-mog-xii-chapter-23-v1'
@@ -38,7 +38,6 @@ from quorune.compiler.p2_wire_b44 import (
     SUMMON_MAGUS_SISTERS_NAME,
 )
 from quorune.oracle_ir import compile_oracle_card, generated_programs
-from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.p2_b44 import (
     MogXIIState,
     ValigarmandaState,
@@ -76,58 +75,23 @@ _CAP_DEPS: dict[str, list[str]] = {
 
 
 def _cap_entry(cap_id: str) -> dict[str, Any]:
-    return {
-        "id": cap_id,
-        "version": 1,
-        "status": "trusted",
-        "supported_profiles": list(_PROFILES),
-        "official_rules": ["122.1c", "603.2", "607.2a", "608.2", "707.2", "714.3"],
-        "dependencies": list(_CAP_DEPS.get(cap_id, [])),
-        "implementation_components": [
-            "quorune.rules.p2_b44",
-            "quorune.compiler.p2_wire_b44",
-        ],
-        "applicability": {
-            "summary": f"Bounded contract for {cap_id}.",
-            "inputs": ["card state"],
-            "outputs": ["updated state"],
-            "exclusions": ["unsupported variants"],
-        },
-        "required_evidence": [
-            "positive",
-            "negative",
-            "interaction",
-            "multiplayer",
-            "privacy",
-            "replay",
-        ],
-        "positive_tests": ["test_p2_wire_b44_all_cards_compile_exact"],
-        "negative_tests": ["test_p2_wire_b44_fail_closed_missing_capability"],
-        "interaction_tests": ["test_p2_wire_b44_all_cards_compile_exact"],
-        "multiplayer_tests": ["test_p2_wire_b44_valefor_and_valigarmanda_rulings"],
-        "privacy_tests": ["test_p2_wire_b44_all_cards_compile_exact"],
-        "replay_tests": ["test_p2_wire_b44_all_cards_compile_exact"],
-        "implementation_mutation_status": "killed",
-        "implementation_mutation_rationale": "Fail-closed capability gate verified by negative tests.",
-        "dependency_fail_closed_status": "passed",
-        "dependency_fail_closed_rationale": "Missing capabilities emit capability:missing blockers.",
-        "blockers": [],
-    }
-
-
-def _build_registry(*, include_caps: tuple[str, ...] = _ALL_CAPS) -> CapabilityRegistry:
-    raw = read_capability_registry_document(_REGISTRY_PATH)
-    keep = set(include_caps)
-    existing = [c for c in raw["capabilities"] if c["id"] not in set(_ALL_CAPS)]
-    added = [_cap_entry(cid) for cid in _ALL_CAPS if cid in keep]
-    raw["capabilities"] = existing + added
-    reg = CapabilityRegistry(raw)
-    reg.mark_evidence_verified("0" * 64)
-    return reg
-
-
-def _registry_without_cap(cap_id: str) -> CapabilityRegistry:
-    return _build_registry(include_caps=tuple(c for c in _ALL_CAPS if c != cap_id))
+    return build_cap_entry(
+        cap_id=cap_id,
+        official_rules=["122.1c", "603.2", "607.2a", "608.2", "707.2", "714.3"],
+        dependencies=list(_CAP_DEPS.get(cap_id, [])),
+        implementation_components=[ "quorune.rules.p2_b44", "quorune.compiler.p2_wire_b44", ],
+        summary=f"Bounded contract for {cap_id}.",
+        inputs=["card state"],
+        positive_tests=["test_p2_wire_b44_all_cards_compile_exact"],
+        negative_tests=["test_p2_wire_b44_fail_closed_missing_capability"],
+        interaction_tests=["test_p2_wire_b44_all_cards_compile_exact"],
+        multiplayer_tests=["test_p2_wire_b44_valefor_and_valigarmanda_rulings"],
+        privacy_tests=["test_p2_wire_b44_all_cards_compile_exact"],
+        replay_tests=["test_p2_wire_b44_all_cards_compile_exact"],
+        dependency_fail_closed_rationale="Missing capabilities emit capability:missing blockers.",
+        supported_profiles=list(_PROFILES),
+        required_evidence=[ "positive", "negative", "interaction", "multiplayer", "privacy", "replay", ],
+    )
 
 
 class TestP2WireB44Compiler(unittest.TestCase):
@@ -136,7 +100,7 @@ class TestP2WireB44Compiler(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls.catalog = CardDatabase(_DB_PATH)
-        cls.reg_with_caps = _build_registry()
+        cls.reg_with_caps = build_registry_with_caps(_REGISTRY_PATH, _ALL_CAPS, _cap_entry)
 
     @classmethod
     def tearDownClass(cls) -> None:
@@ -247,7 +211,7 @@ class TestP2WireB44Compiler(unittest.TestCase):
     def test_p2_wire_b44_fail_closed_missing_capability(self) -> None:
         for name, oid in P2_WIRE_B44_ORACLE_IDS.items():
             cap_id = P2_WIRE_B44_CAPABILITIES[name]
-            reg_without = _registry_without_cap(cap_id)
+            reg_without = build_registry_with_caps(_REGISTRY_PATH, _ALL_CAPS, _cap_entry, include_caps=tuple(c for c in _ALL_CAPS if c != cap_id))
             record = self.catalog.by_oracle_id(oid)
             ir = compile_oracle_card(
                 record,

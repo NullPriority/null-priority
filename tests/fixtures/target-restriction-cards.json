@@ -4,6 +4,55 @@
   "source": "Pinned Scryfall snapshot targeting restriction candidates",
   "cards": [
     {
+      "oracle_id": "6f78c1e2-e38f-431b-8864-8aad982e9912",
+      "name": "Anti-Magic Aura",
+      "mana_cost": "{2}{U}",
+      "cmc": 3,
+      "type_line": "Enchantment — Aura",
+      "oracle_text": "Enchant creature\nEnchanted creature can't be the target of spells and can't be enchanted by other Auras.",
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "defense": null,
+      "colors": [
+        "U"
+      ],
+      "color_identity": [
+        "U"
+      ],
+      "keywords": [
+        "Enchant"
+      ],
+      "produced_mana": [],
+      "layout": "normal",
+      "released_at": "1997-03-24",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "not_legal",
+        "commander": "legal",
+        "competitivebrawl": "not_legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "not_legal",
+        "historic": "not_legal",
+        "legacy": "legal",
+        "modern": "not_legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "legal",
+        "paupercommander": "legal",
+        "penny": "not_legal",
+        "pioneer": "not_legal",
+        "predh": "legal",
+        "premodern": "legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "not_legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      }
+    },
+    {
       "oracle_id": "26f6cc1e-d85e-45a3-a1ed-7f09d7cfc7df",
       "name": "Gaea's Revenge",
       "mana_cost": "{5}{G}{G}",

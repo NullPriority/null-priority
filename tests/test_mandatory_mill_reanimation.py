@@ -4,12 +4,12 @@ import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import unittest
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup, bound_native_database_setup
+from native_database_fixture import bound_native_database_setup
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.graveyard_return_choices import GraveyardReturnSelection, MANDATORY_CREATURE_BATTLEFIELD_RETURN_VERSION
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class MandatoryMillReanimationTests(InheritedNativeFixture, unittest.TestCase):
@@ -24,9 +24,7 @@ class MandatoryMillReanimationTests(InheritedNativeFixture, unittest.TestCase):
 
     def choose(self, game, actor, **fields):
         command = {"action_id": "choose", **fields}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:D", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:D", command)
         result = scenario.accepted_action(self, game.act, "pilot:" + actor, command)
 
     def test_selection_requires_one_current_creature_and_no_numeric_ceiling(self):

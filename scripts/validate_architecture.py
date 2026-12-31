@@ -5,15 +5,15 @@ import ast
 from collections import Counter
 import hashlib
 import json
-from pathlib import Path
 import subprocess
-import sys
 from typing import Any, Iterable, Mapping
 
 try:
     from scripts.source_syntax import SyntaxSnapshot, analysis_syntax
+    from scripts.tooling_io import run_git, write_json
     from scripts.architecture_observability import (
         classify_state_writes,
+        load_json_object as _load_json,
         runtime_text_accesses,
         runtime_text_growth,
     )
@@ -30,8 +30,10 @@ try:
     )
 except ModuleNotFoundError:  # Direct `python scripts/...` execution.
     from source_syntax import SyntaxSnapshot, analysis_syntax
+    from tooling_io import run_git, write_json  # type: ignore[no-redef]
     from architecture_observability import (
         classify_state_writes,
+        load_json_object as _load_json,
         runtime_text_accesses,
         runtime_text_growth,
     )
@@ -76,13 +78,6 @@ def _baseline_allowance_fingerprint(baseline: Mapping[str, Any]) -> str:
         )
     }
     return hashlib.sha256(stable_json(payload).encode("utf-8")).hexdigest()
-
-
-def _load_json(path: Path) -> dict[str, Any]:
-    value = json.loads(path.read_text(encoding="utf-8"))
-    if not isinstance(value, dict):
-        raise ValueError(f"{path} must contain a JSON object")
-    return value
 
 
 def _identity(item: Mapping[str, Any], *fields: str) -> tuple[Any, ...]:
@@ -155,6 +150,130 @@ def state_write_identity(item: Mapping[str, Any]) -> tuple[Any, ...]:
     return _identity(item, "file", "symbol", "kind", "state_path")
 
 
+def _index_module_classification_rows(
+    rows: Any,
+) -> tuple[dict[str, Mapping[str, Any]], list[dict[str, Any]]]:
+    if not isinstance(rows, list):
+        return {}, [
+            _failure(
+                "module_classification_schema",
+                "Module classifications must be a list.",
+                type(rows).__name__,
+            )
+        ]
+    required_row = {
+        "file",
+        "layer",
+        "owning_subsystem",
+        "allowed_dependency_layers",
+        "game_state_access",
+        "card_specificity_policy",
+        "visibility_sensitivity",
+        "replay_participation",
+    }
+    by_file: dict[str, Mapping[str, Any]] = {}
+    malformed = []
+    for index, row in enumerate(rows):
+        if not isinstance(row, Mapping) or set(row) != required_row:
+            malformed.append(index)
+            continue
+        relative = str(row["file"])
+        if relative in by_file:
+            malformed.append(index)
+            continue
+        by_file[relative] = row
+    failures = []
+    if malformed:
+        failures.append(
+            _failure(
+                "module_classification_schema",
+                "Module classification rows are malformed or duplicated.",
+                malformed,
+            )
+        )
+    return by_file, failures
+
+
+def _module_classification_value_failures(
+    by_file: Mapping[str, Mapping[str, Any]],
+) -> list[dict[str, Any]]:
+    valid_layers = {
+        "domain",
+        "rules",
+        "semantics",
+        "adapter",
+        "application",
+        "transport",
+    }
+    invalid_rows = []
+    for relative, row in by_file.items():
+        allowed = row["allowed_dependency_layers"]
+        if (
+            row["layer"] not in valid_layers
+            or not isinstance(allowed, list)
+            or not set(allowed).issubset(valid_layers)
+            or row["game_state_access"]
+            not in {"none", "read_only", "mutable_owner", "model_definition"}
+            or row["card_specificity_policy"]
+            not in {"generic_no_growth", "explicit_card_override"}
+            or row["visibility_sensitivity"]
+            not in {"authoritative_internal", "principal_scoped"}
+            or row["replay_participation"] not in {"none", "authoritative"}
+        ):
+            invalid_rows.append(relative)
+    if not invalid_rows:
+        return []
+    return [
+        _failure(
+            "module_classification_values",
+            "Module classification values are outside the closed vocabulary.",
+            sorted(invalid_rows),
+        )
+    ]
+
+
+def _module_dependency_layer_failures(
+    analyses: Mapping[str, Any],
+    by_file: Mapping[str, Mapping[str, Any]],
+) -> list[dict[str, Any]]:
+    module_to_file = {
+        analysis.module: relative for relative, analysis in analyses.items()
+    }
+    dependency_violations = []
+    for relative, analysis in analyses.items():
+        row = by_file.get(relative)
+        if row is None:
+            continue
+        allowed = set(row["allowed_dependency_layers"])
+        for imported in analysis.imports:
+            candidate = imported
+            while candidate and candidate not in module_to_file and "." in candidate:
+                candidate = candidate.rsplit(".", 1)[0]
+            target_file = module_to_file.get(candidate)
+            target = by_file.get(target_file or "")
+            if target is not None and target["layer"] not in allowed:
+                dependency_violations.append(
+                    {
+                        "file": relative,
+                        "layer": row["layer"],
+                        "import": imported,
+                        "target_layer": target["layer"],
+                    }
+                )
+    if not dependency_violations:
+        return []
+    return [
+        _failure(
+            "module_dependency_layers",
+            "A classified module imports a disallowed dependency layer.",
+            sorted(
+                dependency_violations,
+                key=lambda item: (item["file"], item["import"]),
+            ),
+        )
+    ]
+
+
 def module_classification_failures(
     analyses: Mapping[str, Any],
     policy: Mapping[str, Any],
@@ -196,42 +315,10 @@ def module_classification_failures(
         )
     rows = value.get("modules")
     if not isinstance(rows, list):
-        return failures + [
-            _failure(
-                "module_classification_schema",
-                "Module classifications must be a list.",
-                type(rows).__name__,
-            )
-        ]
-    required_row = {
-        "file",
-        "layer",
-        "owning_subsystem",
-        "allowed_dependency_layers",
-        "game_state_access",
-        "card_specificity_policy",
-        "visibility_sensitivity",
-        "replay_participation",
-    }
-    by_file: dict[str, Mapping[str, Any]] = {}
-    malformed = []
-    for index, row in enumerate(rows):
-        if not isinstance(row, Mapping) or set(row) != required_row:
-            malformed.append(index)
-            continue
-        relative = str(row["file"])
-        if relative in by_file:
-            malformed.append(index)
-            continue
-        by_file[relative] = row
-    if malformed:
-        failures.append(
-            _failure(
-                "module_classification_schema",
-                "Module classification rows are malformed or duplicated.",
-                malformed,
-            )
-        )
+        _, row_failures = _index_module_classification_rows(rows)
+        return failures + row_failures
+    by_file, row_failures = _index_module_classification_rows(rows)
+    failures.extend(row_failures)
     current_files = set(analyses)
     classified_files = set(by_file)
     if current_files != classified_files:
@@ -245,85 +332,13 @@ def module_classification_failures(
                 },
             )
         )
-    valid_layers = {
-        "domain",
-        "rules",
-        "semantics",
-        "adapter",
-        "application",
-        "transport",
-    }
-    invalid_rows = []
-    for relative, row in by_file.items():
-        allowed = row["allowed_dependency_layers"]
-        if (
-            row["layer"] not in valid_layers
-            or not isinstance(allowed, list)
-            or not set(allowed).issubset(valid_layers)
-            or row["game_state_access"]
-            not in {"none", "read_only", "mutable_owner", "model_definition"}
-            or row["card_specificity_policy"]
-            not in {"generic_no_growth", "explicit_card_override"}
-            or row["visibility_sensitivity"]
-            not in {"authoritative_internal", "principal_scoped"}
-            or row["replay_participation"] not in {"none", "authoritative"}
-        ):
-            invalid_rows.append(relative)
-    if invalid_rows:
-        failures.append(
-            _failure(
-                "module_classification_values",
-                "Module classification values are outside the closed vocabulary.",
-                sorted(invalid_rows),
-            )
-        )
-    module_to_file = {
-        analysis.module: relative for relative, analysis in analyses.items()
-    }
-    dependency_violations = []
-    for relative, analysis in analyses.items():
-        row = by_file.get(relative)
-        if row is None:
-            continue
-        allowed = set(row["allowed_dependency_layers"])
-        for imported in analysis.imports:
-            candidate = imported
-            while candidate and candidate not in module_to_file and "." in candidate:
-                candidate = candidate.rsplit(".", 1)[0]
-            target_file = module_to_file.get(candidate)
-            target = by_file.get(target_file or "")
-            if target is not None and target["layer"] not in allowed:
-                dependency_violations.append(
-                    {
-                        "file": relative,
-                        "layer": row["layer"],
-                        "import": imported,
-                        "target_layer": target["layer"],
-                    }
-                )
-    if dependency_violations:
-        failures.append(
-            _failure(
-                "module_dependency_layers",
-                "A classified module imports a disallowed dependency layer.",
-                sorted(
-                    dependency_violations,
-                    key=lambda item: (item["file"], item["import"]),
-                ),
-            )
-        )
+    failures.extend(_module_classification_value_failures(by_file))
+    failures.extend(_module_dependency_layer_failures(analyses, by_file))
     return failures
 
 
 def _git_head() -> str:
-    return subprocess.run(
-        ["git", "rev-parse", "HEAD"],
-        cwd=ROOT,
-        check=True,
-        text=True,
-        encoding="utf-8",
-        stdout=subprocess.PIPE,
-    ).stdout.strip()
+    return run_git(ROOT, "rev-parse", "HEAD", text=True, encoding="utf-8", strip=True)
 
 
 def build_baseline(baseline_commit: str) -> dict[str, Any]:
@@ -564,43 +579,13 @@ def _failure(guard: str, detail: str, evidence: Any) -> dict[str, Any]:
     return {"guard": guard, "detail": detail, "evidence": evidence}
 
 
-def _dependency_and_mutation_failures(
-    policy: Mapping[str, Any],
+def _game_state_write_failures(
+    state_policy: Mapping[str, Any],
     baseline: Mapping[str, Any],
-    analyses: Mapping[str, Any],
     state: Mapping[str, Any],
     write_inventory: Mapping[str, Any],
-    runtime_text: Mapping[str, Any],
 ) -> list[dict[str, Any]]:
     failures: list[dict[str, Any]] = []
-    import_violations = forbidden_import_violations(analyses, policy)
-    if import_violations:
-        failures.append(
-            _failure(
-                "forbidden_imports",
-                "Rules/domain code imports a transport, application, persistence, or AI layer.",
-                import_violations,
-            )
-        )
-    state_policy = policy["game_state_access"]
-    allowed_state_access = {
-        *state_policy["mutable_owners"],
-        *state_policy["read_only_consumers"],
-        state_policy["model_definition"],
-    }
-    access_violations = sorted(
-        relative
-        for relative, analysis in analyses.items()
-        if _game_state_imports(analysis.tree, syntax=analysis_syntax(analysis)) and relative not in allowed_state_access
-    )
-    if access_violations:
-        failures.append(
-            _failure(
-                "game_state_access",
-                "A module outside the declared owners/readers imports GameState.",
-                access_violations,
-            )
-        )
     state_locations = state["direct_game_state_write_heuristic"]["locations"]
     write_counts = Counter(item["file"] for item in state_locations)
     owner_modules = set(state_policy["mutable_owners"])
@@ -675,6 +660,49 @@ def _dependency_and_mutation_failures(
                 ],
             )
         )
+    return failures
+
+
+def _dependency_and_mutation_failures(
+    policy: Mapping[str, Any],
+    baseline: Mapping[str, Any],
+    analyses: Mapping[str, Any],
+    state: Mapping[str, Any],
+    write_inventory: Mapping[str, Any],
+    runtime_text: Mapping[str, Any],
+) -> list[dict[str, Any]]:
+    failures: list[dict[str, Any]] = []
+    import_violations = forbidden_import_violations(analyses, policy)
+    if import_violations:
+        failures.append(
+            _failure(
+                "forbidden_imports",
+                "Rules/domain code imports a transport, application, persistence, or AI layer.",
+                import_violations,
+            )
+        )
+    state_policy = policy["game_state_access"]
+    allowed_state_access = {
+        *state_policy["mutable_owners"],
+        *state_policy["read_only_consumers"],
+        state_policy["model_definition"],
+    }
+    access_violations = sorted(
+        relative
+        for relative, analysis in analyses.items()
+        if _game_state_imports(analysis.tree, syntax=analysis_syntax(analysis)) and relative not in allowed_state_access
+    )
+    if access_violations:
+        failures.append(
+            _failure(
+                "game_state_access",
+                "A module outside the declared owners/readers imports GameState.",
+                access_violations,
+            )
+        )
+    failures.extend(
+        _game_state_write_failures(state_policy, baseline, state, write_inventory)
+    )
     runtime_growth = runtime_text_growth(runtime_text, baseline)
     if runtime_growth:
         failures.append(
@@ -1076,11 +1104,7 @@ def main() -> int:
         if not args.baseline_commit:
             parser.error("--initialize-baseline requires --baseline-commit")
         value = build_baseline(args.baseline_commit)
-        BASELINE.write_text(
-            json.dumps(value, indent=2, sort_keys=True) + "\n",
-            encoding="utf-8",
-            newline="\n",
-        )
+        write_json(BASELINE, value, indent=2, sort_keys=True, mkdir=False)
         print(json.dumps({"ok": True, "baseline": str(BASELINE)}, indent=2))
         return 0
     if args.refresh_baseline:
@@ -1097,11 +1121,7 @@ def main() -> int:
             exception_id=args.exception_id,
             adr=adr.relative_to(ROOT).as_posix(),
         )
-        BASELINE.write_text(
-            json.dumps(value, indent=2, sort_keys=True) + "\n",
-            encoding="utf-8",
-            newline="\n",
-        )
+        write_json(BASELINE, value, indent=2, sort_keys=True, mkdir=False)
         print(json.dumps({"ok": True, "baseline": str(BASELINE)}, indent=2))
         return 0
     if args.baseline_commit:

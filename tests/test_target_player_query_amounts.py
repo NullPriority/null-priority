@@ -95,6 +95,23 @@ def compile_target_query(text):
 
 
 class TargetPlayerPublicAmountCompilerTests(unittest.TestCase):
+    def test_target_schemas_keep_all_fields_and_fresh_nested_lists(self):
+        cases=((CLAUSES[0], 'opponent'), (CLAUSES[3], 'any'),
+            ('Create a number of 1/1 red Warrior creature tokens equal to the number of creatures target player controls.', 'any'))
+        for text, relation in cases:
+            with self.subTest(text=text,relation=relation):
+                first=compile_target_query(text)
+                second=compile_target_query(text)
+                expected={'zones':['player'],'categories':['player'],'player_relation':relation,'count':1}
+                self.assertEqual(expected,first[2])
+                self.assertEqual(list(expected),list(first[2]))
+                self.assertIsNot(first[2],second[2])
+                self.assertIsNot(first[2]['zones'],second[2]['zones'])
+                self.assertIsNot(first[2]['categories'],second[2]['categories'])
+                first[2]['zones'].append('graveyard')
+                first[2]['categories'].append('card')
+                self.assertEqual(expected,second[2])
+
     def test_complete_original_clauses_keep_query_target_and_result_recipient_separate(self):
         for index,text in enumerate(CLAUSES):
             with self.subTest(text=text):
@@ -144,17 +161,61 @@ class TargetPlayerPublicAmountCompilerTests(unittest.TestCase):
 from pathlib import Path
 import tempfile
 from common import ROOT
+from fixture_db_support import write_fixture_card_subset
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import finish_bound_native_database
+import scenario_protocol_fixture as scenario
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition,DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.card_programs.binding import bind_semantic_program_runtime
+from quorune.record import authoritative_state_hash
 from scripts.build_test_database import build_fixture_database
 import test_target_recipient_results as recipients
 
 ORIGINALS=('Renewing Dawn','Theft of Dreams','Borrowing 100,000 Arrows','Starlight','Allied Strategies','Honorable Scout','Kithkin Zealot')
 FIXTURE=ROOT/'tests/fixtures/target-player-query-amount-cards.json'
+
+_COLOR_DAMAGE_LEGALITIES = {
+    "alchemy": "not_legal", "brawl": "not_legal", "commander": "legal", "competitivebrawl": "not_legal",
+    "duel": "legal", "future": "not_legal", "gladiator": "not_legal", "historic": "not_legal",
+    "legacy": "legal", "oathbreaker": "legal", "pauper": "not_legal", "paupercommander": "not_legal",
+    "pioneer": "not_legal", "predh": "legal", "premodern": "not_legal", "standard": "not_legal",
+    "standardbrawl": "not_legal", "timeless": "not_legal", "vintage": "legal",
+}
+_COLOR_DAMAGE_FIXTURE = {
+    "schema_version": 1,
+    "source": "pinned Oracle 0ec26cce4105ca96083453d98cfa50974b149de096aeb276f4844394bfd9a813",
+    "cards": [
+        {
+            "name": "Jovial Evil", "oracle_id": "274c5367-f02e-44a0-be8a-5ed03c831bda",
+            "type_line": "Sorcery", "mana_cost": "{2}{B}", "cmc": 3.0, "released_at": "1994-06-01",
+            "oracle_text": ("Jovial Evil deals X damage to target opponent, where X is twice the number "
+                            "of white creatures that player controls."),
+            "power": None, "toughness": None, "loyalty": None, "defense": None, "layout": "normal",
+            "colors": ["B"], "color_identity": ["B"], "keywords": [], "produced_mana": [], "faces": [],
+            "legalities": {**_COLOR_DAMAGE_LEGALITIES, "modern": "not_legal", "oldschool": "legal",
+                           "penny": "not_legal", "tlr": "legal"},
+        },
+        {
+            "name": "Chaotic Backlash", "oracle_id": "be6cb3e6-7492-4e30-83a9-9bc413e50cdc",
+            "type_line": "Instant", "mana_cost": "{4}{R}", "cmc": 5.0, "released_at": "2008-07-25",
+            "oracle_text": ("Chaotic Backlash deals damage to target player equal to twice the number "
+                            "of white and/or blue permanents they control."),
+            "power": None, "toughness": None, "loyalty": None, "defense": None, "layout": "normal",
+            "colors": ["R"], "color_identity": ["R"], "keywords": [], "produced_mana": [], "faces": [],
+            "legalities": {**_COLOR_DAMAGE_LEGALITIES, "modern": "legal", "oldschool": "not_legal",
+                           "penny": "legal", "tlr": "not_legal"},
+        },
+    ],
+    "rulings": [{
+        "oracle_id": "be6cb3e6-7492-4e30-83a9-9bc413e50cdc", "published_at": "2008-08-01", "source": "wotc",
+        "comment": ("Each permanent is counted only once. For example, if the targeted player controls a white "
+                    "creature, a blue enchantment, and a white-blue creature, Chaotic Backlash will deal 6 damage "
+                    "to that player."),
+    }],
+}
 
 
 class TargetPlayerPublicQueryNativeTests(InheritedNativeFixture,unittest.TestCase):
@@ -373,18 +434,196 @@ class TargetPlayerPublicQueryNativeTests(InheritedNativeFixture,unittest.TestCas
 
     def test_genuinely_verified_query_authority_withdrawal_rejects_originals_and_keeps_unrelated_draw(self):
         from copy import deepcopy
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from scripts.update_capability_evidence import discover_tests
         from test_bound_effect_programs import record
         original=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         discovered=set(discover_tests(ROOT).values())
         for cap in (CAP,'quantity_expression.public_query_effect_amount'):
             raw=deepcopy(original);next(r for r in raw['capabilities'] if r['id']==cap).update(status='blocked',blockers=['Target query authority withdrawn'])
-            registry=CapabilityRegistry(raw);index=build_index(registry_value=raw,declaration_source=declarations,discovered_test_ids=discovered)
-            registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+            registry = build_verified_capability_registry(raw, declaration_source=declarations, discovered_test_ids=discovered)
             for name in ORIGINALS:
                 self.assertNotEqual('exact',compile_oracle_card(self.db.lookup(name),capability_registry=registry,capability_profile='commander_review').status,name)
             self.assertEqual('exact',compile_oracle_card(record('Draw a card.'),capability_registry=registry,capability_profile='commander_review').status)
+
+
+class TargetPlayerColorDamageTests(InheritedNativeFixture, unittest.TestCase):
+    """One target, a resolution-time count of objects and one damage event."""
+
+    reject = recipients.TargetRecipientNativeTests.reject
+    finish = recipients.TargetRecipientNativeTests.finish
+    cases = (("Jovial Evil", "Swamp", 3, 4), ("Chaotic Backlash", "Mountain", 5, 6))
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        source = folder / "color-count.json"
+        source.write_text(json.dumps(_COLOR_DAMAGE_FIXTURE), encoding="utf-8")
+        database = folder / "color-count.sqlite3"
+        support = [
+            write_fixture_card_subset(FIXTURE.parent, folder, filename, names)
+            for filename, names in (
+                ("bound-effect-program-cards.json", {"Generic Bound Commander", "Generic Bound Plains"}),
+                ("splice-cards.json", {"Zealous Guardian"}),
+                ("activated-self-transform-cards.json", {"Word of Seizing"}),
+            )
+        ]
+        build_fixture_database([source, FIXTURE, *support], database)
+        finish_bound_native_database(cls, database, deck_name="Target player color counts")
+
+    def test_original_damage_uses_the_target_query_and_the_independent_damage_owners(self):
+        game = self.session(717100)
+        owners = {CAP, "quantity_expression.public_query_effect_amount", "target.revalidate_resolution",
+                  "damage.amount.positive", "damage.source.stack_current_or_lki", "damage.result.player_life"}
+        options = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        for original in _COLOR_DAMAGE_FIXTURE["cards"]:
+            with self.subTest(name=original["name"]):
+                source = self.add(game.engine, original["name"], zone="hand")
+                self.assertEqual(original["oracle_id"], source.oracle_id)
+                card = self.db.lookup(original["name"], fuzzy=False)
+                ir = compile_oracle_card(card, **options)
+                self.assertEqual("exact", ir.status, ir.material_residuals)
+                self.assertEqual((), ir.material_residuals)
+                node, = ir.faces[0].nodes
+                self.assertEqual(original["oracle_text"], card.oracle_text[node.span.start:node.span.end])
+                self.assertTrue(owners <= set(node.capability_dependencies), node.capability_dependencies)
+                effect, = node.effects
+                self.assertEqual(("damage", "$source", "$target.0"),
+                                 (effect["op"], effect["source"], effect["target"]))
+                amount = TargetAmount.from_dict(effect["amount"])
+                self.assertEqual((0, 2), (amount.target_index, amount.amount.coefficient))
+                query = amount.amount.quantity.query
+                if original["name"] == "Jovial Evil":
+                    self.assertEqual("opponent", node.target_schema["player_relation"])
+                    self.assertEqual(ObjectQuerySpec(zones=("battlefield",), types_all=("creature",),
+                                                     colors_all=("W",)), query)
+                else:
+                    self.assertEqual("any", node.target_schema.get("player_relation", "any"))
+                    self.assertEqual(ObjectQuerySpec(zones=("battlefield",), colors_any=("W", "U")), query)
+                self.assert_closed(game, source)
+                program, = game.engine.semantics.programs_for_oracle(source.oracle_id)
+                for owner in sorted(owners):
+                    deps = tuple(c for c in program.capability_dependencies if c != owner)
+                    raw = replace(program, coverage=(), capability_dependencies=deps,
+                                  capability_closure=self.registry.closure(deps, profile="commander_review").to_dict())
+                    binding = bind_semantic_program_runtime(raw, capability_registry=self.registry,
+                                                            profile="commander_review")
+                    self.assertFalse(binding["strict"])
+                    self.assertIn("capability:undeclared_runtime_dependency:" + owner, binding["blockers"])
+                with self.assertRaises(ValueError):
+                    target_player_query_program_dependencies(replace(program, event="permanent.enter.self",
+                                                                      active_zone="battlefield"))
+
+    def test_recombined_colors_require_a_self_source_one_player_and_a_closed_count(self):
+        text = ("Generic Target Query deals X damage to target player, where X is twice the number "
+                "of red and/or green creatures that player controls.")
+        _, (effect,), schema, mechanics = compile_target_query(text)
+        self.assertIn(CAP, target_player_query_node_capabilities(
+            effects=(effect,), target_schema=schema, mechanic_ids=mechanics))
+        for wrong in (
+            text.replace("Generic Target Query", "Foreign Source"), text.replace("player controls", "player owns"),
+            text.replace("twice", "three times"), text.replace("creatures", "cards in hand"),
+            text.replace("red and/or green", "red and green"), text.replace("green", "red"), text + " Draw a card.",
+        ):
+            self.assertIsNone(compile_target_query(wrong), wrong)
+        for altered in (
+            {**effect, "source": "$target.0"}, {**effect, "target": "$controller"},
+            {**effect, "amount": {**effect["amount"], "target_index": 1}},
+            {**effect, "amount": amount_for(ObjectQuerySpec(zones=("battlefield",), colors_all=("R",))).to_dict()},
+            {**effect, "amount": amount_for(ObjectQuerySpec(
+                zones=("battlefield",), colors_all=("R",), tapped=True), coefficient=2).to_dict()},
+        ):
+            self.assertEqual((), target_player_query_node_capabilities(effects=(altered,), target_schema=schema))
+        for bad_schema in ({**schema, "count": True}, {**schema, "count": 2},
+                           {"zones": ["battlefield"], "categories": ["permanent"],
+                            "types_any": ["creature"], "count": 1}):
+            self.assertEqual((), target_player_query_node_capabilities(effects=(effect,), target_schema=bad_schema))
+
+    def _announce(self, game, name, land, price, recipient, *, support=()):
+        spell = self.add(game.engine, name, zone="hand")
+        private = self.add(game.engine, "Counterspell", seat="C", zone="hand", ref="private-color-control")
+        lands = [self.add(game.engine, land, ref=f"color-mana-{i}") for i in range(price)]
+        scenario.prepare_checkpoint(self, game, spell, *support)
+        action = self.action(game, "A", spell)
+        self.assertEqual(set("BCD" if name == "Jovial Evil" else "ABCD"),
+                         set(action["target_schema"]["legal_refs"]))
+        command = {"action_id": action["id"], "targets": [recipient], "pay": "auto"}
+        self.reject(game, "C", command)
+        self.reject(game, "A", {**command, "targets": ["A" if name == "Jovial Evil" else lands[0].ref]})
+        self.reject(game, "A", {**command, "targets": ["B", "D"]})
+        scenario.accepted_action(self, game.act, "pilot:A", command)
+        self.assertEqual(price, game.state.stack[-1].context["mana_spent_total"])
+        self.assertTrue(all(game.state.cards[card.object_id].tapped for card in lands))
+        loaded = self.replay(game, load=True)
+        self.assertEqual(authoritative_state_hash(game.state), authoritative_state_hash(loaded.state))
+        return loaded, spell, private
+
+    def _board(self, game):
+        # The 2008 ruling counts the white-blue creature just once.
+        self.add(game.engine, "Honorable Scout", seat="B")
+        self.add(game.engine, "Words of Wind", seat="B")
+        dual = self.add(game.engine, "Zealous Guardian", seat="B")
+        self.add(game.engine, "Grizzly Bears", seat="B")
+        self.add(game.engine, "Plains", seat="B")
+        self.add(game.engine, "Memnite", seat="B")
+        self.add(game.engine, "Honorable Scout", seat="A", ref="caster-white")
+        return dual
+
+    def _resolve_damage(self, game, spell, private, recipient, expected):
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("graveyard", game.state.cards[spell.object_id].zone)
+        self.assertEqual([40 - expected if seat == recipient else 40 for seat in "ABCD"],
+                         [game.state.players[seat].life for seat in "ABCD"])
+        events = [(event.actor, event.target, event.amount)
+                  for event in game.engine._current_turn_history("player_damaged")]
+        self.assertEqual([("A", recipient, expected)] if expected else [], events)
+        self.finish(game, private)
+
+    def test_white_creatures_and_the_white_blue_union_count_each_qualifying_permanent_once(self):
+        for index, (name, land, price, expected) in enumerate(self.cases):
+            with self.subTest(name=name):
+                game = self.session(717110 + index)
+                self._board(game)
+                game, spell, private = self._announce(game, name, land, price, "B")
+                self._resolve_damage(game, spell, private, "B", expected)
+
+    def test_control_response_removes_a_still_present_dual_color_creature_from_the_count(self):
+        for index, (name, land, price, expected) in enumerate(self.cases):
+            with self.subTest(name=name):
+                game = self.session(717120 + index)
+                dual = self._board(game)
+                steal = self.add(game.engine, "Word of Seizing", seat="D", zone="hand")
+                for i in range(5):
+                    self.add(game.engine, "Mountain", seat="D", ref=f"theft-mana-{i}")
+                game, spell, private = self._announce(game, name, land, price, "B", support=(steal,))
+                self.cast_for(game, "D", steal, [dual.ref])
+                self.resolve_top(game)
+                current = game.state.cards[dual.object_id]
+                self.assertEqual(("B", "D", "battlefield"), (current.owner, current.controller, current.zone))
+                self._resolve_damage(self.replay(game, load=True), spell, private, "B", expected - 2)
+
+    def test_zero_count_pays_full_price_and_only_the_any_player_spell_can_target_self(self):
+        for index, (name, land, price, _) in enumerate(self.cases):
+            with self.subTest(name=name):
+                game = self.session(717130 + index)
+                self.add(game.engine, "Zealous Guardian", seat="D")
+                recipient = "A" if name == "Chaotic Backlash" else "B"
+                game, spell, private = self._announce(game, name, land, price, recipient)
+                self._resolve_damage(game, spell, private, recipient, 0)
+
+    def test_departed_opponent_does_not_redirect_the_count_or_damage(self):
+        game = self.session(717140)
+        self._board(game)
+        game, spell, private = self._announce(game, "Jovial Evil", "Swamp", 3, "B")
+        self.priority(game, "B")
+        scenario.accepted_action(self, game.act, "pilot:B",
+                                 {"action_id": "concede", "choices": {"confirm_concede": True}})
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("graveyard", game.state.cards[spell.object_id].zone)
+        self.assertEqual([40, 40, 40], [game.state.players[s].life for s in "ACD"])
+        self.assertFalse(game.engine._current_turn_history("player_damaged"))
+        self.finish(game, private)

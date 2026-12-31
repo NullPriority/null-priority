@@ -528,7 +528,6 @@ class SusurSecundiLifePaymentStationTests(InheritedNativeFixture, unittest.TestC
         from quorune.rules.activation.paid_characteristic_results import (
             _activation_price_matches, _granted_paid_toughness_is_closed,
         )
-        from quorune.rules.capabilities import load_default_capability_registry
         from quorune.semantic_runtime.activated_abilities import ActivatedAbilityCatalogHandler
 
         with tempfile.TemporaryDirectory() as tmp:

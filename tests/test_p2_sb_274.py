@@ -13,7 +13,7 @@ import unittest
 from typing import Any
 
 from quorune.carddb import CardDatabase
-from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, GameState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
@@ -40,6 +40,10 @@ from quorune.semantic_runtime.damage_removal_lay_volcanic_runtime import (
 )
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from tests.common import resolve_pinned_card_db
+from stack_item_support import make_effect_stack_item
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card, seat_for_zone
+from runtime_assertion_support import make_basic_state
+from fake_runtime_support import ConfigurableEventSink
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[1]
 WIRE_SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b6_34.json"
@@ -54,47 +58,15 @@ JACE_BELEREN_OID = "cc2b6e58-2d6f-495e-95f3-9496105c4cba"
 INVASION_AZGOL_OID = "1abcdddd-0022-4dfe-8c15-eb1fa86de614"
 
 
-class _FakeSink:
-    def __init__(self, state: GameState, card_db: CardDatabase) -> None:
-        self.state = state
-        self.card_db = card_db
-        self._event_seq = 0
-
-    def _log(self, actor: str, code: str, summary: str, details: dict[str, Any]) -> None:
-        self._event_seq += 1
-        self.state.events.append(
-            Event(
-                event_id=self._event_seq,
-                revision=self._event_seq,
-                turn_sequence=self.state.turn_sequence,
-                active_player=actor,
-                phase="main1",
-                step="main",
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
+class _FakeSink(ConfigurableEventSink):
+    _counter_attr = "_event_seq"
+    _active_player_mode = "actor"
+    _phase = "main1"
+    _step = "main"
 
 
 def _make_state(seed: int = 1) -> GameState:
-    p1 = PlayerState(seat="p1", name="p1", in_game=True)
-    p2 = PlayerState(seat="p2", name="p2", in_game=True)
-    for p in (p1, p2):
-        for zone_name in ("library", "hand", "battlefield", "graveyard", "exile", "command", "stack"):
-            p.zones.setdefault(zone_name, [])
-    return GameState(
-        game_id="test-p2-sb-274",
-        config=GameConfig(seed=seed),
-        players={"p1": p1, "p2": p2},
-        turn_order=["p1", "p2"],
-        cards={},
-        deck_names={"p1": "D1", "p2": "D2"},
-        commander_oracle_ids={"p1": [], "p2": []},
-        current_turn=None,
-        last_normal_turn_player=None,
-    )
+    return make_basic_state('test-p2-sb-274', active_player=None, seed=seed, turn_sequence=None, zones=('stack',), deck_names={'p1': 'D1', 'p2': 'D2'})
 
 
 def _add_card(
@@ -117,33 +89,31 @@ def _add_card(
         ann["type_line"] = type_line
     if mana_value is not None:
         ann["mana_value"] = mana_value
-    card = CardInstance(
+    card = _build_card_instance(
         object_id=object_id,
         ref=ref,
         oracle_id=oracle_id,
         printed_name=printed_name,
-        marked_damage=marked_damage,
-        annotations=ann,
         zone=zone,
         owner=owner,
         controller=controller,
+        annotations=ann,
+        marked_damage=marked_damage,
     )
-    if counters:
+    if counters is not None:
         card.counters = dict(counters)
-    state.cards[object_id] = card
-    state.players[owner if zone in ("hand", "library", "graveyard", "exile") else controller].zones.setdefault(zone, []).append(object_id)
-    return card
+    return place_zone_card(state, card, seat=seat_for_zone(card.owner, card.controller, card.zone, 'private_owner'))
 
 
 def _make_stack_item(ref: str, controller: str, op: str, label: str) -> StackItem:
-    return StackItem(
+    return make_effect_stack_item(
         ref=ref,
         stack_id=f"stack_{ref}",
         label=label,
-        kind="spell",
         controller=controller,
         source_object_id=None,
-        context={"effects": [{"op": op, "controller": controller, "source_ref": ref}]},
+        op=op,
+        effect_fields={"controller": controller, "source_ref": ref},
     )
 
 

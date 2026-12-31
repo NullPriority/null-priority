@@ -8,7 +8,7 @@ from typing import Any
 from ..read_ahead import SagaChapterLine, saga_chapter_line
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..rules.capabilities import CapabilityRegistry
-from .dependency_gate import dependency_gate
+from .dependency_gate import DependencyGate, dependency_gate, explicit_capabilities_gate
 from .ir_model import OracleNode, OracleResidual, SourceSpan, append_residual
 from .saga_printed_cost_search import printed_mana_cost_artifact_search_template
 from .source_tap_duration import controlled_saga_untap_restraint_template
@@ -39,6 +39,7 @@ def _goad_and_hand_count_chapter(parsed):
 
 
 SAGA_CHAPTER_TRIGGER_MECHANIC = "trigger-event-saga-chapter"
+_LINKED_ASSIMILATION_TEMPLATE = "linked-assimilation-chapter-v1"
 
 def _source_controlled_block_chapter(body):
     if body.casefold() != (
@@ -103,6 +104,11 @@ def _same_turn_cast_counter(body):
     )
 
 
+# This parser emits a shape for recognition, not a runnable movement.
+# Only the capability-checked face handler supplies the typed move.
+_ATTACHMENT_ENTRY_RECOGNITION = "vault-101-aura-or-equipment-entry-v1"
+
+
 def _vault_101_aura_or_equipment(body):
     from ..rules.vault_101_birthday_party import (
         CAPABILITY,
@@ -114,7 +120,7 @@ def _vault_101_aura_or_equipment(body):
     if not matches_chapter_body(body):
         return None
     return (
-        ("vault-101-aura-or-equipment-entry-v1", (chapter_effect(),), None, (MECHANIC,)),
+        (_ATTACHMENT_ENTRY_RECOGNITION, (chapter_effect(),), None, (MECHANIC,)),
         (),
         (CAPABILITY, "attachment.action.controlled_aura_or_equipment", "attachment.aura.simple_object"),
     )
@@ -202,6 +208,32 @@ def _budgeted_graveyard_creatures_and_front_return_chapter(line, *, card_name, d
     return (("saga-budgeted-graveyard-creatures-front-return-v1", effects, target, ()), required) if required else None
 
 
+def _opponent_token_chapter(body):
+    """Recognize the closed per-opponent scope supported by the token result."""
+    from ..semantic_runtime.tokens_counters_04_runtime import (
+        VAULT_11_CH1_CAPABILITY, VAULT_11_CH1_DEPS, VAULT_11_CH1_OP, VAULT_11_CH1_TEMPLATE_ID,
+    )
+
+    if " ".join(body.split()) != "For each opponent, you create a 1/1 white Human Soldier creature token.":
+        return None
+    effect = {
+        "op": VAULT_11_CH1_OP,
+        "p2_b2_03_version": 1,
+        "name": "Human Soldier",
+        "characteristics": {
+            "type_line": "Token Creature — Human Soldier",
+            "colors": ["W"],
+            "power": "1",
+            "toughness": "1",
+            "keywords": [],
+        },
+    }
+    return (
+        (VAULT_11_CH1_TEMPLATE_ID, (effect,), None, ("cr-111-tokens", "fixed-token-per-opponent")),
+        (VAULT_11_CH1_CAPABILITY, *VAULT_11_CH1_DEPS),
+    )
+
+
 def _special_chapter_body(
     parsed: SagaChapterLine,
     *,
@@ -235,6 +267,8 @@ def _special_chapter_body(
     if prepared is None and printed_saga and chapter_set_closed and parsed.chapters == (1,):
         from ..rules.yojimbo_target import template as mixed_tapped_exile_template
         prepared = mixed_tapped_exile_template(parsed.body)
+        if prepared is None and declared == (1, 2, 3) and (token := _opponent_token_chapter(parsed.body)):
+            prepared, grant_dependencies = token
     if prepared is None and printed_saga and chapter_set_closed and parsed.chapters in {(1,), (2, 3)}:
         from ..semantic_runtime.bounce_exile_04_runtime import narfi_chapter_template
         narfi = narfi_chapter_template(parsed.chapters, parsed.body)
@@ -307,6 +341,15 @@ def _special_chapter_body(
 
 
 def _opponent_token_or_exile_chapter(parsed):
+    if parsed.chapters == (2,) and parsed.body == (
+        "For each opponent, you create a 2/2 colorless Robot Villain artifact creature token."
+    ):
+        from ..rules.saga_chapter_grants import (
+            OPPONENT_TOKEN_TEMPLATE, opponent_token_capabilities, opponent_token_instruction,
+        )
+
+        return (OPPONENT_TOKEN_TEMPLATE, opponent_token_instruction(), None,
+                ("public-query-effect-amount", "cr-111-tokens"), opponent_token_capabilities())
     from ..rules.p2_sa_09 import SINS_OF_THE_FATHER_CAPABILITY
 
     shared = (SINS_OF_THE_FATHER_CAPABILITY, "counter.producer.saga_lore", "trigger.placement.apnap")
@@ -490,6 +533,8 @@ def ordinary_saga_chapter_nodes(
     )
     if repeated is not None:
         return repeated
+    if printed_saga and declared == (1, 2, 3) and grant is None:
+        grant = _assimilation_chapter(parsed, node_id, span)
     template, effects, target_schema, mechanics, children, grant_dependencies = _resolve_chapter_template(
         parsed, line=line, card_name=card_name, printed_saga=printed_saga, declared=declared,
         chapter_set_closed=chapter_set_closed, grant=grant, effect_template=effect_template,
@@ -500,15 +545,48 @@ def ordinary_saga_chapter_nodes(
         SAGA_CHAPTER_TRIGGER_MECHANIC,
         *mechanics,
     )
+    extra_trusted_mechs: set[str] = set()
+    if recognized:
+        from ..rules.keyword_counter_choice import (
+            REANIMATION_KEYWORD_COUNTER_CHOICE_MECHANIC,
+            reanimation_keyword_counter_choice_node_capabilities,
+        )
+        from ..rules.eot_subtype_combat_damage import (
+            MECHANIC as EOT_SUBTYPE_COMBAT_DAMAGE_MECHANIC,
+            eot_subtype_combat_damage_node_capabilities,
+        )
+        if REANIMATION_KEYWORD_COUNTER_CHOICE_MECHANIC in mechanics:
+            if kcc_caps := reanimation_keyword_counter_choice_node_capabilities(
+                effects=effects, target_schema=target_schema, mechanic_ids=set(mechanics),
+            ):
+                grant_dependencies = (*grant_dependencies, *kcc_caps)
+                extra_trusted_mechs.update(m for m in mechanics if m in {
+                    "cr-115-targets", "fixed-target-reanimation", REANIMATION_KEYWORD_COUNTER_CHOICE_MECHANIC,
+                })
+        if EOT_SUBTYPE_COMBAT_DAMAGE_MECHANIC in mechanics:
+            if eot_caps := eot_subtype_combat_damage_node_capabilities(effects, target_schema):
+                grant_dependencies = (*grant_dependencies, *eot_caps)
+                extra_trusted_mechs.update(m for m in mechanics if m in {
+                    "cr-120-damage", EOT_SUBTYPE_COMBAT_DAMAGE_MECHANIC,
+                })
     gate = dependency_gate(
         mechanics=dependencies if recognized else (),
         effects=effects if recognized else (),
         target_schema=target_schema if recognized else None,
-        trusted_mechanics=trusted_mechanics,
+        trusted_mechanics=(frozenset(trusted_mechanics) | extra_trusted_mechs) if extra_trusted_mechs else trusted_mechanics,
         capability_registry=capability_registry,
         capability_profile=capability_profile,
         explicit_capabilities=grant_dependencies,
     )
+    if capability_registry is None and template == _LINKED_ASSIMILATION_TEMPLATE:
+        # The ordinary no-registry fallback checks mechanics only. These chapters
+        # additionally require the explicit linked owner, even with trusted mechanics.
+        required = explicit_capabilities_gate(
+            grant_dependencies, capability_registry=None, capability_profile=capability_profile,
+        )
+        gate = DependencyGate(
+            blockers=(*gate.blockers, *required.blockers), capabilities=required.capabilities,
+        )
     if not recognized:
         blocker = (
             "ordinary Saga chapter requires a printed Saga with contiguous "
@@ -546,7 +624,6 @@ def ordinary_saga_chapter_nodes(
             reason="Saga chapter depends on untrusted typed capabilities",
         )
     )
-    closure = gate.closure
     triggers = tuple(
         OracleNode(
             node_id=(
@@ -559,7 +636,7 @@ def ordinary_saga_chapter_nodes(
             span=span,
             active_zone="battlefield",
             event=f"saga.chapter.{chapter}",
-            lowerable=True,
+            lowerable=template != _ATTACHMENT_ENTRY_RECOGNITION,
             exact=not gate.blockers,
             template_id=f"ordinary-saga-chapter-{chapter}-v1",
             effects=effects,
@@ -576,6 +653,30 @@ def ordinary_saga_chapter_nodes(
         for index, chapter in enumerate(parsed.chapters)
     )
     return (*triggers, *children)
+
+
+def _assimilation_chapter(parsed: SagaChapterLine, node_id: str, span: SourceSpan):
+    """Only the I/III pair needs a link. II uses the ordinary snapshot anthem."""
+    if parsed.chapters == (1,) and parsed.body == "Assimilate target nonartifact creature an opponent controls.":
+        chapter = 1
+    elif parsed.chapters == (3,) and parsed.body == (
+        "Exile the Borg assimilated with this Saga, then return it to the battlefield under its owner's control."
+    ):
+        chapter = 3
+    else:
+        return None
+    from ..rules import linked_assimilation_chapters as linked
+
+    face, separator, _ = node_id.rpartition(":n")
+    first_line = span.line - chapter + 1
+    if not face or not separator or first_line < 1:
+        return None
+    binding = linked.chapter_pair(face, first_line)
+    template = (
+        _LINKED_ASSIMILATION_TEMPLATE, (linked.instruction(chapter, binding),),
+        linked.target_schema() if chapter == 1 else None, (),
+    )
+    return template, (), linked.dependencies(chapter)
 
 
 __all__ = [

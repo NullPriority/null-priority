@@ -1,6 +1,7 @@
 //! Canonical identities for the saved rules and their compatibility view.
 
 use super::invalid;
+use crate::checkpoint_io::hex_encode;
 use crate::fingerprint::write_value;
 use _quorune_rules_native::canonical_wire::write_string;
 use ring::digest::{Context, SHA256};
@@ -131,12 +132,7 @@ fn append(output: &mut String, value: &RawValue) -> io::Result<()> {
 }
 
 fn hex(digest: Context) -> String {
-    digest
-        .finish()
-        .as_ref()
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
+    hex_encode(digest.finish().as_ref())
 }
 
 pub(super) fn require_hash(pinned: &str, observed: &str, message: &'static str) -> io::Result<()> {

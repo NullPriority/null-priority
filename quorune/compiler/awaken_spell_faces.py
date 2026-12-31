@@ -9,18 +9,18 @@ from ..target_clause_binding import scope_clause_effect,clause_target_roles_are_
 from ..util import mana_cost_to_vector
 from .program_composition import _composed_target_schema
 from .paired_spell_faces import paired_spell_face
-from .ir_model import OracleNode,append_residual
+from .gated_node import build_residual_keyword_node
 
 
 AWAKEN_COST_PATTERN=re.compile(r'Awaken (?P<count>[1-9][0-9]*)[—-](?P<cost>(?:\{(?:0|[1-9][0-9]*|[WUBRGC])\})+)\.?',re.I)
 
 
 def residual_awaken_keyword_node(*,node_id,line,span,residuals,**unused):
-    rid=append_residual(residuals,kind='keyword_grammar',text=line,span=span,
+    return build_residual_keyword_node(
+        node_id=node_id,line=line,span=span,residuals=residuals,
         reason='Awaken requires a fixed price, complete ordinary body and correlated paid land result',
-        blockers=('unsupported price, ordinary body, source form or added target composition',))
-    return OracleNode(node_id=node_id,kind='keyword_ability',text=line,span=span,active_zone='all',event='unresolved',
-        lowerable=False,exact=False,residual_ids=(rid,))
+        blockers=('unsupported price, ordinary body, source form or added target composition',),
+    )
 
 
 def compile_fixed_awaken_face(*,record,face_id,face_name,oracle_text,material_rows,effect_template,

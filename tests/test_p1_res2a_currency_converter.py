@@ -1,21 +1,18 @@
 from __future__ import annotations
 import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
+from capability_registry_support import extend_registry_with_templates
 
 """Focused unit, fail-closed, and replay tests for Currency Converter (p1_res2 row 5)."""
 
 from dataclasses import replace
 import json
-import os
-from pathlib import Path
-import tempfile
 import unittest
 
 from common import ROOT, resolve_pinned_card_db
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.currency_converter_linked import (
@@ -24,34 +21,36 @@ from quorune.rules.currency_converter_linked import (
     LINKED_EXILE_TOKEN_CAPABILITY,
     SPEND_TEMPLATE,
 )
-from scripts.build_test_database import build_fixture_database
+from session_fixture_support import setup_fixture_db_cls
 
 PINNED_DB = resolve_pinned_card_db()
 
 
 def _extended_registry(base: CapabilityRegistry) -> CapabilityRegistry:
-    raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
-    t1 = next(row for row in raw["capabilities"] if row["id"] == "zone.exile.own_discard_occurrence")
-    t2 = next(row for row in raw["capabilities"] if row["id"] == "zone.exile.linked_ability_pair")
-    cc_ids = {LINKED_DISCARD_EXILE_CAPABILITY, LINKED_EXILE_TOKEN_CAPABILITY}
-    raw["capabilities"] = [row for row in raw["capabilities"] if row["id"] not in cc_ids]
-    raw["capabilities"].append({
-        **t1,
-        "id": LINKED_DISCARD_EXILE_CAPABILITY,
-        "dependencies": ["zone.exile.own_discard_occurrence", "zone.exile.linked_ability_pair"],
-        "status": "trusted",
-        "blockers": [],
-    })
-    raw["capabilities"].append({
-        **t2,
-        "id": LINKED_EXILE_TOKEN_CAPABILITY,
-        "dependencies": ["zone.exile.linked_ability_pair", "token.creation.fixed_definition"],
-        "status": "trusted",
-        "blockers": [],
-    })
-    extended = CapabilityRegistry(raw)
-    extended.mark_evidence_verified(base.evidence_fingerprint)
-    return extended
+    return extend_registry_with_templates(
+        ROOT / "quorune/rules/capability-registry.json",
+        [
+            (
+                LINKED_DISCARD_EXILE_CAPABILITY,
+                "zone.exile.own_discard_occurrence",
+                {
+                    "dependencies": ["zone.exile.own_discard_occurrence", "zone.exile.linked_ability_pair"],
+                    "status": "trusted",
+                    "blockers": [],
+                },
+            ),
+            (
+                LINKED_EXILE_TOKEN_CAPABILITY,
+                "zone.exile.linked_ability_pair",
+                {
+                    "dependencies": ["zone.exile.linked_ability_pair", "token.creation.fixed_definition"],
+                    "status": "trusted",
+                    "blockers": [],
+                },
+            ),
+        ],
+        evidence_fingerprint=base.evidence_fingerprint,
+    )
 
 
 class CurrencyConverterCompilerTests(unittest.TestCase):
@@ -126,27 +125,16 @@ class CurrencyConverterCompilerTests(unittest.TestCase):
 class CurrencyConverterReplayTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.temporary = tempfile.TemporaryDirectory()
-        cls.addClassCleanup(cls.temporary.cleanup)
-        database = Path(cls.temporary.name) / "p1-res2a-currency-converter.sqlite3"
-        build_fixture_database(
-            [
-                ROOT / "tests/fixtures/bound-effect-program-cards.json",
-                ROOT / "tests/fixtures/p1-res2a-cards.json",
-            ],
-            database,
-        )
-        cls.db = CardDatabase(database)
-        cls.addClassCleanup(cls.db.close)
-        cls.base_registry = load_default_capability_registry()
-        cls.registry = _extended_registry(cls.base_registry)
-        cls.deck = DeckDefinition(
-            "Currency Converter Replay",
-            [
-                DeckEntry("Generic Bound Commander", 1, "commander"),
-                DeckEntry("Generic Bound Plains", 20),
-            ],
-            ["Generic Bound Commander"],
+        setup_fixture_db_cls(
+            cls,
+            fixture_paths=[ROOT / 'tests/fixtures/bound-effect-program-cards.json', ROOT / 'tests/fixtures/p1-res2a-cards.json'],
+            db_filename='p1-res2a-currency-converter.sqlite3',
+            deck_name='Currency Converter Replay',
+            fillers=(('Generic Bound Plains', 20),),
+            commander='Generic Bound Commander',
+            extended_registry_fn=_extended_registry,
+            register_cleanup=True,
+            set_base_registry=True,
         )
 
     def _activate(self, session, converter, *, ability_id: str):

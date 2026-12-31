@@ -21,8 +21,20 @@ from ..semantic_runtime.draw_library_09_runtime import (
     StitchInTimeIntent,
 )
 from .model import (
+    ObjectChoice,
+    ScalarChoice,
+    SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
+    SemanticChoiceRequest,
+    automatic_preparation,
+    capability_choice_context,
+    choice_source_binding,
+    intent_completion,
+    shared_actor_source_turn_seq,
+    shared_bind_continuation_source,
+    shared_choice_source_binding_and_target,
+    shared_validate_version_and_actor,
 )
 from ..semantic_runtime.draw_library_07_runtime import (
     KATARA_TOPH_CAPABILITY,
@@ -48,16 +60,15 @@ from ..semantic_runtime.draw_library_07_runtime import (
     legal_tale_of_momo_candidates,
     tale_of_momo_cost_reduction,
 )
-from .model import (
-    ObjectChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceRequest,
+from .response_extraction import (
+    shared_extract_flat_str_for_keys,
+    shared_extract_normalized_mode_for_keys,
+    shared_extract_optional_ref_strict_for_keys,
+    shared_extract_str_01e289f5 as _extract_str,
 )
-from .semantic_choice_helpers_01 import shared_extract_str_01e289f5 as _extract_str
 from ..semantic_runtime.draw_library_04_runtime import (
     CRY_CAPABILITY,
     CRY_HANDLER_ID,
-    CRY_NAME,
     CRY_OP,
     TEST_CAPABILITY,
     TEST_EXILE_HANDLER_ID,
@@ -100,12 +111,6 @@ from ..semantic_runtime.draw_library_06_runtime import (
     _resolve_spell_ref,
     _resolve_target_ref,
 )
-from .model import (
-    ScalarChoice,
-)
-from .model import automatic_preparation, intent_completion
-from .model import capability_choice_context
-from .model import choice_source_binding
 
 
 # === p2_b3_59_choices ===
@@ -130,11 +135,7 @@ class StitchInTimeChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_119",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b3_59_version") != 1:
-            raise SemanticChoiceError("Stitch in Time effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Stitch in Time requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b3_59_version", "Stitch in Time effect version is invalid", "Stitch in Time requires a valid actor")
         source_ref = effect.get("_source_ref")
         if not isinstance(source_ref, str):
             source_ref = ""
@@ -174,11 +175,7 @@ class CollisionOfRealmsChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_119",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b3_59_version") != 1:
-            raise SemanticChoiceError("Collision of Realms effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Collision of Realms requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b3_59_version", "Collision of Realms effect version is invalid", "Collision of Realms requires a valid actor")
         source_ref = effect.get("_source_ref")
         if not isinstance(source_ref, str):
             source_ref = ""
@@ -386,9 +383,7 @@ class TaleOfMomoCostReductionChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_51_version for {TALE_OF_MOMO_NAME} (cost reduction)"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         left_bf = creature_left_battlefield_this_turn(context, actor, turn_sequence=turn_seq)
         reduction = (
             int(effect.get("generic_reduction", TALE_OF_MOMO_GENERIC_REDUCTION))
@@ -431,9 +426,7 @@ class TaleOfMomoCostReductionChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_51_version for {TALE_OF_MOMO_NAME} (cost reduction)"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         reduction = tale_of_momo_cost_reduction(context, actor, turn_sequence=turn_seq)
         left_bf = reduction > 0
         effective_cost = "{W}" if reduction >= TALE_OF_MOMO_GENERIC_REDUCTION else "{2}{W}"
@@ -494,9 +487,7 @@ class TaleOfMomoChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_51_version for {TALE_OF_MOMO_NAME}"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         search_mode = _resolve_search_mode(effect)
         searched_library = _searched_library_for_mode(
             search_mode, effect.get("searched_library")
@@ -608,9 +599,7 @@ class TaleOfMomoChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_51_version for {TALE_OF_MOMO_NAME}"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         resp_map = response if isinstance(response, Mapping) else None
         search_mode = _resolve_search_mode(effect, resp_map)
         override_lib = (
@@ -648,36 +637,15 @@ P2_B5_51_CHOICE_HANDLERS = (
 
 # === p2_b6_55_choices ===
 def _extract_single_ref(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, Mapping):
-        for key in (field_name, "ref", "target_ref", "value", "choice"):
-            val = response.get(key)
-            if isinstance(val, str):
-                return val
-    raise SemanticChoiceError(
-        f"Expected single ref string response for '{field_name}', got {type(response).__name__}"
+    return shared_extract_flat_str_for_keys(
+        response,
+        field_name,
+        ("ref", "target_ref", "value", "choice"),
+        error_label="single ref string",
     )
 
 
-def _extract_multi_refs(response: Any, field_name: str) -> tuple[str, ...]:
-    if response is None:
-        return ()
-    if isinstance(response, str):
-        if response.lower() in ("", "none", "decline"):
-            return ()
-        return (response,)
-    if isinstance(response, (list, tuple)):
-        if not all(isinstance(r, str) for r in response):
-            raise SemanticChoiceError("Multi-ref response entries must be strings")
-        return tuple(response)
-    if isinstance(response, Mapping):
-        for key in (field_name, "selected_refs", "refs", "values", "value", "choice"):
-            if key in response:
-                return _extract_multi_refs(response[key], field_name)
-    raise SemanticChoiceError(
-        f"Expected ref list response for '{field_name}', got {type(response).__name__}"
-    )
+from .response_ref_lists import shared_extract_ref_list_with_decline as _extract_multi_refs
 
 
 class CryOfTheCarnariumHandler:
@@ -994,49 +962,31 @@ P2_B6_55_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 # === p2_b7_37_choices ===
 def _extract_optional_ref(response: Any, field_name: str) -> str:
-    if response is None:
-        return ""
-    if isinstance(response, str):
-        norm = response.strip()
-        if norm.lower() in ("", "decline", "no", "none", "skip"):
-            return ""
-        return norm
-    if isinstance(response, (list, tuple)):
-        if not response:
-            return ""
-        if len(response) > 1 or not isinstance(response[0], str):
-            raise SemanticChoiceError(
-                f"Expected at most one string ref for '{field_name}', got {response!r}"
-            )
-        return response[0].strip()
-    if isinstance(response, Mapping):
-        for key in (field_name, "selected_ref", "selected_refs", "ref", "refs", "value", "choice"):
-            if key in response:
-                return _extract_optional_ref(response.get(key), field_name)
-    raise SemanticChoiceError(
-        f"Expected optional ref response for '{field_name}', got {type(response).__name__}"
+    return shared_extract_optional_ref_strict_for_keys(
+        response, field_name, ('selected_ref', 'selected_refs', 'ref', 'refs', 'value', 'choice'), empty_value='',
+        strip=True, decline_tokens=('', 'decline', 'no', 'none', 'skip'), raise_on_bad_list=True,
+        list_error="Expected at most one string ref for '{field}', got {response!r}",
+        error_template="Expected optional ref response for '{field}', got {type}",
     )
 
 
 def _extract_mode(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        norm = response.strip().lower()
-        if norm in (ORZHOV_PONTIFF_MODE_PUMP_OWN, "pump", "plus", "0", "mode_0"):
+    def _norm(v: Any) -> str | None:
+        if isinstance(v, int):
+            return ORZHOV_PONTIFF_MODE_PUMP_OWN if v == 0 else (ORZHOV_PONTIFF_MODE_DEBUFF_OTHERS if v == 1 else None)
+        n = v.strip().lower()
+        if n in (ORZHOV_PONTIFF_MODE_PUMP_OWN, "pump", "plus", "0", "mode_0"):
             return ORZHOV_PONTIFF_MODE_PUMP_OWN
-        if norm in (ORZHOV_PONTIFF_MODE_DEBUFF_OTHERS, "debuff", "minus", "1", "mode_1"):
+        if n in (ORZHOV_PONTIFF_MODE_DEBUFF_OTHERS, "debuff", "minus", "1", "mode_1"):
             return ORZHOV_PONTIFF_MODE_DEBUFF_OTHERS
-    if isinstance(response, int) and not isinstance(response, bool):
-        if response == 0:
-            return ORZHOV_PONTIFF_MODE_PUMP_OWN
-        if response == 1:
-            return ORZHOV_PONTIFF_MODE_DEBUFF_OTHERS
-    if isinstance(response, Mapping):
-        for key in (field_name, "value", "choice", "selected"):
-            if key in response:
-                return _extract_mode(response.get(key), field_name)
-    raise SemanticChoiceError(
-        f"Expected '{ORZHOV_PONTIFF_MODE_PUMP_OWN}' or '{ORZHOV_PONTIFF_MODE_DEBUFF_OTHERS}' "
-        f"for '{field_name}', got {response!r}"
+        return None
+    return shared_extract_normalized_mode_for_keys(
+        response,
+        (field_name, "value", "choice", "selected"),
+        _norm,
+        recursive=True,
+        allow_int=True,
+        error_template=f"Expected '{ORZHOV_PONTIFF_MODE_PUMP_OWN}' or '{ORZHOV_PONTIFF_MODE_DEBUFF_OTHERS}' for '{field_name}', got {{response!r}}",
     )
 
 
@@ -1065,11 +1015,9 @@ class MomirVigGreenChoiceHandler:
         )
         spell_ref = _resolve_spell_ref(effect, item)
 
-        cont = dict(effect)
-        cont["controller"] = controller
-        cont["source_ref"] = source_ref
-        if source_object_id:
-            cont["source_object_id"] = source_object_id
+        cont = shared_bind_continuation_source(
+            effect, controller, source_ref, source_object_id=source_object_id,
+        )
         if spell_ref:
             cont["spell_ref"] = spell_ref
 
@@ -1171,11 +1119,9 @@ class MomirVigBlueChoiceHandler:
             effect.get("source_object_id") or getattr(item, "source_object_id", "") or ""
         )
         spell_ref = _resolve_spell_ref(effect, item)
-        cont = dict(effect)
-        cont["controller"] = controller
-        cont["source_ref"] = source_ref
-        if source_object_id:
-            cont["source_object_id"] = source_object_id
+        cont = shared_bind_continuation_source(
+            effect, controller, source_ref, source_object_id=source_object_id,
+        )
         if spell_ref:
             cont["spell_ref"] = spell_ref
         return automatic_preparation(
@@ -1228,11 +1174,9 @@ class OrzhovPontiffHauntChoiceHandler:
             effect.get("source_object_id") or getattr(item, "source_object_id", "") or ""
         )
         bound_target = _resolve_target_ref(effect, item)
-        cont = dict(effect)
-        cont["controller"] = controller
-        cont["source_ref"] = source_ref
-        if source_object_id:
-            cont["source_object_id"] = source_object_id
+        cont = shared_bind_continuation_source(
+            effect, controller, source_ref, source_object_id=source_object_id,
+        )
         if bound_target:
             cont["target_ref"] = bound_target
             return automatic_preparation(
@@ -1271,11 +1215,7 @@ class OrzhovPontiffHauntChoiceHandler:
         effect: Mapping[str, Any],
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller, source_ref = choice_source_binding(effect, item)
-        source_object_id = str(
-            effect.get("source_object_id") or getattr(item, "source_object_id", "") or ""
-        )
-        target_ref = str(effect.get("target_ref") or _resolve_target_ref(effect, item))
+        controller, source_ref, source_object_id, target_ref = shared_choice_source_binding_and_target(effect, item, _resolve_target_ref)
         if not target_ref and response is not None:
             target_ref = _extract_optional_ref(response, "target_ref")
         legal_refs = effect.get("legal_creature_refs")
@@ -1318,11 +1258,9 @@ class OrzhovPontiffModalChoiceHandler:
         trigger_reason = str(effect.get("trigger_reason") or "")
         mode = _resolve_pontiff_mode(effect, item)
 
-        cont = dict(effect)
-        cont["controller"] = controller
-        cont["source_ref"] = source_ref
-        if source_object_id:
-            cont["source_object_id"] = source_object_id
+        cont = shared_bind_continuation_source(
+            effect, controller, source_ref, source_object_id=source_object_id,
+        )
         if trigger_reason:
             cont["trigger_reason"] = trigger_reason
         if mode is not None:

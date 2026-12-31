@@ -24,6 +24,7 @@ from .p2_common import (
     non_empty_str as _require_nonempty_str,
     require_nonneg_int as _require_nonneg_int,
     state_replay_hash,
+    token_spec,
 )
 
 FAMILY_ID = "p2-b30-tokens-go-wide"
@@ -95,27 +96,13 @@ def _make_tokens(
 # Decree of Justice ({X}{X}{2}{W}{W} Sorcery)
 # ---------------------------------------------------------------------------
 
-DECREE_ANGEL_TOKEN_DEFINITION: dict[str, Any] = {
-    "name": "Angel",
-    "characteristics": {
-        "type_line": "Token Creature — Angel",
-        "power": "4",
-        "toughness": "4",
-        "colors": ["W"],
-        "keywords": ["flying"],
-    },
-}
+DECREE_ANGEL_TOKEN_DEFINITION: dict[str, Any] = token_spec(
+    "Angel", "Token Creature — Angel", "4", "4", ["W"], ["flying"]
+)
 
-DECREE_SOLDIER_TOKEN_DEFINITION: dict[str, Any] = {
-    "name": "Soldier",
-    "characteristics": {
-        "type_line": "Token Creature — Soldier",
-        "power": "1",
-        "toughness": "1",
-        "colors": ["W"],
-        "keywords": [],
-    },
-}
+DECREE_SOLDIER_TOKEN_DEFINITION: dict[str, Any] = token_spec(
+    "Soldier", "Token Creature — Soldier", "1", "1", ["W"], []
+)
 
 
 def decree_of_justice_cast_cost(x: int) -> dict[str, int]:
@@ -516,16 +503,9 @@ def resolve_druid_of_purification(
 # Druidic Satchel ({3} Artifact)
 # ---------------------------------------------------------------------------
 
-DRUIDIC_SATCHEL_SAPROLING_TOKEN_DEFINITION: dict[str, Any] = {
-    "name": "Saproling",
-    "characteristics": {
-        "type_line": "Token Creature — Saproling",
-        "power": "1",
-        "toughness": "1",
-        "colors": ["G"],
-        "keywords": [],
-    },
-}
+DRUIDIC_SATCHEL_SAPROLING_TOKEN_DEFINITION: dict[str, Any] = token_spec(
+    "Saproling", "Token Creature — Saproling", "1", "1", ["G"], []
+)
 
 
 def resolve_druidic_satchel(

@@ -29,7 +29,9 @@ class TimingTests(TestCase):
         frame = NS(controller="A")
         continuation = NS(stack_ref="parent", semantic_frame=frame)
         decision = NS(continuation={})
-        resume = coordination.SemanticChoiceCoordinationMixin._complete_registered_semantic_choice
+        mixin = coordination.SemanticChoiceCoordinationMixin
+        self.host._validated_choice_parent = mixin._validated_choice_parent.__get__(self.host)
+        resume = mixin._complete_registered_semantic_choice
         with patch.object(coordination, "default_semantic_choice_registry") as registry:
             registry.return_value.decode_continuation.return_value = (Mock(), continuation)
             with self.assertRaisesRegex(GameRuleError, "controller changed"):

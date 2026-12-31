@@ -72,33 +72,24 @@ _ENTRY_OR_CAST_SHARED_ORIGIN = re.compile(
 
 def owned_commander_monarch_node(*, node_id, line, material_line, span, card_name,
                                  capability_registry, capability_profile, residuals):
-    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
     from ..rules.owned_commander_occurrences import (
         ENTRY_EVENT, ENTRY_MONARCH_MECHANICS, ENTRY_MONARCH_TEMPLATE,
         owned_commander_entry_condition, owned_commander_entry_monarch_capabilities,
         owned_commander_entry_monarch_effect,
     )
-    from .dependency_gate import explicit_capabilities_gate
-    from .ir_model import OracleNode, append_residual
+    from .gated_node import build_gated_triggered_node
 
     if re.fullmatch(r"Whenever your commander enters, you become the monarch\.", material_line, re.IGNORECASE) is None:
         return None
     effects = (owned_commander_entry_monarch_effect(),)
-    required = owned_commander_entry_monarch_capabilities(effects, None)
-    gate = explicit_capabilities_gate(
-        required, capability_registry=capability_registry, capability_profile=capability_profile,
-    )
-    blockers = gate.blocked_residuals(
-        residuals, text=line, span=span,
+    return build_gated_triggered_node(
+        node_id=node_id, line=line, span=span,
+        dependencies=owned_commander_entry_monarch_capabilities(effects, None),
+        capability_registry=capability_registry, capability_profile=capability_profile,
+        residuals=residuals, event=ENTRY_EVENT,
         reason="The trigger requires a sealed commander entry",
-    )
-    closure = gate.closure
-    return OracleNode(
-        node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
-        event=ENTRY_EVENT, event_condition=owned_commander_entry_condition(), lowerable=True, exact=not blockers,
-        template_id=ENTRY_MONARCH_TEMPLATE, effects=effects, mechanics=ENTRY_MONARCH_MECHANICS,
-        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
-        residual_ids=blockers, **gate.node_capabilities(),
+        template_id=ENTRY_MONARCH_TEMPLATE, event_condition=owned_commander_entry_condition(),
+        effects=effects, mechanics=ENTRY_MONARCH_MECHANICS,
     )
 
 
@@ -129,7 +120,8 @@ def owned_commander_page_node(*, node_id, line, material_line, span, card_name,
 
 def controlled_commander_proliferate_node(*, node_id, line, material_line, span, card_name,
                                           capability_registry, capability_profile, residuals):
-    from _quorune_rules_native import native_controlled_commander_proliferate_text
+    from ..native_rules import native
+    native_controlled_commander_proliferate_text = native.native_controlled_commander_proliferate_text
     from ..rules.owned_commander_occurrences import (
         CONTROLLED_MECHANICS, CONTROLLED_TEMPLATE, controlled_commander_event_condition,
         controlled_commander_proliferate_capabilities, controlled_commander_proliferate_effects,
@@ -146,26 +138,45 @@ def controlled_commander_proliferate_node(*, node_id, line, material_line, span,
     )
 
 
+def controlled_commander_counter_land_node(*, node_id, line, material_line, span, card_name,
+                                          capability_registry, capability_profile, residuals):
+    prefix = "whenever a commander you control enters or attacks, put a +1/+1 counter on it, then "
+    normalized = " ".join(material_line.split())
+    if not normalized.casefold().startswith(prefix):
+        return None
+    from .reveal_until_library_selection_templates import reveal_until_library_selection_effect_template
+    from ..rules.owned_commander_occurrences import (
+        COUNTER_LAND_MECHANICS, COUNTER_LAND_TEMPLATE, commander_counter_effect,
+        controlled_commander_counter_land_capabilities, controlled_commander_event_condition,
+    )
+
+    result = reveal_until_library_selection_effect_template(normalized[len(prefix):])
+    if result is None or result[2] is not None:
+        return None
+    effects = (commander_counter_effect(), *result[1])
+    required = controlled_commander_counter_land_capabilities(effects, None)
+    if not required:
+        return None
+    return _commander_entry_or_attack_node(
+        node_id=node_id, line=line, span=span, capability_registry=capability_registry,
+        capability_profile=capability_profile, residuals=residuals,
+        effects=effects, required=required, condition=controlled_commander_event_condition(),
+        template=COUNTER_LAND_TEMPLATE, mechanics=COUNTER_LAND_MECHANICS,
+    )
+
+
 def _commander_entry_or_attack_node(*, node_id, line, span, capability_registry, capability_profile,
                                     residuals, effects, required, condition, template, mechanics):
     from ..rules.owned_commander_occurrences import COVERAGE, ENTRY_EVENT
-    from .dependency_gate import explicit_capabilities_gate
-    from .ir_model import OracleNode, append_residual
+    from .gated_node import build_gated_triggered_node
 
-    gate = explicit_capabilities_gate(
-        required,
+    return build_gated_triggered_node(
+        node_id=node_id, line=line, span=span, dependencies=required,
         capability_registry=capability_registry, capability_profile=capability_profile,
-    )
-    blockers = gate.blocked_residuals(
-        residuals, text=line, span=span,
+        residuals=residuals, event=ENTRY_EVENT,
         reason="The trigger requires a sealed commander entry or individual attack",
-    )
-    closure = gate.closure
-    return OracleNode(
-        node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
-        event=ENTRY_EVENT, event_condition=condition, lowerable=True, exact=not blockers,
-        template_id=template, effects=effects, mechanics=mechanics, runtime_coverage=COVERAGE,
-        residual_ids=blockers, **gate.node_capabilities(),
+        template_id=template, event_condition=condition,
+        effects=effects, mechanics=mechanics, runtime_coverage=COVERAGE,
     )
 
 
@@ -755,6 +766,143 @@ def opponent_attack_draw_cast_binding_spec(material_line: str):
     return None
 
 
+def _controller_library_counter_spec(material_line, *, card_name):
+    """Bind one occurrence per completed controller action, before any payment."""
+    match = re.fullmatch(
+        r"Whenever you scry or surveil, (?:"
+        r"(?P<team>put a \+1/\+1 counter on each creature you control\.)|"
+        r"(?P<paid>you may pay \{2\}\. If you do, put a \+1/\+1 counter on "
+        r"(?P<source>[^.]+?) and draw a card\.)(?: \(Draw after you scry or surveil\.\))?)",
+        material_line, re.I,
+    )
+    if match is None:
+        return None
+    if match["paid"] and not (card_name and SourceReferenceSpec(card_name).matches(match["source"])):
+        return None
+    controller = {"field": "player", "op": "eq", "value": "$source.controller"}
+    subscriptions = tuple(
+        FixedEventSubscription(event, controller) for event in ("player.scried", "player.surveilled")
+    )
+    return _spec(
+        "player.scried", "independent_dual_event", match["team"] or match["paid"],
+        "fixed-counter-public-multi-event-trigger-v1", "trigger-event-normalized-public-action",
+        condition=fixed_event_subscription_condition(subscriptions),
+        capabilities=("trigger.subscription.fixed_multi_event",),
+    )
+
+
+def _qualified_zone_event_pair_spec(
+    qualified: re.Match[str],
+    *,
+    card_name: str | None,
+) -> FixedPublicEventBindingSpec | None:
+    from .qualified_zone_event_bindings import qualified_public_zone_event_binding_spec
+
+    verbs = ("enters", "dies" if qualified["pair"].casefold().endswith("dies") else "leaves the battlefield")
+    children = tuple(
+        qualified_public_zone_event_binding_spec(
+            f"Whenever {qualified['subject']} {verb}, {qualified['body']}", card_name=card_name
+        )
+        for verb in verbs
+    )
+    if any(child is None for child in children):
+        return None
+    subscriptions = tuple(FixedEventSubscription(child.event, child.condition) for child in children)
+    return _spec(
+        children[0].event, "qualified_zone_event_pair", qualified["body"],
+        "fixed-qualified-zone-event-pair-v1", "trigger-event-normalized-zone-change",
+        condition=fixed_event_subscription_condition(subscriptions),
+        capabilities=tuple(sorted({"trigger.subscription.fixed_multi_event",
+            *(cap for child in children for cap in child.capabilities)})),
+    )
+
+
+def _source_multi_event_spec(
+    material_line: str,
+    *,
+    card_name: str | None,
+) -> FixedPublicEventBindingSpec | None:
+    if re.fullmatch(r"Whenever this creature deals combat damage to a player or dies, proliferate\.", material_line, re.I):
+        return _source_pair_spec(pair="deals combat damage to a player or dies", body="proliferate.")
+    source = _THIS_SOURCE_MULTI_EVENT.fullmatch(material_line)
+    if source is not None:
+        return _source_pair_spec(pair=source.group("pair").casefold(), body=source.group("body"))
+    named = _NAMED_SOURCE_MULTI_EVENT.fullmatch(material_line)
+    if named is not None and card_name and SourceReferenceSpec(card_name).matches(named.group("subject")):
+        pair = named.group("pair").casefold()
+        if pair == "enter or attack":
+            pair = "enters or attacks"
+        if pair == "enters and whenever it deals combat damage to a player":
+            pair = "enters or deals combat damage to a player"
+        return _source_pair_spec(pair=pair, body=named.group("body"))
+    sacrifice = _SOURCE_ARTIFACT_ENTRY_SACRIFICE.fullmatch(material_line)
+    if sacrifice is not None:
+        source_condition = _source_condition()
+        subscriptions = (
+            FixedEventSubscription("permanent.enter", source_condition),
+            FixedEventSubscription("permanent.sacrificed", source_condition),
+        )
+        return _spec(
+            subscriptions[0].event, "source_artifact_enters_and_is_sacrificed", sacrifice.group("body"),
+            "fixed-counter-public-multi-event-trigger-v1", "trigger-event-normalized-zone-change",
+            condition=fixed_event_subscription_condition(subscriptions),
+            capabilities=("trigger.subscription.fixed_multi_event",),
+        )
+    return None
+
+
+def _attached_or_qualified_combat_pair_spec(material_line: str) -> FixedPublicEventBindingSpec | None:
+    enchanted = _ENCHANTED_CREATURE_ATTACK_BLOCK.fullmatch(material_line)
+    if enchanted is not None:
+        if enchanted["pair"].casefold() == "blocks or becomes blocked":
+            from ..rules.attack_event_results import ATTACHED_BLOCK_GROWTH_VARIANT, attached_block_growth_condition
+
+            return _spec(
+                "creature.blocks", ATTACHED_BLOCK_GROWTH_VARIANT, enchanted["body"],
+                "fixed-counter-public-multi-event-trigger-v1", "trigger-event-normalized-public-action",
+                condition=attached_block_growth_condition(),
+                capabilities=("trigger.subscription.fixed_multi_event", "attachment.reference.current_or_lki"),
+            )
+        attached_condition = {"field": "source_attachment_target_ref", "op": "eq", "value": "$context.card"}
+        subscriptions = (
+            FixedEventSubscription("creature.attacks", attached_condition),
+            FixedEventSubscription("creature.blocks", attached_condition),
+        )
+        return _spec(
+            subscriptions[0].event, "enchanted_creature_attacks_or_blocks", enchanted.group("body"),
+            "fixed-counter-public-multi-event-trigger-v1", "trigger-event-normalized-public-action",
+            condition=fixed_event_subscription_condition(subscriptions),
+            capabilities=("trigger.subscription.fixed_multi_event", "attachment.reference.current_or_lki"),
+        )
+    from .equipped_combat_subtype_deathtouch_templates import equipped_creature_attacks_or_blocks_body
+    if (equipped_body := equipped_creature_attacks_or_blocks_body(material_line)) is not None:
+        from ..rules.equipped_combat_subtype_deathtouch import (
+            ATTACK_BLOCK_EVENT, ATTACK_BLOCK_VARIANT, equipped_attack_block_condition,
+        )
+        return _spec(
+            ATTACK_BLOCK_EVENT, ATTACK_BLOCK_VARIANT, equipped_body,
+            "fixed-counter-public-multi-event-trigger-v1", "trigger-event-normalized-public-action",
+            condition=equipped_attack_block_condition(),
+            capabilities=("trigger.subscription.fixed_multi_event", "attachment.reference.current_or_lki"),
+        )
+    dinosaur = _SOURCE_ATTACK_BLOCK_DINOSAUR.fullmatch(material_line)
+    if dinosaur is None:
+        return None
+    condition = _source_condition({
+        "field": "source_controller_subtype_count", "op": "gte", "value": 1, "subtype": "dinosaur",
+    })
+    subscriptions = (
+        FixedEventSubscription("creature.attacks", condition),
+        FixedEventSubscription("creature.blocks", condition),
+    )
+    return _spec(
+        subscriptions[0].event, "source_attacks_or_blocks_with_controlled_dinosaur", dinosaur.group("body"),
+        "fixed-counter-public-multi-event-trigger-v1", "trigger-event-normalized-public-action",
+        condition=fixed_event_subscription_condition(subscriptions),
+        capabilities=("trigger.subscription.fixed_multi_event",),
+    )
+
+
 def fixed_public_multi_event_binding_spec(
     material_line: str,
     *,
@@ -780,7 +928,8 @@ def fixed_public_multi_event_binding_spec(
         return transitions
     from .cast_or_attack_source_exile import cast_or_attack_source_exile_binding
 
-    paired = (cast_or_attack_source_exile_binding(material_line, card_name=card_name)
+    paired = (_controller_library_counter_spec(material_line, card_name=card_name)
+              or cast_or_attack_source_exile_binding(material_line, card_name=card_name)
               or _source_block_pair_spec(material_line)
               or _color_cast_or_land_entry_spec(material_line)
               or _entry_or_cast_origin_spec(material_line)
@@ -788,125 +937,29 @@ def fixed_public_multi_event_binding_spec(
               or _source_attack_or_spell_target_spec(material_line, card_name=card_name)
               or _source_enter_or_opponent_target_spec(material_line, card_name=card_name)
               or _source_combat_or_spell_target_spec(material_line, card_name=card_name))
-    if paired is not None:return paired
-
-    cast_or_death = _opponent_cast_or_source_death_spec(material_line, card_name=card_name)
-    if cast_or_death is not None:
+    if paired is not None:
+        return paired
+    if (cast_or_death := _opponent_cast_or_source_death_spec(material_line, card_name=card_name)) is not None:
         return cast_or_death
-
-    scheduled = _scheduled_pair_spec(material_line, card_name=card_name)
-    if scheduled is not None:
+    if (scheduled := _scheduled_pair_spec(material_line, card_name=card_name)) is not None:
         return scheduled
-    qualified = re.fullmatch(r'(?:When|Whenever) (?P<subject>(?:a|an|another) .+?) (?P<pair>enters or dies|enters or leaves the battlefield), (?P<body>.+)', material_line, re.I)
+    qualified = re.fullmatch(
+        r"(?:When|Whenever) (?P<subject>(?:a|an|another) .+?) "
+        r"(?P<pair>enters or dies|enters or leaves the battlefield), (?P<body>.+)",
+        material_line, re.I,
+    )
     if qualified is not None:
-        from .qualified_zone_event_bindings import qualified_public_zone_event_binding_spec
-        verbs = ('enters', 'dies' if qualified['pair'].casefold().endswith('dies') else 'leaves the battlefield')
-        children = tuple(qualified_public_zone_event_binding_spec(
-            f"Whenever {qualified['subject']} {verb}, {qualified['body']}", card_name=card_name)
-            for verb in verbs)
-        if any(child is None for child in children):
-            return None
-        subscriptions = tuple(FixedEventSubscription(child.event, child.condition) for child in children)
-        return _spec(children[0].event, 'qualified_zone_event_pair', qualified['body'],
-            'fixed-qualified-zone-event-pair-v1', 'trigger-event-normalized-zone-change',
-            condition=fixed_event_subscription_condition(subscriptions),
-            capabilities=tuple(sorted({'trigger.subscription.fixed_multi_event',
-                *(cap for child in children for cap in child.capabilities)})))
-
-    independent = re.fullmatch(r'(?P<first>(?:When|Whenever) .+?) and (?P<second>(?:when|whenever) .+?), (?P<body>.+)', material_line, re.I)
+        return _qualified_zone_event_pair_spec(qualified, card_name=card_name)
+    independent = re.fullmatch(
+        r"(?P<first>(?:When|Whenever) .+?) and (?P<second>(?:when|whenever) .+?), (?P<body>.+)",
+        material_line, re.I,
+    )
     if independent is not None and _SOURCE_ARTIFACT_ENTRY_SACRIFICE.fullmatch(material_line) is None:
         if combined := _independent_pair_spec(independent, card_name):
             return combined
-
-    if re.fullmatch(r"Whenever this creature deals combat damage to a player or dies, proliferate\.", material_line, re.I):
-        return _source_pair_spec(pair="deals combat damage to a player or dies", body="proliferate.")
-    source = _THIS_SOURCE_MULTI_EVENT.fullmatch(material_line)
-    if source is not None:
-        return _source_pair_spec(
-            pair=source.group("pair").casefold(),
-            body=source.group("body"),
-        )
-    named = _NAMED_SOURCE_MULTI_EVENT.fullmatch(material_line)
-    if (
-        named is not None
-        and card_name
-        and SourceReferenceSpec(card_name).matches(named.group("subject"))
-    ):
-        pair = named.group("pair").casefold()
-        if pair == "enter or attack":
-            pair = "enters or attacks"
-        if pair == "enters and whenever it deals combat damage to a player":
-            pair = "enters or deals combat damage to a player"
-        return _source_pair_spec(pair=pair, body=named.group("body"))
-    sacrifice = _SOURCE_ARTIFACT_ENTRY_SACRIFICE.fullmatch(material_line)
-    if sacrifice is not None:
-        source_condition = _source_condition()
-        subscriptions = (
-            FixedEventSubscription("permanent.enter", source_condition),
-            FixedEventSubscription("permanent.sacrificed", source_condition),
-        )
-        return _spec(
-            subscriptions[0].event,
-            "source_artifact_enters_and_is_sacrificed",
-            sacrifice.group("body"),
-            "fixed-counter-public-multi-event-trigger-v1",
-            "trigger-event-normalized-zone-change",
-            condition=fixed_event_subscription_condition(subscriptions),
-            capabilities=("trigger.subscription.fixed_multi_event",),
-        )
-    enchanted = _ENCHANTED_CREATURE_ATTACK_BLOCK.fullmatch(material_line)
-    if enchanted is not None:
-        if enchanted["pair"].casefold() == "blocks or becomes blocked":
-            from ..rules.attack_event_results import ATTACHED_BLOCK_GROWTH_VARIANT, attached_block_growth_condition
-
-            return _spec("creature.blocks", ATTACHED_BLOCK_GROWTH_VARIANT, enchanted["body"],
-                "fixed-counter-public-multi-event-trigger-v1", "trigger-event-normalized-public-action",
-                condition=attached_block_growth_condition(),
-                capabilities=("trigger.subscription.fixed_multi_event", "attachment.reference.current_or_lki"))
-        attached_condition = {
-            "field": "source_attachment_target_ref",
-            "op": "eq",
-            "value": "$context.card",
-        }
-        subscriptions = (
-            FixedEventSubscription("creature.attacks", attached_condition),
-            FixedEventSubscription("creature.blocks", attached_condition),
-        )
-        return _spec(
-            subscriptions[0].event,
-            "enchanted_creature_attacks_or_blocks",
-            enchanted.group("body"),
-            "fixed-counter-public-multi-event-trigger-v1",
-            "trigger-event-normalized-public-action",
-            condition=fixed_event_subscription_condition(subscriptions),
-            capabilities=(
-                "trigger.subscription.fixed_multi_event",
-                "attachment.reference.current_or_lki",
-            ),
-        )
-    dinosaur = _SOURCE_ATTACK_BLOCK_DINOSAUR.fullmatch(material_line)
-    if dinosaur is None:
-        return None
-    condition = _source_condition(
-        {
-            "field": "source_controller_subtype_count",
-            "op": "gte",
-            "value": 1,
-            "subtype": "dinosaur",
-        }
-    )
-    subscriptions = (
-        FixedEventSubscription("creature.attacks", condition),
-        FixedEventSubscription("creature.blocks", condition),
-    )
-    return _spec(
-        subscriptions[0].event,
-        "source_attacks_or_blocks_with_controlled_dinosaur",
-        dinosaur.group("body"),
-        "fixed-counter-public-multi-event-trigger-v1",
-        "trigger-event-normalized-public-action",
-        condition=fixed_event_subscription_condition(subscriptions),
-        capabilities=("trigger.subscription.fixed_multi_event",),
+    return (
+        _source_multi_event_spec(material_line, card_name=card_name)
+        or _attached_or_qualified_combat_pair_spec(material_line)
     )
 
 

@@ -7,6 +7,8 @@ from common import find_fixture_card, keep_all, load_assets, make_session
 from quorune.abilities import parse_activated_abilities
 from quorune.errors import GameRuleError
 from quorune.record import authoritative_state_hash
+from engine_advance_support import clear_engine_priority, keep_all_and_clear_pending, set_phase_step
+from session_fixture_support import teardown_prepared_rules_cls
 
 
 class RulesB8Wave1Tests(unittest.TestCase):
@@ -17,8 +19,7 @@ class RulesB8Wave1Tests(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
-        cls._prepared_rules_by_players.clear()
-        cls.db.close()
+        teardown_prepared_rules_cls(cls)
 
     def _make_engine(self, seed: int):
         session = make_session(
@@ -29,13 +30,8 @@ class RulesB8Wave1Tests(unittest.TestCase):
             seed=seed,
             prepared_rules_by_players=self._prepared_rules_by_players,
         )
-        keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        engine = keep_all_and_clear_pending(session, keep_all_fn=keep_all)
+        set_phase_step(engine, 'A')
         engine.state.stack.clear()
         engine.state.priority_player = "A"
         engine.state.priority_passes = []
@@ -107,9 +103,7 @@ class RulesB8Wave1Tests(unittest.TestCase):
         def _equip(target):
             engine.permissions.invalidate_current()
             engine.state.pending_decision = None
-            engine.state.active_player = "A"
-            engine.state.phase = "precombat_main"
-            engine.state.step = "main"
+            set_phase_step(engine, 'A')
             engine.state.stack.clear()
             engine.state.priority_player = "A"
             engine.state.priority_passes = []
@@ -117,9 +111,7 @@ class RulesB8Wave1Tests(unittest.TestCase):
                 "A",
                 {"source": greaves.ref, "ability": "ab2", "targets": [target.ref]},
             )
-            engine.permissions.invalidate_current()
-            engine.state.pending_decision = None
-            engine.state.priority_player = None
+            clear_engine_priority(engine)
             engine._prepare_stack_resolution()
 
         _equip(mishra)

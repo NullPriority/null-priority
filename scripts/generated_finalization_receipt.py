@@ -7,13 +7,14 @@ import os
 from pathlib import Path
 import re
 import subprocess
-from typing import Any, Mapping, Sequence
+from typing import Any, Callable, Mapping, Sequence
 
 try:
     from scripts.generated_artifacts import GeneratorSpec, tracked_outputs
     from scripts.source_tree_fingerprint import (
         tracked_worktree_source_fingerprint,
     )
+    from scripts.tooling_io import read_json, run_git, sha256_file, write_json
 except ModuleNotFoundError:  # Direct execution from scripts/.
     from generated_artifacts import (  # type: ignore[no-redef]
         GeneratorSpec,
@@ -21,6 +22,12 @@ except ModuleNotFoundError:  # Direct execution from scripts/.
     )
     from source_tree_fingerprint import (  # type: ignore[no-redef]
         tracked_worktree_source_fingerprint,
+    )
+    from tooling_io import (  # type: ignore[no-redef]
+        read_json,
+        run_git,
+        sha256_file,
+        write_json,
     )
 
 
@@ -165,7 +172,7 @@ def generated_outputs_fingerprint(
                 f"generated output is missing: {relative}"
             )
         try:
-            fingerprint = hashlib.sha256(path.read_bytes()).hexdigest()
+            fingerprint = sha256_file(path)
         except OSError as exc:
             raise GeneratedFinalizationReceiptError(
                 f"generated output is unreadable: {relative}"
@@ -241,13 +248,15 @@ def build_finalization_receipt(
 
 def finalization_receipt_path(root: Path) -> Path:
     try:
-        completed = subprocess.run(
-            ["git", "rev-parse", "--git-path", RECEIPT_GIT_PATH],
-            cwd=root,
+        completed = run_git(
+            root,
+            "rev-parse",
+            "--git-path",
+            RECEIPT_GIT_PATH,
+            check=False,
+            return_result=True,
             text=True,
             encoding="utf-8",
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
         )
     except OSError as exc:
         raise GeneratedFinalizationReceiptError(
@@ -267,6 +276,7 @@ def write_finalization_receipt(
     database: Path | None,
     root: Path,
     expected_database_identity: tuple[str | None, str | None] | None = None,
+    before_publish: Callable[[GeneratedFinalizationReceipt], None] | None = None,
 ) -> tuple[Path, GeneratedFinalizationReceipt]:
     receipt = build_finalization_receipt(
         specs,
@@ -285,18 +295,9 @@ def write_finalization_receipt(
             "finalization database changed while generators were running"
         )
     destination = finalization_receipt_path(root)
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    temporary = destination.with_name(
-        f".{destination.name}.{os.getpid()}.tmp"
-    )
-    try:
-        temporary.write_text(
-            json.dumps(receipt.to_dict(), indent=2, sort_keys=True) + "\n",
-            encoding="utf-8",
-        )
-        temporary.replace(destination)
-    finally:
-        temporary.unlink(missing_ok=True)
+    if before_publish is not None:
+        before_publish(receipt)
+    write_json(destination, receipt.to_dict(), indent=2, sort_keys=True, atomic=True)
     return destination, receipt
 
 
@@ -308,7 +309,7 @@ def verify_finalization_receipt(
 ) -> tuple[Path, GeneratedFinalizationReceipt]:
     path = finalization_receipt_path(root)
     try:
-        value = json.loads(path.read_text(encoding="utf-8"))
+        value = read_json(path)
     except (OSError, json.JSONDecodeError) as exc:
         raise GeneratedFinalizationReceiptError(
             "generated-finalization receipt is missing or malformed"

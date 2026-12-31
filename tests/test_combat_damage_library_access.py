@@ -6,7 +6,6 @@ import json
 import unittest
 from unittest.mock import patch
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
@@ -51,7 +50,8 @@ class CombatDamageLibraryAccessTests(InheritedNativeFixture, unittest.TestCase):
         for seat in "ABCD":
             packet = json.dumps(game.packet("pilot:" + seat, full=True))
             for card in cards:
-                self.assertEqual(visible, card.ref in packet, f"unexpected visibility for {seat}")
+                # A shorter reference can prefix a different public reference.
+                self.assertEqual(visible, json.dumps(card.ref) in packet, f"unexpected visibility for {seat}")
 
     def damage_setup(self, seed, spell_name, *, lands=3, bounce=False, short=False):
         game = self.session(seed)
@@ -252,7 +252,7 @@ class CombatDamageLibraryAccessTests(InheritedNativeFixture, unittest.TestCase):
             return compile_oracle_card(original, capability_registry=self.registry, capability_profile=PROFILE)
 
         self.assertEqual("exact", compile_card().status)
-        with patch("quorune.compiler.trigger_result_templates._bound_source_combat_result", return_value=None):
+        with patch("quorune.compiler.trigger_source_event_results._bound_source_combat_result", return_value=None):
             result = compile_card()
             self.assertNotEqual("exact", result.status)
             self.assertTrue(any(row.span.line == 2 for row in result.material_residuals))

@@ -20,6 +20,7 @@ classifiers = [
 dependencies = [
   "fastapi>=0.141,<0.142",
   "Pillow>=13,<14",
+  "PyJWT[crypto]>=2.15.1,<3",
   "uvicorn>=0.52,<0.53",
   "websockets>=16,<18",
 ]
@@ -48,7 +49,10 @@ cargo-manifest-args = ["--locked"]
 
 [tool.setuptools.package-data]
 server = [
+  "animation_cases.json",
+  "animation_cards.json",
   "commander-brackets.json",
+  "campaign_data/*.json",
   "lesson_positions.json",
   "tutorial_printings.json"
 ]

@@ -7,6 +7,7 @@ from .main_phase_combat_model import (
     MainPhaseCombatInstruction, main_phase_combat_instruction,
 )
 from .effect_shape_walkers import nested_effects
+from .rdup_5_common import is_closed_typed_program
 
 
 DEPENDENCIES = (
@@ -88,8 +89,4 @@ def main_phase_combat_program_dependencies(program):
 
 
 def is_closed_main_phase_combat_program(program):
-    try:
-        required = main_phase_combat_program_dependencies(program)
-    except (TypeError, ValueError):
-        return False
-    return bool(required) and set(required).issubset(program.capability_dependencies)
+    return is_closed_typed_program(main_phase_combat_program_dependencies, program)

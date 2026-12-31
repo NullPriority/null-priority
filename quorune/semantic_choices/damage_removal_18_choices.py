@@ -26,13 +26,18 @@ from ..semantic_runtime.damage_removal_leonin_magus_runtime import (
     legal_magus_upkeep_targets,
     unpaid_leonin_arbiters_for_player,
 )
-from .model import prepare_choice_request
 from .model import (
     ObjectChoice,
+    ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    capability_choice_context,
+    choice_source_binding,
+    intent_completion,
+    prepare_choice_request,
 )
 from ..semantic_runtime.damage_removal_dragon_pigment_runtime import (
     DRAGONS_FIRE_CAPABILITY,
@@ -56,16 +61,13 @@ from ..semantic_runtime.damage_removal_dragon_pigment_runtime import (
     record_dragons_fire_rider,
     snapshot_dragon_power,
 )
-from .model import (
-    ScalarChoice,
-)
-from .model import automatic_preparation, intent_completion
 
 
 # === p2_b4_39_choices ===
-from .semantic_choice_helpers_01 import shared_extract_optional_ref_chosen_first as _extract_optional_ref
-from .model import capability_choice_context
-from .model import choice_source_binding
+from .response_extraction import (
+    shared_extract_optional_ref_chosen_first as _extract_optional_ref,
+    shared_extract_single_for_keys,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -411,27 +413,11 @@ P2_B4_39_CHOICE_HANDLERS = (
 
 # === p2_b6_04_choices ===
 def _extract_single_ref(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, (list, tuple)) and len(response) == 1 and isinstance(response[0], str):
-        return response[0]
-    if isinstance(response, Mapping):
-        for key in (
-            field_name,
-            "dragon_choice",
-            "target_ref",
-            "object_ref",
-            "selected_ref",
-            "selected_refs",
-            "target_refs",
-            "refs",
-            "value",
-            "choice",
-            "target",
-        ):
-            if key in response:
-                return _extract_single_ref(response[key], field_name)
-    raise SemanticChoiceError(f"Unsupported single-ref response: {type(response).__name__}")
+    return shared_extract_single_for_keys(
+        response,
+        field_name,
+        ("dragon_choice", "target_ref", "object_ref", "selected_ref", "selected_refs", "target_refs", "refs", "value", "choice", "target"),
+    )
 
 
 @dataclass(frozen=True)

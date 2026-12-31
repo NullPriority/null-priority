@@ -1,6 +1,5 @@
 """Commit #12 Rust unlocks: Duchess Wayward Tavernkeep, Lord of the Forsaken, Corrupted Crossroads."""
 
-import os
 from types import SimpleNamespace
 import unittest
 
@@ -9,16 +8,15 @@ from _quorune_rules_native import ActivationPriceCompiler
 from quorune.carddb import CardDatabase
 from quorune.mana_restrictions import mana_restriction_allows, spell_mana_spend_context, with_spell_spend_colors
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.selected_counter_costs import selected_permanent_counter_payments
-from common import resolve_pinned_card_db
+from fixture_db_support import setup_pinned_db_path_cls
+from capability_registry_support import compile_pinned_card
 
 
 class Batch1Commit12RustUnlockTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.registry = load_default_capability_registry()
-        cls.pinned_db = resolve_pinned_card_db()
+        setup_pinned_db_path_cls(cls)
 
     def _compile_pinned(self, name):
         with CardDatabase(self.pinned_db) as db:
@@ -26,10 +24,9 @@ class Batch1Commit12RustUnlockTests(unittest.TestCase):
                 "SELECT oracle_id FROM cards WHERE name = ? LIMIT 1", (name,)
             ).fetchone()
             self.assertIsNotNone(row, name)
-            return compile_oracle_card(
-                db.by_oracle_id(row[0]),
-                capability_registry=self.registry,
-                capability_profile="commander_review",
+            return compile_pinned_card(
+                self.registry, db.by_oracle_id(row[0]),
+                compile_card_fn=compile_oracle_card,
             )
 
     def test_duchess_wayward_tavernkeep_quest_counter_cost_exact_and_filtered(self):

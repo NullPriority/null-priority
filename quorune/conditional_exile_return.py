@@ -10,6 +10,7 @@ so the already-committed source movement is not repeated.
 from typing import Any, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
+from dataclasses import dataclass
 
 from .conditional_exile_model import (
     ConditionalExileBinding, conditional_departure_destinations, conditional_departure_return_objects,
@@ -468,6 +469,39 @@ class ConditionalReturnAuraChoiceRequired(AuraEntryChoiceRequired):
         self.selections=tuple(selections);self.aura_targets=dict(aura_targets)
 
 
+@dataclass(slots=True)
+class _DepartureChoice:
+    host: Any
+    required: ConditionalReturnChoiceRequired | ConditionalReturnAuraChoiceRequired | None = None
+
+
+_DEPARTURE_CHOICE: ContextVar[_DepartureChoice | None] = ContextVar("conditional_departure_choice", default=None)
+
+
+@contextmanager
+def finish_departure_before_return_choice(host: Any):
+    """Keep automatic returns in event order, but finish CR 800.4a before offering a choice."""
+    pending = _DepartureChoice(host)
+    token = _DEPARTURE_CHOICE.set(pending)
+    try:
+        yield
+    finally:
+        _DEPARTURE_CHOICE.reset(token)
+    if pending.required is not None and not host.state.game_over:
+        if isinstance(pending.required, ConditionalReturnAuraChoiceRequired):
+            issue_conditional_aura_choice(host, pending.required)
+        else:
+            issue_conditional_return_choice(host, pending.required)
+
+
+def conditional_return_choice_pending(decision: Any) -> bool:
+    if decision is None:
+        return False
+    if decision.kind == "replacement.order":
+        return decision.continuation.get("replacement_resume_kind") == "conditional_return"
+    return decision.kind == "aura.entry" and decision.continuation.get("conditional_aura_return") is True
+
+
 def return_from_departure_snapshots(host: Any, snapshots: Sequence[tuple[Any, Any]]) -> tuple[Any, ...]:
     """Use captured instructions after all members of one zone event commit."""
     from .phasing import return_held_phasing_after_departures
@@ -499,13 +533,23 @@ def return_from_departure_snapshots(host: Any, snapshots: Sequence[tuple[Any, An
         except ValueError as exc:
             raise GameRuleError(str(exc)) from exc
     return_held_phasing_after_departures(host, departures)
+    from .rules.etb_hand_exile_until_ltb import return_single_duration_hand_after_departures
+
+    return_single_duration_hand_after_departures(host, snapshots)
     if not bindings:
         return ()
     waiting = _DEFERRED_RETURNS.get()
     if waiting is not None:
         waiting.append((bindings,departures))
         return ()
-    return return_after_source_departures(host, bindings, departures)
+    try:
+        return return_after_source_departures(host, bindings, departures)
+    except (ConditionalReturnChoiceRequired, ConditionalReturnAuraChoiceRequired) as required:
+        pending = _DEPARTURE_CHOICE.get()
+        if pending is None or pending.host is not host or pending.required is not None:
+            raise
+        pending.required = required
+        return ()
 
 
 def return_after_source_departures(

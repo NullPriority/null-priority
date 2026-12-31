@@ -4,13 +4,16 @@ from __future__ import annotations
 
 from typing import Any, Mapping
 from .object_predicate import ObjectQuerySpec, PermanentStatePredicateSpec
-from .object_query import object_matches_query
+from .object_query import count_objects, object_matches_query
 from .creature_subtypes import canonical_creature_subtype
 from .mana_value_filter import ManaValueComparison, ManaValueFilter
 
 PERMANENT_TYPES = ('artifact', 'battle', 'creature', 'enchantment', 'land', 'planeswalker')
 HISTORIC_QUERY_KIND = 'hand_entry_query_union'
 CREATURE_OR_LAND_QUERY_KIND = "hand_entry_creature_or_land"
+CREATURE_OR_SPACECRAFT_KIND = "hand_entry_creature_or_spacecraft_distinct_land_counters"
+DISTINCT_LAND_ENTRY_CAPABILITY = "activation.hand_to_battlefield.creature_or_spacecraft_distinct_land_counters"
+DISTINCT_LAND_COUNTER_CAPABILITY = "counter.producer.distinct_land_hand_entry"
 DAMAGE_PERMANENT_HAND_KIND = "combat_damage_bounded_hand_permanent"
 LAND_COUNT_PERMANENT_HAND_KIND = "controlled_land_count_bounded_hand_permanent"
 LAND_COUNT_PERMANENT_HAND_CAPABILITY = "zone.move.departure_draw_land_bounded_permanent"
@@ -67,8 +70,7 @@ def bind_land_count_permanent_hand_query(descriptor, query, actor):
     from .player_maximum_model import LAND_COUNT_METRIC
 
     lands = LAND_COUNT_METRIC.predicate()
-    count = sum(object_matches_query(row, lands)
-                for row in query.objects(zones=("battlefield",), controller=actor))
+    count = count_objects(query.objects(zones=("battlefield",), controller=actor), lands)
     return {**descriptor, "limit": count}
 
 
@@ -94,8 +96,7 @@ def bind_attacking_creature_count_hand_query(descriptor, query, actor):
     attackers = ObjectQuerySpec(
         zones=("battlefield",), types_all=("creature",), state_predicate=PermanentStatePredicateSpec(attacking=True),
     )
-    count = sum(object_matches_query(row, attackers)
-                for row in query.objects(zones=("battlefield",), controller=actor))
+    count = count_objects(query.objects(zones=("battlefield",), controller=actor), attackers)
     return {**descriptor, "limit": count}
 
 
@@ -142,6 +143,24 @@ def creature_or_land_hand_entry_query_descriptor() -> dict[str, Any]:
         "kind": CREATURE_OR_LAND_QUERY_KIND, "schema_version": 1,
         "alternatives": [query.canonical_dict() for query in creature_or_land_hand_entry_queries()],
     }
+
+
+def creature_or_spacecraft_entry_queries() -> tuple[ObjectQuerySpec, ...]:
+    return (
+        ObjectQuerySpec(zones=("hand",), types_all=("creature",)),
+        ObjectQuerySpec(zones=("hand",), subtypes_all=("spacecraft",)),
+    )
+
+
+def creature_or_spacecraft_entry_query():
+    return {
+        "kind": CREATURE_OR_SPACECRAFT_KIND, "schema_version": 1,
+        "alternatives": [query.canonical_dict() for query in creature_or_spacecraft_entry_queries()],
+    }
+
+
+def uses_distinct_land_entry(query):
+    return isinstance(query, Mapping) and query.get("kind") == CREATURE_OR_SPACECRAFT_KIND
 
 
 def _single_hand_query_is_closed(query: ObjectQuerySpec) -> bool:
@@ -191,14 +210,15 @@ def decode_hand_entry_queries(value: Mapping[str, Any], *, resolved=False) -> tu
     from .rules.permanent_subtype_hand_queries import PERMANENT_SUBTYPE_HAND_KIND, decode_permanent_subtype_hand_query
     if value.get('kind')==PERMANENT_SUBTYPE_HAND_KIND:
         return (decode_permanent_subtype_hand_query(value),)
-    if value.get("kind") == CREATURE_OR_LAND_QUERY_KIND:
+    if value.get("kind") == CREATURE_OR_LAND_QUERY_KIND or uses_distinct_land_entry(value):
         if (set(value) != {"kind", "schema_version", "alternatives"}
                 or type(value["schema_version"]) is not int or value["schema_version"] != 1
                 or not isinstance(value["alternatives"], (list, tuple))):
-            raise ValueError("Creature-or-land hand entry requires a closed versioned query")
+            raise ValueError("Hand entry requires a closed versioned union")
         queries = tuple(ObjectQuerySpec.from_dict(raw) for raw in value["alternatives"])
-        if queries != creature_or_land_hand_entry_queries():
-            raise ValueError("Creature-or-land hand entry must keep both exact queries")
+        expected = creature_or_spacecraft_entry_queries() if uses_distinct_land_entry(value) else creature_or_land_hand_entry_queries()
+        if queries != expected:
+            raise ValueError("Hand entry must keep both exact queries")
         return queries
     if value.get('kind') == HISTORIC_QUERY_KIND:
         if (
@@ -233,6 +253,14 @@ def hand_entry_matches(row, queries: tuple[ObjectQuerySpec, ...], *, descriptor=
 
 
 def hand_entry_query_capabilities(value):
+    if uses_distinct_land_entry(value):
+        from .object_predicate import object_query_capabilities
+
+        queries = decode_hand_entry_queries(value)
+        # Choice transport alone cannot authorize prospective counter instructions.
+        return (DISTINCT_LAND_ENTRY_CAPABILITY, DISTINCT_LAND_COUNTER_CAPABILITY,
+                "quantity_expression.distinct_public_names", "counter.placement.quantity_replacement",
+                *dict.fromkeys(cap for query in queries for cap in object_query_capabilities(query)))
     from .rules.dragon_attack_hand_entry import CAPABILITY as DRAGON_ATTACK_CAP
     from .rules.dragon_attack_hand_entry import HAND_QUERY_KIND as DRAGON_ATTACK_QUERY, decode_hand_query
     if isinstance(value, Mapping) and value.get('kind') == DRAGON_ATTACK_QUERY:

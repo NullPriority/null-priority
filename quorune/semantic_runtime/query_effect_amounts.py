@@ -21,6 +21,7 @@ from ..query_effect_amount_model import (
 
 class PublicQueryAmountHost(Protocol):
     state: Any
+    semantics: Any
 
     def _effective_card_data(
         self,
@@ -68,6 +69,33 @@ def _relative_quantity(host, item, spec: PublicQueryAmountSpec):
     if quantity.exclude_source:
         return _live_quantity_source(host, item, quantity)
     return quantity, None
+
+
+def _upkeep_damage_player(host, item, value):
+    """Bind the controlled collection to the same sealed seat as the damage."""
+    if (not getattr(item, "semantic_key", None)
+            or getattr(item, "kind", None) not in {"triggered_ability", "triggered_ability_copy"}
+            or item.context.get("event") != "step.begin"):
+        return None
+    from ..replacement.immutable import thaw_value
+    from ..rules.scheduled_player_shapes import upkeep_damage_program_dependencies
+
+    program = host.semantics.get(item.semantic_key)
+    if program is None:
+        return None
+    try:
+        required = upkeep_damage_program_dependencies(program)
+    except (TypeError, ValueError) as exc:
+        raise PublicQueryAmountError(str(exc)) from exc
+    if not required:
+        return None
+    seat = item.context.get("player")
+    if (not set(required) <= set(program.capability_dependencies) or item.targets
+            or thaw_value(value) != thaw_value(program.effects[0]["amount"])
+            or item.context.get("step") != "upkeep"
+            or type(seat) is not str or seat not in host.state.players or not host.state.players[seat].in_game):
+        raise PublicQueryAmountError("Counted upkeep damage lost its original participant or quantity")
+    return seat
 
 
 def _current_shared_type_count(host, item, spec, controller):
@@ -153,9 +181,11 @@ def resolve_public_query_amount(
     *,
     query_player: str | None = None,
 ) -> int:
-    """Resolve for an explicit query player or the stack's locked controller."""
+    """Resolve for an explicit or scheduled query player, otherwise the locked controller."""
 
     spec = PublicQueryAmountSpec.from_dict(value)
+    if query_player is None:
+        query_player = _upkeep_damage_player(host, item, value)
     controller = getattr(item, "controller", None) if query_player is None else query_player
     stack_ref = getattr(item, "ref", None)
     if type(controller) is not str or not controller:
@@ -217,4 +247,24 @@ def resolve_cast_x_amount(value: Mapping[str, Any], item: Any) -> int:
     return spec.coefficient * amount + spec.bonus
 
 
-__all__ = ["PublicQueryAmountHost", "resolve_public_query_amount", "resolve_cast_x_amount"]
+def resolve_x_value(effect: Mapping[str, Any], item: Any) -> int:
+    """Resolve a non-negative integer X value from ``effect`` then ``item.context``."""
+    for key in ("x_value", "chosen_x", "x", "value_x"):
+        raw = effect.get(key)
+        if isinstance(raw, int) and not isinstance(raw, bool):
+            return max(0, raw)
+    context = getattr(item, "context", None)
+    if isinstance(context, Mapping):
+        for key in ("x_value", "chosen_x", "x", "value_x"):
+            raw = context.get(key)
+            if isinstance(raw, int) and not isinstance(raw, bool):
+                return max(0, raw)
+    return 0
+
+
+__all__ = [
+    "PublicQueryAmountHost",
+    "resolve_public_query_amount",
+    "resolve_cast_x_amount",
+    "resolve_x_value",
+]

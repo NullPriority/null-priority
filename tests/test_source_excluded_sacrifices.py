@@ -10,19 +10,17 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
 from quorune.compiler.affected_player_sacrifice_templates import (
     fixed_affected_player_sacrifice_effect_template as template,
     SOURCE_EXCLUDED_SACRIFICE_CAPABILITY as CAP,
 )
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.rules.affected_player_sacrifice_capability_shapes import (
     fixed_affected_player_sacrifice_node_capabilities as node_capabilities,
     source_excluded_sacrifice_runtime_dependencies as runtime_dependencies,
 )
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 import test_target_recipient_results as recipients
+from fixture_db_support import attach_fixture_db_deck
 
 
 class SourceExcludedSacrificeModelTests(unittest.TestCase):
@@ -101,9 +99,7 @@ class SourceExcludedSacrificeNativeTests(InheritedNativeFixture,unittest.TestCas
     def setUpClass(cls):
         cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'source-excluded-sacrifices.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/source-excluded-sacrifice-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Source-excluded sacrifices',[DeckEntry('Sliver Hivelord',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Sliver Hivelord'])
+        attach_fixture_db_deck(cls, path, 'Source-excluded sacrifices', commander='Sliver Hivelord')
 
     def choose_sacrifice(self,s,card):
         self.assertEqual('choice.apnap',s.state.pending_decision.kind)

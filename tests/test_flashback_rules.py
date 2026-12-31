@@ -12,10 +12,13 @@ from unittest import mock
 
 from common import ROOT, keep_all, make_session, load_fixture_decks, prepare_fixture_main_phase
 from quorune.carddb import CardDatabase, CardRecord
-from inherited_composition_fixture import InheritedNativeFixture
+from inherited_composition_fixture import InheritedNativeFixture, SelectedCatalogFixture
+from quorune.commander import current_commander_objects
 from quorune.compiler import flashback_nodes as flashback_nodes_module
 from quorune.errors import GameRuleError
 from quorune.flashback import (
+    COMMANDER_FLASHBACK_CAPABILITY_ID,
+    COMMANDER_FLASHBACK_HANDLER_ID,
     compile_fixed_mana_flashback,
     FixedManaFlashbackSpec,
     FlashbackError,
@@ -30,11 +33,12 @@ from quorune.flashback import (
 )
 from quorune.model import CardInstance
 from quorune.oracle_ir import compile_oracle_card, register_generated_programs
-from quorune.record import authoritative_state_hash, checkpoint_envelope, replay_record
+from quorune.record import authoritative_state_hash, checkpoint_envelope
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.semantic_runtime.flashback import default_fixed_mana_flashback_registry
 from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
+from fixture_db_support import build_fixture_card_database, attach_fixture_db_deck
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
 
@@ -44,15 +48,7 @@ FIXTURE_PATH = ROOT / "tests" / "fixtures" / "flashback-cards.json"
 
 
 def focused_card_database(directory: str) -> CardDatabase:
-    database = Path(directory) / "flashback.sqlite3"
-    build_fixture_database(
-        [
-            ROOT / "tests" / "fixtures" / "scryfall-exact-lists.json",
-            FIXTURE_PATH,
-        ],
-        database,
-    )
-    return CardDatabase(database)
+    return build_fixture_card_database(directory, "flashback.sqlite3", ('scryfall-exact-lists.json', FIXTURE_PATH))
 
 
 class FixedManaFlashbackModelTests(unittest.TestCase):
@@ -774,6 +770,262 @@ class FixedManaFlashbackRuntimeTests(unittest.TestCase):
 if __name__ == "__main__":
     unittest.main()
 
+class CommanderReducedFlashbackTests(SelectedCatalogFixture, unittest.TestCase):
+    oracle_id = "ef47c447-bd7f-43c6-b4db-4a848c39820c"
+
+    def setUp(self):
+        self.use_selected_catalog()
+
+    def test_discount_is_pinned_to_the_flashback_clause(self):
+        record = self.db.by_oracle_id(self.oracle_id)
+        ir = self.assert_shared_capability_required(self.oracle_id, COMMANDER_FLASHBACK_CAPABILITY_ID)
+        node, = (n for n in ir.faces[0].nodes if "flashback" in n.mechanics)
+        self.assertEqual((COMMANDER_FLASHBACK_CAPABILITY_ID,), node.capability_dependencies)
+        self.assertEqual(COMMANDER_FLASHBACK_HANDLER_ID, node.handlers[0]["handler_id"])
+        self.assertTrue({"trigger.event.normalized_zone_change", "zone.change.destination_replacement"}
+                        <= set(node.capability_closure))
+        self.assertEqual(record.oracle_text.splitlines()[1], node.text)
+        self.assertEqual(node.text, record.oracle_text[node.span.start:node.span.end])
+        spec = FixedManaFlashbackSpec.from_dict(node.handlers[0]["flashback"])
+        self.assertEqual("{8}{W}{W}", spec.cost_text)
+        self.assertIs(spec.owned_commander_reduction, True)
+        for toggle in (False, 1, None):
+            raw = spec.to_dict()
+            if toggle is None:
+                del raw["owned_commander_reduction"]
+            else:
+                raw["owned_commander_reduction"] = toggle
+            with self.subTest(toggle=toggle), self.assertRaises(FlashbackError):
+                FixedManaFlashbackSpec.from_dict(raw)
+        for old, new in (("you own", "you control"), ("greatest", "total"), ("this way", "from exile")):
+            changed = replace(record, oracle_text=record.oracle_text.replace(old, new))
+            denied = compile_oracle_card(changed, capability_registry=self.registry, capability_profile="commander_review")
+            self.assertTrue(denied.material_residuals, new)
+
+    def test_commander_flashback_handler_mutation_rejected(self):
+        from quorune.semantic_runtime.context import SemanticNodeError
+
+        runtime = default_fixed_mana_flashback_registry()
+        for name, expected, changed, dependency in (
+            ("Visions of Glory", COMMANDER_FLASHBACK_HANDLER_ID, FLASHBACK_HANDLER_ID,
+             COMMANDER_FLASHBACK_CAPABILITY_ID),
+            ("Think Twice", FLASHBACK_HANDLER_ID, COMMANDER_FLASHBACK_HANDLER_ID, FLASHBACK_CAPABILITY_ID),
+        ):
+            with self.subTest(name=name):
+                ir = compile_oracle_card(self.db.lookup(name), capability_registry=self.registry,
+                                         capability_profile="commander_review")
+                node, = (n for n in ir.faces[0].nodes if "flashback" in n.mechanics)
+                self.assertEqual((dependency,), node.capability_dependencies)
+                descriptor, = node.handlers
+                self.assertEqual(expected, descriptor["handler_id"])
+                runtime.validate(descriptor)
+                with self.assertRaisesRegex(SemanticNodeError, "own handler"):
+                    runtime.validate({**descriptor, "handler_id": changed})
+
+    def test_commander_flashback_requires_its_own_runtime_contract(self):
+        from common import register_current_fixture_programs
+        from quorune.card_programs.adapters import compile_best_available_card_program
+        from quorune.card_programs.binding import bind_card_program_runtime, bind_semantic_program_runtime
+        from quorune.compiled_flashback import compiled_fixed_mana_flashback_spec
+
+        record = self.db.by_oracle_id(self.oracle_id)
+        for profile in ("commander_review", "commander_duel"):
+            with self.subTest(profile=profile):
+                ir = compile_oracle_card(record, capability_registry=self.registry, capability_profile=profile)
+                self.assertEqual("exact", ir.status, ir.material_residuals)
+                semantics = SemanticRegistry()
+                register_current_fixture_programs(self.db, semantics, (record,), profile=profile,
+                                                  capability_registry=self.registry)
+                whole = compile_best_available_card_program(
+                    self.db, record, semantic_registry=semantics, capability_registry=self.registry,
+                    capability_profile=profile,
+                )
+                binding = bind_card_program_runtime(whole, capability_registry=self.registry, profile=profile)
+                self.assertTrue(binding["strict_capability_ready"], binding["blockers"])
+                program, = semantics.programs_for_oracle(self.oracle_id, event="cast.cost")
+                result = bind_semantic_program_runtime(program, capability_registry=self.registry, profile=profile)
+                self.assertTrue(result["strict"], result["blockers"])
+                self.assertFalse(result["compatibility_path"])
+                self.assertIn(COMMANDER_FLASHBACK_CAPABILITY_ID, program.capability_dependencies)
+                # An authentic but unrelated closure cannot authorize the discounted price.
+                legacy = [FLASHBACK_CAPABILITY_ID]
+                forged = replace(program, capability_dependencies=legacy,
+                                 capability_closure=self.registry.closure(legacy, profile=profile).to_dict())
+                denied = bind_semantic_program_runtime(forged, capability_registry=self.registry, profile=profile)
+                self.assertFalse(denied["strict"])
+                self.assertIn("capability:undeclared_runtime_dependency:" + COMMANDER_FLASHBACK_CAPABILITY_ID,
+                              denied["blockers"])
+        game = self.session(70234121)
+        spell = self.add(game.engine, record.name, zone="graveyard")
+        engine = game.engine
+        live, = engine.semantics.programs_for_oracle(self.oracle_id, event="cast.cost")
+        self.assertIsNotNone(compiled_fixed_mana_flashback_spec(engine, spell))
+        altered = replace(live, capability_dependencies=legacy,
+                          capability_closure=self.registry.closure(legacy, profile="commander_review").to_dict())
+        short = deepcopy(live.capability_closure)
+        short["reachable"].remove("zone.change.destination_replacement")
+        for stale in (altered, replace(live, capability_closure=short)):
+            with mock.patch.object(engine.semantics, "runtime_handler_programs_for_oracle", return_value=(stale,)):
+                self.assertIsNone(compiled_fixed_mana_flashback_spec(engine, spell))
+
+    def test_commander_flashback_both_profiles_cast_and_replay(self):
+        from engine_advance_support import clear_engine_priority
+        from quorune.model import GameConfig
+        from quorune.session import CommanderSession
+
+        for seats, mode in (("AB", "commander_duel"), ("ABCD", "commander_multiplayer")):
+            with self.subTest(mode=mode):
+                seed = 70234130 + len(seats)
+                # Commander sessions use commander_review in both gameplay modes.
+                game = CommanderSession.create(
+                    self.db, {seat: deepcopy(self.deck) for seat in seats}, first_player="A", seed=seed,
+                    config=GameConfig(seed=seed, profile=mode, auto_pass_empty_priority=False),
+                )
+                keep_all(game)
+                clear_engine_priority(game.engine, clear_passes=True)
+                game.state.config.semantic_policy = "trusted_only"
+                spell = self.add(game.engine, "Visions of Glory", zone="graveyard")
+                self.add(game.engine, "Savannah Lions")
+                scenario.prepare_checkpoint(self, game, spell, mana={"C": 7, "W": 2})
+                self._flashback(game, spell, 7)
+                game = self.replay(game, load=True)
+                self.assertEqual(mode, game.state.config.effective_profile(len(game.state.players)))
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual("exile", game.state.cards[spell.object_id].zone)
+                self._assert_humans(game, 1)
+                self.replay(game, load=True)
+
+    def _flashback(self, game, card, generic):
+        action = self.action(game, "A", card)
+        option, = action["cost_options"]
+        self.assertEqual(FLASHBACK_CAST_OPTION_ID, option["id"])
+        self.assertEqual((generic, 2), (option["requirements"]["GENERIC"], option["requirements"]["W"]))
+        command = {"action_id": action["id"], "cost_option": option["id"], "pay": "auto"}
+        before = authoritative_state_hash(game.state)
+        scenario.rejected_action(self, game.act, "pilot:B", command)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        scenario.accepted_action(self, game.act, "pilot:A", command)
+        current = game.state.cards[card.object_id]
+        self.assertTrue(current.annotations[FLASHBACK_CAST_ANNOTATION])
+        self.assertEqual("stack", current.zone)
+        self.assertEqual(5, game.engine._effective_card_data(current)["mana_value"])
+        self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
+
+    def _assert_humans(self, game, count):
+        tokens = [c for c in game.state.cards.values() if c.is_token and c.zone == "battlefield"]
+        self.assertEqual(count, len(tokens))
+        for token in tokens:
+            self.assertEqual(("A", "A"), (token.owner, token.controller))
+            data = game.engine._effective_card_data(token)
+            types, subtypes, _ = game.engine._type_parts(data["type_line"])
+            self.assertIn("creature", types)
+            self.assertIn("human", subtypes)
+            self.assertEqual({"W"}, set(data["colors"]))
+            self.assertEqual((1, 1), (int(data["power"]), int(data["toughness"])))
+
+    def test_normal_then_immediate_flashback_counts_creatures_on_resolution(self):
+        game = self.session(70234101)
+        card = self.add(game.engine, "Visions of Glory", zone="hand")
+        self.add(game.engine, "Savannah Lions")
+        bear = self.add(game.engine, "Grizzly Bears")
+        self.add(game.engine, "Memnite", seat="C")
+        bolt = self.add(game.engine, "Lightning Bolt", seat="B", zone="hand")
+        game.state.config.semantic_policy = "trusted_only"
+        game.state.players["B"].mana_pool["R"] = 1
+        scenario.prepare_checkpoint(self, game, card, mana={"W": 3, "C": 11})
+        self.assertNotIn(card.ref, str(game.packet("pilot:B", full=True)["state"]))
+        before = authoritative_state_hash(game.state)
+        scenario.rejected_action(self, game.act, "pilot:A", {
+            "action_id": self.action(game, "A", card)["id"], "cost_option": FLASHBACK_CAST_OPTION_ID,
+        })
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        self.cast(game, "A", card)
+        self.assertNotIn(FLASHBACK_CAST_ANNOTATION, game.state.cards[card.object_id].annotations)
+        self.assertEqual(9, sum(game.state.players["A"].mana_pool.values()))
+        self.cast(game, "B", bolt, [bear.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("graveyard", game.state.cards[bear.object_id].zone)
+        self.assertEqual("graveyard", game.state.cards[card.object_id].zone)
+        self._assert_humans(game, 1)
+        self.assertEqual("A", game.state.priority_player)
+        self._flashback(game, game.state.cards[card.object_id], 7)
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self._assert_humans(game, 3)
+        self.assertEqual("exile", game.state.cards[card.object_id].zone)
+        self.replay(game, load=True)
+
+    def test_greatest_owned_commander_not_controller_and_countered_exile(self):
+        game = self.session(70234102)
+        card = self.add(game.engine, "Visions of Glory", zone="graveyard")
+        own = self.add(game.engine, "Mishra, Eminent One")
+        other = self.add(game.engine, "Ulamog, the Ceaseless Hunger", seat="B")
+        for leader, controller in ((own, "B"), (other, "A")):
+            leader.is_commander = True
+            leader.commander_designation_id = f"commander:{leader.owner}:2"
+            game.engine.change_control(leader.object_id, controller)
+        counter = self.add(game.engine, "Counterspell", seat="B", zone="hand")
+        game.state.players["B"].mana_pool["U"] = 2
+        game.state.config.semantic_policy = "trusted_only"
+        scenario.prepare_checkpoint(self, game, card, mana={"C": 3, "W": 2})
+        self._flashback(game, card, 3)
+        self.cast(game, "B", counter, [game.state.stack[-1].ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("exile", game.state.cards[card.object_id].zone)
+        self._assert_humans(game, 0)
+        self.replay(game, load=True)
+
+    def test_tax_precedes_discount_and_colored_cost_remains(self):
+        for generic in (8, 0):
+            with self.subTest(generic=generic):
+                game = self.session(70234103 + generic)
+                card = self.add(game.engine, "Visions of Glory", zone="graveyard")
+                if generic == 0:
+                    leader = self.add(game.engine, "Kozilek, Butcher of Truth", zone="command")
+                    leader.is_commander = True
+                    leader.commander_designation_id = "commander:A:2"
+                sphere = self.add(game.engine, "Sphere of Resistance", seat="B")
+                game.state.config.semantic_policy = "trusted_only"
+                scenario.prepare_checkpoint(self, game, card, sphere, mana={"W": 2, "C": generic})
+                self._flashback(game, card, generic)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual("exile", game.state.cards[card.object_id].zone)
+                self._assert_humans(game, 0)
+                self.replay(game, load=True)
+
+    def test_hidden_commander_wrong_source_timing_and_underpayment(self):
+        for index, (active, white, generic, allowed) in enumerate((
+            ("B", 2, 8, False), ("A", 1, 9, False), ("A", 2, 7, False), ("A", 2, 8, True),
+        )):
+            with self.subTest(active=active, white=white, generic=generic):
+                game = self.session(70234104 + index)
+                leader, = current_commander_objects(game.state, "A", zone="command")
+                zones = game.state.players["A"].zones
+                zones["command"].remove(leader.object_id)
+                leader.zone, leader.known_to, leader.revealed_to = "hand", ["A"], []
+                zones["hand"].append(leader.object_id)
+                card = self.add(game.engine, "Visions of Glory", zone="graveyard")
+                other = self.add(game.engine, "Visions of Glory", seat="B", zone="graveyard", ref="foreign")
+                game.state.config.semantic_policy = "trusted_only"
+                scenario.prepare_checkpoint(self, game, card, active=active, mana={"C": generic, "W": white})
+                self.assertNotIn(leader.ref, str(game.packet("pilot:B", full=True)["state"]))
+                actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+                ids = {action["id"] for action in actions}
+                self.assertNotIn("cast:" + other.ref, ids)
+                before = authoritative_state_hash(game.state)
+                for source in ([other] if allowed else [other, card]):
+                    scenario.rejected_action(self, game.act, "pilot:A", {
+                        "action_id": "cast:" + source.ref, "cost_option": FLASHBACK_CAST_OPTION_ID, "pay": "auto",
+                    })
+                    self.assertEqual(before, authoritative_state_hash(game.state))
+                if allowed:
+                    self._flashback(game, card, 8)
+                    self.assertIsNone(self.resolve(game))
+                    self.assertEqual("exile", game.state.cards[card.object_id].zone)
+                    self._assert_humans(game, 0)
+                    self.replay(game, load=True)
+
+
 class GrantedFlashbackCompilerTests(unittest.TestCase):
     def test_granted_flashback_keeps_the_original_entry_target_and_rejects_mutants(self):
         from test_granted_skulk import record
@@ -827,17 +1079,18 @@ class GrantedFlashbackCompilerTests(unittest.TestCase):
 class GrantedFlashbackRuntimeTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        from quorune.deck import DeckDefinition, DeckEntry
 
         cls.temporary = tempfile.TemporaryDirectory()
         path = Path(cls.temporary.name) / "granted.sqlite3"
         build_fixture_database([ROOT / "tests/fixtures/scryfall-exact-lists.json", FIXTURE_PATH,
                                 ROOT / "tests/fixtures/announced-mana-value-target-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Mishra, Eminent One"
-        cls.deck = DeckDefinition("Granted Flashback", [DeckEntry(commander, 1, "commander"), DeckEntry("Island", 30)],
-                                  [commander])
+        attach_fixture_db_deck(
+            cls,
+            path,
+            'Granted Flashback',
+            commander='Mishra, Eminent One',
+            land='Island',
+        )
 
     def _grant(self, game, source, card, invalid=()):
         self.assert_closed(game, source)

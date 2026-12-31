@@ -4,10 +4,9 @@ from dataclasses import replace
 from hashlib import sha256
 from pathlib import Path
 from typing import Annotated, Protocol
-from urllib.parse import urlencode
 import json
 
-from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request
 from pydantic import model_validator
 from starlette.concurrency import run_in_threadpool
 
@@ -19,8 +18,9 @@ from .deck_artwork_publication import public_artwork_version, published_match_re
 from .deck_artwork_routes import _ID, _private, apply_artwork_presentation
 from .match_artwork import MatchArtworkStore, match_artwork_decks, room_artwork_decks
 from .match_artwork_tokens import catalog_token_art_key, match_token_artwork
-from .deck_tokens import resolve_saved_deck_card
-from .request_auth import RequestRuntime, StrictModel, _csrf, _guest, _runtime, _translate_store_error
+from .deck_image_preload import deck_images, original_images, submitted_lists
+from . import sealed_print_delivery as sealed
+from .request_auth import SHA256_HEX_PATTERN, RequestRuntime, StrictModel, _csrf, _guest, _runtime, _translate_store_error
 from .spectator_delay import game_spectator_delay
 from .store import StoreConflict, StoreForbidden, StoreNotFound
 
@@ -47,13 +47,17 @@ def saved_artwork_version(revisions: dict[str, str]) -> str | None:
     return sha256(json.dumps(revisions, sort_keys=True).encode("ascii")).hexdigest() if revisions else None
 
 
-def _match_preload(runtime: MatchArtworkRuntime, store: MatchArtworkStore, game_id: str, owner: str):
+def _match_preload(runtime: MatchArtworkRuntime, store: MatchArtworkStore, game_id: str, owner: str,
+                   membership: dict, request: Request | None = None):
     decks = match_artwork_decks(runtime.store, game_id)
     revisions = store.selected_revisions(game_id, decks)
-    return _preload(runtime, store, owner, decks, revisions)
+    submitted = submitted_lists(runtime.store, membership["room_id"], viewer=owner)
+    packs = sealed.offers(runtime, membership["room_id"], owner, submitted, request) if (
+        request and not membership["spectator"]) else {}
+    return _preload(runtime, store, owner, decks, revisions, submitted, packs)
 
 
-def _preload(runtime, store, owner, decks, revisions):
+def _preload(runtime, store, owner, decks, revisions, submitted=None, packs=None):
     faces = store.preload_faces(decks, revisions, owner)
     alternate_faces = {(face["seat"], face["oracle"], face["face"]) for face in faces}
     originals = set()
@@ -66,41 +70,22 @@ def _preload(runtime, store, owner, decks, revisions):
             continue
         if record.layout == "token":
             face["token_key"] = catalog_token_art_key(record)
+    # The frozen list includes session-only imports, which never enter the
+    # saved library. No other seat becomes visible through a public deck name.
+    definitions = {seat: deck for seat, (_, deck) in (submitted or {}).items()}
     for seat, deck in decks.items():
-        if deck.owner != owner:
+        if deck.owner != owner or seat in definitions:
             continue
         try:
-            definition = runtime.store.saved_deck(owner, deck.deck_id)
+            definitions[seat] = runtime.store.saved_deck(owner, deck.deck_id)
         except StoreNotFound:
             continue
-        for entry in definition.entries:
-            try:
-                record = (resolve_saved_deck_card(catalog, entry) if entry.board == "tokens"
-                          else catalog.lookup(entry.name, fuzzy=False))
-            except KeyError:
-                continue
-            if record is None:
-                continue
-            for face in range(len(record.faces) or 1):
-                if (seat, record.oracle_id, face) in alternate_faces:
-                    continue
-                query = {"size": "png", "face": str(face), "preview": "true", "preview_width": "976"}
-                if face == 0 and record.layout in {"token", "double_faced_token"}:
-                    # Generated tokens use a synthetic ID. Preloading the catalog
-                    # UUID instead leaves a cold cache when the token arrives.
-                    token_name = record.name if record.name.endswith(" Token") else record.name + " Token"
-                    query.update(token_name=token_name, token_art=catalog_token_art_key(record))
-                    originals.add(f"/api/v1/cards/token/image?{urlencode(query)}")
-                    continue
-                if entry.printing and entry.printing.set_code and entry.printing.collector_number:
-                    query.update(edition=entry.printing.set_code, collector=entry.printing.collector_number)
-                    if entry.printing.language:
-                        query["language"] = entry.printing.language
-                    query["fallback"] = "true"
-                elif entry.printing and entry.printing.scryfall_id:
-                    query.update(printing=entry.printing.scryfall_id, fallback="true")
-                originals.add(f"/api/v1/cards/{record.oracle_id[:8]}/image?{urlencode(query)}")
-    return _private({"version": saved_artwork_version(revisions), "faces": faces, "originals": sorted(originals)})
+    for seat, definition in definitions.items():
+        for card, printing in deck_images(catalog, definition):
+            for image in original_images(card, printing):
+                if (seat, image.oracle, image.face) not in alternate_faces:
+                    originals.add(image.preview_url())
+    return _private({"version": saved_artwork_version(revisions), "faces": faces, "originals": sorted(originals), **(packs or {})})
 
 async def _match_artwork_image(store, runtime, member, game_id, owner, reference, face, known, preview, preview_width):
     membership = member(runtime, game_id, owner)
@@ -186,49 +171,54 @@ async def _match_artwork_image(store, runtime, member, game_id, owner, reference
     return _private(result)
 
 
+def _artwork_member(runtime: MatchArtworkRuntime, game: str, guest: str) -> dict:
+    try:
+        return runtime.store.game_membership(game, guest)
+    except StoreForbidden as exc:
+        raise _translate_store_error(exc) from exc
+
+
+def _artwork_submitted(runtime: MatchArtworkRuntime, game: str, guest: str) -> tuple[str, ArtworkDeck]:
+    try:
+        seat, deck_id, deck = runtime.store.game_submitted_deck(game, guest)
+    except (StoreForbidden, StoreNotFound) as exc:
+        raise _translate_store_error(exc) from exc
+    attached = match_artwork_decks(runtime.store, game).get(seat)
+    return seat, attached or ArtworkDeck.from_deck(guest, deck_id, deck)
+
+
+def _artwork_status(
+    store: MatchArtworkStore, runtime: MatchArtworkRuntime, game: str, membership: dict,
+) -> dict:
+    result = store.status(game)
+    decks = match_artwork_decks(runtime.store, game)
+    revisions = store.selected_revisions(game, decks)
+    if version := saved_artwork_version(revisions):
+        result.update(active=True, saved_version=version, approved_seats=sorted(revisions))
+    if version := public_artwork_version(runtime.store):
+        result.update(active=True, public_version=version)
+    if not membership["spectator"] and (revision := revisions.get(membership["seat"])):
+        result.update(owner_revision=revision)
+    return result
+
+
 def register_match_artwork_routes(app: FastAPI, storage: Path) -> None:
     router = APIRouter(prefix="/api/v1/games/{game_id}/artwork")
     store = MatchArtworkStore(storage)
     app.state.match_artwork = store
 
-    def member(runtime: MatchArtworkRuntime, game: str, guest: str) -> dict:
-        try:
-            return runtime.store.game_membership(game, guest)
-        except StoreForbidden as exc:
-            raise _translate_store_error(exc) from exc
-
-    def submitted(runtime: MatchArtworkRuntime, game: str, guest: str) -> tuple[str, ArtworkDeck]:
-        try:
-            seat, deck_id, deck = runtime.store.game_submitted_deck(game, guest)
-        except (StoreForbidden, StoreNotFound) as exc:
-            raise _translate_store_error(exc) from exc
-        attached = match_artwork_decks(runtime.store, game).get(seat)
-        return seat, attached or ArtworkDeck.from_deck(guest, deck_id, deck)
-
-    def artwork_status(runtime: MatchArtworkRuntime, game: str, guest: str, membership: dict) -> dict:
-        result = store.status(game)
-        decks = match_artwork_decks(runtime.store, game)
-        revisions = store.selected_revisions(game, decks)
-        if version := saved_artwork_version(revisions):
-            result.update(active=True, saved_version=version, approved_seats=sorted(revisions))
-        if version := public_artwork_version(runtime.store):
-            result.update(active=True, public_version=version)
-        if not membership["spectator"] and (revision := revisions.get(membership["seat"])):
-            result.update(owner_revision=revision)
-        return result
-
     @router.get("/status")
     def status(game_id: _ID, guest: dict = Depends(_guest), runtime: MatchArtworkRuntime = Depends(_runtime)):
-        membership = member(runtime, game_id, guest["guest_id"])
+        membership = _artwork_member(runtime, game_id, guest["guest_id"])
         policy = game_spectator_delay(runtime.store, game_id) if membership["spectator"] else None
         if policy is not None and policy.holds(guest["guest_id"], membership):
             return _private({"active": False})
-        return _private(artwork_status(runtime, game_id, guest["guest_id"], membership))
+        return _private(_artwork_status(store, runtime, game_id, membership))
 
     @router.get("/mine")
     def mine(game_id: _ID, guest: dict = Depends(_guest), runtime: MatchArtworkRuntime = Depends(_runtime)):
         owner = guest["guest_id"]
-        seat, attached = submitted(runtime, game_id, owner)
+        seat, attached = _artwork_submitted(runtime, game_id, owner)
         choices = []
         for option in store.options(owner, attached.digest):
             try:
@@ -240,32 +230,51 @@ def register_match_artwork_routes(app: FastAPI, storage: Path) -> None:
                          **store.own_preference(game_id, seat, attached)})
 
     @app.get("/api/v1/rooms/{room_id}/artwork/preload")
-    def lobby_preload(room_id: _ID, guest: dict = Depends(_guest),
-                      runtime: MatchArtworkRuntime = Depends(_runtime)):
+    async def lobby_preload(room_id: _ID, request: Request, guest: dict = Depends(_guest),
+                            runtime: MatchArtworkRuntime = Depends(_runtime),
+                            bundle: Annotated[str | None, Query(pattern="^[0-9a-f]{32}$")] = None):
         owner = guest["guest_id"]
+        if bundle:
+            return await sealed.download(runtime, owner, request, bundle, room=room_id)
+        return await run_in_threadpool(lobby_manifest, room_id, request, runtime, owner)
+
+    def lobby_manifest(room_id, request, runtime, owner):
         try:
-            seat = runtime.store.guest_seat(room_id, owner)
+            room = runtime.store.room(room_id, owner)
         except (StoreForbidden, StoreNotFound) as exc:
             raise _translate_store_error(exc) from exc
-        # Keep every other seat's manifest, including bots, off this client.
-        deck = room_artwork_decks(runtime.store, room_id).get(seat)
-        decks = {seat: deck} if deck is not None and deck.owner == owner else {}
-        return _preload(runtime, store, owner, decks, store.selected_revisions("", decks))
+        if room["spectator"] and room["game_id"]:
+            membership = _artwork_member(runtime, room["game_id"], owner)
+            policy = game_spectator_delay(runtime.store, room["game_id"])
+            if policy is not None and policy.holds(owner, membership):
+                return _private({"version": None, "faces": [], "originals": []})
+        submitted = submitted_lists(runtime.store, room_id, viewer=owner)
+        decks = {seat: deck for seat, deck in room_artwork_decks(runtime.store, room_id).items()
+                 if seat in submitted and deck.owner == owner}
+        packs = sealed.offers(runtime, room_id, owner, submitted, request) if not room["spectator"] else {}
+        return _preload(runtime, store, owner, decks, store.selected_revisions("", decks), submitted, packs)
 
     @router.get("/preload")
-    def preload(game_id: _ID, guest: dict = Depends(_guest), runtime: MatchArtworkRuntime = Depends(_runtime)):
+    async def preload(game_id: _ID, request: Request, guest: dict = Depends(_guest),
+                      runtime: MatchArtworkRuntime = Depends(_runtime),
+                      bundle: Annotated[str | None, Query(pattern="^[0-9a-f]{32}$")] = None):
         owner = guest["guest_id"]
-        membership = member(runtime, game_id, owner)
+        if bundle:
+            return await sealed.download(runtime, owner, request, bundle, game=game_id)
+        return await run_in_threadpool(game_manifest, game_id, request, runtime, owner)
+
+    def game_manifest(game_id, request, runtime, owner):
+        membership = _artwork_member(runtime, game_id, owner)
         policy = game_spectator_delay(runtime.store, game_id) if membership["spectator"] else None
         if policy is not None and policy.holds(owner, membership):
             return _private({"version": None, "faces": [], "originals": []})
-        return _match_preload(runtime, store, game_id, owner)
+        return _match_preload(runtime, store, game_id, owner, membership, request)
 
     @router.put("/selection", dependencies=[Depends(_csrf)])
     def select(game_id: _ID, choice: ArtworkChoice, guest: dict = Depends(_guest),
                runtime: MatchArtworkRuntime = Depends(_runtime)):
         owner = guest["guest_id"]
-        seat, attached = submitted(runtime, game_id, owner)
+        seat, attached = _artwork_submitted(runtime, game_id, owner)
         chosen = attached
         if choice.deck is not None:
             try:
@@ -276,19 +285,19 @@ def register_match_artwork_routes(app: FastAPI, storage: Path) -> None:
             except (StoreConflict, StoreNotFound) as exc:
                 raise _translate_store_error(exc) from exc
         store.select(game_id, seat, chosen, choice.revision, use_default=choice.use_default)
-        return _private(artwork_status(runtime, game_id, owner, member(runtime, game_id, owner)))
+        return _private(_artwork_status(store, runtime, game_id, _artwork_member(runtime, game_id, owner)))
 
     @router.get("/image")
     async def image(
         game_id: _ID, reference: Annotated[str, Query(min_length=1, max_length=100)],
         face: Annotated[int, Query(ge=0, le=15)], guest: dict = Depends(_guest),
         runtime: MatchArtworkRuntime = Depends(_runtime),
-        known: Annotated[str | None, Query(pattern=r"^[0-9a-f]{64}$")] = None,
+        known: Annotated[str | None, Query(pattern=SHA256_HEX_PATTERN)] = None,
         preview: bool = False,
         preview_width: Annotated[int, Query(ge=488, le=976)] = 976,
     ):
         return await _match_artwork_image(
-            store, runtime, member, game_id, guest["guest_id"], reference, face, known, preview, preview_width,
+            store, runtime, _artwork_member, game_id, guest["guest_id"], reference, face, known, preview, preview_width,
         )
 
     app.include_router(router)

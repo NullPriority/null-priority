@@ -418,6 +418,7 @@ def _own_graveyard_characteristic_target(
         "nonlegendary": {"supertypes_none": ("legendary",)},
         "multicolored": {"color_count_min": 2},
         "monocolored instant or sorcery": {"types_any": ("instant", "sorcery"), "color_count_equal": 1},
+        "instant, sorcery, or creature": {"types_any": ("creature", "instant", "sorcery")},
         "noncreature, nonland": {
             "types_none": ("creature", "land"),
         },

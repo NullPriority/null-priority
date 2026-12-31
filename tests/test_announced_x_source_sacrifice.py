@@ -60,9 +60,7 @@ class AnnouncedXSourceSacrificeModelTests(unittest.TestCase):
             )
 
     def test_verified_withdrawal_and_source_assurance_require_the_combination_owner(self):
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.compiler.target_effect_corpus_assurance import TargetEffectCorpusCollector,TargetEffectAssuranceError
         card=record('{X}, Sacrifice this artifact: Target creature gets +X/+X until end of turn.','Artifact')
         full=load_default_capability_registry()
@@ -75,10 +73,7 @@ class AnnouncedXSourceSacrificeModelTests(unittest.TestCase):
             TargetEffectCorpusCollector().observe(card,replace(ir,faces=(replace(ir.faces[0],nodes=(missing,)),)))
         raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(r for r in raw['capabilities'] if r['id']==CAP).update(status='blocked',blockers=['self-sacrifice X withdrawn'])
-        registry=CapabilityRegistry(raw)
-        index=build_index(registry_value=raw,declaration_source=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json'),
-            discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+        registry = build_verified_capability_registry(raw)
         self.assertNotEqual('exact',compile_oracle_card(card,capability_registry=registry).status)
         self.assertEqual('exact',compile_oracle_card(record('{X}: You gain X life.','Artifact'),capability_registry=registry).status)
 

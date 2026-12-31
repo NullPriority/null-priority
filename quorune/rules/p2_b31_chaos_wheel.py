@@ -48,6 +48,7 @@ from .temporary_self_copy import (
 from .p2_impulse_exile import (
     check_exile_play_timing,
     exile_top_cards,
+    project_exiled_card_view,
     validate_free_cast_costs,
 )
 from .p2_common import (
@@ -837,12 +838,11 @@ def fight_rigging_exiled_view(
     """Return privacy-safe view of Fight Rigging's exiled card for ``viewer_seat``."""
     if state.exiled_card is None:
         return None
-    if viewer_seat in state.known_to:
-        return dict(state.exiled_card)
-    return {
-        "face_down": True,
-        "linked_to": state.source_logical_object_id,
-    }
+    return project_exiled_card_view(
+        state.exiled_card,
+        can_view=viewer_seat in state.known_to,
+        linked_to=state.source_logical_object_id,
+    )
 
 
 def resolve_fight_rigging_combat_trigger(
@@ -1088,17 +1088,15 @@ def can_play_furious_rise_card(
     del source_on_battlefield  # Explicitly permitted even if Furious Rise left battlefield.
     if state.current_playable_card is None or str(state.current_playable_card.get("id")) != card_id:
         return False, "not_current_playable_card"
-    ok, reason = check_exile_play_timing(
+    return check_exile_play_timing(
         is_land_card=_is_land(state.current_playable_card),
         is_instant_speed=is_instant_speed,
         is_active_player=is_active_player,
         is_main_phase=is_main_phase,
         stack_empty=stack_is_empty,
         land_plays_remaining=land_plays_available,
+        reason_map=_FURIOUS_TIMING_REASONS,
     )
-    if not ok:
-        return False, _FURIOUS_TIMING_REASONS.get(reason or "", reason)
-    return True, None
 
 
 def play_furious_rise_card(

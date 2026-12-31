@@ -8,6 +8,7 @@ from ..creature_subtypes import canonical_creature_subtype_surface
 from ..legend_rule_model import LegendRuleExemptionSpec
 from ..legend_rule_model import LEGEND_RULE_CAPABILITY, LEGEND_RULE_HANDLER
 from ..object_predicate import ObjectQuerySpec
+from .descriptor_template_common import descriptor_envelope
 
 
 def legend_rule_exemption_spec(text: str) -> LegendRuleExemptionSpec | None:
@@ -46,7 +47,10 @@ def static_legend_rule_exemption_handler(text: str):
         return None
     return (
         'static-legend-rule-exemption-v1',
-        {'handler_id': LEGEND_RULE_HANDLER, 'schema_version': 1, 'event': 'continuous',
-         'fragment': ability_fragment_to_dict(spec)},
+        descriptor_envelope(
+            LEGEND_RULE_HANDLER,
+            'continuous',
+            fragment=ability_fragment_to_dict(spec),
+        ),
         LEGEND_RULE_CAPABILITY,
     )

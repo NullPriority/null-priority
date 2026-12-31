@@ -10,6 +10,7 @@ from quorune.compiler.program_generation import register_generated_programs
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.saga_progression import SagaProgressionError, capture_saga_lore_turn_action, commit_saga_lore_turn_action, dispatch_saga_chapters
+from session_fixture_support import teardown_prepared_rules_cls
 
 
 class SagaCounterProgressionTests(unittest.TestCase):
@@ -42,9 +43,7 @@ class SagaCounterProgressionTests(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
-        cls.prepared_rules_by_players.clear()
-        cls.db.close()
-        cls.temporary.cleanup()
+        teardown_prepared_rules_cls(cls, rules_attr="prepared_rules_by_players", cleanup_temporary=True)
 
     def session(self, seed: int, *, players: int = 2):
         return make_rules_fixture_session(

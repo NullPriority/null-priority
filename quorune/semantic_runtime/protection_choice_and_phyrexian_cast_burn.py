@@ -9,20 +9,23 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from typing import Any, Mapping, Sequence
+from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import (
-    shared_card_controller_0e92d43a as _card_controller,
-    shared_ensure_stats_list_789c30e6 as _ensure_stats_list,
-    shared_log_event_94dfe0c7 as _log_event,
-    shared_resolve_state_87928090 as _resolve_state,
+from .event_logging import log_sink_event as _log_event
+from .state_access import (
+    card_controller as _card_controller,
+    resolve_state as _resolve_state,
 )
-from .semantic_runtime_helpers_02 import (
-    shared_card_by_ref_fb1de3e9 as _card_by_ref,
-    shared_card_type_line_e0a3a392 as _card_type_line,
-)
+from .state_mutators import ensure_stats_list as _ensure_stats_list
+from .card_type_queries import card_type_line_card_ann_rec_oid_hasattr as _card_type_line
+from .card_lookup import card_by_ref as _card_by_ref
+
+
+def _card_ref(card: Any) -> str:
+    return str(getattr(card, "ref", "") or getattr(card, "object_id", "") or "")
+
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -215,11 +218,7 @@ def can_pay_phyrexian_life(life_total: int, *, symbol_count: int = 1) -> bool:
 # ---------------------------------------------------------------------------
 
 
-from .semantic_runtime_helpers_01 import shared_state_cards_list_tuple as _iter_state_cards
-
-
-def _card_ref(card: Any) -> str:
-    return str(getattr(card, "ref", "") or getattr(card, "object_id", "") or "")
+from .state_access import state_cards_list as _iter_state_cards
 
 
 def _card_object_id(card: Any) -> str:
@@ -251,14 +250,22 @@ def _effective_data(host_or_query: Any, card: Any) -> Mapping[str, Any]:
 
 
 def _effective_type_line(host_or_query: Any, card: Any) -> str:
-    data = _effective_data(host_or_query, card)
-    tl = data.get("type_line")
-    if isinstance(tl, str) and tl.strip():
-        return tl
+    if card is None:
+        return ""
+    eff = _effective_data(host_or_query, card)
+    if eff is not None:
+        tl = getattr(eff, "type_line", None)
+        if tl is None and isinstance(eff, Mapping):
+            tl = eff.get("type_line")
+        if isinstance(tl, str) and tl.strip():
+            return tl
     tl = _card_type_line(host_or_query, card)
     if tl:
         return str(tl)
-    return str(getattr(card, "type_line", "") or "")
+    tl = getattr(card, "type_line", None)
+    if isinstance(tl, str) and tl.strip():
+        return tl
+    return ""
 
 
 def _effective_mana_cost(host_or_query: Any, card: Any) -> str:
@@ -338,17 +345,24 @@ def _card_types(host_or_query: Any, card: Any) -> tuple[frozenset[str], frozense
     return frozenset(types), frozenset(subtypes), frozenset(supertypes)
 
 
-from .semantic_runtime_helpers_01 import shared_current_turn_sequence_or_none as _current_turn_sequence
+def _current_turn_sequence(host_or_query: Any, fallback: Any = None) -> int | None:
+    from ..effect_runtime.state_and_permissions import (
+        current_turn_sequence as _shared_current_turn_sequence,
+    )
+    from .state_access import resolve_state as _resolve_state
+
+    return _shared_current_turn_sequence(
+        host_or_query,
+        fallback,
+        resolve_state_fn=_resolve_state,
+        attrs=("turn_sequence",),
+        default=None,
+    )
 
 
-def _player_state(host_or_query: Any, seat: str) -> Any:
-    state = _resolve_state(host_or_query)
-    if state is None or not seat:
-        return None
-    players = getattr(state, "players", None)
-    if isinstance(players, Mapping):
-        return players.get(seat)
-    return None
+from .state_access import player_state as _player_state
+
+
 
 
 def _record_stats(sink: Any, seat: str, key: str, entry: dict[str, Any]) -> None:
@@ -368,7 +382,20 @@ def _append_annotation(sink: Any, entry: dict[str, Any]) -> None:
         anns.append(dict(entry))
 
 
-from .semantic_runtime_helpers_01 import shared_active_seats as _active_seats
+def _active_seats(host_or_query: Any) -> tuple[str, ...]:
+    active = getattr(host_or_query, "active_seats", None)
+    if active:
+        return tuple(str(s) for s in active)
+    state = getattr(host_or_query, "state", host_or_query)
+    if state is None:
+        return ()
+    turn_order = getattr(state, "turn_order", None)
+    if turn_order:
+        return tuple(str(s) for s in turn_order)
+    players = getattr(state, "players", None)
+    if isinstance(players, Mapping):
+        return tuple(str(s) for s in players.keys())
+    return ()
 
 
 def _optional_int(raw: Any) -> int | None:
@@ -603,29 +630,28 @@ def _apply_damage_to_player(pstate: Any, amount: int) -> None:
 
 def _apply_damage_to_permanent(sink: Any, card: Any, amount: int) -> dict[str, int]:
     """Apply noncombat damage to a creature, planeswalker, and/or battle."""
-    results: dict[str, int] = {}
     if amount <= 0 or card is None:
-        return results
+        return {}
     types, _, _ = _card_types(sink, card)
+    results: dict[str, int] = {}
     if "creature" in types and hasattr(card, "marked_damage"):
         card.marked_damage = int(getattr(card, "marked_damage", 0) or 0) + amount
         results["marked_damage"] = int(card.marked_damage)
-    if "planeswalker" in types:
-        if hasattr(card, "loyalty") and isinstance(getattr(card, "loyalty", None), int):
-            card.loyalty = max(0, int(card.loyalty) - amount)
-            results["loyalty"] = int(card.loyalty)
-        elif hasattr(card, "counters") and isinstance(card.counters, dict):
-            cur = int(card.counters.get("loyalty", 0) or 0)
-            card.counters["loyalty"] = max(0, cur - amount)
-            results["loyalty"] = int(card.counters["loyalty"])
-    if "battle" in types:
-        if hasattr(card, "defense") and isinstance(getattr(card, "defense", None), int):
-            card.defense = max(0, int(card.defense) - amount)
-            results["defense"] = int(card.defense)
-        elif hasattr(card, "counters") and isinstance(card.counters, dict):
-            cur = int(card.counters.get("defense", 0) or 0)
-            card.counters["defense"] = max(0, cur - amount)
-            results["defense"] = int(card.counters["defense"])
+    for ptype, ckey in (("planeswalker", "loyalty"), ("battle", "defense")):
+        if ptype not in types:
+            continue
+        if hasattr(card, ckey) and isinstance(getattr(card, ckey, None), int):
+            before = int(getattr(card, ckey))
+            after = max(0, before - amount)
+            setattr(card, ckey, after)
+            results[ckey] = after
+            continue
+        counters = getattr(card, "counters", None)
+        if isinstance(counters, dict):
+            before = int(counters.get(ckey, 0) or 0)
+            after = max(0, before - amount)
+            counters[ckey] = after
+            results[ckey] = after
     return results
 
 

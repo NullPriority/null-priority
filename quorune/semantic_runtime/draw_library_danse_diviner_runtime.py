@@ -21,10 +21,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from ..characteristic_evaluation import type_parts
 from ..rules.p2_common import apnap_order
 from ..rules.random_selection import log_numeric_result, roll_fixed_die
-from .context import SemanticNodeError
+from .context import SemanticNodeError, shared_require_version_flag
+from ..characteristic_evaluation import effective_type_line, type_parts
+from .card_type_queries import is_creature_card_checked
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -65,39 +66,20 @@ P2_B4_13_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_ed11a9b8 as _card_by_ref
+from .card_lookup import card_by_ref_state_strict as _card_by_ref
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    eff = getattr(host_or_query, "_effective_card_data", None)
-    if callable(eff):
-        data = eff(card)
-        if isinstance(data, Mapping):
-            tl = data.get("type_line")
-            if isinstance(tl, str) and tl.strip():
-                return tl
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        tl = ann.get("type_line")
-        if isinstance(tl, str) and tl.strip():
-            return tl
-    printing = getattr(card, "printing", None)
-    if printing is not None:
-        tl = getattr(printing, "type_line", None)
-        if isinstance(tl, str) and tl.strip():
-            return tl
-    return ""
+    return effective_type_line(host_or_query, card)
+
+
 
 
 def _is_creature(host_or_query: Any, card: Any) -> bool:
-    tl = _card_type_line(host_or_query, card)
-    if not tl:
-        return False
-    types, _subtypes, _supertypes = type_parts(tl)
-    return "creature" in types
+    return is_creature_card_checked(host_or_query, card, type_line_fn=_card_type_line, type_parts_fn=type_parts)
 
 
 def _is_token(card: Any) -> bool:
@@ -215,7 +197,7 @@ def _roll_d20_for_spell(
     return roll_fixed_die(20, seed=seed, instruction_key=instruction_key, seat=seat)
 
 
-from .semantic_runtime_helpers_01 import shared_log_event_4de3b2dd as _log_event
+from .event_logging import log_sink_event_no_copy as _log_event
 
 
 # ---------------------------------------------------------------------------
@@ -330,8 +312,7 @@ def bind_p2_b4_13_effect(
     op = raw_effect.get("op")
     if op not in P2_B4_13_OPS:
         return None
-    if raw_effect.get("p2_b4_13_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b4_13_version for op={op!r}")
+    shared_require_version_flag(raw_effect, "p2_b4_13_version", op, op_label="op=", repr_op=True)
 
     actor = getattr(item, "controller", None)
     if type(actor) is not str or not actor:

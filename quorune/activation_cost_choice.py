@@ -17,6 +17,7 @@ from .replacement.immutable import FrozenMap, thaw_value
 
 
 _COMMON_WIRE_FIELDS = (("kind", "k"), ("count", "n"), ("zone", "z"))
+ANNOUNCED_ARTIFACT_TAP_KIND = "tap_announced_artifacts"
 _CARD_TYPE_WIRE_FIELD = ("card_type", "t")
 _ANOTHER_WIRE_FIELD = ("another", "other")
 _OPTIONAL_WIRE_FIELDS = (
@@ -89,6 +90,14 @@ class CostChoice:
             validate_announced_subtype_choice(self)
         elif self.kind == ANNOUNCED_HAND_DISCARD_KIND:
             validate_announced_hand_discard_choice(self)
+        elif self.kind == ANNOUNCED_ARTIFACT_TAP_KIND:
+            if (type(self.count) is not int or self.count != 0 or self.zone != "battlefield"
+                    or self.card_type != "artifact" or self.another is not True
+                    or any(v is not None for v in (
+                        self.predicate, self.counter_amount, self.tap_schema_version, self.return_schema_version,
+                        self.sacrifice_schema_version, self.predicate_union, self.count_parameter, self.sacrifice_name,
+                    ))):
+                raise ValueError("Announced tap requires the zero-minimum other-artifact choice")
         elif type(self.count) is not int or self.count < 1:
             raise ValueError("cost choice count must be a positive integer")
         if not isinstance(self.zone, str) or not self.zone.strip():

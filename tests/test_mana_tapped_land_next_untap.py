@@ -4,7 +4,6 @@ import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import unittest
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 import test_next_player_untap_restrictions as untap_fixture

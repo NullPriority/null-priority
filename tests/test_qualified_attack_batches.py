@@ -203,7 +203,7 @@ class QualifiedAttackBatchCompilerTests(unittest.TestCase):
             return (), ()
 
         host = SimpleNamespace(
-            state=SimpleNamespace(cards=cards, players={}), seats=seats,
+            state=SimpleNamespace(cards=cards, players={}, monarch=None), seats=seats,
             semantics=SimpleNamespace(programs_for_event=lambda event: ()),
             _next_ref=next_ref, _stable_runtime_id=lambda kind, ref: kind + ref,
             _dispatch_semantic_event=dispatch, _log=lambda *args, **kwargs: None,
@@ -395,7 +395,7 @@ class QualifiedAttackBatchCompilerTests(unittest.TestCase):
             for changed in ({"card": "late-entrant"}, {"defender": "V"},
                             {"attacked_recipient_logical_object_id": "W@2"},
                             {"defending_player": "C"}, {"controller": "D"}):
-                with self.subTest(changed=changed), self.assertRaises(ValueError):
+                with self.subTest(changed=changed, round_trip=snapshot is not event), self.assertRaises(ValueError):
                     qualified_attack_incarnations(source, condition, {**contexts[0], **changed})
             self.assertEqual(before, repr(contexts))
 
@@ -421,6 +421,7 @@ class QualifiedAttackBatchCompilerTests(unittest.TestCase):
             coverage.append("one_or_more_event_batch")
         return SimpleNamespace(
             key="on-source-attack", event=binding.event, active_zone=binding.active_zone,
+            provenance={},
             event_condition=binding.condition, coverage=tuple(coverage), capability_dependencies=binding.capabilities,
             effects=({"op": "draw", "player": "$controller", "count": 1, "private": True},),
             target_schema=None, cost_schema=None, handlers=(), trigger_limit=None,
@@ -552,7 +553,7 @@ class QualifiedAttackBatchCompilerTests(unittest.TestCase):
             condition = binding.condition
             for bad in ({"grouped": 1}, {"value": 1}, {"recipient_kind": "player"}, {"op": "ne"},
                         {"schema_version": True}, {"schema_version": 2}, {"optional": True}):
-                with self.subTest(bad=bad), self.assertRaises(ValueError):
+                with self.subTest(bad=bad, grouped=grouped), self.assertRaises(ValueError):
                     qualified_attack_batch_runtime_dependencies(SimpleNamespace(
                         **{**vars(program), "event_condition": {**condition, **bad}},
                     ))
@@ -564,7 +565,7 @@ class QualifiedAttackBatchCompilerTests(unittest.TestCase):
                 {"effects": ({**program.effects[0], "private": 1},)},
                 {"effects": ({**program.effects[0], "count": True},)},
             ):
-                with self.subTest(mutation=mutation), self.assertRaises(ValueError):
+                with self.subTest(mutation=mutation, grouped=grouped), self.assertRaises(ValueError):
                     qualified_attack_batch_runtime_dependencies(SimpleNamespace(**{**vars(program), **mutation}))
         for text in (
             "Whenever a battle is attacked, draw a card.",
@@ -631,7 +632,7 @@ class QualifiedAttackBatchCompilerTests(unittest.TestCase):
             return ()
 
         host = SimpleNamespace(
-            state=SimpleNamespace(cards=cards, players={}, active_player="A"), seats=seats,
+            state=SimpleNamespace(cards=cards, players={}, active_player="A", monarch=None), seats=seats,
             semantics=SimpleNamespace(programs_for_event=lambda event: (binding,) if event == DIRECT_PLAYER_ATTACK_EVENT else ()),
             _dispatch_semantic_event=dispatch, _log=lambda *args, **kwargs: None,
         )
@@ -712,13 +713,9 @@ class QualifiedAttackBatchCompilerTests(unittest.TestCase):
         self.assertEqual({},attack_characteristic_context(SimpleNamespace(state=SimpleNamespace(qualified_attack_facts_version=None)),None))
 
     def test_verified_batch_owner_withdrawal_keeps_singular_attack_control(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from capability_evidence_support import build_verified_capability_registry
         raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json');next(r for r in raw['capabilities'] if r['id']==CAPABILITY).update(status='blocked',blockers=['attack batch owner withdrawn'])
-        registry=CapabilityRegistry(raw);index=build_index(registry_value=raw,declaration_source=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json'),discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+        registry = build_verified_capability_registry(raw)
         self.assertNotEqual('exact',compile_oracle_card(query_record('Whenever you attack with two or more creatures with flying, draw a card.'),capability_registry=registry).status)
         self.assertEqual('exact',compile_oracle_card(query_record('Whenever a Dragon you control attacks, draw a card.'),capability_registry=registry).status)
 
@@ -752,7 +749,21 @@ class QualifiedAttackBatchNativeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'qualified-attack-batches.sqlite3'
-        build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
+        from fixture_db_support import verified_original_fixture, write_fixture_card_subset
+
+        fixtures = ROOT / "tests/fixtures"
+        original, _ = verified_original_fixture(
+            fixtures / "pinned-ci-backfill-part-01-cards.json", path.parent,
+            "Okoye, Mighty and Adored", "8fbfc5b1-2146-4d07-a5fe-5f025da31bd6",
+        )
+        support = [
+            original,
+            write_fixture_card_subset(fixtures, path.parent, "pinned-ci-backfill-part-01-cards.json",
+                                      {"Love on the Battlefield", "Odric, Master Tactician"}),
+            write_fixture_card_subset(fixtures, path.parent, "discard-result-negative-offset-cards.json",
+                                      {"Dakmor Salvage"}),
+        ]
+        build_fixture_database([*support, ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/power-toughness-switch-cards.json',
             ROOT/'tests/fixtures/precons-wave5-cards.json',
             ROOT/'tests/fixtures/qualified-attack-batch-cards.json',
@@ -932,8 +943,7 @@ class QualifiedAttackBatchNativeTests(unittest.TestCase):
                 pump = self.add(engine, "Giant Growth", zone="hand")
                 self.assert_closed(session, observer)
                 self.assert_closed(session, pump)
-                if version == 1:
-                    session.state.qualified_attack_facts_version = 1
+                session.state.qualified_attack_facts_version = version
                 self.assertEqual(version, session.state.qualified_attack_facts_version)
                 scenario.prepare_checkpoint(self, session, mana={"G": 1})
                 self.cast(session, "A", pump, [attacker.ref])
@@ -1269,3 +1279,704 @@ class QualifiedAttackBatchNativeTests(unittest.TestCase):
                     self.replay(hit, load=True)
             finally:
                 local_db.close()
+
+    def _monarch_combat_scene(self, *, seat="A", cast=False, blocker=False):
+        game = self.session(965203)
+        source = self.add(game.engine, "Okoye, Mighty and Adored", ref="warrior",
+                          zone="hand" if cast else "battlefield")
+        watched = self.add(game.engine, "Grizzly Bears", ref="watched", seat=seat)
+        watched.acquired_control_turn_count = -1
+        private = self.add(game.engine, "Unsummon", seat="D", zone="hand", ref="secret-bounce")
+        if blocker:
+            guard = self.add(game.engine, "Grizzly Bears", ref="guard", seat="B")
+        for oid in list(game.state.players["A"].zones["hand"])[4:]:
+            if oid != source.object_id:
+                game.engine.move_card(oid, "graveyard", reason="setup")
+        game.engine.become_monarch("B", reason="preexisting monarch")
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 2, "G": 1, "W": 1} if cast else None)
+        if cast:
+            self.cast(game, "A", source)
+            self.assertIsNone(self.resolve(game))
+            self.assertEqual("A", game.state.monarch)
+        self.until(game, lambda g: g.state.pending_decision.kind == "semantic.target")
+        self.assertEqual(("beginning_combat", ["pilot:A"]), (game.state.step, game.pending_principals()))
+        for actor, targets in (("C", [watched.ref]), ("A", []), ("A", [private.ref]),
+                               ("A", [watched.ref, source.ref])):
+            before = authoritative_state_hash(game.state), len(game.commands)
+            scenario.rejected_action(self, game.act, "pilot:" + actor, {"action_id": "choose", "targets": targets})
+            self.assertEqual(before, (authoritative_state_hash(game.state), len(game.commands)))
+        scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "targets": [watched.ref]})
+        return game, source, watched, private, guard if blocker else None
+
+    def _monarch_watches(self, game):
+        return [row for row in game.state.delayed_triggers if row.active and "watched_attack_on_monarch" in row.condition]
+
+    def _watch_one(self, game, watched):
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(1, game.state.cards[watched.object_id].counters["+1/+1"])
+        row, = self._monarch_watches(game)
+        self.assertEqual(watched.logical_object_id, row.condition["logical_object_id"])
+        self.assertFalse(row.once)
+        self.assertEqual(game.state.turn_sequence, row.expires_turn_sequence)
+        return row
+
+    def test_monarch_watch_source_and_binding(self):
+        import os
+        from scripts.build_test_database import export_fixture
+        from scripts.compact_ci_dependencies import read_card_fixture
+        from quorune.card_programs.adapters import compile_best_available_card_program
+        from quorune.card_programs.binding import bind_card_program_runtime
+        from quorune.semantics import SemanticRegistry
+
+        name = "Okoye, Mighty and Adored"
+        card = self.db.lookup(name)
+        self.assertEqual("8fbfc5b1-2146-4d07-a5fe-5f025da31bd6", card.oracle_id)
+        self.assertFalse(card.faces)
+        self.assertFalse(list(self.db.rulings(card)))
+        self.assertEqual("When Okoye enters, you become the monarch.\n"
+                         "At the beginning of combat on your turn, put a +1/+1 counter on target creature. "
+                         "Whenever that creature attacks the monarch this turn, it gains double strike and trample "
+                         "until end of turn.", card.oracle_text)
+        if "QUORUNE_PINNED_CARD_DB" in os.environ:
+            path = Path(os.environ["QUORUNE_PINNED_CARD_DB"])
+            self.assertTrue(path.is_file())
+            export = Path(self.temporary.name) / "monarch-watch.json"
+            export_fixture(path, export, [], [name])
+            exact = read_card_fixture(export)
+            compact = read_card_fixture(ROOT / "tests/fixtures/pinned-ci-backfill-part-01-cards.json")
+            for key in ("cards", "rulings"):
+                self.assertEqual(exact[key], [r for r in compact[key] if r["oracle_id"] == card.oracle_id])
+        options = dict(capability_registry=self.registry, capability_profile="commander_review")
+        ir = compile_oracle_card(card, **options)
+        self.assertEqual("exact", ir.status)
+        enter, combat = ir.faces[0].nodes
+        self.assertTrue(enter.lowerable and combat.lowerable)
+        self.assertEqual(("become-monarch-controller-v1", "combat-target-counter-watch-monarch-attack-v1"),
+                         (enter.template_id, combat.template_id))
+        self.assertEqual(["place_counters", "delayed_trigger"], [e["op"] for e in combat.effects])
+        self.assertEqual({"zones": ["battlefield"], "categories": ["permanent"], "types_any": ["creature"],
+                          "count": 1}, combat.target_schema)
+        program = compile_best_available_card_program(self.db, card, semantic_registry=SemanticRegistry(), **options)
+        binding = bind_card_program_runtime(program, capability_registry=self.registry, profile="commander_review")
+        self.assertTrue(binding["strict_capability_ready"], binding)
+        self.assertFalse(binding["blockers"])
+        self.assertEqual(2, len(binding["ability_bindings"]))
+        for changed in ("attacks a player", "attacks the monarch next turn", "blocks the monarch"):
+            text = card.oracle_text.replace("attacks the monarch", changed)
+            self.assertNotEqual("exact", compile_oracle_card(replace(card, oracle_text=text), **options).status)
+
+    def test_monarch_watch_paid_entry_and_foreign_target(self):
+        game, source, watched, _, _ = self._monarch_combat_scene(seat="C", cast=True)
+        row = self._watch_one(game, watched)
+        self.assertEqual(("A", source.object_id), (row.controller, row.source_object_id))
+        self.replay(game, load=True)
+
+    def test_monarch_watch_trample_strike_and_cleanup(self):
+        game, source, watched, private, guard = self._monarch_combat_scene(blocker=True)
+        row = self._watch_one(game, watched)
+        self.attack(game, [(watched, "B")])
+        item, = game.state.stack
+        self.assertEqual(row.ref, item.context["delayed_trigger_ref"])
+        self.assertFalse(item.targets)
+        for seat in "ABC":
+            public = json.dumps(game.packet("pilot:" + seat, full=True))
+            for hidden in (private.ref, watched.object_id, watched.logical_object_id, source.object_id):
+                self.assertNotIn(hidden, public)
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        granted = {"double strike", "trample"}
+        self.assertTrue(granted <= game.engine._combat_keywords(game.state.cards[watched.object_id]))
+        self.until(game, lambda g: g.state.pending_decision.kind == "combat.blockers")
+        scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "block", "blocks": {guard.ref: watched.ref}})
+        self.until(game, lambda g: g.state.pending_decision.kind == "combat.damage")
+        for lethal in (1, 2):
+            command = {"action_id": "assign_damage", "assignments": [
+                {"source": watched.ref, "target": guard.ref, "amount": lethal},
+                {"source": watched.ref, "target": "B", "amount": 3 - lethal}]}
+            before = authoritative_state_hash(game.state)
+            if lethal == 1:
+                scenario.rejected_action(self, game.act, "pilot:A", command)
+                self.assertEqual(before, authoritative_state_hash(game.state))
+            else:
+                scenario.accepted_action(self, game.act, "pilot:A", command)
+        self.until(game, lambda g: g.state.phase == "postcombat_main")
+        self.assertEqual(36, game.state.players["B"].life)
+        self.assertEqual("graveyard", game.state.cards[guard.object_id].zone)
+        self.assertEqual("A", game.state.monarch)
+        self.assertEqual(1, len(self._monarch_watches(game)))
+        self.until(game, lambda g: g.state.active_player != "A")
+        self.assertFalse(self._monarch_watches(game))
+        current = game.state.cards[watched.object_id]
+        self.assertFalse(granted.intersection(game.engine._combat_keywords(current)))
+        self.assertEqual(1, current.counters["+1/+1"])
+        self.replay(game, load=True)
+
+    def test_monarch_watch_declaration_time_and_source_loss(self):
+        for recipient in ("B", "C"):
+            with self.subTest(recipient=recipient):
+                game, source, watched, _, _ = self._monarch_combat_scene()
+                self._watch_one(game, watched)
+                game.engine.move_card(source.object_id, "graveyard", reason="source leaves")
+                game.engine.become_monarch("C", reason="before declaration")
+                self.checkpoint(game)
+                self.attack(game, [(watched, recipient)])
+                self.assertEqual(int(recipient == "C"), len(game.state.stack))
+                game.engine.become_monarch("B", reason="after declaration")
+                self.checkpoint(game)
+                if recipient == "C":
+                    self.assertIsNone(self.resolve(game))
+                keywords = game.engine._combat_keywords(game.state.cards[watched.object_id])
+                self.assertEqual(recipient == "C", "double strike" in keywords)
+                self.assertEqual(recipient == "C", "trample" in keywords)
+                self.replay(game, load=True)
+
+    def test_monarch_watch_returned_target(self):
+        for stage in ("before counter", "before declaration", "before grant"):
+            with self.subTest(stage=stage):
+                game, source, watched, _, _ = self._monarch_combat_scene()
+                if stage != "before counter":
+                    self._watch_one(game, watched)
+                if stage == "before grant":
+                    self.attack(game, [(watched, "B")])
+                    self.assertEqual(1, len(game.state.stack))
+                old = watched.logical_object_id
+                game.engine.move_card(watched.object_id, "exile", reason="leave")
+                game.engine.move_card(watched.object_id, "battlefield", reason="return")
+                current = game.state.cards[watched.object_id]
+                current.acquired_control_turn_count = -1
+                self.assertNotEqual(old, current.logical_object_id)
+                self.checkpoint(game)
+                if stage == "before declaration":
+                    self.attack(game, [(current, "B")])
+                    self.assertFalse(game.state.stack)
+                else:
+                    self.assertIsNone(self.resolve(game))
+                if stage == "before counter":
+                    self.assertFalse(self._monarch_watches(game))
+                current = game.state.cards[watched.object_id]
+                self.assertFalse(current.counters.get("+1/+1"))
+                self.assertFalse({"trample", "double strike"}.intersection(game.engine._combat_keywords(current)))
+                self.replay(game, load=True)
+
+    def test_monarch_watch_dependency_withdrawal(self):
+        from capability_evidence_support import build_verified_capability_registry
+        from quorune.rules.evidence_storage import read_evidence_document
+        from scripts.update_capability_evidence import discover_tests
+        from quorune.rules.delayed_counter_shapes import MONARCH_DEPENDENCIES
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+
+        game, source, _, _, _ = self._monarch_combat_scene()
+        card = self.db.by_oracle_id(source.oracle_id)
+        program, = [p for p in game.engine.semantics.programs_for_oracle(card.oracle_id) if p.event == "step.begin"]
+        profile = "commander_review"
+        registry = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
+        declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
+        known = set(discover_tests(ROOT).values())
+        baseline = build_verified_capability_registry(
+            registry, declaration_source=declarations, discovered_test_ids=known,
+        )
+        self.assertEqual((self.registry.fingerprint, self.registry.evidence_fingerprint),
+                         (baseline.fingerprint, baseline.evidence_fingerprint))
+        original = compile_oracle_card(card, capability_registry=self.registry, capability_profile=profile)
+        self.assertEqual("exact", original.status, original.material_residuals)
+        self.assertCountEqual(MONARCH_DEPENDENCIES, program.capability_dependencies)
+        current = bind_semantic_program_runtime(program, capability_registry=self.registry, profile=profile)
+        self.assertTrue(current["strict"], current["blockers"])
+        for key in MONARCH_DEPENDENCIES:
+            with self.subTest(key=key):
+                changed = deepcopy(registry)
+                row, = [item for item in changed["capabilities"] if item["id"] == key]
+                self.assertEqual(self.registry.capability(key), row)
+                self.assertEqual("trusted", row["status"])
+                row["status"] = "implemented"
+                withdrawn = build_verified_capability_registry(
+                    changed, declaration_source=declarations, discovered_test_ids=known,
+                )
+                self.assertNotEqual(withdrawn.evidence_fingerprint, self.registry.evidence_fingerprint)
+                ir = compile_oracle_card(card, capability_registry=withdrawn, capability_profile=profile)
+                self.assertNotEqual("exact", ir.status)
+                designation, delayed = ir.faces[0].nodes
+                self.assertFalse(delayed.exact)
+                blockers = {b for r in ir.material_residuals if r.residual_id in delayed.residual_ids
+                            for b in r.blockers}
+                self.assertIn(f"capability:status:{key}:implemented", blockers)
+                self.assertFalse(any("unverified" in b for b in blockers))
+                if key not in original.faces[0].nodes[0].capability_closure:
+                    self.assertTrue(designation.exact, ir.material_residuals)
+                kept = tuple(k for k in program.capability_dependencies if k != key)
+                closure = self.registry.closure(kept, profile=profile).to_dict()
+                self.assertTrue(closure["trusted"], closure)
+                omitted = replace(
+                    program, capability_dependencies=kept, capability_closure=closure,
+                    provenance={**program.provenance, "capability_closure_fingerprint": closure["fingerprint"]},
+                )
+                self.assertEqual(closure["fingerprint"], omitted.provenance["capability_closure_fingerprint"])
+                result = bind_semantic_program_runtime(omitted, capability_registry=self.registry, profile=profile)
+                self.assertFalse(result["strict"])
+                self.assertIn("capability:undeclared_runtime_dependency:" + key, result["blockers"])
+                self.assertNotIn("capability:closure_binding_mismatch", result["blockers"])
+                self.assertNotIn("capability:closure_untrusted", result["blockers"])
+        from quorune.ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+        from quorune.rules.delayed_counter_shapes import monarch_attack_dependencies
+
+        self.assertTrue(monarch_attack_dependencies(program))
+        for label, fields in (
+            ("current fragment", {"coverage": [c for c in program.coverage if c != CURRENT_ABILITY_FRAGMENT_COVERAGE]}),
+            ("granted child", {"provenance": {**program.provenance, "granted_only": True}}),
+            ("grant coverage", {"coverage": [*program.coverage, "granted_triggered_ability"]}),
+            ("trigger identity", {"ability_id": "spell:front"}),
+            ("template", {"provenance": {**program.provenance, "template_id": "wrong-template"}}),
+            ("destination", {"destination": "exile"}),
+            ("batch", {"coverage": [*program.coverage, "one_or_more_event_batch"]}),
+        ):
+            with self.subTest(event=program.event, field=label):
+                changed = replace(program, **fields)
+                with self.assertRaises(ValueError):
+                    monarch_attack_dependencies(changed)
+                self.assertFalse(bind_semantic_program_runtime(
+                    changed, capability_registry=self.registry, profile="commander_review")["strict"])
+
+        for bad in (replace(program, effects=program.effects[:1]),
+                    replace(program, effects=tuple(reversed(program.effects))),
+                    replace(program, effects=(program.effects[0], {"op": "delayed_trigger",
+                                                                   "watched_attack_on_monarch": True})),
+                    replace(program, target_schema={**program.target_schema, "controller_relation": "you"})):
+            self.assertFalse(bind_semantic_program_runtime(
+                bad, capability_registry=self.registry, profile="commander_review")["strict"])
+
+    def test_monarch_watch_malformed_and_mutation(self):
+        from quorune.rules.delayed_counter_shapes import validate_monarch_attack_item
+
+        game, _, watched, _, _ = self._monarch_combat_scene()
+        row = self._watch_one(game, watched)
+        for bad in ({"once": True}, {"expires_turn_sequence": row.created_turn_sequence + 1},
+                    {"condition": {**row.condition, "watched_attack_on_monarch": True}}):
+            with self.assertRaises(ValueError):
+                replace(row, **bad)
+        self.attack(game, [(watched, "B")])
+        item, = game.state.stack
+        with self.assertRaises(ValueError):
+            validate_monarch_attack_item(row, replace(item, context={**item.context, "declared_monarch": "C"}))
+        def witness():
+            current, _, creature, _, _ = self._monarch_combat_scene()
+            self._watch_one(current, creature)
+            self.attack(current, [(creature, "C")])
+            self.assertFalse(current.state.stack)
+        witness()
+        with patch("quorune.rules.attack_batches.attacks_current_monarch", return_value=True):
+            with self.assertRaises(AssertionError):
+                witness()
+
+    def test_monarch_watch_repeat_and_player_only(self):
+        game, source, watched, _, _ = self._monarch_combat_scene()
+        row = self._watch_one(game, watched)
+        game.engine.move_card(source.object_id, "graveyard", reason="remove later combat producer")
+        game.engine.turn_steps.schedule_extra_combat("A", source=source.ref)
+        self.checkpoint(game)
+        self.attack(game, [(watched, "B")])
+        first, = game.state.stack
+        self.assertEqual(row.ref, first.context["delayed_trigger_ref"])
+        self.until(game, lambda g: g.state.step == "end_combat" and not g.state.stack)
+        game.engine.become_monarch("C", reason="new defender")
+        current = game.state.cards[watched.object_id]
+        current.tapped = False
+        self.checkpoint(game)
+        self.attack(game, [(current, "C")])
+        second, = game.state.stack
+        self.assertEqual(row.ref, second.context["delayed_trigger_ref"])
+        self.assertNotEqual(first.ref, second.ref)
+        self.assertIsNone(self.resolve(game))
+        self.replay(game, load=True)
+
+        game, source, watched, _, _ = self._monarch_combat_scene()
+        self._watch_one(game, watched)
+        walker = self.add(game.engine, "Jace Beleren", seat="B")
+        walker.counters["loyalty"] = 3
+        other = self.add(game.engine, "Goblin Piker", ref="unwatched")
+        other.acquired_control_turn_count = -1
+        self.checkpoint(game)
+        self.attack(game, [(watched, walker.ref), (other, "B")])
+        self.assertFalse(game.state.stack)
+        self.replay(game, load=True)
+
+    def test_monarch_watch_foreign_turn(self):
+        game = self.session(965204)
+        source = self.add(game.engine, "Okoye, Mighty and Adored", seat="C")
+        # With no eligible attackers the engine skips the declaration decision.
+        self._ready_attackers(game, "Grizzly Bears")
+        scenario.prepare_checkpoint(self, game, source)
+        turn = game.state.turn_sequence
+        self.until(game, lambda g: g.state.turn_sequence != turn or g.state.stack
+                   or g.state.pending_decision.kind == "combat.attackers")
+        self.assertEqual((turn, "A"), (game.state.turn_sequence, game.state.active_player))
+        self.assertFalse(game.state.stack)
+        self.assertEqual(("combat.attackers", ["pilot:A"]),
+                         (game.state.pending_decision.kind, game.pending_principals()))
+        self.assertFalse(self._monarch_watches(game))
+        self.replay(game, load=True)
+
+    def _pair_scene(self, *, count=2, sources=1, seat="A", cast=False):
+        game = self.session(50860307)
+        enchantments = [
+            self.add(game.engine, "Love on the Battlefield", ref=f"pair-source-{i}",
+                     zone="hand" if cast else "battlefield", seat=seat)
+            for i in range(sources)
+        ]
+        creatures = [self.add(game.engine, "Grizzly Bears", ref=f"pair-bear-{i}") for i in range(count)]
+        for creature in creatures:
+            creature.acquired_control_turn_count = -1
+        return game, enchantments, creatures
+
+    def _declare_pair(self, game, enchantments, creatures, *, recipients=None):
+        casting = enchantments[0].zone == "hand"
+        scenario.prepare_checkpoint(self, game, *enchantments, mana={"C": 1, "U": 1, "R": 1} if casting else None)
+        if casting:
+            self.cast(game, "A", enchantments[0])
+            self.assertIsNone(self.resolve(game))
+        hand = len(game.state.players["A"].zones["hand"])
+        self.attack(game, list(zip(creatures, recipients or ["B"] * len(creatures), strict=True)))
+        return hand
+
+    def _pair_watches(self, game):
+        return [row for row in game.state.delayed_triggers if row.active and "declared_combat_counter" in row.condition]
+
+    def _has_strike(self, game, card):
+        return "first strike" in game.engine._combat_keywords(game.state.cards[card.object_id])
+
+    def test_attackpair_original_binding(self):
+        from common import resolve_pinned_card_db
+        from quorune.card_programs.adapters import compile_best_available_card_program
+        from quorune.card_programs.binding import bind_card_program_runtime
+        from quorune.rules.delayed_counter_shapes import PAIR_TEMPLATE, attack_pair_effects
+        from quorune.semantics import SemanticRegistry
+
+        db = CardDatabase(resolve_pinned_card_db())
+        self.addCleanup(db.close)
+        original = db.lookup("Love on the Battlefield")
+        self.assertEqual("645dbd86-fe30-4897-a3ca-633f07ec5b54", original.oracle_id)
+        self.assertEqual(self.db.lookup(original.name).oracle_text, original.oracle_text)
+        options = dict(capability_registry=self.registry, capability_profile="commander_review")
+        ir = compile_oracle_card(original, **options)
+        node, = ir.faces[0].nodes
+        self.assertEqual(("exact", "front:n1", PAIR_TEMPLATE), (ir.status, node.node_id, node.template_id))
+        self.assertTrue(node.lowerable)
+        self.assertEqual(original.oracle_text, original.oracle_text[node.span.start:node.span.end])
+        self.assertEqual(attack_pair_effects(), tuple(node.effects))
+        program = compile_best_available_card_program(db, original, semantic_registry=SemanticRegistry(), **options)
+        result = bind_card_program_runtime(program, capability_registry=self.registry, profile="commander_review")
+        self.assertTrue(result["strict_capability_ready"], result)
+        self.assertEqual([], result["blockers"])
+        self.assertEqual(1, len(result["ability_bindings"]))
+
+    def test_attackpair_grammar(self):
+        from quorune.compiler.qualified_attack_batches import qualified_attack_batch_binding_spec
+
+        text = self.db.lookup("Love on the Battlefield").oracle_text
+        for clause_index, altered in enumerate((text.split(". Whenever")[0] + ".", text.replace("then draw", "then you may draw"),
+                        text.replace("this combat", "this turn"), text.replace("exactly two", "at least two"),
+                        text.replace("those creatures gain", "draw a card, then those creatures gain")
+                            .replace(", then draw a card", ""))):
+            with self.subTest(clause_index=clause_index):
+                self.assertIsNone(qualified_attack_batch_binding_spec(altered))
+
+    def test_attackpair_renamed(self):
+        from quorune.rules.delayed_counter_shapes import PAIR_TEMPLATE
+
+        record = self.db.lookup("Love on the Battlefield")
+        for source in (replace(record, name="Declaration witness"),
+                       self.db.lookup("Tide Skimmer")):
+            ir = compile_oracle_card(source, capability_registry=self.registry, capability_profile="commander_review")
+            self.assertEqual("exact", ir.status)
+            self.assertEqual(source.name == "Declaration witness",
+                             any(node.template_id == PAIR_TEMPLATE for node in ir.faces[0].nodes))
+
+    def test_attackpair_positive_resolution(self):
+        game, sources, bodies = self._pair_scene(cast=True)
+        hand = self._declare_pair(game, sources, bodies)
+        self.assertEqual(1, self.trigger_count(game, sources[0]))
+        self.assertFalse(self._pair_watches(game))
+        self.assertIsNone(self.resolve(game))
+        self.assertTrue(all(self._has_strike(game, body) for body in bodies))
+        self.assertEqual(hand + 1, len(game.state.players["A"].zones["hand"]))
+        self.assertCountEqual([body.object_id for body in bodies],
+                              [row.condition["source_object_id"] for row in self._pair_watches(game)])
+        self.replay(game, load=True)
+
+    def test_attackpair_negative_boundary(self):
+        for size in (0, 1, 3):
+            with self.subTest(size=size):
+                game, sources, bodies = self._pair_scene(count=size)
+                if not bodies:
+                    self._ready_attackers(game, "Goblin Piker")
+                hand = self._declare_pair(game, sources, bodies)
+                if size == 3:
+                    game.engine.move_card(bodies[-1].object_id, "hand", reason="response")
+                self.assertEqual(0, self.trigger_count(game, sources[0]))
+                self.assertFalse(self._pair_watches(game))
+                self.assertFalse(any(self._has_strike(game, card) for card in bodies if card.zone == "battlefield"))
+                self.assertEqual(hand + int(size == 3), len(game.state.players["A"].zones["hand"]))
+
+    def test_attackpair_split_defenders(self):
+        for recipient in ("player", "walker", "battle"):
+            with self.subTest(recipient=recipient):
+                game, sources, bodies = self._pair_scene()
+                target = "C"
+                if recipient == "walker":
+                    walker = self.add(game.engine, "Jace Beleren", seat="C")
+                    walker.counters["loyalty"] = 3
+                    target = walker.ref
+                elif recipient == "battle":
+                    battle = self.add(game.engine, "Invasion of Zendikar")
+                    battle.battle_protector = "C"
+                    battle.counters["defense"] = 3
+                    target = battle.ref
+                self._declare_pair(game, sources, bodies, recipients=("B", target))
+                self.assertEqual(1, self.trigger_count(game, sources[0]))
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(2, len(self._pair_watches(game)))
+
+    def test_attackpair_entries(self):
+        from quorune.combat_relationship_state import AttackDeclarationAssignment, commit_attack_declaration
+
+        for count in (1, 2):
+            game, sources, bodies = self._pair_scene(count=count)
+            self._declare_pair(game, sources, bodies)
+            late = self.add(game.engine, "Goblin Piker", ref="late-token")
+            late.is_token = True
+            late.object_kind = "token"
+            assignment = AttackDeclarationAssignment(late.object_id, "B", "player", "B", None)
+            commit_attack_declaration(game.state.combat, game.state.cards, controller="A",
+                                      assignments=(assignment,), preserve_bands=True)
+            self.assertEqual(int(count == 2), self.trigger_count(game, sources[0]))
+            if count == 2:
+                self.assertIsNone(self.resolve(game))
+            self.assertFalse(self._has_strike(game, late))
+            self.assertNotIn(late.object_id, [row.condition["source_object_id"] for row in self._pair_watches(game)])
+
+    def test_attackpair_controller_and_incarnation(self):
+        game, sources, bodies = self._pair_scene(seat="B")
+        self._declare_pair(game, sources, bodies)
+        self.assertEqual(0, self.trigger_count(game, sources[0]))
+        game, sources, bodies = self._pair_scene()
+        bodies[0].is_token = True
+        bodies[0].object_kind = "token"
+        self._declare_pair(game, sources, bodies)
+        self.assertIsNone(self.resolve(game))
+        self.assertTrue(self._has_strike(game, bodies[0]))
+        self.assertIn(bodies[0].logical_object_id,
+                      [row.condition["source_logical_object_id"] for row in self._pair_watches(game)])
+
+    def test_attackpair_source_attacks(self):
+        from quorune.rules.attack_batches import attack_pair_condition, qualified_attack_incarnations
+
+        game, sources, bodies = self._pair_scene()
+        self._declare_pair(game, sources, bodies)
+        item, = game.state.stack
+        # The exact declaration predicate must include the source when it is itself an attacker.
+        condition = attack_pair_condition()["all"][1]
+        members = qualified_attack_incarnations(bodies[0], condition, item.context)
+        self.assertCountEqual([(card.ref, card.logical_object_id) for card in bodies], members)
+
+    def test_attackpair_no_target(self):
+        game, sources, bodies = self._pair_scene()
+        for card, keyword in zip(bodies, ("Shroud", "Hexproof"), strict=True):
+            card.temporary_keywords.append(keyword)
+        self._declare_pair(game, sources, bodies)
+        item, = game.state.stack
+        self.assertFalse(item.targets)
+        self.assertIsNone(self.resolve(game))
+        self.assertTrue(all(self._has_strike(game, body) for body in bodies))
+
+    def test_attackpair_order(self):
+        game, sources, bodies = self._pair_scene(sources=2)
+        hand = self._declare_pair(game, sources, bodies)
+        self.assertCountEqual([source.object_id for source in sources], [item.source_object_id for item in game.state.stack])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(hand + 2, len(game.state.players["A"].zones["hand"]))
+        self.assertEqual(4, len(self._pair_watches(game)))
+        self.replay(game, load=True)
+
+    def test_attackpair_countered(self):
+        game, sources, bodies = self._pair_scene()
+        hand = self._declare_pair(game, sources, bodies)
+        item, = game.state.stack
+        game.engine._counter_stack_item(item.ref, reason="counter triggered ability")
+        self.assertFalse(game.state.stack)
+        self.assertFalse(self._pair_watches(game))
+        self.assertEqual(hand, len(game.state.players["A"].zones["hand"]))
+        self.assertFalse(any(self._has_strike(game, card) for card in bodies))
+
+    def test_attackpair_partial(self):
+        game, sources, bodies = self._pair_scene()
+        hand = self._declare_pair(game, sources, bodies)
+        original = bodies[0].logical_object_id
+        game.engine.move_card(bodies[0].object_id, "exile", reason="blink")
+        game.engine.move_card(bodies[0].object_id, "battlefield", controller="A", reason="return")
+        self.assertNotEqual(original, game.state.cards[bodies[0].object_id].logical_object_id)
+        self.assertIsNone(self.resolve(game))
+        self.assertFalse(self._has_strike(game, bodies[0]))
+        self.assertTrue(self._has_strike(game, bodies[1]))
+        self.assertEqual(hand + 1, len(game.state.players["A"].zones["hand"]))
+        self.assertIn(original, [row.condition["source_logical_object_id"] for row in self._pair_watches(game)])
+
+    def test_attackpair_none(self):
+        game, sources, bodies = self._pair_scene()
+        hand = self._declare_pair(game, sources, bodies)
+        for card in bodies:
+            game.engine.move_card(card.object_id, "graveyard", reason="response")
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(hand + 1, len(game.state.players["A"].zones["hand"]))
+        self.assertFalse(any(card.counters for card in bodies))
+
+    def test_attackpair_source_loss(self):
+        game, sources, bodies = self._pair_scene()
+        hand = self._declare_pair(game, sources, bodies)
+        original = sources[0].logical_object_id
+        game.engine.move_card(sources[0].object_id, "graveyard", reason="response")
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(hand + 1, len(game.state.players["A"].zones["hand"]))
+        self.assertTrue(all(self._has_strike(game, card) for card in bodies))
+        self.assertEqual([("A", original)] * 2,
+                         [(row.controller, row.source_logical_object_id) for row in self._pair_watches(game)])
+
+    def _pair_pending_dredge(self):
+        game, sources, bodies = self._pair_scene()
+        dredger = self.add(game.engine, "Dakmor Salvage", zone="graveyard")
+        self.assert_closed(game, dredger)
+        self._declare_pair(game, sources, bodies)
+        self.assertEqual("draw.replacement", self.resolve(game).kind)
+        return game, bodies, dredger
+
+    def test_attackpair_strike_order(self):
+        game, bodies, _ = self._pair_pending_dredge()
+        self.assertTrue(all(self._has_strike(game, card) for card in bodies))
+        self.assertFalse(self._pair_watches(game))
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:B", {"action_id": "pass"}).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+
+    def test_attackpair_combat_steps(self):
+        game, sources, bodies = self._pair_scene()
+        blocker = self.add(game.engine, "Grizzly Bears", seat="B", ref="defending-bear")
+        self._declare_pair(game, sources, bodies)
+        self.assertIsNone(self.resolve(game))
+        self.until(game, lambda current: current.state.pending_decision is not None
+                   and current.state.pending_decision.kind == "combat.blockers")
+        scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "block",
+                                                           "blocks": {blocker.ref: bodies[0].ref}})
+        self.until(game, lambda current: current.state.phase == "postcombat_main")
+        self.assertEqual("graveyard", game.state.cards[blocker.object_id].zone)
+        self.assertEqual("battlefield", game.state.cards[bodies[0].object_id].zone)
+        self.assertEqual(0, game.state.cards[bodies[0].object_id].counters.get("+1/+1", 0))
+        self.assertEqual(1, game.state.cards[bodies[1].object_id].counters.get("+1/+1", 0))
+
+    def test_attackpair_cleanup(self):
+        game, sources, bodies = self._pair_scene(count=1)
+        bodies.extend(self._ready_attackers(game, "Odric, Master Tactician"))
+        self.assertTrue(self._has_strike(game, bodies[1]))
+        # Keep the post-draw hand below the cleanup discard threshold.
+        for oid in list(game.state.players["A"].zones["hand"])[4:]:
+            game.engine.move_card(oid, "graveyard", reason="setup")
+        self._declare_pair(game, sources, bodies)
+        self.until(game, lambda current: current.state.phase == "postcombat_main")
+        self.assertTrue(all(self._has_strike(game, card) for card in bodies))
+        self.assertFalse(self._pair_watches(game))
+        self.until(game, lambda current: current.state.active_player != "A")
+        self.assertFalse(self._has_strike(game, bodies[0]))
+        self.assertTrue(self._has_strike(game, bodies[1]))
+
+    def test_attackpair_draw_once(self):
+        from quorune.drawing.restrictions import drawn_this_turn
+
+        for block in (True, False):
+            game, sources, bodies = self._pair_scene()
+            blockers = [self.add(game.engine, "Grizzly Bears", seat="B", ref=f"block-{i}") for i in range(2)]
+            self._declare_pair(game, sources, bodies)
+            self.assertIsNone(self.resolve(game))
+            self.until(game, lambda g: g.state.pending_decision is not None
+                       and g.state.pending_decision.kind == "combat.blockers")
+            assignments = {b.ref: a.ref for b, a in zip(blockers, bodies, strict=True)} if block else {}
+            scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "block", "blocks": assignments})
+            self.until(game, lambda current: current.state.phase == "postcombat_main")
+            self.assertEqual(1, drawn_this_turn(game.engine, "A"))
+            self.assertEqual([int(not block)] * 2,
+                             [game.state.cards[c.object_id].counters.get("+1/+1", 0) for c in bodies])
+
+    def test_attackpair_draw_replacement(self):
+        from quorune.drawing.restrictions import drawn_this_turn
+
+        game, bodies, dredger = self._pair_pending_dredge()
+        game = self.replay(game, load=True)
+        options = game.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
+        choice, = [option for option in options if "Dredge" in option["label"]]
+        scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": choice["id"]})
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("hand", game.state.cards[dredger.object_id].zone)
+        self.assertEqual(0, drawn_this_turn(game.engine, "A"))
+        self.assertEqual(2, len(self._pair_watches(game)))
+        self.until(game, lambda current: current.state.phase == "postcombat_main")
+        self.assertTrue(all(game.state.cards[card.object_id].counters.get("+1/+1") == 1 for card in bodies))
+        self.replay(game, load=True)
+
+    def test_attackpair_empty_library(self):
+        game, sources, bodies = self._pair_scene()
+        for oid in list(game.state.players["A"].zones["library"]):
+            game.engine.move_card(oid, "graveyard", reason="empty library")
+        self._declare_pair(game, sources, bodies)
+        self.assertEqual(1, self.trigger_count(game, sources[0]))
+        self.resolve(game)
+        self.assertNotIn("A", game.state.active_seats())
+
+    def test_attackpair_dependency_withdrawal(self):
+        from capability_registry_support import registry_downgrading, registry_without_cap
+        from quorune.rules.delayed_counter_shapes import PAIR_CAPABILITY, PAIR_DEPENDENCIES
+        from runtime_assertion_support import assert_p2_wire_fail_closed_without_caps
+
+        original = self.db.lookup("Love on the Battlefield")
+        assert_p2_wire_fail_closed_without_caps(
+            self, [(original.name, original, PAIR_CAPABILITY)],
+            ROOT / "quorune/rules/capability-registry.json",
+            compile_fn=compile_oracle_card, registry_without_cap_fn=registry_without_cap, assert_residuals=True,
+        )
+        # Keep shared registry rows and their aggregate references intact while withdrawing trust.
+        for dep in PAIR_DEPENDENCIES:
+            with self.subTest(dependency=dep):
+                registry = registry_downgrading(dep, verified_fingerprint=self.registry.evidence_fingerprint)
+                ir = compile_oracle_card(original, capability_registry=registry, capability_profile="commander_review")
+                self.assertNotEqual("exact", ir.status)
+                blockers = {item for residual in ir.material_residuals for item in residual.blockers}
+                self.assertIn(f"capability:status:{dep}:implemented", blockers)
+
+    def test_attackpair_bypass(self):
+        from quorune.rules.delayed_counter_shapes import attack_pair_effects
+
+        game, sources, bodies = self._pair_scene()
+        self._declare_pair(game, sources, bodies)
+        for command in ({"action_id": "effect", "effect": attack_pair_effects()[0]},
+                        {"action_id": "trigger", "source": sources[0].ref, "effects": list(attack_pair_effects())}):
+            before = authoritative_state_hash(game.state), len(game.commands)
+            scenario.rejected_action(self, game.act, game.pending_principals()[0], command)
+            self.assertEqual(before, (authoritative_state_hash(game.state), len(game.commands)))
+
+    def test_attackpair_privacy_rollback_replay(self):
+        game, sources, bodies = self._pair_scene(cast=True)
+        bodies[0].temporary_keywords.append("Double strike")
+        self._declare_pair(game, sources, bodies)
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.until(game, lambda current: current.state.phase == "postcombat_main")
+        self.assertEqual([2, 1], [game.state.cards[body.object_id].counters.get("+1/+1", 0) for body in bodies])
+        self.assertFalse(self._pair_watches(game))
+        self.replay(game, load=True)
+
+    def test_attackpair_visibility(self):
+        game, sources, bodies = self._pair_scene()
+        self._declare_pair(game, sources, bodies)
+        self.assertIsNone(self.resolve(game))
+        drawn = game.state.cards[game.state.players["A"].zones["hand"][-1]].ref
+        for current in (game, self.replay(game, load=True)):
+            self.assertIn(drawn, json.dumps(current.packet("pilot:A", full=True)))
+            for principal in ("pilot:B", "pilot:C", "pilot:D", "spectator"):
+                packet = json.dumps(current.packet(principal, full=True))
+                self.assertNotIn(drawn, packet)
+                self.assertNotIn("declared_attack_pair", packet)

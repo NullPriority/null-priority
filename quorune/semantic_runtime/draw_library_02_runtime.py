@@ -15,28 +15,39 @@ from ..cast_lifecycles import (
     FIXED_CAST_LIFECYCLE_CONTEXT_FIELD,
     FixedCastLifecycleKind,
     FixedCastLifecycleSpec,
-    escape_other_card_cost_descriptor,
 )
 from ..mana import mana_cost_to_vector
-from ..replacement.immutable import FrozenMap, thaw_value
 from ..util import stable_json
-from .context import ReadOnlyHandlerContext, SemanticNodeError
+from .context import (
+    ReadOnlyHandlerContext,
+    SemanticNodeError,
+    shared_player_stats,
+    shared_resolve_state_player,
+)
 from .intents import IntentPlan
-from ..characteristic_evaluation import type_parts
 from ..rules.die_roll_occurrence import FixedDieRollOccurrence, plan_fixed_die_roll
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
-from .semantic_runtime_helpers_02 import shared_game_seed_93ed2d1b as _game_seed
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
-from .semantic_runtime_helpers_01 import shared_card_record_for_1d70c5ca as _card_record_for
-from .semantic_runtime_helpers_02 import shared_card_type_line_e0a3a392 as _card_type_line
-from .semantic_runtime_helpers_03 import shared_card_types_and_subtypes_4639e64a as _card_types_and_subtypes
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_789c30e6 as _ensure_stats_list
-from .semantic_runtime_helpers_03 import shared_log_event_1bf4bccd as _log_event
-from .semantic_runtime_helpers_02 import shared_draw_one_card_dcb33937 as _draw_one_card
-from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
-from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
+from .state_access import resolve_state as _resolve_state
+from .state_access import current_turn_sequence_strict as _current_turn_sequence
+from .state_access import resolve_state as shared_resolve_state_87928090
+
+
+from .card_value_helpers import game_seed_from_state_config as _shared_game_seed_from_state_config
+
+
+def _game_seed(host_or_query: Any) -> int:
+    return _shared_game_seed_from_state_config(host_or_query)
+
+
+from .card_lookup import card_by_ref as _card_by_ref
+from .card_type_queries import card_types_and_subtypes_with_added as _card_types_and_subtypes
+from .state_mutators import ensure_stats_list as _ensure_stats_list
+from .event_logging import log_event_main1_strict as _log_event
+from .card_movement import draw_one_card_bool as _draw_one_card
+from .effect_source_binding import bind_controller_source_fields as _bind_source_fields
+from .stack_item_queries import require_current_resolving_item as _require_current_resolving_item
+from .stack_item_queries import stack_source_ids as _source_ids
+from .zone_target_queries import plan_single_d20_roll as shared_plan_single_d20_roll
 
 
 # === p2_b1_19_runtime ===
@@ -306,23 +317,6 @@ def validate_locker_escape_option(
 # ---------------------------------------------------------------------------
 # Stack-effect binding hook (called from stack_effect_binding.py)
 # ---------------------------------------------------------------------------
-
-
-def _source_ids(host: Any, item: Any) -> tuple[str | None, str | None]:
-    src_oid = item.source_object_id
-    src_lid = (
-        item.context.get("source_logical_object_id")
-        if isinstance(item.context, Mapping)
-        else None
-    )
-    if not src_lid and src_oid:
-        source_card = host.state.cards.get(src_oid)
-        if source_card is not None:
-            src_lid = source_card.logical_object_id
-    return (
-        src_oid if isinstance(src_oid, str) and src_oid else None,
-        src_lid if isinstance(src_lid, str) and src_lid else None,
-    )
 
 
 def _dispersal_opponent_order(host: Any, controller: str) -> list[str]:
@@ -969,10 +963,8 @@ def has_qualifying_damage_this_turn(
     state = _resolve_state(host_or_query)
     tseq = _current_turn_sequence(state) if turn_sequence is None else int(turn_sequence)
     pstate = (getattr(state, "players", None) or {}).get(controller)
-    if pstate is None:
-        return False
-    stats = getattr(pstate, "stats", None)
-    if not isinstance(stats, Mapping):
+    stats = shared_player_stats(pstate)
+    if stats is None:
         return False
     history = stats.get(AEGAR_DAMAGE_HISTORY_KEY)
     if not isinstance(history, list):
@@ -1047,19 +1039,10 @@ def arcane_investigator_roll(
     stack_ref: str = "",
 ) -> FixedDieRollOccurrence:
     """Deterministically roll a single d20 for Arcane Investigator."""
-    state = _resolve_state(host_or_query)
-    turn_seq = _current_turn_sequence(state)
-    seed = _game_seed(host_or_query)
-    instruction_key = (
-        f"p2_b7_06:arcane_investigator:{source_ref}:{turn_seq}:{stack_ref}"
-    )
-    return plan_fixed_die_roll(
-        20,
-        seed=seed,
-        instruction_key=instruction_key,
-        seat=actor,
-        rolls=1,
-        ignore_lowest=0,
+    return shared_plan_single_d20_roll(
+        host_or_query, actor=actor, source_ref=source_ref, stack_ref=stack_ref,
+        key_prefix="p2_b7_06:arcane_investigator", resolve_state_fn=_resolve_state,
+        turn_sequence_fn=_current_turn_sequence, game_seed_fn=_game_seed, plan_die_roll_fn=plan_fixed_die_roll,
     )
 
 
@@ -1080,8 +1063,7 @@ def arcane_investigator_top_refs(
     count: int = 3,
 ) -> tuple[str, ...]:
     """Return up to ``count`` top library card refs in top-to-bottom order."""
-    state = _resolve_state(host_or_query)
-    pstate = (getattr(state, "players", None) or {}).get(controller)
+    state, pstate = shared_resolve_state_player(host_or_query, controller, _resolve_state)
     if pstate is None or count <= 0:
         return ()
     library = pstate.zones.get("library") or ()
@@ -1286,37 +1268,36 @@ def execute_p2_b7_06_intent(sink: Any, intent: Any) -> tuple[str, dict[str, Any]
 # Stack effect binding
 # ---------------------------------------------------------------------------
 
-def bind_p2_b7_06_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in P2_B7_06_OPS:
-        return None
-    controller, source_ref, bound = _bind_source_fields(item, raw_effect, op)
+def _make_bind_p2_b7_06_effect():
+    from .op_guarded_effect_binder import (
+        OpBindRule,
+        from_fields_binder,
+        make_declarative_op_effect_binder,
+    )
 
-    item_ctx = getattr(item, "context", None)
-    if isinstance(item_ctx, Mapping):
-        if op == AEGAR_OP:
-            for key in (
-                "victim_ref",
-                "victim_controller",
-                "victim_types",
-                "excess_amount",
-                "damage_source_ref",
-                "damage_source_controller",
-                "damage_source_is_spell",
-                "damage_source_subtypes",
-                "qualifying_damage",
-            ):
-                if key not in bound and key in item_ctx:
-                    bound[key] = item_ctx[key]
-        elif op == ARCANE_INVESTIGATOR_OP:
-            if "d20_roll_override" not in bound and "d20_roll_override" in item_ctx:
-                bound["d20_roll_override"] = item_ctx["d20_roll_override"]
+    return make_declarative_op_effect_binder(
+        P2_B7_06_OPS,
+        from_fields_binder(_bind_source_fields),
+        {
+            AEGAR_OP: OpBindRule(
+                copy_context_keys=(
+                    "victim_ref",
+                    "victim_controller",
+                    "victim_types",
+                    "excess_amount",
+                    "damage_source_ref",
+                    "damage_source_controller",
+                    "damage_source_is_spell",
+                    "damage_source_subtypes",
+                    "qualifying_damage",
+                )
+            ),
+            ARCANE_INVESTIGATOR_OP: OpBindRule(copy_context_keys=("d20_roll_override",)),
+        },
+    )
 
-    return bound
+
+bind_p2_b7_06_effect = _make_bind_p2_b7_06_effect()
 
 
 __all__ = [

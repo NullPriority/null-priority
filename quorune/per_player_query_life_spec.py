@@ -7,7 +7,7 @@ from .query_effect_amount_model import PublicQueryAmountSpec,PublicQueryAmountEr
 from .creature_subtypes import canonical_creature_subtype
 from .live_battlefield_quantity_model import LiveBattlefieldQuantitySpec
 from .object_predicate import ObjectQuerySpec, PermanentStatePredicateSpec
-import _quorune_rules_native as _native_codecs
+from .native_rules import native as _native_codecs
 
 
 PER_PLAYER_QUERY_LIFE_KIND='per_player_public_query_life_loss_amount'

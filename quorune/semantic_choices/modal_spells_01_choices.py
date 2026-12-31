@@ -33,10 +33,18 @@ from ..semantic_runtime.modal_spells_brimaz_dromoka_runtime import (
 )
 from .model import (
     ObjectChoice,
+    ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    intent_completion,
+    reject_auto_continue_response,
+    requested_preparation,
+    shared_actor_source_fallback,
+    shared_unpack_continuation_actor,
+    shared_validate_version_and_actor,
 )
 from ..semantic_runtime.modal_spells_manhole_mikey_runtime import (
     MANHOLE_MISSILE_CAPABILITY,
@@ -55,7 +63,6 @@ from ..semantic_runtime.modal_spells_manhole_mikey_runtime import (
     MIKEY_MONA_COUNTERS_PICK_OP,
     MIKEY_MONA_ETB_HANDLER_ID,
     MIKEY_MONA_ETB_OP,
-    MIKEY_MONA_MODE_BOTH,
     MIKEY_MONA_MODE_COUNTERS,
     MIKEY_MONA_MODE_REGROW,
     MIKEY_MONA_NAME,
@@ -75,10 +82,11 @@ from ..semantic_runtime.modal_spells_manhole_mikey_runtime import (
     legal_hand_card_refs,
     legal_in_game_players,
 )
-from .model import (
-    ScalarChoice,
+from .response_extraction import (
+    shared_extract_optional_ref_strict_for_keys,
+    shared_extract_scalar_for_keys,
+    shared_extract_single_ref_for_keys,
 )
-from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 # === p2_b3_20_choices ===
@@ -131,11 +139,7 @@ class BrimazIncubateChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_80",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b3_20_version") != 1:
-            raise SemanticChoiceError("Brimaz incubate effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Brimaz incubate requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b3_20_version", "Brimaz incubate effect version is invalid", "Brimaz incubate requires a valid actor")
         amount = max(0, int(effect.get("_mana_value", 0) or 0))
         source_ref = str(effect.get("_source_ref") or BRIMAZ_NAME)
         return automatic_preparation(
@@ -149,14 +153,8 @@ class BrimazIncubateChoiceHandler:
             reason=f"{BRIMAZ_NAME}: incubate {amount}.",
         )
 
-    def complete(
-        self,
-        continuation: Any,
-        response: Mapping[str, Any],
-        query: Any,
-    ) -> SemanticChoiceCompletion:
-        del continuation, response, query
-        raise SemanticChoiceError("Brimaz incubate auto-continues and takes no selection")
+    def complete(self, continuation: Any, response: Mapping[str, Any], query: Any) -> SemanticChoiceCompletion:
+        reject_auto_continue_response("Brimaz incubate auto-continues and takes no selection")
 
 
 # ---------------------------------------------------------------------------
@@ -184,11 +182,7 @@ class BrimazProliferateChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_80",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b3_20_version") != 1:
-            raise SemanticChoiceError("Brimaz proliferate effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Brimaz proliferate requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b3_20_version", "Brimaz proliferate effect version is invalid", "Brimaz proliferate requires a valid actor")
         candidates = _eligible_counter_permanents(context.query)
         if not candidates:
             return automatic_preparation(
@@ -227,9 +221,7 @@ class BrimazProliferateChoiceHandler:
         response: Mapping[str, Any],
         query: Any,
     ) -> SemanticChoiceCompletion:
-        del query
-        effect = continuation.effect
-        actor = effect.get("_actor")
+        effect, actor = shared_unpack_continuation_actor(continuation, query)
         candidates = effect.get("_candidates")
         if (
             effect.get("p2_b3_20_version") != 1
@@ -297,11 +289,7 @@ class DromokasCommandChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_80",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b3_20_version") != 1:
-            raise SemanticChoiceError("Dromoka's Command effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Dromoka's Command requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b3_20_version", "Dromoka's Command effect version is invalid", "Dromoka's Command requires a valid actor")
         raw_modes = tuple(str(m) for m in (effect.get("_modes") or ()))
         if len(raw_modes) != 2 or len(set(raw_modes)) != 2 or any(m not in DROMOKAS_MODE_ORDER for m in raw_modes):
             raise SemanticChoiceError(
@@ -369,9 +357,7 @@ class DromokasCommandChoiceHandler:
         response: Mapping[str, Any],
         query: Any,
     ) -> SemanticChoiceCompletion:
-        del query
-        effect = continuation.effect
-        actor = effect.get("_actor")
+        effect, actor = shared_unpack_continuation_actor(continuation, query)
         raw_modes = tuple(str(m) for m in (effect.get("_modes") or ()))
         candidates = effect.get("_enchantment_candidates")
         if (
@@ -429,14 +415,8 @@ class DromokasCommandModeDescriptorChoiceHandler:
             reason=f"{DROMOKAS_COMMAND_NAME}: mode descriptor executed via modal handler.",
         )
 
-    def complete(
-        self,
-        continuation: Any,
-        response: Mapping[str, Any],
-        query: Any,
-    ) -> SemanticChoiceCompletion:
-        del continuation, response, query
-        raise SemanticChoiceError("Dromoka's Command mode descriptor takes no selection")
+    def complete(self, continuation: Any, response: Mapping[str, Any], query: Any) -> SemanticChoiceCompletion:
+        reject_auto_continue_response("Dromoka's Command mode descriptor takes no selection")
 
 
 P2_B3_20_CHOICE_HANDLERS: tuple[Any, ...] = (
@@ -464,59 +444,25 @@ P2_B3_20_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 # === p2_b5_40_choices ===
 def _extract_single_ref(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, (list, tuple)):
-        if len(response) == 1 and isinstance(response[0], str):
-            return response[0]
-        if len(response) == 0:
-            return ""
-    if isinstance(response, Mapping):
-        for key in (
-            field_name,
-            "target_ref",
-            "card_ref",
-            "creature_ref",
-            "object_ref",
-            "selected_ref",
-            "selected_refs",
-            "target_refs",
-            "refs",
-        ):
-            if key in response:
-                return _extract_single_ref(response[key], field_name)
-    raise SemanticChoiceError(f"Unsupported single-ref response: {type(response).__name__}")
+    return shared_extract_single_ref_for_keys(
+        response, field_name,
+        ('target_ref', 'card_ref', 'creature_ref', 'object_ref', 'selected_ref', 'selected_refs', 'target_refs', 'refs'),
+        allow_empty_list=True,
+    )
 
 
 def _extract_optional_ref(response: Any, field_name: str) -> str:
-    if response is None:
-        return ""
-    if isinstance(response, str):
-        return response
-    if isinstance(response, (list, tuple)):
-        if len(response) == 0:
-            return ""
-        if len(response) == 1 and isinstance(response[0], str):
-            return response[0]
-    if isinstance(response, Mapping):
-        if response.get("decline"):
-            return ""
-        for key in (field_name, "card_ref", "object_ref", "selected_ref", "selected_refs", "refs"):
-            if key in response:
-                return _extract_optional_ref(response[key], field_name)
-    raise SemanticChoiceError(f"Unsupported optional-ref response: {type(response).__name__}")
+    return shared_extract_optional_ref_strict_for_keys(
+        response, field_name, ('card_ref', 'object_ref', 'selected_ref', 'selected_refs', 'refs'), empty_value='',
+        check_decline_truthy=True, error_template='Unsupported optional-ref response: {type}',
+    )
 
 
 def _extract_scalar_value(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, Mapping):
-        for key in (field_name, "value", "choice", "mode", "option", "target_player"):
-            if key in response:
-                val = response[key]
-                if isinstance(val, str):
-                    return val
-    raise SemanticChoiceError(f"Unsupported scalar choice response: {type(response).__name__}")
+    return shared_extract_scalar_for_keys(
+        response, field_name, ('value', 'choice', 'mode', 'option', 'target_player'),
+        error_template='Unsupported scalar choice response: {type}',
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -549,8 +495,7 @@ class ManholeMissileChoiceHandler:
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
         if effect.get("p2_b5_40_version") != 1:
             raise SemanticChoiceError(f"Unsupported p2_b5_40_version for {MANHOLE_MISSILE_NAME}")
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         damage = int(effect.get("damage", MANHOLE_MISSILE_DAMAGE))
         turn_seq = int(effect.get("turn_sequence", _current_turn_sequence(context)))
         legal = tuple(
@@ -614,8 +559,7 @@ class ManholeMissileChoiceHandler:
     ) -> SemanticChoiceCompletion:
         if effect.get("p2_b5_40_version") != 1:
             raise SemanticChoiceError(f"Unsupported p2_b5_40_version for {MANHOLE_MISSILE_NAME}")
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         damage = int(effect.get("damage", MANHOLE_MISSILE_DAMAGE))
         turn_seq = int(effect.get("turn_sequence", _current_turn_sequence(context)))
         legal = set(
@@ -679,8 +623,7 @@ class ManholeMissileTuckChoiceHandler:
                 continuation_effect=None,
                 reason="target_fizzled_skip_tuck_draw",
             )
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         target_ref = str(effect.get("target_ref") or "")
         turn_seq = int(effect.get("turn_sequence", _current_turn_sequence(context)))
         legal = tuple(
@@ -736,8 +679,7 @@ class ManholeMissileTuckChoiceHandler:
     ) -> SemanticChoiceCompletion:
         if effect.get("p2_b5_40_version") != 1:
             raise SemanticChoiceError(f"Unsupported p2_b5_40_version for {MANHOLE_MISSILE_NAME}")
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         turn_seq = int(effect.get("turn_sequence", _current_turn_sequence(context)))
         legal = set(
             effect.get("legal_hand_refs")
@@ -782,8 +724,7 @@ class MikeyMonaEtbChoiceHandler:
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
         if effect.get("p2_b5_40_version") != 1:
             raise SemanticChoiceError(f"Unsupported p2_b5_40_version for {MIKEY_MONA_NAME}")
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         turn_seq = int(effect.get("turn_sequence", _current_turn_sequence(context)))
         players = tuple(
             effect.get("legal_players")
@@ -834,8 +775,7 @@ class MikeyMonaEtbChoiceHandler:
     ) -> SemanticChoiceCompletion:
         if effect.get("p2_b5_40_version") != 1:
             raise SemanticChoiceError(f"Unsupported p2_b5_40_version for {MIKEY_MONA_NAME}")
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         turn_seq = int(effect.get("turn_sequence", _current_turn_sequence(context)))
         players = tuple(
             effect.get("legal_players")
@@ -920,8 +860,7 @@ class MikeyMonaCountersChoiceHandler:
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
         if effect.get("p2_b5_40_version") != 1:
             raise SemanticChoiceError(f"Unsupported p2_b5_40_version for {MIKEY_MONA_NAME}")
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         counter_count = int(effect.get("counter_count", MIKEY_MONA_COUNTER_COUNT))
         excluded = tuple(str(s) for s in (effect.get("excluded_players") or ()) if s)
         chain_regrow = bool(effect.get("chain_regrow", False))
@@ -980,8 +919,7 @@ class MikeyMonaCountersChoiceHandler:
     ) -> SemanticChoiceCompletion:
         if effect.get("p2_b5_40_version") != 1:
             raise SemanticChoiceError(f"Unsupported p2_b5_40_version for {MIKEY_MONA_NAME}")
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         counter_count = int(effect.get("counter_count", MIKEY_MONA_COUNTER_COUNT))
         excluded = tuple(str(s) for s in (effect.get("excluded_players") or ()) if s)
         chain_regrow = bool(effect.get("chain_regrow", False))
@@ -1168,8 +1106,7 @@ class MikeyMonaRegrowChoiceHandler:
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
         if effect.get("p2_b5_40_version") != 1:
             raise SemanticChoiceError(f"Unsupported p2_b5_40_version for {MIKEY_MONA_NAME}")
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         excluded = tuple(str(s) for s in (effect.get("excluded_players") or ()) if s)
         turn_seq = int(effect.get("turn_sequence", _current_turn_sequence(context)))
         legal_players = tuple(
@@ -1224,8 +1161,7 @@ class MikeyMonaRegrowChoiceHandler:
     ) -> SemanticChoiceCompletion:
         if effect.get("p2_b5_40_version") != 1:
             raise SemanticChoiceError(f"Unsupported p2_b5_40_version for {MIKEY_MONA_NAME}")
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         excluded = tuple(str(s) for s in (effect.get("excluded_players") or ()) if s)
         turn_seq = int(effect.get("turn_sequence", _current_turn_sequence(context)))
         legal_players = set(

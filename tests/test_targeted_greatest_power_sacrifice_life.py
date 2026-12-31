@@ -22,6 +22,8 @@ from quorune.replacement.immutable import thaw_value
 from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database, read_card_fixture
 from test_controller_creature_keyword_absence import register_card
+from tests.engine_card_fixture_support import bind_witness_methods
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 PROFILE = "commander_review"
@@ -32,8 +34,8 @@ SACRIFICE = "choice.affected_player.fixed_sacrifice"
 LIFE = "life.change.effect"
 
 
+@bind_witness_methods(OptionalResultFollowupFixture, "cast_face")
 class TargetedGreatestPowerSacrificeLifeTests(InheritedNativeFixture, unittest.TestCase):
-    cast_face = OptionalResultFollowupFixture.cast_face
 
     @classmethod
     def setUpClass(cls):
@@ -121,9 +123,7 @@ class TargetedGreatestPowerSacrificeLifeTests(InheritedNativeFixture, unittest.T
         return set(row["options"])
 
     def _reject(self, game, seat, command):
-        before = authoritative_state_hash(game.state)
-        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, command)
 
     def _prepare_consume(self, game, card, *, target="B"):
         scenario.prepare_checkpoint(self, game, card, mana={"C": 2, "W": 1, "B": 1})
@@ -241,10 +241,9 @@ class TargetedGreatestPowerSacrificeLifeTests(InheritedNativeFixture, unittest.T
             self.assertTrue(control["strict_capability_ready"], control["blockers"])
 
     def test_genuine_maximum_and_sacrifice_withdrawals_deny_the_whole_split_original(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from scripts.update_capability_evidence import discover_tests
 
         raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
@@ -254,9 +253,7 @@ class TargetedGreatestPowerSacrificeLifeTests(InheritedNativeFixture, unittest.T
                 document = deepcopy(raw)
                 next(row for row in document["capabilities"] if row["id"] == capability).update(
                     status="blocked", blockers=["Scoped targeted sacrifice power authority withdrawal"])
-                registry = CapabilityRegistry(document)
-                index = build_index(registry_value=document, declaration_source=declarations, discovered_test_ids=known)
-                registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+                registry = build_verified_capability_registry(document, declaration_source=declarations, discovered_test_ids=known)
                 closure = registry.closure((capability,), profile=PROFILE)
                 self.assertIn("status:" + capability + ":blocked", closure.blockers)
                 self.assertFalse(any("unverified" in blocker for blocker in closure.blockers))

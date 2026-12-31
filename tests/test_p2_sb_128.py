@@ -6,7 +6,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 import json
 from pathlib import Path
 from typing import Any
@@ -39,81 +39,28 @@ from quorune.semantic_runtime.damage_removal_01_runtime import (
     P2_B4_08_OPS,
     bind_p2_b4_08_effect,
 )
+from fake_runtime_support import ConfigurableEventSink
+from stub_state_support import (
+    StubExtendedState as _FakeState,
+    StubFiveZonePlayer as _FakePlayer,
+    StubMinimalStackItem as _FakeStackItem,
+    StubStatCard as _FakeCard,
+)
 
 
 # ---------------------------------------------------------------------------
 # Lightweight fake state/sink for deterministic unit verification
 # ---------------------------------------------------------------------------
 
-@dataclass
-class _FakeCard:
-    object_id: str
-    ref: str
-    printed_name: str
-    owner: str
-    controller: str
-    zone: str
-    type_line: str
-    power: int | None = None
-    toughness: int | None = None
-    marked_damage: int = 0
-    phased_out: bool = False
-    is_token: bool = False
-    tapped: bool = False
-    colors: list[str] = field(default_factory=list)
-    counters: dict[str, int] = field(default_factory=dict)
-    annotations: dict[str, Any] = field(default_factory=dict)
-    logical_object_id: str = ""
+class _FakeSink(ConfigurableEventSink):
+    _revision_mode = "zero"
+    _turn_seq_mode = "state_getattr_1"
+    _active_player_mode = "actor"
+    _getattr_phase_step = True
 
-    def __post_init__(self) -> None:
-        if not self.logical_object_id:
-            self.logical_object_id = self.object_id
-
-
-@dataclass
-class _FakePlayer:
-    seat: str
-    life: int = 40
-    zones: dict[str, list[str]] = field(
-        default_factory=lambda: {
-            "library": [],
-            "hand": [],
-            "battlefield": [],
-            "graveyard": [],
-            "exile": [],
-        }
-    )
-    stats: dict[str, Any] = field(default_factory=dict)
-
-
-@dataclass
-class _FakeEvent:
-    actor: str
-    code: str
-    summary: str
-    details: dict[str, Any]
-    turn_sequence: int = 1
-
-
-@dataclass
-class _FakeState:
-    players: dict[str, _FakePlayer]
-    cards: dict[str, _FakeCard]
-    turn_order: list[str]
-    rng_seed: int = 42
-    turn_sequence: int = 1
-    continuous_effects: list[Any] = field(default_factory=list)
-    annotations: list[dict[str, Any]] = field(default_factory=list)
-    events: list[_FakeEvent] = field(default_factory=list)
-    next_timestamp: int = 1
-    timestamp_sequence: int = 0
-    next_object_seq: int = 100
-
-
-class _FakeSink:
     def __init__(self, state: _FakeState) -> None:
-        self.state = state
-        self.logs: list[_FakeEvent] = state.events
+        super().__init__(state)
+        self.logs = state.events
         self._ce_seq = 0
 
     def _next_ref(self, prefix: str) -> str:
@@ -202,38 +149,11 @@ class _FakeSink:
         self.state.players[dest_ctrl].zones.setdefault(to_zone, []).append(object_id)
         return card
 
-    def _log(
-        self,
-        actor: str,
-        code: str,
-        summary: str,
-        details: dict[str, Any],
-        **kwargs: Any,
-    ) -> None:
-        self.state.events.append(
-            _FakeEvent(
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-                turn_sequence=self.state.turn_sequence,
-            )
-        )
-
 
 @dataclass
 class _FakeContext:
     actor: str
     default_reason: str = "test"
-
-
-@dataclass
-class _FakeStackItem:
-    ref: str
-    controller: str
-    card_ref: str
-    x_value: int | None = None
-    context: dict[str, Any] = field(default_factory=dict)
 
 
 def _make_base_state() -> _FakeState:

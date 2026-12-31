@@ -3,7 +3,6 @@ import scenario_protocol_fixture as scenario
 import native_database_fixture as native_fixture
 from quorune.rules.capabilities import read_capability_registry_document
 
-from dataclasses import replace
 import json
 import unittest
 from unittest.mock import patch
@@ -15,7 +14,7 @@ from quorune.card_programs.adapters import compile_best_available_card_program
 from quorune.compiler.activated_mill_costs import fixed_mill_activation_cost
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from native_database_fixture import native_database_teardown
 
 

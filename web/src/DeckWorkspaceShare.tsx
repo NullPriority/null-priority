@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { api } from "./api";
+import { api, errorMessage } from "./api";
 import { savedDeckPath } from "./lobbyRoutes";
+import { copyTextToClipboard } from "./clipboard";
 
 function revisionAddress(fragment: string) {
   const url = new URL(window.location.pathname, window.location.origin);
@@ -28,7 +29,7 @@ export function DeckWorkspaceShare({ deckId, archived, publicDeck, revision, vis
     void api.deckShare(deckId, controller.signal).then((result) => {
       if (!controller.signal.aborted) setActive(result.active);
     }).catch((caught) => {
-      if (!controller.signal.aborted) setError(caught instanceof Error ? caught.message : "Could not read sharing status.");
+      if (!controller.signal.aborted) setError(errorMessage(caught, "Could not read sharing status."));
     });
     return () => controller.abort();
   }, [deckId, archived, visible, active, retry]);
@@ -36,12 +37,8 @@ export function DeckWorkspaceShare({ deckId, archived, publicDeck, revision, vis
   async function copy(value: string, success: string) {
     setCopyFallback("");
     setStatus("");
-    try {
-      await navigator.clipboard.writeText(value);
-      setStatus(success);
-    } catch {
-      setCopyFallback(value);
-    }
+    if (await copyTextToClipboard(value)) setStatus(success);
+    else setCopyFallback(value);
   }
 
   async function update(enabled: boolean) {
@@ -56,7 +53,7 @@ export function DeckWorkspaceShare({ deckId, archived, publicDeck, revision, vis
       setPath(result.path ?? "");
       setStatus(result.active ? "Read-only link created." : "Link revoked.");
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Could not change deck sharing.");
+      setError(errorMessage(caught, "Could not change deck sharing."));
     } finally {
       pending.current = false;
       setWorking(false);

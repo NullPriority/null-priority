@@ -3,8 +3,10 @@
 from ..native_rules import native
 from ..query_effect_amount_model import CastXAmountSpec
 from ..replacement.immutable import FrozenMap
+from .damage_capability_shapes import damageable_target_schema
 from .effect_shape_walkers import nested_effects
 from .source_references import SourceReferenceSpec
+from .spell_closure_common import is_unconditional_direct_spell_program
 
 
 FIELD = "announced_x_damage_counter_and_prevention_version"
@@ -19,8 +21,7 @@ def effects():
 
 
 def target_schema():
-    return {"zones": ["player", "battlefield"], "categories": ["player", "permanent"],
-            "predicate": "damageable", "count": 1}
+    return damageable_target_schema()
 
 
 def compile_result(text, source_name):
@@ -57,9 +58,7 @@ def program_dependencies(program):
         return ()
     required = node_dependencies(program.effects, program.target_schema, program.coverage)
     if (not required or FrozenMap(program.effects[0]) != FrozenMap(effects()[0])
-            or (program.event, program.active_zone) != ("resolve", "stack")
-            or not program.ability_id.startswith("spell:") or program.event_condition is not None
-            or program.cost_schema is not None or program.handlers):
+            or not is_unconditional_direct_spell_program(program)):
         raise ValueError("Announced X protection requires the exact original spell and damage result")
     return required
 
@@ -82,11 +81,10 @@ def protects_spell_from_counter(host, item):
 def protects_resolving_damage(host, effect, actor):
     if FIELD not in effect:
         return False
-    from ..continuous_effect_state import ResolutionEffectSource
+    from .scope_store_common import resolving_stack_item
     from ..errors import GameRuleError
 
-    source = ResolutionEffectSource.from_effect(effect)
-    item = next((candidate for candidate in host.state.stack if candidate.ref == source.stack_ref), None)
+    source, item = resolving_stack_item(host, effect)
     if (item is None or not _authorized_spell(host, item) or item.controller != actor
             or item.context.get("currently_resolving") is not True or item.context.get("targets_revalidated") is not True
             or tuple(item.targets) != (effect.get("target"),) or type(effect.get(FIELD)) is not int

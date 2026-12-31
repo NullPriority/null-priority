@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type RefObject } from "react";
 import type { LegalAction } from "./generated/protocol";
 import type { ProjectedView } from "./protocol";
 import type { ChoiceValues } from "./choices";
+import { isJsonRecord } from "./jsonRecord.ts";
 import { loopFrame, opponentResponded, repeatableOffer } from "./loopShortcuts";
 
 export type ObservedTableAction = {
@@ -22,7 +23,7 @@ type Loop =
   | { kind: "held"; message?: string };
 function turnNumber(view: ProjectedView): number | null {
   const turn = view.state.turn;
-  return turn && !Array.isArray(turn) && typeof turn === "object" && typeof turn.seq === "number" ? turn.seq : null;
+  return isJsonRecord(turn) && typeof turn.seq === "number" ? turn.seq : null;
 }
 
 export function useTableLoop({ view, enabled, busy, observer, priorityHeld, holdsSynced, act }: {

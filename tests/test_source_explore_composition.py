@@ -7,16 +7,106 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 from common import ROOT
+from inherited_composition_fixture import SelectedCatalogFixture
 import source_explore_fixture as fixtures
 import test_explore_rules as explore_fixtures
 from test_qualified_zone_event_queries import query_record
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantic_choices.library_and_hand import ExploreChoiceHandler
 from quorune.semantic_runtime.intents import PlaceCountersIntent, ExploreCompletedIntent
 
 
-class SourceExploreCompositionTests(fixtures.SourceExploreFixture, unittest.TestCase):
+PAIR = "keyword_action.explore.ordered_source_pair"
+
+
+class SourceExploreCompositionTests(fixtures.SourceExploreFixture, SelectedCatalogFixture, unittest.TestCase):
+    def test_ordered_explores_require_a_bound_source_and_one_complete_trigger(self):
+        from quorune.rules.fixed_effect_clause_shapes import FIXED_EFFECT_CLAUSE_SEQUENCE_CAPABILITY
+        from quorune.compiler.explore_templates import single_explore_effect_template
+
+        self.use_selected_catalog()
+        row = self.db.lookup("Jadelight Ranger", fuzzy=False)
+        self.assertEqual("0b5d174c-7d4d-4c31-a582-8169d3bc932a", row.oracle_id)
+        for options in ({}, {"capability_profile": "commander_review"}):
+            ir = compile_oracle_card(row, capability_registry=self.registry, **options)
+            self.assertEqual("exact", ir.status, ir.material_residuals)
+            node, = ir.faces[0].nodes
+            self.assertEqual(row.oracle_text, row.oracle_text[node.span.start:node.span.end])
+            self.assertEqual("permanent.enter.self", node.event)
+            self.assertEqual("ordered-source-explore-pair-v1", node.template_id)
+            self.assertIsNone(node.target_schema)
+            self.assertEqual(({"op": "explore", "player": "$source.controller", "card": "$source"},) * 2,
+                             tuple(node.effects))
+            self.assertIn("keyword_action.explore.single", node.capability_dependencies)
+            self.assertIn(FIXED_EFFECT_CLAUSE_SEQUENCE_CAPABILITY, node.capability_dependencies)
+            self.assertIn(PAIR, node.capability_dependencies)
+        self.assertIsNone(single_explore_effect_template("It explores, then it explores again."))
+        for body in ("It explores twice.", "It and another permanent explore.",
+                     "It explores, then that creature explores again.",
+                     "It explores, then target creature explores again.",
+                     "It explores, then it explores again, then it explores again."):
+            with self.subTest(body=body):
+                self.assertIsNone(single_explore_effect_template(body, allow_source_pronoun=True))
+        for text in ("When another creature enters, it explores, then it explores again.",
+                     "When this creature enters, it explores, then another creature explores again.",
+                     "When this creature enters, it explores, then it explores again. Rewrite history."):
+            with self.subTest(text=text):
+                changed = replace(row, oracle_text=text)
+                self.assertNotEqual("exact", compile_oracle_card(changed, capability_registry=self.registry).status)
+
+    def test_ordered_explore_pair_rejects_mutated_or_unowned_programs(self):
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+
+        self.use_selected_catalog()
+        game = self.session(613658030)
+        source = self.add(game.engine, "Jadelight Ranger")
+        self.assert_closed(game, source)
+        program, = (p for p in game.engine.semantics.programs_for_oracle(source.oracle_id)
+                    if PAIR in p.capability_dependencies)
+        first, second = program.effects
+        options = {"capability_registry": self.registry, "profile": "commander_review"}
+        self.assertTrue(bind_semantic_program_runtime(program, **options)["strict"])
+        for capability in (PAIR, "keyword_action.explore.single", "resolution.effect_sequence.fixed_clauses"):
+            with self.subTest(omitted=capability):
+                deps = [dep for dep in program.capability_dependencies if dep != capability]
+                with self.assertRaisesRegex(ValueError, "Capability closure requested IDs must match direct dependencies"):
+                    replace(program, capability_dependencies=deps)
+                closure = self.registry.closure(deps, profile="commander_review")
+                incomplete = replace(program, capability_dependencies=deps, capability_closure=closure.to_dict())
+                result = bind_semantic_program_runtime(incomplete, **options)
+                self.assertFalse(result["strict"], result)
+                self.assertIn("capability:undeclared_runtime_dependency:" + capability, result["blockers"])
+        for variation in (
+            {"effects": [first]},
+            {"effects": [first, second, second]},
+            {"effects": [first, {**second, "card": "$target.0"}]},
+            {"effects": [first, {**second, "player": "$controller"}]},
+            {"effects": [first, {**second, "card": "$context.card"}]},
+            {"effects": [first, {**second, "simultaneous": True}]},
+            {"target_schema": {"count": 1, "zones": ["battlefield"], "types_any": ["creature"]}},
+            {"event": "creature.attacks"},
+            {"provenance": {**program.provenance, "template_id": "fixed-effect-clause-sequence-v1"}},
+        ):
+            with self.subTest(mutation=variation):
+                result = bind_semantic_program_runtime(replace(program, **variation), **options)
+                self.assertFalse(result["strict"], result)
+
+    def test_ordered_explore_pair_requires_verified_authority(self):
+        self.use_selected_catalog()
+        pair = self.db.lookup("Jadelight Ranger", fuzzy=False)
+        single = self.db.lookup("Cenote Scout", fuzzy=False)
+        withdraw = self.verified_dependency_withdrawal()
+        for capability in (PAIR, "keyword_action.explore.single", "resolution.effect_sequence.fixed_clauses"):
+            with self.subTest(withdrawn=capability):
+                registry = withdraw(capability)
+                options = {"capability_registry": registry, "capability_profile": "commander_review"}
+                result = compile_oracle_card(pair, **options)
+                self.assertNotEqual("exact", result.status)
+                self.assertFalse(any("evidence_index:unverified" in blocker
+                                     for residual in result.material_residuals for blocker in residual.blockers))
+                if capability != "keyword_action.explore.single":
+                    self.assertEqual("exact", compile_oracle_card(single, **options).status)
+
     def test_source_explore_named_and_self_heads_keep_identity_and_ambiguous_receivers_residual(self):
         from quorune.compiler.source_self_effect_templates import normalized_source_event_line
         vehicle = 'Whenever this Vehicle attacks, it gets +1/+1 and gains trample until end of turn.'
@@ -124,16 +214,10 @@ class SourceExploreCompositionTests(fixtures.SourceExploreFixture, unittest.Test
             counter_witness()
 
     def test_verified_source_explore_withdrawal_keeps_unrelated_source_draw(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from capability_evidence_support import build_verified_capability_registry
         raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         changed = deepcopy(raw)
         next(r for r in changed['capabilities'] if r['id'] == 'keyword_action.explore.single').update(status='blocked', blockers=['Explore owner withdrawn'])
-        registry = CapabilityRegistry(changed)
-        index = build_index(registry_value=changed, declaration_source=read_evidence_document(ROOT / 'platform/capability-evidence-declarations.json'),
-                            discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+        registry = build_verified_capability_registry(changed)
         self.assertNotEqual('exact', compile_oracle_card(query_record('Whenever this creature deals combat damage to a player, it explores.'), capability_registry=registry).status)
         self.assertEqual('exact', compile_oracle_card(query_record('Whenever this creature deals combat damage to a player, draw a card.'), capability_registry=registry).status)

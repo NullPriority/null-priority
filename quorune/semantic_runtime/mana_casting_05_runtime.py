@@ -6,19 +6,36 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any, Mapping
+from .op_guarded_effect_binder import make_op_guarded_effect_binder
 
-from .context import ReadOnlyHandlerContext, SemanticNodeError
+from .context import (
+    ReadOnlyHandlerContext,
+    SemanticNodeError,
+    shared_resolve_state_cards,
+    shared_resolve_state_player,
+)
 from .intents import IntentPlan
 from ..characteristic_evaluation import type_parts
 from ..entity_models import StackItem
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_6554e55c as _current_turn_sequence
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_f4d5c2a5 as _ensure_stats_list
-from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
-from .semantic_runtime_helpers_01 import shared_card_db_b94565c3 as _card_db
-from .semantic_runtime_helpers_02 import shared_card_by_ref_a5850602 as _card_by_ref
-from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
+from .state_access import resolve_state as _resolve_state
+from .state_access import current_turn_sequence_direct as _current_turn_sequence
+from .state_mutators import ensure_stats_list as _ensure_stats_list
+from .event_logging import log_sink_event as _log_event
+from .op_guarded_effect_binder import make_op_dispatch_binder
+def _card_db(host_or_query: Any) -> Any | None:
+    card_db = getattr(host_or_query, "card_db", None)
+    if card_db is None:
+        engine = getattr(host_or_query, "engine", None)
+        card_db = getattr(engine, "card_db", None)
+    return card_db
+from .card_lookup import card_by_ref_str_unchecked as _card_by_ref
+from .effect_source_binding import bind_controller_source_object_fields as _bind_source_object_fields
+from .card_type_queries import (
+    card_type_line_ordered as shared_card_type_line_ordered,
+    card_type_parts_resolved as shared_card_type_parts_resolved,
+)
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 
 # === p2_b2_24_runtime ===
@@ -85,12 +102,14 @@ P2_B2_24_OPS: frozenset[str] = frozenset({
 
 
 def _find_resolving_item(sink: Any, stack_ref: str, actor: str, *, label: str) -> Any:
-    for item in reversed(sink.state.stack):
-        if item.ref == stack_ref:
-            if item.controller != actor or item.context.get("currently_resolving") is not True:
-                raise SemanticNodeError(f"{label} requires its current resolving stack item")
-            return item
-    raise SemanticNodeError(f"{label} requires its current resolving stack item")
+    from ..stack_resolution import shared_find_resolving_item
+    return shared_find_resolving_item(
+        sink,
+        stack_ref,
+        actor,
+        error_cls=SemanticNodeError,
+        error_message=f"{label} requires its current resolving stack item",
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -573,17 +592,6 @@ def execute_p2_b2_24_intent(sink: Any, intent: Any) -> tuple[str, Any]:
     raise TypeError(f"Unsupported p2_b2_24 intent {type(intent).__name__}")
 
 
-def bind_p2_b2_24_effect(host: Any, item: Any, raw_effect: Mapping[str, Any]) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op == ECSTATIC_BEAUTY_OP:
-        return bind_ecstatic_beauty(host, item, raw_effect)
-    if op == IMPENDING_FLUX_OP:
-        return bind_impending_flux(host, item, raw_effect)
-    if op == FORETOLD_SOLDIER_OP:
-        return bind_foretold_soldier_exile_foretold(host, item, raw_effect)
-    return None
-
-
 # === p2_b7_09_runtime ===
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -661,26 +669,14 @@ def _card_db_entry(host_or_query: Any, card: Any) -> Any | None:
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    entry = _card_db_entry(host_or_query, card)
-    if entry is not None:
-        tl = getattr(entry, "type_line", None)
-        if not tl and isinstance(entry, Mapping):
-            tl = entry.get("type_line")
-        if isinstance(tl, str) and tl:
-            return tl
-    annotations = getattr(card, "annotations", None)
-    if isinstance(annotations, Mapping):
-        tl = annotations.get("type_line")
-        if isinstance(tl, str) and tl:
-            return tl
-    return ""
+    return shared_card_type_line_ordered(host_or_query, card, steps=("rec", "ann"), record_for_fn=_card_db_entry, allow_mapping_entry=True, require_strip=False)
 
 
 def _card_type_parts(
     host_or_query: Any,
     card: Any,
 ) -> tuple[frozenset[str], frozenset[str], frozenset[str]]:
-    return type_parts(_card_type_line(host_or_query, card))
+    return shared_card_type_parts_resolved(host_or_query, card, steps=("type_line_fn",), type_parts_fn=type_parts, type_line_fn=_card_type_line, normalize="none")
 
 
 def _is_instant_or_sorcery(host_or_query: Any, card: Any) -> bool:
@@ -699,17 +695,16 @@ def _is_creature_or_planeswalker(host_or_query: Any, card: Any) -> bool:
 
 
 def _card_power(host_or_query: Any, card: Any) -> int:
+    if card is None:
+        return 0
     base: int | None = None
     annotations = getattr(card, "annotations", None)
     if isinstance(annotations, Mapping):
         raw = annotations.get("power")
         if isinstance(raw, int) and not isinstance(raw, bool):
             base = raw
-        elif isinstance(raw, str):
-            try:
-                base = int(raw)
-            except ValueError:
-                base = None
+        elif isinstance(raw, str) and raw.lstrip("-").isdigit():
+            base = int(raw)
     if base is None:
         entry = _card_db_entry(host_or_query, card)
         if entry is not None:
@@ -718,51 +713,35 @@ def _card_power(host_or_query: Any, card: Any) -> int:
                 raw = entry.get("power")
             if isinstance(raw, int) and not isinstance(raw, bool):
                 base = raw
-            elif isinstance(raw, str):
-                try:
-                    base = int(raw)
-                except ValueError:
-                    base = None
-    power = base if base is not None else 0
-    counters = getattr(card, "counters", None)
+            elif isinstance(raw, str) and raw.lstrip("-").isdigit():
+                base = int(raw)
+    counters = getattr(card, "counters", None) or {}
+    net = 0
     if isinstance(counters, Mapping):
         plus = counters.get("+1/+1", 0)
         minus = counters.get("-1/-1", 0)
-        if isinstance(plus, int) and not isinstance(plus, bool):
-            power += plus
-        if isinstance(minus, int) and not isinstance(minus, bool):
-            power -= minus
-    return max(0, power)
+        p_val = int(plus or 0) if not isinstance(plus, bool) else 0
+        m_val = int(minus or 0) if not isinstance(minus, bool) else 0
+        net = p_val - m_val
+    return max(0, (base if base is not None else 0) + net)
 
 
 def _move_card_to_exile(sink: Any, card: Any, exiling_controller: str) -> None:
+    if card is None:
+        return
     oid = str(getattr(card, "object_id", "") or "")
-    owner_seat = str(getattr(card, "owner", exiling_controller) or exiling_controller)
-    used_owner = False
-    if callable(getattr(sink, "active_seats", None)):
-        from ..zone_transitions import ZoneTransitionOwner
-
-        try:
-            owner = ZoneTransitionOwner(sink)
-            owner.move_card(oid, "exile", exiling_controller=exiling_controller)
-            used_owner = True
-        except Exception:
-            used_owner = False
-    if not used_owner:
-        state = _resolve_state(sink)
-        players = getattr(state, "players", None) or {}
-        src_zone = str(getattr(card, "zone", "") or "")
-        owner_state = players.get(owner_seat)
-        if owner_state is not None and isinstance(getattr(owner_state, "zones", None), dict):
-            if src_zone and src_zone in owner_state.zones:
-                src_list = owner_state.zones[src_zone]
-                if oid in src_list:
-                    src_list.remove(oid)
-            exile_list = owner_state.zones.setdefault("exile", [])
-            if oid not in exile_list:
-                exile_list.append(oid)
-        card.zone = "exile"
-        card.controller = owner_seat
+    if not oid:
+        return
+    dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
+            oid,
+            "exile",
+            controller=None,
+            exiling_controller=exiling_controller or None,
+        ),
+    )
 
 
 def _apply_damage_to_permanent(host_or_query: Any, card: Any, amount: int) -> None:
@@ -791,9 +770,7 @@ def count_instant_sorcery_spells_cast_this_turn(
     controller: str,
 ) -> int:
     """Count instant and sorcery spells cast this turn by ``controller``."""
-    state = _resolve_state(host_or_query)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(controller)
+    state, pstate = shared_resolve_state_player(host_or_query, controller, _resolve_state)
     count = 0
     if pstate is not None:
         stats = getattr(pstate, "stats", None)
@@ -850,9 +827,7 @@ def _legal_graveyard_instant_sorcery_refs(
     exclude_object_id: str = "",
 ) -> tuple[str, ...]:
     """Return refs for instant or sorcery cards in ``controller``'s graveyard."""
-    state = _resolve_state(host_or_query)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(controller)
+    state, pstate = shared_resolve_state_player(host_or_query, controller, _resolve_state)
     if pstate is None:
         return ()
     zones = getattr(pstate, "zones", None) or {}
@@ -889,8 +864,7 @@ def _next_demilich_copy_seq(pstate: Any) -> int:
 
 def _legal_tendrils_source_refs(host_or_query: Any, controller: str) -> tuple[str, ...]:
     """Return refs for creatures controlled by ``controller`` on the battlefield."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if getattr(card, "zone", None) != "battlefield":
@@ -904,8 +878,7 @@ def _legal_tendrils_source_refs(host_or_query: Any, controller: str) -> tuple[st
 
 def _legal_tendrils_victim_refs(host_or_query: Any, controller: str) -> tuple[str, ...]:
     """Return refs for creatures or planeswalkers NOT controlled by ``controller``."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if getattr(card, "zone", None) != "battlefield":
@@ -1033,9 +1006,7 @@ def _execute_demilich_cost_reduction(
     sink: Any,
     intent: DemilichCostReductionIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(intent.controller)
+    state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
     details: dict[str, Any] = {
         "source_ref": intent.source_ref,
         "controller": intent.controller,
@@ -1061,9 +1032,7 @@ def _execute_demilich_attack(
     sink: Any,
     intent: DemilichAttackIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(intent.controller)
+    state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
     details: dict[str, Any] = {
         "source_ref": intent.source_ref,
         "controller": intent.controller,
@@ -1162,9 +1131,7 @@ def _execute_demilich_graveyard_cast(
     sink: Any,
     intent: DemilichGraveyardCastIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(intent.controller)
+    state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
     exiled_refs: list[str] = []
     details: dict[str, Any] = {
         "source_ref": intent.source_ref,
@@ -1251,9 +1218,7 @@ def _execute_devouring_tendrils_resolve(
     sink: Any,
     intent: DevouringTendrilsResolveIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(intent.controller)
+    state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
     turn_seq = _current_turn_sequence(sink)
     details: dict[str, Any] = {
         "source_ref": intent.source_ref,
@@ -1332,16 +1297,7 @@ def execute_p2_b7_09_intent(sink: Any, intent: Any) -> tuple[str, dict[str, Any]
 # Stack effect binding
 # ---------------------------------------------------------------------------
 
-def bind_p2_b7_09_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in P2_B7_09_OPS:
-        return None
-    controller, source_ref, source_object_id, bound = _bind_source_object_fields(item, raw_effect, op)
-    return bound
+bind_p2_b7_09_effect = make_op_guarded_effect_binder(P2_B7_09_OPS, _bind_source_object_fields)
 
 
 __all__ = [
@@ -1386,3 +1342,12 @@ __all__ = [
     "execute_impending_flux_intent",
     "execute_p2_b2_24_intent",
 ]
+
+
+bind_p2_b2_24_effect = make_op_dispatch_binder(
+    {
+        ECSTATIC_BEAUTY_OP: bind_ecstatic_beauty,
+        IMPENDING_FLUX_OP: bind_impending_flux,
+        FORETOLD_SOLDIER_OP: bind_foretold_soldier_exile_foretold,
+    }
+)

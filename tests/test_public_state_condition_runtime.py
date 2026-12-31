@@ -5,7 +5,9 @@ import json
 import tempfile
 import unittest
 from unittest import mock
-from common import ROOT, advance_fixture_turn, keep_all, make_session, load_fixture_decks
+import test_other_equipment_equip_reduction as equip
+from inherited_composition_fixture import InheritedNativeFixture
+from common import advance_fixture_turn, keep_all, make_session, load_fixture_decks
 from quorune.ability_fragments import StaticComponentSpec, ability_fragment_to_dict
 from quorune.card_programs import bind_card_program_runtime, compile_card_program
 from quorune.carddb import CardRecord
@@ -21,8 +23,16 @@ from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantics import SemanticProgram
 from quorune.semantic_runtime import LifeChangeIntent, default_continuous_effect_component_registry
 from quorune.turn_history import record_creature_attack_history
-from public_state_condition_support import CAPABILITY_ID, TEMPLATE_ID, QUERY_HANDLER_ID, FIXTURE, focused_card_database, source_context
+from public_state_condition_support import focused_card_database, source_context
 from common import assert_saved_fixture_replay
+from engine_advance_support import (
+    clear_engine_priority,
+    grant_priority_and_reset_checkpoint,
+    reset_session_checkpoint_and_logs,
+    resolve_top_stack_item,
+    set_phase_step,
+)
+from session_fixture_support import teardown_prepared_rules_cls
 
 
 class FixedPublicStateCharacteristicRuntimeTests(unittest.TestCase):
@@ -61,14 +71,12 @@ class FixedPublicStateCharacteristicRuntimeTests(unittest.TestCase):
         effective = engine._effective_card_data(source)
         self.assertEqual(('3', '3'), (str(effective['power']), str(effective['toughness'])))
         self.assertIn('Flying', effective['keywords'])
-        engine.permissions.invalidate_current(); engine.state.pending_decision = None
-        engine.state.priority_player = None; engine.state.priority_passes = []
-        engine.state.started = True; engine.state.active_player = 'A'
-        engine.state.phase = 'combat'; engine.state.step = 'declare_attackers'
+        clear_engine_priority(engine, clear_passes=True)
+        engine.state.started = True
+        set_phase_step(engine, 'A', 'combat', 'declare_attackers')
         engine.state.phase_index = TURN_STEPS.index(('combat', 'declare_attackers'))
         engine._issue_attackers()
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear(); session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         before = authoritative_state_hash(session.state)
         for principal, attackers in (('pilot:A', {}), ('pilot:C', {source.ref: 'B'})):
             denied = session.act(principal, {'action_id':'attack', 'attackers':attackers})
@@ -98,13 +106,11 @@ class FixedPublicStateCharacteristicRuntimeTests(unittest.TestCase):
         self.assertNotIn('Flying', effective['keywords'])
         self.assertEqual('B', current.attacking)
         engine.state.combat.attackers.clear(); current.attacking = None; current.tapped = False
-        engine.permissions.invalidate_current(); engine.state.pending_decision = None
-        engine.state.priority_player = None; engine.state.priority_passes = []
+        clear_engine_priority(engine, clear_passes=True)
         engine.state.phase = 'combat'; engine.state.step = 'declare_attackers'
         engine.state.phase_index = TURN_STEPS.index(('combat', 'declare_attackers'))
         engine._issue_attackers()
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear(); session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         accepted = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id':'attack', 'attackers':{}})
         self.assertIsNone(session.state.cards[source.object_id].attacking)
         with tempfile.TemporaryDirectory() as directory:
@@ -122,9 +128,7 @@ class FixedPublicStateCharacteristicRuntimeTests(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
-        cls.prepared_rules_by_players.clear()
-        cls.db.close()
-        cls.temporary.cleanup()
+        teardown_prepared_rules_cls(cls, rules_attr="prepared_rules_by_players", cleanup_temporary=True)
 
     def session(self, seed: int):
         session = make_session(
@@ -241,10 +245,7 @@ class FixedPublicStateCharacteristicRuntimeTests(unittest.TestCase):
 
     @staticmethod
     def resolve_top(engine) -> None:
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine._prepare_stack_resolution()
+        resolve_top_stack_item(engine)
 
     @staticmethod
     def creature(
@@ -431,19 +432,12 @@ class FixedPublicStateCharacteristicRuntimeTests(unittest.TestCase):
             engine._effective_card_data(artifact)["keywords"],
         )
 
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        clear_engine_priority(engine, clear_passes=True)
+        set_phase_step(engine, 'A')
         engine.state.started = True
         engine._grant_priority("D")
         engine.pump()
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         result = scenario.accepted_action(self, session.act,
             "pilot:D",
             {
@@ -628,15 +622,10 @@ class FixedPublicStateCharacteristicRuntimeTests(unittest.TestCase):
         engine.move_card(multicolor.object_id, "graveyard", log=False)
         self.assertEqual((5, 5, set()), stats())
 
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
+        clear_engine_priority(engine, clear_passes=True)
         engine._grant_priority("D")
         engine.pump()
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         result = scenario.accepted_action(self, session.act,
             "pilot:D",
             {
@@ -1055,15 +1044,10 @@ class FixedPublicStateCharacteristicRuntimeTests(unittest.TestCase):
             self.assertNotIn(hidden.object_id, projected)
             self.assertNotIn(hidden.ref, projected)
 
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
+        clear_engine_priority(engine, clear_passes=True)
         engine._grant_priority("D")
         engine.pump()
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         result = scenario.accepted_action(self, session.act,
             "pilot:D",
             {
@@ -1322,9 +1306,7 @@ class FixedPublicStateCharacteristicRuntimeTests(unittest.TestCase):
             zone="hand",
         )
         target = self.creature(engine, seat="A", name="Conditional Target")
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
         engine.state.priority_player = "A"
         engine.state.priority_passes = []
         engine.state.players["A"].mana_pool["C"] = 4
@@ -1414,9 +1396,7 @@ class FixedPublicStateCharacteristicRuntimeTests(unittest.TestCase):
             name="Typed Aura Public-State Target",
             colors=("B",),
         )
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
         engine.state.priority_player = "A"
         engine.state.priority_passes = []
         engine.state.players["A"].mana_pool.update({"B": 1, "C": 1})
@@ -1546,15 +1526,566 @@ class FixedPublicStateCharacteristicRuntimeTests(unittest.TestCase):
         )
         self.assertEqual("5", engine._effective_card_data(target)["power"])
 
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        engine._grant_priority("A")
-        engine._issue_priority("A")
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        clear_engine_priority(engine, clear_passes=True)
+        grant_priority_and_reset_checkpoint(session, 'A', checkpoint_fn=checkpoint_envelope)
         for principal in ("pilot:A", "pilot:B"):
             result = scenario.accepted_action(self, session.act, principal, {"a": "pass"})
         replay = assert_saved_fixture_replay(self, session, "public-state-characteristic-replay")
+
+
+class TurnEquipmentKeywordTests(InheritedNativeFixture, unittest.TestCase):
+    """CR 301.5d and 611.3. The Equipment and wearer can have different controllers."""
+
+    _actions = equip.OtherEquipmentEquipReductionTests._actions
+    _activation_offer = equip.OtherEquipmentEquipReductionTests._activation_offer
+    _reject = equip.OtherEquipmentEquipReductionTests._reject
+    _submit = equip.OtherEquipmentEquipReductionTests._submit
+    champion = "Cloud, Planet's Champion"
+    equipment = "Hunter's Blowgun"
+
+    @classmethod
+    def setUpClass(cls):
+        from pathlib import Path
+        from common import ROOT
+        from fixture_db_support import write_fixture_card_subset
+        from native_database_fixture import finish_bound_native_database
+        from scripts.build_test_database import build_fixture_database
+
+        cls.temporary = tempfile.TemporaryDirectory()
+        root = Path(cls.temporary.name)
+        fixtures = ROOT / "tests/fixtures"
+        path = root / "turn-equipment.json"
+        cloud_id = "8512bd08-ecba-4e0e-b65c-8209764a65e5"
+        common = {"layout": "normal", "loyalty": None, "defense": None, "produced_mana": [], "faces": []}
+        legalities = {
+            "brawl": "legal", "commander": "legal", "competitivebrawl": "legal", "duel": "legal",
+            "gladiator": "legal", "historic": "legal", "legacy": "legal", "modern": "legal", "oathbreaker": "legal",
+            "oldschool": "not_legal", "penny": "not_legal", "pioneer": "legal", "predh": "not_legal", "premodern": "not_legal",
+            "standard": "legal", "standardbrawl": "legal", "timeless": "legal", "vintage": "legal",
+        }
+        cards = [
+            {
+                **common, "oracle_id": cloud_id, "name": cls.champion,
+                "type_line": "Legendary Creature — Human Soldier Mercenary", "mana_cost": "{3}{R}{W}", "cmc": 5.0,
+                "released_at": "2025-06-13", "power": "4", "toughness": "4", "keywords": [],
+                "colors": ["R", "W"], "color_identity": ["R", "W"],
+                "legalities": {
+                    **legalities, "alchemy": "legal", "future": "legal", "pauper": "not_legal",
+                    "paupercommander": "not_legal", "tlr": "not_legal",
+                },
+                "oracle_text": (
+                    "During your turn, as long as Cloud is equipped, it has double strike and indestructible. "
+                    "(This creature deals both first-strike and regular combat damage. Damage and effects that say "
+                    "\"destroy\" don't destroy this creature.)\n"
+                    "Equip abilities you activate that target Cloud cost {2} less to activate."
+                ),
+            },
+            {
+                **common, "oracle_id": "a0292e0b-7bb3-46d3-a29f-b54bce5b20f0", "name": cls.equipment,
+                "type_line": "Artifact — Equipment", "mana_cost": "{1}", "cmc": 1.0, "released_at": "2023-11-17",
+                "power": None, "toughness": None, "keywords": ["Equip"], "colors": [], "color_identity": [],
+                "legalities": {
+                    **legalities, "alchemy": "not_legal", "future": "not_legal", "pauper": "legal",
+                    "paupercommander": "legal", "tlr": "legal",
+                },
+                "oracle_text": (
+                    "Equipped creature gets +1/+1.\n"
+                    "Equipped creature has deathtouch during your turn. Otherwise, it has reach.\n"
+                    "Equip {2} ({2}: Attach to target creature you control. Equip only as a sorcery.)"
+                ),
+            },
+        ]
+        rulings = [
+            {
+                "oracle_id": cloud_id, "published_at": "2025-06-06", "source": "wotc",
+                "comment": (
+                    "Cloud's last ability reduces only the amount of generic mana you pay for equip abilities that "
+                    "target Cloud. For example, it will reduce {2} to {0}, but it will have no effect on an equip cost of {G}."
+                ),
+            },
+            {
+                "oracle_id": cloud_id, "published_at": "2025-06-06", "source": "wotc",
+                "comment": (
+                    "Some Equipment creature cards in other sets have reconfigure, a different ability that attaches "
+                    "them to a creature. Reconfigure is not an equip ability, and reconfigure costs are not reduced by "
+                    "Cloud's last ability. Equip variants or equip abilities with restrictions, like the \"equip legendary "
+                    "creature\" ability of Wrecking Ball Arm, are still equip abilities, and their costs will be reduced "
+                    "by Cloud's last ability."
+                ),
+            },
+        ]
+        payload = {
+            "schema_version": 1, "source": "pinned Oracle 0ec26cce4105ca96083453d98cfa50974b149de096aeb276f4844394bfd9a813",
+            "cards": cards, "rulings": rulings,
+        }
+        path.write_text(json.dumps(payload), encoding="utf-8")
+        witnesses = [
+            write_fixture_card_subset(fixtures, root, filename, names)
+            for filename, names in (
+                ("self-spell-cost-reduction-cards.json", ["Excalibur, Sword of Eden"]),
+                ("fixed-attachment-actions-cards.json", ["Mirrodin Harness Fixture"]),
+                ("reconfigure-cards.json", ["Lizard Blades"]),
+                ("chosen-type-event-cards.json", ["Confiscate"]),
+                ("recipient-control-cards.json", ["Island", "Mountain", "Wall of Stone"]),
+                ("activation-public-state-cards.json", ["Swamp"]),
+                ("declared-attack-recipient-damage-cards.json", ["Dragon Hatchling"]),
+            )
+        ]
+        database = root / "turn-equipment.sqlite3"
+        build_fixture_database([fixtures / "bound-effect-program-cards.json", path, *witnesses], database)
+        finish_bound_native_database(cls, database, deck_name="Equipment and turn-dependent keywords")
+
+    def test_grants_and_cost_modifier_bind_the_printed_subjects(self):
+        from quorune.activation_cost_modifiers import TARGETED_ACTIVATION_COST_CAPABILITY
+        from quorune.continuous_conditions import FIXED_PUBLIC_STATE_CHARACTERISTICS_HANDLER_ID as handler_id
+        from quorune.semantic_runtime.activation_costs import TargetedActivationCostModifierHandler
+        from public_state_condition_support import CAPABILITY_ID
+
+        cloud = self.db.lookup(self.champion, fuzzy=False)
+        gun = self.db.lookup(self.equipment, fuzzy=False)
+        source = self.assert_shared_capability_required(cloud.oracle_id, CAPABILITY_ID)
+        attached = self.assert_shared_capability_required(gun.oracle_id, CAPABILITY_ID)
+        for card, ir in ((cloud, source), (gun, attached)):
+            self.assertEqual((), ir.material_residuals)
+            self.assertEqual(card.oracle_text.splitlines(), [
+                card.oracle_text[n.span.start:n.span.end] for n in ir.faces[0].nodes
+            ])
+        grant, discount = source.faces[0].nodes
+        descriptor, = grant.handlers
+        self.assertEqual((handler_id, "source"), (descriptor["handler_id"], descriptor["target"]["kind"]))
+        condition = FixedPublicStateConditionSpec.from_dict(descriptor["source_condition"])
+        self.assertEqual((6, "all"), (condition.schema_version, condition.kind.value))
+        turn, equipped = condition.terms
+        self.assertEqual(("controller_turn", "source_matches_query"), (turn.kind.value, equipped.kind.value))
+        self.assertIs(equipped.predicate.state_predicate.equipped, True)
+        self.assertEqual(["Double Strike", "Indestructible"], descriptor["modifier"]["add_abilities"])
+        self.assertIn(TARGETED_ACTIVATION_COST_CAPABILITY, discount.capability_dependencies)
+        price = TargetedActivationCostModifierHandler().validate(discount.handlers[0])
+        self.assertEqual((-2, "equip", "source_controller", "source"),
+                         (price.generic_adjustment, price.ability_scope, price.controller_relation,
+                          price.target_condition.relation))
+        stats, keywords, activation = attached.faces[0].nodes
+        self.assertIn("continuous.attached.fixed_characteristics", stats.capability_dependencies)
+        self.assertIn("attachment.equip.fixed_mana", activation.capability_dependencies)
+        self.assertEqual([
+            (handler_id, "attached", "controller_turn", ["Deathtouch"]),
+            (handler_id, "attached", "other_turn", ["Reach"]),
+        ], [(h["handler_id"], h["target"]["kind"], h["source_condition"]["kind"],
+             h["modifier"]["add_abilities"]) for h in keywords.handlers])
+
+    def test_wrong_source_missing_branch_and_unrepresented_timing_stay_residual(self):
+        from dataclasses import replace
+        from quorune.oracle_ir import compile_oracle_card
+
+        for name, old, new in (
+            (self.champion, "Cloud is equipped", "another creature is equipped"),
+            (self.champion, "During your turn", "During your first combat phase"),
+            (self.champion, "and indestructible", "and an unrepresented ability"),
+            (self.equipment, "Otherwise, it has reach.", "Otherwise, you gain 1 life."),
+            (self.equipment, "Otherwise, it has reach.", "Otherwise, it has reach. Draw a card."),
+        ):
+            with self.subTest(source=name, replacement=new):
+                card = self.db.lookup(name, fuzzy=False)
+                changed = replace(card, oracle_text=card.oracle_text.replace(old, new))
+                ir = compile_oracle_card(changed, capability_registry=self.registry, capability_profile="commander_review")
+                self.assertNotEqual("exact", ir.status)
+                self.assertTrue(ir.material_residuals)
+
+    def _attach(self, game, equipment, wearer):
+        action = self._activation_offer(game, equipment)
+        self._submit(game, "A", {"action_id": action["id"], "targets": [wearer.ref], "pay": "auto"})
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(wearer.object_id, game.state.cards[equipment.object_id].attached_to)
+
+    def _characteristics(self, game, creature, size, *keywords):
+        current = game.state.cards[creature.object_id]
+        self.assertEqual((size, size), tuple(game.engine._numeric_stat(current.object_id, stat)
+                                            for stat in ("power", "toughness")))
+        self.assertEqual(set(keywords), game.engine._combat_keywords(current))
+
+    def test_free_equip_and_paid_reattachment_move_both_stats_and_keywords(self):
+        game = self.session(6113051)
+        champion = self.add(game.engine, self.champion)
+        equipment = self.add(game.engine, self.equipment)
+        other = self.add(game.engine, "Grizzly Bears")
+        lands = [self.add(game.engine, "Forest", ref=f"equip-{i}") for i in range(2)]
+        private = self.add(game.engine, "Murder", seat="D", zone="hand", ref="private-equip-answer")
+        scenario.prepare_checkpoint(self, game, champion, equipment)
+        self._characteristics(game, champion, 4)
+        self._attach(game, equipment, champion)
+        self.assertFalse(any(game.state.cards[c.object_id].tapped for c in lands))
+        self._characteristics(game, champion, 5, "double strike", "indestructible", "deathtouch")
+        self._attach(game, equipment, other)
+        self.assertTrue(all(game.state.cards[c.object_id].tapped for c in lands))
+        self._characteristics(game, champion, 4)
+        self._characteristics(game, other, 3, "deathtouch")
+        game = self.replay(game, load=True)
+        offer = self._activation_offer(game, equipment)
+        self.assertEqual([champion.ref], offer["target_schema"]["legal_refs"])
+        command = {"action_id": offer["id"], "pay": "auto", "targets": [champion.ref]}
+        self._reject(game, "B", command)
+        self._reject(game, "A", {**command, "targets": [other.ref]})
+        self._attach(game, equipment, champion)
+        self._characteristics(game, other, 2)
+        self._characteristics(game, champion, 5, "double strike", "indestructible", "deathtouch")
+        for principal in ("pilot:A", "pilot:B", "pilot:C", "spectator"):
+            self.assertNotIn(private.ref, json.dumps(game.packet(principal, full=True)))
+        self.replay(game, load=True)
+
+    def test_controller_turn_is_independent_for_the_wearer_and_equipment(self):
+        for take_equipment in (False, True):
+            with self.subTest(take_equipment=take_equipment):
+                game = self.session(6113052 + take_equipment)
+                champion = self.add(game.engine, self.champion)
+                equipment = self.add(game.engine, self.equipment)
+                control = self.add(game.engine, "Confiscate", seat="B", zone="hand")
+                for i in range(6):
+                    self.add(game.engine, "Island", seat="B", ref=f"control-{i}")
+                scenario.prepare_checkpoint(self, game, champion, equipment, control)
+                self._attach(game, equipment, champion)
+                self.until(game, lambda s: s.state.active_player == "B" and s.state.phase == "precombat_main")
+                self._characteristics(game, champion, 5, "reach")
+                stolen = equipment if take_equipment else champion
+                self.cast(game, "B", control, [stolen.ref])
+                self.assertIsNone(self.resolve(game))
+                game = self.replay(game, load=True)
+                self.assertEqual("B", game.state.cards[stolen.object_id].controller)
+                self.assertEqual(champion.object_id, game.state.cards[equipment.object_id].attached_to)
+                if take_equipment:
+                    self._characteristics(game, champion, 5, "deathtouch")
+                else:
+                    self._characteristics(game, champion, 5, "double strike", "indestructible", "reach")
+
+    def test_discount_obeys_restricted_equip_colored_mana_and_reconfigure(self):
+        for index, (name, lands) in enumerate((
+            ("Excalibur, Sword of Eden", ()),
+            ("Mirrodin Harness Fixture", ("Mountain",)),
+            ("Lizard Blades", ("Forest", "Forest")),
+        )):
+            with self.subTest(equipment=name):
+                game = self.session(6113060 + index)
+                champion = self.add(game.engine, self.champion)
+                equipment = self.add(game.engine, name)
+                bear = self.add(game.engine, "Grizzly Bears")
+                payment = [self.add(game.engine, land, ref=f"fund-{i}") for i, land in enumerate(lands)]
+                scenario.prepare_checkpoint(self, game, champion, equipment)
+                offer = self._activation_offer(game, equipment)
+                command = {"action_id": offer["id"], "targets": [champion.ref], "pay": "auto"}
+                if not payment:
+                    self._reject(game, "A", {**command, "targets": [bear.ref]})
+                else:
+                    self._reject(game, "A", {**command, "pay": "manual", "payment": {}})
+                self._attach(game, equipment, champion)
+                self.assertTrue(all(game.state.cards[c.object_id].tapped for c in payment))
+                self.replay(game, load=True)
+
+    def test_indestructible_survives_destroy_and_double_strike_deals_both_steps(self):
+        game = self.session(6113070)
+        champion = self.add(game.engine, self.champion)
+        champion.acquired_control_turn_count = -1
+        equipment = self.add(game.engine, self.equipment)
+        destroy = self.add(game.engine, "Murder", seat="B", zone="hand")
+        for i in range(3):
+            self.add(game.engine, "Swamp", seat="B", ref=f"destroy-{i}")
+        scenario.prepare_checkpoint(self, game, champion, equipment)
+        self._attach(game, equipment, champion)
+        self.cast(game, "B", destroy, [champion.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("battlefield", game.state.cards[champion.object_id].zone)
+        self.attack(game, [(champion, "B")])
+        self.until(game, lambda s: s.state.phase == "postcombat_main")
+        self.assertEqual(30, game.state.players["B"].life)
+        self.replay(game, load=True)
+
+    def test_wearer_deathtouch_kills_a_larger_blocker(self):
+        game = self.session(6113071)
+        wearer = self.add(game.engine, "Grizzly Bears")
+        wearer.acquired_control_turn_count = -1
+        equipment = self.add(game.engine, self.equipment)
+        blocker = self.add(game.engine, "Wall of Stone", seat="B")
+        for i in range(2):
+            self.add(game.engine, "Forest", ref=f"equip-{i}")
+        scenario.prepare_checkpoint(self, game, equipment)
+        self._attach(game, equipment, wearer)
+        self.attack(game, [(wearer, "B")])
+        self.until(game, lambda s: s.state.pending_decision.kind == "combat.blockers")
+        self._submit(game, "B", {"action_id": "block", "blocks": {blocker.ref: wearer.ref}})
+        self.until(game, lambda s: s.state.phase == "postcombat_main")
+        self.assertEqual("graveyard", game.state.cards[blocker.object_id].zone)
+        self.assertEqual("battlefield", game.state.cards[wearer.object_id].zone)
+        self.replay(game, load=True)
+
+    def test_other_turn_reach_allows_a_flying_block_but_equip_still_requires_sorcery_timing(self):
+        game = self.session(6113072)
+        champion = self.add(game.engine, self.champion)
+        equipment = self.add(game.engine, self.equipment)
+        flyer = self.add(game.engine, "Dragon Hatchling", seat="B")
+        flyer.acquired_control_turn_count = -1
+        scenario.prepare_checkpoint(self, game, champion, equipment)
+        action = self._activation_offer(game, equipment)
+        self._attach(game, equipment, champion)
+        self.until(game, lambda s: s.state.active_player == "B" and s.state.phase == "precombat_main")
+        self.priority(game, "A")
+        self._reject(game, "A", {"action_id": action["id"], "targets": [champion.ref], "pay": "auto"})
+        self.until(game, lambda s: s.state.pending_decision.kind == "combat.attackers")
+        self._submit(game, "B", {"action_id": "attack", "attackers": {flyer.ref: "A"}})
+        self.until(game, lambda s: s.state.pending_decision.kind == "combat.blockers")
+        self._submit(game, "A", {"action_id": "block", "blocks": {champion.ref: flyer.ref}})
+        self.until(game, lambda s: s.state.phase == "postcombat_main")
+        self.assertEqual("graveyard", game.state.cards[flyer.object_id].zone)
+        self.replay(game, load=True)
+
+
+class LandSubtypeSelfGrantTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from pathlib import Path
+        from common import ROOT
+        from fixture_db_support import write_fixture_card_subset
+        from native_database_fixture import finish_bound_native_database
+        from scripts.build_test_database import build_fixture_database
+
+        cls.temporary = tempfile.TemporaryDirectory()
+        root = Path(cls.temporary.name)
+        fixtures = ROOT / "tests" / "fixtures"
+        path = root / "subtype-grants.json"
+        common = {
+            "loyalty": None, "defense": None, "layout": "normal", "colors": [], "produced_mana": [], "faces": [],
+            "legalities": {
+                **dict.fromkeys("commander duel legacy oathbreaker penny predh premodern vintage".split(), "legal"),
+                **dict.fromkeys((
+                    "alchemy brawl competitivebrawl future gladiator historic modern oldschool pauper "
+                    "paupercommander pioneer standard standardbrawl timeless tlr"
+                ).split(), "not_legal"),
+            },
+        }
+        cards = [
+            {
+                **common, "oracle_id": "f85aef9b-b6ad-4716-b48b-5e26b474a59d", "name": "Tek",
+                "mana_cost": "{5}", "cmc": 5, "type_line": "Artifact Creature — Dragon", "power": "2", "toughness": "2",
+                "released_at": "2020-09-01", "color_identity": [], "keywords": [],
+                "oracle_text": (
+                    "This creature gets +0/+2 as long as you control a Plains, has flying as long as you control "
+                    "an Island, gets +2/+0 as long as you control a Swamp, has first strike as long as you control "
+                    "a Mountain, and has trample as long as you control a Forest."
+                ),
+            },
+            {
+                **common, "oracle_id": "9027d519-2e89-404f-b357-22799aee1874", "name": "Tribal Golem",
+                "mana_cost": "{6}", "cmc": 6, "type_line": "Artifact Creature — Golem", "power": "4", "toughness": "4",
+                "released_at": "2002-10-07", "color_identity": ["B"], "keywords": ["Regenerate"],
+                "oracle_text": (
+                    "This creature has trample as long as you control a Beast, haste as long as you control a Goblin, "
+                    "first strike as long as you control a Soldier, flying as long as you control a Wizard, "
+                    'and "{B}: Regenerate this creature" as long as you control a Zombie.'
+                ),
+            },
+        ]
+        path.write_text(json.dumps({
+            "schema_version": 1, "source": "pinned Oracle 0ec26cce4105ca96083453d98cfa50974b149de096aeb276f4844394bfd9a813",
+            "cards": cards, "rulings": [],
+        }), encoding="utf-8")
+        witnesses = [
+            write_fixture_card_subset(fixtures, root, filename, names)
+            for filename, names in (
+                ("live-modifier-quantity-cards.json", ["Kird Ape", "Humble"]),
+                ("awaken-cards.json", ["Plains", "Island", "Swamp", "Mountain"]),
+                ("granted-swamp-characteristic-cards.json", ["Badlands", "Sea's Claim"]),
+                ("recipient-control-cards.json", ["Tundra", "Boomerang", "Counterspell"]),
+            )
+        ]
+        database = root / "subtype-grants.sqlite3"
+        build_fixture_database([fixtures / "bound-effect-program-cards.json", path, *witnesses], database)
+        finish_bound_native_database(cls, database, deck_name="Source land subtype grants")
+
+    def test_subtype_modifiers_bind_separate_current_controller_conditions_to_one_source(self):
+        from quorune.object_predicate import ObjectQuerySpec
+        from quorune.oracle_ir import compile_oracle_card
+        from test_controller_creature_keyword_absence import register_card
+
+        card = self.db.lookup("Tek", fuzzy=False)
+        ir = self.assert_shared_capability_required(card.oracle_id, "continuous.characteristics.fixed_public_state")
+        self.assertEqual((), ir.material_residuals)
+        node, = ir.faces[0].nodes
+        self.assertEqual(card.oracle_text, card.oracle_text[node.span.start:node.span.end])
+        self.assertEqual(card.oracle_text, node.text)
+        self.assertTrue({
+            "continuous.power_toughness.fixed_anthem", "continuous.ability.fixed_query_keyword_grant",
+            "combat.block.flying", "combat.damage.participation.strike_steps", "combat.damage.assignment.trample",
+        } <= set(node.capability_dependencies))
+        expected = (
+            ("plains", 0, 2, []), ("island", 0, 0, ["Flying"]), ("swamp", 2, 0, []),
+            ("mountain", 0, 0, ["First Strike"]), ("forest", 0, 0, ["Trample"]),
+        )
+        for descriptor, (land, power, toughness, keywords) in zip(node.handlers, expected, strict=True):
+            default_continuous_effect_component_registry().validate(descriptor)
+            self.assertEqual("source", descriptor["target"]["kind"])
+            self.assertEqual({"power": power, "toughness": toughness, "add_abilities": keywords}, descriptor["modifier"])
+            condition = FixedPublicStateConditionSpec.from_dict(descriptor["source_condition"])
+            self.assertEqual(FixedPublicStateConditionKind.QUERY_COUNT_AT_LEAST, condition.kind)
+            self.assertEqual((1, "controller_zone"), (condition.amount, condition.quantity.scope.value))
+            self.assertFalse(condition.quantity.exclude_source)
+            self.assertEqual(ObjectQuerySpec(zones=("battlefield",), types_all=("land",), subtypes_all=(land,)),
+                             condition.quantity.query)
+        for name in ("Tek", "Kird Ape"):
+            original = self.db.lookup(name, fuzzy=False)
+            actual = compile_oracle_card(original, capability_registry=self.registry, capability_profile="commander_review")
+            self.assertEqual("exact", actual.status, actual.material_residuals)
+            self.assertEqual((), actual.material_residuals)
+            binding, _ = register_card(self.db, self.registry, name)
+            self.assertTrue(binding["strict_capability_ready"], binding)
+            self.assertEqual("capability_closed", binding["trust_basis"])
+
+    def test_tek_rebinding_requires_each_conditional_modifier_capability(self):
+        from dataclasses import replace
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from test_controller_creature_keyword_absence import register_card
+
+        card = self.db.lookup("Tek", fuzzy=False)
+        admitted, semantics = register_card(self.db, self.registry, card.name)
+        self.assertTrue(admitted["strict_capability_ready"], admitted["blockers"])
+        program, = semantics.programs_for_oracle(card.oracle_id)
+        self.assertEqual(("characteristics.evaluate", 5), (program.event, len(program.handlers)))
+        profile = "commander_review"
+        original = bind_semantic_program_runtime(program, capability_registry=self.registry, profile=profile)
+        self.assertTrue(original["strict"], original["blockers"])
+        for owner in (
+            "continuous.power_toughness.fixed_anthem", "continuous.ability.fixed_query_keyword_grant",
+            "combat.block.flying", "combat.damage.participation.strike_steps", "combat.damage.assignment.trample",
+        ):
+            with self.subTest(omitted=owner):
+                self.assertIn(owner, program.capability_dependencies)
+                remaining = tuple(dep for dep in program.capability_dependencies if dep != owner)
+                closure = self.registry.closure(remaining, profile=profile)
+                self.assertTrue(closure.trusted, closure.blockers)
+                # Strike steps remain reachable through trample. First strike still needs a direct declaration.
+                self.assertEqual(set(program.capability_dependencies) - {owner}, set(closure.requested))
+                altered = replace(program, capability_dependencies=remaining, capability_closure=closure.to_dict())
+                rebound = bind_semantic_program_runtime(altered, capability_registry=self.registry, profile=profile)
+                self.assertEqual([f"capability:undeclared_runtime_dependency:{owner}"], rebound["blockers"])
+                self.assertFalse(rebound["strict"])
+                self.assertIn(owner, original["required_registered_capabilities"])
+                self.assertEqual(original["required_registered_capabilities"], rebound["required_registered_capabilities"])
+
+    def test_reordered_grants_stay_independent_and_incomplete_or_quoted_lists_stay_residual(self):
+        from dataclasses import replace
+        from quorune.oracle_ir import compile_oracle_card
+
+        def compile_card(card):
+            return compile_oracle_card(card, capability_registry=self.registry, capability_profile="commander_review")
+
+        tek = self.db.lookup("Tek", fuzzy=False)
+        changed = replace(tek, name="Generic Land Observer", oracle_text=(
+            "This creature has trample as long as you control a Mountain, gets +1/+3 as long as you control "
+            "an Island, and has flying as long as you control a Plains."
+        ))
+        ir = compile_card(changed)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        node, = ir.faces[0].nodes
+        self.assertEqual([["mountain"], ["island"], ["plains"]], [
+            h["source_condition"]["quantity"]["query"]["subtypes_all"] for h in node.handlers
+        ])
+        self.assertEqual({"power": 1, "toughness": 3, "add_abilities": []}, node.handlers[1]["modifier"])
+        for old, new in (
+            ("you control an Island", "an opponent controls an Island"),
+            ("+2/+0", "+X/+0"), ("a Swamp", "a basic Swamp"), ("has first strike", "has invented ability"),
+            ("has flying as long as you control an Island", "has flying"), ("a Forest.", "a Forest. Draw a card."),
+        ):
+            changed = tek.oracle_text.replace(old, new)
+            self.assertNotEqual(tek.oracle_text, changed)
+            self.assertTrue(compile_card(replace(tek, oracle_text=changed)).material_residuals, changed)
+        golem = self.db.lookup("Tribal Golem", fuzzy=False)
+        for text in (golem.oracle_text, golem.oracle_text.replace("Regenerate this creature", "Regenerate that creature"),
+                     "{B}: Regenerate this creature"):
+            self.assertTrue(compile_card(replace(golem, oracle_text=text)).material_residuals, text)
+
+    def characteristics(self, game, card, stats, *keywords):
+        current = game.state.cards[card.object_id]
+        self.assertEqual(stats, tuple(game.engine._numeric_stat(current.object_id, field) for field in ("power", "toughness")))
+        self.assertEqual(set(keywords), game.engine._combat_keywords(current))
+
+    def test_nonbasic_land_types_recompute_each_grant_after_type_change_and_last_forest_leaves(self):
+        game = self.session(6113071)
+        source = self.add(game.engine, "Tek")
+        ape = self.add(game.engine, "Kird Ape")
+        badlands = self.add(game.engine, "Badlands")
+        self.add(game.engine, "Tundra")
+        forests = [self.add(game.engine, "Forest", ref=f"forest-{i}") for i in range(2)]
+        claim = self.add(game.engine, "Sea's Claim", zone="hand")
+        spells = [self.add(game.engine, "Boomerang", seat="B", zone="hand", ref=f"remove-{i}") for i in range(2)]
+        for i in range(4):
+            self.add(game.engine, "Island", seat="B", ref=f"bounce-land-{i}")
+        self.add(game.engine, "Forest", seat="B", ref="foreign-forest")
+        private = self.add(game.engine, "Counterspell", zone="hand", seat="D", ref="hidden-response")
+        scenario.prepare_checkpoint(self, game, source, ape, claim, spells[0])
+        self.characteristics(game, source, (4, 4), "flying", "first strike", "trample")
+        self.characteristics(game, ape, (2, 3))
+        self.cast(game, "A", claim, [badlands.ref])
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.characteristics(game, source, (2, 4), "flying", "trample")
+        for index, (spell, land) in enumerate(zip(spells, forests, strict=True)):
+            self.cast(game, "B", spell, [land.ref])
+            self.assertIsNone(self.resolve(game))
+            self.assertEqual("hand", game.state.cards[land.object_id].zone)
+            self.characteristics(game, source, (2, 4), "flying", *(("trample",) if index == 0 else ()))
+            self.characteristics(game, ape, (2, 3) if index == 0 else (1, 1))
+        for seat in "ABC":
+            self.assertNotIn(private.ref, json.dumps(game.packet("pilot:" + seat, full=True)))
+        self.replay(game, load=True)
+
+    def test_control_and_ability_loss_recompute_only_the_matching_source(self):
+        from runtime_assertion_support import assert_rejected_action_preserves_state_hash
+
+        game = self.session(6113072)
+        own = self.add(game.engine, "Tek", ref="own-dragon")
+        other = self.add(game.engine, "Tek", seat="B", ref="other-dragon")
+        control = self.add(game.engine, "Control Magic", zone="hand")
+        humble = self.add(game.engine, "Humble", seat="C", zone="hand")
+        for i in range(4):
+            self.add(game.engine, "Island", ref=f"island-{i}")
+        self.add(game.engine, "Forest")
+        self.add(game.engine, "Swamp", seat="B")
+        self.add(game.engine, "Mountain", seat="B")
+        for i in range(2):
+            self.add(game.engine, "Plains", seat="C", ref=f"plains-{i}")
+        scenario.prepare_checkpoint(self, game, own, other, control, humble)
+        self.characteristics(game, own, (2, 2), "flying", "trample")
+        self.characteristics(game, other, (4, 2), "first strike")
+        action = self.action(game, "A", control)
+        assert_rejected_action_preserves_state_hash(
+            self, game, "pilot:B", {"action_id": action["id"], "targets": [other.ref], "pay": "auto"})
+        self.cast(game, "A", control, [other.ref])
+        self.assertIsNone(self.resolve(game))
+        game = self.replay(game, load=True)
+        self.assertEqual("A", game.state.cards[other.object_id].controller)
+        for card in (own, other):
+            self.characteristics(game, card, (2, 2), "flying", "trample")
+        self.cast(game, "C", humble, [other.ref])
+        self.assertIsNone(self.resolve(game))
+        self.characteristics(game, other, (0, 1))
+        self.characteristics(game, own, (2, 2), "flying", "trample")
+        self.replay(game, load=True)
+
+    def test_full_land_set_prevents_ground_block_and_deals_four_combat_damage(self):
+        from runtime_assertion_support import assert_rejected_action_preserves_state_hash
+
+        game = self.session(6113073)
+        source = self.add(game.engine, "Tek")
+        companion = self.add(game.engine, "Grizzly Bears", ref="ground-attacker")
+        guard = self.add(game.engine, "Grizzly Bears", seat="B", ref="ground-blocker")
+        source.acquired_control_turn_count = companion.acquired_control_turn_count = -1
+        for name in ("Plains", "Island", "Swamp", "Mountain", "Forest"):
+            self.add(game.engine, name)
+        scenario.prepare_checkpoint(self, game, source)
+        self.attack(game, [(source, "B"), (companion, "B")])
+        self.until(game, lambda g: g.state.pending_decision.kind == "combat.blockers")
+        assert_rejected_action_preserves_state_hash(
+            self, game, "pilot:B", {"action_id": "block", "blocks": {guard.ref: source.ref}})
+        scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "block", "blocks": {guard.ref: companion.ref}})
+        self.until(game, lambda g: g.state.phase == "postcombat_main" and g.state.pending_decision.kind == "priority")
+        self.assertEqual(36, game.state.players["B"].life)
+        self.assertEqual("graveyard", game.state.cards[companion.object_id].zone)
+        self.assertEqual("graveyard", game.state.cards[guard.object_id].zone)
+        self.characteristics(game, source, (4, 4), "flying", "first strike", "trample")
+        self.replay(game, load=True)

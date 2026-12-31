@@ -3,12 +3,11 @@
 from dataclasses import replace
 import unittest
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup, bound_native_database_setup
+from native_database_fixture import bound_native_database_setup
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
 from quorune.rules.event_player_result_shapes import is_closed_fixed_event_player_result_program
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 NAME = "Nightshade Harvester"
 PROFILE = "commander_review"
@@ -74,9 +73,7 @@ class NightshadeHarvesterTests(InheritedNativeFixture, unittest.TestCase):
                 actions = game.packet("pilot:" + acting_seat, full=True)["decision"]["ctx"]["legal"]["actions"]
                 offer, = [action for action in actions if action["id"].startswith("play-land:" + land.ref)]
                 command = {"action_id": offer["id"]}
-                before = authoritative_state_hash(game.state)
-                self.assertFalse(game.act("pilot:D", command).ok)
-                self.assertEqual(before, authoritative_state_hash(game.state))
+                assert_rejected_action_preserves_state_hash(self, game, "pilot:D", command)
                 result = game.act("pilot:" + acting_seat, command)
                 self.assertTrue(result.ok, result.summary)
                 opponent = acting_seat != "A"

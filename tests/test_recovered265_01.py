@@ -13,6 +13,7 @@ from quorune.cascade import CascadeAction, CascadeWindow, complete_cascade_actio
 from quorune.damage import prepare_damage_batch, commit_prepared_damage_batch
 from quorune.errors import GameRuleError, StateInvariantError
 from quorune.linked_exile_return_model import ExiledObjectIdentity
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 def isolated_fixture(case, cleanup):
@@ -607,10 +608,7 @@ class KeywordEngineBoundaryTests(unittest.TestCase):
         self.assertEqual(0, game.state.cards[beast.object_id].counters.get("level", 0))
         # Even with enough mana for another activation, a nonempty stack
         # precludes this sorcery-speed ability.
-        from quorune.record import authoritative_state_hash
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:A", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:A", command)
         f.pass_until(game, lambda: not game.state.stack)
         current = game.state.cards[beast.object_id]
         self.assertEqual(1, current.counters["level"])
@@ -689,7 +687,6 @@ class KeywordEngineBoundaryTests(unittest.TestCase):
 
     def test_two_annihilator_grants_make_distinct_defender_decisions(self):
         from tests import test_granted_keyword_events as grants
-        from quorune.record import authoritative_state_hash
 
         f = self.runtime_fixture(grants.GrantedKeywordEventNativeTests)
         game = f.session(786031)
@@ -714,9 +711,7 @@ class KeywordEngineBoundaryTests(unittest.TestCase):
             game = f.replay(game, load=True)
             chosen = [c.ref for c in lands[index:index + 2]]
             command = {"action_id": "choose", "cards": chosen}
-            before = authoritative_state_hash(game.state)
-            self.assertFalse(game.act("pilot:B", command).ok)
-            self.assertEqual(before, authoritative_state_hash(game.state))
+            assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
             result = scenario.accepted_action(self, game.act, "pilot:D", command)
             self.assertEqual(index + 2, sum(game.state.cards[c.object_id].zone == "graveyard" for c in lands))
         self.assertEqual("battlefield", game.state.cards[lands[-1].object_id].zone)

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-"""Read-only match history for recorded Codex seats across hosts."""
+"""Read-only match history for recorded AI seats across hosts."""
 
 from datetime import datetime, timedelta, timezone
 import json
@@ -11,6 +11,7 @@ from typing import Annotated, Any, Literal
 from fastapi import Depends, FastAPI, Query
 
 from .community_games import describe_game_open_status, read_profile_outcome, save_profile_outcomes
+from .personal_seats import PERSONAL_MODEL, personal_seats
 from .request_auth import RequestRuntime, _guest, _runtime
 from .store import ServerStore
 
@@ -21,7 +22,7 @@ _VISIBLE_GAMES = """
 WITH visible_games AS (
     SELECT g.game_id, g.room_id, g.status, g.state_revision, g.record_path, g.created_at, g.updated_at,
            r.owner_guest_id, r.format_profile, r.visibility,
-           r.owner_guest_id = :viewer OR (
+           r.owner_guest_id = :viewer OR r.room_id IN (SELECT value FROM json_each(:delegated)) OR (
                m.spectator = 0 AND viewer_seat.seat IS NOT NULL
            ) AS can_rejoin
     FROM games g JOIN rooms r ON r.room_id = g.room_id
@@ -32,7 +33,7 @@ WITH visible_games AS (
       ON release.game_id = g.game_id AND release.state_revision = g.state_revision AND g.status IN ('complete', 'aborted')
     WHERE (:format IS NULL OR r.format_profile = :format)
       AND ((r.visibility = 'public' AND (delay.room_id IS NULL OR release.game_id IS NOT NULL)) OR r.owner_guest_id = :viewer OR
-           (m.spectator = 0 AND viewer_seat.seat IS NOT NULL))
+           r.room_id IN (SELECT value FROM json_each(:delegated)) OR (m.spectator = 0 AND viewer_seat.seat IS NOT NULL))
       AND EXISTS (SELECT 1 FROM room_codex_seats c JOIN room_seats s
                   ON s.room_id = c.room_id AND s.seat = c.seat AND s.guest_id IS NOT NULL
                   WHERE c.room_id = r.room_id)
@@ -51,6 +52,11 @@ _SETTLED_GAMES = """
 """
 
 
+def _delegated_rooms(connection: sqlite3.Connection, viewer: str) -> str:
+    return json.dumps([p.room for p in personal_seats(connection, owner=viewer, include_closed=True)
+                       if p.replaced and p.game_id])
+
+
 def _refresh_completed(store: ServerStore, record_root: Path, parameters: dict[str, Any]) -> None:
     now = datetime.now(timezone.utc)
     with store._connection() as connection:
@@ -62,7 +68,8 @@ def _refresh_completed(store: ServerStore, record_root: Path, parameters: dict[s
             WHERE v.status = 'complete' AND (o.game_id IS NULL OR (o.outcome IS NULL AND o.checked_at <= :retry))
             ORDER BY (o.game_id IS NULL) DESC, v.updated_at DESC, v.game_id LIMIT 24
             """,
-            {**parameters, "retry": (now - timedelta(minutes=5)).isoformat()},
+            {**parameters, "retry": (now - timedelta(minutes=5)).isoformat(),
+             "delegated": _delegated_rooms(connection, parameters["viewer"])},
         ).fetchall()
     if candidates:
         outcomes = [
@@ -126,8 +133,15 @@ def _winning_deck(
     if row["winning_model"] is None or row["winning_deck_id"] is None:
         return None
     # Use the frozen seat's submitted list. Public attribution requires a
-    # matching current publication by the host. Older assignments with no
+    # matching current publication by its owner. Older local assignments with no
     # recorded source may match only a single such publication.
+    owner = row["owner_guest_id"]
+    if row["winning_model"] == PERSONAL_MODEL:
+        pilot = next((p for p in personal_seats(connection, room=row["room_id"], include_closed=True)
+                      if p.submitted == row["winning_deck_id"]), None)
+        if not pilot:
+            return None
+        owner = pilot.owner
     published = connection.execute(
         """
         SELECT deck_id, name, json_extract(definition_json, '$.commanders') AS commanders
@@ -138,11 +152,11 @@ def _winning_deck(
           AND json_type(preflight_json, '$.library_draft') = 'object'
         LIMIT 2
         """,
-        (row["owner_guest_id"], row["winning_fingerprint"], row["source_deck_id"], row["source_deck_id"]),
+        (owner, row["winning_fingerprint"], row["source_deck_id"], row["source_deck_id"]),
     ).fetchall()
     if len(published) == 1:
         return _deck_display(published[0], public=True)
-    if row["owner_guest_id"] != viewer:
+    if owner != viewer:
         return None
     return _deck_display(row, public=False)
 
@@ -187,6 +201,7 @@ def _history(
         _refresh_completed(store, record_root, parameters)
     with store._connection() as connection:
         connection.execute("BEGIN")
+        parameters["delegated"] = _delegated_rooms(connection, viewer)
         matches, has_more = _matches(connection, parameters, page)
         overview = _overview(connection, parameters)
         models = _model_results(connection, parameters)

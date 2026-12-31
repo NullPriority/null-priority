@@ -256,9 +256,14 @@ class KickedEntryActionTests(unittest.TestCase):
         record = self.db.lookup('Positive Kicker Witness')
         ir = compile_oracle_card(record, capability_registry=self.registry, capability_profile='commander_review')
         self.assertEqual('exact', ir.status)
+        zero_allowed = replace(record, oracle_text=record.oracle_text.replace(". X can't be 0.", ""))
+        variable = compile_oracle_card(zero_allowed, capability_registry=self.registry, capability_profile='commander_review')
+        self.assertEqual('exact', variable.status, variable.material_residuals)
+        variable_cost = next(node for node in variable.faces[0].nodes if node.event == 'cast.cost')
+        self.assertEqual('variable-mana-kicker-v1', variable_cost.template_id)
         for invalid in (
             replace(record, mana_cost='{X}{U}'), replace(record, mana_cost='{W/U}'),
-            replace(record, oracle_text=record.oracle_text.replace(". X can't be 0.", "")),
+            replace(record, oracle_text=record.oracle_text.replace('Kicker {X}', 'Kicker {X} or {2}')),
             replace(record, oracle_text=record.oracle_text.replace('Kicker {X}', 'Kicker {X}{U}')),
             replace(record, oracle_text=record.oracle_text + '\nKicker {2}'),
         ):

@@ -35,8 +35,7 @@ from quorune.damage_modifier_state import (
 )
 from quorune.damage_prevention_creation import pin_chosen_damage_source
 from quorune.declared_cast_cost_model import DECLARED_CAST_COSTS_FIELD
-from quorune.errors import GameRuleError
-from quorune.model import CardInstance, StackItem
+from quorune.model import StackItem
 from quorune.morph import VariableXFaceDownMethodSpec
 from quorune.object_predicate import ObjectQuerySpec
 from quorune.rules.object_continuation import (
@@ -58,6 +57,7 @@ from quorune.zone_object_state import (
 )
 from quorune.zone_transitions import ZoneTransitionOwner
 from types import SimpleNamespace
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card, seat_for_zone
 
 
 def _creature_record(engine):
@@ -95,22 +95,17 @@ def _instant_record(engine):
 def _add_card(engine, record, *, owner="A", controller=None, zone="battlefield", ref=None, counter=1):
     ctrl = owner if controller is None else controller
     oid = f"b5w8-{record.oracle_id[:8]}-{len(engine.state.cards) + 1}"
-    card = CardInstance(
+    card = _build_card_instance(
         object_id=oid,
-        ref=ref or f"B5W8-{len(engine.state.cards) + 1}",
+        ref=ref or f'B5W8-{len(engine.state.cards) + 1}',
         oracle_id=record.oracle_id,
         printed_name=record.name,
+        zone=zone,
         owner=owner,
         controller=ctrl,
-        zone=zone,
         zone_change_counter=counter,
     )
-    engine.state.cards[oid] = card
-    if zone in engine.state.players[owner].zones and zone != "battlefield":
-        engine.state.players[owner].zones[zone].append(oid)
-    elif zone == "battlefield":
-        engine.state.players[ctrl].zones["battlefield"].append(oid)
-    return card
+    return place_zone_card(engine.state, card, seat=seat_for_zone(card.owner, card.controller, card.zone, "bf_controller"), if_present=True)
 
 
 def _put_stack_spell(engine, card, *, item_ref="S-1", kind="spell", mana_spent=None, context=None):

@@ -261,6 +261,8 @@ def _commit_phasing(host, transitions, *, tapped_returns=frozenset(), untap_plan
     pin_host_station_departures(host, outgoing, error_type=ValueError)
     pin_targeting_source_departures(host, outgoing, error_type=ValueError, phase_out=True)
     pin_scalar_characteristic_departures(host, outgoing, error_type=ValueError, phase_out=True)
+    from .rules.animate_land_source_power import pin_animate_land_source_departures
+    pin_animate_land_source_departures(host, outgoing, error_type=ValueError)
     pin_creature_power_damage_departures(host, outgoing, error_type=ValueError, phase_out=True)
     pin_stack_damage_departures(host, outgoing, error_type=ValueError, phase_out=True)
     pin_copy_characteristic_departures(host, outgoing, error_type=ValueError, phase_out=True)
@@ -423,7 +425,7 @@ def apply_phase_out_effect(host, effect, *, actor, operation, reason):
         ACTIVATED_BATTLEFIELD_PHASE_OUT_SUBJECT, CONTROLLED_LAND_PHASE_OUT_SUBJECT,
         CONTROLLED_PERMANENT_PHASE_OUT_SUBJECT, BATTLEFIELD_PHASE_OUT_SUBJECT,
         CREATURE_SET_PHASE_HOLD_SUBJECT, PHASE_OUT_TARGET_SET_SUBJECT, PROLIFERATE_PHASE_OUT_SUBJECT,
-        SPELL_TARGET_PHASE_OUT_SUBJECT, TARGET_PLAYER_NONLAND_PHASE_OUT_SUBJECT,
+        SOURCE_ENTRY_PHASE_OUT_VERSION, SPELL_TARGET_PHASE_OUT_SUBJECT, TARGET_PLAYER_NONLAND_PHASE_OUT_SUBJECT,
         TARGET_PLAYER_CREATURE_PHASE_OUT_SUBJECT, validate_phase_out_effect,
     )
     from .rules.proliferate_phase_out import phase_out_selected_counter_recipients
@@ -474,6 +476,14 @@ def apply_phase_out_effect(host, effect, *, actor, operation, reason):
         return _phase_out_controlled_set(host, controller=controller, actor=actor, reason=reason, excluded_types=("land",))
     if subject == PHASE_OUT_TARGET_SET_SUBJECT:
         targets = []
+        if effect["schema_version"] == SOURCE_ENTRY_PHASE_OUT_VERSION:
+            # The source is not a target. If it left, still process any surviving
+            # target, but never include a later incarnation of the source.
+            source = ResolutionEffectSource.from_effect(effect)
+            current = host.state.cards.get(source.object_id)
+            if (current is not None and current.ref == source.card_ref
+                    and current.logical_object_id == source.logical_object_id):
+                targets.append(_identity(current))
         for reference in effect["cards"]:
             try:
                 card = host._resolve_object(actor, reference, zones={"battlefield"})
@@ -558,7 +568,9 @@ def mark_departed_phasing_returns(state: GameState, previous_normal: str | None,
     """Cross departed seats only in the ordinary turn rotation."""
     if not state.eliminated_players or previous_normal is None or state.phasing_lifecycle_version is None:
         return
-    order = tuple(state.turn_order)
+    from .turn_direction import directed_roster
+
+    order = directed_roster(state)
     start = order.index(previous_normal)
     skipped = set()
     for offset in range(1, len(order) + 1):

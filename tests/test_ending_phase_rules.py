@@ -6,11 +6,11 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from common import reset_rules_fixture_session
-from common import keep_all, load_assets, make_session
+from common import load_assets
 from quorune.engine import TURN_STEPS
 from quorune.record import checkpoint_envelope, replay_record
 from native_database_fixture import native_database_teardown
+from stack_item_support import make_rules_fixture_session
 
 
 class EndingPhaseRuleTests(unittest.TestCase):
@@ -21,16 +21,9 @@ class EndingPhaseRuleTests(unittest.TestCase):
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def make_session(self, seed: int):
-        session = make_session(
-            self.db,
-            self.mishra,
-            self.zimone,
-            players=2,
-            seed=seed,
-            auto_pass_empty=False,
+        return make_rules_fixture_session(
+            self.db, self.mishra, self.zimone, players=2, seed=seed, reset_mode="base",
         )
-        keep_all(session)
-        return reset_rules_fixture_session(session)
 
     @staticmethod
     def enter_end_step(session) -> None:

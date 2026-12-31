@@ -7,7 +7,6 @@ from hashlib import sha256
 import json
 import unittest
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 import test_next_personal_turn_protection as prior_protection
@@ -16,7 +15,7 @@ from quorune.card_programs.adapters import compile_best_available_card_program
 from quorune.errors import GameRuleError
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import CapabilityRegistry, DEFAULT_CAPABILITY_REGISTRY, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry, DEFAULT_CAPABILITY_REGISTRY
 from quorune.rules.next_personal_turn_protection import (
     CAST_ENTRY_PROTECTION_CAPABILITY, CAST_ENTRY_PROTECTION_TEMPLATE, PROTECTION_OPERATION,
     cast_entry_protection_effect, next_personal_turn_protection_runtime_dependencies,

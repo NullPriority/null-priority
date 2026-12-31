@@ -6,7 +6,7 @@ from ..replacement.immutable import FrozenMap
 from ..semantic_runtime.intents import LifeChangeIntent,PayManaCostIntent
 from ..semantic_runtime.life_batch_intent import LifeLossBatchIntent
 from ..rules.extort import EXTORT_OPERATION,EXTORT_CAPABILITY
-from .model import AutoContinue,IntentResultAmount,ScalarChoice,SemanticChoiceCompletion,SemanticChoiceError,SemanticChoicePreparation,SemanticChoiceRequest
+from .model import IntentResultAmount, ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError
 from .model import automatic_preparation, intent_completion, requested_preparation
 
 

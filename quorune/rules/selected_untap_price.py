@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 
 from ..util import ORDINARY_FIXED_MANA_PATTERN, mana_cost_to_vector
+from .rdup_5_common import is_closed_typed_program
 
 
 COST_KIND = "untap_controlled_creatures"
@@ -111,8 +112,4 @@ def selected_untap_win_runtime_dependencies(program):
     return requirements
 
 def is_closed_selected_untap_win_program(program):
-    try:
-        required = selected_untap_win_runtime_dependencies(program)
-    except (TypeError, ValueError):
-        return False
-    return bool(required) and set(required).issubset(program.capability_dependencies)
+    return is_closed_typed_program(selected_untap_win_runtime_dependencies, program)

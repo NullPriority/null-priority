@@ -78,6 +78,7 @@ _FRAME = ContextVar('quorune_characteristic_read_frame', default=None)
 @dataclass(slots=True)
 class _PinnedProgramReads:
     registry: Any
+    spec_capabilities: Mapping[str, frozenset[str]] | None = None
     oracle_programs: dict[tuple[object, str], tuple[Any, ...]] = field(default_factory=dict)
     oracle_groups: dict[object, dict[str, tuple[Any, ...]] | None] = field(default_factory=dict)
     oracle_group_misses: dict[object, int] = field(default_factory=dict)
@@ -115,6 +116,20 @@ def pinned_engine_program_reads(engine):
     if registry is None:
         return nullcontext()
     return pinned_oracle_program_reads(registry, catalog=getattr(engine, "card_db", None))
+
+
+def read_default_spec_capability_index(current, discover):
+    """Verify the default face index once per synchronous program-read batch.
+
+    Explicit discovery refreshes replace the index. Resets or unverifiable file
+    stamps leave no current index. Both require a fresh discovery even in a batch.
+    """
+    batch = _ORACLE_BATCH.get()
+    if batch is None:
+        return discover()
+    if current is None or current is not batch.spec_capabilities:
+        batch.spec_capabilities = discover()
+    return batch.spec_capabilities
 
 
 def read_oracle_program_candidates(registry, oracle_id: str):

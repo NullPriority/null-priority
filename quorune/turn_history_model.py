@@ -30,6 +30,7 @@ TurnHistoryEventKind = Literal[
     "ability_resolved",
     "vehicle_crew_resolved",
     "creature_crewed_vehicle",
+    "card_cycled",
     "crime_committed",
     "spell_mana_spent",
     "spell_cast",
@@ -496,6 +497,7 @@ class TurnHistory:
     exert_occurrence_history_version: int | None = None
     equip_activation_history_version: int | None = None
     crew_history_version: int | None = None
+    cycling_history_version: int | None = None
     loyalty_permission_history_version: int | None = None
     plus_one_counter_placement_history_version: int | None = None
     controlled_creature_counter_history_version: int | None = None
@@ -516,9 +518,7 @@ class TurnHistory:
                     or self.first_combat_progress not in FIRST_COMBAT_PROGRESS):
                 raise ValueError("Invalid first combat progress")
         if self.combat_phase_history_version is not None or self.combat_phases_begun is not None:
-            from _quorune_rules_native import native_validate_combat_phase_count
-
-            native_validate_combat_phase_count(self.combat_phase_history_version, self.combat_phases_begun)
+            _native.native_validate_combat_phase_count(self.combat_phase_history_version, self.combat_phases_begun)
         if self.schema_version != 1 or type(self.schema_version) is not int:
             raise ValueError("Unsupported turn-history schema version")
         if type(self.turn_sequence) is not int or self.turn_sequence < 0:
@@ -528,6 +528,9 @@ class TurnHistory:
             raise ValueError("Unsupported Crew history version")
         if self.crew_history_version is None and any(event.kind in CREW_HISTORY_EVENTS for event in self.events):
             raise ValueError("Crew facts require complete turn history")
+        if self.cycling_history_version is not None and (
+                type(self.cycling_history_version) is not int or self.cycling_history_version != 1):
+            raise ValueError("Unsupported cycling history version")
 
     def __post_init__(self) -> None:
         self._validate_envelope()
@@ -722,6 +725,7 @@ class TurnHistory:
                if self.public_movement_history_version is not None else {}),
             **({'first_life_gain_history_version': 1} if self.first_life_gain_history_version is not None else {}),
             **({"crew_history_version": 1} if self.crew_history_version is not None else {}),
+            **({"cycling_history_version": 1} if self.cycling_history_version is not None else {}),
             **({"venture_history_version": 1} if self.venture_history_version is not None else {}),
             **({"land_play_history_version": 1} if self.land_play_history_version is not None else {}),
             **({"draw_identity_history_version": 1} if self.draw_identity_history_version is not None else {}),
@@ -753,9 +757,7 @@ class TurnHistory:
         if "first_combat_progress" in data and data["first_combat_progress"] is None:
             raise ValueError("Missing first combat progress")
         if "combat_phase_history_version" in data or "combat_phases_begun" in data:
-            from _quorune_rules_native import native_validate_combat_phase_count
-
-            native_validate_combat_phase_count(data.get("combat_phase_history_version"), data.get("combat_phases_begun"))
+            _native.native_validate_combat_phase_count(data.get("combat_phase_history_version"), data.get("combat_phases_begun"))
         if "crew_history_version" in data and data["crew_history_version"] is None:
             raise ValueError("Unsupported Crew history version")
         if "land_play_history_version" in data and data["land_play_history_version"] is None:
@@ -823,6 +825,7 @@ class TurnHistory:
             public_movement_history_version=data.get("public_movement_history_version"),
             first_life_gain_history_version=data.get('first_life_gain_history_version'),
             crew_history_version=data.get("crew_history_version"),
+            cycling_history_version=data.get("cycling_history_version"),
             venture_history_version=data.get("venture_history_version"),
             land_play_history_version=data.get("land_play_history_version"),
             draw_identity_history_version=data.get("draw_identity_history_version"),

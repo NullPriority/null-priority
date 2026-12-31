@@ -14,6 +14,7 @@ from ..target_controller_reference import (
 )
 from ..util import stable_json
 from ..scalar_effect_amount_model import ScalarEffectAmountSpec,ScalarAmountOrigin
+from .rdup_5_common import is_closed_node_capabilities_program
 
 
 OPTIONAL_NONLAND_POWERSTONE_TEMPLATE = "optional-nonland-target-controller-powerstone-v1"
@@ -135,9 +136,7 @@ def _optional_destruction_result_capabilities(prefix, result, target_schema, mec
 
 
 def is_closed_optional_target_result_program(program):
-    deps=optional_target_result_node_capabilities(effects=program.effects,target_schema=program.target_schema,
-        mechanic_ids=program.coverage)
-    return bool(deps) and set(deps)<=set(program.capability_dependencies)
+    return is_closed_node_capabilities_program(optional_target_result_node_capabilities, program)
 
 
 def optional_target_result_runtime_dependencies(program):

@@ -13,6 +13,10 @@ from quorune.compiler.p2_face_registry import discover_p2_face_handlers
 # Constants migrated from retired quorune.compiler.p2_wire_sa_44 to p2_wire_specs/sa_43_56.json.
 import json as _sa_json
 from pathlib import Path as _sa_Path
+from capability_registry_support import (
+    build_cap_entry,
+    build_registry_from_entries,
+)
 
 _SA_SPEC_HANDLERS = {h["handler_id"]: h for h in _sa_json.loads((_sa_Path(__file__).resolve().parent.parent / "quorune" / "compiler" / "p2_wire_specs" / "sa_43_56.json").read_text(encoding="utf-8"))["handlers"]}
 WIRED_CAPABILITIES = ('p2.sa_44.lux_artillery_sunburst_and_end_step_damage', 'p2.sa_44.moxite_refinery_remove_x_modal_counters', 'p2.sa_44.planetary_annihilation_keep_six_lands_and_damage', 'p2.sa_44.solar_array_mana_next_artifact_sunburst', 'p2.sa_44.soul_of_windgrace_etb_or_attack_land_return', 'p2.sa_44.tekuthal_proliferate_twice_and_indestructible')
@@ -126,52 +130,36 @@ def _synthetic_cap_entry(
     summary: str,
     impl: str,
 ) -> dict:
-    return {
-        "applicability": {
-            "exclusions": ["unsupported variants"],
-            "inputs": ["printed card oracle text"],
-            "outputs": ["exact IR node with fail-closed capability gate"],
-            "summary": summary,
-        },
-        "blockers": [],
-        "dependencies": list(dependencies),
-        "dependency_fail_closed_rationale": "Fail-closed verified with missing capability and None registry.",
-        "dependency_fail_closed_status": "passed",
-        "id": cap_id,
-        "implementation_components": [impl],
-        "implementation_mutation_rationale": "Verified via direct helper and compiler IR assertions.",
-        "implementation_mutation_status": "killed",
-        "interaction_tests": [
+    return build_cap_entry(
+        cap_id=cap_id,
+        official_rules=official_rules,
+        dependencies=dependencies,
+        implementation_components=[impl],
+        summary=summary,
+        inputs=["printed card oracle text"],
+        outputs=["exact IR node with fail-closed capability gate"],
+        exclusions=["unsupported variants"],
+        positive_tests=[
             "tests.test_p2_wire_sa_44.P2WireSa44CatalogTests.test_p2_wire_sa_44_all_six_cards_exact"
         ],
-        "multiplayer_tests": [
-            "tests.test_p2_wire_sa_44.P2WireSa44RulingsTests.test_p2_wire_sa_44_planetary_annihilation_rules"
-        ],
-        "negative_tests": [
+        negative_tests=[
             "tests.test_p2_wire_sa_44.P2WireSa44CatalogTests.test_p2_wire_sa_44_fail_closed_missing_cap_and_none_registry"
         ],
-        "official_rules": list(official_rules),
-        "positive_tests": [
+        interaction_tests=[
             "tests.test_p2_wire_sa_44.P2WireSa44CatalogTests.test_p2_wire_sa_44_all_six_cards_exact"
         ],
-        "privacy_tests": [
+        multiplayer_tests=[
+            "tests.test_p2_wire_sa_44.P2WireSa44RulingsTests.test_p2_wire_sa_44_planetary_annihilation_rules"
+        ],
+        privacy_tests=[
             "tests.test_p2_wire_sa_44.P2WireSa44CatalogTests.test_p2_wire_sa_44_generated_programs"
         ],
-        "replay_tests": [
+        replay_tests=[
             "tests.test_p2_wire_sa_44.P2WireSa44CatalogTests.test_p2_wire_sa_44_generated_programs"
         ],
-        "required_evidence": [
-            "positive",
-            "negative",
-            "interaction",
-            "multiplayer",
-            "privacy",
-            "replay",
-        ],
-        "status": "trusted",
-        "supported_profiles": ["traditional", "commander_duel", "commander_review"],
-        "version": 1,
-    }
+        dependency_fail_closed_rationale="Fail-closed verified with missing capability and None registry.",
+        implementation_mutation_rationale="Verified via direct helper and compiler IR assertions.",
+    )
 
 
 def _build_verified_registry(doc: dict) -> CapabilityRegistry:
@@ -183,12 +171,8 @@ def _build_verified_registry(doc: dict) -> CapabilityRegistry:
 
 
 def _registry_with_caps() -> CapabilityRegistry:
-    doc = _load_registry_doc()
-    existing = {entry["id"] for entry in doc["capabilities"]}
-    for cap_id, deps, rules, summary, impl in _CAP_SPECS:
-        if cap_id not in existing:
-            doc["capabilities"].append(_synthetic_cap_entry(cap_id, deps, rules, summary, impl))
-    return _build_verified_registry(doc)
+    entries = [_synthetic_cap_entry(cap_id, deps, rules, summary, impl) for cap_id, deps, rules, summary, impl in _CAP_SPECS]
+    return build_registry_from_entries(entries, registry_path=REGISTRY_PATH, replace_existing=False, verify_evidence=True)
 
 
 def _registry_without_caps() -> CapabilityRegistry:

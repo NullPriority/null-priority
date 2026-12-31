@@ -28,6 +28,7 @@ from quorune.rules.block_as_though import (
     current_block_as_though_assumptions,
 )
 from quorune.session import CommanderSession
+from session_fixture_support import teardown_prepared_rules_cls
 
 
 def _combatant(*keywords: str) -> CombatantEvasionCharacteristics:
@@ -56,8 +57,7 @@ class RulesB7W8Cr609And407Tests(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls) -> None:
-        cls._prepared_rules_by_players.clear()
-        cls.db.close()
+        teardown_prepared_rules_cls(cls)
 
     def _make_engine(self, seed: int, *, players: int = 2):
         session = make_session(

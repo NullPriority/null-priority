@@ -5,7 +5,7 @@ from ..replacement.immutable import FrozenMap
 from ..rules.library_selection import LibrarySelectionObjectIdentity
 from ..rules.token_attack_play import CAPABILITY,GRANT,OPERATION
 from ..semantic_runtime.intents import ZoneMoveIntent
-from .model import AutoContinue,SemanticChoiceError,SemanticChoicePreparation
+from .model import SemanticChoiceError
 from .model import automatic_preparation
 
 

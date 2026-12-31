@@ -8,15 +8,16 @@ from ..upkeep_hand_difference_model import (
     HandDifferenceDirection,
     UpkeepHandDifferenceSpec,
 )
+from .rdup_5_common import controller_upkeep_condition, is_closed_native_program
 
 CONTROLLER_HAND_SURPLUS = UpkeepHandDifferenceSpec(HandDifferenceDirection.HAND_MINUS_CONSTANT, 4)
+EACH_PLAYER_HAND_SHORTFALL = UpkeepHandDifferenceSpec(
+    HandDifferenceDirection.CONSTANT_MINUS_HAND, 4, schema_version=3,
+)
 
 
 def controller_upkeep_hand_surplus_condition():
-    return {"all": [
-        {"field": "player", "op": "eq", "value": "$source.controller"},
-        {"field": "step", "op": "eq", "value": "upkeep"},
-    ]}
+    return controller_upkeep_condition()
 
 
 def _is_controller_upkeep(condition):
@@ -53,9 +54,14 @@ def upkeep_hand_difference_program_dependencies(program):
         raise ValueError("The linked upkeep only owns the closed hand differences")
     if (len(specs)!=1 or getattr(program,'event',None)!='step.begin' or getattr(program,'active_zone',None)!='battlefield'
             or getattr(program,'target_schema',False) is not None or getattr(program,'handlers',()) or len(program.effects)!=1
-            or not (linked or controller_upkeep or is_upkeep_participant_schedule(schedule))
-            or len(schedule['all'])!=2):
+            or not (linked or controller_upkeep or is_upkeep_participant_schedule(schedule))):
         raise ValueError('Hand difference requires its single nontargeted upkeep frame')
+    each_player = specs[0].hand_difference == EACH_PLAYER_HAND_SHORTFALL
+    if len(schedule["all"]) != (1 if each_player else 2) or (
+        each_player and (getattr(program, "cost_schema", None) is not None
+                         or getattr(program, "trigger_limit", None) is not None)
+    ):
+        raise ValueError("Hand difference requires its original upkeep scope")
     effect=program.effects[0]
     if controller_upkeep:
         if (getattr(program, "cost_schema", None) is not None
@@ -75,9 +81,7 @@ def upkeep_hand_difference_program_dependencies(program):
 
 
 def is_closed_upkeep_hand_difference_program(program):
-    try:required=upkeep_hand_difference_program_dependencies(program)
-    except (ValueError,TypeError,KeyError):return False
-    return bool(required) and set(required)<=set(program.capability_dependencies)
+    return is_closed_native_program(upkeep_hand_difference_program_dependencies, program)
 
 
 def resolve_upkeep_hand_difference(host,item,difference):
@@ -88,7 +92,8 @@ def resolve_upkeep_hand_difference(host,item,difference):
     if (program is None or not upkeep_hand_difference_program_dependencies(program)
             or item.kind!='triggered_ability' or item.targets or context.get('event')!='step.begin'
             or context.get('step')!='upkeep' or type(seat) is not str or seat not in host.state.players
-            or not linked and (seat == item.controller) != _is_controller_upkeep(schedule)):
+            or (not linked and difference != EACH_PLAYER_HAND_SHORTFALL
+                and (seat == item.controller) != _is_controller_upkeep(schedule))):
         raise PublicQueryAmountError('Hand difference lost its sealed upkeep participant')
     player=host.state.players[seat]
     if _difference_specs(program)[0].hand_difference!=difference:

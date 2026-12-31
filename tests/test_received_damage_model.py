@@ -11,7 +11,8 @@ from common import ROOT
 from quorune.damage import DamageEvent, DamageBatchResult, _collect_damage_result_triggers
 from quorune.damage_received_events import received_damage_occurrences
 from quorune.received_damage_model import (
-    ReceivedDamageOccurrence, RECEIVED_DAMAGE_EVENT, RECEIVED_COMBAT_DAMAGE_EVENT,
+    RECEIVED_DAMAGE_EVENT,
+    RECEIVED_COMBAT_DAMAGE_EVENT,
     RECEIVED_DAMAGE_CAPABILITY,
 )
 from test_qualified_zone_event_queries import query_record
@@ -87,13 +88,12 @@ class ReceivedDamageCompilerTests(unittest.TestCase):
 
     def test_verified_received_owner_withdrawal_keeps_ordinary_outgoing_damage(self):
         from quorune.oracle_ir import compile_oracle_card
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from scripts.update_capability_evidence import discover_tests
         original=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json');declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json');known=set(discover_tests(ROOT).values())
         for owner in (RECEIVED_DAMAGE_CAPABILITY,'trigger.event.normalized_damage'):
-            raw=deepcopy(original);next(r for r in raw['capabilities'] if r['id']==owner).update(status='blocked',blockers=['damage owner withdrawn']);registry=CapabilityRegistry(raw);index=build_index(registry_value=raw,declaration_source=declarations,discovered_test_ids=known);registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+            raw=deepcopy(original);next(r for r in raw['capabilities'] if r['id']==owner).update(status='blocked',blockers=['damage owner withdrawn']);registry = build_verified_capability_registry(raw, declaration_source=declarations, discovered_test_ids=known)
             for text,exact in (('Whenever this creature is dealt damage, draw a card.',False),('Whenever this creature deals combat damage to a player, draw a card.',owner==RECEIVED_DAMAGE_CAPABILITY),('Draw a card.',True)):
                 kind='Sorcery' if text=='Draw a card.' else 'Creature — Dinosaur'
                 ir=compile_oracle_card(replace(query_record(text),type_line=kind),capability_registry=registry)

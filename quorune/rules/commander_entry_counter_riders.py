@@ -73,7 +73,8 @@ def bind_commander_entry_counter_riders(host, item, effect):
     if card is None or card.zone != "battlefield":
         return None
 
-    from _quorune_rules_native import commander_entry_counter_riders
+    from ..native_rules import native
+    commander_entry_counter_riders = native.commander_entry_counter_riders
 
     types, _, _ = host._type_parts(host._target_snapshot(target)["type_line"])
     selected = commander_entry_counter_riders(

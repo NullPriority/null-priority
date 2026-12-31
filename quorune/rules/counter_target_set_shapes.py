@@ -51,6 +51,11 @@ def _split_two_target_schema_is_closed(schema, *, allows_zero_targets):
 
 
 def validate_quantified_counter_target_effect(effect,*,resolved=False):
+    from .source_counter_distribution import uses_life_gained_counter_amount, validate_life_gained_counter_effect
+
+    if not resolved and uses_life_gained_counter_amount(effect):
+        validate_life_gained_counter_effect(effect)
+        return False, False
     required={'op','schema_version','cards','maximum_targets','counter','amount','source'}
     optional={'announced_target_count'}|({'reason','_replacement_selections',BOUND_COUNTER_SHARES} if resolved else set())
     if (resolved and isinstance(effect, Mapping) and BOUND_COUNTER_SHARES in effect
@@ -98,6 +103,11 @@ def validate_quantified_counter_target_effect(effect,*,resolved=False):
 
 
 def quantified_counter_target_capabilities(*,effects,target_schema,mechanic_ids):
+    from .source_counter_distribution import life_gained_counter_node_capabilities, uses_life_gained_counter_amount
+
+    if len(effects) == 1 and uses_life_gained_counter_amount(effects[0]):
+        required = life_gained_counter_node_capabilities(effects, target_schema, mechanic_ids)
+        return (*required, "counter.producer.fixed_event_trigger") if required else ()
     if QUANTIFIED_COUNTER_MECHANIC not in mechanic_ids or len(effects)!=1 or not isinstance(target_schema,Mapping):return ()
     effect=effects[0]
     try:
@@ -252,6 +262,10 @@ def split_two_counter_program_dependencies(program):
 
 
 def counter_distribution_program_dependencies(program):
+    from .source_counter_distribution import life_gained_counter_program_dependencies
+
+    if required := life_gained_counter_program_dependencies(program):
+        return (*required, "counter.producer.fixed_event_trigger")
     split = split_two_counter_program_dependencies(program)
     if split:
         return split
@@ -262,16 +276,22 @@ def counter_distribution_program_dependencies(program):
         or any(uses_announced_counter_amount(effect) for effect in program.effects)
     ):
         return ()
-    if (program.active_zone != "battlefield" or not isinstance(program.event, str)
-            or not program.event.startswith("saga.chapter.")
-            or program.handlers or program.cost_schema is not None):
-        raise ValueError("Announced three-counter distribution requires its ordinary Saga trigger")
+    event = program.event
+    coverage = set(program.coverage)
+    chapter = event.removeprefix("saga.chapter.") if isinstance(event, str) else ""
+    saga = (chapter != event and chapter.isascii() and chapter.isdecimal() and not chapter.startswith("0")
+            and "trigger-event-saga-chapter" in coverage)
+    entry = event == "permanent.enter.self" and "trigger-event-normalized-zone-change" in coverage
+    if (program.active_zone != "battlefield" or not (saga or entry)
+            or program.handlers or program.cost_schema is not None or program.event_condition is not None):
+        raise ValueError("Announced three-counter distribution requires its ordinary Saga or ETB trigger")
     required = quantified_counter_target_capabilities(
         effects=program.effects, target_schema=schema, mechanic_ids=program.coverage,
     )
     if ANNOUNCED_COUNTER_CAPABILITY not in required:
         raise ValueError("Announced three-counter distribution lost its original target or allocation authority")
-    return required
+    event_owner = "trigger.event.normalized_zone_change" if entry else "counter.producer.saga_lore"
+    return tuple(sorted({*required, event_owner, "trigger.placement.apnap"}))
 
 
 def bind_split_two_counter_allocation(effect, item):

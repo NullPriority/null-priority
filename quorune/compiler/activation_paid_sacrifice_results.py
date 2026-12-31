@@ -224,58 +224,7 @@ def _paid_artifact_search_activation_result(ability, text, *, public_timing):
     return None
 
 
-def compile_activation_result(ability, *, source_name, text, compile_fixed, public_timing=None):
-    """Choose an owned activation quantity before the ordinary fixed result."""
-    from ..rules.graveyard_counter_batch import compile_activation_result as graveyard_counter_batch
-
-    if (public_timing is None and not ability.mana_ability and not ability.sorcery_speed
-            and ability.zones == ("battlefield",) and ability.cost_text == "{3}{R}"
-            and text.casefold() == "destroy target artifact. this creature gets +x/+0 until end of turn, where x is that artifact's mana value."):
-        move = compile_fixed("Destroy target artifact.")
-        pump = compile_fixed("This creature gets +1/+0 until end of turn.")
-        if move[0] and pump[0] and len(pump[1]) == 1 and pump[1][0].get("op") == "apply_source_characteristics_until_end_of_turn":
-            amount = ScalarEffectAmountSpec(ScalarAmountOrigin.TARGET, characteristic="mana_value")
-            return ("destroy-target-source-power-v1", (*move[1], {**pump[1][0], "power": amount.to_dict()}),
-                    move[2], tuple(dict.fromkeys((*move[3], *pump[3], SCALAR_AMOUNT_MECHANIC))))
-    if graveyard_result := graveyard_counter_batch(ability, text, public_timing):
-        return graveyard_result
-    if early := _early_activation_result(ability, text, source_name=source_name, public_timing=public_timing):
-        return early
-    if ability.loyalty_delta is not None and ability.loyalty_delta < 0 and ability.zones == ("battlefield",):
-        from ..rules.repeated_apnap_payment import is_plain_loyalty_removal
-        from .affected_player_sacrifice_templates import keep_by_type_template
-
-        if is_plain_loyalty_removal(activated_ability_cost(ability, public_timing=public_timing)):
-            if keep_types := keep_by_type_template(text, opponent_loyalty=True):
-                return keep_types
-    if repeated := fixed_loyalty_discard_round_result(ability, text, public_timing=public_timing):
-        return repeated
-    if attachment := _controlled_attachment_activation_result(ability, text, public_timing=public_timing):
-        return attachment
-    from .controlled_creature_main_combat import controlled_untap_combat_activation
-    from .meld_pair_templates import meld_pair_activation_template
-    from .die_roll_library_depth import die_library_depth_activation
-    from ..rules.chosen_attack_turn import INSTRUCTION, TARGET, chosen_attack_turn_activation_matches
-    from ..chosen_attack_turn_model import MECHANIC as CHOSEN_ATTACK_MECHANIC
-    from ..replacement.immutable import thaw_value
-
-    if (public_timing is None and " ".join(text.casefold().replace("’", "'").split()) ==
-            "target opponent chooses any number of creatures they control. during that player's next turn, "
-            "the chosen creatures attack if able, and other creatures can't attack. at the beginning of "
-            "that turn's end step, destroy each of the chosen creatures that didn't attack this turn."
-            and chosen_attack_turn_activation_matches(ability)):
-        return ("chosen-creatures-next-attack-turn-v1", (thaw_value(INSTRUCTION),), thaw_value(TARGET),
-                (CHOSEN_ATTACK_MECHANIC, "cr-115-targets"))
-    from .source_mutation_damage import source_mutation_damage_activation
-
-    if die_depth := die_library_depth_activation(ability, text, public_timing=public_timing):
-        return die_depth
-    if special := (selected_untap_win_template(ability, text, public_timing=public_timing)
-                   or source_mutation_damage_activation(ability, text, public_timing=public_timing)
-                   or controlled_untap_combat_activation(ability, text, public_timing=public_timing)
-                   or meld_pair_activation_template(ability, text, source_name=source_name, public_timing=public_timing)):
-        return special
-
+def _compile_loyalty_and_commander_activation(ability, text, *, source_name, public_timing):
     from ..rules.loyalty_permission_programs import (
         ADDITIONAL_USE_MECHANIC, ADDITIONAL_USE_TEXT, additional_loyalty_effect, additional_loyalty_node_capabilities,
     )
@@ -290,7 +239,6 @@ def compile_activation_result(ability, *, source_name, text, compile_fixed, publ
             return "additional-planeswalker-loyalty-use-v1", effects, None, mechanics
     if loyalty := fixed_loyalty_spell_result(ability, source_name=source_name, text=text, public_timing=public_timing):
         return loyalty
-    from ..rules.chosen_color_draw_price import chosen_color_draw_text, draw_effect
     from ..rules.commander_lifelink import commander_lifelink_activation_matches, commander_lifelink_instruction
     from ..rules.temporary_ability_grant import TEMPORARY_QUOTED_GRANT_MECHANIC
     from ..paid_activation_card_types import (
@@ -334,6 +282,11 @@ def compile_activation_result(ability, *, source_name, text, compile_fixed, publ
         effect, schema = commander_lifelink_instruction()
         return ("paid-commander-lifelink-v1", (effect,), schema,
                 (TEMPORARY_QUOTED_GRANT_MECHANIC, "lifelink", "cr-115-targets", "cr-611-continuous-effects"))
+    return None
+
+
+def _compile_zone_and_counter_activation(ability, text, *, source_name, public_timing):
+    from ..rules.chosen_color_draw_price import chosen_color_draw_text, draw_effect
     from .impulse_access_templates import shuffled_top_free_play_activation
     from .opponent_library_exile_templates import draw_then_opponent_top_exile_template
 
@@ -357,20 +310,30 @@ def compile_activation_result(ability, *, source_name, text, compile_fixed, publ
         return void_play
     if commander_return := commander_return_activation_result(ability, text, public_timing=public_timing):
         return commander_return
+    if distinct_land_entry := _distinct_land_counter_activation(ability, text, public_timing=public_timing):
+        return distinct_land_entry
     if ordered_owner := ordered_source_owner_hand_entry_activation(ability, text, public_timing=public_timing):
         return ordered_owner
     if source_top := (draw_source_owner_top_activation(ability, text, public_timing=public_timing)
                       or loot_transform_or_graveyard_cast(ability, source_name=source_name, text=text, public_timing=public_timing)):
         return source_top
     from .counter_movement_templates import fixed_counter_movement_activation_result
-    from .proliferate_templates import controlled_arrival_proliferate_activation_result
     from .counter_resolution_effect_templates import chosen_counter_placement_activation_result
     from .controller_library_top_delayed_hand_templates import controller_library_top_delayed_hand_activation
-    from .delayed_object_templates import paid_source_owner_hand_template, target_death_return_activation_template
+    from .delayed_object_templates import (
+        paid_sacrifice_return_template, paid_source_owner_hand_template, target_death_return_activation_template,
+    )
+
+    if delayed := paid_sacrifice_return_template(ability, text, public_timing=public_timing):
+        return delayed
 
     if source_return := paid_source_owner_hand_template(ability, text, source_name=source_name, public_timing=public_timing):
         return source_return
+    from .discover_templates import distinct_land_prefix_activation
     from .opponent_top_exile_templates import opponent_top_exile_activation_result
+
+    if prefix := distinct_land_prefix_activation(ability, text, public_timing=public_timing):
+        return prefix
 
     if death_return := target_death_return_activation_template(ability, text):
         return death_return
@@ -387,6 +350,73 @@ def compile_activation_result(ability, *, source_name, text, compile_fixed, publ
         return private_top
     if movement := fixed_counter_movement_activation_result(ability, text, source_name=source_name):
         return movement
+    return None
+
+
+def compile_activation_result(ability, *, source_name, text, compile_fixed, public_timing=None):
+    """Choose an owned activation quantity before the ordinary fixed result."""
+    from ..rules.graveyard_counter_batch import compile_activation_result as graveyard_counter_batch
+
+    if (public_timing is None and not ability.mana_ability and not ability.sorcery_speed
+            and ability.zones == ("battlefield",) and ability.cost_text == "{3}{R}"
+            and text.casefold() == "destroy target artifact. this creature gets +x/+0 until end of turn, where x is that artifact's mana value."):
+        move = compile_fixed("Destroy target artifact.")
+        pump = compile_fixed("This creature gets +1/+0 until end of turn.")
+        if move[0] and pump[0] and len(pump[1]) == 1 and pump[1][0].get("op") == "apply_source_characteristics_until_end_of_turn":
+            amount = ScalarEffectAmountSpec(ScalarAmountOrigin.TARGET, characteristic="mana_value")
+            return ("destroy-target-source-power-v1", (*move[1], {**pump[1][0], "power": amount.to_dict()}),
+                    move[2], tuple(dict.fromkeys((*move[3], *pump[3], SCALAR_AMOUNT_MECHANIC))))
+    from .monarch_templates import activated_sacrifice_return_monarch
+    if result := activated_sacrifice_return_monarch(ability, text, public_timing=public_timing):
+        return result
+    if graveyard_result := graveyard_counter_batch(ability, text, public_timing):
+        return graveyard_result
+    if early := _early_activation_result(ability, text, source_name=source_name, public_timing=public_timing):
+        return early
+    if ability.loyalty_delta is not None and ability.loyalty_delta < 0 and ability.zones == ("battlefield",):
+        from ..rules.repeated_apnap_payment import is_plain_loyalty_removal
+        from .affected_player_sacrifice_templates import keep_by_type_template
+
+        if is_plain_loyalty_removal(activated_ability_cost(ability, public_timing=public_timing)):
+            if keep_types := keep_by_type_template(text, opponent_loyalty=True):
+                return keep_types
+    if repeated := fixed_loyalty_discard_round_result(ability, text, public_timing=public_timing):
+        return repeated
+    if attachment := _controlled_attachment_activation_result(ability, text, public_timing=public_timing):
+        return attachment
+    from .controlled_creature_main_combat import controlled_untap_combat_activation
+    from .meld_pair_templates import meld_pair_activation_template
+    from .die_roll_library_depth import die_library_depth_activation
+    from ..rules.chosen_attack_turn import INSTRUCTION, TARGET, chosen_attack_turn_activation_matches
+    from ..chosen_attack_turn_model import MECHANIC as CHOSEN_ATTACK_MECHANIC
+    from ..replacement.immutable import thaw_value
+
+    if (public_timing is None and " ".join(text.casefold().replace("’", "'").split()) ==
+            "target opponent chooses any number of creatures they control. during that player's next turn, "
+            "the chosen creatures attack if able, and other creatures can't attack. at the beginning of "
+            "that turn's end step, destroy each of the chosen creatures that didn't attack this turn."
+            and chosen_attack_turn_activation_matches(ability)):
+        return ("chosen-creatures-next-attack-turn-v1", (thaw_value(INSTRUCTION),), thaw_value(TARGET),
+                (CHOSEN_ATTACK_MECHANIC, "cr-115-targets"))
+    from .source_mutation_damage import source_mutation_damage_activation
+
+    if die_depth := die_library_depth_activation(ability, text, public_timing=public_timing):
+        return die_depth
+    if special := (selected_untap_win_template(ability, text, public_timing=public_timing)
+                   or source_mutation_damage_activation(ability, text, public_timing=public_timing)
+                   or controlled_untap_combat_activation(ability, text, public_timing=public_timing)
+                   or meld_pair_activation_template(ability, text, source_name=source_name, public_timing=public_timing)):
+        return special
+
+    if loyalty_or_commander := _compile_loyalty_and_commander_activation(
+        ability, text, source_name=source_name, public_timing=public_timing,
+    ):
+        return loyalty_or_commander
+    if zone_or_counter := _compile_zone_and_counter_activation(
+        ability, text, source_name=source_name, public_timing=public_timing,
+    ):
+        return zone_or_counter
+    from .proliferate_templates import controlled_arrival_proliferate_activation_result
     return _compile_monstrosity_and_upkeep_activations(ability, compile_fixed, controlled_arrival_proliferate_activation_result, public_timing, source_name, text)
 
 
@@ -426,6 +456,10 @@ def _compile_fixed_or_announced_activation(ability, source_name, text, compile_f
         has_vehicle_component_cost, token_effect, validate_closed_ability,
     )
 
+    from .target_player_sequences import compared_opponent_activation
+
+    if compared := compared_opponent_activation(ability, text, public_timing=public_timing):
+        return compared
     if has_vehicle_component_cost(ability):
         validate_closed_ability(ability)
         return VEHICLE_TOKEN_TEMPLATE, (token_effect(),), None, (VEHICLE_TOKEN_MECHANIC,)
@@ -451,6 +485,7 @@ def _compile_fixed_or_announced_activation(ability, source_name, text, compile_f
     from ..rules.landmark_counter_transform import compile_result as landmark_counter_transform_result
     from ..rules.linked_entry_vehicle_copy import compile_result as compile_linked_entry_vehicle_copy
     from ..rules.sacrificed_source_inheritance import template as sacrificed_source_inheritance_template
+    from .verse_counter_upkeep_enchantment_templates import verse_counter_sacrifice_activated_template
 
     from .source_power_legendary_search import source_power_legendary_search
     from .subtype_graveyard_play import subtype_graveyard_play
@@ -470,6 +505,11 @@ def _compile_fixed_or_announced_activation(ability, source_name, text, compile_f
         or chosen_temporary_keyword_removal_template(ability, text=text, source_name=source_name)
         or source_sacrifice_power_life_result(ability, text, public_timing=public_timing)
         or sacrificed_source_inheritance_template(ability, text, source_name=source_name, public_timing=public_timing)
+        or (
+            verse_counter_sacrifice_activated_template(text, source_is_enchantment=True)
+            if ability.sacrifice_source and "this enchantment" in text.casefold()
+            else None
+        )
         or sacrificed_source_counter_token_result(ability, text, source_name=source_name, public_timing=public_timing)
         or activation_paid_sacrifice_result(ability, source_name=source_name,
                 text=text, compile_fixed=compile_fixed)
@@ -556,57 +596,7 @@ def _combat_damaged_controller_destruction_gate(**scope):
     return None
 
 
-def activation_result_dependency_gate(**scope):
-    """Resolve explicit activation result gates that inspect the original price."""
-    from ..rules.fate_sweep import FIELD, DEPENDENCIES, validate_pair, price_matches
-    if any(FIELD in row for row in scope["effects"]):
-        try:
-            required = validate_pair(scope["effects"], scope["target_schema"])
-            if scope["active_zone"] != "battlefield" or not price_matches(scope["cost_schema"]):
-                raise ValueError("Incorrect activation price")
-        except ValueError:
-            return DependencyGate(blockers=(f"capability:{DEPENDENCIES[-1]}",))
-        return explicit_capabilities_gate(required, capability_registry=scope["capability_registry"],
-                                          capability_profile=scope["capability_profile"])
-
-    from .source_blocked_combat import must_block_source_activation_gate
-
-    if SCALAR_AMOUNT_MECHANIC in scope["mechanics"] and len(scope["effects"]) == 2:
-        from ..rules.removal_power import removal_power_dependencies
-        deps = removal_power_dependencies(scope["effects"], scope["target_schema"], scope["cost_schema"])
-        if deps and scope["active_zone"] == "battlefield":
-            return explicit_capabilities_gate(deps, capability_registry=scope["capability_registry"],
-                                              capability_profile=scope["capability_profile"])
-    if must_block := must_block_source_activation_gate(**scope):
-        return must_block
-    from ..rules.public_zone_move_capability_shapes import SELECTED_GRAVEYARDS_DRAW_MECHANIC, selected_graveyards_draw_capabilities
-
-    if SELECTED_GRAVEYARDS_DRAW_MECHANIC in scope["mechanics"]:
-        required = selected_graveyards_draw_capabilities(**{
-            key: scope[key] for key in ("effects", "target_schema", "mechanics", "active_zone", "cost_schema")
-        })
-        if not required:
-            return DependencyGate(blockers=(f"mechanic:{SELECTED_GRAVEYARDS_DRAW_MECHANIC}",))
-        return explicit_capabilities_gate(required, capability_registry=scope["capability_registry"],
-                                          capability_profile=scope["capability_profile"])
-    from .owned_graveyard_turn_play import activated_owned_graveyard_turn_play_gate
-    from .tap_mill_turn_play import tap_mill_play_activation_gate
-
-    if tap_mill := tap_mill_play_activation_gate(**scope):
-        return tap_mill
-    if graveyard := activated_owned_graveyard_turn_play_gate(**scope):
-        return graveyard
-    from .source_power_legendary_search import source_power_legendary_search_gate
-    from .subtype_graveyard_play import subtype_graveyard_play_gate
-
-    if scoped := source_power_legendary_search_gate(**scope) or subtype_graveyard_play_gate(**scope):
-        return scoped
-    from .selected_untap_gate import selected_untap_win_gate
-    from .target_artifact_animation import target_artifact_animation_gate
-    from .bounded_hand_cast_templates import counter_artifact_hand_cast_activation_gate
-    from .depleted_pilot_tokens import depleted_pilot_token_gate
-    from .commander_entry_counter_riders import commander_entry_counter_activation_gate
-    from .experience_results import experience_watched_death_gate
+def _linked_and_vehicle_activation_gate(scope):
     from ..rules.linked_entry_vehicle_copy import CAPABILITY as LINKED_VEHICLE_COPY, node_capabilities as vehicle_copy_capabilities, uses_instruction
     from ..rules.landmark_counter_transform import node_dependencies as landmark_counter_dependencies
 
@@ -649,15 +639,24 @@ def activation_result_dependency_gate(**scope):
         return explicit_capabilities_gate(
             required, capability_registry=scope["capability_registry"], capability_profile=scope["capability_profile"],
         )
-    for gate in (commander_entry_counter_activation_gate, experience_watched_death_gate,
-                 _additional_loyalty_use_gate, _equipment_unattach_protection_gate,
-                 selected_untap_win_gate, target_artifact_animation_gate,
-                 counter_artifact_hand_cast_activation_gate, depleted_pilot_token_gate,
-                 _combat_damaged_controller_destruction_gate):
-        if result := gate(**scope):
-            return result
+    return None
 
+
+def _late_mechanic_activation_gate(scope):
     from ..rules import linked_death_cast as linked_cast
+    from ..hand_entry_queries import DISTINCT_LAND_ENTRY_CAPABILITY, uses_distinct_land_entry
+
+    if any(uses_distinct_land_entry(effect.get("query")) for effect in scope["effects"]):
+        from ..rules.hand_entry_followup import distinct_land_entry_capabilities
+
+        required = distinct_land_entry_capabilities(
+            scope["effects"], scope["target_schema"], scope["active_zone"], scope["cost_schema"], scope["mechanics"],
+        )
+        if not required:
+            return DependencyGate(blockers=(f"capability:{DISTINCT_LAND_ENTRY_CAPABILITY}",))
+        return explicit_capabilities_gate(
+            required, capability_registry=scope["capability_registry"], capability_profile=scope["capability_profile"],
+        )
 
     if linked_cast.MECHANIC in scope["mechanics"]:
         if (scope["active_zone"] != "battlefield" or scope["target_schema"] is not None
@@ -721,6 +720,83 @@ def activation_result_dependency_gate(**scope):
         return explicit_capabilities_gate(
             required, capability_registry=scope["capability_registry"], capability_profile=scope["capability_profile"],
         )
+    return None
+
+
+def activation_result_dependency_gate(**scope):
+    """Resolve explicit activation result gates that inspect the original price."""
+    from .target_player_sequences import compared_opponent_gate
+
+    from ..rules.sacrifice_return_monarch import CAPABILITY, MECHANIC, OP, node_capabilities
+    if MECHANIC in scope["mechanics"] or any(row.get("op") == OP for row in scope["effects"]):
+        required = node_capabilities(**{k: scope[k] for k in (
+            "effects", "target_schema", "mechanics", "active_zone", "cost_schema")})
+        if not required:
+            return DependencyGate(blockers=(f"capability:{CAPABILITY}",))
+        return explicit_capabilities_gate(required, capability_registry=scope["capability_registry"],
+                                          capability_profile=scope["capability_profile"])
+    if compared := compared_opponent_gate(**scope):
+        return compared
+    from ..rules.fate_sweep import FIELD, DEPENDENCIES, validate_pair, price_matches
+    if any(FIELD in row for row in scope["effects"]):
+        try:
+            required = validate_pair(scope["effects"], scope["target_schema"])
+            if scope["active_zone"] != "battlefield" or not price_matches(scope["cost_schema"]):
+                raise ValueError("Incorrect activation price")
+        except ValueError:
+            return DependencyGate(blockers=(f"capability:{DEPENDENCIES[-1]}",))
+        return explicit_capabilities_gate(required, capability_registry=scope["capability_registry"],
+                                          capability_profile=scope["capability_profile"])
+
+    from .source_blocked_combat import must_block_source_activation_gate
+
+    if SCALAR_AMOUNT_MECHANIC in scope["mechanics"] and len(scope["effects"]) == 2:
+        from ..rules.removal_power import removal_power_dependencies
+        deps = removal_power_dependencies(scope["effects"], scope["target_schema"], scope["cost_schema"])
+        if deps and scope["active_zone"] == "battlefield":
+            return explicit_capabilities_gate(deps, capability_registry=scope["capability_registry"],
+                                              capability_profile=scope["capability_profile"])
+    if must_block := must_block_source_activation_gate(**scope):
+        return must_block
+    from ..rules.public_zone_move_capability_shapes import SELECTED_GRAVEYARDS_DRAW_MECHANIC, selected_graveyards_draw_capabilities
+
+    if SELECTED_GRAVEYARDS_DRAW_MECHANIC in scope["mechanics"]:
+        required = selected_graveyards_draw_capabilities(**{
+            key: scope[key] for key in ("effects", "target_schema", "mechanics", "active_zone", "cost_schema")
+        })
+        if not required:
+            return DependencyGate(blockers=(f"mechanic:{SELECTED_GRAVEYARDS_DRAW_MECHANIC}",))
+        return explicit_capabilities_gate(required, capability_registry=scope["capability_registry"],
+                                          capability_profile=scope["capability_profile"])
+    from .owned_graveyard_turn_play import activated_owned_graveyard_turn_play_gate
+    from .tap_mill_turn_play import tap_mill_play_activation_gate
+
+    if tap_mill := tap_mill_play_activation_gate(**scope):
+        return tap_mill
+    if graveyard := activated_owned_graveyard_turn_play_gate(**scope):
+        return graveyard
+    from .source_power_legendary_search import source_power_legendary_search_gate
+    from .subtype_graveyard_play import subtype_graveyard_play_gate
+
+    if scoped := source_power_legendary_search_gate(**scope) or subtype_graveyard_play_gate(**scope):
+        return scoped
+    if linked := _linked_and_vehicle_activation_gate(scope):
+        return linked
+    from .selected_untap_gate import selected_untap_win_gate
+    from .target_artifact_animation import target_artifact_animation_gate
+    from .bounded_hand_cast_templates import counter_artifact_hand_cast_activation_gate
+    from .depleted_pilot_tokens import depleted_pilot_token_gate
+    from .commander_entry_counter_riders import commander_entry_counter_activation_gate
+    from .experience_results import experience_watched_death_gate
+    for gate in (commander_entry_counter_activation_gate, experience_watched_death_gate,
+                 _additional_loyalty_use_gate, _equipment_unattach_protection_gate,
+                 selected_untap_win_gate, target_artifact_animation_gate,
+                 counter_artifact_hand_cast_activation_gate, depleted_pilot_token_gate,
+                 _combat_damaged_controller_destruction_gate):
+        if result := gate(**scope):
+            return result
+    if late := _late_mechanic_activation_gate(scope):
+        return late
     return _remaining_paid_activation_dependency_gate(scope)
 
 
@@ -845,7 +921,7 @@ def _remaining_activation_dependency_gate(scope, explicit_capabilities_gate):
             return DependencyGate(blockers=(f"mechanic:{PAID_TOUGHNESS_FOOD_MECHANIC}",))
         return explicit_capabilities_gate(required, capability_registry=scope["capability_registry"],
                                           capability_profile=scope["capability_profile"])
-    from .delayed_object_templates import target_death_return_activation_gate
+    from .delayed_object_templates import paid_sacrifice_return_gate, target_death_return_activation_gate
     from .impulse_access_templates import shuffled_top_free_play_activation_gate
     from .meld_pair_templates import meld_pair_activation_gate
     from .finite_damage_redirection_nodes import finite_damage_redirection_gate
@@ -858,12 +934,14 @@ def _remaining_activation_dependency_gate(scope, explicit_capabilities_gate):
     from ..rules.surveil_nonland_return import recovery_surveil_activation_capabilities
     from ..rules.grouped_controller_tap_state import grouped_loyalty_activation_dependencies
     from ..rules.sacrificed_source_inheritance import node_capabilities as inheritance_capabilities
+    from ..rules.verse_counter_upkeep_enchantment import verse_counter_sacrifice_node_capabilities
 
     result_scope = {key: scope[key] for key in ("effects", "target_schema", "mechanics", "active_zone", "cost_schema")}
     if scoped_result := (announced_stun_activation_capabilities(**result_scope)
                          or recovery_surveil_activation_capabilities(**result_scope)
                          or grouped_loyalty_activation_dependencies(**result_scope)
-                         or inheritance_capabilities(**result_scope)):
+                         or inheritance_capabilities(**result_scope)
+                         or verse_counter_sacrifice_node_capabilities(scope["effects"])):
         return explicit_capabilities_gate(
             scoped_result, capability_registry=scope["capability_registry"], capability_profile=scope["capability_profile"],
         )
@@ -900,6 +978,7 @@ def _remaining_activation_dependency_gate(scope, explicit_capabilities_gate):
             or source_sacrifice_power_life_gate(**scope)
             or sacrificed_source_counter_token_gate(**scope)
             or paid_damage_mana_value_gate(**scope)
+            or paid_sacrifice_return_gate(**scope)
             or target_death_return_activation_gate(**scope) or controlled_arrival_proliferate_activation_gate(**scope)
             or silver_loyalty_activation_gate(**scope) or void_counter_play_activation_gate(**scope)
             or next_turn_artifact_animation_gate(**scope)
@@ -1054,6 +1133,22 @@ def artifact_sacrifice_return_activation_gate(**scope):
     return explicit_capabilities_gate(
         required, capability_registry=scope["capability_registry"], capability_profile=scope["capability_profile"],
     )
+
+
+def _distinct_land_counter_activation(ability, text, *, public_timing):
+    if (public_timing is not None or ability.cost_text != "{6}, {T}" or not ability.tap_source
+            or ability.zones != ("battlefield",) or ability.mana_ability or ability.sorcery_speed
+            or ability.activation_conditions or ability.activation_limit is not None
+            or " ".join(text.casefold().replace("’", "'").split()) != (
+                "you may put a creature or spacecraft card from your hand onto the battlefield. "
+                "it enters with x additional +1/+1 counters on it if it's a creature and x additional "
+                "charge counters on it if it's a spacecraft, where x is the number of differently named lands you control."
+            )):
+        return None
+    from ..rules.hand_entry_followup import DISTINCT_LAND_ENTRY_TEMPLATE, distinct_land_entry_effect
+
+    return (DISTINCT_LAND_ENTRY_TEMPLATE, (distinct_land_entry_effect(),), None,
+            ("fixed-private-hand-entry", "fixed-public-zone-move"))
 
 
 def ordered_source_owner_hand_entry_activation(ability, text, *, public_timing):

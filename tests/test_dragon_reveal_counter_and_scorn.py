@@ -42,6 +42,12 @@ from quorune.semantic_runtime.dragon_reveal_counter_and_scorn import (
     bind_dragon_reveal_counter_and_scorn_effect,
     execute_dragon_reveal_counter_and_scorn_intent,
 )
+from stack_item_support import make_stack_item as _build_stack_item
+from fake_runtime_support import FakeDictLogSink
+from stub_state_support import (
+    StubExtendedState as _StubState,
+    StubFlatZonePlayer as _StubPlayer,
+)
 
 
 @dataclass
@@ -56,46 +62,8 @@ class _StubCard:
     annotations: dict[str, Any] = field(default_factory=dict)
 
 
-@dataclass
-class _StubPlayer:
-    seat: str
-    life: int = 40
-    in_game: bool = True
-    battlefield: list[str] = field(default_factory=list)
-    hand: list[str] = field(default_factory=list)
-    graveyard: list[str] = field(default_factory=list)
-    mana_pool: dict[str, int] = field(default_factory=dict)
-    stats: dict[str, Any] = field(default_factory=dict)
-
-
-@dataclass
-class _StubState:
-    players: dict[str, _StubPlayer]
-    cards: dict[str, _StubCard]
-    stack: list[StackItem] = field(default_factory=list)
-    events: list[dict[str, Any]] = field(default_factory=list)
-
-
-class _StubSink:
-    def __init__(self, state: _StubState) -> None:
-        self.state = state
-        self.events = state.events
-
-    def log(
-        self,
-        actor: str,
-        kind: str,
-        message: str,
-        details: dict[str, Any] | None = None,
-    ) -> None:
-        self.events.append(
-            {
-                "actor": actor,
-                "kind": kind,
-                "message": message,
-                "details": dict(details or {}),
-            }
-        )
+class _StubSink(FakeDictLogSink):
+    pass
 
 
 def _canonical_stub_hash(state: _StubState) -> str:
@@ -134,17 +102,11 @@ def _make_stack_item(
     targets: tuple[str, ...] = (),
     context: dict[str, Any] | None = None,
 ) -> StackItem:
-    return StackItem(
-        stack_id=stack_id,
-        ref=ref,
-        kind=kind,
-        controller=controller,
-        label=label,
-        card_object_id=ref,
-        source_object_id=ref,
+    return _build_stack_item(
+        stack_id=stack_id, ref=ref, kind=kind, controller=controller, label=label,
+        card_object_id=ref, source_object_id=ref,
         semantic_key=label.lower().replace(" ", "_").replace("'", ""),
-        targets=targets,
-        context=context or {},
+        targets=targets, context=context or {},
     )
 
 

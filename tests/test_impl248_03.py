@@ -5,6 +5,7 @@ import unittest
 from quorune.continuous_effects import Layer
 from quorune.record import authoritative_state_hash
 from tests import test_attached_permanent_modifiers as scenarios
+from engine_advance_support import set_phase_step
 
 
 class VehicleHostTests(unittest.TestCase):
@@ -43,9 +44,7 @@ class VehicleHostTests(unittest.TestCase):
         engine.permissions.invalidate_current()
         engine.state.pending_decision = None
         engine.state.started = True
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
         engine.state.phase_index = 3
         engine._grant_priority("A")
         engine.pump()

@@ -15,6 +15,7 @@ from quorune.record import database_fingerprint
 from quorune.record_checkpoint import authoritative_state_hash, checkpoint_envelope
 from quorune.session import _state_projector
 
+from .json_io import compact_json
 from .lesson_positions import TOPICS, play_to_start, reached
 from .store import StoreConflict
 
@@ -53,7 +54,7 @@ def save_checkpoint(path, key, checkpoint):
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_suffix(f".{uuid4().hex}.tmp")
     try:
-        payload = json.dumps({"input": key, "checkpoint": checkpoint}, separators=(",", ":")).encode("utf-8")
+        payload = compact_json({"input": key, "checkpoint": checkpoint}).encode("utf-8")
         temporary.write_bytes(gzip.compress(payload))
         temporary.replace(path)
     finally:

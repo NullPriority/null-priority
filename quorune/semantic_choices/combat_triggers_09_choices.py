@@ -18,10 +18,18 @@ from ..semantic_runtime.combat_triggers_13_runtime import (
 )
 from .model import (
     ObjectChoice,
+    ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    choice_source_binding,
+    intent_completion,
+    requested_preparation,
+    shared_bind_continuation_source,
+    shared_require_version_actor_source,
+    shared_selected_max_one,
 )
 from ..semantic_runtime.combat_triggers_11_runtime import (
     TAGGERDY_BATTALION_HANDLER_ID,
@@ -30,11 +38,10 @@ from ..semantic_runtime.combat_triggers_11_runtime import (
     TAGGERDY_RUNTIME_DEPS,
     TaggerdyBattalionEntryIntent,
 )
-from .model import (
-    ScalarChoice,
-)
 from .token_destination_plans import legal_attacking_destinations
-from .semantic_choice_helpers_01 import shared_row_mana_value_01e1a63a as _row_mana_value
+from .response_extraction import shared_extract_scalar_for_keys
+from .response_ref_lists import shared_extract_selected_refs_0afef171 as _extract_selected_refs
+from .context import shared_row_mana_value_01e1a63a as _row_mana_value
 from ..semantic_runtime.combat_triggers_14_runtime import (
     OPEN_INTO_WONDER_CAPABILITY,
     OPEN_INTO_WONDER_HANDLER_ID,
@@ -53,7 +60,6 @@ from ..semantic_runtime.combat_triggers_14_runtime import (
     _current_turn_sequence,
     legal_battlefield_creatures,
 )
-from .semantic_choice_helpers_01 import shared_extract_selected_refs_0afef171 as _extract_selected_refs
 from ..semantic_runtime.combat_triggers_tactical_battle_runtime import (
     BATTLE_SCARRED_GOBLIN_CAPABILITY,
     BATTLE_SCARRED_GOBLIN_DAMAGE,
@@ -68,11 +74,6 @@ from ..semantic_runtime.combat_triggers_tactical_battle_runtime import (
     BattleScarredGoblinIntent,
     TacticalOfficerIntent,
     collect_blocking_creature_refs,
-)
-from .model import (
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
 )
 from ..semantic_runtime.combat_triggers_18_runtime import (
     DEMONFIRE_CAPABILITY,
@@ -89,16 +90,6 @@ from ..semantic_runtime.combat_triggers_18_runtime import (
     demonfire_legal_targets,
     is_demonfire_hellbent,
 )
-from .model import (
-    ScalarChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
-)
-from .model import automatic_preparation, intent_completion, requested_preparation
-from .model import choice_source_binding
-from .model import require_choice_version
 
 
 # === p2_b1_24_choices ===
@@ -278,9 +269,7 @@ class LonisRevealPutChoiceHandler:
         ):
             raise SemanticChoiceError("Lonis reveal-put continuation is invalid")
 
-        selected = response.get("cards", ())
-        if not isinstance(selected, (list, tuple)) or len(selected) > 1:
-            raise SemanticChoiceError("Choose at most one nonland permanent card from the revealed cards")
+        selected = shared_selected_max_one(response, "Choose at most one nonland permanent card from the revealed cards")
 
         chosen_ref: str | None = None
         chosen_logical_id: str | None = None
@@ -467,9 +456,7 @@ class TaggerdyBattalionEntryChoiceHandler:
         candidates = effect.get("_candidates")
         if not isinstance(candidates, Mapping):
             raise SemanticChoiceError("Paladin Elizabeth Taggerdy continuation is missing candidates")
-        selected = response.get("cards", ())
-        if not isinstance(selected, (list, tuple)) or len(selected) > 1:
-            raise SemanticChoiceError("Choose at most one creature card from your hand")
+        selected = shared_selected_max_one(response, "Choose at most one creature card from your hand")
         if not selected:
             return SemanticChoiceCompletion()
         ref = selected[0]
@@ -736,10 +723,7 @@ class OpenIntoWonderChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        require_choice_version(effect, 'p2_b4_25_version',
-                               'Unsupported p2_b4_25_version for Open into Wonder')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
+        actor, source_ref = shared_require_version_actor_source(effect, context, 'p2_b4_25_version', 'Unsupported p2_b4_25_version for Open into Wonder')
         x_raw = effect.get("x_value", 0)
         x_value = max(0, int(x_raw)) if x_raw is not None else 0
         turn_seq = _current_turn_sequence(context)
@@ -855,10 +839,7 @@ class OpenIntoWonderChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        require_choice_version(effect, 'p2_b4_25_version',
-                               'Unsupported p2_b4_25_version for Open into Wonder')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
+        actor, source_ref = shared_require_version_actor_source(effect, context, 'p2_b4_25_version', 'Unsupported p2_b4_25_version for Open into Wonder')
         x_raw = effect.get("x_value", 0)
         x_value = max(0, int(x_raw)) if x_raw is not None else 0
         turn_seq = _current_turn_sequence(context)
@@ -1117,24 +1098,16 @@ P2_B5_10_CHOICE_HANDLERS = (
 
 # === p2_b7_35_choices ===
 def _extract_target_choice(response: Any) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, Mapping):
-        for key in ("target", "value", "choice"):
-            if key in response:
-                return _extract_target_choice(response[key])
-    raise SemanticChoiceError(
-        f"Expected target string for '{DEMONFIRE_NAME}', got {response!r}"
+    return shared_extract_scalar_for_keys(
+        response,
+        "target",
+        ("value", "choice"),
+        recursive=True,
+        error_template=f"Expected target string for '{DEMONFIRE_NAME}', got {{response!r}}",
     )
 
 
-def _extract_nonneg_int(val: Any, default: int = 0) -> int:
-    if isinstance(val, bool) or val is None:
-        return default
-    try:
-        return max(0, int(val))
-    except (TypeError, ValueError):
-        return default
+from .response_extraction import shared_extract_nonneg_int as _extract_nonneg_int
 
 
 @dataclass(frozen=True)
@@ -1196,9 +1169,7 @@ class DemonfireChoiceHandler:
                 ),
             )
 
-        continuation = dict(effect)
-        continuation["controller"] = controller
-        continuation["source_ref"] = source_ref
+        continuation = shared_bind_continuation_source(effect, controller, source_ref)
         continuation["x_value"] = x_value
         continuation["prevent_damage"] = prevent_damage
 

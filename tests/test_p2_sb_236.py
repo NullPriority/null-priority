@@ -14,7 +14,8 @@ from pathlib import Path
 from typing import Any
 
 from quorune.carddb import CardDatabase
-from quorune.model import CardInstance, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, GameState, StackItem
+from tests.engine_card_fixture_support import build_card_instance
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
 from quorune.semantic_runtime.mana_casting_07_runtime import (
@@ -40,6 +41,9 @@ from quorune.semantic_runtime.mana_casting_07_runtime import (
     ruinous_waterbending_additional_cost_was_paid,
 )
 from tests.common import resolve_pinned_card_db
+from stack_item_support import make_effect_stack_item
+from runtime_assertion_support import make_basic_state as _make_basic_state
+from fake_runtime_support import FakeLoggedSink
 
 _WIRE_SPEC_PATH = (
     Path(__file__).resolve().parents[1]
@@ -58,14 +62,7 @@ def _strip_reminder(text: str) -> str:
     return re.sub(r"\s*\([^)]*\)", "", text).strip()
 
 
-class _FakeSink:
-    def __init__(self, state: GameState, card_db: CardDatabase) -> None:
-        self.state = state
-        self.card_db = card_db
-        self.logged: list[tuple[str, str, str, dict[str, Any]]] = []
-
-    def _log(self, actor: str, code: str, summary: str, details: dict[str, Any]) -> None:
-        self.logged.append((actor, code, summary, dict(details)))
+_FakeSink = FakeLoggedSink
 
 
 def _make_state(
@@ -73,24 +70,15 @@ def _make_state(
     cards: dict[str, CardInstance] | None = None,
     turn_sequence: int = 1,
 ) -> GameState:
-    p1 = PlayerState(seat="p1", name="p1", in_game=True)
-    p2 = PlayerState(seat="p2", name="p2", in_game=True)
-    p1.life = 40
-    p2.life = 40
-    state = GameState(
-        game_id="game_sb_236",
-        config=GameConfig(seed=236),
-        turn_order=["p1", "p2"],
-        players={"p1": p1, "p2": p2},
+    return _make_basic_state(
+        "game_sb_236",
+        active_player="p1",
+        seed=236,
+        turn_sequence=turn_sequence,
+        life=40,
         cards=dict(cards or {}),
         deck_names={"p1": "D1", "p2": "D2"},
-        commander_oracle_ids={"p1": [], "p2": []},
-        current_turn=None,
-        last_normal_turn_player=None,
     )
-    state.active_player = "p1"
-    state.turn_sequence = turn_sequence
-    return state
 
 
 def _make_card(
@@ -105,32 +93,21 @@ def _make_card(
     tapped: bool = False,
     annotations: dict[str, Any] | None = None,
 ) -> CardInstance:
-    card = CardInstance(
-        object_id=str(object_id),
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=name,
-        marked_damage=0,
-        annotations=dict(annotations or {}),
-        zone=zone,
-        owner=owner,
-        controller=controller,
+    return build_card_instance(
+        str(object_id), ref, oracle_id, name, owner,
+        controller=controller, zone=zone, tapped=tapped, counters={}, annotations=annotations,
     )
-    card.tapped = tapped
-    card.counters = {}
-    return card
 
 
 def _make_stack_item(ref: str, op: str, controller: str = "p1", **extra: Any) -> StackItem:
-    effect: dict[str, Any] = {"op": op, "player": "$controller", **extra}
-    return StackItem(
+    return make_effect_stack_item(
         ref=ref,
         stack_id="1",
         label=op,
-        kind="spell",
         controller=controller,
         source_object_id="src_1",
-        context={"effects": [effect]},
+        op=op,
+        effect_fields={"player": "$controller", **extra},
     )
 
 

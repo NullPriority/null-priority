@@ -12,7 +12,7 @@ from ..rules.source_references import SourceReferenceSpec
 from ..scalar_effect_amount_model import ScalarAmountOrigin, ScalarEffectAmountSpec, SCALAR_AMOUNT_MECHANIC
 from .declared_effect_amounts import declared_effect_amount_template
 from .dependency_gate import dependency_gate
-from .ir_model import OracleNode, append_residual
+from .ir_model import OracleNode
 from .multikicker_nodes import _printed_cost
 
 
@@ -92,7 +92,6 @@ def multikicker_result_node(*, record, node_id, line, material_line, span, effec
         capability_profile=capability_profile, explicit_capabilities=(MULTIKICKER_AMOUNT_CAPABILITY,))
     ids = gate.blocked_residuals(residuals, text=line, span=span,
         reason='Linked Multikicker results require paid-instance and complete result authority',)
-    closure = gate.closure
     return OracleNode(node_id=node_id, kind='triggered_ability' if entry else 'spell_ability',
         text=line, span=span, active_zone='battlefield' if entry else 'stack',
         event='permanent.enter.self' if entry else 'resolve', lowerable=True, exact=not ids,
@@ -132,7 +131,6 @@ def _target_count_node(record, cost, node_id, line, body, span, trusted_mechanic
         residuals, text=line, span=span,
         reason="Multikicker target count needs its paid instance and complete result",
     )
-    closure = gate.closure
     return OracleNode(
         node_id=node_id, kind="spell_ability", text=line, span=span, active_zone="stack", event="resolve",
         lowerable=True, exact=not ids, template_id="multikicker-distinct-targets-v1",

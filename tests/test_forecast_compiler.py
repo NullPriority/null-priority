@@ -35,17 +35,14 @@ class ForecastCompilerTests(unittest.TestCase):
             self.assertNotEqual('exact', compile_oracle_card(record, capability_registry=load_default_capability_registry()).status, text)
 
     def test_forecast_verified_owner_withdrawal_keeps_ordinary_draw_activation(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from scripts.update_capability_evidence import discover_tests
         raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         declarations = read_evidence_document(ROOT / 'platform/capability-evidence-declarations.json');tests = set(discover_tests(ROOT).values())
         record = replace(query_record('Forecast — {U}, Reveal this card from your hand: Draw a card.'), keywords=('Forecast',), type_line='Creature — Wizard', power='2', toughness='2')
         for cap in ('activation.forecast.hand', 'activation.usage.once_per_turn', 'activation.condition.phase_window'):
             changed = deepcopy(raw);next(r for r in changed['capabilities'] if r['id'] == cap).update(status='blocked', blockers=['Forecast owner withdrawn'])
-            registry = CapabilityRegistry(changed)
-            index = build_index(registry_value=changed, declaration_source=declarations, discovered_test_ids=tests)
-            registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+            registry = build_verified_capability_registry(changed, declaration_source=declarations, discovered_test_ids=tests)
             self.assertNotEqual('exact', compile_oracle_card(record, capability_registry=registry).status)
             self.assertEqual('exact', compile_oracle_card(replace(record, oracle_text='{U}: Draw a card.', keywords=()), capability_registry=registry).status)

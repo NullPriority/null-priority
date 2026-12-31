@@ -6,13 +6,13 @@ import json
 import unittest
 from unittest.mock import patch
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from test_controller_creature_keyword_absence import register_card
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 ORIGINALS = ("Battalion Foot Soldier", "Gathering Throng", "Legion Conquistador")
@@ -100,9 +100,7 @@ class OptionalLiteralNameAnyNumberSearchTests(InheritedNativeFixture, unittest.T
         result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", **fields})
 
     def reject(self, game, principal, **fields):
-        before = authoritative_state_hash(game.state)
-        result = scenario.rejected_action(self, game.act, principal, {"action_id": "choose", **fields})
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, principal, {"action_id": "choose", **fields})
 
     def search_schema(self, game):
         decision = game.state.pending_decision

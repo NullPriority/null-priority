@@ -10,22 +10,49 @@ from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
 from ..rules.p2_common import apnap_order
-from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
-from .semantic_runtime_helpers_01 import shared_card_controller_0e92d43a as _card_controller
-from .semantic_runtime_helpers_01 import shared_card_owner_b8fc6491 as _card_owner
-from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_battlefield
-from .semantic_runtime_helpers_02 import shared_in_hand_1a27f09d as _in_hand
-from .semantic_runtime_helpers_01 import shared_resolve_card_db_d6935d21 as _resolve_card_db
-from .semantic_runtime_helpers_02 import shared_lookup_card_record_f7917812 as _lookup_card_record
-from .semantic_runtime_helpers_03 import shared_card_type_line_53d94f30 as _card_type_line
-from .semantic_runtime_helpers_03 import shared_log_event_69e6ee2a as _log_event
-from .semantic_runtime_helpers_02 import shared_in_graveyard_4c762151 as _in_graveyard
-from .semantic_runtime_helpers_03 import shared_card_has_any_type_3882a08e as _card_has_any_type
-from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
+from .context import (
+    SemanticNodeError,
+    shared_bind_versioned_actor_source,
+    shared_player_stats,
+    shared_resolve_state_cards,
+    shared_resolve_state_player,
+)
+from .state_access import resolve_state as _resolve_state
+from .state_access import current_turn_sequence as _current_turn_sequence
+from .card_lookup import card_by_object_id_or_ref as _card_by_object_id_or_ref
+from .state_access import card_controller as _card_controller
+from .state_access import card_owner as _card_owner
+from .state_access import on_battlefield as _on_battlefield
+def _in_hand(card: Any) -> bool:
+    return str(getattr(card, "zone", "") or "").lower() == "hand"
+from .card_type_queries import card_type_line_card_ann_copied_attr as _card_type_line
+from .event_logging import log_event_raw_active as _log_event
+from .state_access import in_graveyard as _in_graveyard
+
+def _card_has_any_type(
+    host_or_query: Any,
+    card: Any,
+    wanted_types: frozenset[str],
+) -> bool:
+    from collections.abc import Mapping as _Mapping
+    from ..characteristic_evaluation import type_parts as _type_parts
+    from .card_type_queries import card_type_line_card_ann_copied_attr as shared_card_type_line_53d94f30
+
+    tl = shared_card_type_line_53d94f30(host_or_query, card)
+    if tl:
+        types = _type_parts(tl)[0]
+        if any(t in types for t in wanted_types):
+            return True
+    annotations = getattr(card, "annotations", None)
+    if isinstance(annotations, _Mapping):
+        for t in wanted_types:
+            if annotations.get(f"is_{t}") is True:
+                return True
+    return False
+
+from .effect_source_binding import shared_bind_actor_source_fields
+from .zone_move_intent import shared_move_card_to_owner_hand
+from .draw_replacements import draw_cards_batch
 
 
 # === p2_b5_37_runtime ===
@@ -206,9 +233,7 @@ def _shuffle_library_deterministic(
     *,
     reason: str = "shuffle",
 ) -> None:
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(seat)
+    state, pstate = shared_resolve_state_player(sink, seat, _resolve_state)
     if pstate is None:
         return
     try:
@@ -238,9 +263,7 @@ def _shuffle_library_deterministic(
 
 
 def _effective_max_hand_size(sink: Any, seat: str) -> int | None:
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(seat)
+    state, pstate = shared_resolve_state_player(sink, seat, _resolve_state)
     if pstate is None:
         return DAYS_UNDOING_DEFAULT_MAX_HAND_SIZE
     stats = getattr(pstate, "stats", None)
@@ -275,9 +298,7 @@ def legal_metamorphose_put_cards(
     opponent: str,
 ) -> tuple[Any, ...]:
     """All artifact, creature, enchantment, or land cards in ``opponent``'s hand."""
-    state = _resolve_state(host_or_query)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(opponent)
+    state, pstate = shared_resolve_state_player(host_or_query, opponent, _resolve_state)
     cards = getattr(state, "cards", None) or {}
     hand_ids = list((getattr(pstate, "zones", None) or {}).get("hand", ()))
     result: list[Any] = []
@@ -326,13 +347,9 @@ def was_metamorphose_target_tucked(
     target_ref: str,
 ) -> bool | None:
     """Return True/False if a resolution rider was recorded, else None."""
-    state = _resolve_state(host_or_query)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(caster)
-    if pstate is None:
-        return None
-    stats = getattr(pstate, "stats", None)
-    if not isinstance(stats, Mapping):
+    state, pstate = shared_resolve_state_player(host_or_query, caster, _resolve_state)
+    stats = shared_player_stats(pstate)
+    if stats is None:
         return None
     bucket = stats.get(METAMORPHOSE_RIDER_KEY)
     if not isinstance(bucket, Mapping):
@@ -763,82 +780,14 @@ def _card_is_creature(host_or_query: Any, card: Any) -> bool:
 
 def _move_card_to_owner_hand(sink: Any, card: Any) -> bool:
     """Move ``card`` to its owner's hand (lazily using ``ZoneTransitionOwner``)."""
-    state = _resolve_state(sink)
-    object_id = str(getattr(card, "object_id", "") or "")
-    if not object_id:
-        return False
-    card_owner = _card_owner(card)
-    if not card_owner:
-        return False
-
-    try:
-        from ..zone_transitions import ZoneTransitionOwner
-
-        owner = ZoneTransitionOwner(sink)
-        owner.move_card(object_id, "hand", controller=card_owner)
-        return True
-    except Exception:
-        pass
-
-    old_zone = str(getattr(card, "zone", "") or "").lower()
-    old_ctrl = _card_controller(card)
-    players = getattr(state, "players", None) or {}
-    for seat in dict.fromkeys((old_ctrl, card_owner)):
-        pstate = players.get(seat)
-        if pstate is None:
-            continue
-        zones = getattr(pstate, "zones", None)
-        if isinstance(zones, dict):
-            src_list = zones.get(old_zone)
-            if isinstance(src_list, list):
-                src_list[:] = [
-                    x for x in src_list if x != object_id and x != getattr(card, "ref", None)
-                ]
-
-    dst_pstate = players.get(card_owner)
-    if dst_pstate is not None:
-        zones = getattr(dst_pstate, "zones", None)
-        if isinstance(zones, dict):
-            hand_list = zones.setdefault("hand", [])
-            if isinstance(hand_list, list) and object_id not in hand_list:
-                hand_list.append(object_id)
-
-    card.zone = "hand"
-    card.controller = card_owner
-    card.tapped = False
-    return True
+    return shared_move_card_to_owner_hand(
+        sink, card, controller_fn=_card_controller, owner_fn=_card_owner
+    )
 
 
 def _draw_cards(sink: Any, player_seat: str, count: int) -> list[str]:
     """Draw up to ``count`` cards for ``player_seat`` and return drawn refs."""
-    if count <= 0:
-        return []
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(player_seat)
-    if pstate is None:
-        return []
-    zones = getattr(pstate, "zones", None)
-    if not isinstance(zones, dict):
-        return []
-    library = zones.get("library")
-    if not isinstance(library, list):
-        return []
-    drawn_refs: list[str] = []
-    cards = getattr(state, "cards", None) or {}
-    for _ in range(count):
-        if not library:
-            break
-        oid = library[-1]
-        card = cards.get(oid) or _card_by_object_id_or_ref(state, str(oid))
-        if card is None:
-            library.pop()
-            continue
-        if _move_card_to_owner_hand(sink, card):
-            drawn_refs.append(str(getattr(card, "ref", oid)))
-        else:
-            break
-    return drawn_refs
+    return list(draw_cards_batch(sink, player_seat, count))
 
 
 # ---------------------------------------------------------------------------
@@ -866,8 +815,7 @@ def legal_player_seats(host_or_query: Any) -> tuple[str, ...]:
 
 def legal_returnable_graveyard_refs(host_or_query: Any, seat: str) -> tuple[str, ...]:
     """Return sorted refs of artifact, instant, or sorcery cards in ``seat``'s graveyard."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if not _in_graveyard(card):
@@ -883,8 +831,7 @@ def legal_returnable_graveyard_refs(host_or_query: Any, seat: str) -> tuple[str,
 
 def legal_creature_refs(host_or_query: Any) -> tuple[str, ...]:
     """Return sorted refs of creatures currently on the battlefield."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if not _on_battlefield(card):
@@ -983,35 +930,42 @@ P2_B5_39_INTENT_TYPES = (
 # Stack effect binder
 # ---------------------------------------------------------------------------
 
-def bind_p2_b5_39_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = str(raw_effect.get("op") or "")
-    if op not in P2_B5_39_OPS:
-        return None
-    if raw_effect.get("p2_b5_39_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b5_39_version for {op}")
+from .op_guarded_effect_binder import (
+    ContextField,
+    OpBindRule,
+    coerce_list_or_empty,
+    from_versioned_actor_source,
+    make_declarative_op_effect_binder,
+)
 
-    bound, controller, source_ref = shared_bind_actor_source_fields(host, item, raw_effect)
 
-    item_ctx = getattr(item, "context", None)
-    if isinstance(item_ctx, Mapping):
-        if op == DONNIE_APRIL_OP:
-            for key in ("modes", "draw_target", "return_target", "return_card_ref"):
-                if key not in bound and key in item_ctx:
-                    val = item_ctx.get(key)
-                    bound[key] = list(val) if isinstance(val, (list, tuple)) else val
-        elif op == DONNIE_APRIL_RETURN_OP:
-            for key in ("target_player", "return_card_ref"):
-                if key not in bound and key in item_ctx:
-                    bound[key] = item_ctx.get(key)
-        elif op == LEOS_GUIDANCE_OP:
-            if "target_refs" not in bound and "target_refs" in item_ctx:
-                bound["target_refs"] = list(item_ctx.get("target_refs") or ())
+def _coerce_list_if_seq(value: Any) -> Any:
+    return list(value) if isinstance(value, (list, tuple)) else value
 
-    return bound
+
+bind_p2_b5_39_effect = make_declarative_op_effect_binder(
+    P2_B5_39_OPS,
+    from_versioned_actor_source("p2_b5_39_version", shared_bind_actor_source_fields),
+    {
+        DONNIE_APRIL_OP: OpBindRule(
+            context_fields=(
+                ContextField("modes", when="present", coerce=_coerce_list_if_seq),
+                ContextField("draw_target", when="present", coerce=_coerce_list_if_seq),
+                ContextField("return_target", when="present", coerce=_coerce_list_if_seq),
+                ContextField("return_card_ref", when="present", coerce=_coerce_list_if_seq),
+            )
+        ),
+        DONNIE_APRIL_RETURN_OP: OpBindRule(
+            copy_context_keys=("target_player", "return_card_ref")
+        ),
+        LEOS_GUIDANCE_OP: OpBindRule(
+            context_fields=(
+                ContextField("target_refs", when="present", coerce=coerce_list_or_empty),
+            )
+        ),
+    },
+    coerce_op_str=True,
+)
 
 
 # ---------------------------------------------------------------------------

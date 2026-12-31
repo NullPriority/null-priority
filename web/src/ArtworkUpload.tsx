@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
+import { errorMessage } from "./api";
 import type { ArtworkWorkspace } from "./deckArtworkWorkspace";
+import { clamp } from "./tabletop/scene/atlas/motionMath";
 import "./artwork-upload.css";
 
 type Props = {
@@ -11,7 +13,6 @@ type Props = {
 };
 
 const centered = { x: .5, y: .5, zoom: 1 };
-const clamp = (n: number) => Math.max(0, Math.min(n, 1));
 const polishFilter = "contrast(1.06) saturate(1.09)";
 
 function geometry(image: HTMLImageElement, ratio: number, view: typeof centered) {
@@ -123,7 +124,7 @@ export function ArtworkUpload({ cards, initialOracle, busy, onImport, onDirty }:
     try {
       await onImport(card.oracle, face, encode(image, crop, scale, polish));
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Couldn’t import the illustration.");
+      setError(errorMessage(err, "Couldn’t import the illustration."));
     } finally {
       setWorking(false);
     }

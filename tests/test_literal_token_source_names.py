@@ -6,13 +6,11 @@ from unittest.mock import patch
 
 from common import ROOT,packet_without_decision_capability
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 import test_target_recipient_results as recipients
 import test_qualified_zone_event_queries as records
+from fixture_db_support import attach_fixture_db_deck
 
 
 class LiteralTokenSourceTests(InheritedNativeFixture,unittest.TestCase):
@@ -27,9 +25,7 @@ class LiteralTokenSourceTests(InheritedNativeFixture,unittest.TestCase):
         base['cards']=[row for row in base['cards'] if row['name']=='Generic Bound Plains'];base['rulings']=[]
         basic=Path(cls.temporary.name)/'basic.json';basic.write_text(json.dumps(base),encoding='utf-8')
         build_fixture_database([basic,ROOT/'tests/fixtures/literal-token-source-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Literal token sources',[DeckEntry('Sliver Hivelord',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Sliver Hivelord'])
+        attach_fixture_db_deck(cls, path, 'Literal token sources', commander='Sliver Hivelord')
 
     def test_historical_child_route_keeps_its_program_and_incomplete_named_children_remain_residual(self):
         from quorune.compiler import typed_token_ability_nodes as owner

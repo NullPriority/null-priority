@@ -31,6 +31,7 @@ from .model import (
     DiscardDrawnCardUnlessType,
     DrawLibraryChoiceOccurrence,
     DrawError,
+    DrawEventResolution,
     PreparedDrawEvent,
     QueuedDraw,
     RevealDrawnCard,
@@ -841,20 +842,69 @@ def _commit_library_choice_event(host, prepared, resolution):
     effect_id = resolution.library_choice_effect_id
     producers = tuple(effect for effect in prepared.effects if effect.effect_id == effect_id)
     if (
-        len(producers) != 1 or producers[0].operations != (ReplaceDrawWithLibraryChoice(),)
+        len(producers) != 1 or len(producers[0].operations) != 1
+        or type(producers[0].operations[0]) is not ReplaceDrawWithLibraryChoice
         or effect_id not in prepared.event.applied_effects
     ):
         raise DrawError("The library choice lost its selected draw replacement")
+    # The applied producer owns the policy. The player chooses only the category.
+    order = producers[0].operations[0].remainder_order
+    details = {"draw_event_id": request.event_id, "effect_id": effect_id, "library_size": request.library_size}
+    if order == "random":
+        details["remainder_order"] = order
     host._log(
         resolution.player, DRAW_LIBRARY_CHOICE_EVENT,
         "A library category choice replaced this draw.",
-        {"draw_event_id": request.event_id, "effect_id": effect_id, "library_size": request.library_size},
+        details,
         importance=1, changed_players=[resolution.player],
     )
     occurrence = DrawLibraryChoiceOccurrence(
-        resolution.player, request.event_id, effect_id, request.library_size, host.state.event_sequence,
+        resolution.player, request.event_id, effect_id, request.library_size, host.state.event_sequence, order,
     )
     return DrawCommitResult(kind="library_choice", player=resolution.player, library_choice=occurrence)
+
+
+def _commit_opposing_draw(host, prepared, resolution):
+    from ..continuous_effect_model import ContinuousObjectIdentity
+    from ..linked_ability_exile_state import exile_opposing_draw_top
+    from ..replacement.operations import LinkedExileDrawInsteadOfDraw
+    from ..semantic_runtime.draw_replacements import collect_draw_replacement_effects
+
+    operation = LinkedExileDrawInsteadOfDraw(
+        source_object_id=resolution.linked_exile_source_object_id,
+        source_logical_object_id=resolution.linked_exile_source_logical_object_id,
+        ability_pair=resolution.linked_exile_ability_pair,
+    )
+    selected = [effect for effect in prepared.effects if effect.operations == (operation,)
+                and effect.effect_id in prepared.event.applied_effects]
+    if (len(selected) != 1 or selected[0] not in collect_draw_replacement_effects(host, resolution.player)):
+        raise DrawError("The selected opposing draw replacement is no longer current")
+    _, separator, opponent = selected[0].effect_id.rpartition(":opponent:")
+    if not separator or not opponent:
+        raise DrawError("The selected draw replacement lost its opponent")
+    moved = exile_opposing_draw_top(
+        host, owner=opponent, player=resolution.player,
+        source=ContinuousObjectIdentity(operation.source_object_id, operation.source_logical_object_id),
+        ability_pair=operation.ability_pair, reason=f"Draw replacement for {resolution.reason}",
+    )
+    host._log(
+        resolution.player, "card.draw.replaced.opposing_exile",
+        f"{resolution.player} replaced a draw using {opponent}'s library.",
+        {"opponent": opponent, "count": len(moved)}, importance=1, changed_players=[resolution.player, opponent],
+    )
+    return DrawCommitResult(kind=LINKED_EXILE_TURN_PLAY_DRAW_RESULT, player=resolution.player, moved_object_ids=moved)
+
+
+def _commit_empty_draw_win(host: DrawCommitHost, resolution: DrawEventResolution) -> DrawCommitResult:
+    from ..semantic_runtime.intents import WinGameIntent
+
+    host._log(
+        resolution.player, "card.draw.replaced.win_game",
+        "An empty-library draw was replaced with a game-win instruction.",
+        {_REASON_FIELD: resolution.reason}, importance=2, changed_players=[resolution.player],
+    )
+    host.player_outcome_intent(WinGameIntent(actor=resolution.player, player=resolution.player))
+    return DrawCommitResult(kind=WIN_INSTEAD_OF_EMPTY_DRAW, player=resolution.player)
 
 
 def commit_prepared_draw_result(
@@ -880,15 +930,7 @@ def commit_prepared_draw_result(
     if resolution.kind == "draw":
         return _commit_ordinary_draw(host, prepared, miracle=miracle)
     if resolution.kind == WIN_INSTEAD_OF_EMPTY_DRAW:
-        from ..semantic_runtime.intents import WinGameIntent
-
-        host._log(
-            resolution.player, "card.draw.replaced.win_game",
-            "An empty-library draw was replaced with a game-win instruction.",
-            {_REASON_FIELD: resolution.reason}, importance=2, changed_players=[resolution.player],
-        )
-        host.player_outcome_intent(WinGameIntent(actor=resolution.player, player=resolution.player))
-        return DrawCommitResult(kind=WIN_INSTEAD_OF_EMPTY_DRAW, player=resolution.player)
+        return _commit_empty_draw_win(host, resolution)
     if resolution.kind == EXILE_TURN_PLAY_DRAW_RESULT:
         from ..impulse_access import ImpulseAccessRequest, resolve_fixed_impulse_access
         from ..impulse_access_model import ImpulseAccessDuration
@@ -901,7 +943,10 @@ def commit_prepared_draw_result(
     if resolution.kind == LINKED_EXILE_TURN_PLAY_DRAW_RESULT:
         from ..continuous_effect_model import ContinuousObjectIdentity
         from ..linked_ability_exile_state import exile_for_linked_ability
+        from ..rules.linked_exile_play import is_opposing_draw_pair
 
+        if is_opposing_draw_pair(resolution.linked_exile_ability_pair):
+            return _commit_opposing_draw(host, prepared, resolution)
         library = host.state.players[resolution.player].zones[_LIBRARY_ZONE]
         if not library:
             host._log(

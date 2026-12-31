@@ -5,6 +5,7 @@ from collections.abc import Mapping
 from ..replacement.immutable import thaw_value
 from .effect_shape_walkers import contains_nested_key, nested_effects
 from .modal_selection import OPTIONAL_CAST_TRIGGER_MODAL_CAPABILITY, optional_trigger_mode_capability
+from .spell_closure_common import is_unconditional_direct_spell_program
 
 
 CAPABILITY = "zone.move.opponent_spell_or_nonland_owner_hand"
@@ -210,8 +211,7 @@ def opponent_spell_or_permanent_return_runtime_dependencies(program):
     if not marked and not {CAPABILITY, ENTRY_CAPABILITY, SPELL_CAPABILITY}.intersection(program.capability_dependencies):
         return modal_required
     if (len(marked) == 1 and marked[0].get(SPELL_FIELD) == 2 and not program.effects
-            and not program.handlers and program.cost_schema is None and program.event_condition is None
-            and (program.event, program.active_zone) == ("resolve", "stack") and program.ability_id.startswith("spell:")
+            and is_unconditional_direct_spell_program(program)
             and program.trigger_limit is None and modal_spell_or_creature_group(program.target_schema)):
         from .modal_node_capabilities import modal_schema_runtime_dependencies
 

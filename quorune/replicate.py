@@ -15,7 +15,7 @@ from .storm import spell_copy_template
 
 def replicate_trigger_items(host, *, spell, card, program):
     try:
-        payments = validate_replicate_commit(host, card, spell.context)
+        payments = validate_replicate_commit(host, card, spell.context, seat=spell.controller)
     except (ValueError, TypeError) as exc:
         raise StateInvariantError("Replicate trigger does not match its paid source instance") from exc
     # Validate the full ordered batch before reserving any stack references.
@@ -32,6 +32,11 @@ def _trigger(host, spell, card, program, spec, fact):
         if types and not types.intersection({'instant', 'sorcery'}):
             template['copy_permanent_spell'] = True
             template[CAST_TEXT_COPY_CHARACTERISTICS] = data
+            if spell.context.get('aura_spell') and isinstance(spell.context.get('aura_enchant_spec'), Mapping):
+                template['aura_spell'] = True
+                template['aura_enchant_spec'] = deepcopy(dict(spell.context['aura_enchant_spec']))
+                if isinstance(spell.context.get('target_schema_override'), Mapping):
+                    template['target_schema_override'] = deepcopy(dict(spell.context['target_schema_override']))
     return StackItem(stack_id=host._stable_runtime_id('stack', ref), ref=ref, kind='triggered_ability',
         controller=spell.controller, label=spell.label + ' — Replicate', source_object_id=card.object_id,
         semantic_key=REPLICATE_SEMANTIC_KEY, visibility=list(host.seats),

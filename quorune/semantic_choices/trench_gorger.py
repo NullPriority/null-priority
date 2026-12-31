@@ -22,32 +22,18 @@ from .model import (
     SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion
+from .response_ref_lists import shared_extract_unique_str_refs
+from .model import shared_bind_continuation_source
 
 
 def _extract_selected_refs(response: Any) -> tuple[str, ...]:
-    if not isinstance(response, Mapping):
-        raise SemanticChoiceError(f"{TRENCH_GORGER_NAME}: response must be a mapping")
-    raw = response.get("selected_card_refs")
-    if raw is None:
-        return ()
-    if isinstance(raw, (str, bytes)) or not isinstance(raw, (list, tuple)):
-        raise SemanticChoiceError(
-            f"{TRENCH_GORGER_NAME}: selected_card_refs must be a list or tuple of refs"
-        )
-    refs: list[str] = []
-    seen: set[str] = set()
-    for item in raw:
-        if not isinstance(item, str) or not item:
-            raise SemanticChoiceError(
-                f"{TRENCH_GORGER_NAME}: selected card ref must be a non-empty string"
-            )
-        if item in seen:
-            raise SemanticChoiceError(
-                f"{TRENCH_GORGER_NAME}: duplicate selected card ref {item!r}"
-            )
-        seen.add(item)
-        refs.append(item)
-    return tuple(refs)
+    return shared_extract_unique_str_refs(
+        response, "selected_card_refs", require_mapping=True,
+        non_mapping_error=f"{TRENCH_GORGER_NAME}: response must be a mapping",
+        bad_seq_error=f"{TRENCH_GORGER_NAME}: selected_card_refs must be a list or tuple of refs",
+        bad_entry_error=f"{TRENCH_GORGER_NAME}: selected card ref must be a non-empty string",
+        duplicate_error=f"{TRENCH_GORGER_NAME}: duplicate selected card ref {{item!r}}",
+    )
 
 
 @dataclass(frozen=True)
@@ -106,9 +92,7 @@ class TrenchGorgerChoiceHandler:
                 ),
             )
 
-        continuation = dict(effect)
-        continuation["controller"] = controller
-        continuation["source_ref"] = source_ref
+        continuation = shared_bind_continuation_source(effect, controller, source_ref)
         continuation["legal_refs"] = legal_refs
 
         request = SemanticChoiceRequest(

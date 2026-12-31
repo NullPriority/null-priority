@@ -1,13 +1,16 @@
 """Original sacrifice-price activation of the shared targeted graveyard-cast rider."""
-from _quorune_rules_native import (
-    native_fixed_activation_profile, native_nonzero_mana_profile, native_source_sac_graveyard_cast_text,
-    native_turn_result_fields,
-)
+from ..native_rules import native
+native_fixed_activation_profile = native.native_fixed_activation_profile
+native_nonzero_mana_profile = native.native_nonzero_mana_profile
+native_source_sac_graveyard_cast_text = native.native_source_sac_graveyard_cast_text
+native_turn_result_fields = native.native_turn_result_fields
 from ..replacement.immutable import thaw_value
+from .dependency_validators import require_original_battlefield_activation
 from .loyalty_graveyard_cast import (
     LOYALTY_GRAVEYARD_CAST_FIELD,loyalty_graveyard_cast_effect,loyalty_graveyard_targets,
 )
 from .rdup_6_common import grant_targeted_graveyard_cast_permission
+from .rdup_5_common import is_closed_native_program
 
 CAPABILITY='casting.permission.targeted_graveyard_source_sacrifice'
 MECHANIC='targeted-graveyard-source-sacrifice-cast-permission'
@@ -53,12 +56,7 @@ def node_capabilities(effects,target_schema,active_zone,cost_schema,ability=None
 
 def runtime_dependencies(program):
     if CAPABILITY not in program.capability_dependencies and not any(FIELD in e for e in program.effects):return ()
-    from ..semantic_runtime.activated_abilities import ActivatedAbilityCatalogHandler
-    if ((program.event,program.active_zone)!=('activate','battlefield') or len(program.handlers)!=1
-            or program.event_condition is not None or program.trigger_limit is not None
-            or program.provenance.get('granted_only')):
-        raise ValueError('The source-sacrifice graveyard permission requires its original activation')
-    ability=ActivatedAbilityCatalogHandler().validate(program.handlers[0])
+    ability=require_original_battlefield_activation(program, 'The source-sacrifice graveyard permission requires its original activation')
     required=node_capabilities(program.effects,program.target_schema,program.active_zone,program.cost_schema,ability)
     if (not required or ability.builtin_semantic_key!=program.key or program.ability_id!=f'ability:{ability.ability_id}'
             or thaw_value(ability.target_schema)!=loyalty_graveyard_targets()):
@@ -92,6 +90,4 @@ def grant(host,value,*,actor,reason):
 
 
 def is_closed(program):
-    try:required=runtime_dependencies(program)
-    except (TypeError,ValueError,KeyError):return False
-    return bool(required) and set(required)<=set(program.capability_dependencies)
+    return is_closed_native_program(runtime_dependencies, program)

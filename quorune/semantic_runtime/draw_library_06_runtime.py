@@ -8,20 +8,24 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 import random
 
-from .context import ReadOnlyHandlerContext, SemanticNodeError
+from .context import (
+    ReadOnlyHandlerContext,
+    SemanticNodeError,
+    shared_resolve_state_cards,
+    shared_resolve_state_player,
+)
 from .intents import IntentPlan
-from .semantic_runtime_helpers_01 import shared_stack_source_ids_f6bcfd86 as _stack_source_ids
-from ..characteristic_evaluation import type_parts
-from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_6554e55c as _current_turn_sequence
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_f4d5c2a5 as _ensure_stats_list
-from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
-from .semantic_runtime_helpers_02 import shared_card_by_ref_e07b1332 as _card_by_ref
-from .semantic_runtime_helpers_02 import shared_card_by_oid_687b2761 as _card_by_oid
-from .semantic_runtime_helpers_01 import shared_card_db_entry_39b59279 as _card_db_entry
-from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
-from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
+from .stack_item_queries import stack_source_ids as _stack_source_ids
+from .state_access import resolve_state as _resolve_state
+from .state_access import current_turn_sequence_direct as _current_turn_sequence
+from .state_mutators import ensure_stats_list as _ensure_stats_list
+from .event_logging import log_sink_event as _log_event
+from .card_lookup import card_by_key_or_ref_str as _card_by_ref
+from .card_lookup import card_by_oid as _card_by_oid
+from .card_type_queries import card_db_entry_by_oracle_id as _card_db_entry
+from .effect_source_binding import bind_controller_source_object_fields as _bind_source_object_fields
+from .stack_item_queries import require_current_resolving_item as _require_current_resolving_item
+from ..characteristic_evaluation import effective_type_line, type_parts
 
 
 # === p2_b1_13_runtime ===
@@ -648,18 +652,7 @@ P2_B7_37_OPS: frozenset[str] = frozenset(
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    if card is None:
-        return ""
-    annotations = getattr(card, "annotations", None) or {}
-    if isinstance(annotations, Mapping):
-        ann_tl = annotations.get("type_line")
-        if isinstance(ann_tl, str) and ann_tl.strip():
-            return ann_tl
-    entry = _card_db_entry(host_or_query, card)
-    tl = getattr(entry, "type_line", None)
-    if isinstance(tl, str) and tl.strip():
-        return tl
-    return ""
+    return effective_type_line(host_or_query, card)
 
 
 def _card_colors(host_or_query: Any, card: Any) -> frozenset[str]:
@@ -691,12 +684,12 @@ def _card_colors(host_or_query: Any, card: Any) -> frozenset[str]:
     return frozenset(colors)
 
 
+from .card_type_queries import is_creature_card_checked
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
+
+
 def _is_creature_card(host_or_query: Any, card: Any) -> bool:
-    tl = _card_type_line(host_or_query, card)
-    if not tl:
-        return False
-    types, _subtypes, _supertypes = type_parts(tl)
-    return "creature" in types
+    return is_creature_card_checked(host_or_query, card, type_line_fn=_card_type_line, type_parts_fn=type_parts)
 
 
 def is_green_creature_spell(host_or_query: Any, card: Any) -> bool:
@@ -708,8 +701,7 @@ def is_blue_creature_spell(host_or_query: Any, card: Any) -> bool:
 
 
 def _library_creature_refs(host_or_query: Any, controller: str) -> tuple[str, ...]:
-    state = _resolve_state(host_or_query)
-    pstate = (getattr(state, "players", None) or {}).get(controller)
+    state, pstate = shared_resolve_state_player(host_or_query, controller, _resolve_state)
     if pstate is None:
         return ()
     library = (getattr(pstate, "zones", None) or {}).get("library") or []
@@ -723,8 +715,7 @@ def _library_creature_refs(host_or_query: Any, controller: str) -> tuple[str, ..
 
 
 def _battlefield_creature_cards(host_or_query: Any) -> list[Any]:
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     result: list[Any] = []
     for card in cards.values():
         if str(getattr(card, "zone", "") or "") != "battlefield":
@@ -742,7 +733,8 @@ def _battlefield_creature_refs(host_or_query: Any) -> tuple[str, ...]:
 
 
 def _resolve_target_ref(effect: Mapping[str, Any], item: Any) -> str:
-    for key in ("target_ref", "haunted_ref", "target"):
+    keys = ("target_ref", "haunted_ref", "target")
+    for key in keys:
         raw = effect.get(key)
         if isinstance(raw, str) and raw.strip():
             return raw.strip()
@@ -758,13 +750,13 @@ def _resolve_target_ref(effect: Mapping[str, Any], item: Any) -> str:
                     return val.strip()
     context = getattr(item, "context", None)
     if isinstance(context, Mapping):
-        for key in ("target_ref", "haunted_ref", "target"):
+        for key in keys:
             raw = context.get(key)
             if isinstance(raw, str) and raw.strip():
                 return raw.strip()
-        ctx_targets = context.get("targets")
-        if isinstance(ctx_targets, (list, tuple)) and ctx_targets:
-            first = ctx_targets[0]
+        targets = context.get("targets")
+        if isinstance(targets, (list, tuple)) and targets:
+            first = targets[0]
             if isinstance(first, str) and first.strip():
                 return first.strip()
     return ""
@@ -813,40 +805,21 @@ def _move_card_to_zone(
     owner_seat: str,
     exiling_controller: str | None = None,
 ) -> None:
+    if card is None:
+        return
     oid = str(getattr(card, "object_id", "") or "")
-    if callable(getattr(sink, "active_seats", None)) and callable(getattr(sink, "move_card", None)):
-        from ..zone_transitions import ZoneTransitionOwner
-
-        if dest_zone == "exile" and exiling_controller is not None:
-            ZoneTransitionOwner(sink).move_card(
-                oid,
-                dest_zone,
-                controller=owner_seat,
-                exiling_controller=exiling_controller,
-            )
-        else:
-            ZoneTransitionOwner(sink).move_card(oid, dest_zone, controller=owner_seat)
+    if not oid:
         return
-    if callable(getattr(sink, "move_card", None)):
-        sink.move_card(oid, dest_zone, controller=owner_seat)
-        return
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    old_zone = str(getattr(card, "zone", "") or "")
-    old_owner = str(getattr(card, "owner", "") or owner_seat)
-    old_pstate = players.get(old_owner)
-    if old_pstate is not None and old_zone:
-        old_list = (getattr(old_pstate, "zones", None) or {}).get(old_zone)
-        if isinstance(old_list, list) and oid in old_list:
-            old_list.remove(oid)
-    dest_pstate = players.get(owner_seat)
-    if dest_pstate is not None:
-        dest_zones = getattr(dest_pstate, "zones", None)
-        if isinstance(dest_zones, dict):
-            dest_list = dest_zones.setdefault(dest_zone, [])
-            if oid not in dest_list:
-                dest_list.append(oid)
-    card.zone = dest_zone
+    dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
+            oid,
+            dest_zone,
+            controller=owner_seat or None,
+            exiling_controller=(exiling_controller or None) if dest_zone == "exile" else None,
+        ),
+    )
 
 
 def _shuffle_library(sink: Any, library: list[str], *, seed_tag: str) -> None:
@@ -871,29 +844,28 @@ def _apply_eot_pt_mod(
     anns = getattr(card, "annotations", None)
     if not isinstance(anns, dict):
         anns = dict(anns) if isinstance(anns, Mapping) else {}
-        card.annotations = anns
+        setattr(card, "annotations", anns)
     anns["power_mod"] = int(anns.get("power_mod", 0) or 0) + power_delta
     anns["toughness_mod"] = int(anns.get("toughness_mod", 0) or 0) + toughness_delta
-    temp_mods = anns.get("temporary_modifiers")
-    if not isinstance(temp_mods, list):
-        temp_mods = []
-        anns["temporary_modifiers"] = temp_mods
-    temp_mods.append(
+    mods = anns.get("temporary_modifiers")
+    if not isinstance(mods, list):
+        mods = []
+        anns["temporary_modifiers"] = mods
+    mods.append(
         {
-            "source_ref": source_ref,
-            "power_delta": power_delta,
-            "toughness_delta": toughness_delta,
+            "power_delta": int(power_delta),
+            "toughness_delta": int(toughness_delta),
             "duration": "until_end_of_turn",
+            "source_ref": source_ref,
+            "turn_sequence": int(turn_sequence),
             "source_tag": source_tag,
-            "turn_sequence": turn_sequence,
         }
     )
 
 
 def get_haunted_creature_ref(host_or_query: Any, controller: str, pontiff_ref: str) -> str | None:
     """Return the creature ref currently haunted by ``pontiff_ref``, if any."""
-    state = _resolve_state(host_or_query)
-    pstate = (getattr(state, "players", None) or {}).get(controller)
+    state, pstate = shared_resolve_state_player(host_or_query, controller, _resolve_state)
     if pstate is None:
         return None
     stats = getattr(pstate, "stats", None) or {}
@@ -961,8 +933,7 @@ def _execute_momir_vig_green_tutor(
     sink: Any,
     intent: MomirVigGreenTutorIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    pstate = (getattr(state, "players", None) or {}).get(intent.controller)
+    state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
     if pstate is None:
         raise SemanticNodeError(f"Unknown controller seat '{intent.controller}'")
 
@@ -1031,8 +1002,7 @@ def _execute_momir_vig_blue_reveal(
     sink: Any,
     intent: MomirVigBlueRevealIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    pstate = (getattr(state, "players", None) or {}).get(intent.controller)
+    state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
     if pstate is None:
         raise SemanticNodeError(f"Unknown controller seat '{intent.controller}'")
 
@@ -1106,8 +1076,7 @@ def _execute_orzhov_pontiff_haunt(
     sink: Any,
     intent: OrzhovPontiffHauntIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    pstate = (getattr(state, "players", None) or {}).get(intent.controller)
+    state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
     if pstate is None:
         raise SemanticNodeError(f"Unknown controller seat '{intent.controller}'")
 
@@ -1191,8 +1160,7 @@ def _execute_orzhov_pontiff_modal(
     sink: Any,
     intent: OrzhovPontiffModalIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    pstate = (getattr(state, "players", None) or {}).get(intent.controller)
+    state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
     if pstate is None:
         raise SemanticNodeError(f"Unknown controller seat '{intent.controller}'")
 

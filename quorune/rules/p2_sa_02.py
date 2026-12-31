@@ -1,4 +1,4 @@
-"""Typed rules helpers for Stage A ``sa-02`` (6 newest 2026-11-13 TRC Commander cards).
+"""Family identities and remaining rules helpers for Stage A ``sa-02`` (6 newest 2026-11-13 TRC Commander cards).
 
 Cards covered:
 1. Borg Incursion
@@ -16,16 +16,18 @@ from dataclasses import dataclass
 from typing import Any
 from .p2_common import normalize_tokens as _normalize_types
 
-FAMILY_CARDS: tuple[str, ...] = (
+PRODUCTION_CARDS: tuple[str, ...] = (
     "Borg Incursion",
     "Captain Kirk, Boldly Going",
     "Chief Montgomery Scott",
-    "Chronomantic Escape",
-    "Cmdr. Troi, Outgoing Empath",
     "Colossal Clone Master",
 )
+WIRED_CARDS: tuple[str, ...] = (
+    "Chronomantic Escape",
+    "Cmdr. Troi, Outgoing Empath",
+)
+FAMILY_CARDS = tuple(sorted((*PRODUCTION_CARDS, *WIRED_CARDS)))
 
-BORG_COLORS: frozenset[str] = frozenset({"white", "blue", "black", "red", "green"})
 STARSHIP_ENTERPRISE_NAME = "Starship Enterprise"
 
 
@@ -52,63 +54,6 @@ def count_differently_named_lands(lands: Sequence[Mapping[str, Any]], *, control
             continue
         seen.add(name)
     return len(seen)
-
-
-# ---------------------------------------------------------------------------
-# 1. Borg Incursion
-# ---------------------------------------------------------------------------
-
-
-@dataclass(frozen=True, slots=True)
-class BorgTokenSpec:
-    name: str = "Borg"
-    power: int = 1
-    toughness: int = 1
-    colors: tuple[str, ...] = ()
-    types: tuple[str, ...] = ("artifact", "creature")
-    subtypes: tuple[str, ...] = ("Borg",)
-
-
-@dataclass(frozen=True, slots=True)
-class BorgIncursionResult:
-    controller: str
-    created_tokens: tuple[BorgTokenSpec, ...]
-    protected_object_ids: tuple[str, ...]
-    chosen_color: str
-    expires: str = "end_of_turn"
-
-
-def resolve_borg_incursion(
-    *,
-    controller: str,
-    chosen_color: str,
-    existing_battlefield: Sequence[Mapping[str, Any]],
-) -> BorgIncursionResult:
-    """Create two 1/1 colorless Borg artifact creature tokens, then grant protection.
-
-    Protection is granted to ALL artifact creatures ``controller`` controls (including the
-    two Borg tokens just created) from ``chosen_color`` until end of turn.
-    """
-    color = chosen_color.strip().casefold()
-    if color not in BORG_COLORS:
-        raise ValueError(f"Borg Incursion requires a valid MTG color choice, got {chosen_color!r}")
-    token_ids = (f"{controller}:borg_token:1", f"{controller}:borg_token:2")
-    protected: list[str] = []
-    for perm in existing_battlefield:
-        if perm.get("controller") != controller:
-            continue
-        types = _normalize_types(perm.get("types", ()))
-        if "artifact" in types and "creature" in types:
-            oid = str(perm.get("object_id", ""))
-            if oid:
-                protected.append(oid)
-    protected.extend(token_ids)
-    return BorgIncursionResult(
-        controller=controller,
-        created_tokens=(BorgTokenSpec(), BorgTokenSpec()),
-        protected_object_ids=tuple(protected),
-        chosen_color=color,
-    )
 
 
 # ---------------------------------------------------------------------------
@@ -421,9 +366,8 @@ def compute_colossal_clone_copy(
 
 
 __all__ = [
-    "BORG_COLORS",
-    "BorgIncursionResult",
-    "BorgTokenSpec",
+    "PRODUCTION_CARDS",
+    "WIRED_CARDS",
     "CaptainKirkSearchResult",
     "ChronomanticEscapeState",
     "CmdrTroiResult",
@@ -436,7 +380,6 @@ __all__ = [
     "compute_colossal_clone_copy",
     "count_differently_named_lands",
     "is_captain_kirk_searchable_card",
-    "resolve_borg_incursion",
     "resolve_captain_kirk_search",
     "resolve_chief_montgomery_scott",
     "resolve_chronomantic_escape",

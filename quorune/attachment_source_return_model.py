@@ -6,7 +6,6 @@ from dataclasses import dataclass
 from typing import Mapping
 
 from quorune.native_rules import native
-import _quorune_rules_native as _native_codecs
 
 OPERATION = 'reanimate'
 RETURN_VERSION = 7
@@ -38,7 +37,7 @@ class AttachmentSourceReturnSpec:
             raise ValueError('Unrepresented attachment-source return instruction')
 
     def to_dict(self):
-        return _native_codecs.wire_attachment_source_return_spec(self)
+        return native.wire_attachment_source_return_spec(self)
 
     @classmethod
     def from_dict(cls, value):
@@ -89,7 +88,7 @@ class AttachmentDepartureSource:
             raise ValueError('An attachment departure requires its original source incarnation')
 
     def to_dict(self):
-        return _native_codecs.wire_attachment_departure_source(self)
+        return native.wire_attachment_departure_source(self)
 
     @classmethod
     def from_dict(cls, value):

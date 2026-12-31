@@ -241,7 +241,8 @@ def apply_copy_batch(host: Any, effect: Mapping[str, Any], *, actor: str, reason
     if (item is None or item.controller != actor or item.context.get("currently_resolving") is not True
             or not isinstance(source, Mapping) or source.get("stack_ref") != item.ref):
         raise TokenCopyRecipeError("Copy batch requires its current resolving stack item")
-    copies_per_model = 1
+    opposing_pair = spec.kind is TokenCopyBatchKind.OPPOSING_PERMANENT_PAIR
+    copies_per_model = 2 if opposing_pair else 1
     if spec.kind is TokenCopyBatchKind.ANNOUNCED_PERMANENT_MULTICOPIES:
         from .token_copy_recipes import announced_permanent_copies_per_model
 
@@ -255,16 +256,23 @@ def apply_copy_batch(host: Any, effect: Mapping[str, Any], *, actor: str, reason
         models = _copy_batch_models(host, item, actor, spec)
         if not models:
             return []
-        if spec.kind in (TokenCopyBatchKind.ANNOUNCED_HASTY_COPIES, TokenCopyBatchKind.BOUNDED_OPPOSING_COPIES):
+        if opposing_pair and (len(item.targets) != 1 or len(models) != 1):
+            raise TokenCopyRecipeError("A permanent pair requires one revalidated permanent")
+        if opposing_pair or spec.kind in (
+            TokenCopyBatchKind.ANNOUNCED_HASTY_COPIES, TokenCopyBatchKind.BOUNDED_OPPOSING_COPIES,
+        ):
             from .created_token_cleanup import CreatedTokenCleanupPlan
             from .created_token_cleanup_model import CreatedTokenCleanupSpec
             from .semantic_runtime.context import SemanticSourceContext
 
-            cleanup = CreatedTokenCleanupPlan(CreatedTokenCleanupSpec("exile", "next_end_step"),
+            action = "sacrifice" if opposing_pair else "exile"
+            cleanup = CreatedTokenCleanupPlan(CreatedTokenCleanupSpec(action, "next_end_step"),
                                               SemanticSourceContext(**dict(source)))
-        tokens, card_types, subtypes, sources = _prepare_copy_batch(host, actor, models, spec.exception, quantity=copies_per_model)
+        tokens, card_types, subtypes, sources = _prepare_copy_batch(
+            host, actor, models, spec.exception, quantity=copies_per_model,
+        )
     haste_source = None
-    if spec.kind is TokenCopyBatchKind.BOUNDED_OPPOSING_COPIES:
+    if opposing_pair or spec.kind is TokenCopyBatchKind.BOUNDED_OPPOSING_COPIES:
         from .continuous_effect_state import ResolutionEffectSource
 
         haste_source = ResolutionEffectSource(**dict(source))
@@ -277,6 +285,13 @@ def apply_copy_batch(host: Any, effect: Mapping[str, Any], *, actor: str, reason
         copied_aura_selections=copied_aura_token_selections(item), token_cleanup=cleanup,
         post_entry_haste_source=haste_source, post_entry_haste_zone_object=haste_source is not None,
     )
+    if opposing_pair and not created:
+        # CR 603.7. Prevention can leave the delayed instruction with an empty set.
+        from .created_token_cleanup import capture_created_token_cleanup, schedule_created_token_cleanup
+
+        captured = capture_created_token_cleanup(host, cleanup, controller=actor)
+        schedule_created_token_cleanup(host, actor, (), captured.spec, label="Token cleanup",
+                                       source=captured.source, source_binding=captured.source_binding)
     clear_copied_aura_token_selections(item)
     return created
 

@@ -38,45 +38,29 @@ from ..semantic_runtime.damage_removal_band_time_runtime import (
     legal_opponent_creatures,
     legal_own_creatures,
 )
-from .model import prepare_choice_request
 from .model import (
     ObjectChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    capability_choice_context,
+    choice_source_binding,
+    intent_completion,
+    prepare_choice_request,
 )
-from .model import automatic_preparation, intent_completion
 
 
-from .semantic_choice_helpers_01 import shared_extract_single_ref_target_aliases as _extract_single_ref
-from .model import capability_choice_context
-from .model import choice_source_binding
+from .response_extraction import shared_extract_single_ref_target_aliases as _extract_single_ref
+from .response_ref_lists import shared_extract_strict_ref_tuple_for_keys
 
 
 def _extract_multi_refs(response: Any, field_name: str) -> tuple[str, ...]:
-    if response is None:
-        return ()
-    if isinstance(response, str):
-        return (response,) if response else ()
-    if isinstance(response, (list, tuple)):
-        if not all(isinstance(r, str) for r in response):
-            raise SemanticChoiceError("Multi-ref response entries must be strings")
-        return tuple(response)
-    if isinstance(response, Mapping):
-        for key in (
-            field_name,
-            "attacker_refs",
-            "selected_refs",
-            "target_refs",
-            "refs",
-            "values",
-            "value",
-            "choice",
-        ):
-            if key in response:
-                return _extract_multi_refs(response[key], field_name)
-    raise SemanticChoiceError(f"Unsupported multi-ref response: {type(response).__name__}")
+    return shared_extract_strict_ref_tuple_for_keys(
+        response, field_name,
+        ('attacker_refs', 'selected_refs', 'target_refs', 'refs', 'values', 'value', 'choice'),
+    )
 
 
 @dataclass(frozen=True)

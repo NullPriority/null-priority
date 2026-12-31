@@ -3,7 +3,7 @@
 from ..replacement.immutable import FrozenMap
 from ..rules.target_replacements import current_target_replacement_branch_capabilities, current_target_replacement_matches
 from ..target_replacement_model import validate_current_target_replacement
-from .model import AutoContinue, SemanticChoiceError, SemanticChoicePreparation
+from .model import SemanticChoiceError
 from .model import automatic_preparation
 
 

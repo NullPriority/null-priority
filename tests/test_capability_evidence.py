@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from copy import copy, deepcopy
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -300,7 +301,6 @@ class CapabilityEvidenceTests(unittest.TestCase):
         ):
             validate_capability_evidence_index(changed, registry=registry)
 
-import os
 import tempfile
 from quorune.rules import evidence, evidence_storage
 
@@ -526,9 +526,118 @@ class VerifiedRegistryBackingTests(unittest.TestCase):
         }
         index["fingerprint"] = capability_evidence_fingerprint(index)
         evidence_storage.write_evidence_document(self.index, index)
+        self.registry = reference
+        self.evidence = index
 
     def load(self):
         return evidence._load_verified_default_capability_registry(self.path)
+
+    def test_packed_evidence_matches_canonical_utf8_and_ordinal_order(self):
+        document = deepcopy(self.evidence)
+        for number, row in enumerate(document["declarations"]):
+            row["applicability_note"] = 'Quoted "text" Ω 🃏\nline ' + str(number % 2)
+            row["test_id"] += "_" + str(number)
+        document["fingerprint"] = capability_evidence_fingerprint(document)
+        expected = validate_capability_evidence_index(document, registry=self.registry)
+        for count in (1, 2, 4):
+            with self.subTest(shards=count):
+                evidence_storage.write_evidence_document(self.index, document, shard_count=count)
+                manifest, entries = evidence_storage._read_evidence_bundle(self.index)
+                if hasattr(evidence._native, "packed_evidence_rows"):
+                    self.assertEqual(expected, evidence._packed_fingerprint(self.registry, manifest, entries))
+                self.assertEqual(expected, self.load().evidence_fingerprint)
+                public, fingerprint = load_capability_evidence_index(self.index, registry=self.registry)
+                self.assertEqual((document, expected), (public, fingerprint))
+
+    def test_packed_evidence_rejects_malformed_references_with_original_diagnostics(self):
+        evidence_storage.write_evidence_document(self.index, self.evidence, shard_count=1)
+        manifest = json.loads(self.index.read_bytes())
+        entry = manifest["shards"][0]
+        path = self.index.parent / entry["path"]
+        original = json.loads(path.read_bytes())
+        cache = evidence._VerifiedEvidenceFingerprintCache()
+        expected = self.evidence["fingerprint"]
+        self.assertEqual(expected, cache.fingerprint(self.registry, self.index))
+        encode = getattr(evidence._native, "packed_evidence_rows", None)
+        if encode is not None:
+            one = deepcopy(original["groups"])
+            one[0]["references"] = one[0]["references"][:1]
+            self.assertIsNotNone(encode(one, original["test_ids"], 1))
+            for count in (True, 1.0, -1, 2**100):
+                self.assertIsNone(encode(one, original["test_ids"], count))
+
+        def changed_shards():
+            for column, value in ((0, False), (0, 0.0), (0, -1), (0, 1), (0, 4), (0, 2**100),
+                                  (1, False), (1, "unknown"), (1, "negative"),
+                                  (2, False), (2, 0.0), (2, -1), (2, 1), (2, 2**100)):
+                shard = deepcopy(original)
+                shard["groups"][0]["references"][0][column] = value
+                yield ("reference", column, value), shard
+            for table in ([], [True], ["bad-id"], original["test_ids"] * 2,
+                          [*original["test_ids"], "tests.test_unused.test_unused"]):
+                yield ("test_ids", table), {**original, "test_ids": table}
+            for field, value in (("storage_schema_version", True), ("storage_schema_version", 2.0),
+                                 ("document", {"extra": True}), ("groups", []), ("extra", None)):
+                yield (field, value), {**original, field: value}
+            for name, value in (("capability_id", "missing"), ("applicability_note", " "),
+                                ("official_rule_ids", ["404"]), ("supported_profiles", ["other"]),
+                                ("official_rule_ids", ["613.1", "613.1"]), ("test_id", "extra")):
+                shard = deepcopy(original)
+                shard["groups"][0]["common"][name] = value
+                yield (name, value), shard
+
+        for case, changed in changed_shards():
+            with self.subTest(case=case):
+                payload = json.dumps(changed).encode()
+                path.write_bytes(payload)
+                entry["sha256"] = hashlib.sha256(payload).hexdigest()
+                self.index.write_text(json.dumps(manifest), encoding="utf-8")
+                with self.assertRaises(ValueError) as reference:
+                    load_capability_evidence_index(self.index, registry=self.registry)
+                with self.assertRaises(type(reference.exception)) as actual:
+                    cache.fingerprint(self.registry, self.index)
+                self.assertEqual(str(reference.exception), str(actual.exception))
+                self.assertEqual(1, len(cache._entries))
+
+    def test_packed_evidence_rejects_stale_bytes_cross_shard_order_and_missing_coverage(self):
+        cache = evidence._VerifiedEvidenceFingerprintCache()
+        self.assertEqual(self.evidence["fingerprint"], cache.fingerprint(self.registry, self.index))
+        manifest = json.loads(self.index.read_bytes())
+        entry = manifest["shards"][0]
+        shard = self.index.parent / entry["path"]
+        stamp = shard.stat()
+        shard.write_bytes(shard.read_bytes().replace(b"Fixture", b"Changed"))
+        os.utime(shard, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+        self.assertEqual(stamp.st_size, shard.stat().st_size)
+        with self.assertRaisesRegex(evidence_storage.EvidenceStorageError, "sha256 mismatch"):
+            cache.fingerprint(self.registry, self.index)
+        rows = self.evidence["declarations"]
+        for case, declarations, reason in (
+            ("duplicate", [rows[0], *rows], "Duplicate"),
+            ("order", list(reversed(rows)), "canonically ordered"),
+            ("missing", rows[1:], "lacks explicit evidence"),
+        ):
+            with self.subTest(case=case):
+                document = {**self.evidence, "declarations": declarations}
+                document["fingerprint"] = capability_evidence_fingerprint(document)
+                evidence_storage.write_evidence_document(self.index, document)
+                with self.assertRaisesRegex(CapabilityEvidenceError, reason):
+                    cache.fingerprint(self.registry, self.index)
+
+    def test_packed_evidence_never_supersedes_replaced_validation_policy(self):
+        cache = evidence._VerifiedEvidenceFingerprintCache()
+        expected = cache.fingerprint(self.registry, self.index)
+        for name in ("_validate_evidence_declaration_row", "_verify_trusted_capability_coverage", "_hash"):
+            with self.subTest(name=name), patch.object(
+                evidence, name, side_effect=CapabilityEvidenceError("policy withheld"),
+            ) as check:
+                with self.assertRaisesRegex(CapabilityEvidenceError, "policy withheld"):
+                    cache.fingerprint(self.registry, self.index)
+                check.assert_called_once()
+        with patch.object(self.registry, "capabilities", side_effect=CapabilityEvidenceError("private policy")):
+            with self.assertRaisesRegex(CapabilityEvidenceError, "private policy"):
+                cache.fingerprint(self.registry, self.index)
+        self.assertEqual(expected, cache.fingerprint(self.registry, self.index))
 
     def test_warm_backing_is_shared_but_capability_rows_and_verification_are_isolated(self):
         first = self.load()

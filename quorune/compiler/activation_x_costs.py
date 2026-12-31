@@ -6,11 +6,12 @@ from dataclasses import replace
 from . import regex_working_set as re
 
 from ..activation_x import (
+    ARTIFACT_TAP_X_COST, ARTIFACT_TAP_X_RESULT,
     CONTROLLED_LAND_RETURN_X_COST, activation_x_hybrid_sacrifice_options,
     activation_x_symbols, activation_x_origin_is_supported,
     has_controlled_land_return_x_price, validate_activation_x_selected_cost,
 )
-from ..activation_x_discard import activation_x_discard_count, validate_activation_x_discard
+from ..activation_x_discard import activation_x_discard_count
 from ..rules.announced_subtype_sacrifice import (
     ANNOUNCED_SUBTYPE_SACRIFICE_KIND, announced_subtype_sacrifice_choice,
     announced_subtype_sacrifice_predicate, announced_subtype_stats_match, printed_announced_subtype_price,
@@ -88,6 +89,30 @@ def announced_x_activation_cost(ability):
     from ..native_rules import native
     from ..rules.announced_artifact_copy import paid_graveyard_copy_choice
 
+    from ..activation_x import DESERT_COPY_COST
+    if ability.cost_text == DESERT_COPY_COST and ability.sorcery_speed and ability.complex_symbols == ("X",):
+        from .activated_zone_change_costs import fixed_activated_zone_change_cost
+        from .graveyard_exile_token_templates import DESERT_COPY_BODY
+
+        if ability.effect_text != DESERT_COPY_BODY + " Activate only as a sorcery.":
+            return ability
+        typed = fixed_activated_zone_change_cost(ability)
+        try:
+            return replace(typed, complex_symbols=(), announced_x_symbols=1)
+        except ValueError:
+            return ability
+    if ability.cost_text == ARTIFACT_TAP_X_COST:
+        from ..activation_cost_choice import ANNOUNCED_ARTIFACT_TAP_KIND, CostChoice
+
+        if (ability.effect_text != ARTIFACT_TAP_X_RESULT or ability.choices
+                or tuple(ability.complex_symbols) != ("X",)
+                or tuple(ability.uncompiled_costs) != ("Tap X untapped artifacts you control",)):
+            return ability
+        choice = CostChoice(ANNOUNCED_ARTIFACT_TAP_KIND, count=0, card_type="artifact", another=True)
+        try:
+            return replace(ability, choices=(choice,), uncompiled_costs=(), complex_symbols=(), announced_x_symbols=1)
+        except ValueError:
+            return ability
     if (native.is_graveyard_artifact_copy_price(ability.cost_text)
             and native.is_paid_graveyard_artifact_copy_result(ability.effect_text)):
         return replace(ability, choices=(paid_graveyard_copy_choice(),), uncompiled_costs=(),
@@ -148,10 +173,18 @@ def announced_x_activation_cost(ability):
 def announced_x_activation_effect(ability, *, source_name, compile_fixed, text):
     if not ability.chooses_activation_x:
         return None
+    from .fixed_top_order_templates import announced_top_order_template
+
+    if order := announced_top_order_template(ability, text):
+        return order
     from .announced_artifact_sacrifice_return import announced_artifact_sacrifice_return_template
 
     if artifact_return := announced_artifact_sacrifice_return_template(ability, text):
         return artifact_return
+    from .graveyard_exile_token_templates import announced_desert_copy_template
+
+    if desert := announced_desert_copy_template(ability, text):
+        return desert
     from ..semantic_runtime.announced_unblockable_power import announced_unblockable_power2_template
     from ..semantic_runtime.damage_and_controller_draw_x import damage_and_draw_x_template
 

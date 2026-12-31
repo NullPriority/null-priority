@@ -1,5 +1,4 @@
 from __future__ import annotations
-from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -7,6 +6,9 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
+from capability_registry_support import registry_without_cap, build_wired_capability_registry
+from wire_assertion_support import assert_p2_handlers_discovered
+from card_setup_support import compile_exact_card_and_programs
 # Constants migrated from retired quorune.compiler.p2_wire_b43 handlers to p2_wire_specs/sb_2.json.
 STICK_TOGETHER_CAPABILITY = 'spell.sacrifice.each_player_chooses_party_rest'
 STICK_TOGETHER_CAPS = ('spell.sacrifice.each_player_chooses_party_rest', 'trigger.placement.apnap', 'zone.change.destination_replacement')
@@ -23,7 +25,7 @@ STORM_OF_SOULS_CAPS = ('combat.block.flying', 'spell.reanimate.all_creatures_1_1
 STRAGO_AND_RELM_CAPABILITY = 'activation.exile.opponent_top_until_isc_free_cast_creature_haste_sac'
 STRAGO_AND_RELM_CAPS = ('activation.exile.opponent_top_until_isc_free_cast_creature_haste_sac', 'casting.permission.one_shot_exile_without_mana', 'combat.attack.haste', 'trigger.placement.apnap', 'zone.change.destination_replacement')
 from quorune.oracle_ir import compile_oracle_card, generated_programs
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.p2_b43 import (
     FAMILY_CARDS,
     can_activate_strago_and_relm,
@@ -41,7 +43,6 @@ from quorune.rules.p2_b43 import (
     resolve_strago_and_relm,
     StoneshockGiantState,
 )
-from capability_registry_fixture import wire_capability_entry
 from common import resolve_pinned_card_db
 from native_database_fixture import native_database_teardown
 
@@ -90,48 +91,21 @@ _WIRED_CAP_SPECS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
 
 
 def _registry_with_fragment_caps() -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    caps = list(raw["capabilities"])
-    existing_ids = {entry["id"] for entry in caps}
-    for card_name, cap_id, deps in _WIRED_CAP_SPECS:
-        if cap_id in existing_ids:
-            continue
-        caps.append(
-            wire_capability_entry(
-                cap_id=cap_id,
-                official_rules=["603.2", "608.2", "700.8", "701.31"],
-                dependencies=list(deps),
-                implementation_components=[
-                    "quorune.compiler.p2_wire_b43",
-                    "quorune.rules.p2_b43",
-                ],
-                summary=f"Dedicated p2-b43 lowering for {card_name}.",
-                inputs=["oracle text matching canonical p2-b43 clause"],
-                positive_tests=["test_p2_wire_b43_all_cards_exact_with_caps"],
-                negative_tests=["test_p2_wire_b43_fail_closed_without_caps_or_none"],
-                interaction_tests=[
-                    "test_p2_wire_b43_preserves_stoneshock_monstrosity_node"
-                ],
-                multiplayer_tests=[
-                    "test_p2_wire_b43_rulings_stick_together_and_stitcher_geralf"
-                ],
-                privacy_tests=["test_p2_wire_b43_all_cards_exact_with_caps"],
-                replay_tests=["test_p2_wire_b43_all_cards_exact_with_caps"],
-                dependency_fail_closed_rationale="Verified by explicit_capabilities_gate in p2_wire_b43.",
-            )
-        )
-    raw["capabilities"] = caps
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
-
-
-def _registry_without_cap(cap_id: str) -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    raw["capabilities"] = [entry for entry in raw["capabilities"] if entry["id"] != cap_id]
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
+    return build_wired_capability_registry(
+        _DEFAULT_REGISTRY_PATH,
+        _WIRED_CAP_SPECS,
+        official_rules=['603.2', '608.2', '700.8', '701.31'],
+        implementation_components=['quorune.compiler.p2_wire_b43', 'quorune.rules.p2_b43'],
+        summary_template='Dedicated p2-b43 lowering for {card_name}.',
+        inputs=['oracle text matching canonical p2-b43 clause'],
+        positive_tests=['test_p2_wire_b43_all_cards_exact_with_caps'],
+        negative_tests=['test_p2_wire_b43_fail_closed_without_caps_or_none'],
+        interaction_tests=['test_p2_wire_b43_preserves_stoneshock_monstrosity_node'],
+        multiplayer_tests=['test_p2_wire_b43_rulings_stick_together_and_stitcher_geralf'],
+        privacy_tests=['test_p2_wire_b43_all_cards_exact_with_caps'],
+        replay_tests=['test_p2_wire_b43_all_cards_exact_with_caps'],
+        dependency_fail_closed_rationale='Verified by explicit_capabilities_gate in p2_wire_b43.',
+    )
 
 
 class P2WireB43CompilerTests(unittest.TestCase):
@@ -143,31 +117,17 @@ class P2WireB43CompilerTests(unittest.TestCase):
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_p2_wire_b43_handlers_discovered(self) -> None:
-        handlers = discover_p2_face_handlers(refresh=True)
-        claimed = {
-            name
-            for handler in handlers
-            if handler.source == "p2_wire_b43"
-            for name in handler.face_names
-        }
-        self.assertEqual(claimed, set(FAMILY_CARDS))
+        assert_p2_handlers_discovered(
+            self, discover_p2_face_handlers, "p2_wire_b43", FAMILY_CARDS
+        )
 
     def test_p2_wire_b43_all_cards_exact_with_caps(self) -> None:
         for card_name in FAMILY_CARDS:
             with self.subTest(card=card_name):
                 record = self.db.lookup(card_name)
-                ir = compile_oracle_card(
-                    record,
-                    capability_registry=self.reg_with_caps,
-                    capability_profile="commander_review",
-                )
-                self.assertEqual(ir.status, "exact")
-                self.assertEqual(ir.material_residuals, ())
-                programs = generated_programs(
-                    self.db,
-                    record,
-                    capability_registry=self.reg_with_caps,
-                    capability_profile="commander_review",
+                ir, programs = compile_exact_card_and_programs(
+                    self, record, registry=self.reg_with_caps,
+                    compile_fn=compile_oracle_card, programs_fn=generated_programs,
                 )
                 self.assertIsInstance(programs, list)
                 for prog in programs:
@@ -203,7 +163,7 @@ class P2WireB43CompilerTests(unittest.TestCase):
         for card_name, cap_id, _ in _WIRED_CAP_SPECS:
             record = self.db.lookup(card_name)
             with self.subTest(card=card_name, mode="missing_cap"):
-                reg_missing = _registry_without_cap(cap_id)
+                reg_missing = registry_without_cap(_DEFAULT_REGISTRY_PATH, cap_id)
                 ir = compile_oracle_card(
                     record,
                     capability_registry=reg_missing,

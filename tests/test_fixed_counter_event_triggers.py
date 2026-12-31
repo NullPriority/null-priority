@@ -12,7 +12,7 @@ from typing import Mapping
 import unittest
 from unittest.mock import patch
 
-from common import ROOT, keep_all, make_session, pass_current
+from common import ROOT
 from common import minimal_card_record
 from quorune.ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from quorune.carddb import CardDatabase, CardRecord
@@ -25,16 +25,6 @@ from quorune.continuous_effects import (
     ContinuousOperation,
     Layer,
 )
-from quorune.counter_placement import place_counters_on_refs
-from quorune.damage import damage_proposal, resolve_damage_batch
-from quorune.damage_modifier_state import (
-    DamageModifierDuration,
-    DamagePreventionShield,
-    DamageSubject,
-    GainLifePreventionAftermath,
-    PreventionMode,
-)
-from quorune.effect_runtime import dispatch_effect
 from quorune.rules.event_subscriptions import (
     EventSubscriptionError,
     FixedEventSubscription,
@@ -64,10 +54,7 @@ from quorune.compiler.fixed_counter_trigger_nodes import (
 from quorune.compiler.target_effect_corpus_assurance import (
     TargetEffectCorpusCollector,
 )
-from quorune.deck import DeckLoader
-from quorune.kicker import KICKER_CAST_OPTION_ID
 from quorune.model import CardInstance, CombatState, GameConfig, GameState
-from quorune.object_predicate import ObjectQuerySpec
 from quorune.oracle_ir import (
     compile_oracle_card,
     generated_programs,
@@ -78,11 +65,8 @@ from quorune.player_result_events import (
     LifeGainEvent,
     PlayerResultEventError,
 )
-from quorune.projection import StateProjector
 from quorune.record import (
     authoritative_state_hash,
-    checkpoint_envelope,
-    replay_record,
 )
 from quorune.rules.capabilities import (
     CapabilityRegistry,
@@ -99,13 +83,13 @@ from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_choices.optional_counter_placement import (
     OptionalCounterPlacementHandler,
 )
-from quorune.semantic_runtime import LifeChangeIntent
-from quorune.trigger_processing import collect_trigger_items, enqueue_trigger_batch
 from quorune.tap_state import dispatch_tapped_cost_group, set_permanent_tapped, tap_declared_attackers
 from quorune.rules.tap_state_event_capability_shapes import tap_state_event_player_node_capabilities
 from types import SimpleNamespace
 from scripts.build_test_database import build_fixture_database
+from fixture_db_support import build_fixture_card_database, attach_fixture_db_deck
 from native_database_fixture import native_database_teardown
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -121,26 +105,7 @@ FIXED_TYPED_EVENT_TEMPLATE_IDS = set(
 
 
 def focused_database(directory: str) -> CardDatabase:
-    database = Path(directory) / "fixed-counter-event-triggers.sqlite3"
-    build_fixture_database(
-        [
-            ROOT / "tests" / "fixtures" / "scryfall-exact-lists.json",
-            ROOT / "tests" / "fixtures" / "counter-replacement-cards.json",
-            ROOT / "tests" / "fixtures" / "damage-result-cards.json",
-            ROOT
-            / "tests"
-            / "fixtures"
-            / "fixed-counter-event-trigger-cards.json",
-            ROOT
-            / "tests"
-            / "fixtures"
-            / "fixed-typed-event-trigger-cards.json",
-            ROOT / "tests" / "fixtures" / "typecycling-cards.json",
-            ROOT / "tests" / "fixtures" / "kicker-rules-cards.json",
-        ],
-        database,
-    )
-    return CardDatabase(database)
+    return build_fixture_card_database(directory, "fixed-counter-event-triggers.sqlite3", ('scryfall-exact-lists.json', 'counter-replacement-cards.json', 'damage-result-cards.json', 'fixed-counter-event-trigger-cards.json', 'fixed-typed-event-trigger-cards.json', 'typecycling-cards.json', 'kicker-rules-cards.json'))
 
 
 class FixedCounterEventTriggerCompilerTests(unittest.TestCase):
@@ -287,6 +252,142 @@ class FixedCounterEventTriggerCompilerTests(unittest.TestCase):
             capability_profile='commander_review', semantic_registry=SemanticRegistry())
         self.assertTrue(bind_card_program_runtime(program, capability_registry=self.capabilities,
             profile='commander_review')['strict_capability_ready'])
+
+    _entry_clash = (
+        "When this creature enters, clash with an opponent. "
+        "If you win, put a +1/+1 counter on this creature."
+    )
+
+    def test_entry_clash_preserves_order_source_and_declaration_siblings(self):
+        from quorune.rules.clash import CLASH_CAPABILITY, CLASH_MECHANIC, ENTRY_CLASH_CAPABILITY
+
+        for sibling, template in (
+            ("", None),
+            ("This creature can't block.", "intrinsic-block-prohibition-v1"),
+            ("All creatures able to block this creature do so.", "intrinsic-all-able-blockers-v1"),
+        ):
+            with self.subTest(sibling=sibling):
+                text = (sibling + "\n" if sibling else "") + self._entry_clash
+                ir = self.compile(text, type_line="Creature")
+                self.assertEqual("exact", ir.status, ir.material_residuals)
+                face, = ir.faces
+                *others, entry = face.nodes
+                self.assertEqual(int(bool(sibling)), len(others))
+                if sibling:
+                    static, = others
+                    self.assertEqual(("combat.declaration", template), (static.event, static.template_id))
+                    self.assertEqual(sibling, text[static.span.start:static.span.end])
+                    self.assertIn("combat.declaration.typed_components", static.capability_closure)
+                    self.assertTrue(static.handlers)
+                    self.assertLessEqual(static.span.end, entry.span.start)
+                self.assertEqual(self._entry_clash, text[entry.span.start:entry.span.end])
+                self.assertEqual(("permanent.enter.self", "battlefield", "entry-clash-self-counter-v1"),
+                                 (entry.event, entry.active_zone, entry.template_id))
+                self.assertIsNone(entry.event_condition)
+                self.assertIsNone(entry.target_schema)
+                self.assertIsNone(entry.trigger_limit)
+                self.assertFalse(entry.handlers)
+                self.assertEqual((
+                    {"op": "choose_cards_apnap", "entry_clash": 1, "player": "$controller", "if_win": "source_counter"},
+                    {"op": "place_counters", "card": "$source.zone_object", "source": "$source",
+                     "counter": "+1/+1", "amount": 1},
+                ), entry.effects)
+                self.assertIn(CLASH_MECHANIC, entry.runtime_coverage)
+                self.assertIn(CURRENT_ABILITY_FRAGMENT_COVERAGE, entry.runtime_coverage)
+                self.assertLessEqual({
+                    ENTRY_CLASH_CAPABILITY, "trigger.event.normalized_zone_change", "trigger.effect.fixed_event",
+                    "trigger.placement.apnap", "counter.producer.fixed_effect",
+                }, set(entry.capability_dependencies))
+                self.assertNotIn(CLASH_CAPABILITY, entry.capability_closure)
+
+    def test_entry_clash_rejects_other_rounds_targets_and_extra_results(self):
+        for original, changed in (
+            ("this creature enters", "another creature enters"),
+            ("enters", "attacks"),
+            ("with an opponent", "with defending player"),
+            ("an opponent", "target opponent"),
+            ("clash with an opponent.", "clash."),
+            ("If you win", "If an opponent wins"),
+            ("If you win", "Whenever you win a clash"),
+            ("a +1/+1 counter", "two +1/+1 counters"),
+            ("on this creature.", "on target creature."),
+            ("on this creature.", "on this creature. Draw a card."),
+        ):
+            with self.subTest(changed=changed):
+                ir = self.compile(self._entry_clash.replace(original, changed), type_line="Creature")
+                self.assertTrue(ir.material_residuals)
+                self.assertFalse(any(n.template_id == "entry-clash-self-counter-v1"
+                                     for face in ir.faces for n in face.nodes))
+
+    def test_entry_clash_requires_registry_and_each_trigger_and_counter_owner(self):
+        from quorune.rules.clash import ENTRY_CLASH_CAPABILITY
+
+        card = minimal_card_record(
+            oracle_id="00000000-0000-4000-8000-000000000001", name="Compiler Fixture",
+            mana_cost="{2}", mana_value=2.0, type_line="Creature", power="2", toughness="2",
+            oracle_text=self._entry_clash,
+        )
+        missing = compile_oracle_card(card, capability_registry=None, capability_profile="commander_review")
+        self.assertIn("capability:" + ENTRY_CLASH_CAPABILITY,
+                      {b for residual in missing.material_residuals for b in residual.blockers})
+        from types import SimpleNamespace
+        from capability_evidence_support import build_verified_capability_registry
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.compiler.program_generation import register_generated_programs
+        from quorune.rules.evidence_storage import read_evidence_document
+        from quorune.semantics import SemanticRegistry
+        from scripts.update_capability_evidence import discover_tests
+
+        profile = "commander_review"
+        authorities = (ENTRY_CLASH_CAPABILITY, "trigger.event.normalized_zone_change",
+                       "trigger.effect.fixed_event", "trigger.placement.apnap", "counter.producer.fixed_effect")
+        registry = self.capabilities
+        options = dict(capability_registry=registry, capability_profile=profile)
+        original = compile_oracle_card(card, **options)
+        self.assertEqual("exact", original.status, original.material_residuals)
+        entry, = original.faces[0].nodes
+        self.assertEqual("permanent.enter.self", entry.event)
+        self.assertCountEqual(authorities, entry.capability_dependencies)
+        semantics = SemanticRegistry()
+        register_generated_programs(SimpleNamespace(rulings=lambda _record: ()), semantics, [card],
+                                    **options, promote_exact_trigger_programs=True)
+        program, = (p for p in semantics.programs_for_oracle(card.oracle_id) if p.event == entry.event)
+        self.assertCountEqual(authorities, program.capability_dependencies)
+        live = bind_semantic_program_runtime(program, capability_registry=registry, profile=profile)
+        self.assertTrue(live["strict"], live["blockers"])
+        document = read_capability_registry_document(REGISTRY_PATH)
+        declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
+        known = set(discover_tests(ROOT).values())
+        for capability in authorities:
+            with self.subTest(capability=capability):
+                raw = deepcopy(document)
+                row, = [r for r in raw["capabilities"] if r["id"] == capability]
+                self.assertEqual(registry.capability(capability), row)
+                self.assertEqual("trusted", row["status"])
+                row.update(status="blocked", blockers=["Withheld for entry clash"])
+                withdrawn = build_verified_capability_registry(
+                    raw, declaration_source=declarations, discovered_test_ids=known,
+                )
+                self.assertNotEqual(withdrawn.evidence_fingerprint, registry.evidence_fingerprint)
+                denied = compile_oracle_card(card, capability_registry=withdrawn, capability_profile=profile)
+                node, = denied.faces[0].nodes
+                self.assertFalse(node.exact)
+                self.assertEqual((entry.span, entry.template_id), (node.span, node.template_id))
+                blockers = {b for r in denied.material_residuals if r.residual_id in node.residual_ids
+                            for b in r.blockers}
+                self.assertEqual({f"capability:status:{capability}:blocked"},
+                                 {b for b in blockers if b.startswith("capability:status:")})
+                self.assertFalse(any("unverified" in b for b in blockers))
+                kept = tuple(c for c in program.capability_dependencies if c != capability)
+                closure = registry.closure(kept, profile=profile).to_dict()
+                self.assertTrue(closure["trusted"], closure)
+                stripped = replace(program, capability_dependencies=kept, capability_closure=closure)
+                bound = bind_semantic_program_runtime(stripped, capability_registry=registry, profile=profile)
+                self.assertFalse(bound["strict"])
+                self.assertIn("capability:undeclared_runtime_dependency:" + capability, bound["blockers"])
+                self.assertNotIn("capability:closure_binding_mismatch", bound["blockers"])
+                self.assertNotIn("capability:closure_untrusted", bound["blockers"])
+        self.assertEqual(original.semantic_hash, compile_oracle_card(card, **options).semantic_hash)
 
     def test_public_event_source_counter_dependency_omission_and_open_result_fail_closed(self):
         from test_bound_effect_programs import record
@@ -2200,6 +2301,23 @@ class FixedCounterEventTriggerCompilerTests(unittest.TestCase):
         with self.assertRaises(PlayerResultEventError):
             LifeGainEvent("life:test:zero", "B", 0)
 
+    def test_draw_counter_ownership_by_source_reference(self):
+        from quorune.compiler.counter_threshold_reset import _source_reward
+        from quorune.rules.counter_threshold_reset import DRAW_COUNTER_TEMPLATE
+
+        clause = "Whenever you draw a card, put a +1/+1 counter on {}."
+        title = "Pilot and the Crew"
+        for name, reference in (
+            (title, "this creature"), (title, title), (title, "Crew"),
+            ("Pilot, Crew Captain", "Pilot"), ("Pilot, Crew Captain", "Pilot, Crew Captain"),
+        ):
+            with self.subTest(name=name, reference=reference):
+                self.assertIsNone(_source_reward(clause.format(reference), name))
+        reward = _source_reward(clause.format("Pilot"), title)
+        self.assertIsNotNone(reward)
+        self.assertEqual(DRAW_COUNTER_TEMPLATE, reward[0])
+        self.assertEqual("$source.zone_object", reward[3][0]["card"])
+
     def test_closed_event_bindings_compile_exact_counter_effect_bodies(self):
         expected = (
             (
@@ -3973,7 +4091,7 @@ class FixedCounterEventTriggerCompilerTests(unittest.TestCase):
                 )
 
         with patch(
-            "quorune.compiler.trigger_result_templates."
+            "quorune.compiler.trigger_binding_result_fallback."
             "fixed_source_combat_growth_effect_template",
             return_value=(None, (), None, ()),
         ):
@@ -3987,7 +4105,7 @@ class FixedCounterEventTriggerCompilerTests(unittest.TestCase):
         self.assertEqual('fixed-typed-effect-source-attacks-trigger-v1', mutated.faces[0].nodes[0].template_id)
         self.assertEqual('$source.zone_object', mutated.faces[0].nodes[0].effects[0]['card'])
         with patch('quorune.compiler.source_self_effect_templates.normalized_source_result_body', return_value=None), patch(
-            'quorune.compiler.trigger_result_templates.fixed_source_combat_growth_effect_template',
+            'quorune.compiler.trigger_binding_result_fallback.fixed_source_combat_growth_effect_template',
             return_value=(None, (), None, ())):
             unavailable = self.compile('Whenever this creature attacks, it gets +2/+0 until end of turn.',
                 type_line='Creature — Test')
@@ -4202,7 +4320,8 @@ class FixedCounterEventTriggerCompilerTests(unittest.TestCase):
         from types import SimpleNamespace
         from quorune.rules.entry_return_capability_shapes import checked_entry_return_runtime_dependencies
         program = dict(effects=node.effects, target_schema=node.target_schema, event=node.event,
-                       active_zone=node.active_zone, event_condition=node.event_condition)
+                       active_zone=node.active_zone, event_condition=node.event_condition,
+                       handlers=node.handlers, cost_schema=node.cost, trigger_limit=node.trigger_limit)
         self.assertEqual(
             ("choice.controller.fixed_return_owner_hand",),
             checked_entry_return_runtime_dependencies(SimpleNamespace(**program)),
@@ -4293,37 +4412,27 @@ class FlavorNamedTriggerCompilerTests(unittest.TestCase):
                 self.assertTrue(ir.material_residuals)
 
 
+import test_bound_effect_programs as _witnesses
+@bind_witness_methods(_witnesses.BoundEffectProgramRuntimeTests, "session", "add", "ready", "checkpoint", "resolve", "replay")
 class FlavorNamedTriggerRuntimeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        from quorune.deck import DeckDefinition, DeckEntry
         cls.temporary = tempfile.TemporaryDirectory()
         path = Path(cls.temporary.name) / "flavor-named-triggers.sqlite3"
         build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json",
             ROOT / "tests/fixtures/flavor-named-trigger-cards.json"], path)
         cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Flavor named triggers", [DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 99)], ["Generic Bound Commander"])
+        attach_fixture_db_deck(cls, path, 'Flavor named triggers', land_count=99, db=cls.db)
 
     tearDownClass = native_database_teardown()
 
-    import test_bound_effect_programs as _witnesses
-    session = _witnesses.BoundEffectProgramRuntimeTests.session
-    add = _witnesses.BoundEffectProgramRuntimeTests.add
-    ready = _witnesses.BoundEffectProgramRuntimeTests.ready
-    checkpoint = _witnesses.BoundEffectProgramRuntimeTests.checkpoint
-    resolve = _witnesses.BoundEffectProgramRuntimeTests.resolve
-    replay = _witnesses.BoundEffectProgramRuntimeTests.replay
 
     def assert_whole_admission(self, session, name):
-        from quorune.card_programs import bind_card_program_runtime
-        from quorune.card_programs.adapters import compile_best_available_card_program
-        program = compile_best_available_card_program(self.db, self.db.lookup(name),
-            semantic_registry=session.engine.semantics, capability_registry=self.registry,
-            capability_profile="commander_review")
-        binding = bind_card_program_runtime(program, capability_registry=self.registry, profile="commander_review")
-        self.assertTrue(binding["strict_capability_ready"], binding)
+        try:
+            from capability_registry_support import assert_whole_admission as _assert_whole_admission
+        except ImportError:
+            from tests.capability_registry_support import assert_whole_admission as _assert_whole_admission
+        _assert_whole_admission(self, session, self.db.lookup(name))
 
     def test_original_screamer_flavor_trigger_uses_real_cast_target_and_replay(self):
         session = self.session(334010)
@@ -4425,11 +4534,10 @@ if __name__ == "__main__":
 class MainPhaseTriggerRuntimeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        from quorune.deck import DeckDefinition,DeckEntry
         cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'main-phase.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/main-phase-trigger-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Main phase',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        cls.db = CardDatabase(path)
+        attach_fixture_db_deck(cls, path, 'Main phase', db=cls.db)
     tearDownClass = native_database_teardown()
     from test_bound_effect_programs import BoundEffectProgramRuntimeTests as _Witnesses
     session=_Witnesses.session

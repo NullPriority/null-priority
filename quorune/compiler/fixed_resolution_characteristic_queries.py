@@ -7,10 +7,29 @@ from dataclasses import fields,replace
 
 from ..creature_subtypes import canonical_creature_subtype
 from ..object_predicate import ObjectQuerySpec, PermanentStatePredicateSpec
+from .descriptor_template_common import player_target_schema
+from .qualified_destruction_queries import creature_counter_absence_query
 
 
+COUNTERLESS_CREATURES_QUERY = creature_counter_absence_query(None)
+NONSNOW_CREATURES_QUERY = ObjectQuerySpec(
+    zones=("battlefield",), types_all=("creature",), excluded_supertypes=("snow",),
+)
 CONTROLLED_FLYING_CREATURES_QUERY = ObjectQuerySpec(
     zones=("battlefield",), controller="$controller", types_all=("creature",), keywords_all=("flying",),
+)
+SOURCE_ATTACK_SET = "source-attack-resolution-set"
+CONTROLLED_MODIFIED_ATTACKERS = ObjectQuerySpec(
+    zones=("battlefield",), controller="$controller", types_all=("creature",),
+    state_predicate=PermanentStatePredicateSpec(attacking=True, modified=True),
+)
+OTHER_MODIFIED_ATTACKERS = ObjectQuerySpec(
+    zones=("battlefield",), types_all=("creature",), exclude_ref="$source.zone_object",
+    state_predicate=PermanentStatePredicateSpec(attacking=True, modified=True),
+)
+ATTACKING_FLYERS = ObjectQuerySpec(
+    zones=("battlefield",), types_all=("creature",), keywords_all=("flying",),
+    state_predicate=PermanentStatePredicateSpec(attacking=True),
 )
 OTHER_ATTACKING_CONTROLLED_FLYING_CREATURES_QUERY = ObjectQuerySpec(
     zones=("battlefield",),
@@ -28,12 +47,7 @@ CONTROLLED_TREEFOLK_AND_FORESTS_QUERY = ObjectQuerySpec(
     ),
 )
 
-_PLAYER_TARGET_SCHEMA = {
-    "zones": ["player"],
-    "categories": ["player"],
-    "player_relation": "any",
-    "count": 1,
-}
+_PLAYER_TARGET_SCHEMAS = (player_target_schema(), player_target_schema("opponent"))
 
 
 def _public_state_is_closed(
@@ -59,9 +73,9 @@ def _public_state_is_closed(
 def _target_schema_is_closed(
     target_schema: Mapping[str, Any] | None,
 ) -> bool:
-    return isinstance(target_schema, Mapping) and dict(target_schema) == (
-        _PLAYER_TARGET_SCHEMA
-    )
+    return (isinstance(target_schema, Mapping)
+            and type(target_schema.get("count")) is int
+            and dict(target_schema) in _PLAYER_TARGET_SCHEMAS)
 
 
 def fixed_resolution_characteristic_query_is_closed(
@@ -71,6 +85,10 @@ def fixed_resolution_characteristic_query_is_closed(
 ) -> bool:
     """Validate one shared controlled or public resolution-time set."""
 
+    if query.state_predicate is not None and query.state_predicate.counter_absence is not None:
+        return target_schema is None and query == COUNTERLESS_CREATURES_QUERY
+    if "snow" in query.excluded_supertypes:
+        return target_schema is None and query == NONSNOW_CREATURES_QUERY
     if query in (CONTROLLED_TREEFOLK_AND_FORESTS_QUERY, OTHER_ATTACKING_CONTROLLED_FLYING_CREATURES_QUERY):
         return target_schema is None
     if query.any_of:

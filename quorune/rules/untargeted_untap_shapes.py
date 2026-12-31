@@ -5,6 +5,7 @@ from ..untargeted_untap_model import (
     FixedLandUntapChoiceSpec, UNTARGETED_UNTAP_OPERATION,
     UNTARGETED_UNTAP_CAPABILITY, UNTARGETED_UNTAP_MECHANIC,
 )
+from .rdup_5_common import single_effect_node_capabilities
 
 
 def untargeted_untap_payload_dependencies(value):
@@ -27,12 +28,11 @@ def scheduled_land_untap_candidates(host, actor):
 
 
 def fixed_land_untap_choice_capabilities(*, effects, target_schema, mechanic_ids):
-    if target_schema is not None or len(effects) != 1 or UNTARGETED_UNTAP_MECHANIC not in mechanic_ids:
-        return ()
-    try:
-        return untargeted_untap_payload_dependencies(effects[0])
-    except (TypeError, ValueError):
-        return ()
+    return single_effect_node_capabilities(
+        effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids,
+        mechanic=UNTARGETED_UNTAP_MECHANIC,
+        payload_dependencies_fn=untargeted_untap_payload_dependencies,
+    )
 
 
 def is_closed_fixed_land_untap_choice_program(program):

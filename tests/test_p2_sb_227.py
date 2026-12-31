@@ -37,20 +37,27 @@ from quorune.semantic_runtime.mana_casting_turtle_desperate_runtime import (
     desperate_plea_sacrifice_record,
     turtle_duck_active_effect,
 )
+from fake_runtime_support import ConfigurableEventSink
 from tests.common import resolve_pinned_card_db
+from tests.engine_card_fixture_support import place_zone_card
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[1]
 SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b5_47.json"
 
 
-class _TestSink:
+class _TestSink(ConfigurableEventSink):
     """Minimal deterministic host/sink satisfying golden API invariants."""
 
+    _counter_attr = "_event_seq"
+    _counter_start = 0
+    _active_player_mode = "state_or_actor"
+    _phase = "main1"
+    _step = "main"
+
     def __init__(self, card_db: CardDatabase, *, turn_sequence: int = 1) -> None:
-        self.card_db = card_db
         p1 = PlayerState(seat="p1", name="p1", in_game=True)
         p2 = PlayerState(seat="p2", name="p2", in_game=True)
-        self.state = GameState(
+        state = GameState(
             game_id="test_p2_sb_227",
             config=GameConfig(seed=227),
             cards={},
@@ -63,24 +70,7 @@ class _TestSink:
             current_turn=None,
             last_normal_turn_player=None,
         )
-        self._event_seq = 0
-
-    def _log(self, actor: str, code: str, summary: str, details: dict[str, Any]) -> None:
-        self._event_seq += 1
-        self.state.events.append(
-            Event(
-                event_id=self._event_seq,
-                revision=self._event_seq,
-                turn_sequence=self.state.turn_sequence,
-                active_player=self.state.active_player or actor,
-                phase="main1",
-                step="main",
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
+        super().__init__(state, card_db)
 
     def add_card(
         self,
@@ -105,11 +95,7 @@ class _TestSink:
             owner=owner,
             controller=controller or owner,
         )
-        self.state.cards[object_id] = card
-        self.state.players[card.controller if zone == "battlefield" else owner].zones.setdefault(
-            zone, []
-        ).append(object_id)
-        return card
+        return place_zone_card(self.state, card, seat=card.controller if zone == "battlefield" else owner)
 
 
 class TestP2Sb227(unittest.TestCase):

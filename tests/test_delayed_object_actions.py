@@ -1,6 +1,5 @@
 """CR400.7/603.7: future actions retain one exact object, controller and step."""
 from quorune.rules.capabilities import read_capability_registry_document
-from copy import deepcopy
 from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock,patch
@@ -61,16 +60,11 @@ class DelayedObjectOwnerTests(unittest.TestCase):
 
     def test_verified_delayed_object_withdrawal_preserves_immediate_destruction(self):
         from quorune.oracle_ir import compile_oracle_card
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from capability_evidence_support import build_verified_capability_registry
         from test_granted_skulk import record
         raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(c for c in raw['capabilities'] if c['id']=='trigger.delayed.fixed_object_action').update(status='blocked',blockers=['retained delayed authority withdrawn'])
-        registry=CapabilityRegistry(raw)
-        index=build_index(registry_value=raw,declaration_source=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json'),discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+        registry = build_verified_capability_registry(raw)
         ir=compile_oracle_card(record('When this creature blocks, destroy it at end of combat.','Creature — Wall'),capability_registry=registry)
         self.assertNotEqual('exact',ir.status)
         immediate=compile_oracle_card(record('Destroy target creature.','Sorcery'),capability_registry=registry)
@@ -174,10 +168,8 @@ class TargetDeathReturnCompilerTests(unittest.TestCase):
 
     def test_target_death_return_withdrawal_keeps_support_available(self):
         from quorune.oracle_ir import compile_oracle_card
-        from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from capability_evidence_support import build_verified_capability_registry
+        from quorune.rules.capabilities import load_default_capability_registry
         from test_granted_skulk import record
 
         support = "When this enchantment enters, support 2."
@@ -190,13 +182,7 @@ class TargetDeathReturnCompilerTests(unittest.TestCase):
         raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         delayed = next(row for row in raw["capabilities"] if row["id"] == "trigger.delayed.fixed_object_action")
         delayed.update(status="blocked", blockers=["delayed object authority withdrawn"])
-        registry = CapabilityRegistry(raw)
-        evidence = build_index(
-            registry_value=raw,
-            declaration_source=read_evidence_document(ROOT / "platform/capability-evidence-declarations.json"),
-            discovered_test_ids=set(discover_tests(ROOT).values()),
-        )
-        registry.mark_evidence_verified(validate_capability_evidence_index(evidence, registry=registry))
+        registry = build_verified_capability_registry(raw)
         partial = compile_oracle_card(together, capability_registry=registry)
         self.assertNotEqual("exact", partial.status)
         independent = compile_oracle_card(record(support, "Enchantment"), capability_registry=registry)

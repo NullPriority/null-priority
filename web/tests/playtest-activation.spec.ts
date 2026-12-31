@@ -1,9 +1,9 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { startRoomGame } from "./support/startup";
-import { projectedPacket, submitSingleCleanupDiscard } from "./support/playtest";
-import { driveUntil, viewRevision } from "./support/progress";
-import { list, record } from "../src/choices";
-import type { DecisionPacket, JsonValue } from "../src/generated/protocol";
+import { startRoomGame } from "./support/startup.ts";
+import { projectedPacket, submitSingleCleanupDiscard } from "./support/playtest.ts";
+import { driveUntil, viewRevision } from "./support/progress.ts";
+import { list, record } from "../src/choices.ts";
+import type { DecisionPacket, JsonValue } from "../src/generated/protocol.ts";
 
 const commander = "Yargle and Multani";
 const deck = (mainboard: string) => `Commander:\n1 ${commander}\n\nMainboard:\n${mainboard}\n`;

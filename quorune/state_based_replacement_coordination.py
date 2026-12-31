@@ -109,12 +109,15 @@ def state_based_replacement_frame(host: Any, *, include_legend_choices: bool = T
             "power": data.get("power"), "toughness": data.get("toughness"),
             "ability_fragments": canonical_ability_fragment_dicts(data.get("ability_fragments", ())),
         })
+    from .turn_direction import directed_participants
+
+    order, live = directed_participants(host.state, host.active_seats)
     return {**({'legend_choices': current_legend_choices().to_dict()}
                if include_legend_choices and current_legend_choices() is not None else {}),
             "active_player": host.state.active_player, "phase": host.state.phase, "step": host.state.step,
             "turn_sequence": host.state.turn_sequence, "stack_refs": [item.ref for item in host.state.stack],
-            "battlefield": battlefield, "turn_order": list(host.state.turn_order),
-            "active_seats": list(host.active_seats)}
+            "battlefield": battlefield, "turn_order": list(order),
+            "active_seats": list(live)}
 
 
 def issue_state_based_replacement_choice(host: Any, required: Any, selections: Sequence[Any], zone_selections: Sequence[Any] = ()) -> None:
@@ -122,7 +125,10 @@ def issue_state_based_replacement_choice(host: Any, required: Any, selections: S
     from .semantic_runtime.zone_life_followup import zone_life_is_pending
 
     event_kinds={event.kind for event in required.batch.events}
-    zone_choice = event_kinds == {'zone.change'} or zone_life_is_pending(required.batch)
+    from .semantic_runtime.graveyard_exile import direct_token_is_pending
+
+    zone_choice = (event_kinds == {'zone.change'} or zone_life_is_pending(required.batch)
+                   or direct_token_is_pending(required.batch))
     if not zone_choice and event_kinds != {'permanent.destroy'}:
         raise ReplacementEffectError('State-based replacement event domain is unsupported')
     continuation={"replacement_resume_kind": "state_based_zone_change" if zone_choice else "state_based_destruction",
@@ -200,7 +206,9 @@ def decode_state_based_replacement(continuation_type, value: Mapping[str, Any], 
     zone_choice = value['replacement_resume_kind'] == 'state_based_zone_change'
     from .semantic_runtime.zone_life_followup import zone_life_is_pending
 
-    if not (zone_choice and zone_life_is_pending(batch)) and any(
+    from .semantic_runtime.graveyard_exile import direct_token_is_pending
+
+    if not (zone_choice and (zone_life_is_pending(batch) or direct_token_is_pending(batch))) and any(
         event.kind != ('zone.change' if zone_choice else 'permanent.destroy') for event in batch.events
     ):
         raise ReplacementEffectError("State-based destruction continuation has wrong event kind")

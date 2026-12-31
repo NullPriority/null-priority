@@ -8,7 +8,6 @@ from dataclasses import dataclass
 from ..replacement.immutable import FrozenMap
 from ..rules.player_draw_mana_tax import (
     APPLY_FIELD,
-    CAPABILITY,
     DEPENDENCIES,
     OPERATION,
     tax_cost_vector,

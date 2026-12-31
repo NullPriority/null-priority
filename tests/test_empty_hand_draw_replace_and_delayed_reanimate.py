@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from types import SimpleNamespace
 from typing import Any
 
+from stub_state_support import StubState
 from quorune.characteristic_evaluation import type_parts
 from quorune.semantic_choices.empty_hand_draw_replace_and_delayed_reanimate import (
     BloodScrivenerChoiceHandler,
@@ -57,9 +58,9 @@ class _FakePlayer:
 
 
 @dataclass
-class _FakeState:
-    cards: dict[str, _FakeCard] = field(default_factory=dict)
+class _FakeState(StubState):
     players: dict[str, _FakePlayer] = field(default_factory=dict)
+    cards: dict[str, _FakeCard] = field(default_factory=dict)
     libraries: dict[str, list[str]] = field(default_factory=dict)
     hands: dict[str, list[str]] = field(default_factory=dict)
     graveyards: dict[str, list[str]] = field(default_factory=dict)
@@ -68,8 +69,6 @@ class _FakeState:
     battlefield: dict[str, list[str]] = field(default_factory=dict)
     stack: list[str] = field(default_factory=list)
     annotations: dict[str, Any] = field(default_factory=dict)
-    stats: dict[str, Any] = field(default_factory=dict)
-    events: list[dict[str, Any]] = field(default_factory=list)
     turn_sequence: int = 1
 
     def _log(self, actor: str, code: str, summary: str, details: dict[str, Any]) -> None:

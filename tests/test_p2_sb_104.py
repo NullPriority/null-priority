@@ -16,9 +16,8 @@ from types import SimpleNamespace
 from quorune.carddb import CardDatabase
 from quorune.characteristic_evaluation import type_parts
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, StackItem
+from quorune.model import CardInstance
 from quorune.oracle_ir import compile_oracle_card
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import AutoContinue, SemanticChoiceError
@@ -28,11 +27,9 @@ from quorune.semantic_runtime.tokens_counters_17_runtime import (
     CRYSTALLINE_GIANT_COUNTER_POOL,
     CRYSTALLINE_GIANT_NAME,
     CRYSTALLINE_GIANT_OP,
-    CRYSTALLINE_GIANT_ORACLE_ID,
     CrystallineGiantCombatCounterIntent,
     DECLARATION_IN_STONE_NAME,
     DECLARATION_IN_STONE_OP,
-    DECLARATION_IN_STONE_ORACLE_ID,
     DeclarationInStoneResolveIntent,
     P2_B3_44_ORACLE_IDS,
     bind_p2_b3_44_effect,
@@ -40,6 +37,8 @@ from quorune.semantic_runtime.tokens_counters_17_runtime import (
     missing_crystalline_giant_counters,
     queue_crystalline_giant_combat_trigger,
 )
+from session_fixture_support import create_uniform_commander_engine
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b3_44.json"
@@ -63,19 +62,16 @@ def _make_engine(
     seed: int = 10401,
 ) -> CommanderEngine:
     db = CardDatabase(_db_path())
-    deck = DeckDefinition(
-        "P2 SB104 Test",
-        (DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Swamp", 40)),
-        ("Isamaru, Hound of Konda",),
+    return create_uniform_commander_engine(
+        db,
+        deck_name="P2 SB104 Test",
+        fillers=[("Swamp", 40)],
+        seats=seats,
+        seed=seed,
+        game_id=game_id,
+        starting_life=40,
+        clear_hands=True,
     )
-    decks = {seat: deck for seat in seats}
-    engine = CommanderEngine.create(db, decks, first_player=seats[0], config=GameConfig(seed=seed))
-    engine.state.game_id = game_id
-    for seat in seats:
-        player = engine.state.players[seat]
-        player.life = 40
-        player.zones["hand"].clear()
-    return engine
 
 
 def _put_permanent(
@@ -90,21 +86,19 @@ def _put_permanent(
     face_down: bool = False,
 ) -> CardInstance:
     rec = engine.card_db.lookup(card_name)
-    ctrl = controller or owner
-    card = CardInstance(
+    target = getattr(engine, "state", engine)
+    card = _build_card_instance(
         object_id=object_id,
         ref=ref,
         oracle_id=rec.oracle_id,
         printed_name=rec.name,
         owner=owner,
-        controller=ctrl,
+        controller=controller,
         zone="battlefield",
         is_token=is_token,
         face_down=face_down,
     )
-    engine.state.cards[object_id] = card
-    engine.state.players[ctrl].zones["battlefield"].append(object_id)
-    return card
+    return place_zone_card(target, card, seat=card.controller, strict=True)
 
 
 def _count_clues(engine: CommanderEngine, seat: str) -> int:

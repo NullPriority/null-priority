@@ -7,6 +7,10 @@ from collections.abc import Mapping
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..native_rules import native
 from ..replacement.immutable import FrozenMap
+from .condition_schema_common import (
+    opponent_player_target_schema,
+    source_logical_id_combat_damage_condition,
+)
 from .effect_shape_walkers import nested_effects
 
 
@@ -37,11 +41,7 @@ def private_opponent_top_two_play_template(text):
 
 
 def damage_library_cast_condition():
-    return {"all": [
-        {"field": "target_kind", "op": "eq", "value": "player"},
-        {"field": "combat", "op": "truthy", "value": True},
-        {"field": "source_logical_object_id", "op": "eq", "value": "$source.logical_object_id"},
-    ]}
+    return source_logical_id_combat_damage_condition()
 
 
 def _damage_library_cast_requirements():
@@ -53,7 +53,7 @@ def _damage_library_cast_requirements():
 
 
 def private_opponent_library_cast_target_schema():
-    return {"zones": ["player"], "categories": ["player"], "player_relation": "opponent", "count": 1}
+    return opponent_player_target_schema()
 
 
 def private_opponent_library_cast_payload_dependencies(effect):

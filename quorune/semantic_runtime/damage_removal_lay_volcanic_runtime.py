@@ -18,8 +18,15 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
-from .context import SemanticNodeError
-from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
+from .effect_source_binding import bind_controller_source_fields as _bind_source_fields
+from .op_guarded_effect_binder import make_op_guarded_effect_binder
+from .card_type_queries import card_types_and_subtypes_lower_frozen as shared_card_types_and_subtypes_lower_frozen
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
+from ..object_query import is_battlefield_creature
+from .context import (
+    shared_resolve_state_cards,
+    shared_resolve_state_player,
+)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -66,46 +73,42 @@ P2_B6_34_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
 
 
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_2de45d10 as _card_by_object_id_or_ref
+from .card_lookup import card_by_key_or_ref as _card_by_object_id_or_ref
 
 
-from .semantic_runtime_helpers_01 import shared_card_record_for_53d234fe as _card_record_for
+from .card_type_queries import card_record_for_str_oid_hasattr as _card_record_for
 
 
-from .semantic_runtime_helpers_02 import shared_card_type_line_a6e0f76f as _card_type_line
+from .card_type_queries import card_type_line_card_ann_rec_str_oid as _card_type_line
 
 
 def _card_types_and_subtypes(host_or_query: Any, card: Any) -> tuple[frozenset[str], frozenset[str]]:
-    tl = _card_type_line(host_or_query, card)
-    if not tl:
-        return frozenset(), frozenset()
-    types, subtypes, _ = type_parts(tl)
-    return frozenset(t.lower() for t in types), frozenset(s.lower() for s in subtypes)
+    return shared_card_types_and_subtypes_lower_frozen(host_or_query, card, card_type_line_fn=_card_type_line, type_parts_fn=type_parts)
 
 
 def _card_mana_value(host_or_query: Any, card: Any) -> float | None:
     if card is None:
         return None
-    for attr in ("mana_value", "cmc"):
-        val = getattr(card, attr, None)
-        if isinstance(val, (int, float)) and not isinstance(val, bool):
-            return float(val)
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
+    for source in ("card", "ann", "rec"):
+        if source == "card":
+            obj, is_map = card, False
+        elif source == "ann":
+            obj = getattr(card, "annotations", None)
+            if not isinstance(obj, Mapping):
+                continue
+            is_map = True
+        else:
+            obj = _card_record_for(host_or_query, card)
+            if obj is None:
+                continue
+            is_map = False
         for key in ("mana_value", "cmc"):
-            val = ann.get(key)
-            if isinstance(val, (int, float)) and not isinstance(val, bool):
-                return float(val)
-    rec = _card_record_for(host_or_query, card)
-    if rec is not None:
-        for attr in ("mana_value", "cmc"):
-            val = getattr(rec, attr, None)
+            val = obj.get(key) if is_map else getattr(obj, key, None)
             if isinstance(val, (int, float)) and not isinstance(val, bool):
                 return float(val)
     if getattr(card, "is_token", False):
@@ -113,14 +116,13 @@ def _card_mana_value(host_or_query: Any, card: Any) -> float | None:
     return None
 
 
-from .semantic_runtime_helpers_01 import shared_is_battlefield_permanent_dba5647e as _is_battlefield_permanent
+from .state_access import is_battlefield_permanent as _is_battlefield_permanent
 
 
 def _is_battlefield_creature(host_or_query: Any, card: Any) -> bool:
-    if not _is_battlefield_permanent(card):
-        return False
-    types, _ = _card_types_and_subtypes(host_or_query, card)
-    return "creature" in types
+    return is_battlefield_creature(
+        host_or_query, card, types_fn=_card_types_and_subtypes
+    ) if _is_battlefield_permanent(card) else False
 
 
 def _is_volcanic_spite_target(host_or_query: Any, card: Any) -> bool:
@@ -130,78 +132,46 @@ def _is_volcanic_spite_target(host_or_query: Any, card: Any) -> bool:
     return bool(types & {"creature", "planeswalker", "battle"})
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_stats_dict_a85c4446 as _ensure_stats_dict
+from .state_mutators import ensure_stats_dict_if_none as _ensure_stats_dict
 
 
-from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
+from .event_logging import log_sink_event as _log_event
 
 
 def _move_card_to_exile(sink: Any, card: Any, actor: str) -> None:
     """Move ``card`` to exile using ZoneTransitionOwner when available."""
-    state = _resolve_state(sink)
-    oid = str(getattr(card, "object_id", ""))
-    owner = str(getattr(card, "owner", None) or actor)
-    old_zone = str(getattr(card, "zone", "") or "")
-    old_controller = str(getattr(card, "controller", None) or owner)
-
-    if callable(getattr(sink, "move_card", None)):
-        from ..zone_transitions import ZoneTransitionOwner
-
-        ZoneTransitionOwner(sink).move_card(oid, "exile", exiling_controller=actor)
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
         return
-
-    players = getattr(state, "players", {}) or {}
-    if old_zone and old_controller in players:
-        src_zone = players[old_controller].zones.get(old_zone, [])
-        if oid in src_zone:
-            src_zone.remove(oid)
-    elif old_zone:
-        for p in players.values():
-            src_zone = p.zones.get(old_zone, [])
-            if oid in src_zone:
-                src_zone.remove(oid)
-                break
-    dest_player = players.get(owner)
-    if dest_player is not None:
-        dest_zone = dest_player.zones.setdefault("exile", [])
-        if oid not in dest_zone:
-            dest_zone.append(oid)
-    card.zone = "exile"
-    card.controller = owner
-    card.tapped = False
+    dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
+            oid,
+            "exile",
+            exiling_controller=actor or None,
+        ),
+    )
 
 
 def _move_card_to_library_bottom(sink: Any, card: Any, controller: str) -> None:
     """Move ``card`` from hand to the bottom of its owner's library (index 0)."""
-    state = _resolve_state(sink)
-    oid = str(getattr(card, "object_id", ""))
+    if card is None:
+        return
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return
     owner = str(getattr(card, "owner", None) or controller)
-
-    if callable(getattr(sink, "move_card", None)):
-        from ..zone_transitions import ZoneTransitionOwner
-
-        ZoneTransitionOwner(sink).move_card(
+    dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
             oid,
             "library",
-            controller=owner,
+            controller=owner or None,
             position="bottom",
-        )
-        return
-
-    players = getattr(state, "players", {}) or {}
-    for p in players.values():
-        hand = p.zones.get("hand", [])
-        if oid in hand:
-            hand.remove(oid)
-    dest_player = players.get(owner)
-    if dest_player is not None:
-        library = dest_player.zones.setdefault("library", [])
-        if oid in library:
-            library.remove(oid)
-        library.insert(0, oid)
-    card.zone = "library"
-    card.controller = owner
-    card.tapped = False
+        ),
+    )
 
 
 def _draw_one_card(sink: Any, controller: str) -> str | None:
@@ -214,17 +184,14 @@ def _draw_one_card(sink: Any, controller: str) -> str | None:
         after_hand = list(state.players[controller].zones.get("hand", ()))
         new_oids = [oid for oid in after_hand if oid not in before_hand]
         return new_oids[0] if new_oids else None
-
-    players = getattr(state, "players", {}) or {}
-    pstate = players.get(controller)
+    pstate = (getattr(state, "players", {}) or {}).get(controller)
     if pstate is None:
         return None
     library = pstate.zones.setdefault("library", [])
     if not library:
         return None
     oid = library.pop()
-    hand = pstate.zones.setdefault("hand", [])
-    hand.append(oid)
+    pstate.zones.setdefault("hand", []).append(oid)
     card = (getattr(state, "cards", None) or {}).get(oid)
     if card is not None:
         card.zone = "hand"
@@ -238,8 +205,7 @@ def _draw_one_card(sink: Any, controller: str) -> str | None:
 
 def count_plains_controlled(host_or_query: Any, controller: str) -> int:
     """Count battlefield permanents controlled by ``controller`` with subtype Plains."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     count = 0
     for card in cards.values():
         if not _is_battlefield_permanent(card):
@@ -271,8 +237,7 @@ def legal_lay_down_arms_targets(host_or_query: Any, controller: str) -> tuple[st
 
 def legal_volcanic_spite_targets(host_or_query: Any) -> tuple[str, ...]:
     """Return sorted refs of battlefield creatures, planeswalkers, and battles."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if not getattr(card, "ref", None):
@@ -285,24 +250,27 @@ def legal_volcanic_spite_targets(host_or_query: Any) -> tuple[str, ...]:
 def legal_hand_card_refs(host_or_query: Any, controller: str) -> tuple[str, ...]:
     """Return sorted refs of cards currently in ``controller``'s hand."""
     state = _resolve_state(host_or_query)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(controller)
+    pstate = (getattr(state, "players", None) or {}).get(controller)
     if pstate is None:
         return ()
     cards = getattr(state, "cards", None) or {}
-    hand_oids = list(pstate.zones.get("hand", ()))
     refs: list[str] = []
-    for oid in hand_oids:
+    seen: set[str] = set()
+    for oid in (getattr(pstate, "zones", None) or {}).get("hand") or ():
         card = cards.get(oid)
-        if card is not None and getattr(card, "ref", None):
-            refs.append(str(card.ref))
-    return tuple(sorted(set(refs)))
+        if card is None:
+            continue
+        ref = str(getattr(card, "ref", "") or "")
+        if not ref or ref in seen:
+            continue
+        seen.add(ref)
+        refs.append(ref)
+    return tuple(sorted(refs))
 
 
 def volcanic_spite_did_fizzle(host_or_query: Any, controller: str, source_ref: str) -> bool:
     """Return True if the preceding damage intent for ``source_ref`` fizzled."""
-    state = _resolve_state(host_or_query)
-    pstate = (getattr(state, "players", None) or {}).get(controller)
+    state, pstate = shared_resolve_state_player(host_or_query, controller, _resolve_state)
     if pstate is None:
         return False
     stats = getattr(pstate, "stats", None) or {}
@@ -609,13 +577,4 @@ def execute_p2_b6_34_intent(sink: Any, intent: Any) -> tuple[str, dict[str, Any]
 # Stack effect binding
 # ---------------------------------------------------------------------------
 
-def bind_p2_b6_34_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in P2_B6_34_OPS:
-        return None
-    controller, source_ref, bound = _bind_source_fields(item, raw_effect, op)
-    return bound
+bind_p2_b6_34_effect = make_op_guarded_effect_binder(P2_B6_34_OPS, _bind_source_fields)

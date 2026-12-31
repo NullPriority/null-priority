@@ -14,14 +14,14 @@ Cards covered:
 
 from __future__ import annotations
 
-import json
 from dataclasses import dataclass
+import json
 from typing import Any, Mapping
 
-from ..characteristic_evaluation import type_parts
 from ..rules.p2_common import apnap_order
-from .context import SemanticNodeError
-from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
+from .effect_source_binding import bind_controller_source_fields as _bind_source_fields
+from .op_guarded_effect_binder import make_op_guarded_effect_binder
+from .context import shared_resolve_state_cards
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -56,56 +56,53 @@ P2_B7_03_OPS: frozenset[str] = frozenset(
 # Generic helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
+from .card_lookup import card_by_ref as _card_by_ref
 
 
-from .semantic_runtime_helpers_01 import shared_card_record_for_1d70c5ca as _card_record_for
+from .card_type_queries import card_record_for_oid_hasattr as _card_record_for
 
 
-from .semantic_runtime_helpers_02 import shared_card_type_line_e0a3a392 as _card_type_line
 
 
-from .semantic_runtime_helpers_03 import shared_card_types_f2200280 as _card_types
+from .card_type_queries import card_types_with_added as _card_types
 
 
 def _card_colors(host_or_query: Any, card: Any) -> frozenset[str]:
     """Return uppercase color symbols (e.g. 'G', 'R', 'U') for ``card``."""
-    colors: set[str] = set()
+    if card is None:
+        return frozenset()
     ann = getattr(card, "annotations", None)
+    collected: list[Any] = []
     if isinstance(ann, Mapping):
-        for key in ("colors", "added_colors"):
-            val = ann.get(key)
-            if isinstance(val, (list, tuple, set, frozenset)):
-                colors.update(str(c).strip().upper() for c in val if str(c).strip())
-        if isinstance(ann.get("colors"), (list, tuple, set, frozenset)):
-            # Explicit colors annotation overrides printed colors (CR 105.3).
-            if isinstance(ann.get("added_colors"), (list, tuple, set, frozenset)):
-                colors.update(
-                    str(c).strip().upper() for c in ann["added_colors"] if str(c).strip()
-                )
-            return frozenset(colors)
-    raw_colors = getattr(card, "colors", None)
-    if isinstance(raw_colors, (list, tuple, set, frozenset)):
-        colors.update(str(c).strip().upper() for c in raw_colors if str(c).strip())
-        return frozenset(colors)
+        ann_colors = ann.get("colors")
+        added_colors = ann.get("added_colors")
+        if isinstance(ann_colors, (list, tuple, set, frozenset)):
+            vals = list(ann_colors) + (
+                list(added_colors) if isinstance(added_colors, (list, tuple, set, frozenset)) else []
+            )
+            return frozenset(n for item in vals if (n := str(item).strip().upper()))
+        if isinstance(added_colors, (list, tuple, set, frozenset)):
+            collected.extend(added_colors)
+    cc = getattr(card, "colors", None)
+    if isinstance(cc, (list, tuple, set, frozenset)) and cc:
+        return frozenset(n for item in cc if (n := str(item).strip().upper()))
     rec = _card_record_for(host_or_query, card)
     if rec is not None:
-        rec_colors = getattr(rec, "colors", None)
-        if isinstance(rec_colors, (list, tuple, set, frozenset)):
-            colors.update(str(c).strip().upper() for c in rec_colors if str(c).strip())
-        else:
-            rec_json = getattr(rec, "colors_json", None)
-            if isinstance(rec_json, str) and rec_json:
-                try:
-                    parsed = json.loads(rec_json)
-                    if isinstance(parsed, list):
-                        colors.update(str(c).strip().upper() for c in parsed if str(c).strip())
-                except Exception:
-                    pass
-    return frozenset(colors)
+        rc = getattr(rec, "colors", None)
+        if isinstance(rc, (list, tuple, set, frozenset)):
+            return frozenset(n for item in rc if (n := str(item).strip().upper()))
+        rj = getattr(rec, "colors_json", None)
+        if isinstance(rj, str) and rj:
+            try:
+                parsed = json.loads(rj)
+                if isinstance(parsed, list):
+                    return frozenset(n for item in parsed if (n := str(item).strip().upper()))
+            except Exception:
+                pass
+    return frozenset(n for item in collected if (n := str(item).strip().upper())) if collected else frozenset()
 
 
 def _is_green(host_or_query: Any, card: Any) -> bool:
@@ -129,18 +126,12 @@ def _ordered_active_seats(state: Any, active_seat: str) -> tuple[str, ...]:
 
 
 def _ensure_stats_list(pstate: Any, key: str) -> list[Any]:
-    stats = getattr(pstate, "stats", None)
-    if not isinstance(stats, dict):
-        stats = dict(stats) if isinstance(stats, Mapping) else {}
-        pstate.stats = stats
-    bucket = stats.get(key)
-    if not isinstance(bucket, list):
-        bucket = list(bucket) if isinstance(bucket, (tuple, list)) else []
-        stats[key] = bucket
-    return bucket
+    from ..effect_runtime.state_and_permissions import ensure_stats_list
+
+    return ensure_stats_list(pstate, key, copy_mapping=True, copy_tuple_bucket=True)
 
 
-from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
+from .event_logging import log_sink_event as _log_event
 
 
 def _bounce_permanents_to_owners_hands(
@@ -150,8 +141,7 @@ def _bounce_permanents_to_owners_hands(
     """Simultaneously return nonland permanents to their owners' hands."""
     if not object_ids:
         return []
-    state = _resolve_state(sink)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(sink, _resolve_state)
     players = getattr(state, "players", None) or {}
 
     if callable(getattr(sink, "active_seats", None)):
@@ -210,13 +200,9 @@ def _draw_cards(sink: Any, seat: str, count: int) -> list[str]:
     draw_fn = getattr(sink, "draw_cards", None)
     if callable(draw_fn):
         res = draw_fn(seat, count)
-        if isinstance(res, (list, tuple)):
-            return [str(x) for x in res]
-        return []
+        return [str(x) for x in res] if isinstance(res, (list, tuple)) else []
     state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    cards = getattr(state, "cards", None) or {}
-    pstate = players.get(seat)
+    pstate = (getattr(state, "players", None) or {}).get(seat)
     if pstate is None:
         return []
     zones = getattr(pstate, "zones", None)
@@ -224,9 +210,10 @@ def _draw_cards(sink: Any, seat: str, count: int) -> list[str]:
         return []
     library = zones.get("library")
     hand = zones.setdefault("hand", [])
-    drawn: list[str] = []
     if not isinstance(library, list) or not isinstance(hand, list):
-        return drawn
+        return []
+    drawn: list[str] = []
+    cards = getattr(state, "cards", None) or {}
     for _ in range(count):
         if not library:
             break
@@ -249,8 +236,7 @@ def legal_consuming_tide_choices(
     seat: str,
 ) -> tuple[str, ...]:
     """Return sorted refs of nonland permanents controlled by ``seat``."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for oid in sorted(cards.keys()):
         card = cards[oid]
@@ -281,8 +267,7 @@ def legal_burning_hands_targets(
     host_or_query: Any,
 ) -> tuple[str, ...]:
     """Return sorted refs of creatures and planeswalkers on the battlefield."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for oid in sorted(cards.keys()):
         card = cards[oid]
@@ -327,8 +312,7 @@ def _execute_consuming_tide(
     sink: Any,
     intent: ConsumingTideIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(sink, _resolve_state)
     players = getattr(state, "players", None) or {}
     chosen_set = set(intent.chosen_refs)
 
@@ -450,13 +434,4 @@ def execute_p2_b7_03_intent(sink: Any, intent: Any) -> tuple[str, dict[str, Any]
 # Stack effect binding
 # ---------------------------------------------------------------------------
 
-def bind_p2_b7_03_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in P2_B7_03_OPS:
-        return None
-    controller, source_ref, bound = _bind_source_fields(item, raw_effect, op)
-    return bound
+bind_p2_b7_03_effect = make_op_guarded_effect_binder(P2_B7_03_OPS, _bind_source_fields)

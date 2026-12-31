@@ -47,6 +47,8 @@ from quorune.rules.staged_cast_lifecycles import (
 )
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
+from fixture_db_support import attach_fixture_db_deck
+from session_fixture_support import teardown_prepared_rules_cls
 
 
 LIFECYCLE_FIXTURE = ROOT / "tests" / "fixtures" / "fixed-zone-cast-lifecycles.json"
@@ -201,9 +203,7 @@ class FixedZoneCastLifecycleRuntimeTests(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls) -> None:
-        cls.prepared_rules_by_players.clear()
-        cls.db.close()
-        cls.temporary.cleanup()
+        teardown_prepared_rules_cls(cls, rules_attr="prepared_rules_by_players", cleanup_temporary=True)
 
     def session(self, seed: int, *, players: int = 2):
         session = make_session(
@@ -1124,15 +1124,12 @@ class FixedZoneCastLifecycleRuntimeTests(unittest.TestCase):
         )
 
 
-from inherited_composition_fixture import InheritedNativeFixture
 from common import assert_saved_fixture_replay
 
 
 class ControllerPlotCostReductionTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        from quorune.deck import DeckDefinition, DeckEntry
-        from quorune.rules.capabilities import load_default_capability_registry
         from scripts.build_test_database import build_fixture_database
 
         cls.temporary = tempfile.TemporaryDirectory()
@@ -1157,12 +1154,7 @@ class ControllerPlotCostReductionTests(InheritedNativeFixture, unittest.TestCase
         fixture.write_text(json.dumps(records), encoding="utf-8")
         db_path = folder / "plot-special-price.sqlite3"
         build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", fixture], db_path)
-        cls.db = CardDatabase(db_path)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Original Plot price", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+        attach_fixture_db_deck(cls, db_path, 'Original Plot price')
 
     def _quote(self, *, copies, only_colorless=False):
         from quorune.rules.staged_cast_lifecycles import build_staged_cast_offer
@@ -1245,7 +1237,6 @@ class CastLockedNativeTests(InheritedNativeFixture, unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        from quorune.deck import DeckDefinition, DeckEntry
 
         cls.temporary = tempfile.TemporaryDirectory()
         directory = Path(cls.temporary.name)
@@ -1274,11 +1265,7 @@ class CastLockedNativeTests(InheritedNativeFixture, unittest.TestCase):
         fixture.write_text(json.dumps({**base, "cards": [*base["cards"][:2], *additions], "rulings": []}), encoding="utf-8")
         database = directory / "cast-locked-gauge.sqlite3"
         build_fixture_database([fixture], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Original cast-locked maximum", [DeckEntry(commander, 1, "commander"),
-                                   DeckEntry("Generic Bound Plains", 30)], [commander])
+        attach_fixture_db_deck(cls, database, 'Original cast-locked maximum')
 
     def test_capture_samples_after_sacrificial_mana_payment(self):
         from quorune.cast_event_amounts import CAST_LOCKED_AMOUNT_FIELD
@@ -1399,7 +1386,6 @@ class OwnTurnGraveyardDepartureDrawTests(InheritedNativeFixture, unittest.TestCa
 
     @classmethod
     def setUpClass(cls):
-        from quorune.deck import DeckDefinition, DeckEntry
 
         cls.temporary = tempfile.TemporaryDirectory()
         directory = Path(cls.temporary.name)
@@ -1417,11 +1403,7 @@ class OwnTurnGraveyardDepartureDrawTests(InheritedNativeFixture, unittest.TestCa
         fixture.write_text(json.dumps({**base, 'cards': [*base['cards'][:2], *cards], 'rulings': []}), encoding='utf-8')
         path = directory / 'original-graveyard-departure.sqlite3'
         build_fixture_database([fixture], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = 'Generic Bound Commander'
-        cls.deck = DeckDefinition('Original grouped own-turn graveyard draw',
-                                  [DeckEntry(commander, 1, 'commander'), DeckEntry('Generic Bound Plains', 30)], [commander])
+        attach_fixture_db_deck(cls, path, 'Original grouped own-turn graveyard draw')
 
     def _compile_closed_scope(self):
         from quorune.rules import grouped_graveyard_departure as model

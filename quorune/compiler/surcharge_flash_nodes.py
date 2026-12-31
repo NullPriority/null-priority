@@ -5,6 +5,7 @@ from ..cast_timing import (
     SURCHARGE_FLASH_HANDLER,SURCHARGE_FLASH_CAPABILITY,
 )
 from .static_runtime_nodes import runtime_handler_node
+from .descriptor_template_common import descriptor_envelope
 
 
 def surcharge_flash_node(*,node_id,line,material_line,span,capability_registry,capability_profile,residuals):
@@ -13,8 +14,11 @@ def surcharge_flash_node(*,node_id,line,material_line,span,capability_registry,c
         r'\{(?P<generic>[1-9][0-9]*)\} more to cast it',text,re.I)
     if match is None:return None
     spec=ManaSurchargeFlashSpec(int(match['generic']))
-    descriptor={'handler_id':SURCHARGE_FLASH_HANDLER,'schema_version':1,
-                'event':CAST_PERMISSION_EVENT,'surcharge':spec.to_dict()}
+    descriptor=descriptor_envelope(
+        SURCHARGE_FLASH_HANDLER,
+        CAST_PERMISSION_EVENT,
+        surcharge=spec.to_dict(),
+    )
     return runtime_handler_node(node_id=node_id,line=line,span=span,
         compiled=('mana-surcharge-self-flash-v1',descriptor,SURCHARGE_FLASH_CAPABILITY),
         kind='static_ability',event=CAST_PERMISSION_EVENT,active_zone=CAST_PERMISSION_ACTIVE_ZONE,

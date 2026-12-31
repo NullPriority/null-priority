@@ -8,7 +8,8 @@ import hashlib
 from . import regex_working_set as re
 from typing import Any, Callable, Mapping
 
-from _quorune_rules_native import FixedPaymentShapes
+from ..native_rules import native
+FixedPaymentShapes = native.FixedPaymentShapes
 
 from ..fixed_effect_payment import (
     FIXED_EFFECT_PAYMENT_MECHANIC, MANDATORY_ARTIFACT_SACRIFICE_PAYMENT_VERSION, MANDATORY_DISCARD_PAYMENT_VERSION,
@@ -211,7 +212,8 @@ def fixed_effect_payment_template(
                         _PAYMENT, f"You may {match['cost']}. If you do, {normalized_body}",
                     ) or match
         if cost is None and not declined:
-            from _quorune_rules_native import FixedEffectPaymentModel
+            from ..native_rules import native
+            FixedEffectPaymentModel = native.FixedEffectPaymentModel
 
             mixed = FixedEffectPaymentModel.optional_mixed_price(match["cost"], match["body"])
             if mixed is not None:
@@ -243,6 +245,38 @@ def fixed_effect_payment_template(
         from .source_self_effect_templates import pin_source_result_incarnation
 
         template, effects, schema, mechanics = pin_source_result_incarnation((template, effects, schema, mechanics))
+    return _fixed_payment_result(cost, (template, effects, schema, mechanics),
+                                 declined=declined, mandatory_artifact=artifact is not None)
+
+
+def bound_cast_copy_payment(text: str, *, compile_effect: Callable[[str], Compiled]) -> Compiled | None:
+    """Retargeting belongs to the bound spell copy, never a second optional result."""
+    match = _PAYMENT.fullmatch(text.strip())
+    if match is None or not re.fullmatch(
+        r"copy that spell(?:\. | and )you may choose new targets for the copy\.", match["body"], re.I,
+    ):
+        return None
+    from .fixed_numbers import FIXED_COUNT_PATTERN
+
+    if not re.fullmatch(
+        rf"tap (?:an|{FIXED_COUNT_PATTERN}) untapped creatures? you control|sacrifice an artifact",
+        match["cost"], re.I,
+    ):
+        return None
+    cost = fixed_effect_payment_spec(match["cost"])
+    if cost is None or (cost.kind, cost.schema_version) not in {("tap", 3), ("sacrifice", 2)}:
+        return None
+    from ..event_spell_copy_model import EVENT_SPELL_COPY_MECHANIC, event_spell_copy_effect
+
+    result = compile_effect("Copy that spell. You may choose new targets for the copy.")
+    if result[1:] != ((event_spell_copy_effect(),), None, (EVENT_SPELL_COPY_MECHANIC,)):
+        return None
+    return _fixed_payment_result(cost, result)
+
+
+def _fixed_payment_result(cost: FixedEffectPaymentSpec, result: Compiled, *,
+                          declined: bool = False, mandatory_artifact: bool = False) -> Compiled | None:
+    template, effects, schema, mechanics = result
     if template is None or not 1<=len(effects)<=4 or not mechanics or any(
         effect.get('op') in {'offer_optional_effect',OPTIONAL_MANA_PAYMENT_OPERATION} for effect in effects
     ) or FIXED_EFFECT_PAYMENT_MECHANIC in mechanics:return None
@@ -256,7 +290,7 @@ def fixed_effect_payment_template(
     if declined:
         value["declined_effects"] = deepcopy(list(effects))
     if cost.kind=='mana':value['cost']=dict(cost.requirements)
-    if artifact is not None:
+    if mandatory_artifact:
         try:
             mandatory_artifact_sacrifice_result_parts(value)
         except (TypeError, ValueError):
@@ -264,6 +298,34 @@ def fixed_effect_payment_template(
     identity=hashlib.sha256(stable_json(value).encode('utf-8')).hexdigest()[:16]
     return ('fixed-resolution-payment-'+identity+'-v2',(value,),schema,
             tuple(dict.fromkeys((FIXED_EFFECT_PAYMENT_MECHANIC,*mechanics))))
+
+
+def target_value_energy_template(text: str, *, source_is_permanent: bool | None) -> Compiled | None:
+    """One announcement, an independent energy gain, then a priced result."""
+    if source_is_permanent or not text.casefold().startswith("choose "):
+        return None
+    from ..semantic_choices.target_value_energy import CONTROL, RETURN, spell_parts
+
+    line = " ".join(text.casefold().replace("’", "'").split())
+    # The material pass may already have removed the parenthetical reminder.
+    line = line.replace("{e} ,", "{e},").replace("{e} .", "{e}.")
+    if line in (
+        "choose target artifact or creature. you get {e}{e}{e}{e}" + reminder
+        + ", then you may pay an amount of {e} equal to that permanent's mana value. "
+        "if you do, gain control of it."
+        for reminder in ("", " (four energy counters)")
+    ):
+        kind = CONTROL
+    elif line in (
+        "choose up to one target artifact or creature card in your graveyard. you get {e}{e}" + reminder
+        + ". then you may pay an amount of {e} equal to that card's mana value. "
+        "if you do, return it from your graveyard to the battlefield."
+        for reminder in ("", " (two energy counters)")
+    ):
+        kind = RETURN
+    else:
+        return None
+    return spell_parts(kind)[0]
 
 
 def fixed_effect_payment_with_mandatory_prefix(
@@ -278,6 +340,20 @@ def fixed_effect_payment_with_mandatory_prefix(
     paid=fixed_effect_payment_template(match['payment'],compile_effect=compile_effect,
         source_is_permanent=source_is_permanent)
     if first[0] is None or len(first[1])!=1 or paid is None or first[2] is not None and paid[2] is not None:return None
+    if (source_is_permanent is False and first[0] == "damage-any-target-v1"
+            and paid[0] is not None and len(paid[1]) == 1 and first[2] is not None and paid[2] is None
+            and match["payment"].casefold() == "you may discard a card. if you do, draw a card."):
+        from .fixed_effect_clause_sequences import (
+            FIXED_EFFECT_CLAUSE_SEQUENCE_MECHANIC, FixedEffectClauseSequenceTemplate,
+        )
+
+        # Only damage owns a target. The payment and its conditional draw form one instruction.
+        return FixedEffectClauseSequenceTemplate(
+            component_template_ids=(first[0], paid[0]),
+            _effects=(first[1][0], paid[1][0]),
+            _target_schema=first[2],
+            mechanic_ids=tuple(dict.fromkeys((FIXED_EFFECT_CLAUSE_SEQUENCE_MECHANIC, *first[3], *paid[3]))),
+        ).compiled()
     from ..rules.fixed_effect_payment_shapes import FIXED_PAYMENT_MANDATORY_PREFIX_TEMPLATE
     identity = "fixed-effect-clause-sequence-v1" if energy_sequence else FIXED_PAYMENT_MANDATORY_PREFIX_TEMPLATE
     return (identity, (*first[1], *paid[1]), first[2] or paid[2],

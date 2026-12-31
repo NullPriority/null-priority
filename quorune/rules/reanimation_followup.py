@@ -9,7 +9,9 @@ from ..continuous_effect_model import ContinuousObjectIdentity
 from ..effect_contracts import REANIMATE_OPERATION
 from ..delayed_object_model import RESOLVE_OBJECT_ACTION
 from ..linked_departure_exile_model import ResolvedLinkedDepartureExile
+from ..replacement.immutable import FrozenMap
 from ..replacement_effects import ReplacementClass, ReplacementEffect, SetField
+from ..zone_trigger_events import ZoneTransitionKind
 
 
 REANIMATION_FOLLOWUP_CAPABILITY = "zone.reanimate.fixed_haste_and_departure"
@@ -46,6 +48,114 @@ FINALITY_SPIRIT_TARGET_SCHEMA = {
     "up_to": 1,
 }
 LINKED_DEPARTURE_VERSION = 3
+LANDFALL_ENTRY_CAPABILITY = "trigger.landfall.optional_hand_creature_haste_delayed_bottom_draw"
+LANDFALL_ENTRY_TEMPLATE = "controlled-land-entry-hand-creature-haste-bottom-draw-v1"
+BOTTOM_DRAW_ACTION = "bottom_then_reflexive_draw"
+
+
+def bottom_draw_child():
+    from ..reflexive_trigger_model import ReflexiveTriggerProgram
+
+    return ReflexiveTriggerProgram(
+        effects=({"op": "draw", "player": "$controller", "count": 1, "private": True},),
+        target_schema=None, mechanic_ids=("cr-121-drawing-a-card",),
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class LandfallHandEntry:
+    """An independent land-entry result. No graveyard return or sacrifice is implied."""
+
+    haste_duration = "zone_object"
+    end_step = "next"
+    departure = BOTTOM_DRAW_ACTION
+    power_boost = 0
+    exile_on_leave = False
+
+    def to_dict(self):
+        return {"haste_duration": self.haste_duration, "end_step": self.end_step,
+                "departure": self.departure, "reflexive": bottom_draw_child().to_dict()}
+
+    @classmethod
+    def from_dict(cls, value):
+        from ..replacement.immutable import thaw_value
+        from ..util import stable_json
+
+        if not isinstance(value, Mapping) or stable_json(thaw_value(value)) != stable_json(cls().to_dict()):
+            raise ValueError("The private entry requires persistent haste, next end step, bottom and one reflexive draw")
+        return cls()
+
+
+def landfall_entry_dependencies():
+    return (LANDFALL_ENTRY_CAPABILITY, "zone.move.fixed_private_hand_choice", "zone.change.destination_replacement",
+            "continuous.resolution.fixed_keyword_zone_object", "combat.attack.haste", "activation.tap_untap_cost.haste",
+            "trigger.delayed.fixed_object_action", "trigger.reflexive.fixed_action_result", "trigger.placement.apnap",
+            "trigger.event.normalized_zone_change", "trigger.event.normalized_public_action", "zone.draw.library_to_hand")
+
+
+def _bottom_origin(value):
+    keys = {"source_id", "source_logical_id", "entry_stack_ref", "subject_logical_id", "owner"}
+    if (not isinstance(value, Mapping) or set(value) != keys
+            or any(type(v) is not str or not v or v.startswith("$") for v in value.values())):
+        raise ValueError("Bottom movement lost its original entry or ability source")
+    return FrozenMap(value)
+
+
+def _landfall_entry_source(host, source, actor):
+    """Recover the triggering ship, not a later incarnation at the same physical ID."""
+    from ..continuous_effect_state import ResolutionEffectSource
+    from ..target_source import TARGETING_SOURCE_CONTEXT, TargetingSourceBinding
+    from .hand_entry_followup import landfall_hand_entry_dependencies
+
+    item = next((row for row in host.state.stack if row.ref == source.stack_ref), None)
+    if (item is None or item.kind not in {"triggered_ability", "triggered_ability_copy"}
+            or item.controller != actor or not item.semantic_key):
+        raise ValueError("Landfall entry lost its original resolving ability")
+    program = host.semantics.get(item.semantic_key)
+    if (program is None or not host.semantic_program_is_current_trusted(program)
+            or not landfall_hand_entry_dependencies(program)):
+        raise ValueError("Landfall entry requires the registered hand-entry program")
+    if TARGETING_SOURCE_CONTEXT in item.context:
+        binding = TargetingSourceBinding.from_dict(item.context[TARGETING_SOURCE_CONTEXT])
+        if binding.object_id != item.source_object_id or binding.zone != "battlefield":
+            raise ValueError("Landfall requires its original battlefield source")
+        return ResolutionEffectSource(item.ref, binding.object_id, binding.logical_object_id, binding.object_ref)
+    logical_id = item.context.get("source_logical_object_id")
+    if not logical_id or item.source_object_id != source.object_id:
+        raise ValueError("Landfall entry lost its triggering source identity")
+    return ResolutionEffectSource(item.ref, item.source_object_id, logical_id, source.card_ref)
+
+
+def commit_delayed_bottom_draw(host, card, intent, selections):
+    from ..errors import GameRuleError
+    from .reflexive_triggers import enqueue_resolving_reflexive
+
+    origin = intent.origin
+    resolving = [item for item in host.state.stack if item.context.get("currently_resolving") is True]
+    if len(resolving) != 1:
+        raise GameRuleError("Delayed return requires one resolving trigger")
+    parent = resolving[0]
+    if (parent.kind not in {"triggered_ability", "triggered_ability_copy"} or parent.controller != intent.actor
+            or parent.source_object_id != origin["source_id"]
+            or parent.context.get("source_logical_object_id") != origin["source_logical_id"]
+            or not parent.context.get("delayed_trigger_ref") or parent.context.get("event") != "step.begin"
+            or parent.context.get("bottom_entry_origin") != dict(origin)):
+        raise GameRuleError("The delayed bottom instruction does not belong to this trigger")
+    if (card.phased_out or card.logical_object_id != origin["subject_logical_id"]
+            or card.owner != origin["owner"] or card.object_id != intent.object_ref):
+        return ""
+    moved = host.move_card(
+        card.object_id, "library", position="bottom", semantic_events=True, reason=intent.reason,
+        replacement_selections=selections, transition_kind=ZoneTransitionKind.ORDINARY,
+    )
+    # CR 603.12, 614.6: a replacement to a different destination never performed the instructed event.
+    if (moved is None or moved.object_id != intent.object_ref or moved.zone != "library"
+            or moved.zone_change_counter != intent.expected_zone_change_counter + 1
+            or host.state.players[origin["owner"]].zones["library"][:1] != [moved.object_id]):
+        return ""
+    enqueue_resolving_reflexive(host, parent, bottom_draw_child())
+    return moved.ref
+
 
 DEPARTURE_DESTINATIONS = {"exile": "exile", "sacrifice": "graveyard", "bounce": "hand", "command": "command"}
 _REANIMATION_FIELDS = {"op", "schema_version", "card", "controller", "tapped", "followup"}
@@ -283,10 +393,15 @@ def current_linked_subject(host, subject, *, zone):
 
 def validate_linked_departure(effect):
     fields = {"op", "schema_version", "object", "action"}
+    bottom = isinstance(effect, Mapping) and effect.get("action") == BOTTOM_DRAW_ACTION
+    if bottom:
+        fields |= {"origin", "reflexive"}
+        _bottom_origin(effect.get("origin"))
+        LandfallHandEntry.from_dict({**LandfallHandEntry().to_dict(), "reflexive": effect.get("reflexive")})
     if (not isinstance(effect, Mapping) or not fields <= set(effect) <= fields | {"_replacement_selections"}
         or effect["op"] != RESOLVE_OBJECT_ACTION or type(effect["schema_version"]) is not int
         or effect["schema_version"] != LINKED_DEPARTURE_VERSION or type(effect["action"]) is not str
-        or effect["action"] not in DEPARTURE_DESTINATIONS):
+        or (not bottom and effect["action"] not in DEPARTURE_DESTINATIONS)):
         raise ValueError("Delayed departure requires a closed version-three instruction")
     subject = effect["object"]
     _validate_subject(subject)
@@ -301,6 +416,15 @@ def linked_departure_intent(effect, *, actor, reason):
 
     subject = validate_linked_departure(effect)
     action = effect["action"]
+    if action == BOTTOM_DRAW_ACTION:
+        from ..semantic_choices.zone_move_identity import DelayedBottomDrawIntent
+
+        return DelayedBottomDrawIntent(
+            actor=actor, object_ref=subject["object_id"], expected_zones=("battlefield",),
+            destination="library", reason=reason, optional_if_missing=True,
+            expected_zone_change_counter=subject["zone_change_counter"], origin=_bottom_origin(effect["origin"]),
+            replacement_selections=tuple(effect.get("_replacement_selections", ())),
+        )
     return ZoneMoveIntent(actor=actor, object_ref=subject["object_id"], expected_zones=("battlefield",),
         destination=DEPARTURE_DESTINATIONS[action], reason=reason, controlled_only=action == "sacrifice",
         optional_if_missing=True, expected_zone_change_counter=subject["zone_change_counter"],
@@ -309,6 +433,8 @@ def linked_departure_intent(effect, *, actor, reason):
 
 
 def battlefield_entry_followup_capabilities(followup):
+    if isinstance(followup, LandfallHandEntry):
+        return landfall_entry_dependencies()
     if isinstance(followup, ReturnedFinalitySpirit):
         return (
             "counter.producer.effect_entry",
@@ -594,20 +720,33 @@ def commit_battlefield_entry_followup(
         return
     from ..trigger_processing import schedule_delayed_trigger
 
-    if entered and isinstance(followup, BattlefieldEntryFollowup):
+    if isinstance(followup, LandfallHandEntry):
+        if not entered:
+            return
+        source = _landfall_entry_source(host, source, actor)
+    if entered and isinstance(followup, (BattlefieldEntryFollowup, LandfallHandEntry)):
         _commit_reanimation_entry_modifiers(host, card, source, followup)
     condition = {"phase": "ending", "step": "end_step"}
     if followup.end_step == "controllers_next":
         condition["player"] = "controller"
     label = {"exile": "Delayed exile", "sacrifice": "Delayed sacrifice", "bounce": "Delayed return to hand",
-             "command": "Delayed return to the command zone"}[followup.departure]
+             "command": "Delayed return to the command zone", BOTTOM_DRAW_ACTION: "Return to library bottom"}[followup.departure]
     effects = []
+    context = {"dynamic_effects": effects}
     if entered:
         subject = {"ref": card.ref, "object_id": card.object_id, "zone_change_counter": card.zone_change_counter}
         effects.append({"op": RESOLVE_OBJECT_ACTION, "schema_version": LINKED_DEPARTURE_VERSION,
                         "action": followup.departure, "object": subject})
+        if isinstance(followup, LandfallHandEntry):
+            origin = _bottom_origin({
+                "source_id": source.object_id, "source_logical_id": source.logical_object_id,
+                "entry_stack_ref": source.stack_ref, "subject_logical_id": card.logical_object_id,
+                "owner": card.owner,
+            })
+            effects[0].update(origin=dict(origin), reflexive=bottom_draw_child().to_dict())
+            context["bottom_entry_origin"] = dict(origin)
     schedule_delayed_trigger(host, controller=actor, label=label, event_kind="step.begin", condition=condition,
-        stack_template={"label": label, "context": {"dynamic_effects": effects}},
+        stack_template={"label": label, "context": context},
         source_object_id=source.object_id, source_logical_object_id=source.logical_object_id, once=True)
 
 

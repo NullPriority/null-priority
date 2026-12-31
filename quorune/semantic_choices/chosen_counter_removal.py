@@ -21,8 +21,13 @@ from ..errors import GameRuleError
 from ..replacement.immutable import FrozenMap
 from ..rules.loyalty_spell_results import LOYALTY_IMPULSE_CANDIDATES_FIELD, LOYALTY_IMPULSE_CHOICE_FIELD, loyalty_impulse_choice
 from ..semantic_runtime.intents import RemoveCountersIntent
-from .model import (AutoContinue, DistributionChoice, ObjectChoice, ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError,
-                    SemanticChoicePreparation, SemanticChoiceRequest)
+from .model import (
+    DistributionChoice,
+    ObjectChoice,
+    ScalarChoice,
+    SemanticChoiceCompletion,
+    SemanticChoiceError,
+)
 from .model import automatic_preparation, intent_completion, requested_preparation
 
 _LOCAL = frozenset({'_chooser', '_target_identity', '_offered_kinds'})

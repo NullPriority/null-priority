@@ -2,7 +2,8 @@
 
 from dataclasses import dataclass
 
-from _quorune_rules_native import CounteredDeathLand
+from ..native_rules import native
+CounteredDeathLand = native.CounteredDeathLand
 from ..semantic_choices.model import SemanticChoiceError
 from .rdup_5_common import call_native, is_closed_native_program
 

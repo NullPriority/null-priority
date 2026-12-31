@@ -2,6 +2,9 @@ from __future__ import annotations
 
 import scenario_protocol_fixture as scenario
 import native_database_fixture as native_fixture
+from stack_item_support import make_rules_fixture_session
+from engine_advance_support import clear_engine_priority, set_phase_step
+from tests.engine_card_fixture_support import bind_witness_methods
 """Live end-to-end B6-w6 tests wiring CR 508.1j, 509.1f, and 508.5a into CommanderEngine."""
 
 import tempfile
@@ -10,7 +13,7 @@ from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
-from common import ROOT, keep_all, load_assets, make_session
+from common import load_assets
 from declaration_support import compiled_declaration_fragments
 import test_bound_effect_programs as witnesses
 from quorune import engine as engine_module
@@ -47,6 +50,7 @@ def _tap_colorless_ability() -> dict:
 _TAP_C = _tap_colorless_ability()
 
 
+@bind_witness_methods(witnesses.BoundEffectProgramRuntimeTests, "session", "add", "checkpoint", "replay")
 class RulesB6W6AttackOrderingLiveTests(unittest.TestCase):
     """Live CR 508.1j ordering across enlist, exert, mana, life, and custom non-mana costs."""
 
@@ -63,10 +67,6 @@ class RulesB6W6AttackOrderingLiveTests(unittest.TestCase):
 
     tearDownClass = native_database_teardown()
 
-    session = witnesses.BoundEffectProgramRuntimeTests.session
-    add = witnesses.BoundEffectProgramRuntimeTests.add
-    checkpoint = witnesses.BoundEffectProgramRuntimeTests.checkpoint
-    replay = witnesses.BoundEffectProgramRuntimeTests.replay
 
     def _compile(self, engine, name: str):
         program = compile_best_available_card_program(
@@ -159,14 +159,9 @@ class RulesB6W6AttackOrderingLiveTests(unittest.TestCase):
             # 2 attackers * {2} = {4} mana due.
             lands = [self._colorless_land(engine, "A", f"Source {i}") for i in range(4)]
 
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
+        clear_engine_priority(engine, clear_passes=True)
         engine.state.started = True
-        engine.state.active_player = "A"
-        engine.state.phase = "combat"
-        engine.state.step = "declare_attackers"
+        set_phase_step(engine, 'A', 'combat', 'declare_attackers')
         engine.state.phase_index = TURN_STEPS.index(("combat", "declare_attackers"))
         engine._issue_attackers()
         self.assertEqual("combat.attackers", engine.state.pending_decision.kind)
@@ -431,27 +426,12 @@ class RulesB6W6BlockAndDefenderLiveTests(unittest.TestCase):
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def _combat_session(self, seed: int, *, players: int = 2, step: str = "declare_attackers"):
-        session = make_session(
-            self.db,
-            self.mishra,
-            self.zimone,
-            players=players,
-            seed=seed,
-            auto_pass_empty=False,
+        return make_rules_fixture_session(
+            self.db, self.mishra, self.zimone, players=players, seed=seed,
+            priority_player=None, clear_passes=True, clear_logs=True,
+            combat_step=step, combat_phase_index=TURN_STEPS.index(("combat", step)),
+            include_combat_state=True,
         )
-        keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        engine.state.phase = "combat"
-        engine.state.step = step
-        engine.state.phase_index = TURN_STEPS.index(("combat", step))
-        engine.state.combat = CombatState()
-        session.commands.clear()
-        session.decisions.clear()
-        return session
 
     @staticmethod
     def _creature(engine, seat: str, name: str, *, oracle_text: str = "", keywords: tuple[str, ...] = ()):

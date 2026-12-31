@@ -2,7 +2,7 @@
 from ..conditional_target_preparation import validate_preparation_instruction
 from ..conditional_target_preparation import preparation_branch_capabilities
 from ..replacement.immutable import FrozenMap
-from .model import SemanticChoiceError, SemanticChoicePreparation, AutoContinue
+from .model import SemanticChoiceError
 from .model import automatic_preparation
 
 

@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup, bound_native_database_setup
+from native_database_fixture import bound_native_database_setup
 import test_vanishing_rules as upkeep_witness
 from quorune.ability_fragments import canonical_ability_fragments, granted_triggered_specs
 from quorune.rules.copied_flip_faces import COPIED_FLIP_FACES, FLIPPED_STATUS
@@ -16,7 +16,7 @@ from quorune.entry_copy import COPIABLE_FACE_FIELD, COPIABLE_ORACLE_FIELD
 from quorune.morph import MORPH_FACE_DOWN_ANNOTATION, face_down_characteristics
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.color_retaining_copy import RETAINED_COLOR_COPY_CAPABILITY
 from quorune.rules.evidence import validate_capability_evidence_index
 from quorune.rules.evidence_storage import read_evidence_document

@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
-import _quorune_rules_native as _native_codecs
+from .native_rules import native as _native_codecs
 
 
 if TYPE_CHECKING:
@@ -52,6 +52,13 @@ class FixedStackSpellCopySpec:
     @property
     def mechanics(self):
         return (STACK_SPELL_COPY_MECHANIC, 'cr-115-targets')
+
+
+def opposing_spell_pair():
+    """Two sequential copy instructions share the original announced target."""
+    spec = FixedStackSpellCopySpec()
+    schema = {**spec.target_schema, "controller_relation": "opposing_controller"}
+    return (*spec.effects, *spec.effects), schema, spec.mechanics
 
 
 @dataclass(frozen=True, slots=True)

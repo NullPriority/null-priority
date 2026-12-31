@@ -16,18 +16,21 @@ from typing import Any, Mapping, Sequence
 
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import (
-    shared_card_controller_0e92d43a as _card_controller,
-    shared_card_owner_b8fc6491 as _card_owner,
-    shared_ensure_stats_list_789c30e6 as _ensure_stats_list,
-    shared_log_event_94dfe0c7 as _log_event,
-    shared_remove_from_all_zones_d4d1c28f as _remove_from_all_zones,
-    shared_resolve_state_87928090 as _resolve_state,
+from .state_access import (
+    card_controller as _card_controller,
+    card_owner as _card_owner,
+    resolve_state as _resolve_state,
 )
-from .semantic_runtime_helpers_02 import (
-    shared_card_by_ref_fb1de3e9 as _card_by_ref,
-    shared_card_type_line_e0a3a392 as _card_type_line,
-)
+from .state_mutators import ensure_stats_list as _ensure_stats_list
+from .event_logging import log_sink_event as _log_event
+from .zone_move_intent import remove_from_all_player_zones as _remove_from_all_zones
+from .card_lookup import card_by_ref as _card_by_ref
+from .card_type_queries import card_type_line_card_ann_rec_oid_hasattr as _card_type_line
+
+
+def _card_ref(card: Any) -> str:
+    return str(getattr(card, "ref", "") or getattr(card, "object_id", "") or "")
+
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -140,11 +143,7 @@ NONHUMAN_PROTECTION_AND_SPLIT_BOUNCE_REGROW_DISCARD_INTENT_TYPES: tuple[
 # ---------------------------------------------------------------------------
 
 
-from .semantic_runtime_helpers_01 import shared_state_cards_list_tuple as _iter_state_cards
-
-
-def _card_ref(card: Any) -> str:
-    return str(getattr(card, "ref", "") or getattr(card, "object_id", "") or "")
+from .state_access import state_cards_list as _iter_state_cards
 
 
 def _card_object_id_or_ref(card: Any) -> str:
@@ -203,6 +202,8 @@ def _is_creature_card(host_or_query: Any, card: Any) -> bool:
     if card is None:
         return False
     tl = _effective_type_line(host_or_query, card)
+    if not tl:
+        return False
     types, _, _ = type_parts(tl)
     return "creature" in types
 
@@ -235,17 +236,24 @@ def _is_phased_out(card: Any) -> bool:
     return bool(getattr(card, "phased_out", False))
 
 
-from .semantic_runtime_helpers_01 import shared_current_turn_sequence_or_none as _current_turn_sequence
+def _current_turn_sequence(host_or_query: Any, fallback: Any = None) -> int | None:
+    from ..effect_runtime.state_and_permissions import (
+        current_turn_sequence as _shared_current_turn_sequence,
+    )
+    from .state_access import resolve_state as _resolve_state
+
+    return _shared_current_turn_sequence(
+        host_or_query,
+        fallback,
+        resolve_state_fn=_resolve_state,
+        attrs=("turn_sequence",),
+        default=None,
+    )
 
 
-def _player_state(host_or_query: Any, seat: str) -> Any:
-    state = _resolve_state(host_or_query)
-    if state is None or not seat:
-        return None
-    players = getattr(state, "players", None)
-    if isinstance(players, Mapping):
-        return players.get(seat)
-    return None
+from .state_access import player_state as _player_state
+
+
 
 
 def _record_stats(sink: Any, seat: str, key: str, entry: dict[str, Any]) -> None:
@@ -266,15 +274,9 @@ def _append_annotation(sink: Any, entry: dict[str, Any]) -> None:
 
 
 def _ensure_zone_list(pstate: Any, zone_name: str) -> list[str]:
-    zones = getattr(pstate, "zones", None)
-    if not isinstance(zones, dict):
-        zones = {}
-        setattr(pstate, "zones", zones)
-    zlist = zones.get(zone_name)
-    if not isinstance(zlist, list):
-        zlist = []
-        zones[zone_name] = zlist
-    return zlist
+    from ..effect_runtime.state_and_permissions import zone_list
+
+    return zone_list(pstate, zone_name, ensure=True, create="zones_dict")
 
 
 def _move_card_to_owner_zone(sink: Any, card: Any, zone_name: str) -> str:
@@ -282,18 +284,19 @@ def _move_card_to_owner_zone(sink: Any, card: Any, zone_name: str) -> str:
     if state is None or card is None:
         return ""
     oid = _card_object_id_or_ref(card)
-    owner = _card_owner(card)
+    ref = _card_ref(card)
     if oid:
         _remove_from_all_zones(state, oid)
-    ref = _card_ref(card)
     if ref and ref != oid:
         _remove_from_all_zones(state, ref)
+    owner = _card_owner(card)
     owner_pstate = _player_state(sink, owner)
     if owner_pstate is not None:
-        zlist = _ensure_zone_list(owner_pstate, zone_name)
         token = oid or ref
-        if token and token not in zlist:
-            zlist.append(token)
+        if token:
+            zlist = _ensure_zone_list(owner_pstate, zone_name)
+            if token not in zlist:
+                zlist.append(token)
     if hasattr(card, "zone"):
         card.zone = zone_name
     if owner and hasattr(card, "controller"):
@@ -319,7 +322,20 @@ def _card_by_ref_or_id(host_or_query: Any, ref: str) -> Any | None:
     return None
 
 
-from .semantic_runtime_helpers_01 import shared_active_seats as _active_seats
+def _active_seats(host_or_query: Any) -> tuple[str, ...]:
+    active = getattr(host_or_query, "active_seats", None)
+    if active:
+        return tuple(str(s) for s in active)
+    state = getattr(host_or_query, "state", host_or_query)
+    if state is None:
+        return ()
+    turn_order = getattr(state, "turn_order", None)
+    if turn_order:
+        return tuple(str(s) for s in turn_order)
+    players = getattr(state, "players", None)
+    if isinstance(players, Mapping):
+        return tuple(str(s) for s in players.keys())
+    return ()
 
 
 def _find_card_in_zone(host_or_query: Any, seat: str, zone_name: str, ref: str) -> Any | None:

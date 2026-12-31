@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
-import { clickMove, driveTo, startPlaytestPod } from "./support/playtest";
-import { openGameMenu } from "./support/startup";
+import { clickMove, driveTo, startPlaytestPod } from "./support/playtest.ts";
+import { openGameMenu } from "./support/startup.ts";
 
 test("@browser-lifecycle publishes a completed match with only player-approved deck links", async ({ browser }, info) => {
   test.setTimeout(210_000);

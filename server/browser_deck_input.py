@@ -11,7 +11,7 @@ from quorune.deck import DeckBoard, DeckDefinition, DeckEntry, is_moxfield_sourc
 from quorune.deck_imports import PUBLIC_DECK_SITES, public_deck_source
 
 from .deck_follows import SharedDeckSource
-from .request_auth import StrictModel
+from .request_auth import HexId32, SHA256_HEX_PATTERN, StrictModel
 from .store import ServerStore
 
 
@@ -26,10 +26,10 @@ class EditableDeckEntry(StrictModel):
 class RoomDeckChoice(StrictModel):
     """Library and catalog choices shared by human and Codex seat requests."""
 
-    saved_deck_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
-    followed_deck_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
-    liked_deck_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
-    public_deck_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
+    saved_deck_id: HexId32 | None = None
+    followed_deck_id: HexId32 | None = None
+    liked_deck_id: HexId32 | None = None
+    public_deck_id: HexId32 | None = None
     precon_commander: str | None = Field(default=None, min_length=1, max_length=200)
     precon_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{1,120}$")
 
@@ -65,12 +65,12 @@ class DeckRequest(RoomDeckChoice):
     review_import: bool = Field(default=False, strict=True)
     source_url: str | None = Field(default=None, max_length=500)
     entries: list[EditableDeckEntry] | None = Field(default=None, min_length=1)
-    edited_deck_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
+    edited_deck_id: HexId32 | None = None
     legality_confirmation: str | None = Field(
         default=None,
         min_length=64,
         max_length=64,
-        pattern=r"^[0-9a-f]{64}$",
+        pattern=SHA256_HEX_PATTERN,
     )
 
     @model_validator(mode="after")
@@ -80,8 +80,8 @@ class DeckRequest(RoomDeckChoice):
             raise ValueError("Import visibility applies only to a new list.")
         if self.edited_deck_id is not None and self.entries is None:
             raise ValueError("An edited saved deck requires editor entries")
-        if self.decklist.strip() and not self.commander.strip():
-            raise ValueError("Text deck imports require a commander")
+        if self.decklist.strip() and not self.commander.strip() and not parse_deck_text(self.decklist).commanders:
+            raise ValueError("Mark the commander in the list or enter a commander name")
         return self
 
 
@@ -127,6 +127,7 @@ def _browser_deck_input(
     else:
         deck = parse_deck_text(
             body.decklist, name=body.name.strip(), commander=body.commander.strip(), source="browser-upload",
+            card_db=loader.card_db,
         )
     if not (body.source_url or "").strip():
         loader.resolve_names(deck)

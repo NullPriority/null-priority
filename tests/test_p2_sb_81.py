@@ -14,10 +14,10 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, StackItem
+from quorune.model import CardInstance, StackItem
 from quorune.oracle_ir import compile_oracle_card
+from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import ObjectChoice
 from quorune.semantic_choices.tokens_counters_03_choices import WoodwurmAttackChoiceHandler
@@ -31,18 +31,16 @@ from quorune.semantic_runtime.tokens_counters_10_runtime import (
     EXCISE_THE_IMPERFECT_ORACLE_ID,
     ExciseTheImperfectIntent,
     P2_B3_21_INTENT_TYPES,
-    WOODWURM_ATTACK_CAPABILITY,
     WOODWURM_ATTACK_CHOICE_HANDLER_ID,
     WOODWURM_ATTACK_OP,
-    WOODWURM_ATTACK_TEMPLATE_ID,
-    WOODWURM_BACKUP_CAPABILITY,
     WOODWURM_BACKUP_OP,
-    WOODWURM_BACKUP_TEMPLATE_ID,
     WoodwurmAttackCommitIntent,
     WoodwurmBackupIntent,
     bind_p2_b3_21_effect,
 )
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
+from stack_item_support import make_engine_stack_item as _build_engine_stack_item
+from session_fixture_support import create_deck_spec_engine
 
 PINNED_DB = Path(
     os.environ.get(
@@ -57,17 +55,15 @@ def _db() -> CardDatabase:
 
 
 def _make_engine(db: CardDatabase) -> CommanderEngine:
-    deck_a = DeckDefinition(
-        "DeckA",
-        [DeckEntry(EMERGENT_WOODWURM_NAME, 1, "commander"), DeckEntry("Forest", 40)],
-        [EMERGENT_WOODWURM_NAME],
+    return create_deck_spec_engine(
+        db,
+        [
+            ("A", "DeckA", EMERGENT_WOODWURM_NAME, (("Forest", 40),)),
+            ("B", "DeckB", "Isamaru, Hound of Konda", (("Plains", 40),)),
+        ],
+        seed=81,
+        first_player="A",
     )
-    deck_b = DeckDefinition(
-        "DeckB",
-        [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 40)],
-        ["Isamaru, Hound of Konda"],
-    )
-    return CommanderEngine.create(db, {"A": deck_a, "B": deck_b}, first_player="A", config=GameConfig(seed=81))
 
 
 def _put_card_on_battlefield(
@@ -132,15 +128,9 @@ def _make_stack_item(
     targets: tuple[str, ...] = (),
     source_object_id: str | None = None,
 ) -> StackItem:
-    return StackItem(
-        stack_id=engine._stable_runtime_id("stack", ref),
-        ref=ref,
-        kind=kind,
-        controller=controller,
-        label=label,
-        visibility=list(engine.seats),
-        targets=list(targets),
-        source_object_id=source_object_id,
+    return _build_engine_stack_item(
+        engine, controller=controller, ref=ref, label=label, kind=kind,
+        targets=list(targets), source_object_id=source_object_id,
     )
 
 
@@ -168,23 +158,29 @@ class TestP2Sb81(unittest.TestCase):
 
     def test_compile_emergent_woodwurm_nodes_p2_sb_81(self) -> None:
         db = _db()
-        ir = compile_oracle_card(db.lookup(EMERGENT_WOODWURM_NAME))
-        self.assertEqual(len(ir.faces), 1)
-        face = ir.faces[0]
-        self.assertEqual(len(face.nodes), 2)
-
-        backup_node, attack_node = face.nodes
-        self.assertEqual(backup_node.kind, "triggered_ability")
-        self.assertEqual(backup_node.event, "permanent.enter")
-        self.assertEqual(backup_node.template_id, WOODWURM_BACKUP_TEMPLATE_ID)
-        self.assertEqual(backup_node.effects[0]["op"], WOODWURM_BACKUP_OP)
-        self.assertIn(WOODWURM_BACKUP_CAPABILITY, backup_node.capability_dependencies)
-
-        self.assertEqual(attack_node.kind, "triggered_ability")
-        self.assertEqual(attack_node.event, "creature.attacks")
-        self.assertEqual(attack_node.template_id, WOODWURM_ATTACK_TEMPLATE_ID)
-        self.assertEqual(attack_node.effects[0]["op"], WOODWURM_ATTACK_OP)
-        self.assertIn(WOODWURM_ATTACK_CAPABILITY, attack_node.capability_dependencies)
+        ir = compile_oracle_card(
+            db.lookup(EMERGENT_WOODWURM_NAME),
+            capability_registry=load_default_capability_registry(),
+            capability_profile="commander_review",
+        )
+        self.assertEqual(ir.status, "exact", ir.material_residuals)
+        face, = ir.faces
+        backup, attack, granted = face.nodes
+        self.assertEqual(backup.kind, "triggered_ability")
+        self.assertEqual(backup.event, "permanent.enter")
+        self.assertEqual(backup.template_id, "printed-backup-ability-bundle-v1")
+        self.assertIn("trigger.keyword.backup", backup.capability_dependencies)
+        counters, grant = backup.effects
+        self.assertEqual(("place_counters", "+1/+1", 3), (counters["op"], counters["counter"], counters["amount"]))
+        self.assertEqual(grant["op"], "apply_source_characteristics_until_end_of_turn")
+        self.assertTrue(grant["exclude_source"])
+        self.assertEqual(attack.kind, "triggered_ability")
+        self.assertEqual(granted.kind, "granted_triggered_ability")
+        for node in (attack, granted):
+            self.assertTrue(node.lowerable)
+            self.assertEqual(node.event, "creature.attacks")
+            self.assertEqual(node.effects[0]["op"], "attack_look_top_power_permanent")
+            self.assertIn("library.select.variable_controller", node.capability_dependencies)
 
     def test_compile_excise_the_imperfect_node_p2_sb_81(self) -> None:
         db = _db()

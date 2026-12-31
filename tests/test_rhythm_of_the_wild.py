@@ -17,7 +17,7 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.riot import GrantedRiotSpec, RIOT_ENTRY_HANDLER_ID, RIOT_GRANTED_COMPONENT_PREFIX
 from quorune.riot import RIOT_GRANT_CAPABILITY, RIOT_GRANT_HANDLER_ID
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.evidence_storage import read_evidence_document
 from quorune.semantics import SemanticRegistry
 

@@ -3,6 +3,9 @@ from __future__ import annotations
 """Corpus assurance for the closed fixed-target effect grammars."""
 
 from collections import Counter, defaultdict
+from contextlib import contextmanager
+from contextvars import ContextVar
+from copy import deepcopy
 from dataclasses import dataclass
 import hashlib
 import inspect
@@ -496,6 +499,8 @@ def synthetic_target_effect_contract(
 def grammar_source_fingerprint() -> str:
     """Fingerprint the exact parser and capability-shape implementation."""
 
+    from .counter_templates import is_intrinsically_uncounterable_spell
+    from .oracle_source_text import source_lines
     from .current_life_effect_amounts import current_life_effect_amount_template
     from ..current_life_effect_amount_model import CurrentLifeEffectAmountSpec
     from ..rules.current_life_effect_amounts import (
@@ -552,6 +557,7 @@ def grammar_source_fingerprint() -> str:
         targeted_controller_prevention_dependencies,targeted_controller_prevention_capabilities,
         spell_body_fingerprint,
         variant_spec,
+        _overload_pair_start, source_lines, is_intrinsically_uncounterable_spell,
         _paired_spell_resolution_body,
         _resolution_body,
         _independent_target_resolution_body,
@@ -618,14 +624,39 @@ def _without_parenthetical_reminder(text: str) -> str:
     return "".join(result).strip()
 
 
-def _paired_spell_resolution_body(record: CardRecord, node: OracleNode) -> str | None:
+def _overload_pair_start(text: str, nodes: tuple[OracleNode, ...]) -> int:
+    """Only a separately represented intrinsic prohibition may precede the pair."""
+    from ..stack_resolution_authority_model import INTRINSIC_COUNTER_PROHIBITION_TEMPLATE
+    from .counter_templates import is_intrinsically_uncounterable_spell
+    from .oracle_source_text import source_lines
+
+    lines = tuple(source_lines(text))
+    if not lines or not is_intrinsically_uncounterable_spell(_without_parenthetical_reminder(lines[0][0])):
+        return 0
+    if len(lines) != 3 or len(nodes) != 3:
+        raise TargetEffectAssuranceError("Missing intrinsic prohibition or Overload pair")
+    prefix, normal, paid = nodes
+    line, span = lines[0]
+    if (span.start != 0 or prefix.text != line or prefix.span != span
+            or prefix.kind != "static_ability" or prefix.active_zone != "stack" or prefix.event != "continuous"
+            or prefix.template_id != INTRINSIC_COUNTER_PROHIBITION_TEMPLATE or not prefix.exact
+            or not prefix.lowerable or "stack.counter.prohibition.intrinsic" not in prefix.capability_dependencies
+            or normal.kind != "spell_ability" or paid.kind != "spell_variant"
+            or normal.span != paid.span or normal.span.line != lines[1][1].line
+            or any(SpellTextVariantKind.OVERLOAD.boundary not in n.runtime_coverage for n in (normal, paid))):
+        raise TargetEffectAssuranceError("Unbound intrinsic prohibition before Overload")
+    return lines[1][1].start
+
+
+def _paired_spell_resolution_body(record: CardRecord, node: OracleNode, face_nodes: tuple[OracleNode, ...]) -> str | None:
     """Recover a paid leaf from printed source, validating its role and price."""
     kinds = [kind for kind in SpellTextVariantKind if kind.boundary in node.runtime_coverage
         or isinstance(node.cost, Mapping) and kind.value in node.cost]
     if not kinds and node.kind != 'spell_variant':
         return None
+    start = _overload_pair_start(record.oracle_text, face_nodes) if kinds == [SpellTextVariantKind.OVERLOAD] else 0
     if (len(kinds) != 1 or record.layout != 'normal' or record.faces
-            or node.text != record.oracle_text or node.span.start != 0 or node.span.end != len(node.text)):
+            or node.text != record.oracle_text or node.span.start != start or node.span.end != len(node.text)):
         raise TargetEffectAssuranceError('Paid spell audit requires one complete printed source')
     kind = kinds[0]
     if kind is SpellTextVariantKind.AWAKEN:
@@ -641,6 +672,8 @@ def _paired_spell_resolution_body(record: CardRecord, node: OracleNode) -> str |
     pattern = re.compile(rf'{kind.value} (?P<cost>(?:\{{(?:0|[1-9]\d*|[WUBRGC])\}})+)\.?', re.I)
     rows = [(index, _without_parenthetical_reminder(line).strip()) for index,line in enumerate(node.text.splitlines(),1)]
     rows = [(index,line) for index,line in rows if line]
+    if start:
+        rows = rows[1:]  # Keep printed line numbers for the price identity.
     costs = [(index,pattern.fullmatch(line)) for index,line in rows if pattern.fullmatch(line)]
     if len(costs) != 1 or len(rows) < 2 or kind is SpellTextVariantKind.OVERLOAD and len(rows) != 2:
         raise TargetEffectAssuranceError('Paid spell audit has no closed printed price')
@@ -696,8 +729,9 @@ def _resolution_body(
     *,
     face_index: int,
     face_name: str,
+    face_nodes: tuple[OracleNode, ...],
 ) -> str | None:
-    paired_body = _paired_spell_resolution_body(record, node)
+    paired_body = _paired_spell_resolution_body(record, node, face_nodes)
     if paired_body is not None:
         return paired_body
     text = " ".join(
@@ -807,13 +841,14 @@ def _compiled_source_template(body, *, record, node, face_index, face_name):
     declared = announced_x_activation_effect(ability, source_name=face_name or record.name,
         text=body, compile_fixed=lambda text: _compiled_template(text, card_name=face_name or record.name)
         or (None, (), None, ()))
-    from ..activation_x import has_controlled_land_return_x_price
+    from ..activation_x import DESERT_COPY_COST, has_controlled_land_return_x_price
 
     from ..rules.announced_artifact_copy import paid_graveyard_copy_ability
 
     cost_capabilities = activation_x_capabilities(symbols=ability.announced_x_symbols,
         sacrifice_source=ability.sacrifice_source,
-        discard_cards=bool(ability.choices) and not has_controlled_land_return_x_price(ability)
+        discard_cards=bool(ability.choices) and ability.cost_text != DESERT_COPY_COST
+        and not has_controlled_land_return_x_price(ability)
         and not paid_graveyard_copy_ability(ability),
         discard_source=ability.discard_source)
     if ability.variable_colored_reveal_price is not None:
@@ -1025,9 +1060,9 @@ def _observation(
     face_id: str,
     face_name: str,
     body: str,
+    compiled,
+    cost_capabilities,
 ) -> TargetEffectObservation:
-    compiled, cost_capabilities = _compiled_source_template(body, record=record, node=node,
-        face_index=face_index, face_name=face_name)
     if compiled is None or (
         compiled[0] != node.template_id
         and node.template_id not in COMPOSING_TEMPLATE_IDS
@@ -1123,13 +1158,38 @@ def _observation(
     )
 
 
+_CONTRACT_SCOPE = ContextVar("target_effect_contract_scope", default=None)
+
+
+@contextmanager
+def _paired_target_contracts():
+    """A single synchronous report pair or validation pair. Never span both phases."""
+    token = _CONTRACT_SCOPE.set({})
+    try:
+        yield
+    finally:
+        _CONTRACT_SCOPE.reset(token)
+
+
+def _current_contract(registry, profile, compiler, grammar):
+    scope = _CONTRACT_SCOPE.get()
+    if scope is None:
+        return synthetic_target_effect_contract(registry, capability_profile=profile)
+    key = (id(registry), profile, compiler, grammar, registry.fingerprint, registry.evidence_fingerprint)
+    if key not in scope:
+        scope[key] = (registry, synthetic_target_effect_contract(registry, capability_profile=profile))
+    return deepcopy(scope[key][1])
+
+
 class TargetEffectCorpusCollector:
     """Collect and independently validate promoted target-effect nodes."""
 
     def __init__(self) -> None:
         self._observations: list[TargetEffectObservation] = []
 
-    def observe(self, record: CardRecord, ir: OracleCardIR) -> None:
+    def observe(self, record: CardRecord, ir: OracleCardIR, *, also: TargetEffectCorpusCollector | None = None) -> None:
+        """Share only this observation of the same record and IR, never a prior card's result."""
+        start = len(self._observations)
         for face_index, face in enumerate(ir.faces):
             for node in face.nodes:
                 body = _resolution_body(
@@ -1137,12 +1197,13 @@ class TargetEffectCorpusCollector:
                     node,
                     face_index=face_index,
                     face_name=face.face_name,
+                    face_nodes=face.nodes,
                 )
-                compiled = (
+                compiled, costs = (
                     _compiled_source_template(body, record=record, node=node,
-                        face_index=face_index, face_name=face.face_name)[0]
+                        face_index=face_index, face_name=face.face_name)
                     if body is not None
-                    else None
+                    else (None, ())
                 )
                 expected_template = compiled[0] if compiled is not None else None
                 if expected_template in TARGET_TEMPLATE_IDS and (
@@ -1175,8 +1236,12 @@ class TargetEffectCorpusCollector:
                         face_id=face.face_id,
                         face_name=face.face_name,
                         body=body,
+                        compiled=compiled,
+                        cost_capabilities=costs,
                     )
                 )
+        if also is not None and len(self._observations) > start:
+            also._observations.extend(self._observations[start:])
 
     def report(
         self,
@@ -1245,15 +1310,13 @@ class TargetEffectCorpusCollector:
             ),
             "templates": Counter(value.template_id for value in observations),
         }
-        contract = synthetic_target_effect_contract(
-            capability_registry,
-            capability_profile=capability_profile,
-        )
+        grammar = grammar_source_fingerprint()
+        contract = _current_contract(capability_registry, capability_profile, compiler_version, grammar)
         payload = {
             "schema_version": ASSURANCE_SCHEMA_VERSION,
             "algorithm_version": ASSURANCE_ALGORITHM_VERSION,
             "compiler_version": compiler_version,
-            "grammar_source_fingerprint": grammar_source_fingerprint(),
+            "grammar_source_fingerprint": grammar,
             "capability_profile": capability_profile,
             "capability_registry_fingerprint": capability_registry.fingerprint,
             "capability_evidence_fingerprint": (
@@ -1321,9 +1384,8 @@ def validate_target_effect_assurance(
             raise TargetEffectAssuranceError(
                 f"target-effect corpus assurance {field} is stale"
             )
-    contract = synthetic_target_effect_contract(
-        capability_registry,
-        capability_profile=capability_profile,
+    contract = _current_contract(
+        capability_registry, capability_profile, compiler_version, expected["grammar_source_fingerprint"],
     )
     if value.get("synthetic_contract") != contract:
         raise TargetEffectAssuranceError(

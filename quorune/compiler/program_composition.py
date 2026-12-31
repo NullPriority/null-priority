@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
+from hashlib import sha256
 from typing import Any, Callable, Iterable, Mapping, Sequence
 
 from ..card_programs.admission import (
@@ -183,10 +184,53 @@ def _quoted_demon_death_node(parent):
     )
 
 
+def _fixed_token_ability_children(parent, capability_registry, capability_profile):
+    """Resolve only the quoted abilities of the exact fixed-token recipes."""
+    from dataclasses import replace
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from .ir_model import OracleNode, SourceSpan
+
+    def quote(text):
+        start = parent.span.start + parent.text.index(text)
+        return SourceSpan(start, start + len(text), parent.span.line)
+
+    if parent.template_id == "p2-b2-18-girl-chapter-1-human-noble-v1":
+        from .vanishing_nodes import vanishing_lifecycle_nodes
+
+        text = "vanishing 3"
+        lifecycle = vanishing_lifecycle_nodes(
+            node_id=parent.node_id, line=text, span=quote(text), residuals=[],
+            capability_registry=capability_registry, capability_profile=capability_profile,
+        )
+        return tuple(replace(child, kind="granted_triggered_ability",
+                             node_id=f"{parent.node_id}:token-ability:{index}")
+                     for index, child in enumerate(lifecycle, 1))
+    if parent.template_id == "p2-b2-18-girl-chapter-2-horse-horsemanship-v1":
+        from ..semantic_runtime.tokens_counters_girl_master_runtime import GIRL_HORSE_TEXT, girl_horse_static_descriptor
+
+        text, handler = GIRL_HORSE_TEXT, girl_horse_static_descriptor()
+        capabilities = ("combat.block.horsemanship", "continuous.ability.fixed_query_keyword_grant")
+    elif parent.template_id == "p2-b3-01-the-rani-mark-token-v1":
+        from ..semantic_runtime.combat_triggers_06_runtime import mark_static_descriptor
+
+        text, handler = "Enchanted creature gets +2/+2 and is goaded.", mark_static_descriptor()
+        capabilities = ("continuous.attached.fixed_characteristics",)
+    else:
+        return ()
+    return (OracleNode(
+        node_id=parent.node_id + ":token-static:1", kind="granted_static_ability",
+        text=text, span=quote(text), active_zone="battlefield", event="characteristics.evaluate",
+        lowerable=True, exact=True, template_id=parent.template_id + "-token-static",
+        handlers=(handler,), capability_dependencies=capabilities,
+        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+    ),)
+
+
 def generated_node_groups(
     face: Any,
     *,
     ability_id_for: Callable[[Any], str | None],
+    capability_registry=None, capability_profile="commander_review",
 ) -> tuple[tuple[Any, ...], ...]:
     """Group source nodes that describe one physical spell ability."""
 
@@ -206,6 +250,13 @@ def generated_node_groups(
             if (node.template_id == "p2-b2-08-clavileno-attack-bless-vampire-v1"
                     and node.exact and node.lowerable and not node.residual_ids):
                 groups.append([_quoted_demon_death_node(node)])
+            if (node.template_id in {
+                    "p2-b2-18-girl-chapter-1-human-noble-v1", "p2-b2-18-girl-chapter-2-horse-horsemanship-v1",
+                    "p2-b3-01-the-rani-mark-token-v1",
+            } and node.exact and node.lowerable and not node.residual_ids):
+                groups.extend([child] for child in _fixed_token_ability_children(
+                    node, capability_registry, capability_profile,
+                ))
     return tuple(tuple(group) for group in groups)
 
 
@@ -224,6 +275,8 @@ def is_closed_composed_spell_effect_program(
     if str(program.provenance.get("template_id") or "") != (
         COMPOSED_SPELL_EFFECT_SEQUENCE
     ):
+        return False
+    if uses_commander_return_sequence(program) and not _commander_return_components_are_exact(program):
         return False
     components = program.provenance.get("components")
     if not isinstance(components, list) or len(components) < 2:
@@ -441,6 +494,143 @@ def _validated_group_identity(
     return first, composed_spell, ability_id
 
 
+_COMMAND_RETURN = "Target player returns each commander they control from the battlefield to the command zone."
+_COMMAND_TEXT = _COMMAND_RETURN + "\nDraw a card."
+_COMMAND_ORACLE_HASH = sha256(_COMMAND_TEXT.encode("utf8")).hexdigest()
+_COMMAND_DRAW = {"op": "draw", "player": "$controller", "count": 1, "private": True}
+
+
+def _commander_return_source(record, face):
+    from ..public_zone_moves import target_player_commander_return_spec
+    from ..replacement.immutable import immutable_fingerprint
+    from .descriptor_template_common import player_target_schema
+
+    if (record.layout != "normal" or record.faces or record.type_line != "Instant"
+            or record.mana_cost != "{2}{U}" or record.mana_value != 3
+            or tuple(record.colors) != ("U",) or tuple(record.color_identity) != ("U",)
+            or record.oracle_text != _COMMAND_TEXT or face.oracle_text != _COMMAND_TEXT
+            or face.face_id != "front" or len(face.nodes) != 2 or not face.exact):
+        return False
+    movement, draw = face.nodes
+    spec = target_player_commander_return_spec()
+    expected = {"op": "move_public_zone_set", "source": "$source", "set": spec.to_dict()}
+    return (
+        all(n.kind == "spell_ability" and n.lowerable and n.exact and not n.residual_ids
+            and (n.active_zone, n.event) == ("stack", "resolve")
+            and not n.handlers and n.event_condition is None and n.cost is None and n.trigger_limit is None
+            and n.text == _COMMAND_TEXT[n.span.start:n.span.end] for n in face.nodes)
+        and (movement.span.start, movement.span.end, movement.span.line) == (0, len(_COMMAND_RETURN), 1)
+        and (draw.span.start, draw.span.end, draw.span.line) == (len(_COMMAND_RETURN) + 1, len(_COMMAND_TEXT), 2)
+        and movement.template_id == f"move-fixed-public-set-{spec.fingerprint[:16]}-v1"
+        and immutable_fingerprint(movement.effects) == immutable_fingerprint((expected,))
+        and immutable_fingerprint(movement.target_schema) == immutable_fingerprint(player_target_schema())
+        and draw.template_id == "draw-controller-v1" and draw.target_schema is None
+        and immutable_fingerprint(draw.effects) == immutable_fingerprint((_COMMAND_DRAW,))
+    )
+
+
+def require_commander_return_sequence(record, faces):
+    """Keep the mandatory return and subsequent draw on one fully supported source."""
+    if _COMMAND_RETURN not in (record.oracle_text or "") and not any(
+        "return-to-command-zone" in node.mechanics for face in faces for node in face.nodes
+    ):
+        return faces
+    if len(faces) == 1 and _commander_return_source(record, faces[0]):
+        return faces
+    from .ir_model import SourceSpan, append_residual
+
+    result = []
+    for face in faces:
+        pending = list(face.residuals)
+        rid = append_residual(
+            pending, kind="dependency_contract", text=face.oracle_text,
+            span=SourceSpan(0, len(face.oracle_text), 1),
+            reason="Commander return requires its complete targeted instant and following controller draw",
+            blockers=("mechanic:incomplete-commander-return-sequence",),
+        )
+        nodes = tuple(replace(n, lowerable=False, exact=False, residual_ids=(*n.residual_ids, rid))
+                      for n in face.nodes)
+        result.append(replace(face, nodes=nodes, residuals=tuple(pending)))
+    return tuple(result)
+
+
+def uses_commander_return_sequence(program):
+    """An omitted movement must not turn the original spell into an independent draw."""
+    from ..public_zone_moves import TARGET_PLAYER_COMMANDER_RETURN_CAPABILITY, TARGET_PLAYER_COMMANDER_RETURN_VERSION
+
+    source = getattr(program, "provenance", None) or {}
+    if not isinstance(source, Mapping):
+        source = {}
+    if (TARGET_PLAYER_COMMANDER_RETURN_CAPABILITY in program.capability_dependencies
+            or "return-to-command-zone" in program.coverage
+            or source.get("source_oracle_hash") == _COMMAND_ORACLE_HASH):
+        return True
+    if any(isinstance(item, Mapping) and TARGET_PLAYER_COMMANDER_RETURN_CAPABILITY in
+           (item.get("capability_dependencies") or ()) for item in source.get("components") or ()):
+        return True
+    return any(row.get("op") == "move_public_zone_set" and isinstance(row.get("set"), Mapping)
+               and (row["set"].get("schema_version") == TARGET_PLAYER_COMMANDER_RETURN_VERSION
+                    or row["set"].get("destination") == "command") for row in program.effects if isinstance(row, Mapping))
+
+
+def _commander_return_components_are_exact(program):
+    """Require both source spans, full-card admission and the exact ordered payload."""
+    from ..card_programs.admission import program_has_declared_complete_source_admission
+    from ..public_zone_moves import target_player_commander_return_spec
+    from ..replacement.immutable import immutable_fingerprint
+    from ..rules.public_zone_move_capability_shapes import public_zone_move_set_payload_dependencies
+    from .descriptor_template_common import player_target_schema
+
+    source = program.provenance
+    if (not isinstance(source, Mapping) or source.get("template_id") != COMPOSED_SPELL_EFFECT_SEQUENCE
+            or source.get("face_id") != "front" or program.ability_id != "spell:front"
+            or source.get("source_oracle_hash") != _COMMAND_ORACLE_HASH
+            or not program_has_declared_complete_source_admission(program)
+            or (program.event, program.active_zone, program.destination) != ("resolve", "stack", "graveyard")
+            or program.handlers or program.cost_schema is not None or program.trigger_limit is not None
+            or program.event_condition is not None
+            or (program.trust_level, program.requires_arbiter) not in (("trusted", False), ("provisional", True))):
+        return False
+    spec = target_player_commander_return_spec()
+    expected = {"op": "move_public_zone_set", "source": "$source", "set": spec.to_dict()}
+    target = player_target_schema()
+    move = sorted({*public_zone_move_set_payload_dependencies(expected), "target.revalidate_resolution"})
+    draw = ["zone.draw.library_to_hand"]
+    spans = [{"start": 0, "end": len(_COMMAND_RETURN), "line": 1},
+             {"start": len(_COMMAND_RETURN) + 1, "end": len(_COMMAND_TEXT), "line": 2}]
+    components = source.get("components")
+    if not isinstance(components, list) or len(components) != 2:
+        return False
+    for part, template, schema, deps, span in (
+        (components[0], f"move-fixed-public-set-{spec.fingerprint[:16]}-v1", target, move, spans[0]),
+        (components[1], "draw-controller-v1", None, draw, spans[1]),
+    ):
+        if (not isinstance(part, Mapping) or part.get("template_id") != template
+                or type(part.get("effect_count")) is not int or part["effect_count"] != 1
+                or part.get("capability_dependencies") != deps
+                or immutable_fingerprint(part.get("source_span")) != immutable_fingerprint(span)
+                or immutable_fingerprint(part.get("target_schema")) != immutable_fingerprint(schema)):
+            return False
+    if (immutable_fingerprint(program.effects) != immutable_fingerprint([expected, _COMMAND_DRAW])
+            or immutable_fingerprint(program.target_schema) != immutable_fingerprint(target)
+            or sorted(program.capability_dependencies) != sorted(move + draw)
+            or immutable_fingerprint(source.get("source_spans")) != immutable_fingerprint(spans)
+            or immutable_fingerprint(source.get("source_span")) != immutable_fingerprint(
+                {"start": 0, "end": len(_COMMAND_TEXT), "line": 1})):
+        return False
+    return True
+
+
+def commander_return_sequence_is_closed(program):
+    from .program_generation import _closed_effect_recognizers
+
+    if program.requires_arbiter or program.trust_level != "trusted":
+        return False
+    return uses_commander_return_sequence(program) and is_closed_composed_spell_effect_program(
+        program, component_recognizers=_closed_effect_recognizers(),
+    )
+
+
 def _source_admission_context(nodes, ir):
     """Read the source requirements shared by complete program producers."""
     from ..stack_spell_copy_model import STACK_SPELL_COPY_MECHANIC
@@ -492,7 +682,10 @@ def _source_admission_context(nodes, ir):
     cast_locked = any(node.template_id == CAST_LOCKED_TEMPLATE and cast_locked_node_dependencies(
         effects=node.effects, target_schema=node.target_schema, mechanic_ids=node.mechanics,
     ) for node in nodes)
-    requires_declared_source = (face_up_requires_complete_source or copy_requires_complete_source or cast_locked
+    from ..rules.prowl_paid_etb import MECHANIC as PROWL_PAID_ETB_MECHANIC
+    prowl_paid_etb_requires_complete_source = any(PROWL_PAID_ETB_MECHANIC in node.mechanics for node in nodes)
+    commander_return = any("return-to-command-zone" in n.mechanics for n in nodes)
+    requires_declared_source = (commander_return or face_up_requires_complete_source or copy_requires_complete_source or cast_locked
                                 or discard_exile_requires_complete_source
                                 or attached_departure_requires_complete_source
                                 or cast_replacement_requires_complete_source
@@ -500,7 +693,8 @@ def _source_admission_context(nodes, ir):
                                 or stack_change_requires_complete_source
                                 or text_variant_requires_complete_source or preparation_requires_complete_source
                                 or graveyard_entry_requires_complete_source or paid_alternative_requires_complete_source
-                                or paid_white_requires_complete_source)
+                                or paid_white_requires_complete_source
+                                or prowl_paid_etb_requires_complete_source)
     return fuse_source, requires_declared_source
 
 
@@ -671,6 +865,9 @@ def program_from_generated_node_group(
     if identity is None:
         return None
     first, composed_spell, ability_id = identity
+    if any("return-to-command-zone" in node.mechanics for node in nodes):
+        if not composed_spell or nodes != face.nodes or not _commander_return_source(record, face):
+            return None
 
     dependencies = (
         _ordered_unique(
@@ -805,7 +1002,9 @@ def programs_from_generated_ir(
             kind=node.kind, face_id=face.face_id, line=node.span.line,
             static_declaration=is_static_declaration(node), node_id=node.node_id,
         )
-        for nodes in generated_node_groups(face, ability_id_for=ability_id_for):
+        for nodes in generated_node_groups(
+                face, ability_id_for=ability_id_for, capability_registry=capability_registry,
+                capability_profile=capability_profile):
             program = program_from_generated_node_group(
                 record=record, face=face, nodes=nodes, ir=ir, rulings_hash=rulings_hash,
                 authored_by=authored_by, trust_level=trust_level,

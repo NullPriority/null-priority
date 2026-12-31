@@ -7,25 +7,69 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 import re
-from typing import Any, Mapping, Sequence
+from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
 from ..kicker import KICKER_ANNOTATION
 from ..replacement.immutable import FrozenMap
 from ..rules.p2_common import apnap_order
-from .context import SemanticNodeError
+from .context import SemanticNodeError, shared_plus_minus_counter_delta
 from .intents import RecordChoiceIntent, ShuffleLibraryIntent
 from .zone_move_intent import ZoneMoveIntent
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
-from .semantic_runtime_helpers_02 import shared_card_owner_2134a8d8 as _card_owner
-from .semantic_runtime_helpers_01 import shared_effective_card_data_08a00de1 as _effective_card_data
-from .semantic_runtime_helpers_02 import shared_card_has_type_5b589095 as _card_has_type
-from .semantic_runtime_helpers_01 import shared_parse_optional_int_d6d574f3 as _parse_optional_int
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_ab9b1f3a as _ensure_stats_list
-from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
+from .state_access import resolve_state as _resolve_state
+from .state_access import current_turn_sequence as _current_turn_sequence
+from .card_lookup import card_by_object_id_or_ref as _card_by_object_id_or_ref
+from .state_access import card_owner as _card_owner
+def _effective_card_data(host_or_query: Any, card: Any) -> dict[str, Any]:
+    getter = getattr(host_or_query, "_effective_card_data", None)
+    if callable(getter):
+        data = getter(card)
+        if isinstance(data, Mapping):
+            return dict(data)
+    card_db = getattr(host_or_query, "card_db", None)
+    name = str(getattr(card, "printed_name", "") or "")
+    if card_db is not None and name:
+        try:
+            rec = card_db.lookup(name)
+        except Exception:
+            rec = None
+        if rec is not None:
+            return {
+                "name": rec.name,
+                "type_line": rec.type_line or "",
+                "power": rec.power,
+                "toughness": rec.toughness,
+                "mana_cost": rec.mana_cost or "",
+                "mana_value": rec.mana_value,
+                "keywords": list(getattr(rec, "keywords", ()) or ()),
+                "colors": list(getattr(rec, "colors", ()) or ()),
+            }
+    return {
+        "name": name,
+        "type_line": str(getattr(card, "type_line", "") or ""),
+        "power": getattr(card, "printed_power", None),
+        "toughness": getattr(card, "printed_toughness", None),
+        "mana_cost": str(getattr(card, "mana_cost", "") or ""),
+        "mana_value": getattr(card, "mana_value", None),
+        "keywords": list(getattr(card, "keywords", ()) or ()),
+        "colors": list(getattr(card, "colors", ()) or ()),
+    }
+
+
+def _card_has_type(host_or_query: Any, card: Any, card_type: str) -> bool:
+    if card is None:
+        return False
+    data = _effective_card_data(host_or_query, card)
+    type_line = str(data.get("type_line") or getattr(card, "type_line", "") or "")
+    types, _subtypes, _supertypes = type_parts(type_line)
+    return card_type.lower() in types
+
+
+from .effect_source_binding import resolve_item_controller_source_and_turn as shared_resolve_item_controller_source_and_turn
+from ..util import parse_optional_int as _parse_optional_int
+from .state_mutators import ensure_stats_list_if_none as _ensure_stats_list
+from .event_logging import log_sink_event as _log_event
+from ..target_predicates import battlefield_creature_refs_from_zone
 
 
 # === p2_b2_45_runtime ===
@@ -372,6 +416,13 @@ P2_B5_34_OPS: frozenset[str] = frozenset(
 _MANA_SYMBOL_RE = re.compile(r"\{([^}]+)\}")
 
 
+def _parse_mana_value_from_cost(mana_cost: str) -> int:
+    """Compute mana value by summing brace-delimited symbols in ``mana_cost``."""
+    from .card_value_helpers import parse_mana_value_from_cost
+
+    return parse_mana_value_from_cost(mana_cost)
+
+
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
@@ -402,10 +453,7 @@ def _numeric_stat(host_or_query: Any, card: Any, stat: str) -> int:
         return int(stat_fn(card.object_id, stat))
     data = _effective_card_data(host_or_query, card)
     base = _parse_optional_int(data.get(stat)) or 0
-    counters = getattr(card, "counters", None) or {}
-    plus = int(counters.get("+1/+1", 0) or 0)
-    minus = int(counters.get("-1/-1", 0) or 0)
-    return base + plus - minus
+    return base + shared_plus_minus_counter_delta(card)
 
 
 def _numeric_power(host_or_query: Any, card: Any) -> int:
@@ -416,23 +464,6 @@ def _numeric_toughness(host_or_query: Any, card: Any) -> int:
     return _numeric_stat(host_or_query, card, "toughness")
 
 
-def _parse_mana_value_from_cost(mana_cost: str) -> int:
-    total = 0
-    for token in _MANA_SYMBOL_RE.findall(mana_cost or ""):
-        sym = token.strip().upper()
-        if sym.isdigit():
-            total += int(sym)
-        elif sym in ("X", "Y", "Z"):
-            total += 0
-        elif "/" in sym:
-            parts = sym.split("/")
-            if parts[0].isdigit():
-                total += int(parts[0])
-            else:
-                total += 1
-        else:
-            total += 1
-    return total
 
 
 def _mana_value(host_or_query: Any, card: Any) -> int:
@@ -467,64 +498,41 @@ def _opponent_seats_apnap(state: Any, controller: str) -> tuple[str, ...]:
     return tuple(opponents)
 
 
-class _TeamworkReadHostAdapter:
+from .teamwork_cost import (
+    TeamworkReadHostAdapter as SharedTeamworkReadHostAdapter,
+    legal_teamwork_tap_candidates as shared_legal_teamwork_tap_candidates,
+)
+
+
+class _TeamworkReadHostAdapter(SharedTeamworkReadHostAdapter):
     """Minimal read-view adapter so :meth:`TeamworkDeclaration.payment` works
     uniformly with both full engine hosts and lightweight test sinks."""
 
     def __init__(self, host_or_query: Any) -> None:
-        self._inner = host_or_query
-        self.state = _resolve_state(host_or_query)
-        self.card_db = getattr(host_or_query, "card_db", None)
-
-    def _effective_card_data(self, card: Any) -> dict[str, Any]:
-        return _effective_card_data(self._inner, card)
-
-    def _type_parts(self, type_line: str) -> tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]:
-        types, subtypes, supertypes = type_parts(type_line)
-        return tuple(types), tuple(subtypes), tuple(supertypes)
-
-    def _numeric_stat(self, object_id: str, stat: str) -> int:
-        card = (getattr(self.state, "cards", None) or {}).get(object_id)
-        if card is None:
-            return 0
-        if stat == "power":
-            return _numeric_power(self._inner, card)
-        if stat == "toughness":
-            return _numeric_toughness(self._inner, card)
-        return 0
+        super().__init__(
+            host_or_query,
+            effective_card_data_fn=_effective_card_data,
+            numeric_power_fn=_numeric_power,
+            numeric_toughness_fn=_numeric_toughness,
+        )
 
 
 def _move_card_to_battlefield(sink: Any, card: Any, controller: str) -> bool:
     """Move ``card`` to the battlefield under ``controller`` (lazily using ``ZoneTransitionOwner``)."""
-    state = _resolve_state(sink)
-    object_id = str(getattr(card, "object_id", "") or "")
-    if not object_id:
+    if card is None:
         return False
-    try:
-        from ..zone_transitions import ZoneTransitionOwner
-
-        owner = ZoneTransitionOwner(sink)
-        owner.move_card(object_id, "battlefield", controller=controller)
-        return True
-    except Exception:
-        pass
-    mover = getattr(sink, "move_card", None)
-    if callable(mover):
-        try:
-            mover(object_id, "battlefield", controller=controller)
-            return True
-        except Exception:
-            pass
-    for player in getattr(state, "players", {}).values():
-        for zone_cards in player.zones.values():
-            if object_id in zone_cards:
-                zone_cards.remove(object_id)
-    dest_player = getattr(state, "players", {}).get(controller)
-    if dest_player is not None:
-        dest_player.zones.setdefault("battlefield", []).append(object_id)
-    card.zone = "battlefield"
-    card.controller = controller
-    return True
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return False
+    return dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
+            object_id=oid,
+            destination="battlefield",
+            controller=controller or None,
+        ),
+    ).moved
 
 
 # ---------------------------------------------------------------------------
@@ -615,15 +623,9 @@ def record_fantastic_four_mode(
 
 def legal_battlefield_creature_refs(host_or_query: Any) -> tuple[str, ...]:
     """Return sorted refs of all creatures on the battlefield."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs: list[str] = []
-    for player in getattr(state, "players", {}).values():
-        for oid in player.zones.get("battlefield", ()):
-            card = cards.get(oid)
-            if card is not None and _card_is_creature(host_or_query, card):
-                refs.append(str(card.ref))
-    return tuple(sorted(set(refs)))
+    return battlefield_creature_refs_from_zone(
+        host_or_query, is_creature_fn=_card_is_creature,
+    )
 
 
 def _create_wall_token(sink: Any, controller: str) -> str:
@@ -704,28 +706,13 @@ def legal_teamwork_tap_candidates(
     source_ref: str = "",
 ) -> tuple[str, ...]:
     """Return sorted refs of untapped creatures controlled by ``seat`` excluding source."""
-    state = _resolve_state(host_or_query)
-    player = getattr(state, "players", {}).get(seat)
-    if player is None:
-        return ()
-    cards = getattr(state, "cards", None) or {}
-    refs: list[str] = []
-    for oid in player.zones.get("battlefield", ()):
-        card = cards.get(oid)
-        if card is None:
-            continue
-        if source_ref and str(getattr(card, "ref", "")) == source_ref:
-            continue
-        if bool(getattr(card, "tapped", False)):
-            continue
-        if getattr(card, "controller", None) != seat:
-            continue
-        if _card_is_creature(host_or_query, card):
-            refs.append(str(card.ref))
-    return tuple(sorted(set(refs)))
+    return shared_legal_teamwork_tap_candidates(
+        host_or_query, seat, source_ref, is_creature_fn=_card_is_creature,
+    )
 
 
-from .semantic_runtime_helpers_03 import shared_build_teamwork_declaration as build_teamwork_declaration
+from .teamwork_cost import build_teamwork_declaration as build_teamwork_declaration
+from .teamwork_cost import validate_teamwork_payment as shared_validate_teamwork_payment
 
 
 def validate_teamwork_payment(
@@ -735,19 +722,13 @@ def validate_teamwork_payment(
     declaration: Any,
 ) -> tuple[Any, ...]:
     """Validate teamwork payment through :meth:`TeamworkDeclaration.payment`."""
-    if not declaration.declared:
-        return ()
-    adapter = (
-        host_or_query
-        if callable(getattr(host_or_query, "_effective_card_data", None))
-        and callable(getattr(host_or_query, "_type_parts", None))
-        and callable(getattr(host_or_query, "_numeric_stat", None))
-        else _TeamworkReadHostAdapter(host_or_query)
+    return shared_validate_teamwork_payment(
+        host_or_query, seat, source, declaration, fallback_adapter=_TeamworkReadHostAdapter,
     )
-    return declaration.payment(adapter, seat, source)
 
 
-from .semantic_runtime_helpers_03 import shared_extract_teamwork_context as _extract_teamwork_context
+from .teamwork_cost import extract_teamwork_context as _extract_teamwork_context
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 
 # ---------------------------------------------------------------------------
@@ -795,12 +776,9 @@ def bind_p2_b5_34_effect(
     op = str(raw_effect.get("op") or "")
     if op not in P2_B5_34_OPS:
         return None
-    controller = str(getattr(item, "controller", "") or raw_effect.get("player") or "")
-    source_oid = str(getattr(item, "source_object_id", "") or "")
-    state = _resolve_state(host)
-    source_card = (getattr(state, "cards", None) or {}).get(source_oid)
-    source_ref = str(getattr(source_card, "ref", "") or raw_effect.get("source_ref") or source_oid)
-    turn_seq = _current_turn_sequence(host)
+    controller, _source_oid, _source_card, source_ref, turn_seq = shared_resolve_item_controller_source_and_turn(
+        host, item, raw_effect, resolve_state_fn=_resolve_state, turn_seq_fn=_current_turn_sequence
+    )
 
     if op == THE_FANTASTIC_FOUR_OP:
         ctx = getattr(item, "context", None) if item is not None else None

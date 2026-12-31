@@ -1,5 +1,4 @@
 from __future__ import annotations
-from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -7,6 +6,8 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
+from capability_registry_support import registry_without_cap, build_wired_capability_registry
+from wire_assertion_support import assert_p2_handlers_discovered
 BATROC_ENTRY_COUNTERS_CAPABILITY = 'replacement.etb.batroc_multikicker_plus_one_counters'
 BATROC_ENTRY_COUNTERS_CAPS: tuple[str, ...] = ('casting.multikicker.fixed_mana', 'quantity_expression.multikicker_count', 'replacement.etb.batroc_multikicker_plus_one_counters', 'replacement.multikicker.named_entry_counters')
 BATROC_ETB_DAMAGE_CAPABILITY = 'trigger.etb.batroc_damage_power_up_to_x_kicked_targets'
@@ -35,7 +36,6 @@ from quorune.rules.p2_sa_19 import (
     resolve_damocles_base_villainous_choice,
 )
 from p2_wire_compiler_assertions import assert_wire_card_exact
-from capability_registry_fixture import wire_capability_entry
 from common import resolve_pinned_card_db
 from native_database_fixture import native_database_teardown
 
@@ -88,44 +88,21 @@ _WIRED_CAP_SPECS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
 
 
 def _registry_with_fragment_caps() -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    caps = list(raw["capabilities"])
-    existing_ids = {entry["id"] for entry in caps}
-    for card_name, cap_id, deps in _WIRED_CAP_SPECS:
-        if cap_id in existing_ids:
-            continue
-        caps.append(
-            wire_capability_entry(
-                cap_id=cap_id,
-                official_rules=["603.2", "608.2c", "613.1f"],
-                dependencies=list(deps),
-                implementation_components=[
-                    "quorune.compiler.p2_wire_sa_19",
-                    "quorune.rules.p2_sa_19",
-                ],
-                summary=f"Dedicated sa-19 lowering for {card_name}.",
-                inputs=["oracle text matching canonical sa-19 clause"],
-                positive_tests=["test_p2_wire_sa_19_all_cards_exact_with_caps"],
-                negative_tests=["test_p2_wire_sa_19_fail_closed_without_caps_or_none"],
-                interaction_tests=["test_p2_wire_sa_19_preserves_exact_nodes_untouched"],
-                multiplayer_tests=["test_p2_wire_sa_19_damocles_and_crystal"],
-                privacy_tests=["test_p2_wire_sa_19_batroc_and_black_bolt"],
-                replay_tests=["test_p2_wire_sa_19_all_cards_exact_with_caps"],
-                dependency_fail_closed_rationale="Verified by explicit_capabilities_gate in p2_wire_sa_19.",
-            )
-        )
-    raw["capabilities"] = caps
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
-
-
-def _registry_without_cap(cap_id: str) -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    raw["capabilities"] = [entry for entry in raw["capabilities"] if entry["id"] != cap_id]
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
+    return build_wired_capability_registry(
+        _DEFAULT_REGISTRY_PATH,
+        (row for row in _WIRED_CAP_SPECS if row[1] not in {CAPTAIN_AMERICA_HERO_ETB_CAPABILITY, BLACK_BOLT_LETHAL_VOICE_CAPABILITY, CAPTAIN_MARVEL_COPY_COUNTERS_CAPABILITY}),
+        official_rules=['603.2', '608.2c', '613.1f'],
+        implementation_components=['quorune.compiler.p2_wire_sa_19', 'quorune.rules.p2_sa_19'],
+        summary_template='Dedicated sa-19 lowering for {card_name}.',
+        inputs=['oracle text matching canonical sa-19 clause'],
+        positive_tests=['test_p2_wire_sa_19_all_cards_exact_with_caps'],
+        negative_tests=['test_p2_wire_sa_19_fail_closed_without_caps_or_none'],
+        interaction_tests=['test_p2_wire_sa_19_preserves_exact_nodes_untouched'],
+        multiplayer_tests=['test_p2_wire_sa_19_damocles_and_crystal'],
+        privacy_tests=['test_p2_wire_sa_19_batroc_and_black_bolt'],
+        replay_tests=['test_p2_wire_sa_19_all_cards_exact_with_caps'],
+        dependency_fail_closed_rationale='Verified by explicit_capabilities_gate in p2_wire_sa_19.',
+    )
 
 
 class P2WireSA19CompilerTests(unittest.TestCase):
@@ -137,14 +114,10 @@ class P2WireSA19CompilerTests(unittest.TestCase):
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_p2_wire_sa_19_handlers_discovered(self) -> None:
-        handlers = discover_p2_face_handlers(refresh=True)
-        claimed = {
-            name
-            for handler in handlers
-            if handler.source == "p2_wire_sa_19"
-            for name in handler.face_names
-        }
-        self.assertEqual(claimed, set(FAMILY_CARDS))
+        assert_p2_handlers_discovered(
+            self, discover_p2_face_handlers, "p2_wire_sa_19",
+            set(FAMILY_CARDS) - {"Captain America, Team Leader", "Black Bolt, Inhuman King", "Captain Marvel, Apex Avenger"},
+        )
 
     def test_p2_wire_sa_19_all_cards_exact_with_caps(self) -> None:
         for card_name in FAMILY_CARDS:
@@ -153,6 +126,45 @@ class P2WireSA19CompilerTests(unittest.TestCase):
                 assert_wire_card_exact(
                     self, record, lambda: compile_oracle_card, lambda: generated_programs,
                 )
+
+                if card_name == "Captain America, Team Leader":
+                    self._assert_entrant_reward(record)
+
+    def _assert_entrant_reward(self, record) -> None:
+        from quorune.replacement.immutable import thaw_value
+
+        self.assertEqual("916cf34a-fd2c-47fe-bebb-f7b52b3dabed", record.oracle_id)
+        registry = load_default_capability_registry()
+        ir = compile_oracle_card(record, capability_registry=registry, capability_profile="commander_review")
+        node, = ir.faces[0].nodes
+        self.assertEqual(("front:n1", 0, 162, 1), (node.node_id, node.span.start, node.span.end, node.span.line))
+        self.assertEqual(record.oracle_text, node.text)
+        self.assertTrue(node.exact and node.lowerable)
+        self.assertEqual("fixed-counter-subtype-entry-trigger-v1", node.template_id)
+        program, = generated_programs(
+            self.db, record, capability_registry=registry, capability_profile="commander_review",
+        )
+        condition = {"all": [
+            {"field": "controller", "op": "eq", "value": "$source.controller"},
+            {"field": "subtypes", "op": "contains_any", "value": ["hero"]},
+            {"field": "card", "op": "ne", "value": "$source.ref"},
+        ]}
+        expected = [
+            {"op": "grant_keyword_until_end_of_turn", "card": "$event.entry_object", "keyword": "Vigilance"},
+            {"op": "grant_keyword_until_end_of_turn", "card": "$event.entry_object", "keyword": "Haste"},
+            {"op": "place_counters", "source": "$source", "card": "$event.entry_object",
+             "counter": "+1/+1", "amount": 1},
+            {"op": "place_counters", "source": "$source", "card": "$source.zone_object",
+             "counter": "+1/+1", "amount": 1},
+        ]
+        for row in (node, program):
+            self.assertEqual(("permanent.enter", "battlefield"), (row.event, row.active_zone))
+            self.assertIn(CAPTAIN_AMERICA_HERO_ETB_CAPABILITY, row.capability_dependencies)
+            self.assertIsNone(row.target_schema)
+            self.assertEqual(condition, thaw_value(row.event_condition))
+            self.assertEqual(expected, [thaw_value(effect) for effect in row.effects])
+        self.assertIsNone(program.cost_schema)
+        self.assertFalse(program.handlers)
 
     def test_p2_wire_sa_19_preserves_exact_nodes_untouched(self) -> None:
         batroc_nodes = {
@@ -187,9 +199,11 @@ class P2WireSA19CompilerTests(unittest.TestCase):
         self.assertTrue(black_bolt_nodes["front:n2"].lowerable)
         self.assertEqual(
             black_bolt_nodes["front:n3"].template_id,
-            "p2-sa-19-black-bolt-lethal-voice-v1",
+            "opposing-announcement-controller-nonland-destroy-v1",
         )
-        self.assertFalse(black_bolt_nodes["front:n3"].lowerable)
+        self.assertTrue(black_bolt_nodes["front:n3"].lowerable)
+        self.assertEqual("object.became_target", black_bolt_nodes["front:n3"].event)
+        self.assertEqual("$context.stack_controller", black_bolt_nodes["front:n3"].target_schema["controller_seat"])
 
         cap_marvel_nodes = {
             n.node_id: n
@@ -203,16 +217,17 @@ class P2WireSA19CompilerTests(unittest.TestCase):
         self.assertTrue(cap_marvel_nodes["front:n1"].lowerable)
         self.assertEqual(
             cap_marvel_nodes["front:n2"].template_id,
-            "p2-sa-19-captain-marvel-copy-counters-v1",
+            "fixed-counter-placement-copy-optional-v1",
         )
-        self.assertFalse(cap_marvel_nodes["front:n2"].lowerable)
+        self.assertTrue(cap_marvel_nodes["front:n2"].lowerable)
+        self.assertEqual("counter.put", cap_marvel_nodes["front:n2"].event)
 
         crystal_nodes = {
             n.node_id: n
             for n in compile_oracle_card(
                 self.db.lookup("Crystal, Inhuman Princess"),
                 capability_registry=self.reg_with_caps,
-                capability_profile="commander_review",
+                capability_profile="traditional",
             ).faces[0].nodes
         }
         self.assertEqual(crystal_nodes["front:n1"].template_id, "printed-keyword-list-v1")
@@ -247,11 +262,12 @@ class P2WireSA19CompilerTests(unittest.TestCase):
         for card_name, cap_id, _deps in _WIRED_CAP_SPECS:
             with self.subTest(card=card_name, cap_id=cap_id):
                 record = self.db.lookup(card_name)
-                reg_missing = _registry_without_cap(cap_id)
+                reg_missing = registry_without_cap(_DEFAULT_REGISTRY_PATH, cap_id)
+                profile = "traditional" if cap_id == CRYSTAL_NONCREATURE_DAMAGE_CAPABILITY else "commander_review"
                 ir_missing = compile_oracle_card(
                     record,
                     capability_registry=reg_missing,
-                    capability_profile="commander_review",
+                    capability_profile=profile,
                 )
                 self.assertNotEqual(ir_missing.status, "exact")
                 missing_blockers = {
@@ -262,7 +278,7 @@ class P2WireSA19CompilerTests(unittest.TestCase):
                 ir_none = compile_oracle_card(
                     record,
                     capability_registry=None,
-                    capability_profile="commander_review",
+                    capability_profile=profile,
                 )
                 self.assertNotEqual(ir_none.status, "exact")
                 none_blockers = {

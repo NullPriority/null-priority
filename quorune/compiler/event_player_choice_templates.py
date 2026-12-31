@@ -1,7 +1,9 @@
 """Closed public choices addressed by the established occurrence-player binder."""
 from __future__ import annotations
 
-from _quorune_rules_native import AffectedSacrificeAlternative, EventPlayerChoiceCompiler
+from ..native_rules import native
+AffectedSacrificeAlternative = native.AffectedSacrificeAlternative
+EventPlayerChoiceCompiler = native.EventPlayerChoiceCompiler
 
 from .fixed_entry_return_requirements import FixedEntryReturnRequirementSpec
 from .spell_cast_predicates import FixedSpellCastController, FixedSpellCastQuality, FixedSpellCastSubject

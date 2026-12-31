@@ -378,6 +378,10 @@ def _apply_sacrifice(
     selections = _replacement_selections(
         replacement_selections_by_event, mana_sacrifice_payment_event_id(payment_id, source.ref),
     ) if payment_id else ()
+    if payment_id and isinstance(replacement_selections_by_event, Mapping):
+        from .semantic_runtime.graveyard_exile import direct_token_cost_selections
+
+        selections = (*selections, *direct_token_cost_selections(replacement_selections_by_event, source.ref))
     host.move_card(
         source.object_id,
         "graveyard",

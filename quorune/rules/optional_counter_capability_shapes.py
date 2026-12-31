@@ -284,6 +284,9 @@ def optional_fixed_counter_event_trigger_node_capabilities(
         or not isinstance(wrapper.get("effect"), Mapping)
     ):
         return ()
+    from ..counter_placement_event_model import PLACEMENT_COPY_DEPENDENCIES, placement_copy_subtype
+    if target_schema is None and "cr-122-counters" in mechanics and placement_copy_subtype(wrapper):
+        return PLACEMENT_COPY_DEPENDENCIES
     nested_effects = (wrapper["effect"],)
     nested_dependencies: set[str] = set()
     for resolver in (

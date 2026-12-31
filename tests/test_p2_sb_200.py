@@ -15,15 +15,7 @@ from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase
 from quorune.characteristic_evaluation import type_parts
-from quorune.model import (
-    CardInstance,
-    Event,
-    GameConfig,
-    GameState,
-    PlayerState,
-    StackItem,
-    TurnHistory,
-)
+from quorune.model import CardInstance, GameState, StackItem
 from quorune.rules.activation_costs import FixedTapCostCandidate
 from quorune.rules.casting.additional_tap_costs import TeamworkDeclaration
 from quorune.semantic_choices import default_semantic_choice_registry
@@ -46,32 +38,15 @@ from quorune.semantic_runtime.tokens_counters_claim_crossover_runtime import (
     bind_p2_b5_20_effect,
     is_crossover_collaboration_card_playable,
 )
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card, seat_for_zone
+from runtime_assertion_support import make_history_state as _make_history_state
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+from stub_state_support import StateEventHost
 WIRE_SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b5_20.json"
 
 
-class _FakeHost:
-    def __init__(self, state: GameState, card_db: CardDatabase | None = None) -> None:
-        self.state = state
-        self.card_db = card_db
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        self.state.events.append(
-            Event(
-                event_id=len(self.state.events) + 1,
-                revision=int(getattr(self.state, "revision", 0) or 0),
-                turn_sequence=int(getattr(self.state, "turn_sequence", 0) or 0),
-                active_player=self.state.active_player,
-                phase=str(self.state.phase or "main"),
-                step=str(self.state.step or "main"),
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
-
+class _FakeHost(StateEventHost):
     def _effective_card_data(self, card: CardInstance) -> dict:
         ann = card.annotations if isinstance(card.annotations, dict) else {}
         return {
@@ -98,37 +73,16 @@ class _FakeHost:
 
 
 def _make_state(active_player: str = "p1", turn_sequence: int = 1) -> GameState:
-    p1 = PlayerState(seat="p1", name="p1", in_game=True)
-    p2 = PlayerState(seat="p2", name="p2", in_game=True)
-    for p in (p1, p2):
-        p.zones = {
-            "library": [],
-            "hand": [],
-            "battlefield": [],
-            "graveyard": [],
-            "exile": [],
-            "command": [],
-        }
-        p.stats = {}
-    state = GameState(
-        game_id="test-p2-sb-200",
-        config=GameConfig(seed=200),
-        players={"p1": p1, "p2": p2},
-        cards={},
-        deck_names={"p1": "p1-deck", "p2": "p2-deck"},
-        commander_oracle_ids={"p1": [], "p2": []},
-        turn_order=["p1", "p2"],
-        current_turn=None,
-        last_normal_turn_player=None,
+    state = _make_history_state(
+        "test-p2-sb-200",
+        seed=200,
+        turn_seq=turn_sequence,
         active_player=active_player,
-        turn_sequence=turn_sequence,
         phase="main",
         step="main1",
-        stack=[],
-        events=[],
-        annotations=[],
-        turn_history=TurnHistory(schema_version=1),
     )
+    for p in state.players.values():
+        p.stats = {}
     return state
 
 
@@ -147,30 +101,25 @@ def _add_card(
     toughness: int | None = 2,
     counters: dict[str, int] | None = None,
 ) -> CardInstance:
-    ctrl = controller or owner
     ann: dict = {"type_line": type_line}
     if power is not None:
         ann["power"] = power
     if toughness is not None:
         ann["toughness"] = toughness
-    card = CardInstance(
+    card = _build_card_instance(
         object_id=object_id,
         ref=ref,
         oracle_id=oracle_id,
         printed_name=name,
-        marked_damage=0,
-        annotations=ann,
         zone=zone,
         owner=owner,
-        controller=ctrl,
+        controller=controller,
+        annotations=ann,
+        counters=None if bool(counters) else counters,
     )
-    if counters:
+    if bool(counters) and counters is not None:
         card.counters = dict(counters)
-    state.cards[object_id] = card
-    seat = ctrl if zone == "battlefield" else owner
-    if zone in state.players[seat].zones:
-        state.players[seat].zones[zone].append(object_id)
-    return card
+    return place_zone_card(state, card, seat=seat_for_zone(card.owner, card.controller, card.zone, "bf_controller"), if_present=True)
 
 
 class TestP2Sb200(unittest.TestCase):

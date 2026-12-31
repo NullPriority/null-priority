@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import type { CodexDeckReview, EditableDeckEntry, ReviewConfidence, ReviewDecision, ReviewEngine, ReviewFinding, ReviewPackage } from "./api";
 import { deckEditorText } from "./DeckEditor";
 import { CardReference, CardReferenceList, CardReferenceText } from "./DeckCardReference";
+import { copyTextToClipboard } from "./clipboard";
 import "./codex-deck-review.css";
 
 const confidenceLabels: Record<ReviewConfidence, string> = {
@@ -109,10 +110,9 @@ export function CodexDeckReviewView({ result, focus = false, decisions, decision
   async function copy(text: string, success: string) {
     setStatus("");
     setFallback("");
-    try {
-      await navigator.clipboard.writeText(text);
+    if (await copyTextToClipboard(text)) {
       setStatus(success);
-    } catch {
+    } else {
       setFallback(text);
     }
   }

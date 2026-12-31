@@ -3,15 +3,11 @@ from __future__ import annotations
 
 import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
-import os
 import unittest
 
-from common import ROOT, resolve_pinned_card_db
+from common import resolve_pinned_card_db
 from inherited_composition_fixture import InheritedNativeFixture
 import test_next_player_untap_restrictions as untap_fixture
-from quorune.carddb import CardDatabase
 from quorune.card_programs import bind_card_program_runtime
 from quorune.card_programs.adapters import compile_best_available_card_program
 from quorune.card_programs.binding import bind_semantic_program_runtime
@@ -19,10 +15,8 @@ from quorune.compiler.action_permission_templates import (
     _ADDITIONAL_LAND_PLAYS,
     _SHARED_ADDITIONAL_LAND_PLAYS,
 )
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.ring_model import RING_MECHANIC, RING_TEMPTATION_CAPABILITY
 from quorune.ring_state import current_ring_state
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.linked_exile_return_shapes import linked_exile_return_node_capabilities
 from quorune.semantics import SemanticRegistry
 from quorune.semantic_runtime.action_permissions import additional_land_play_permission_slots
@@ -32,6 +26,7 @@ from quorune.triggered_mana_model import (
 )
 from test_controller_creature_keyword_absence import register_card
 from native_database_fixture import native_database_teardown
+from session_fixture_support import setup_pinned_db_cls
 
 
 PINNED_DB = resolve_pinned_card_db()
@@ -43,17 +38,7 @@ class F3Batch1CardsTests(InheritedNativeFixture, unittest.TestCase):
 
     @classmethod
     def setUpClass(cls) -> None:
-        cls.temporary = TemporaryDirectory()
-        cls.db = CardDatabase(PINNED_DB)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "F3 Batch 1 Fixture",
-            [
-                DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-                DeckEntry("Plains", 30),
-            ],
-            ["Isamaru, Hound of Konda"],
-        )
+        setup_pinned_db_cls(cls, db_path=PINNED_DB, deck_name='F3 Batch 1 Fixture')
 
     tearDownClass = native_database_teardown()
 

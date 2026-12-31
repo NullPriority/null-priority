@@ -1,11 +1,12 @@
 import native_database_fixture as native_fixture
 from copy import deepcopy
+from itertools import permutations
 from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
 
-from common import ROOT, keep_all
+from common import assert_fixture_replays, keep_all
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import TURN_STEPS
 from quorune.model import CardInstance, GameConfig
@@ -19,7 +20,8 @@ from native_database_fixture import native_database_teardown
 class FinalSagaChapterNativeTests(unittest.TestCase):
     setUpClass = native_fixture.native_database_setup(
         filename='test.sqlite3',
-        sources=('bound-effect-program-cards.json', 'final-saga-chapter-pinned-cards.json'),
+        sources=('bound-effect-program-cards.json', 'final-saga-chapter-pinned-cards.json',
+                 'ordinary-saga-chapter-programs.json', 'counter-prohibition-cards.json'),
     )
 
     tearDownClass = native_database_teardown()
@@ -97,12 +99,220 @@ class FinalSagaChapterNativeTests(unittest.TestCase):
                 if item.context.get("event") == FINAL_SAGA_CHAPTER_RESOLVED_EVENT]
 
     def replay(self):
-        with tempfile.TemporaryDirectory() as temp:
-            path = Path(temp) / "final-saga-chapter-record"
-            self.session.save(path)
-            replay = replay_record(path, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
-        self.assertEqual(authoritative_state_hash(self.engine.state), replay["final_state_hash"])
+        assert_fixture_replays(self, self.session, self.db, "final-saga-chapter-record")
+
+    def ordinary(self, seat="A", zone="battlefield"):
+        # Exercise the native progression owner independently of grant registration.
+        return self.add("Ordinary Saga Chapter Fixture", "ordinary-" + seat, seat=seat, zone=zone)
+
+    def crossed(self, saga, before, after):
+        from quorune.saga_progression import dispatch_saga_chapters
+
+        saga.counters["lore"] = after
+        batch = []
+        dispatch_saga_chapters(self.engine, saga, previous_lore=before, trigger_batch=batch)
+        return batch
+
+    def order_chapters(self, batch):
+        from quorune.trigger_processing import enqueue_trigger_batch
+
+        enqueue_trigger_batch(self.engine, batch)
+        self.priority()
+        self.assertEqual("trigger.order", self.session.state.pending_decision.kind)
+        decision = self.session.packet("pilot:A", full=True)["decision"]
+        return [row["id"] for row in decision["ctx"]["triggers"]]
+
+    def submit_order(self, refs, principal="pilot:A"):
+        result = self.session.act(principal, {"action_id": "order", "triggers": list(refs)})
+        self.assertTrue(result.ok, result.summary)
+
+    def test_sagacohort_entry_and_precombat_lore(self):
+        from quorune.saga_progression import advance_active_player_sagas
+
+        self.start()
+        other = self.ordinary("B")
+        saga = self.ordinary(zone="hand")
+        self.engine.move_card(saga.object_id, "battlefield", controller="A", semantic_events=True)
+        self.assertEqual(1, saga.counters["lore"])
+        self.assertFalse(self.engine.state.stack)
+        entry, = self.engine.state.pending_trigger_batches[-1].items
+        self.assertEqual("saga.chapter.1", entry.normalized_event_id)
+        self.priority()
+        self.pass_until_gone(entry.ref)
+        batch = []
+        advance_active_player_sagas(self.engine, "A", trigger_batch=batch)
+        self.assertEqual(2, saga.counters["lore"])
+        self.assertNotIn("lore", other.counters)
+        self.assertEqual(["saga.chapter.2"], [self.engine.semantics.get(item.semantic_key).event for item in batch])
+
+    def test_sagacohort_skipped_and_extra_phases(self):
+        from quorune.saga_progression import saga_step_batch
+
+        self.start()
+        saga = self.ordinary()
+        for phase, step in (("beginning", "draw"), ("combat", "begin_combat"),
+                            ("postcombat_main", "main"), ("postcombat_main", "main")):
+            self.assertFalse(saga_step_batch(self.engine, "A", phase, step, ()))
+        self.assertNotIn("lore", saga.counters)
+        self.assertEqual(1, len(saga_step_batch(self.engine, "A", "precombat_main", "main", ())))
+        self.assertEqual(1, saga.counters["lore"])
+
+    def test_sagacohort_prevented_lore(self):
+        from quorune.saga_progression import advance_active_player_sagas
+
+        self.start()
+        self.add("Solemnity", "prohibition", seat="B")
+        saga = self.ordinary(zone="hand")
+        self.engine.move_card(saga.object_id, "battlefield", controller="A", semantic_events=True)
+        advance_active_player_sagas(self.engine, "A")
+        self.assertEqual(0, saga.counters.get("lore", 0))
+        self.assertFalse(self.engine.state.pending_trigger_batches)
+
+    def test_sagacohort_threshold_jump_and_retrigger(self):
+        self.start()
+        saga = self.ordinary()
+        batch = self.crossed(saga, 0, 3)
+        self.assertEqual(["saga.chapter.1", "saga.chapter.2", "saga.chapter.3"],
+                         [self.engine.semantics.get(item.semantic_key).event for item in batch])
+        self.assertEqual(3, len({item.semantic_key for item in batch}))
+        self.assertFalse(self.crossed(saga, 3, 4))
+        saga.counters["lore"] = 1
+        self.assertFalse(self.engine.state.stack)
+        second, = self.crossed(saga, 1, 2)
+        self.assertEqual(batch[1].semantic_key, second.semantic_key)
+        self.assertNotEqual(batch[1].ref, second.ref)
+
+    def test_sagacohort_order_permutations_and_priority(self):
+        for order in permutations(range(3)):
+            with self.subTest(order=order):
+                self.start()
+                saga = self.ordinary()
+                refs = self.order_chapters(self.crossed(saga, 0, 3))
+                requested = [refs[i] for i in order]
+                self.submit_order(requested)
+                self.assertEqual(requested, [item.ref for item in self.engine.state.stack])
+                for remaining, ref in enumerate(reversed(requested)):
+                    self.assertEqual("priority", self.engine.state.pending_decision.kind)
+                    self.assertEqual("battlefield", saga.zone)
+                    self.pass_until_gone(ref)
+                    self.assertEqual(2 - remaining, len(self.engine.state.stack))
+                self.assertEqual("graveyard", saga.zone)
+
+    def test_sagacohort_apnap_and_duplicate_orders(self):
+        self.start("ABC")
+        batch = self.crossed(self.ordinary("B"), 0, 2) + self.crossed(self.ordinary(), 0, 2)
+        refs = self.order_chapters(batch)
+        self.assertEqual(["A", "B"], [row.controller for row in self.engine.state.pending_trigger_batches[0].groups])
+        before = authoritative_state_hash(self.session.state)
+        for principal, order in (("pilot:B", refs), ("pilot:A", refs[:1] * 2), ("pilot:A", [refs[0], "stale"])):
+            self.assertFalse(self.session.act(principal, {"action_id": "order", "triggers": order}).ok)
+            self.assertEqual(before, authoritative_state_hash(self.session.state))
+        self.submit_order(refs)
+        decision = self.session.packet("pilot:B", full=True)["decision"]
+        self.submit_order([row["id"] for row in decision["ctx"]["triggers"]], "pilot:B")
+        self.assertEqual(["A", "A", "B", "B"], [item.controller for item in self.engine.state.stack])
+
+    def test_sagacohort_restored_order_and_replay(self):
+        self.start()
+        refs = self.order_chapters(self.crossed(self.ordinary(), 0, 3))
+        self.assertIsNone(self.session.packet("spectator", full=True)["decision"])
+        self.assertIsNone(self.session.packet("pilot:B", full=True)["decision"])
+        self.session.initial_checkpoint = checkpoint_envelope(self.session.state)
+        self.session.commands.clear()
+        self.session.decisions.clear()
+        self.submit_order(refs[::-1])
+        for ref in refs:
+            self.pass_until_gone(ref)
+        self.replay()
+
+    def test_sagacohort_final_sacrifice_and_counters(self):
+        for countered in (True, False):
+            with self.subTest(countered=countered):
+                self.start()
+                saga = self.ordinary()
+                final = self.build_chapter(saga, 2)
+                self.priority()
+                self.assertEqual("battlefield", saga.zone)
+                if countered:
+                    self.engine._counter_stack_item(final.ref, as_rule=True)
+                else:
+                    self.pass_until_gone(final.ref)
+                self.engine._stabilize()
+                self.assertEqual("graveyard", saga.zone)
+                self.assertEqual(1, sum(e.code == "state.saga_sacrificed" for e in self.session.state.events))
+
+    def test_sagacohort_final_pending_chapters_and_lore(self):
+        self.start()
+        saga = self.ordinary()
+        refs = self.order_chapters(self.crossed(saga, 0, 3))
+        self.submit_order(refs)
+        self.pass_until_gone(refs[-1])
+        self.assertEqual("battlefield", saga.zone)
+        saga.counters["lore"] = 2
+        self.pass_until_gone(refs[1])
+        self.pass_until_gone(refs[0])
+        self.assertEqual("battlefield", saga.zone)
+        self.assertFalse(self.engine.state.stack)
+
+    def test_sagacohort_source_departure_and_control(self):
+        for departed in (True, False):
+            with self.subTest(departed=departed):
+                self.start()
+                saga = self.ordinary()
+                first = self.build_chapter(saga, 0)
+                self.priority()
+                a, b = (self.engine.state.players[seat] for seat in "AB")
+                if departed:
+                    self.engine.move_card(saga.object_id, "graveyard", reason="Depart before resolution")
+                else:
+                    a.zones["battlefield"].remove(saga.object_id)
+                    b.zones["battlefield"].append(saga.object_id)
+                    saga.controller = "B"
+                before = a.life, b.life
+                self.pass_until_gone(first.ref)
+                self.assertEqual((before[0] + 2, before[1]), (a.life, b.life))
+
+    def test_sagacohort_counter_then_keywords_one_cohort(self):
+        from test_saga_chapter_grants import commit_cohort
+
+        self.start()
+        first = self.add("Generic Bound Body", "one")
+        second = self.add("Generic Bound Body", "two")
+        other = self.add("Generic Bound Body", "other", seat="B")
+        first.counters["charge"] = 3
+        self.assertCountEqual([first.ref, second.ref], commit_cohort(self.engine))
+        for card in (first, second):
+            self.assertEqual(1, card.counters["+1/+1"])
+            self.assertTrue({"vigilance", "trample", "indestructible"} <= self.engine._combat_keywords(card))
+        self.assertEqual(3, first.counters["charge"])
+        self.assertFalse(other.counters)
+        self.assertNotIn("trample", self.engine._combat_keywords(other))
+
+    def test_sagacohort_final_empty_and_late_creatures(self):
+        from test_saga_chapter_grants import commit_cohort
+
+        self.start()
+        self.assertEqual((), commit_cohort(self.engine))
+        early = self.add("Generic Bound Body", "early")
+        self.assertEqual((early.ref,), commit_cohort(self.engine))
+        late = self.add("Generic Bound Body", "late")
+        self.assertFalse(late.counters)
+        self.assertNotIn("indestructible", self.engine._combat_keywords(late))
+
+    def test_sagacohort_copies_and_countered_chapters(self):
+        from test_saga_chapter_grants import commit_cohort
+
+        self.start()
+        first = self.add("Generic Bound Body", "one")
+        other = self.add("Generic Bound Body", "other", seat="B")
+        original = self.build_chapter(self.ordinary(), 2)
+        self.priority()
+        self.assertEqual((other.ref,), commit_cohort(self.engine, actor="B", copy=True))
+        self.engine._counter_stack_item(original.ref, as_rule=True)
+        self.engine._stabilize()
+        self.assertFalse(first.counters)
+        self.assertEqual(1, other.counters["+1/+1"])
+        self.assertIn("indestructible", self.engine._combat_keywords(other))
 
     def test_tom_bombadil_final_chapter_reveals_first_saga_once_and_replays(self):
         self.start()

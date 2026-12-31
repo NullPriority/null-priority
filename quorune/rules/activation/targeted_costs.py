@@ -84,6 +84,8 @@ def activation_modifier_witnesses(host, seat, source, ability, modifiers, *,
         return
     program = host.semantics.get(host._semantic_key_for_ability(source, ability))
     schema = thaw_value(ability.target_schema) if ability.target_schema is not None else getattr(program, 'target_schema', None)
+    from ..verse_counter_upkeep_enchantment import bind_verse_counter_target_schema
+    schema = bind_verse_counter_target_schema(source, program, schema)
     schema = bind_activation_target_cardinality(ability, schema, response or {}, hint=True,
         target_limit=len(host.state.cards) + len(host.state.players) + len(host.state.stack))
     if schema is None:

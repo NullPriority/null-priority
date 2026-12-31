@@ -12,7 +12,6 @@ from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 import test_targeted_graveyard_exile as previous
 from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 
@@ -23,6 +22,7 @@ from quorune.counter_permission import (
     CounterProhibitionRule,
     FixedCounterProhibitionSpec,
 )
+from fixture_db_support import attach_fixture_db_deck
 
 
 class AttachedCounterPermissionTests(unittest.TestCase):
@@ -170,11 +170,12 @@ class AttachedCounterPermissionNativeTests(InheritedNativeFixture, unittest.Test
             ROOT / 'tests/fixtures/attached-untap-restraint-cards.json',
             ROOT / 'tests/fixtures/attached-counter-prohibition-cards.json',
         ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Attached counter prohibitions', [
-            DeckEntry('Sliver Hivelord', 1, 'commander'), DeckEntry('Generic Bound Plains', 30),
-        ], ['Sliver Hivelord'])
+        attach_fixture_db_deck(
+            cls,
+            path,
+            'Attached counter prohibitions',
+            commander='Sliver Hivelord',
+        )
 
     def test_paid_aura_blocks_both_effects_and_counter_cost_until_removed(self):
         session, private = self.start(744110)

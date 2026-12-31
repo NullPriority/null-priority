@@ -12,7 +12,7 @@ from unittest.mock import patch
 from common import ROOT
 from quorune.record import authoritative_state_hash
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.ability_fragments import WardSpec
 from quorune.continuous_effect_model import ContinuousEffect, ContinuousOperation, Layer
 from quorune.continuous_effect_state import ResolutionEffectSource, create_resolution_continuous_effect, active_resolution_effects

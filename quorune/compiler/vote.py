@@ -11,6 +11,48 @@ VOTE_OPERATION = "cast_vote"
 _START = re.compile(r"Starting with (you|target player), each player votes for (.+)\.")
 _OBJECT = "a nonland permanent you don't control"
 _PAIR = re.compile(r"([a-z]+|0|[1-9][0-9]*) or ([a-z]+|0|[1-9][0-9]*)")
+_COUNCILS_DILEMMA = re.compile(
+    r"^Council['’]s dilemma\s*[—-]\s*"
+    r"(?P<trigger>When this creature enters,\s*)?"
+    r"(?P<vote>[Ss]tarting with (?:you|target player), each player votes for [^.]+\.)"
+    r"(?:\s+(?P<outcome>.+))?$"
+)
+
+
+@dataclass(frozen=True, slots=True)
+class CouncilsDilemmaSpec:
+    """Parsed CR 701.38 Council's dilemma shell before outcome admission."""
+
+    event: Literal["permanent.enter.self", "spell.resolve"]
+    vote_text: str
+    instruction: "VoteInstruction"
+    outcome_text: str
+
+    @property
+    def options(self) -> tuple[str | int, ...]:
+        return self.instruction.values
+
+
+def parse_councils_dilemma(text: str) -> CouncilsDilemmaSpec | None:
+    """Split a Council's dilemma line into trigger event, vote, and outcome text."""
+    match = _COUNCILS_DILEMMA.fullmatch(" ".join(text.split())) if type(text) is str else None
+    if match is None:
+        return None
+    raw_vote = match.group("vote")
+    normalized_vote = "S" + raw_vote[1:] if raw_vote.startswith("s") else raw_vote
+    instruction = parse_vote(normalized_vote)
+    if instruction is None:
+        return None
+    event: Literal["permanent.enter.self", "spell.resolve"] = (
+        "permanent.enter.self" if match.group("trigger") else "spell.resolve"
+    )
+    outcome_text = (match.group("outcome") or "").strip()
+    return CouncilsDilemmaSpec(
+        event=event,
+        vote_text=normalized_vote,
+        instruction=instruction,
+        outcome_text=outcome_text,
+    )
 
 
 @dataclass(frozen=True, slots=True)

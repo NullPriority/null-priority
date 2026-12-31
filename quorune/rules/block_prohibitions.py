@@ -8,6 +8,7 @@ from dataclasses import replace
 from ..errors import GameRuleError
 from .temporary_declaration_restrictions import (
     current_declaration_restrictions,
+    sector_block_prohibited,
     temporary_declaration_restriction,
 )
 from .source_block_pairs import source_block_pair_prohibits
@@ -64,6 +65,8 @@ def block_prohibition_verdict(host, attacker, blocker):
             if (host._matches_declaration_predicate(blocker, template.subject, source=source)
                     and host._matches_declaration_predicate(attacker, template.opposing, source=source)):
                 return (False, f'declaration_restriction:{template.template_id}')
+    if sector_block_prohibited(host.state, attacker, blocker):
+        return False, 'declaration_restriction:same_sector'
     if source_block_pair_prohibits(host.state, attacker, blocker):
         return False, 'declaration_restriction:source_block_pair'
     from ..semantic_runtime.combat_triggers_02_runtime import immortal_obligation_block_prohibits

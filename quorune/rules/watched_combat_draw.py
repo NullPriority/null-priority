@@ -7,6 +7,7 @@ from ..replacement.immutable import FrozenMap
 from ..selection.target_query import target_identity_matches_snapshot
 from ..target_source import capture_targeting_source
 from .effect_shape_walkers import contains_nested_key
+from .rdup_5_common import is_closed_typed_program
 
 
 WATCHED_COMBAT_DRAW_CAPABILITY = "trigger.delayed.watched_combat_damage_draw"
@@ -50,11 +51,7 @@ def watched_combat_draw_program_dependencies(program):
 
 
 def is_closed_watched_combat_draw_program(program):
-    try:
-        required = watched_combat_draw_program_dependencies(program)
-    except (TypeError, ValueError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_typed_program(watched_combat_draw_program_dependencies, program)
 
 
 def bind_watched_combat_draw(host, item, raw):

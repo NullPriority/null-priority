@@ -23,6 +23,72 @@ _ALL_UPKEEPS = {'all': [{'field': 'step', 'op': 'eq', 'value': 'upkeep'}]}
 _UPKEEP_DRAW_AMOUNT = ScalarEffectAmountSpec(ScalarAmountOrigin.SOURCE, counter_name='+1/+1', schema_version=2)
 
 
+LAND_LEAD_TOKEN_CAPABILITY = "trigger.end_step.token_per_opponent_with_more_lands"
+LAND_LEAD_TOKEN_TEMPLATE = "controller-end-step-greater-land-count-spirits-v1"
+LAND_LEAD_FIELD = "opponents_with_more_lands_version"
+
+
+def land_lead_token_effect():
+    return {"op": "create_token", "controller": "$controller", "quantity": {LAND_LEAD_FIELD: 1},
+            "name": "Spirit Token",
+            "characteristics": {"type_line": "Token Creature — Spirit", "literal_token_name_version": 1,
+                                "colors": ["W"], "power": "1", "toughness": "1", "keywords": ["Flying"]}}
+
+
+def land_lead_token_dependencies():
+    from .committed_quantity_followups import fixed_followup_capabilities
+
+    token = fixed_followup_capabilities({**land_lead_token_effect(), "quantity": 1})
+    if "token.creation.fixed_definition" not in token:
+        raise ValueError("A land comparison requires the closed flying Spirit definition")
+    return tuple(dict.fromkeys((LAND_LEAD_TOKEN_CAPABILITY, "trigger.placement.apnap",
+                                "trigger.effect.fixed_event", "combat.block.flying", *token)))
+
+
+def _has_land_lead_count(effect):
+    quantity = effect.get("quantity")
+    return isinstance(quantity, Mapping) and LAND_LEAD_FIELD in quantity
+
+
+def _land_lead_token_shape(effects, target_schema):
+    from ..util import stable_json
+
+    return (len(effects) == 1 and target_schema is None
+            and stable_json(thaw_value(effects[0])) == stable_json(land_lead_token_effect()))
+
+
+def land_lead_token_program_dependencies(program):
+    from .condition_schema_common import controller_step_condition
+    from .effect_shape_walkers import contains_nested_key
+
+    if (LAND_LEAD_TOKEN_CAPABILITY not in getattr(program, "capability_dependencies", ())
+            and not contains_nested_key((program.effects, program.handlers), LAND_LEAD_FIELD)):
+        return ()
+    if ((program.event, program.active_zone) != ("step.begin", "battlefield")
+            or thaw_value(program.event_condition) != controller_step_condition("end_step")
+            or program.handlers or program.cost_schema is not None or program.trigger_limit is not None
+            or not _land_lead_token_shape(program.effects, program.target_schema)):
+        raise ValueError("Land-lead tokens require the complete original controller end-step trigger")
+    return land_lead_token_dependencies()
+
+
+def bind_land_lead_tokens(host, item, effect):
+    from ..player_maximum import count_opponents_with_more_lands
+
+    program = host.semantics.get(item.semantic_key) if item.semantic_key else None
+    if (program is None or not host.semantic_program_is_current_trusted(program)
+            or not land_lead_token_program_dependencies(program)
+            or item.kind not in {"triggered_ability", "triggered_ability_copy"}
+            or item.context.get("event") != "step.begin" or item.context.get("step") != "end_step"
+            or item.context.get("currently_resolving") is not True
+            or not _land_lead_token_shape((effect,), None)):
+        raise ValueError("Land-lead tokens lost their original resolving trigger")
+    count = count_opponents_with_more_lands(
+        host.state, item.controller, public_object_resolver=host._public_object_query_result,
+    )
+    return {**effect, "quantity": count} if count else None
+
+
 def upkeep_hand_count_mill_effect():
     return {'op': 'mill', 'player': '$context.player',
             'count': {'kind': 'mill_upkeep_player_current_hand_count', 'schema_version': 1},
@@ -62,6 +128,64 @@ def bind_upkeep_hand_count_mill(host, item, effect):
         raise ValueError('Scheduled hand-count mill requires a represented hand')
     count = len(hand)
     return {'op': 'mill', 'player': seat, 'count': count} if count else None
+
+
+def _upkeep_damage_capabilities(effects, mechanics):
+    from ..characteristic_fragments import CharacteristicQuantityScope, CharacteristicQuantitySpec
+    from ..compiler.public_query_effect_amounts import PUBLIC_QUERY_EFFECT_AMOUNT_MECHANIC
+    from ..object_predicate import ObjectQuerySpec
+    from ..query_effect_amount_model import PUBLIC_QUERY_AMOUNT_CAPABILITY, PublicQueryAmountSpec
+
+    required = {SCHEDULED_PLAYER_MECHANIC, PUBLIC_QUERY_EFFECT_AMOUNT_MECHANIC, "cr-120-damage"}
+    if len(effects) != 1 or not required.issubset(mechanics):
+        return ()
+    effect, = effects
+    if (set(effect) != {"op", "source", "target", "amount"} or effect["op"] != "damage"
+            or effect["source"] != "$source" or effect["target"] != "$context.player"):
+        return ()
+    try:
+        amount = PublicQueryAmountSpec.from_dict(effect["amount"])
+    except (KeyError, TypeError, ValueError):
+        return ()
+    queries = (
+        ObjectQuerySpec(zones=("battlefield",), types_all=("land",), subtypes_all=("swamp",)),
+        ObjectQuerySpec(zones=("battlefield",), types_all=("artifact",)),
+        ObjectQuerySpec(zones=("battlefield",), types_all=("land",), excluded_supertypes=("basic",)),
+    )
+    expected = (PublicQueryAmountSpec(CharacteristicQuantitySpec(
+        scope=CharacteristicQuantityScope.CONTROLLER_ZONE, query=query,
+    )) for query in queries)
+    if amount not in expected:
+        return ()
+    return (SCHEDULED_PLAYER_CAPABILITY, PUBLIC_QUERY_AMOUNT_CAPABILITY, "trigger.placement.apnap",
+            "damage.amount.positive", "damage.result.player_life", "damage.source.stack_current_or_lki")
+
+
+def upkeep_damage_program_dependencies(program):
+    if (SCHEDULED_PLAYER_MECHANIC not in program.coverage
+            and SCHEDULED_PLAYER_CAPABILITY not in program.capability_dependencies):
+        return ()
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from ..compiler.public_query_effect_amounts import PUBLIC_QUERY_EFFECT_AMOUNT_MECHANIC
+    from ..query_effect_amount_model import PUBLIC_QUERY_AMOUNT_KIND
+
+    marked = PUBLIC_QUERY_EFFECT_AMOUNT_MECHANIC in program.coverage
+    if not any(
+        effect.get("op") == "damage" and (marked or (
+            effect.get("target") == "$context.player" and isinstance(effect.get("amount"), Mapping)
+            and effect["amount"].get("kind") == PUBLIC_QUERY_AMOUNT_KIND
+        )) for effect in program.effects
+    ):
+        return ()
+    required = _upkeep_damage_capabilities(program.effects, program.coverage)
+    if (not required or (program.event, program.active_zone) != ("step.begin", "battlefield")
+            or thaw_value(program.event_condition) != _ALL_UPKEEPS
+            or program.handlers or program.target_schema is not None or program.cost_schema is not None
+            or program.trigger_limit is not None or "intervening_condition" in program.coverage
+            or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage
+            or SCHEDULED_PLAYER_DEPARTURE_COVERAGE not in program.coverage):
+        raise ValueError("Counted damage requires its original untargeted each-player upkeep")
+    return required
 
 
 def upkeep_source_counter_draw_effect():
@@ -153,6 +277,8 @@ def scheduled_player_subject_instruction(effect: Mapping[str, Any]) -> bool:
 
 
 def scheduled_player_node_capabilities(*,effects:Sequence[Mapping[str,Any]],target_schema:Mapping[str,Any]|None,mechanic_ids:Iterable[str]):
+    if any(_has_land_lead_count(effect) for effect in effects):
+        return land_lead_token_dependencies() if _land_lead_token_shape(effects, target_schema) else ()
     from .paid_upkeep_untap import node_dependencies
     if paid := node_dependencies(effects, target_schema, mechanic_ids):
         return paid
@@ -167,6 +293,11 @@ def scheduled_player_node_capabilities(*,effects:Sequence[Mapping[str,Any]],targ
     if untap := upkeep_dungeon_untap_node_capabilities(effects, target_schema, mechanic_ids):
         return untap
     if SCHEDULED_PLAYER_MECHANIC not in set(mechanic_ids) or target_schema is not None or not 1<=len(effects)<=2:return ()
+
+    from ..compiler.public_query_effect_amounts import PUBLIC_QUERY_EFFECT_AMOUNT_MECHANIC
+
+    if PUBLIC_QUERY_EFFECT_AMOUNT_MECHANIC in mechanic_ids and any(effect.get("op") == "damage" for effect in effects):
+        return _upkeep_damage_capabilities(effects, mechanic_ids)
 
     from . import end_step_draw_then_damage
 
@@ -270,6 +401,13 @@ def scheduled_player_node_capabilities(*,effects:Sequence[Mapping[str,Any]],targ
 
 
 def is_closed_scheduled_player_program(program):
+    if (LAND_LEAD_TOKEN_CAPABILITY in program.capability_dependencies
+            or any(_has_land_lead_count(effect) for effect in program.effects)):
+        try:
+            required = land_lead_token_program_dependencies(program)
+        except (ValueError, TypeError, KeyError):
+            return False
+        return bool(required) and set(required) <= set(program.capability_dependencies)
     from .upkeep_hand_differences import _difference_specs,is_closed_upkeep_hand_difference_program
     if _difference_specs(program):return is_closed_upkeep_hand_difference_program(program)
     required=scheduled_player_node_capabilities(effects=program.effects,target_schema=program.target_schema,mechanic_ids=program.coverage)
@@ -343,6 +481,10 @@ def _scheduled_land_untap_runtime_dependencies(program):
 
 
 def scheduled_player_departure_runtime_dependencies(program) -> tuple[str, ...]:
+    if land_tokens := land_lead_token_program_dependencies(program):
+        return land_tokens
+    if damage := upkeep_damage_program_dependencies(program):
+        return damage
     from .effect_shape_walkers import nested_effects
 
     from .paid_upkeep_untap import OPERATION as PAID_UNTAP, node_dependencies

@@ -28,7 +28,6 @@ from quorune.semantic_choices.hideaway_play import (
     hideaway_offer_instruction,
 )
 from quorune.semantics import SemanticRegistry
-from quorune.zone_transitions import ZoneTransitionOwner
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
 

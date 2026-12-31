@@ -236,6 +236,10 @@ VALID_EFFECT_OPERATIONS = {
 
 
 def _is_supported_effect_operation(operation: str, *, program: SemanticProgram) -> bool:
+    if operation.startswith("sector_"):
+        from .semantic_choices.sector_selection import supports_sector_operation
+
+        return supports_sector_operation(program, operation)
     if operation in {"store_dice", "reroll_stored_dice"}:
         from .rules.stored_dice import valid_linked_descriptor
         return valid_linked_descriptor(program, operation)

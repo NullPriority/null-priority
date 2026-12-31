@@ -162,7 +162,8 @@ def named_mana_life_token(name: str) -> dict[str, Any]:
 
 
 def named_three_mana_token_name(effect_text: str) -> str | None:
-    from _quorune_rules_native import native_named_three_mana_token_name
+    from .native_rules import native
+    native_named_three_mana_token_name = native.native_named_three_mana_token_name
 
     return native_named_three_mana_token_name(" ".join(effect_text.split()), re)
 
@@ -255,6 +256,95 @@ def created_token_keyword_grant(version):
     if type(version) is not int or version not in {1, 2}:
         raise ValueError("Created-token keywords require a supported version")
     return ("Haste",) if version == 1 else ("Haste", "Lifelink")
+
+
+# CR 111.11. Data for a closed named-card reference, never a literal token body.
+ORACLE_TOKEN_REFERENCE = "oracle_token_reference_v1"
+
+@dataclass(frozen=True, slots=True)
+class PrintedTokenReference:
+    """CR 111.11. Bind a single-faced, colorless catalog definition to its printed abilities."""
+
+    name: str
+    oracle_id: str
+    mana_cost: str
+    mana_value: float
+    type_line: str
+    power: str
+    toughness: str
+    keywords: tuple[str, ...]
+    source_oracle_hash: str
+    source_rulings_hash: str
+    continuous_ability: str
+    battlefield_activations: tuple[str, ...]
+
+    def matches(self, name, characteristics):
+        return name == self.name and characteristics == {ORACLE_TOKEN_REFERENCE: self.oracle_id}
+
+    def matches_record(self, child):
+        return (
+            child.oracle_id == self.oracle_id and child.name == self.name
+            and child.layout == "normal" and not (child.faces or child.colors or child.color_identity)
+            and child.loyalty is None and child.defense is None and not child.produced_mana
+            and (child.mana_cost, child.mana_value, child.power, child.toughness)
+            == (self.mana_cost, self.mana_value, self.power, self.toughness)
+            and child.type_line == self.type_line and tuple(child.keywords) == self.keywords
+        )
+
+
+def _printed_token_reference() -> PrintedTokenReference:
+    import hashlib
+    import json
+    from pathlib import Path
+    from uuid import UUID
+
+    path = Path(__file__).with_name("compiler") / "specs" / "oracle_token_reference.json"
+    fields = json.loads(path.read_bytes())
+    # V1 references persist in replay. Any change to the complete source and ability
+    # contract needs explicit review even when a replacement catalog agrees with it.
+    canonical = json.dumps(fields, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()
+    if hashlib.sha256(canonical).hexdigest() != "8d6654e31c5364b83c9110b7827f21b5045db81acb95166024b0bcd94feb3600":
+        raise FixedTokenProductionError("Changed printed token reference contract")
+    for key in ("keywords", "battlefield_activations"):
+        values = fields[key]
+        if not isinstance(values, list) or not values or any(type(v) is not str or not v for v in values):
+            raise FixedTokenProductionError("Invalid printed token ability list")
+        fields[key] = tuple(values)
+    pin = PrintedTokenReference(**fields)
+    if (str(UUID(pin.oracle_id)) != pin.oracle_id or not pin.name.strip()
+            or any(not re.fullmatch(r"[a-f0-9]{64}", h) for h in (pin.source_oracle_hash, pin.source_rulings_hash))
+            or len(set(pin.battlefield_activations)) != len(pin.battlefield_activations)
+            or pin.continuous_ability in pin.battlefield_activations):
+        raise FixedTokenProductionError("Invalid printed token binding")
+    return pin
+
+
+PRINTED_TOKEN_REFERENCE = _printed_token_reference()
+
+
+def oracle_reference_token_effect():
+    return {
+        "op": "create_token", "controller": "$controller", "quantity": 1,
+        "name": PRINTED_TOKEN_REFERENCE.name,
+        "characteristics": {ORACLE_TOKEN_REFERENCE: PRINTED_TOKEN_REFERENCE.oracle_id},
+    }
+
+
+def is_oracle_reference_token(effect):
+    return (isinstance(effect, Mapping) and type(effect.get("quantity")) is int
+            and effect == oracle_reference_token_effect())
+
+
+def require_oracle_token_activations(programs, is_current):
+    """Do not infer executable abilities from the name or the number of rows alone."""
+    reference = PRINTED_TOKEN_REFERENCE
+    rows = tuple(programs)
+    activations = {p.ability_id for p in rows if p.event == "activate" and p.active_zone == "battlefield"}
+    if (len(rows) != len(reference.battlefield_activations) + 1
+            or not any(p.ability_id == reference.continuous_ability and p.event == "continuous" for p in rows)
+            or activations != set(reference.battlefield_activations)
+            or any(p.oracle_id != reference.oracle_id or not is_current(p) for p in rows)):
+        raise FixedTokenProductionError("The named token requires all current battlefield activations")
 
 
 def fixed_token_effect_shape_is_closed(

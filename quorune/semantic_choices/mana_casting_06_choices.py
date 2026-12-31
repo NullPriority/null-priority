@@ -19,14 +19,24 @@ from ..semantic_runtime.mana_casting_02_runtime import (
     PerceptionBobbleheadFinishIntent,
 )
 from .bounded_hand_cast import _submitted_cast
-from .model import prepare_choice_request
 from .model import (
     AutoContinue,
     CastOrDeclineChoice,
+    ObjectChoice,
+    ReferenceSetChoice,
+    ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    capability_choice_context,
+    choice_source_binding,
+    intent_completion,
+    prepare_choice_request,
+    requested_preparation,
+    shared_require_continuation_player_and_candidates,
+    shared_selected_max_one,
 )
 from ..semantic_runtime.mana_casting_06_runtime import (
     RENEGADE_SILENT_APPLY_OP,
@@ -34,9 +44,6 @@ from ..semantic_runtime.mana_casting_06_runtime import (
     RENEGADE_SILENT_END_STEP_OP,
     RENEGADE_SILENT_RUNTIME_DEPS,
     RenegadeSilentEndStepIntent,
-)
-from .model import (
-    ObjectChoice,
 )
 from ..replacement.immutable import FrozenMap, thaw_value
 from ..semantic_runtime.mana_casting_07_runtime import (
@@ -50,10 +57,6 @@ from ..semantic_runtime.mana_casting_07_runtime import (
     CLARA_OSWALD_RUNTIME_DEPS,
     VALID_COLORS,
     legal_retarget_candidates_for_snapshot,
-)
-from .model import (
-    ReferenceSetChoice,
-    ScalarChoice,
 )
 from ..semantic_runtime.mana_casting_02_runtime import (
     EXTERMINATE_REPLICATE_OP,
@@ -80,14 +83,6 @@ from ..semantic_runtime.mana_casting_hatchery_repeated_runtime import (
     REPEATED_REVERBERATION_RUNTIME_DEPS,
     RepeatedReverberationCopyIntent,
 )
-from .model import (
-    AutoContinue,
-    ScalarChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
-)
 from ..semantic_runtime.mana_casting_09_runtime import (
     VENGEFUL_VILLAGERS_CAPABILITY,
     VENGEFUL_VILLAGERS_HANDLER_ID,
@@ -108,18 +103,8 @@ from ..semantic_runtime.mana_casting_09_runtime import (
     legal_own_creatures,
     legal_sac_artifacts_or_creatures,
 )
-from .model import (
-    AutoContinue,
-    ObjectChoice,
-    ScalarChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
-)
-from .model import automatic_preparation, intent_completion, requested_preparation
-from .model import capability_choice_context
-from .model import choice_source_binding
+from .response_extraction import shared_extract_single_for_keys
+from .response_ref_lists import shared_extract_strict_ref_tuple_for_keys
 
 
 # === p2_b1_25_choices ===
@@ -410,18 +395,10 @@ class RenegadeSilentEndStepChoiceHandler:
         response: Mapping[str, Any],
         query: Any,
     ) -> SemanticChoiceCompletion:
-        effect = continuation.effect
-        player = effect.get("player")
-        candidates = effect.get("_candidates")
-        if (
-            type(player) is not str
-            or player not in query.active_seats
-            or not isinstance(candidates, Mapping)
-        ):
-            raise SemanticChoiceError("Renegade Silent continuation is invalid")
-        selected = response.get("cards", ())
-        if not isinstance(selected, (list, tuple)) or len(selected) > 1:
-            raise SemanticChoiceError("Choose up to one creature you don't control")
+        effect, player, candidates = shared_require_continuation_player_and_candidates(
+            continuation, query, error_message="Renegade Silent continuation is invalid",
+        )
+        selected = shared_selected_max_one(response, "Choose up to one creature you don't control")
         reason = str(
             continuation.semantic_frame.label
             if hasattr(continuation.semantic_frame, "label")
@@ -1027,51 +1004,19 @@ P2_B3_10_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 # === p2_b5_57_choices ===
 def _extract_single_ref(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, (list, tuple)) and len(response) == 1 and isinstance(response[0], str):
-        return response[0]
-    if isinstance(response, Mapping):
-        for key in (
-            field_name,
-            "target_ref",
-            "object_ref",
-            "sacrifice_ref",
-            "creature_ref",
-            "selected_ref",
-            "selected_refs",
-            "target_refs",
-            "refs",
-            "value",
-            "choice",
-            "target",
-        ):
-            if key in response:
-                return _extract_single_ref(response[key], field_name)
-    raise SemanticChoiceError(f"Unsupported single-ref response: {type(response).__name__}")
+    return shared_extract_single_for_keys(
+        response,
+        field_name,
+        ("target_ref", "object_ref", "sacrifice_ref", "creature_ref", "selected_ref", "selected_refs", "target_refs", "refs", "value", "choice", "target"),
+    )
 
 
 def _extract_multi_refs(response: Any, field_name: str) -> tuple[str, ...]:
-    if isinstance(response, str):
-        return (response,) if response else ()
-    if isinstance(response, (list, tuple)):
-        if not all(isinstance(r, str) for r in response):
-            raise SemanticChoiceError("Target list must contain only strings")
-        return tuple(response)
-    if isinstance(response, Mapping):
-        for key in (
-            field_name,
-            "target_refs",
-            "selected_refs",
-            "creature_refs",
-            "refs",
-            "value",
-            "choice",
-            "targets",
-        ):
-            if key in response:
-                return _extract_multi_refs(response[key], field_name)
-    raise SemanticChoiceError(f"Unsupported multi-ref response: {type(response).__name__}")
+    return shared_extract_strict_ref_tuple_for_keys(
+        response, field_name,
+        ('target_refs', 'selected_refs', 'creature_refs', 'refs', 'value', 'choice', 'targets'), allow_none=False,
+        entry_error='Target list must contain only strings',
+    )
 
 
 @dataclass(frozen=True)

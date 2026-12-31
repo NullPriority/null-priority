@@ -29,6 +29,8 @@ from test_granted_skulk import record
 from scripts.build_test_database import build_fixture_database
 from quorune.rules.activation.pricing import LOWEST_COST, MINIMUM_COST
 import test_announced_activation_x as actions
+import scenario_protocol_fixture as scenario
+from inherited_composition_fixture import SelectedCatalogFixture
 from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
@@ -188,6 +190,7 @@ class ActivationCostModifierModelTests(unittest.TestCase):
             ("Activated abilities cost {2} more to activate unless they're mana abilities.", 2, 0, 'any', 'any', 'nonmana'),
             ("Abilities you activate that aren't mana abilities cost {2} less to activate. This effect can't reduce the mana in that cost to less than one mana.", -2, 1, 'any', 'source_controller', 'nonmana'),
             ("Activated abilities of Foods you control cost {1} less to activate.", -1, 0, 'query', 'source_controller', 'all'),
+            ("Activated abilities of artifact tokens you control cost {1} less to activate.", -1, 0, 'query', 'source_controller', 'all'),
             ("Enchanted artifact's activated abilities cost {2} less to activate. This effect can't reduce the mana in that cost to less than one mana.", -2, 1, 'enchanted_object', 'any', 'all'),
             ("Activated abilities of white enchantments cost {3} more to activate.", 3, 0, 'query', 'any', 'all'),
         )
@@ -200,12 +203,18 @@ class ActivationCostModifierModelTests(unittest.TestCase):
             if 'white enchantments' in text:
                 self.assertEqual(('W',), spec.predicate.colors_all)
                 self.assertEqual(('enchantment',), spec.predicate.types_all)
+            if 'artifact tokens' in text:
+                self.assertEqual(ObjectQuerySpec(zones=('battlefield',), types_all=('artifact',), token=True),
+                                 spec.predicate)
+                self.assertEqual(template, static_activation_cost_modifier_handler(
+                    text.replace('artifact tokens', 'token artifacts')))
 
     def test_modifier_grammar_and_handler_do_not_strip_unknown_qualifications(self):
         for text in ("Activated abilities of creatures you control cost {X} less to activate.",
                 "Activated abilities of creatures you control cost {G} less to activate.",
                 "Cycling abilities your opponents activate cost {X} less to activate.",
                 "Activated abilities of other creatures you control cost {2} less to activate.",
+                "Activated abilities of artifact tokens you control with flying cost {1} less to activate.",
                 "Activated abilities of creatures you control cost {2} less to activate. Draw a card."):
             self.assertIsNone(static_activation_cost_modifier_handler(text), text)
         _, descriptor, _ = static_activation_cost_modifier_handler('Activated abilities cost {2} more to activate.')
@@ -385,6 +394,124 @@ class ActivationCostModifierModelTests(unittest.TestCase):
                         own_reductions=own, snow_payment=snow)
                     self.assertEqual(expected, {(p.requirements['GENERIC'], p.requirements['R']) for p in prices},
                         (generic, red, snow, reductions))
+
+
+class ArtifactTokenPriceTests(SelectedCatalogFixture, unittest.TestCase):
+    private_replay = actions.AnnouncedActivationXRuntimeTests.private_replay
+
+    def setUp(self):
+        self.use_selected_catalog()
+        self.card = self.db.by_oracle_id("472d9a18-19a0-46c0-a4bf-328ebec7ce41")
+        self.assertEqual("Mutagen Man, Living Ooze", self.card.name)
+
+    def test_controlled_artifact_token_price_requires_static_authority(self):
+        from quorune.deck import DeckDefinition, DeckEntry
+        from quorune.preflight import semantic_preflight
+        from quorune.semantics import SemanticRegistry
+
+        deck = DeckDefinition("Artifact token prices", [DeckEntry(self.card.name)], [])
+        report = semantic_preflight(self.db, deck, registry=SemanticRegistry(), collect_source_diagnostics=True)
+        row, = report["cards"]
+        self.assertEqual(("fully_playable", "trusted", [], True),
+                         (row["status"], row["trust_level"], row["unresolved"], row["source_hash_match"]))
+        self.assertTrue(report["card_rules_ready"], row)
+        self.assertTrue(row["card_program_strict_capability_ready"])
+        ir = compile_oracle_card(self.card, capability_registry=self.registry)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        self.assert_requires_capability(self.card.oracle_id, "activation.mana_cost.static_generic")
+
+    def test_zero_entry_x_creates_no_artifact_tokens(self):
+        game = self.session(71501404)
+        source = self.add(game.engine, self.card.name, zone="hand")
+        scenario.prepare_checkpoint(self, game, source, mana={"G": 2})
+        self.priority(game, "A")
+        scenario.accepted_action(self, game.act, "pilot:A",
+                                 {"action_id": self.action(game, "A", source)["id"], "x": 0, "pay": "auto"})
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("battlefield", game.state.cards[source.object_id].zone)
+        self.assertFalse(any(c.is_token and c.zone == "battlefield" for c in game.state.cards.values()))
+        self.replay(game, load=True)
+
+    def test_entry_x_and_loss_of_the_artifact_token_discount_on_departure(self):
+        game = self.session(71501401)
+        source = self.add(game.engine, self.card.name, zone="hand")
+        target = self.add(game.engine, "Llanowar Elves", seat="B")
+        bounce = self.add(game.engine, "Unsummon", zone="hand")
+        private = self.add(game.engine, "Counterspell", seat="C", zone="hand")
+        scenario.prepare_checkpoint(self, game, source, bounce, mana={"C": 3, "G": 2, "U": 1})
+
+        def mutagens():
+            return [c for c in game.state.cards.values() if c.is_token and c.zone == "battlefield"
+                    and c.controller == "A" and c.printed_name == "Mutagen Token"]
+
+        def offers(card):
+            self.priority(game, "A")
+            rows = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+            return [row for row in rows if row["id"].startswith("activate:" + card.ref + ":")]
+
+        self.priority(game, "A")
+        command = {"action_id": self.action(game, "A", source)["id"], "x": 2,
+                   "pay": "manual", "payment": {"G": 2, "C": 2}}
+        scenario.accepted_action(self, game.act, "pilot:A", command)
+        self.assertEqual(2, game.state.stack[-1].x_value)
+        self.resolve_top(game)
+        self.assertEqual(1, self.trigger_count(game, source))
+        self.assertEqual([], mutagens())
+        self.assertIn("trample", game.engine._combat_keywords(game.state.cards[source.object_id]))
+        game = self.replay(game, load=True)
+        self.resolve_top(game)
+        first, second = mutagens()
+        for token in (first, second):
+            self.assertEqual(({"artifact"}, {"mutagen"}), game.engine._effective_type_parts(token)[:2])
+            self.assertFalse(game.engine._effective_card_data(token)["colors"])
+        activation, = offers(first)
+        command = {"action_id": activation["id"], "targets": [target.ref], "pay": "auto"}
+        before = authoritative_state_hash(game.state)
+        scenario.rejected_action(self, game.act, "pilot:D", command)
+        scenario.rejected_action(self, game.act, "pilot:A", {**command, "targets": [second.ref]})
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        scenario.accepted_action(self, game.act, "pilot:A", command)
+        self.assertEqual([second.object_id], [c.object_id for c in mutagens()])
+        self.assertEqual(1, game.state.players["A"].mana_pool["C"])
+        self.assertEqual([], offers(second))
+        self.assertEqual(0, game.state.cards[target.object_id].counters.get("+1/+1", 0))
+        self.cast_for(game, "A", bounce, [game.state.cards[source.object_id].ref])
+        game = self.replay(game, load=True)
+        self.resolve_top(game)
+        self.assertEqual("hand", game.state.cards[source.object_id].zone)
+        self.resolve_top(game)
+        self.assertEqual(1, game.state.cards[target.object_id].counters["+1/+1"])
+        remaining, = mutagens()
+        activation, = offers(remaining)
+        scenario.accepted_action(self, game.act, "pilot:A",
+                                 {"action_id": activation["id"], "targets": [target.ref], "pay": "auto"})
+        self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
+        self.assertEqual([], mutagens())
+        self.resolve_top(game)
+        self.assertEqual(2, game.state.cards[target.object_id].counters["+1/+1"])
+        self.private_replay(game, private)
+
+    def test_clue_price_checks_controller_and_mind_stone_is_not_a_token(self):
+        for seat, expected in (("A", 1), ("B", 0)):
+            with self.subTest(reducer_controller=seat):
+                game = self.session(71501402 + int(seat == "B"))
+                source = self.add(game.engine, self.card.name, seat=seat)
+                stone = self.add(game.engine, "Mind Stone")
+                inspector = self.add(game.engine, "Thraben Inspector", zone="hand")
+                scenario.prepare_checkpoint(self, game, source, stone, inspector, mana={"C": 3, "W": 1})
+                self.cast_for(game, "A", inspector)
+                self.assertIsNone(self.resolve(game))
+                clue, = (c for c in game.state.cards.values() if c.zone == "battlefield"
+                         and c.is_token and c.printed_name == "Clue Token")
+                for artifact, left in ((stone, 2), (clue, expected)):
+                    self.priority(game, "A")
+                    rows = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+                    draw, = (r for r in rows if r["id"].startswith("activate:" + artifact.ref + ":")
+                             and not r.get("mana_ability"))
+                    scenario.accepted_action(self, game.act, "pilot:A", {"action_id": draw["id"], "pay": "auto"})
+                    self.assertEqual(left, sum(game.state.players["A"].mana_pool.values()))
+                    self.resolve_top(game)
+                self.replay(game, load=True)
 
 
 class StaticActivationCostRuntimeTests(unittest.TestCase):

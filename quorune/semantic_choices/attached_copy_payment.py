@@ -6,7 +6,7 @@ from ..rules.attached_copy_payment import (
     VERSION, OPERATION, committed_copy_fallback,
 )
 from .fixed_effect_payment import complete_fixed_payment_cost, prepare_fixed_payment_cost
-from .model import AutoContinue, SemanticChoiceCompletion, SemanticChoiceError, SemanticChoicePreparation
+from .model import SemanticChoiceCompletion, SemanticChoiceError
 from .model import automatic_preparation
 
 _FIELDS = {"op", "schema_version", "player", "source", "payment", "cost", "effects", "declined_effects"}

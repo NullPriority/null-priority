@@ -36,6 +36,7 @@ from ..loyalty_usage import (
     committed_loyalty_uses,
     loyalty_usage_after_payment,
 )
+from .dependency_validators import card_mana_value_from_host
 from .p2_common import normalize_tokens, split_type_line
 from .p2_library_ops import (
     peek_top_card,
@@ -284,18 +285,13 @@ def _card_types(host: Any, card: Any) -> frozenset[str]:
 
 
 def _card_mana_value(host: Any, card: Any) -> int:
-    if host is not None and hasattr(host, "_effective_card_data"):
-        try:
-            mv = host._effective_card_data(card).get("mana_value")
-            if type(mv) is int and mv >= 0:
-                return mv
-        except Exception:
-            pass
-    for attr in ("mana_value", "cmc"):
-        val = getattr(card, attr, None)
-        if type(val) is int and val >= 0:
-            return val
-    return 0
+    return card_mana_value_from_host(
+        host,
+        card,
+        fallback_card_attrs=("mana_value", "cmc"),
+        strict_nonneg_int=True,
+        guard_host=True,
+    )
 
 
 def _move_card_zone(host: Any, card: Any, destination: str, *, controller: str | None = None,

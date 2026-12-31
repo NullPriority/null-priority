@@ -8,7 +8,7 @@ This owner consumes effective Crew restrictions and payment snapshots.
 Compiler admission for restrictions, grants and triggers is separate.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import re
 from typing import TYPE_CHECKING, Any, Mapping, Protocol, Sequence
 
@@ -42,6 +42,10 @@ _ORDINARY_CREW = re.compile(
     r"^Crew\s+(?P<threshold>0|[1-9]\d*)\.?$",
     re.IGNORECASE,
 )
+_ORDINARY_CREW_ONCE = re.compile(
+    r"^Crew\s+(?P<threshold>0|[1-9]\d*)\.\s+Activate only once each turn\.?$",
+    re.IGNORECASE,
+)
 
 
 class CrewAbilityError(ValueError):
@@ -69,6 +73,7 @@ class OrdinaryCrewAbilitySpec:
     line_index: int
     oracle_line: str
     threshold: int
+    once_each_turn: bool = False
 
     def __post_init__(self) -> None:
         if (
@@ -86,23 +91,31 @@ class OrdinaryCrewAbilitySpec:
             raise CrewAbilityError(
                 "Crew threshold must be an exact nonnegative integer"
             )
+        if type(self.once_each_turn) is not bool:
+            raise CrewAbilityError("Crew once_each_turn must be a boolean")
 
     @property
     def cost_text(self) -> str:
         return f"Crew {self.threshold}"
 
     def to_dict(self) -> dict[str, Any]:
-        return _value_record_to_dict(self, __class__)
+        payload = _value_record_to_dict(self, __class__)
+        if not self.once_each_turn:
+            payload.pop("once_each_turn", None)
+        return payload
 
     @classmethod
     def from_dict(
         cls, value: Mapping[str, Any]
     ) -> "OrdinaryCrewAbilitySpec":
-        _exact_fields(
-            value,
-            {"ability_id", "line_index", "oracle_line", "threshold"},
-            field="ordinary Crew ability",
-        )
+        allowed = {"ability_id", "line_index", "oracle_line", "threshold", "once_each_turn"}
+        required = {"ability_id", "line_index", "oracle_line", "threshold"}
+        missing = sorted(required - set(value))
+        unknown = sorted(set(value) - allowed)
+        if missing:
+            raise CrewAbilityError(f"ordinary Crew ability is missing required fields: {', '.join(missing)}")
+        if unknown:
+            raise CrewAbilityError(f"ordinary Crew ability has unknown fields: {', '.join(unknown)}")
         if not isinstance(value["ability_id"], str) or not isinstance(
             value["oracle_line"], str
         ):
@@ -112,10 +125,12 @@ class OrdinaryCrewAbilitySpec:
             line_index=value["line_index"],
             oracle_line=value["oracle_line"],
             threshold=value["threshold"],
+            once_each_turn=value.get("once_each_turn", False),
         )
 
     def to_activated_ability(self) -> Any:
         from .abilities import ActivatedAbility
+        from .activation_usage import ActivationLimit
 
         return ActivatedAbility(
             ability_id=self.ability_id,
@@ -128,6 +143,7 @@ class OrdinaryCrewAbilitySpec:
             zones=("battlefield",),
             mana=normalize_mana_bundle(None),
             crew_threshold=self.threshold,
+            activation_limit=(ActivationLimit.ONCE_PER_TURN if self.once_each_turn else None),
         )
 
 
@@ -139,7 +155,12 @@ def compile_ordinary_crew_ability(
 ) -> OrdinaryCrewAbilitySpec | None:
     """Compile one closed printed Crew line or return ``None``."""
 
-    match = _ORDINARY_CREW.fullmatch(material_line.strip())
+    stripped = material_line.strip()
+    match = _ORDINARY_CREW.fullmatch(stripped)
+    once_each_turn = False
+    if match is None:
+        match = _ORDINARY_CREW_ONCE.fullmatch(stripped)
+        once_each_turn = match is not None
     if match is None:
         return None
     return OrdinaryCrewAbilitySpec(
@@ -147,6 +168,7 @@ def compile_ordinary_crew_ability(
         line_index=line_index,
         oracle_line=oracle_line,
         threshold=int(match.group("threshold")),
+        once_each_turn=once_each_turn,
     )
 
 
@@ -610,6 +632,165 @@ def prepare_crew_cost(
     )
 
 
+def _contribution_digest(kind, actor, paid_ref, paid_identity, payer_id, payer_ref, payer_identity,
+                         controller, main_phase, anchor, phase):
+    from .replacement.immutable import immutable_fingerprint
+
+    return immutable_fingerprint((kind, actor, paid_ref, paid_identity, payer_id, payer_ref, payer_identity,
+                                  controller, main_phase, anchor, phase))
+
+
+def _power_cost_main_phase_members(state) -> frozenset[str]:
+    """CR 805.4 and 805.4a. Seal the current turn group after tap-related control changes."""
+    from .rules.team_combat import TeamCombat
+
+    anchor = state.active_player
+    if (type(anchor) is not str or anchor not in state.players
+            or state.phase not in {"precombat_main", "postcombat_main"}):
+        return frozenset()
+    return frozenset(seat for seat in TeamCombat.turn_members(state, anchor) if state.players[seat].in_game)
+
+
+@dataclass(frozen=True, slots=True)
+class PowerTapOccurrence:
+    plan: CrewCostPlan
+    recipient: str
+    event_id: int | None = None
+    main_phase_members: frozenset[str] = frozenset()
+
+    def publish(self, host):
+        if self.event_id is not None:
+            raise CrewAbilityError("A payment receipt cannot be reused")
+        captured = replace(self, main_phase_members=_power_cost_main_phase_members(host.state))
+        event = _log_power_cost(host, self.plan, self.recipient, captured.receipts(host))
+        return replace(captured, event_id=event.event_id)
+
+    def receipts(self, host):
+        receipts = []
+        for member in self.plan.selected:
+            controller = host.state.cards[member.object_id].controller
+            receipts.append(_contribution_digest(
+                self.plan.kind, self.plan.seat, self.recipient, self.plan.source_logical_object_id,
+                member.object_id, member.object_ref, member.logical_object_id, controller,
+                controller in self.main_phase_members, host.state.active_player, host.state.phase,
+            ))
+        return receipts
+
+    def context_for(self, card, state):
+        if (state.cards.get(card.object_id) is not card or type(self.event_id) is not int
+                or self.event_id <= 0 or self.plan.kind not in ("crew", "saddle")
+                or not any((card.object_id, card.ref, card.logical_object_id)
+                           == (c.object_id, c.object_ref, c.logical_object_id) for c in self.plan.selected)):
+            raise CrewAbilityError("Contributor was not in this payment")
+        return {
+            "power_cost_event_id": self.event_id,
+            "power_cost_actor": self.plan.seat,
+            "power_cost_kind": self.plan.kind,
+            "power_cost_permanent": {"reference": self.recipient, "logical_object_id": self.plan.source_logical_object_id},
+            "main_phase_power_cost": card.controller in self.main_phase_members,
+        }
+
+
+def _power_tap_occurrence(host, plan: CrewCostPlan, source) -> PowerTapOccurrence | None:
+    """Only a payment to the matching subtype can create a contributor grant."""
+    from .rules.crew_capability_shapes import CONTRIBUTOR_BONUS_CAPABILITY, CONTRIBUTOR_BONUS_EVENT
+    from .rules.event_subscriptions import event_has_capability_subscriber
+
+    if (not plan.selected or getattr(host.state, "tap_state_event_version", None) != 1
+            or not event_has_capability_subscriber(host, CONTRIBUTOR_BONUS_EVENT, CONTRIBUTOR_BONUS_CAPABILITY)):
+        return None
+    from .trigger_discovery import _event_programs_for_source, _program_trigger_ability_is_present
+
+    for payer in plan.selected:
+        _, current, observers = _event_programs_for_source(
+            host, host.state.cards[payer.object_id], CONTRIBUTOR_BONUS_EVENT,
+            source_zones=None, source_characteristics=None,
+        )
+        if any(CONTRIBUTOR_BONUS_CAPABILITY in program.capability_dependencies
+               and _program_trigger_ability_is_present(program, current, grant=grant)
+               for program, grant in observers):
+            break
+    else:
+        return None
+    _, subtypes, _ = host._type_parts(str(host._effective_card_data(source).get("type_line") or ""))
+    if ("vehicle" if plan.kind == "crew" else "mount") not in subtypes:
+        return None
+    return PowerTapOccurrence(plan, source.ref)
+
+
+def validated_power_cost_recipient(host, item):
+    """Check a trigger against its committed payment, even after the activation disappears."""
+    from .rules.crew_capability_shapes import contributor_bonus_condition
+
+    context = item.context
+    kind = context.get("power_cost_kind")
+    event_id = context.get("power_cost_event_id")
+    paid = context.get("power_cost_permanent")
+    payer_id = context.get("card_object_id")
+    payer_ref = context.get("card")
+    payer_identity = context.get("card_object_identity")
+    if (item.kind not in ("triggered_ability", "triggered_ability_copy") or item.targets
+            or context.get("event") != "permanent.tap" or kind not in ("crew", "saddle")
+            or type(event_id) is not int or event_id <= 0 or payer_id != item.source_object_id
+            or context.get("source_logical_object_id", payer_identity) != payer_identity
+            or not isinstance(paid, Mapping) or set(paid) != {"reference", "logical_object_id"}
+            or any(type(value) is not str or not value for value in (
+                payer_id, payer_ref, payer_identity, paid["reference"], paid["logical_object_id"]))
+            or paid["reference"] == payer_ref or paid["logical_object_id"] == payer_identity):
+        raise ValueError("Expected the distinct permanent paid for by this contributor")
+    payment = next((event for event in reversed(host.state.events) if event.event_id == event_id), None)
+    if (payment is None or payment.code != "cost." + kind or context.get("power_cost_actor") != payment.actor
+            or payment.active_player != context.get("active_player") or payment.phase != context.get("phase")
+            or payment.step != context.get("step") or payment.details.get("source") != paid["reference"]):
+        raise ValueError("Contribution lost its original cost event")
+    members = payment.changed_objects
+    refs = payment.details.get("objects")
+    receipts = payment.details.get("contributor_receipts")
+    if (not isinstance(receipts, (tuple, list)) or not isinstance(refs, (tuple, list))
+            or len(receipts) != len(members) or len(refs) != len(members) or members.count(payer_id) != 1):
+        raise ValueError("Expected one receipt per committed payer")
+    index = members.index(payer_id)
+    # This is a trigger restriction, not an intervening condition. A departed
+    # team member must not change eligibility of an already-paid trigger.
+    main = context.get("main_phase_power_cost")
+    if type(main) is not bool or refs[index] != payer_ref or receipts[index] != _contribution_digest(
+        kind, payment.actor, paid["reference"], paid["logical_object_id"], payer_id, payer_ref, payer_identity,
+        context.get("controller"), main, payment.active_player, payment.phase,
+    ):
+        raise ValueError("Contribution identities differ from the payment")
+    program = host.semantics.get(item.semantic_key)
+    if (program is None
+            or not ((kind == "crew" and program.event_condition == contributor_bonus_condition(include_saddle=False))
+                    or (main and program.event_condition == contributor_bonus_condition(include_saddle=True)))):
+        raise ValueError("Power cost does not satisfy this trigger")
+    return paid
+
+
+def _log_power_cost(host, plan, recipient, receipts=None):
+    return host._log(
+        plan.seat,
+        f"cost.{plan.kind}",
+        (
+            f"{plan.seat} tapped {len(plan.selected)} creature(s) with "
+            f"{plan.total_power} total power to {plan.kind} {recipient}."
+        ),
+        {
+            "source": recipient,
+            **({"contributor_receipts": receipts} if receipts is not None else {}),
+            "threshold": plan.threshold,
+            "total_power": plan.total_power,
+            "objects": [
+                candidate.object_ref for candidate in plan.selected
+            ],
+        },
+        importance=1,
+        changed_objects=[
+            candidate.object_id for candidate in plan.selected
+        ],
+        changed_players=[plan.seat],
+    )
+
+
 def commit_crew_cost(
     host: CrewCostHost,
     plan: CrewCostPlan,
@@ -648,32 +829,12 @@ def commit_crew_cost(
             semantic_events=False,
         )
     _record_crew_payment(host, plan)
-    dispatch_tapped_cost_group(
-        host, (host.state.cards[candidate.object_id] for candidate in plan.selected),
-        reason=reason,
-    )
-    if plan.selected:
-        host._log(
-            plan.seat,
-            f"cost.{plan.kind}",
-            (
-                f"{plan.seat} tapped {len(plan.selected)} creature(s) with "
-                f"{plan.total_power} total power to {plan.kind} {source.ref}."
-            ),
-            {
-                "source": source.ref,
-                "threshold": plan.threshold,
-                "total_power": plan.total_power,
-                "objects": [
-                    candidate.object_ref for candidate in plan.selected
-                ],
-            },
-            importance=1,
-            changed_objects=[
-                candidate.object_id for candidate in plan.selected
-            ],
-            changed_players=[plan.seat],
-        )
+    members = tuple(host.state.cards[candidate.object_id] for candidate in plan.selected)
+    payment = _power_tap_occurrence(host, plan, source)
+    dispatch_tapped_cost_group(host, members, reason=reason, power_cost=payment)
+    # Preserve the old event order for games without a contribution observer.
+    if plan.selected and payment is None:
+        _log_power_cost(host, plan, source.ref)
     return [candidate.object_id for candidate in plan.selected]
 
 

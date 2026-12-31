@@ -23,12 +23,10 @@ Covers:
 
 from __future__ import annotations
 
-from tests import p2_session_fixture as p2_session
 
 import copy
 import json
 from pathlib import Path
-import re
 import unittest
 
 from tests.common import resolve_pinned_card_db
@@ -41,9 +39,8 @@ from quorune.continuous_effect_state import (
     expire_counter_bound_attack_restrictions,
     expire_next_turn_continuous_effects,
 )
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, IdentitySnapshot, StackItem
+from quorune.model import CardInstance, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.block_prohibitions import block_prohibition_verdict
@@ -53,7 +50,6 @@ from quorune.rules.capabilities import (
     read_capability_registry_document,
 )
 from quorune.rules.counter_bound_attack import counter_bound_attack_options
-from quorune.rules.morph_actions import dispatch_permanent_turn_face_up
 from quorune.rules.temporary_cast_restrictions import (
     active_temporary_cast_restrictions,
     restriction_matches_spell,
@@ -62,24 +58,14 @@ from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_runtime import default_semantic_handler_registry, executor
 from quorune.semantic_runtime.combat_triggers_02_runtime import (
     IMMORTAL_OBLIGATION_ANNOTATION,
-    IMMORTAL_OBLIGATION_CAPABILITY,
     IMMORTAL_OBLIGATION_OP,
     IMMORTAL_OBLIGATION_ORACLE_ID,
-    IMMORTAL_OBLIGATION_RUNTIME_DEPS,
-    INNOCUOUS_END_STEP_CAPABILITY,
     INNOCUOUS_END_STEP_OP,
-    INNOCUOUS_END_STEP_RUNTIME_DEPS,
-    INNOCUOUS_PARLEY_CAPABILITY,
     INNOCUOUS_PARLEY_OP,
-    INNOCUOUS_PARLEY_RUNTIME_DEPS,
     INNOCUOUS_RESEARCHER_ORACLE_ID,
-    KAUST_DAMAGE_CAPABILITY,
     KAUST_DAMAGE_OP,
-    KAUST_DAMAGE_RUNTIME_DEPS,
     KAUST_ORACLE_ID,
-    KAUST_TURN_UP_CAPABILITY,
     KAUST_TURN_UP_OP,
-    KAUST_TURN_UP_RUNTIME_DEPS,
     P2_B2_04_CAPABILITIES,
     P2_B2_04_OPS,
     P2_B2_04_ORACLE_IDS,
@@ -88,6 +74,8 @@ from quorune.semantic_runtime.combat_triggers_02_runtime import (
 from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
 from quorune.zone_transitions import ZoneTransitionOwner
+from tests.engine_card_fixture_support import attach_engine_record_card
+from tests.session_fixture_support import build_exact_promoted_session
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -101,29 +89,16 @@ _TARGET_ORACLE_IDS = (
 
 
 def _build_session(db: CardDatabase, seed: int) -> tuple[CommanderSession, CapabilityRegistry]:
-    deck = DeckDefinition(
-        "P2 SB19 Test",
-        [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Forest", 40)],
-        ["Isamaru, Hound of Konda"],
-    )
-    decks = {"A": deck, "B": deck, "C": deck, "D": deck}
     cap_reg = load_default_capability_registry()
-    sem = SemanticRegistry()
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
-    register_generated_programs(
+    session = build_exact_promoted_session(
         db,
-        sem,
         records,
-        trust_level="provisional",
-        promote_exact_runtime_handlers=True, promote_exact_effect_programs=True,
-        promote_exact_trigger_programs=True, promote_exact_capability_declarations=True,
+        deck_name="P2 SB19 Test",
+        fillers=(("Forest", 40),),
+        seed=seed,
         capability_registry=cap_reg,
-        capability_profile="commander_review",
     )
-    config = GameConfig(seed=seed)
-    engine = CommanderEngine.create(db, decks, first_player="A", config=config, semantics=sem)
-    session = CommanderSession._from_opening(db, decks, engine)
-    p2_session.finish_declared_mulligans(session)
     return session, cap_reg
 
 
@@ -137,37 +112,15 @@ def _attach_card(
     tapped: bool = False,
     face_down: bool = False,
 ) -> CardInstance:
-    seq = getattr(engine, "_p2_sb19_seq", 0) + 1
-    engine._p2_sb19_seq = seq  # type: ignore[attr-defined]
-    object_id = f"sb19-obj-{seq:06d}"
-    slug = re.sub(r"[^a-z0-9]+", "-", record.name.lower()).strip("-")
-    card_ref = ref or f"{seat}-{slug}-{seq:06d}"
-    is_public = zone in {"battlefield", "graveyard", "exile", "command", "stack"} and not face_down
-    card = CardInstance(
-        initial_identity=IdentitySnapshot.capture(record),
-        object_id=object_id,
-        ref=card_ref,
-        oracle_id=record.oracle_id,
-        printed_name=record.name,
-        owner=seat,
-        controller=seat,
-        zone=zone,
+    return attach_engine_record_card(
+        engine, record, seat, zone,
+        seq_attr="_p2_sb19_seq",
+        id_format="sb19-obj-{seq:06d}",
+        ref=ref,
         tapped=tapped,
         face_down=face_down,
-        known_to=list(engine.seats) if is_public else [seat],
-        revealed_to=list(engine.seats) if is_public else [],
-        entered_battlefield_turn_sequence=max(0, engine.state.turn_sequence - 1) if zone == "battlefield" else None,
+        morph_face_down=face_down,
     )
-    if face_down:
-        from quorune.manifest import MANIFEST_MARKER
-        from quorune.morph import MORPH_FACE_DOWN_ANNOTATION, face_down_characteristics
-
-        card.annotations[MANIFEST_MARKER] = {"schema_version": 1}
-        card.annotations[MORPH_FACE_DOWN_ANNOTATION] = face_down_characteristics("morph")
-    engine.state.cards[object_id] = card
-    if zone in engine.state.players[seat].zones:
-        engine.state.players[seat].zones[zone].append(object_id)
-    return card
 
 
 def _push_program_item(

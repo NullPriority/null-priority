@@ -393,26 +393,7 @@ def _validate_cast_window_versions(format_value: Mapping[str, Any], state: Any) 
         raise ValueError("Upkeep completion provenance does not match the initial checkpoint")
 
 
-def validate_state_versions(
-    manifest: Mapping[str, Any],
-    state: Any,
-) -> None:
-    """Require manifest and initial-checkpoint semantic versions to agree."""
-
-    validate_commander_damage_identity_provenance(
-        manifest, state.commander_damage_identity_version
-    )
-    validate_control_history_provenance(
-        manifest, state.control_history_version
-    )
-    format_value = manifest.get("format")
-    if not isinstance(format_value, Mapping):
-        raise ValueError("Record format provenance is malformed")
-    validate_spell_name_provenance(format_value, state)
-    _validate_cast_window_versions(format_value, state)
-    _validate_mana_payment_versions(format_value, state)
-    _validate_effect_versions(format_value, state)
-
+def _validate_history_and_event_versions(format_value: Mapping[str, Any], state: Any) -> None:
     if read_enlist_offer_version(format_value) != read_enlist_offer_version(enlist_offer_fields(state)):
         raise ValueError("Enlist offer provenance does not match the initial checkpoint")
     ward_order = format_value.get("ward_discard_order_version")
@@ -436,6 +417,9 @@ def validate_state_versions(
     tap_version = format_value.get("tap_state_event_version", 0)
     if type(tap_version) is not int or tap_version not in {0, 1} or tap_version != (state.tap_state_event_version or 0):
         raise ValueError("Tap-state event provenance does not match the initial checkpoint")
+
+
+def _validate_casting_and_lifecycle_versions(format_value: Mapping[str, Any], state: Any) -> None:
     from .cast_source_placement_model import cast_source_placement_version
     from .explore_action_model import explore_action_version
     from .phasing_model import phasing_lifecycle_version
@@ -457,6 +441,9 @@ def validate_state_versions(
         raise ValueError("Cast event type snapshot provenance does not match the initial checkpoint")
     if read_printed_mana_cost_version(format_value) != getattr(state, PRINTED_MANA_COST_VERSION_FIELD, None):
         raise ValueError("Printed mana cost authority provenance does not match the initial checkpoint")
+
+
+def _validate_transform_and_identity_versions(format_value: Mapping[str, Any], state: Any) -> None:
     from .transform_timestamp_model import (
         modal_dfc_transform_version, transform_event_characteristics_version, transform_timestamp_version,
     )
@@ -514,6 +501,9 @@ def validate_state_versions(
     if (type(knowledge) is not int or knowledge not in {0,1}
             or knowledge!=(library_selection_knowledge_version(getattr(state,'library_selection_knowledge_version',None)) or 0)):
         raise ValueError('Library selection knowledge provenance does not match the initial checkpoint')
+
+
+def _validate_combat_and_boundary_versions(format_value: Mapping[str, Any], state: Any) -> None:
     from .characteristic_query_boundary_model import characteristic_query_boundary_version
     from .block_characteristic_model import block_characteristics_version
     from .unblocked_attacker_model import unblocked_attacker_event_version
@@ -566,6 +556,31 @@ def validate_state_versions(
     if (type(legend) is not int or legend not in {0, 1}
             or legend != (legend_rule_choice_version(getattr(state, 'legend_rule_choice_version', None)) or 0)):
         raise ValueError('Legend choice provenance does not match the initial checkpoint')
+
+
+def validate_state_versions(
+    manifest: Mapping[str, Any],
+    state: Any,
+) -> None:
+    """Require manifest and initial-checkpoint semantic versions to agree."""
+
+    validate_commander_damage_identity_provenance(
+        manifest, state.commander_damage_identity_version
+    )
+    validate_control_history_provenance(
+        manifest, state.control_history_version
+    )
+    format_value = manifest.get("format")
+    if not isinstance(format_value, Mapping):
+        raise ValueError("Record format provenance is malformed")
+    validate_spell_name_provenance(format_value, state)
+    _validate_cast_window_versions(format_value, state)
+    _validate_mana_payment_versions(format_value, state)
+    _validate_effect_versions(format_value, state)
+    _validate_history_and_event_versions(format_value, state)
+    _validate_casting_and_lifecycle_versions(format_value, state)
+    _validate_transform_and_identity_versions(format_value, state)
+    _validate_combat_and_boundary_versions(format_value, state)
 
 
 __all__ = ["format_configuration", "format_state_versions", "validate_configuration",

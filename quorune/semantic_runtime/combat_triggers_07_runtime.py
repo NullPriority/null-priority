@@ -8,24 +8,57 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
-from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
-from .semantic_runtime_helpers_01 import shared_card_controller_0e92d43a as _card_controller
-from .semantic_runtime_helpers_01 import shared_card_owner_b8fc6491 as _card_owner
-from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_battlefield
-from .semantic_runtime_helpers_03 import shared_player_in_game_cf070c8a as _player_in_game
-from .semantic_runtime_helpers_01 import shared_resolve_card_db_d6935d21 as _resolve_card_db
-from .semantic_runtime_helpers_02 import shared_lookup_card_record_f7917812 as _lookup_card_record
-from .semantic_runtime_helpers_03 import shared_card_type_line_53d94f30 as _card_type_line
-from .semantic_runtime_helpers_03 import shared_is_creature_card_ae813483 as _is_creature_card
-from .semantic_runtime_helpers_03 import shared_card_printed_power_a656e297 as _card_printed_power
-from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_bd992ab6 as _ensure_annotations_list
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_e1f1ea9e as _ensure_stats_list
-from .semantic_runtime_helpers_03 import shared_log_event_70ad093b as _log_event
-from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
+from .context import (
+    SemanticNodeError,
+    shared_bind_versioned_actor_source,
+    shared_resolve_state_cards,
+    shared_resolve_state_player,
+)
+from .state_access import resolve_state as _resolve_state
+from .state_access import current_turn_sequence as _current_turn_sequence
+from .card_lookup import card_by_ref as _card_by_ref
+from .card_lookup import card_by_object_id_or_ref as _card_by_object_id_or_ref
+from .state_access import card_controller as _card_controller
+from .state_access import on_battlefield as _on_battlefield
+
+def _player_in_game(host_or_query: Any, seat: str) -> bool:
+    from .state_access import resolve_state as shared_resolve_state_87928090
+
+    state = shared_resolve_state_87928090(host_or_query)
+    players = getattr(state, "players", None) or {}
+    pstate = players.get(seat)
+    if pstate is None:
+        return False
+    return bool(getattr(pstate, "in_game", True))
+
+from .card_type_queries import card_type_line_card_ann_copied_attr as _card_type_line
+from .card_type_queries import is_creature_card_or_flag as _is_creature_card
+from .card_type_queries import lookup_card_record_with_attr as shared_lookup_card_record_f7917812
+
+def _card_printed_power(host_or_query: Any, card: Any) -> int:
+    raw = getattr(card, "power", None)
+    if raw is None:
+        annotations = getattr(card, "annotations", None)
+        if isinstance(annotations, Mapping):
+            raw = annotations.get("power")
+    if raw is None:
+        rec = shared_lookup_card_record_f7917812(host_or_query, card)
+        if rec is not None:
+            raw = getattr(rec, "power", None)
+    if raw is None:
+        return 0
+    if isinstance(raw, int) and not isinstance(raw, bool):
+        return raw
+    s = str(raw).strip()
+    if s.lstrip("-").isdigit():
+        return int(s)
+    return 0
+
+from .state_mutators import ensure_annotations_list as _ensure_annotations_list
+from .state_mutators import ensure_stats_list as _ensure_stats_list
+from .event_logging import log_event_main1 as _log_event
+from .effect_source_binding import shared_bind_actor_source_fields
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 
 # === p2_b3_25_runtime ===
@@ -66,44 +99,43 @@ P2_B3_25_OPS: frozenset[str] = frozenset({
 
 def _card_is_creature(host: Any, card: Any) -> bool:
     """Return True if a battlefield permanent is currently a creature."""
-    from ..characteristic_evaluation import type_parts
-
     public_query = getattr(host, "_public_object_query_result", None)
     if callable(public_query):
-        try:
-            result = public_query(card)
-            types = getattr(result, "types", None)
-            if types is not None:
-                return any(str(t).casefold() == "creature" for t in types)
-        except Exception:
-            pass
-    chars = getattr(card, "characteristics", None) or {}
+        vals = getattr(public_query(card), "types", None)
+        if vals is not None:
+            return "creature" in {str(v).casefold() for v in vals if v}
+    chars = getattr(card, "characteristics", None)
     if isinstance(chars, Mapping):
-        raw_types = chars.get("types")
-        if raw_types:
-            return any(str(t).casefold() == "creature" for t in raw_types)
+        raw = chars.get("types")
+        if raw:
+            return "creature" in {str(v).casefold() for v in raw if v}
         tl = str(chars.get("type_line") or "")
         if tl:
-            types, _, _ = type_parts(tl)
-            return any(str(t).casefold() == "creature" for t in types)
-    card_db = getattr(host, "card_db", None)
-    if card_db is not None and not getattr(card, "is_token", False):
-        rec = None
-        if hasattr(card_db, "lookup_by_oracle_id"):
-            rec = card_db.lookup_by_oracle_id(getattr(card, "oracle_id", ""))
-        if rec is None and hasattr(card_db, "lookup"):
+            return "creature" in {str(v).casefold() for v in type_parts(tl)[0] if v}
+    rec = None
+    if card is not None and not getattr(card, "is_token", False):
+        db = getattr(host, "card_db", None)
+        if db is not None:
+            oracle_id = getattr(card, "oracle_id", None)
             name = getattr(card, "printed_name", None) or getattr(card, "name", None)
-            if name:
+            for method_name, arg in (
+                ("lookup_by_oracle_id", str(oracle_id) if oracle_id else ""),
+                ("lookup", str(name) if name else ""),
+            ):
+                if not arg:
+                    continue
+                fn = getattr(db, method_name, None)
+                if not callable(fn):
+                    continue
                 try:
-                    rec = card_db.lookup(str(name))
+                    found = fn(arg)
+                    if found is not None:
+                        rec = found
+                        break
                 except Exception:
-                    rec = None
-        if rec is not None:
-            tl = str(getattr(rec, "type_line", "") or "")
-            if tl:
-                types, _, _ = type_parts(tl)
-                return any(str(t).casefold() == "creature" for t in types)
-    return False
+                    continue
+    tl = str(getattr(rec, "type_line", "") or "") if rec is not None else ""
+    return bool(tl) and "creature" in {str(v).casefold() for v in type_parts(tl)[0] if v}
 
 
 def _player_poison_count(state: Any, seat: str) -> int:
@@ -730,44 +762,25 @@ def _is_cat_creature(host_or_query: Any, card: Any) -> bool:
 
 def _move_card_safe(sink: Any, card: Any, destination: str) -> bool:
     """Move ``card`` to ``destination`` via ZoneTransitionOwner with fallback."""
-    state = _resolve_state(sink)
-    object_id = str(getattr(card, "object_id", "") or "")
-    if not object_id:
+    if card is None:
         return False
-    try:
-        from ..zone_transitions import ZoneTransitionOwner
-
-        owner = ZoneTransitionOwner(sink)
-        owner.move_card(object_id, destination)
-        return True
-    except Exception:
-        pass
-    old_zone = str(getattr(card, "zone", "") or "").lower()
-    card_owner = _card_owner(card)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(card_owner)
-    if pstate is not None:
-        zones = getattr(pstate, "zones", None)
-        if isinstance(zones, dict):
-            src_zone = zones.get(old_zone)
-            if isinstance(src_zone, list):
-                src_zone[:] = [
-                    x for x in src_zone if x != object_id and x != getattr(card, "ref", None)
-                ]
-            dst_zone = zones.get(destination)
-            if isinstance(dst_zone, list) and object_id not in dst_zone:
-                dst_zone.append(object_id)
-    card.zone = destination
-    if destination != "battlefield":
-        card.tapped = False
-    return True
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return False
+    return dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
+            object_id=oid,
+            destination=destination,
+            tapped=False if destination != "battlefield" else None,
+        ),
+    ).moved
 
 
 def _draw_cards_safe(sink: Any, seat: str, count: int) -> list[str]:
     """Draw ``count`` cards from ``seat``'s library to hand."""
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(seat)
+    state, pstate = shared_resolve_state_player(sink, seat, _resolve_state)
     if pstate is None or count <= 0:
         return []
     zones = getattr(pstate, "zones", None) or {}
@@ -910,9 +923,7 @@ def cleanup_arahbo_eot_effects(
 
 def can_pay_1gw(host_or_query: Any, seat: str) -> bool:
     """Return True if ``seat``'s mana pool can pay ``{1}{G}{W}``."""
-    state = _resolve_state(host_or_query)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(seat)
+    state, pstate = shared_resolve_state_player(host_or_query, seat, _resolve_state)
     if pstate is None:
         return False
     pool = getattr(pstate, "mana_pool", None)
@@ -967,8 +978,7 @@ def legal_cats_for_arahbo_eminence(
     source_ref: str = "",
 ) -> tuple[str, ...]:
     """Return refs of other Cat creatures on the battlefield controlled by ``controller``."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if not _on_battlefield(card):
@@ -1036,46 +1046,39 @@ P2_B4_37_INTENT_TYPES = (
 # Stack effect binder
 # ---------------------------------------------------------------------------
 
-def bind_p2_b4_37_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = str(raw_effect.get("op") or "")
-    if op not in P2_B4_37_OPS:
-        return None
-    if raw_effect.get("p2_b4_37_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b4_37_version for {op}")
+from .op_guarded_effect_binder import (
+    ContextField,
+    OpBindRule,
+    TargetFallback,
+    from_versioned_actor_source,
+    make_declarative_op_effect_binder,
+)
 
-    bound, controller, source_ref = shared_bind_actor_source_fields(host, item, raw_effect)
-
-    item_ctx = getattr(item, "context", None)
-    if isinstance(item_ctx, Mapping):
-        if op == PREDICT_OP:
-            if "target_player" not in bound and item_ctx.get("target_player"):
-                bound["target_player"] = str(item_ctx["target_player"])
-            if "chosen_name" not in bound and item_ctx.get("chosen_name"):
-                bound["chosen_name"] = str(item_ctx["chosen_name"])
-        elif op == ARAHBO_EMINENCE_OP:
-            if "target_ref" not in bound and item_ctx.get("target_ref"):
-                bound["target_ref"] = str(item_ctx["target_ref"])
-        elif op == ARAHBO_ATTACK_OP:
-            if "attacker_ref" not in bound and item_ctx.get("attacker_ref"):
-                bound["attacker_ref"] = str(item_ctx["attacker_ref"])
-            if "pay_mana" not in bound and "pay_mana" in item_ctx:
-                bound["pay_mana"] = bool(item_ctx["pay_mana"])
-            if "mana_already_paid" not in bound and item_ctx.get("mana_already_paid"):
-                bound["mana_already_paid"] = bool(item_ctx["mana_already_paid"])
-
-    targets = getattr(item, "targets", None)
-    if targets:
-        first_target = targets[0]
-        if op == PREDICT_OP and "target_player" not in bound and isinstance(first_target, str):
-            bound["target_player"] = first_target
-        elif op == ARAHBO_EMINENCE_OP and "target_ref" not in bound and isinstance(first_target, str):
-            bound["target_ref"] = first_target
-
-    return bound
+bind_p2_b4_37_effect = make_declarative_op_effect_binder(
+    P2_B4_37_OPS,
+    from_versioned_actor_source("p2_b4_37_version", shared_bind_actor_source_fields),
+    rules={
+        PREDICT_OP: OpBindRule(
+            context_fields=(
+                ContextField("target_player", when="truthy", coerce=str),
+                ContextField("chosen_name", when="truthy", coerce=str),
+            ),
+            target_fallback=TargetFallback("target_player"),
+        ),
+        ARAHBO_EMINENCE_OP: OpBindRule(
+            context_fields=(ContextField("target_ref", when="truthy", coerce=str),),
+            target_fallback=TargetFallback("target_ref"),
+        ),
+        ARAHBO_ATTACK_OP: OpBindRule(
+            context_fields=(
+                ContextField("attacker_ref", when="truthy", coerce=str),
+                ContextField("pay_mana", coerce=bool),
+                ContextField("mana_already_paid", when="truthy", coerce=bool),
+            ),
+        ),
+    },
+    coerce_op_str=True,
+)
 
 
 # ---------------------------------------------------------------------------

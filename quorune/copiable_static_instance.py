@@ -6,7 +6,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 from .ability_fragment_primitives import AbilityFragmentError
-import _quorune_rules_native as _native_codecs
+from .native_rules import native as _native_codecs
 
 
 

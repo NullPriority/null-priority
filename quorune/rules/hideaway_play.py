@@ -16,6 +16,7 @@ from ..public_characteristic_aggregate_model import CONTROLLED_CREATURES_POWER_Q
 from ..public_characteristic_aggregates import current_public_characteristic_aggregate
 from ..zone_object_state import face_down_exile_viewers
 from .effect_shape_walkers import nested_effects
+from .rdup_5_common import controller_upkeep_condition, is_closed_typed_program
 
 
 def linked_spell_producer(program, *, marked):
@@ -66,10 +67,7 @@ HIDEAWAY_GRAVEYARD_CAPABILITIES = (
 
 _GRAVEYARD_MILL_EFFECT = {"op": "offer_optional_effect", "player": "$controller",
                           "effects": [{"op": "mill", "player": "$controller", "count": 3}]}
-_GRAVEYARD_UPKEEP_CONDITION = {"all": [
-    {"field": "player", "op": "eq", "value": "$source.controller"},
-    {"field": "step", "op": "eq", "value": "upkeep"},
-]}
+_GRAVEYARD_UPKEEP_CONDITION = controller_upkeep_condition()
 
 
 def hideaway_graveyard_trigger_capabilities(*, effects, target_schema, active_zone, event, event_condition):
@@ -108,6 +106,10 @@ def hideaway_play_activation_capabilities(*, effects, target_schema, active_zone
 
 
 def hideaway_play_program_dependencies(program):
+    from .concealed_linked_cast import dependencies
+
+    if required := dependencies(program):
+        return required
     effects = tuple(effect for effect in nested_effects((program.effects, program.handlers))
                     if effect.get("op") == HIDEAWAY_PLAY_OPERATION)
     if not effects and HIDEAWAY_DAMAGE_MECHANIC in program.coverage:
@@ -146,11 +148,7 @@ def hideaway_play_program_dependencies(program):
 
 
 def is_closed_hideaway_play_program(program):
-    try:
-        required = hideaway_play_program_dependencies(program)
-    except (TypeError, ValueError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_typed_program(hideaway_play_program_dependencies, program)
 
 
 def validate_hideaway_card_pair(abilities):
@@ -166,7 +164,10 @@ def validate_hideaway_card_pair(abilities):
                 or any(hideaway_play_program_dependencies(p) for p in abilities if p not in consumers)):
             raise ValueError("Free casts require one matching graveyard exile activation")
         return
-    if not any(hideaway_play_program_dependencies(program) for program in abilities):
+    from ..concealed_linked_cast_model import CONCEALED_CAPABILITY
+
+    if not any(required and CONCEALED_CAPABILITY not in required
+               for required in map(hideaway_play_program_dependencies, abilities)):
         return
     if sum(bool(hideaway_selection_program_dependencies(program)) for program in abilities) != 1:
         raise ValueError("The linked play requires the original single Hideaway keyword")
@@ -179,6 +180,10 @@ def _resolving_hideaway_source(host, item, actor):
     program = host.semantics.get(item.semantic_key)
     if (program is None or not host.semantic_program_is_current_trusted(program)
             or not is_closed_hideaway_play_program(program)):
+        return None
+    from ..concealed_linked_cast_model import CONCEALED_CAPABILITY
+
+    if CONCEALED_CAPABILITY in program.capability_dependencies:
         return None
     is_graveyard_trigger = program.provenance.get("template_id") == HIDEAWAY_GRAVEYARD_TEMPLATE
     allowed_kinds = {"triggered_ability", "triggered_ability_copy"} if is_graveyard_trigger else {"activated_ability"}

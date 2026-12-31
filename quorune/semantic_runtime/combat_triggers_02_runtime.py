@@ -11,13 +11,18 @@ from .context import card_has_semantic_capability, ReadOnlyHandlerContext, Seman
 from .intents import IntentPlan
 from . import parley
 from ..characteristic_evaluation import type_parts
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
-from .semantic_runtime_helpers_01 import shared_effective_card_data_0d486ff2 as _effective_card_data
-from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
-from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
+from .state_access import resolve_state as _resolve_state
+from .state_access import current_turn_sequence as _current_turn_sequence
+from .effect_source_binding import (
+    resolve_item_controller_source_and_turn as shared_resolve_item_controller_source_and_turn,
+)
+from .card_lookup import card_by_object_id_or_ref as _card_by_object_id_or_ref
+from .card_type_queries import effective_card_data as _effective_card_data
+from .event_logging import log_sink_event as _log_event
+from .stack_item_queries import require_current_resolving_item as _require_current_resolving_item
+from ..target_predicates import battlefield_creature_refs_from_zone
+from ..object_query import is_battlefield_creature
+from .op_guarded_effect_binder import make_op_dispatch_binder
 
 
 # === p2_b2_04_runtime ===
@@ -197,23 +202,6 @@ def _apnap_active_seats(host: Any) -> tuple[str, ...]:
 # ---------------------------------------------------------------------------
 # Occurrence binders (invoked from stack_effect_binding.py)
 # ---------------------------------------------------------------------------
-
-
-def bind_p2_b2_04_effect(host: Any, item: Any, raw_effect: Mapping[str, Any]) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op == IMMORTAL_OBLIGATION_OP:
-        return bind_immortal_obligation(host, item, raw_effect)
-    if op == parley.COUNTER_OP:
-        return parley.bind_counter_trigger(item, raw_effect)
-    if op == INNOCUOUS_PARLEY_OP:
-        return bind_innocuous_researcher_parley(host, item, raw_effect)
-    if op == INNOCUOUS_END_STEP_OP:
-        return bind_innocuous_researcher_end_step(host, item, raw_effect)
-    if op == KAUST_DAMAGE_OP:
-        return bind_kaust_combat_damage_draw(host, item, raw_effect)
-    if op == KAUST_TURN_UP_OP:
-        return bind_kaust_turn_face_up(host, item, raw_effect)
-    return None
 
 
 def bind_immortal_obligation(host: Any, item: Any, raw_effect: Mapping[str, Any]) -> dict[str, Any]:
@@ -827,10 +815,8 @@ P2_B5_35_OPS: frozenset[str] = frozenset(
 def _card_has_type(host_or_query: Any, card: Any, card_type: str) -> bool:
     if card is None:
         return False
-    data = _effective_card_data(host_or_query, card)
-    type_line = str(data.get("type_line") or getattr(card, "type_line", "") or "")
-    types, _subtypes, _supertypes = type_parts(type_line)
-    return card_type.lower() in types
+    tl = str(_effective_card_data(host_or_query, card).get("type_line") or getattr(card, "type_line", "") or "")
+    return bool(tl) and card_type.lower() in type_parts(tl)[0]
 
 
 def _card_has_subtype(host_or_query: Any, card: Any, subtype: str) -> bool:
@@ -851,11 +837,7 @@ def _card_is_mutant(host_or_query: Any, card: Any) -> bool:
 
 
 def _is_legal_battlefield_creature(host_or_query: Any, card: Any) -> bool:
-    if card is None:
-        return False
-    if getattr(card, "zone", None) != "battlefield":
-        return False
-    return _card_is_creature(host_or_query, card)
+    return is_battlefield_creature(host_or_query, card, is_creature_fn=_card_is_creature)
 
 
 def _numeric_power(host_or_query: Any, card: Any) -> int:
@@ -867,17 +849,24 @@ def _numeric_power(host_or_query: Any, card: Any) -> int:
             pass
     data = _effective_card_data(host_or_query, card)
     raw = data.get("power")
-    base = 0
-    if isinstance(raw, (int, float)) and not isinstance(raw, bool):
+    base: int | None = None
+    if isinstance(raw, float) and not isinstance(raw, bool):
         base = int(raw)
+    elif isinstance(raw, int) and not isinstance(raw, bool):
+        base = raw
     elif isinstance(raw, str):
-        stripped = raw.strip()
-        if stripped.lstrip("-").isdigit():
-            base = int(stripped)
+        text = raw.strip()
+        if text.lstrip("-").isdigit():
+            base = int(text)
     counters = getattr(card, "counters", None) or {}
-    plus = int(counters.get("+1/+1", 0) or 0)
-    minus = int(counters.get("-1/-1", 0) or 0)
-    return base + plus - minus
+    delta = 0
+    if isinstance(counters, Mapping):
+        plus = counters.get("+1/+1", 0)
+        minus = counters.get("-1/-1", 0)
+        delta = (int(plus or 0) if not isinstance(plus, bool) else 0) - (
+            int(minus or 0) if not isinstance(minus, bool) else 0
+        )
+    return (0 if base is None else base) + delta
 
 
 def _is_creature_attacking(host_or_query: Any, card: Any) -> bool:
@@ -922,15 +911,9 @@ def _add_plus_one_counter(card: Any, count: int = 1) -> int:
 
 def legal_creatures_on_battlefield(host_or_query: Any) -> tuple[str, ...]:
     """Return sorted refs of all creatures currently on any battlefield."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs: list[str] = []
-    for player in getattr(state, "players", {}).values():
-        for oid in player.zones.get("battlefield", ()):
-            card = cards.get(oid)
-            if card is not None and _card_is_creature(host_or_query, card):
-                refs.append(str(card.ref))
-    return tuple(sorted(set(refs)))
+    return battlefield_creature_refs_from_zone(
+        host_or_query, is_creature_fn=_card_is_creature,
+    )
 
 
 def is_other_mutant_entered_for_x23(
@@ -1027,12 +1010,9 @@ def bind_p2_b5_35_effect(
     op = str(raw_effect.get("op") or "")
     if op not in P2_B5_35_OPS:
         return None
-    controller = str(getattr(item, "controller", "") or raw_effect.get("player") or "")
-    source_oid = str(getattr(item, "source_object_id", "") or "")
-    state = _resolve_state(host)
-    source_card = (getattr(state, "cards", None) or {}).get(source_oid)
-    source_ref = str(getattr(source_card, "ref", "") or raw_effect.get("source_ref") or source_oid)
-    turn_seq = _current_turn_sequence(host)
+    controller, _source_oid, _source_card, source_ref, turn_seq = shared_resolve_item_controller_source_and_turn(
+        host, item, raw_effect, resolve_state_fn=_resolve_state, turn_seq_fn=_current_turn_sequence
+    )
 
     if op == WISECRACK_OP:
         return {
@@ -1328,3 +1308,17 @@ __all__ = [
     "immortal_obligation_block_prohibits",
     "source_was_turned_face_up_this_turn",
 ]
+
+
+bind_p2_b2_04_effect = make_op_dispatch_binder(
+    {
+        IMMORTAL_OBLIGATION_OP: bind_immortal_obligation,
+        parley.COUNTER_OP: lambda _host, item, raw_effect: parley.bind_counter_trigger(
+            item, raw_effect
+        ),
+        INNOCUOUS_PARLEY_OP: bind_innocuous_researcher_parley,
+        INNOCUOUS_END_STEP_OP: bind_innocuous_researcher_end_step,
+        KAUST_DAMAGE_OP: bind_kaust_combat_damage_draw,
+        KAUST_TURN_UP_OP: bind_kaust_turn_face_up,
+    }
+)

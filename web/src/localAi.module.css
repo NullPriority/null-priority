@@ -1,0 +1,244 @@
+.demo { max-width: 81rem; margin: auto; padding: clamp(1rem, 3vw, 2.5rem); }
+.demo header, .intro, .modes, .seat { display: flex; align-items: center; gap: .8rem; }
+.demo header { margin-bottom: 1.6rem; color: var(--accent); font: 1.22rem Georgia, serif; }
+.demo header img { width: 2.25rem; height: 2.25rem; }
+.demo header button { margin-inline-start: auto; font: 600 .85rem system-ui; }
+.demo button, .assign button { text-transform: none; letter-spacing: normal; font-size: .9rem; }
+.intro { justify-content: space-between; flex-wrap: wrap; margin-bottom: 1.7rem; }
+.intro h1 { font-size: clamp(2rem, 3.6vw, 3.2rem); line-height: 1.08; margin: 0 0 .5rem; }
+.demo p { margin: 0; color: var(--muted); font-size: .92rem; line-height: 1.45; }
+.demo h2 { margin: 0 0 .8rem; font-size: 1.45rem; }
+.modes { gap: .25rem; background: var(--canvas); padding: .25rem; border-radius: .7rem; border: 1px solid var(--line); }
+.modes button { padding: .75rem .95rem; white-space: nowrap; }
+.modes button[aria-pressed=false] { background: transparent; color: var(--muted); border-color: transparent; }
+.modes button[aria-pressed=false]:hover:not(:disabled) { background: var(--surface-soft); color: var(--ink); }
+
+.layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(21rem, 29vw, 24rem);
+  align-items: start;
+  gap: clamp(1rem, 2.5vw, 2.5rem);
+}
+.gallery { display: grid; gap: .85rem; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.seat small {
+  text-transform: uppercase;
+  letter-spacing: .12em;
+  color: var(--accent);
+  font-size: .67rem;
+  font-weight: 700;
+}
+.list { margin: 1.1rem 0; }
+.list summary, .assign summary { cursor: pointer; width: fit-content; color: var(--accent); font-weight: 650; font-size: .9rem; }
+.list p { margin: 1rem 0 .5rem; }
+.list pre { max-height: 20rem; overflow: auto; white-space: pre-wrap; padding: 1rem; background: var(--canvas); }
+
+.table {
+  display: grid;
+  gap: .8rem;
+  min-width: 0;
+  padding: 1.25rem;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+.table h2 { display: flex; justify-content: space-between; align-items: baseline; margin: 0; }
+.table h2 small { font: 500 .8rem system-ui; color: var(--muted); }
+.launch { display: grid; gap: .6rem; }
+.table fieldset, .assign fieldset {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: end;
+  gap: 1rem;
+  min-width: 0;
+  margin: 0;
+  border: 0;
+  padding: 0;
+}
+.table fieldset { border-block-start: 1px solid var(--line); padding-block: .85rem .3rem; }
+.table :is(input, select), .assign :is(input, select, textarea) {
+  padding: .65rem;
+  font: 500 .88rem/1.2 system-ui;
+  min-width: 0;
+  letter-spacing: normal;
+}
+.seat b { border: 1px solid var(--line-strong); border-radius: 50%; flex: 0 0 2rem; text-align: center; line-height: 2rem; color: var(--muted); }
+.seat > :last-child { min-width: 0; flex: 1; display: grid; gap: .25rem; overflow-wrap: anywhere; }
+.seat strong { font-size: .93rem; }
+.table p { font-size: .82rem; }
+.table [role=status] { color: var(--accent); }
+.demo [role=alert] { color: var(--danger); }
+.demo .table button { width: 100%; min-height: 2.6rem; }
+.assign { min-width: 0; border-radius: var(--radius); background: var(--surface); border: 1px solid var(--line); padding: .8rem 1rem; }
+.assign fieldset { margin-top: 1rem; }
+/* The human deck submit bar must not float over the open AI seat form. */
+:global(.room-shell):has(.assign[open]) :global(.classic-room-workspace .room-action-bar) {
+  position: static;
+}
+.fields { display: grid; gap: .8rem; align-items: end; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); }
+.assign p { margin: 0; }
+.assign small { font-weight: 450; text-transform: none; letter-spacing: normal; font-size: .8rem; }
+.assign button[type=submit] { justify-self: start; }
+
+.difficulty { min-width: 0; display: grid; gap: .35rem; }
+.table .difficulty { padding-block-end: .55rem; border-bottom: 1px solid var(--line); }
+.assign .difficulty { width: min(100%, 24rem); }
+.levelHeading { display: flex; justify-content: space-between; align-items: baseline; gap: .4rem; }
+.levelHeading label { color: var(--ink); }
+.levelHeading > span { color: var(--muted); font-size: .75rem; }
+.difficulty p { color: var(--muted); font-size: .8rem; line-height: 1.35; text-wrap: balance; }
+.preview {
+  display: inline-block;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 11%, transparent);
+  border-radius: .28rem;
+  padding: 0 .35em;
+  font-size: .94em;
+  font-weight: 700;
+}
+.table .difficulty p { min-height: 1.35em; }
+.scale {
+  /* The sidebar can be narrow on a wide screen. Size every full name
+     against the actual five-stop track, including wider fallback fonts. */
+  container-type: inline-size;
+  margin-inline: -.45rem;
+  --stop-width: calc(100% / var(--steps));
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(var(--steps), minmax(0, 1fr));
+  min-height: 46px;
+  border-radius: var(--radius-sm);
+}
+.scale::before {
+  content: "";
+  position: absolute;
+  inset: 13px calc(var(--stop-width) / 2) auto;
+  height: 2px;
+  background: linear-gradient(to right, var(--accent) var(--progress), var(--line-strong) var(--progress));
+}
+.scale > span {
+  position: relative;
+  align-self: start;
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  padding-top: 2px;
+  color: var(--muted);
+  font-size: clamp(.6rem, 3.4cqi, .76rem);
+  letter-spacing: -.02em;
+  font-weight: 500;
+}
+.scale b {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 1px solid var(--line-strong);
+  border-radius: 50%;
+  background: var(--canvas);
+}
+.scale > span[data-active] { color: var(--accent); font-weight: 750; }
+.scale > span[data-active] b {
+  color: var(--accent-ink);
+  background: var(--accent);
+  border-color: var(--accent-strong);
+  box-shadow: 0 0 0 3px var(--surface), 0 0 0 4px var(--accent);
+}
+/* The native range owns pointer, touch and keyboard interaction. Its invisible
+   thumb spans one stop, so the dial and its label share the same hit target. */
+.difficulty .scale input[type=range] {
+  appearance: none;
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.scale input::-webkit-slider-thumb { appearance: none; width: var(--stop-width); height: 46px; }
+.scale input::-moz-range-thumb { width: var(--stop-width); height: 46px; }
+.scale:has(:focus-visible) { outline: 2px solid var(--focus); outline-offset: 3px; }
+.scale:has(:disabled) { opacity: .65; }
+.difficulty .scale input:disabled { cursor: not-allowed; }
+@media (forced-colors: active) {
+  .scale > span[data-active] b { color: HighlightText; background: Highlight; forced-color-adjust: none; }
+  .scale:has(:focus-visible) { outline-color: Highlight; }
+}
+
+@media (min-width: 51rem) and (max-height: 50rem) {
+  .demo { padding-block: 1rem; }
+  .demo header { margin-bottom: .8rem; }
+  .intro { margin-bottom: 1rem; }
+  .intro h1 { font-size: 2.45rem; }
+  .table { padding-block: 1rem; gap: .65rem; }
+  .table fieldset { gap: .55rem; padding-block: .6rem .2rem; }
+  .table[data-pod] .aiRole { display: none; }
+}
+@media (max-width: 65rem) {
+  .gallery { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .intro h1 { font-size: 1.8rem; }
+}
+@media (max-width: 51rem) {
+  .demo { padding-bottom: calc(6rem + env(safe-area-inset-bottom)); }
+  .demo :is(button, input, select) { scroll-margin-block-end: 6rem; }
+  .launch {
+    position: fixed;
+    z-index: 2;
+    inset: auto 0 0;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding: .7rem 1rem calc(.7rem + env(safe-area-inset-bottom));
+    background: var(--canvas);
+    border-top: 1px solid var(--line);
+    box-shadow: 0 -.5rem 1rem #0003;
+  }
+  .launch p, .launch button:only-of-type { grid-column: 1 / -1; }
+  .launch [role=alert] { max-height: 25dvh; overflow: auto; overflow-wrap: anywhere; }
+  .demo .launch button { min-height: 44px; padding: .6rem .4rem; font-size: .82rem; }
+  .layout { grid-template-columns: minmax(0, 1fr); gap: .3rem; }
+  .intro { margin-bottom: .75rem; gap: .55rem; }
+  .intro h1 { font-size: clamp(1.25rem, 6.3vw, 2rem); margin-bottom: .25rem; }
+  .intro p { font-size: .84rem; }
+  .demo header { margin-bottom: .75rem; }
+  .demo h2 { margin-bottom: .4rem; font-size: 1.25rem; }
+  .modes { width: 100%; }
+  .modes button { flex: 1; font-size: .83rem; padding-inline: .25rem; }
+  .gallery {
+    display: flex;
+    overflow-x: auto;
+    scroll-snap-type: x proximity;
+    scroll-padding: .3rem;
+    padding: .35rem;
+    margin-inline: -.35rem;
+    scrollbar-color: var(--line-strong) transparent;
+  }
+  .gallery > button { flex: 0 0 min(13rem, 68vw); scroll-snap-align: start; }
+  .list { margin: .65rem 0 1rem; }
+  .table { padding: 1rem; }
+  .table .difficulty { padding-bottom: .4rem; }
+  .table .difficulty p { min-height: 2.7em; }
+  .table h2 { margin-bottom: 0; }
+  .table fieldset { padding-top: .55rem; }
+}
+@media (max-width: 24rem) {
+  .demo header { gap: .5rem; font-size: 1rem; }
+  .demo header button { padding: .6rem; font-size: .8rem; }
+  .seat { gap: .45rem; }
+  .seat b { flex-basis: 1.75rem; line-height: 1.75rem; }
+  .table { padding: .75rem; }
+  .table select { padding-inline: .5rem; font-size: .82rem; }
+}
+@media (max-width: 51rem) and (max-height: 760px) {
+  .demo header, .intro { margin-bottom: .5rem; }
+  .demo h2 { font-size: 1.1rem; }
+  .list { margin: .45rem 0 .65rem; }
+  .table { padding: .75rem; }
+}
+
+.demo[data-embedded] { width: 100%; min-width: 0; padding-inline: 0; padding-top: 0; }
+@media (max-width: 780px) {
+  .demo[data-embedded] .launch { bottom: var(--bot-nav-height, 0px); }
+}

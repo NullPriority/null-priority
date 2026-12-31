@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.carddb import CardDatabase
 import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
@@ -8,7 +9,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from inherited_composition_fixture import InheritedNativeFixture
+from inherited_composition_fixture import InheritedNativeFixture, SelectedCatalogFixture
 from quorune.fixed_effect_payment import FixedEffectPaymentSpec
 from quorune.object_predicate import ObjectQuerySpec
 from quorune.object_query import ObjectQueryResult
@@ -23,6 +24,7 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.fixed_effect_payment_shapes import fixed_effect_payment_node_capabilities
 from native_database_fixture import native_database_teardown
+from fixture_db_support import attach_fixture_db_deck
 
 
 def source_row(**changes):
@@ -257,8 +259,6 @@ class SourceMaintenanceActionTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         from common import ROOT
-        from quorune.carddb import CardDatabase
-        from quorune.deck import DeckDefinition, DeckEntry
         from scripts.build_test_database import build_fixture_database
         cls.temporary = tempfile.TemporaryDirectory()
         path = Path(cls.temporary.name) / 'maintenance.sqlite3'
@@ -268,11 +268,14 @@ class SourceMaintenanceActionTests(unittest.TestCase):
             ROOT / 'tests/fixtures/source-maintenance-cards.json',
         ], path)
         cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Maintenance deck', [
-            DeckEntry('Generic Payment Commander', 1, 'commander'),
-            DeckEntry('Generic Payment Plains', 30),
-        ], ['Generic Payment Commander'])
+        attach_fixture_db_deck(
+            cls,
+            path,
+            'Maintenance deck',
+            commander='Generic Payment Commander',
+            land='Generic Payment Plains',
+            db=cls.db,
+        )
 
     tearDownClass = native_database_teardown()
 
@@ -522,19 +525,20 @@ class RequiredCreatureSourceFallbackTests(InheritedNativeFixture, unittest.TestC
     @classmethod
     def setUpClass(cls):
         from common import ROOT
-        from quorune.carddb import CardDatabase
-        from quorune.deck import DeckDefinition, DeckEntry
         from scripts.build_test_database import build_fixture_database
 
         cls.temporary = tempfile.TemporaryDirectory()
         path = Path(cls.temporary.name) / "mandatory-creature-fallback.sqlite3"
         build_fixture_database([ROOT / "tests/fixtures/mandatory-creature-source-fallback-cards.json"], path)
         cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Required creature sacrifice", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+        attach_fixture_db_deck(
+            cls,
+            path,
+            'Required creature sacrifice',
+            commander='Isamaru, Hound of Konda',
+            land='Plains',
+            db=cls.db,
+        )
 
     def monument(self, game, *, seat="A"):
         card = self.add(game.engine, "Eldrazi Monument", seat=seat)
@@ -715,3 +719,130 @@ class RequiredCreatureSourceFallbackTests(InheritedNativeFixture, unittest.TestC
             with self.subTest(wording=wording):
                 changed = replace(record, oracle_text=record.oracle_text.replace("sacrifice a creature", wording))
                 self.assertTrue(compile_oracle_card(changed, capability_registry=self.registry).material_residuals)
+
+
+class AttackMaintenanceTests(SelectedCatalogFixture, unittest.TestCase):
+    command = RequiredCreatureSourceFallbackTests.command
+
+    def setUp(self):
+        self.use_selected_catalog()
+
+    def test_attack_maintenance_binds_only_the_attacking_source_and_one_island(self):
+        record = self.db.by_oracle_id("9542bd7f-bb99-4b59-a4e3-b88ed9f798bf")
+        self.assertEqual("Thing from the Deep", record.name)
+        ir = compile_oracle_card(record, capability_registry=self.registry, capability_profile="commander_review")
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        node, = ir.faces[0].nodes
+        self.assertEqual(record.oracle_text, record.oracle_text[node.span.start:node.span.end])
+        self.assertEqual(("creature.attacks", "battlefield"), (node.event, node.active_zone))
+        self.assertEqual({"field": "card", "op": "eq", "value": "$source.ref"}, node.event_condition)
+        self.assertIsNone(node.target_schema)
+        effect, = node.effects
+        self.assertEqual(("$controller", "$source.zone_object"), (effect["player"], effect["source"]))
+        payment = SourceMaintenanceSpec.from_effect(effect).payment
+        self.assertEqual(("sacrifice", 1, False), (payment.kind, payment.amount, payment.mandatory))
+        self.assertEqual(("island",), payment.predicate.subtypes_all)
+        self.assertEqual("$controller", payment.predicate.controller)
+        self.assertIn("trigger.source.fixed_maintenance", node.capability_dependencies)
+        for before, after in (("this creature", "another creature"), ("attacks", "blocks"),
+                              ("sacrifice it", "sacrifice an artifact"), ("an Island", "an Island or pay {1}")):
+            with self.subTest(change=after):
+                self.assertIsNone(source_maintenance_template(
+                    record.oracle_text.replace(before, after), card_name=record.name))
+
+    def attack_with_maintenance(self, game, source):
+        source.acquired_control_turn_count = -1
+        game.state.config.semantic_policy = "trusted_only"
+        scenario.prepare_checkpoint(self, game, source, mana={})
+        program, = game.engine.semantics.programs_for_oracle(source.oracle_id)
+        self.assertTrue(game.engine.semantic_program_is_current_trusted(program))
+        self.attack(game, [(source, "B")])
+        trigger, = game.state.stack
+        self.assertEqual((source.object_id, "A", []), (trigger.source_object_id, trigger.controller, trigger.targets))
+        self.assertEqual(source.logical_object_id, trigger.context["source_logical_object_id"])
+        self.assertEqual("battlefield", game.state.cards[source.object_id].zone)
+
+    def assert_island_offer(self, game, eligible):
+        pending = self.resolve(game)
+        self.assertEqual(("semantic.choice", ["A"]), (pending.kind, pending.actors))
+        action, = game.packet("pilot:A", full=True)["decision"]["legal_actions"]
+        schema = action["choice_schema"]
+        self.assertEqual(("cards", 0, int(bool(eligible)), True),
+                         (schema["field"], schema["minimum"], schema["maximum"], schema["optional"]))
+        self.assertEqual(set(eligible), set(schema["legal_refs"]))
+        self.assertIsNone(game.packet("pilot:B", full=True)["decision"])
+
+    def test_attack_maintenance_pays_one_controlled_island_or_sacrifices_only_the_attacker(self):
+        for index, mode in enumerate(("tapped", "dual", "decline", "unavailable")):
+            with self.subTest(mode=mode):
+                game = self.session(50831100 + index)
+                source = self.add(game.engine, "Thing from the Deep")
+                idle = self.add(game.engine, "Thing from the Deep", ref="other-leviathan")
+                foreign = self.add(game.engine, "Island", seat="B", ref="opposing-island")
+                plain = self.add(game.engine, "Plains")
+                hidden = self.add(game.engine, "Island", seat="C", zone="hand", ref="unrelated-private-island")
+                islands = []
+                if mode != "unavailable":
+                    islands = [self.add(game.engine, name) for name in ("Island", "Tropical Island")]
+                    islands[0].tapped = True
+                self.attack_with_maintenance(game, source)
+                self.assert_island_offer(game, [card.ref for card in islands])
+                for principal in ("pilot:A", "pilot:B", "pilot:D", "spectator"):
+                    self.assertNotIn(hidden.ref, str(game.packet(principal, full=True)))
+                for wrong in (source, foreign, plain, hidden):
+                    self.command(game, {"cards": [wrong.ref]}, accepted=False)
+                if islands:
+                    self.command(game, {"cards": [card.ref for card in islands]}, accepted=False)
+                    self.command(game, {"cards": [islands[0].ref]}, seat="B", accepted=False)
+                game = self.replay(game, load=True)
+                chosen = dict(zip(("tapped", "dual"), islands)).get(mode)
+                self.command(game, {"cards": [chosen.ref] if chosen else []})
+                self.assertIsNone(self.resolve(game))
+                sacrificed = chosen or source
+                self.assertEqual("graveyard", game.state.cards[sacrificed.object_id].zone)
+                for card in (source, idle, foreign, plain, *islands):
+                    if card is not sacrificed:
+                        self.assertEqual("battlefield", game.state.cards[card.object_id].zone)
+                self.replay(game, load=True)
+
+    def test_attack_maintenance_does_not_trigger_on_entry_another_attack_or_blocking(self):
+        game = self.session(50831104)
+        source = self.add(game.engine, "Thing from the Deep", zone="hand")
+        blocker = self.add(game.engine, "Thing from the Deep", seat="B", ref="defending-leviathan")
+        attacker = self.add(game.engine, "Grizzly Bears")
+        attacker.acquired_control_turn_count = -1
+        scenario.prepare_checkpoint(self, game, source, blocker, mana={"C": 6, "U": 3})
+        self.cast(game, "A", source)
+        self.resolve_top(game)
+        self.assertEqual("battlefield", game.state.cards[source.object_id].zone)
+        self.assertFalse(game.state.stack)
+        self.attack(game, [(attacker, "B")])
+        self.assertFalse(game.state.stack)
+        self.until(game, lambda s: s.state.pending_decision.kind == "combat.blockers")
+        scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "block", "blocks": {blocker.ref: attacker.ref}})
+        self.assertEqual([blocker.object_id], game.state.combat.blockers[attacker.object_id])
+        self.assertFalse(game.state.stack)
+        self.replay(game, load=True)
+
+    def test_attack_maintenance_original_source_leaves_or_returns_before_the_choice(self):
+        for index, name in enumerate(("Unsummon", "Cloudshift")):
+            with self.subTest(response=name):
+                game = self.session(50831105 + index)
+                source = self.add(game.engine, "Thing from the Deep")
+                island = self.add(game.engine, "Island")
+                self.add(game.engine, "Plains")
+                response = self.add(game.engine, name, zone="hand")
+                self.assert_closed(game, response)
+                original = source.logical_object_id
+                self.attack_with_maintenance(game, source)
+                self.cast(game, "A", response, [source.ref])
+                self.resolve_top(game)
+                self.assertNotEqual(original, game.state.cards[source.object_id].logical_object_id)
+                self.assert_island_offer(game, [island.ref])
+                game = self.replay(game, load=True)
+                self.command(game, {"cards": []})
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual("hand" if name == "Unsummon" else "battlefield",
+                                 game.state.cards[source.object_id].zone)
+                self.assertEqual("battlefield", game.state.cards[island.object_id].zone)
+                self.replay(game, load=True)

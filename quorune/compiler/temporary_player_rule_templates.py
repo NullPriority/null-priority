@@ -85,6 +85,11 @@ _CAST_TIMING_SCOPES = {
 def _temporary_cast_timing_template(text):
     material = " ".join(text.casefold().split()).removesuffix(" (it can be cast any time you could cast an instant.)")
     material = material.removesuffix(".")
+    if material == "the next spell of the chosen type you cast this turn can be cast as though it had flash":
+        from ..rules.temporary_cast_timing import chosen_type_timing_instruction
+
+        return ("temporary-controller-cast-timing-v3", (chosen_type_timing_instruction(),), None,
+                (TEMPORARY_CAST_TIMING_MECHANIC,))
     version = 1
     if material == "until your next turn, you may cast sorcery spells as though they had flash":
         from ..rules.temporary_cast_timing import NEXT_TURN_SORCERY_TIMING_VERSION

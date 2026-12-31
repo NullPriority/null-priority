@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import native_database_fixture as native_fixture
 import scenario_protocol_fixture as scenario
-import copy
 from functools import partial
 import json
 from pathlib import Path
@@ -10,8 +9,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from common import reset_rules_fixture_session
-from common import DB_PATH, ROOT, keep_all, load_assets, make_session
+from common import DB_PATH, assert_fixture_replays, load_assets
 from common import minimal_card_record
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.adapters import compile_card_program
@@ -42,6 +40,8 @@ from quorune.rules.closed_effect_program_shapes import (
     closed_effect_program_node_capabilities,
 )
 from native_database_fixture import native_database_teardown
+from stack_item_support import make_rules_fixture_session
+from engine_advance_support import reset_session_checkpoint_and_logs, start_precombat_main
 
 
 _COMPLETE_CARD_LOWER_BOUND = (
@@ -333,6 +333,37 @@ class ClosedEffectProgramCompilerTests(unittest.TestCase):
                 self.assertTrue(closed)
                 self.assertTrue(
                     all(not program.requires_arbiter for program in closed)
+                )
+
+    def test_closed_components_require_an_explicit_damage_source(self):
+        compile_component = partial(
+            _reviewed_atomic_effect_template, card_name="Subject Boundary Fixture",
+            source_is_permanent=True, source_card_types=("creature",),
+        )
+        grant = "This creature gains islandwalk until end of turn"
+        damage = "deals 3 damage to you."
+        for text in (
+            f"{grant} and {damage}",
+            f"{grant}. {damage}",
+            f"{grant}, then {damage}",
+            f"{grant} and deals 3 damage to target opponent.",
+            f"Target creature gains islandwalk until end of turn and {damage}",
+        ):
+            with self.subTest(text=text):
+                self.assertIsNone(closed_effect_program_template(text, compile_component=compile_component))
+        for text in (f"{grant} and this creature {damage}", f"{grant}. This creature {damage}"):
+            with self.subTest(text=text):
+                program = closed_effect_program_template(text, compile_component=compile_component)
+                self.assertIsNotNone(program)
+                self.assertEqual((1, 1), program.component_effect_counts)
+                self.assertIsNone(program.target_schema)
+                grant_effect, damage_effect = program.effects
+                self.assertEqual("apply_source_characteristics_until_end_of_turn", grant_effect["op"])
+                self.assertEqual("$source.zone_object", grant_effect["card"])
+                self.assertEqual(["Islandwalk"], grant_effect["keywords"])
+                self.assertEqual(
+                    {"op": "damage", "source": "$source", "target": "$controller", "amount": 3},
+                    damage_effect,
                 )
 
     def test_parser_shape_and_compiler_fail_closed(self):
@@ -711,20 +742,10 @@ class ClosedEffectProgramRuntimeTests(unittest.TestCase):
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def session_with_card(self, card_name: str, *, players: int, seed: int):
-        deck = copy.deepcopy(self.mishra)
-        next(
-            entry for entry in deck.entries if entry.board == "mainboard"
-        ).name = card_name
-        session = make_session(
-            self.db,
-            deck,
-            self.zimone,
-            players=players,
-            seed=seed,
-            auto_pass_empty=False,
+        return make_rules_fixture_session(
+            self.db, self.mishra, self.zimone, players=players, seed=seed,
+            reset_mode="base", card_override=card_name,
         )
-        keep_all(session)
-        return reset_rules_fixture_session(session)
 
     @staticmethod
     def card(engine, *, owner: str, name: str):
@@ -776,19 +797,14 @@ class ClosedEffectProgramRuntimeTests(unittest.TestCase):
                 context={"targets_chosen_at_creation": True},
             )
         )
-        engine.state.active_player = "A"
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        start_precombat_main(engine)
         engine.state.pending_decision = None
         engine.permissions.invalidate_current()
         engine._grant_priority("A")
         engine.state.pending_decision = None
         engine.permissions.invalidate_current()
         engine._issue_priority("A")
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
     @staticmethod
     def pass_until_choice_or_empty(session):
@@ -804,13 +820,7 @@ class ClosedEffectProgramRuntimeTests(unittest.TestCase):
                 raise AssertionError(result.summary)
 
     def assert_replays(self, session, name: str):
-        expected_hash = authoritative_state_hash(session.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / name
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
-        self.assertEqual(expected_hash, replay["final_state_hash"])
+        assert_fixture_replays(self, session, self.db, name)
 
     def test_private_scry_suspends_draw_and_life_then_replays(self):
         session = self.session_with_card(

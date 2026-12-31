@@ -37,6 +37,12 @@ from quorune.rules.attacking_card_entry import (
 from quorune.rules.graveyard_arrival_order import GraveyardArrivalChoiceRequired
 from quorune.semantics import SemanticProgram
 from common import assert_saved_fixture_replay
+from engine_advance_support import (
+    clear_engine_priority,
+    reset_session_checkpoint_and_logs,
+    set_phase_step,
+)
+from session_fixture_support import teardown_prepared_rules_cls
 
 
 class Core3Rules404And508Tests(unittest.TestCase):
@@ -47,8 +53,7 @@ class Core3Rules404And508Tests(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
-        cls._prepared_rules_by_players.clear()
-        cls.db.close()
+        teardown_prepared_rules_cls(cls)
 
     def make_session(self, seed: int, *, players: int = 2):
         session = make_session(
@@ -61,13 +66,8 @@ class Core3Rules404And508Tests(unittest.TestCase):
             prepared_rules_by_players=self._prepared_rules_by_players,
         )
         keep_all(session)
-        session.engine.permissions.invalidate_current()
-        session.engine.state.pending_decision = None
-        session.engine.state.priority_player = None
-        session.engine.state.priority_passes = []
-        session.engine.state.active_player = "A"
-        session.engine.state.phase = "precombat_main"
-        session.engine.state.step = "main"
+        clear_engine_priority(session.engine, clear_passes=True)
+        set_phase_step(session.engine, 'A')
         return session
 
     @staticmethod
@@ -120,9 +120,7 @@ class Core3Rules404And508Tests(unittest.TestCase):
                 )
 
                 # Snapshot checkpoint right at the pending prompt for exact replay verification.
-                session.initial_checkpoint = checkpoint_envelope(engine.state)
-                session.commands.clear()
-                session.decisions.clear()
+                reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
                 chosen_cards = [second, first] if reverse else [first, second]
                 res = scenario.accepted_action(self, session.act,
@@ -178,9 +176,7 @@ class Core3Rules404And508Tests(unittest.TestCase):
         for other in ("A", "B", "D"):
             self.assertIsNone(projector._decision(f"pilot:{other}"))
 
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         # C submits [c2, c1] (bottom to top).
         res_c = session.act("pilot:C", {"action_id": "order", "cards": [c2.ref, c1.ref]})
@@ -498,9 +494,7 @@ class Core3Rules404And508Tests(unittest.TestCase):
                 engine.state.phase = "combat"
                 engine.state.step = "declare_attackers"
                 engine._issue_attackers()
-                session.initial_checkpoint = checkpoint_envelope(engine.state)
-                session.commands.clear()
-                session.decisions.clear()
+                reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
                 start_life = engine.state.players["A"].life
                 res = scenario.accepted_action(self, session.act,

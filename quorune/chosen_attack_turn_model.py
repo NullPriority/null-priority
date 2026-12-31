@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 
-from .continuous_effect_model import ContinuousEffectDuration, ContinuousObjectIdentity
+from .continuous_effect_values import ContinuousEffectDuration, ContinuousObjectIdentity
 
 
 KIND = "resolution_chosen_attack_turn"

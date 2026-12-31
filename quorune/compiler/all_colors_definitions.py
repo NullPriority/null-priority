@@ -3,6 +3,7 @@ from __future__ import annotations
 """Source-spanned all-zone type and color definitions."""
 
 from . import regex_working_set as re
+from .descriptor_template_common import descriptor_envelope
 from ..all_colors import ALL_COLORS_CAPABILITY,ALL_COLORS_HANDLER,AllColorsCharacteristicDefinitionSpec
 from ..ability_fragments import ability_fragment_to_dict
 from ..rules.source_references import SourceReferenceSpec
@@ -16,8 +17,7 @@ def all_colors_definition_handler(text,*,source_name):
         text.strip(), re.I,
     ) is None:
         return None
-    descriptor={'handler_id':ALL_COLORS_HANDLER,'schema_version':1,'event':'continuous',
-        'fragment':ability_fragment_to_dict(AllColorsCharacteristicDefinitionSpec())}
+    descriptor=descriptor_envelope(ALL_COLORS_HANDLER, 'continuous', fragment=ability_fragment_to_dict(AllColorsCharacteristicDefinitionSpec()))
     return 'source-all-colors-characteristic-definition-v1',descriptor,(ALL_COLORS_CAPABILITY,)
 
 
@@ -28,8 +28,7 @@ def all_nonbasic_land_types_handler(text):
 
     if text.strip().casefold() != "this land is every nonbasic land type.":
         return None
-    descriptor = {"handler_id": ALL_NONBASIC_LAND_TYPES_HANDLER, "schema_version": 1, "event": "continuous",
-                  "fragment": ability_fragment_to_dict(AllNonbasicLandTypesDefinitionSpec())}
+    descriptor = descriptor_envelope(ALL_NONBASIC_LAND_TYPES_HANDLER, "continuous", fragment=ability_fragment_to_dict(AllNonbasicLandTypesDefinitionSpec()))
     return "source-all-nonbasic-land-types-v1", descriptor, (ALL_NONBASIC_LAND_TYPES_CAPABILITY,)
 
 
@@ -57,10 +56,9 @@ def fixed_creature_subtypes_definition_handler(text: str, *, source_name: str):
         spec = FixedCreatureSubtypeDefinitionSpec(values)
     except CharacteristicFragmentError:
         return None
-    descriptor = {
-        "handler_id": FIXED_CREATURE_SUBTYPES_HANDLER,
-        "schema_version": 1,
-        "event": "continuous",
-        "fragment": ability_fragment_to_dict(spec),
-    }
+    descriptor = descriptor_envelope(
+        FIXED_CREATURE_SUBTYPES_HANDLER,
+        "continuous",
+        fragment=ability_fragment_to_dict(spec),
+    )
     return "source-fixed-creature-subtypes-definition-v1", descriptor, (FIXED_CREATURE_SUBTYPES_CAPABILITY,)

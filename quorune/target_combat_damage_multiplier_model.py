@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 from typing import Any, Mapping
 
 from .native_rules import native
-from .continuous_effect_model import ContinuousEffectDuration, ContinuousEffectError, ContinuousObjectIdentity
+from .continuous_effect_values import ContinuousEffectDuration, ContinuousEffectError, ContinuousObjectIdentity
 
 
 MULTIPLIER_OPERATION = "grant_target_combat_damage_multiplier"

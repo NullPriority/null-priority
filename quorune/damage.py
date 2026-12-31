@@ -28,6 +28,7 @@ from .damage_results import (
 )
 from .excess_damage import RecipientExcessDamage, committed_recipient_excess
 from .damage_source import (
+    normalized_damage_keywords as _normalized_keywords,
     DAMAGE_PREVENTION_RESULT_VERSION_FIELD, damage_source_state_from_context, validate_damage_event_source_state,
 )
 from .damage_transaction import (
@@ -183,18 +184,6 @@ class DamageHost(Protocol):
         changed_objects: Sequence[str] = (),
         changed_players: Sequence[str] = (),
     ) -> None: ...
-
-
-def _normalized_keywords(values: Sequence[Any]) -> tuple[str, ...]:
-    return tuple(
-        sorted(
-            {
-                " ".join(str(value).casefold().split())
-                for value in values
-                if str(value).strip()
-            }
-        )
-    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -1609,14 +1598,19 @@ def _commit_damage_batch(host, prepared, log_replacements, collect_excess, disco
 def _collect_dealt_damage_triggers(host, context, *, sources, source_zones, trigger_batch):
     from .trigger_processing import (
         collect_combat_damage_controller_reflection_triggers,
+        collect_eot_subtype_combat_damage_triggers,
         collect_watched_combat_draw_triggers,
     )
 
     host._dispatch_semantic_event("damage.dealt", context, sources=sources,
         source_zones=source_zones, trigger_batch=trigger_batch)
     if host._semantic_pause_annotation() is None:
+        from .rules.delayed_counter_shapes import collect_combat_counters
+
+        collect_combat_counters(host, context, trigger_batch)
         collect_watched_combat_draw_triggers(host, context, trigger_batch)
         collect_combat_damage_controller_reflection_triggers(host, context, trigger_batch)
+        collect_eot_subtype_combat_damage_triggers(host, context, trigger_batch)
         from .semantic_runtime.tokens_counters_girl_master_runtime import collect_girl_in_fireplace_combat_damage_triggers
         collect_girl_in_fireplace_combat_damage_triggers(host, context, trigger_batch)
 

@@ -16,7 +16,8 @@ def valid(effect):
 
 
 def bind(host, item, effect):
-    from _quorune_rules_native import chosen_name_lands
+    from ..native_rules import native
+    chosen_name_lands = native.chosen_name_lands
 
     program = host.semantics.get(item.semantic_key)
     if (not valid(effect) or program is None

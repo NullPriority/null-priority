@@ -39,17 +39,14 @@ class BargainCompilerTests(unittest.TestCase):
             self.assertNotEqual('exact', compile_oracle_card(replace(record, oracle_text=text), capability_registry=load_default_capability_registry()).status, text)
 
     def test_bargain_verified_owner_withdrawal_blocks_linked_program_and_keeps_plain_draw(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from scripts.update_capability_evidence import discover_tests
         raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         decl = read_evidence_document(ROOT / 'platform/capability-evidence-declarations.json');discovered = set(discover_tests(ROOT).values())
         record = replace(query_record('Bargain\nDraw a card.'), keywords=('Bargain',), type_line='Sorcery')
         for cap in ('casting.additional_cost.bargain', 'casting.additional_cost.permanent_union', 'casting.additional_cost.declared_instance'):
             changed = deepcopy(raw);next(r for r in changed['capabilities'] if r['id'] == cap).update(status='blocked', blockers=['Bargain owner withdrawn'])
-            registry = CapabilityRegistry(changed)
-            index = build_index(registry_value=changed, declaration_source=decl, discovered_test_ids=discovered)
-            registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+            registry = build_verified_capability_registry(changed, declaration_source=decl, discovered_test_ids=discovered)
             self.assertNotEqual('exact', compile_oracle_card(record, capability_registry=registry).status)
             self.assertEqual('exact', compile_oracle_card(replace(record, oracle_text='Draw a card.', keywords=()), capability_registry=registry).status)

@@ -16,12 +16,12 @@ from quorune.cycling_abilities import (
     compile_ordinary_cycling_ability,
     compile_typecycling_ability,
 )
-from quorune.record import authoritative_state_hash
 from quorune.rules.activation.ability_kinds import activation_matches_cost_scope
 from quorune.semantic_runtime.context import SemanticNodeError
 from quorune.semantic_runtime.cycling_abilities import cycling_specs_from_descriptors
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import finish_bound_native_database
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class CyclingDescriptorBindingTests(unittest.TestCase):
@@ -139,9 +139,7 @@ class CyclingObserverTests(InheritedNativeFixture, unittest.TestCase):
         self.checkpoint(game)
         library = tuple(game.state.players["A"].zones["library"])
         command = {"action_id": action, "pay": "manual", "payment": {}}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:B", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
         result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual("exile", game.state.cards[source.object_id].zone)
         self.assertEqual(1, game.state.players["A"].mana_pool["C"])
@@ -167,9 +165,7 @@ class CyclingObserverTests(InheritedNativeFixture, unittest.TestCase):
             view = json.dumps(game.packet("pilot:" + seat, full=True))
             self.assertNotIn(hit.ref, view)
             self.assertNotIn(miss.ref, view)
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:A", {"action_id": "choose", "search_card": miss.ref}).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:A", {"action_id": "choose", "search_card": miss.ref})
         self.choose(game, search_card=hit.ref)
         self.assertEqual("hand", game.state.cards[hit.object_id].zone)
         self.assertCountEqual([key for key in library if key != hit.object_id],

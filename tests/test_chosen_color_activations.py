@@ -12,11 +12,11 @@ from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.mana_provenance import mana_provenance_lots
 from quorune.mana_spend_rules import CHOSEN_MONOCOLORED_MANA_CAPABILITY, decode_mana_spend_rule
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
 from quorune.rules.chosen_color_draw_price import CAPABILITY as DRAW_CAPABILITY, FIELD
 from scripts.build_test_database import build_fixture_database
 import test_chosen_color_mana as chosen_native
 from native_database_fixture import native_database_teardown
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class ChosenColorActivationsTests(InheritedNativeFixture, unittest.TestCase):
@@ -36,9 +36,7 @@ class ChosenColorActivationsTests(InheritedNativeFixture, unittest.TestCase):
         self.assertTrue(result.ok, result.summary)
 
     def rejected(self, game, command):
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:A", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:A", command)
 
     def offers(self, game):
         self.priority(game, "A")

@@ -13,7 +13,6 @@ from unittest import mock
 from common import ROOT, keep_all, make_session, load_fixture_decks
 from common import minimal_card_record
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
 from quorune.ability_fragments import StaticComponentSpec
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.continuous_effect_state import commit_continuous_effect
@@ -36,7 +35,15 @@ from quorune.record import (
 )
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from fixture_db_support import build_fixture_card_database
 from common import assert_saved_fixture_replay
+from tests.capability_registry_support import load_trusted_registry
+from engine_advance_support import (
+    clear_engine_priority,
+    reset_session_checkpoint_and_logs,
+    start_precombat_main,
+)
+from session_fixture_support import teardown_prepared_rules_cls
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -50,9 +57,7 @@ SCOPE_TEMPLATE = "class-level-static-scope-v1"
 
 
 def trusted_registry() -> CapabilityRegistry:
-    registry = CapabilityRegistry.from_path(REGISTRY_PATH)
-    registry.mark_evidence_verified("0" * 64)
-    return registry
+    return load_trusted_registry(registry_path=REGISTRY_PATH, owns_document=True)
 
 
 def class_record(
@@ -106,15 +111,7 @@ REPLACEMENT_CLASS_TEXT = (
 
 
 def focused_database(directory: str) -> CardDatabase:
-    database = Path(directory) / "class-lifecycle.sqlite3"
-    build_fixture_database(
-        [
-            ROOT / "tests" / "fixtures" / "scryfall-exact-lists.json",
-            FIXTURE_PATH,
-        ],
-        database,
-    )
-    return CardDatabase(database)
+    return build_fixture_card_database(directory, "class-lifecycle.sqlite3", ('scryfall-exact-lists.json', FIXTURE_PATH))
 
 
 class ClassLifecycleCompilerTests(unittest.TestCase):
@@ -333,9 +330,7 @@ class ClassLifecycleRuntimeTests(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls) -> None:
-        cls.prepared_rules_by_players.clear()
-        cls.db.close()
-        cls.temporary.cleanup()
+        teardown_prepared_rules_cls(cls, rules_attr="prepared_rules_by_players", cleanup_temporary=True)
 
     def session(self, seed: int, *, players: int = 2):
         session = make_session(
@@ -348,10 +343,7 @@ class ClassLifecycleRuntimeTests(unittest.TestCase):
             prepared_rules_by_players=self.prepared_rules_by_players,
         )
         keep_all(session)
-        session.engine.permissions.invalidate_current()
-        session.engine.state.pending_decision = None
-        session.engine.state.priority_player = None
-        session.engine.state.priority_passes = []
+        clear_engine_priority(session.engine, clear_passes=True)
         session.engine.state.stack.clear()
         session.engine.state.pending_trigger_batches.clear()
         session.commands.clear()
@@ -401,10 +393,7 @@ class ClassLifecycleRuntimeTests(unittest.TestCase):
         engine = session.engine
         for symbol in ("B", "C", "G", "R", "U", "W"):
             engine.state.players["A"].mana_pool[symbol] = mana
-        engine.state.active_player = "A"
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        start_precombat_main(engine)
         engine.state.priority_passes = []
         engine.state.pending_decision = None
         engine.state.priority_player = None
@@ -432,9 +421,7 @@ class ClassLifecycleRuntimeTests(unittest.TestCase):
 
     @staticmethod
     def resolve_top(engine) -> None:
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
+        clear_engine_priority(engine)
         engine._prepare_stack_resolution()
 
     @staticmethod
@@ -523,8 +510,7 @@ class ClassLifecycleRuntimeTests(unittest.TestCase):
                 session.state.players["A"].energy=1
                 session.state.players["B"].poison=1
                 self.prepare_priority(session)
-                session.initial_checkpoint=checkpoint_envelope(session.state)
-                session.commands.clear();session.decisions.clear()
+                reset_session_checkpoint_and_logs(session, session.state, checkpoint_envelope)
 
                 def ward(ref):
                     return [fragment.generic_cost for fragment in engine._effective_ability_fragments(ref)
@@ -780,9 +766,7 @@ class ClassLifecycleRuntimeTests(unittest.TestCase):
         action_id = f"activate:{source.ref}:{ability.ability_id}"
         for seat in "BCD":
             self.assertNotIn(action_id, json.dumps(session.packet(f"pilot:{seat}", full=True)))
-        session.initial_checkpoint = checkpoint_envelope(session.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, session.state, checkpoint_envelope)
         result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action_id})
 
         with tempfile.TemporaryDirectory() as temporary:
@@ -812,9 +796,7 @@ class ClassLifecycleRuntimeTests(unittest.TestCase):
         )
         self.prepare_priority(session)
         hand_before = len(session.state.players["A"].zones["hand"])
-        session.initial_checkpoint = checkpoint_envelope(session.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, session.state, checkpoint_envelope)
 
         self.activate(session, source, 2)
         self.pass_until_empty(session)

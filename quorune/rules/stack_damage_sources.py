@@ -275,6 +275,7 @@ def pin_creature_power_damage_departures(host, cards, *, error_type=DamageError,
     from ..creature_power_damage import capture_creature_power_damage_source_lki, occurrence_creature_power_snapshot
     from .effect_shape_walkers import nested_effects
     from ..creature_power_damage_model import is_occurrence_power_opponent_damage, uses_source_power_opponent_damage
+    from .source_blocked_combat import BLOCKED_DAMAGE_FIELD, blocked_damage_effect
 
     try:
         departing = {(card.object_id, card.logical_object_id):card for card in cards}
@@ -286,6 +287,9 @@ def pin_creature_power_damage_departures(host, cards, *, error_type=DamageError,
         for item in frames:
             if phase_out and not any(
                 uses_source_power_opponent_damage(effect) or is_occurrence_power_opponent_damage(effect)
+                # CR 608.2h, 702.26b,d. Retain the last visible power of
+                # the blocked attacker even when an Aura owns the trigger.
+                or (effect.get(BLOCKED_DAMAGE_FIELD) is True and effect == blocked_damage_effect()["effects"][0])
                 for effect in nested_effects(_frame_effects(host, item))
             ):
                 continue

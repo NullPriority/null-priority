@@ -126,13 +126,15 @@ def permanent_type_destruction_payload_dependencies(value):
 
 
 def spare_permanent_destruction_choice(version=1):
-    from _quorune_rules_native import native_spare_destruction_effect
+    from ..native_rules import native
+    native_spare_destruction_effect = native.native_spare_destruction_effect
 
     return native_spare_destruction_effect(version)
 
 
 def spare_destruction_scope(value):
-    from _quorune_rules_native import native_spare_destruction_scope
+    from ..native_rules import native
+    native_spare_destruction_scope = native.native_spare_destruction_scope
 
     if not isinstance(value, Mapping):
         raise ValueError("The spell must choose its exact eligible permanent before destruction")
@@ -248,7 +250,8 @@ def permanent_resolution_choice_capabilities(*, effects, target_schema, mechanic
             return ()
         return (FIXED_EFFECT_CLAUSE_SEQUENCE_CAPABILITY, *destroy_caps, *counter_caps)
     if any(effect.get(CONTROLLED_CREATURE_COUNTER_CHOICE_FIELD) == OPTIONAL_TWO_COUNTERS_VERSION for effect in effects):
-        from _quorune_rules_native import native_turn_result_fields
+        from ..native_rules import native
+        native_turn_result_fields = native.native_turn_result_fields
         from .fixed_effect_clause_shapes import FIXED_EFFECT_CLAUSE_SEQUENCE_CAPABILITY
         from .fixed_resolution_characteristic_shapes import fixed_resolution_characteristic_set_node_capabilities
 

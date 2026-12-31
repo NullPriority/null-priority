@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 from dataclasses import replace
-import os
 from types import SimpleNamespace
 import unittest
 
@@ -89,19 +88,29 @@ class Batch4Wave1CardTests(unittest.TestCase):
             card_name="Geordi La Forge, Innovator",
         )
         self.assertTrue(parsed.exact)
-        self.assertEqual(parsed.template.template_id, "intrinsic-controller-conditional-unblockable-v1")
+        self.assertEqual(parsed.template.template_id, "intrinsic-public-state-evasion-if-v1")
         self.assertEqual(parsed.scope, "source_option")
         self.assertEqual(parsed.declarations, ("block",))
         self.assertTrue(parsed.template.applies_when_condition)
-        self.assertEqual(parsed.template.condition.player, "source_controller")
-        self.assertEqual(parsed.template.condition.predicates_any[0].subtypes_any, ("Spacecraft",))
+        condition = parsed.template.condition
+        self.assertEqual(condition.kind.value, "query_count_at_least")
+        self.assertEqual(condition.amount, 1)
+        self.assertEqual(condition.quantity.scope.value, "controller_zone")
+        self.assertEqual(condition.quantity.query.zones, ("battlefield",))
+        self.assertEqual(condition.quantity.query.types_all, ("artifact",))
+        self.assertEqual(condition.quantity.query.subtypes_all, ("spacecraft",))
 
-        # Negative: polarity inversion ("unless you control") must NOT match "if you control".
-        self.assertFalse(
-            parse_declaration_restriction_line(
-                "This creature can't be blocked unless you control a Spacecraft."
-            ).exact
+        # The same board query must apply with opposite polarity for "unless".
+        inverse = parse_declaration_restriction_line(
+            "This creature can't be blocked unless you control a Spacecraft."
         )
+        self.assertTrue(inverse.exact)
+        self.assertEqual(inverse.template.template_id, "intrinsic-public-state-evasion-unless-v1")
+        self.assertEqual(inverse.template.condition, condition)
+        self.assertFalse(inverse.template.applies_when_condition)
+        self.assertFalse(parse_declaration_restriction_line(
+            "This creature can't be blocked if you control a Spacecraft with an unknown quality."
+        ).exact)
         # Defending-player condition also keeps applies_when_condition=True (restriction applies while condition holds).
         def_parsed = parse_declaration_restriction_line(
             "This creature can't be blocked as long as defending player controls an Island."
@@ -119,7 +128,7 @@ class Batch4Wave1CardTests(unittest.TestCase):
         self.assertEqual(len(programs), 2)
         self.assertEqual(
             programs[0].capability_dependencies,
-            ["combat.declaration.typed_components"],
+            ["combat.declaration.public_state_conditions", "combat.declaration.typed_components"],
         )
 
     def test_feed_the_infection_corrupted_poison_threshold_spell(self) -> None:

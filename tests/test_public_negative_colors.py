@@ -14,7 +14,7 @@ from common import ROOT
 from quorune.object_predicate import ObjectQueryError,ObjectQuerySpec
 from quorune.object_query import ObjectQueryResult,object_matches_query
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import CapabilityRegistry,load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.oracle_ir import compile_oracle_card
 from test_granted_skulk import record
@@ -72,18 +72,38 @@ class PublicNegativeColorModelTests(unittest.TestCase):
     def test_specialized_consumers_reject_unowned_negative_color_fields(self):
         from quorune.activation_condition_model import _closed_public_query
         from quorune.activation_cost_modifiers import FixedActivationCostModifierSpec
-        from quorune.fixed_damage_set_model import PermanentDamageGroup
+        from quorune.affected_permanents import PermanentControllerRelation
+        from quorune.fixed_damage_set_model import (
+            FixedDamageSetError, FixedDamageSetSpec, PermanentDamageGroup, nonwhite_creature_query,
+        )
         from quorune.characteristic_fragments import CharacteristicQuantitySpec,CharacteristicQuantityScope
         from quorune.object_predicate import validate_chosen_damage_source_predicate
         query=ObjectQuerySpec(zones=('battlefield',),types_all=('creature',),colors_none=('W',))
         self.assertFalse(_closed_public_query(query))
         for constructor in (
                 lambda value:FixedActivationCostModifierSpec(-1,predicate=value),
-                lambda value:PermanentDamageGroup(value),
+                lambda value:PermanentDamageGroup(value, PermanentControllerRelation.OPPONENTS),
                 lambda value:CharacteristicQuantitySpec(scope=CharacteristicQuantityScope.CONTROLLER_ZONE,query=value),
                 lambda value:validate_chosen_damage_source_predicate(replace(value,known_to_actor=True))):
             constructor(replace(query,colors_none=()))
             with self.assertRaises(ValueError):constructor(query)
+
+        # The unrestricted group owns exactly all nonwhite battlefield creatures.
+        self.assertEqual(query, nonwhite_creature_query())
+        group = PermanentDamageGroup(query)
+        self.assertEqual(PermanentControllerRelation.ANY, group.controller_relation)
+        self.assertFalse(group.exclude_source)
+        spec = FixedDamageSetSpec((group,))
+        self.assertEqual(spec, FixedDamageSetSpec.from_dict(spec.to_dict()))
+        plain = PermanentDamageGroup(replace(query, colors_none=()))
+        for colors in (("U",), ("B",), ("R",), ("G",), ("W", "U")):
+            other = replace(query, colors_none=colors)
+            with self.subTest(colors=colors), self.assertRaises(FixedDamageSetError):
+                PermanentDamageGroup(other)
+        with self.assertRaises(FixedDamageSetError):
+            PermanentDamageGroup(query, exclude_source=True)
+        with self.assertRaises(FixedDamageSetError):
+            FixedDamageSetSpec((group, plain))
 
 
 class PublicNegativeColorRuntimeTests(unittest.TestCase):

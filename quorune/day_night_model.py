@@ -96,18 +96,66 @@ def day_night_toggle_condition():
                     for before, after in (("day","night"),("night","day"))]}
 
 
+def day_night_toggle_profile_blocker(event, required, profile):
+    """Restrict the five additional outcomes, preserving the source counter."""
+    if (event == DAY_TOGGLE_EVENT and profile != "commander_review"
+            and DAY_TOGGLE_COUNTER_CAPABILITY not in required):
+        return f"profile:day_night_toggle_effect:{profile}"
+    return None
+
+
 def day_night_toggle_runtime_dependencies(program):
-    if program.event != DAY_TOGGLE_EVENT and DAY_TOGGLE_COUNTER_CAPABILITY not in program.capability_dependencies:
+    if (program.event != DAY_TOGGLE_EVENT
+            and DAY_TOGGLE_COUNTER_CAPABILITY not in program.capability_dependencies
+            and program.provenance.get("template_id") not in (
+                "day-night-toggle-effect-v1", "day-night-toggle-counter-v1",
+            )):
         return ()
     from .ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
     from .replacement.immutable import thaw_value
 
-    expected = {"op":"place_counters", "card":"$source.zone_object", "counter":"+1/+1", "amount":1, "source":"$source"}
     if ((program.event, program.active_zone) != (DAY_TOGGLE_EVENT, "battlefield")
             or thaw_value(program.event_condition) != day_night_toggle_condition()
-            or tuple(program.effects) != (expected,) or type(program.effects[0]["amount"]) is not int
-            or program.target_schema is not None or program.cost_schema is not None or program.handlers
+            or len(program.effects) != 1 or program.cost_schema is not None or program.handlers
             or program.trigger_limit is not None or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage):
-        raise ValueError("Day/night counters require the original untargeted battlefield source toggle.")
-    return (DAY_TOGGLE_COUNTER_CAPABILITY, "counter.producer.fixed_effect",
-            "trigger.event.normalized_public_action", "trigger.placement.apnap")
+        raise ValueError("A day/night toggle requires the original battlefield occurrence.")
+    effect = thaw_value(program.effects[0])
+    target = thaw_value(program.target_schema)
+    dependencies = _toggle_result_dependencies(effect, target)
+    if not dependencies or (DAY_TOGGLE_COUNTER_CAPABILITY in program.capability_dependencies
+                            and DAY_TOGGLE_COUNTER_CAPABILITY not in dependencies):
+        raise ValueError("Unsupported day/night toggle result or target.")
+    return (*dependencies, "trigger.event.normalized_public_action", "trigger.placement.apnap")
+
+
+def _toggle_result_dependencies(effect, target):
+    permanent = {"zones": ["battlefield"], "categories": ["permanent"], "count": 1}
+    if target is not None and type(target.get("count")) is not int:
+        return ()
+    if effect.get("op") == "place_counters" and type(effect.get("amount")) is int:
+        counter = {"op": "place_counters", "counter": "+1/+1", "amount": 1, "source": "$source"}
+        if target is None and effect == {**counter, "card": "$source.zone_object"}:
+            return (DAY_TOGGLE_COUNTER_CAPABILITY, "counter.producer.fixed_effect")
+        if (target == {**permanent, "types_any": ["creature"], "controller_relation": "you"}
+                and effect == {**counter, "card": "$target.0"}):
+            return ("counter.producer.fixed_effect", "target.revalidate_resolution")
+    if (target == {**permanent, "types_none": ["land"]}
+            and effect.get("op") == "choose_option" and effect.get("player") == "$controller"):
+        from .source_tap_effect import optional_target_tap_state_capabilities
+
+        # The exact nonland target above has one negative type predicate.
+        return optional_target_tap_state_capabilities(effect, ("target.permanent.characteristic_predicate",))
+    if target is not None:
+        return ()
+    if (effect == {"op": "draw", "player": "$controller", "count": 1, "private": True}
+            and type(effect["count"]) is int and effect["private"] is True):
+        return ("zone.draw.library_to_hand",)
+    if (effect == {"op": "damage_each_opponent", "source": "$source", "amount": 1}
+            and type(effect["amount"]) is int):
+        return ("damage.amount.positive", "damage.result.player_life", "damage.source.stack_current_or_lki")
+    if effect.get("op") == "discard_draw_up_to" and effect.get("maximum") == 2:
+        from .discard_result_model import FIXED_SUBSET_DISCARD_DRAW_CAPABILITY, validate_fixed_subset_discard_draw
+
+        validate_fixed_subset_discard_draw(effect)
+        return (FIXED_SUBSET_DISCARD_DRAW_CAPABILITY,)
+    return ()

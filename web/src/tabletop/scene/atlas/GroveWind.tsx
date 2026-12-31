@@ -2,6 +2,7 @@ import {useEffect, useMemo} from "react";
 import {useGroveBreeze} from "../useIdleVisit";
 import {BufferGeometry, Color, DoubleSide, Float32BufferAttribute, type Material} from "three";
 import {limit} from "./gutter";
+import { createSeededRng } from "../../../seededRng.ts";
 
 const {sin, cos, PI, pow}=Math;
 
@@ -9,8 +10,7 @@ const {sin, cos, PI, pow}=Math;
 // each blade the two flanks meet at a raised vein. Travel down the stem is
 // independent of travel along the leaflet, so the tip follows the stem.
 export function understory(pitched:boolean, small:boolean, ground:BufferGeometry, width:number, depth:number) {
-  let seed=20143;
-  const rnd=()=>((seed=Math.imul(seed,1664525)+1013904223|0)>>>0)/4294967296;
+  const rnd=createSeededRng(20143);
   const positions:number[]=[], colors:number[]=[], flex:number[]=[], indices:number[]=[];
   const green=["#64874b","#5a7741","#82a753","#357357","#65884f","#719458","#4b7842"].map(s=>new Color(s));
   const earth=new Color("#2f4424"), midrib=new Color("#a6a55b");

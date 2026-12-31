@@ -20,7 +20,13 @@ from dataclasses import dataclass, replace
 import random
 from typing import Any
 from .p2_common import state_replay_hash
-from .p2_impulse_exile import check_exile_play_timing, exile_top_cards
+from .p2_impulse_exile import (
+    check_exile_play_timing,
+    exile_top_cards,
+    find_exiled_card,
+    project_exiled_card_view,
+    take_exiled_card,
+)
 
 
 FAMILY_ID = "p2-b25-burn-dmg"
@@ -225,20 +231,18 @@ def can_play_from_theater(
         return False, "not_your_turn"
     if not state.opponent_lost_life_this_turn:
         return False, "no_opponent_lost_life_this_turn"
-    card = next((c for c in state.exiled_cards if c.get("id") == card_id), None)
+    card = find_exiled_card(state.exiled_cards, card_id)
     if card is None:
         return False, "not_in_exile"
-    ok, reason = check_exile_play_timing(
+    return check_exile_play_timing(
         is_land_card=_has_type(card, "land"),
         is_instant_speed=_has_type(card, "instant") or has_flash,
         is_active_player=True,
         is_main_phase=is_main_phase,
         stack_empty=stack_empty,
         land_plays_remaining=land_plays_remaining,
+        reason_map=_THEATER_TIMING_REASONS,
     )
-    if not ok:
-        return False, _THEATER_TIMING_REASONS.get(reason or "", reason)
-    return True, None
 
 
 def play_from_theater(
@@ -263,9 +267,8 @@ def play_from_theater(
     )
     if not ok:
         return state, False, reason, None
-    played = next(c for c in state.exiled_cards if c.get("id") == card_id)
-    remaining = tuple(c for c in state.exiled_cards if c.get("id") != card_id)
-    return replace(state, exiled_cards=remaining), True, None, dict(played)
+    remaining, played = take_exiled_card(state.exiled_cards, card_id)
+    return replace(state, exiled_cards=remaining), True, None, played
 
 
 def resolve_theater_activated_damage(
@@ -307,12 +310,14 @@ def resolve_theater_activated_damage(
 
 def theater_public_view(state: TheaterOfHorrorsState, viewer_seat: str) -> dict[str, Any]:
     """Return a privacy-safe view of Theater of Horrors's exiled pile."""
-    entries: list[dict[str, Any]] = []
-    for card in state.exiled_cards:
-        if card.get("face_down", False) and viewer_seat != state.controller:
-            entries.append({"id": card.get("id"), "face_down": True})
-        else:
-            entries.append(dict(card))
+    entries = [
+        project_exiled_card_view(
+            card,
+            can_view=not card.get("face_down", False) or viewer_seat == state.controller,
+            include_id_when_hidden=True,
+        )
+        for card in state.exiled_cards
+    ]
     return {
         "source_ref": state.source_ref,
         "controller": state.controller,

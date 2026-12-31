@@ -1,27 +1,19 @@
 """Lower the complete optional noncombat damage impulse-access trigger."""
 
-from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..native_rules import native
 from ..rules.event_player_result_shapes import noncombat_opponent_draw_condition
 from ..rules.noncombat_damage_impulse import DEPENDENCIES, TEMPLATE, effect
-from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleNode, append_residual
+from .gated_node import build_gated_triggered_node
 
 
 def noncombat_damage_impulse_node(*, node_id, line, material_line, span, capability_registry, capability_profile, residuals):
     if not native.matches_noncombat_opponent_damage_impulse(" ".join(material_line.casefold().split())):
         return None
-    gate = explicit_capabilities_gate(
-        DEPENDENCIES, capability_registry=capability_registry, capability_profile=capability_profile,
-    )
-    blocked = gate.blocked_residuals(
-        residuals, text=line, span=span,
+    return build_gated_triggered_node(
+        node_id=node_id, line=line, span=span, dependencies=DEPENDENCIES,
+        capability_registry=capability_registry, capability_profile=capability_profile,
+        residuals=residuals, event="damage.dealt",
         reason="Noncombat impulse access needs its complete original damage occurrence",
-    )
-    closure = gate.closure
-    return OracleNode(node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
-        event="damage.dealt", event_condition=noncombat_opponent_draw_condition(), effects=(effect(),),
-        exact=not blocked, lowerable=True, residual_ids=blocked, template_id=TEMPLATE,
-        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+        template_id=TEMPLATE, effects=(effect(),), event_condition=noncombat_opponent_draw_condition(),
         mechanics=("cr-603-handling-triggered-abilities", "fixed-optional-effect-choice", "fixed-impulse-access"),
-        **gate.node_capabilities(),)
+    )

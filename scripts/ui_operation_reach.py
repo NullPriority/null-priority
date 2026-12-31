@@ -8,12 +8,20 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Mapping
-import json
 import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PROFILE = "commander_review"
+
+if __package__:
+    from .tooling_io import read_json
+else:
+    import sys as _sys
+    _scripts_dir = str(Path(__file__).resolve().parent)
+    if _scripts_dir not in _sys.path:
+        _sys.path.insert(0, _scripts_dir)
+    from tooling_io import read_json
 
 
 def operations_in(effects, registered, target_schema=None):
@@ -43,7 +51,7 @@ def wire_index(registered, directory):
     """Join by exact instruction ID. Preserve node position, face and handler."""
     result = {op: [] for op in registered}
     for path in sorted(directory.glob("*.json")):
-        wire = json.loads(path.read_text(encoding="utf-8"))
+        wire = read_json(path)
         if wire["schema_version"] != 1:
             raise ValueError(f"Review wire schema in {path.name}")
         for handler in wire["handlers"]:
@@ -127,7 +135,7 @@ def inspect_snapshot(db_path):
     """Use repository readiness checks. Never promote an outdated snapshot to current."""
     from scripts.worktree_bootstrap import inspect_database
 
-    pinned = json.loads((ROOT / "rules/manifest.json").read_text(encoding="utf-8"))["card_data_snapshot"]
+    pinned = read_json(ROOT / "rules/manifest.json")["card_data_snapshot"]
     identity = {"authority": "rules/manifest.json", "oracle_sha256": pinned["oracle_bulk"]["sha256"],
                 "rulings_sha256": pinned["rulings_bulk"]["sha256"]}
     if not db_path:

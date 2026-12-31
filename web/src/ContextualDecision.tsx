@@ -1,4 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { TargetDraft } from "./tabletop/usePendingTargets";
 import type { DecisionPresentation } from "./AdaptiveDecisionSurface";
 import { asList, asRecord, cardName, CardTile } from "./CardSurface";
 import { projectedChoiceCards } from "./CardChoiceGrid";
@@ -25,6 +26,7 @@ function searchNoun(selector: Record<string, JsonValue>) {
 }
 
 const TRIGGER_RESPONSE_PREFIX = "quorune:trigger-response:";
+export const ManualChoices = createContext(false);
 const forcedModalAttempts = new Set<string>();
 const REQUIRED_MODAL_KINDS = new Set([
   "semantic.choice", "semantic.target", "state.legend", "battle.enter_protector", "state.battle_protector",
@@ -126,6 +128,14 @@ function triggerOrderPreference(view: ProjectedView, action: LegalAction, gameId
       || typeof label !== "string" || !label || byRef.has(value)) return;
     byRef.set(value, JSON.stringify([card, label]));
   }
+  // Only the engine knows which occurrence facts the resolver consumes.
+  // Equal titles alone are insufficient, e.g. attacks against two defenders.
+  const hint = asList(decision.ctx.equivalent_order);
+  if (hint.length === options.length && triggers.size === options.length
+    && hint.every((ref): ref is string => typeof ref === "string" && byRef.has(ref))
+    && new Set(hint).size === hint.length && new Set(byRef.values()).size === 1) {
+    return { equivalent: hint, byRef };
+  }
   const byIdentity = new Map([...byRef].map(([ref, identity]) => [identity, ref]));
   if (byIdentity.size !== byRef.size) return;
   const key = `${TRIGGER_RESPONSE_PREFIX}${gameId}:${JSON.stringify([view.principal, "order", [...byIdentity.keys()].sort()])}`;
@@ -133,6 +143,7 @@ function triggerOrderPreference(view: ProjectedView, action: LegalAction, gameId
 }
 
 type ContextualDecisionProps = {
+  targetDraft?: TargetDraft;
   tutorialSearch?: 1 | 2;
   action: LegalAction;
   view: ProjectedView;
@@ -159,15 +170,17 @@ export function ContextualDecision(props: ContextualDecisionProps) {
 }
 
 function StandardDecision({
-  tutorialSearch, action, view, disabled, submitting, autoPass, labelFor, onSubmit, onInspect, onEndInspection, onBlockDraft, presentation, hidden,
+  targetDraft, tutorialSearch, action, view, disabled, submitting, autoPass, labelFor, onSubmit, onInspect, onEndInspection, onBlockDraft, presentation, hidden,
 }: ContextualDecisionProps) {
   const decision = view.decision!;
   const form = action.form!;
-  const [draft, setValues] = useState(() => {
+  const [localDraft, setLocalDraft] = useState(() => {
     const defaults = initialModalChoices(form);
     if (decision.ctx.entry_creature_types) delete defaults.replacement;
     return defaults;
   });
+  const draft = targetDraft?.values ?? localDraft;
+  const setValues = targetDraft?.update ?? setLocalDraft;
   const [selectionChanged, setSelectionChanged] = useState(false);
   const values = presentation?.docked ? retainAvailableCardChoices(form, decision, draft) : draft;
   const lostSelection = values !== draft;
@@ -177,13 +190,17 @@ function StandardDecision({
     setSelectionChanged(true);
   }, [lostSelection, values]);
   const [errors, setErrors] = useState<string[]>([]);
+  useLayoutEffect(() => {
+    if (targetDraft) setErrors(current => current.length ? [] : current);
+  }, [targetDraft?.values]);
   const [minimized, setMinimized] = useState(false);
   const [remember, setRemember] = useState(false);
   const [reviewLandEntry, setReviewLandEntry] = useState(false);
+  const manualOnly = useContext(ManualChoices);
   const automated = useRef(false);
   const compatibilityErrors = choiceCompatibilityErrors(form, values);
   const displayedErrors = compatibilityErrors.length ? compatibilityErrors : errors;
-  const commitDisabled = disabled || compatibilityErrors.length > 0
+  const commitDisabled = disabled || compatibilityErrors.length > 0 || targetDraft?.needsTarget
     || (form.fields[0]?.name === "fight_pairs" && validateChoices(form, values).length > 0);
   const context = asRecord(decision.ctx.presentation);
   const isFetch = decision.kind === "search.fetch";
@@ -256,7 +273,9 @@ function StandardDecision({
   const simpleSearch=presentation?.docked && isSearch && field?.name==="search_cards"
     && context.title==="Choose cards from the search" && field.maximum===1;
   const thoctar = optionalCounter && String(trigger.label ?? "").split(" — ")[0] === "Deathbringer Thoctar";
-  const title = thoctar ? "Put a +1/+1 counter on Deathbringer Thoctar?" : checkingLandEntry && land ? `How should ${cardName(land)} enter?`
+  const title = targetDraft?.canAim && presentation?.docked && !context.title
+    ? "Choose a highlighted target or use the list."
+    : thoctar ? "Put a +1/+1 counter on Deathbringer Thoctar?" : checkingLandEntry && land ? `How should ${cardName(land)} enter?`
     : simpleSearch ? (field.minimum===0?"Choose up to one ":"Choose one ") + searchNoun(asRecord(searchSpec.selector))
     : isCombat ? isAttack ? "Declare attackers" : "Select blockers"
       : visibleObjectLabel(String(context.title ?? decisionHeading(decision)), labelFor);
@@ -290,7 +309,7 @@ function StandardDecision({
         recordAutomaticAttempt(JSON.stringify([gameId, view.principal, decision.id]));
       }
       if (remember && preferenceKey) sessionStorage.setItem(preferenceKey, JSON.stringify(next[String(field.name)]));
-      if (remember && triggerOrder) {
+      if (remember && triggerOrder?.key) {
         const identities = asList(next.triggers).map((ref) => triggerOrder.byRef.get(String(ref)));
         sessionStorage.setItem(triggerOrder.key, JSON.stringify(identities));
       }
@@ -298,17 +317,19 @@ function StandardDecision({
     }
   }
   useEffect(() => {
-    if (disabled || submitting || minimized || selectionChanged || lostSelection) return;
+    if (manualOnly || disabled || submitting || minimized || selectionChanged || lostSelection) return;
     const modal = forcedModalKey(view, action);
     if (!modal) return;
     const next = forcedModalChoices(form);
     if (!next || !recordAutomaticAttempt(modal)) return;
     onSubmit(action, next, true);
-  }, [action, disabled, form, lostSelection, minimized, onSubmit, selectionChanged, submitting, view]);
+  }, [action, disabled, form, lostSelection, manualOnly, minimized, onSubmit, selectionChanged, submitting, view]);
   useEffect(() => {
-    if (!autoPass || disabled || submitting || minimized || automated.current || selectionChanged || lostSelection) return;
+    if (manualOnly || !autoPass || disabled || submitting || minimized || automated.current || selectionChanged || lostSelection) return;
     let next: ChoiceValues;
-    if (triggerOrder) {
+    if (triggerOrder?.equivalent) {
+      next = { triggers: triggerOrder.equivalent };
+    } else if (triggerOrder) {
       const saved = sessionStorage.getItem(triggerOrder.key);
       if (saved === null) return;
       let order: unknown;
@@ -328,7 +349,7 @@ function StandardDecision({
     if (triggerOrder && !recordAutomaticAttempt(JSON.stringify([gameId, view.principal, decision.id]))) return;
     automated.current = true;
     onSubmit(action, executableChoices(form, next), true);
-  }, [action, autoPass, decision.id, disabled, field, form, gameId, minimized, onSubmit, optionalDraw, optionalPayment, rememberAbility,
+  }, [action, autoPass, manualOnly, decision.id, disabled, field, form, gameId, minimized, onSubmit, optionalDraw, optionalPayment, rememberAbility,
     optionalValues, preferenceKey, submitting, triggerOrder, unableToPay, view.principal, selectionChanged, lostSelection]);
   const save = (next: ChoiceValues) => {
     setValues(next);
@@ -462,11 +483,11 @@ function StandardDecision({
         {minimized ? "Show choice" : "Minimize choice"}
       </button>}
       {submitting && isOptional && <small role="status">Submitting…</small>}
-      {!minimized && preferenceKey && optionalValues.length > 1 && <label className="remember-choice">
+      {!manualOnly && !minimized && preferenceKey && optionalValues.length > 1 && <label className="remember-choice">
         <input type="checkbox" checked={remember} disabled={submitting} onChange={(event) => setRemember(event.target.checked)} />
         <span>{rememberAbility ? "Remember for this ability" : "Remember for this trigger this game"}{!autoPass && <small>Applies with Auto-pass</small>}</span>
       </label>}
-      {!minimized && triggerOrder && <label className="remember-choice">
+      {!manualOnly && !minimized && triggerOrder?.key && <label className="remember-choice">
         <input type="checkbox" checked={remember} disabled={commitDisabled || submitting} onChange={(event) => setRemember(event.target.checked)} />
         <span>Remember this order for these triggers{!autoPass && <small>Applies with Auto-pass</small>}</span>
       </label>}

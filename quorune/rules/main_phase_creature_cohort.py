@@ -7,6 +7,7 @@ from ..cast_origin_replacement import COHORT_ADDENDUM_FIELD
 from ..object_predicate import ObjectQuerySpec
 from ..replacement.immutable import thaw_value
 from .effect_shape_walkers import nested_effects
+from .rdup_5_common import is_closed_typed_program
 
 COHORT_GRANT_FIELD = "resolution_locked_creature_cohort"
 COHORT_ADDENDUM_CAPABILITY = "resolution.effect.main_phase_creature_cohort"
@@ -54,11 +55,7 @@ def creature_cohort_addendum_program_dependencies(program):
 
 
 def is_closed_creature_cohort_addendum_program(program):
-    try:
-        required = creature_cohort_addendum_program_dependencies(program)
-    except (TypeError, ValueError):
-        return False
-    return bool(required) and set(required).issubset(program.capability_dependencies)
+    return is_closed_typed_program(creature_cohort_addendum_program_dependencies, program)
 
 
 @dataclass(frozen=True, slots=True)

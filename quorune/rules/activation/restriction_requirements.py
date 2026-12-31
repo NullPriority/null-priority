@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from ...boast import boast_runtime_dependencies
 from ...activation_usage import (
-    ACTIVATION_ONCE_PER_OBJECT_CAPABILITY, ACTIVATION_TWICE_PER_TURN_CAPABILITY, ActivationLimit,
+    ACTIVATION_ONCE_PER_OBJECT_CAPABILITY, ACTIVATION_ONCE_PER_TURN_CAPABILITY,
+    ACTIVATION_TWICE_PER_TURN_CAPABILITY, ActivationLimit,
 )
 from ...activation_condition_model import (
     ActivationConditionKind, SHARED_LAND_NAME_ACTIVATION_CAPABILITY,
@@ -49,8 +50,11 @@ def activation_restriction_runtime_dependencies(program):
                 for condition in ability.activation_conditions):
             from .conditions import GRAVEYARD_PERMANENT_TYPES_CAPABILITY
             required.add(GRAVEYARD_PERMANENT_TYPES_CAPABILITY)
-        if ability.activation_limit is ActivationLimit.ONCE_PER_OBJECT:required.add(ACTIVATION_ONCE_PER_OBJECT_CAPABILITY)
-        if ability.activation_limit is ActivationLimit.TWICE_PER_TURN:
+        if ability.activation_limit is ActivationLimit.ONCE_PER_OBJECT:
+            required.add(ACTIVATION_ONCE_PER_OBJECT_CAPABILITY)
+        elif ability.activation_limit is ActivationLimit.ONCE_PER_TURN:
+            required.add(ACTIVATION_ONCE_PER_TURN_CAPABILITY)
+        elif ability.activation_limit is ActivationLimit.TWICE_PER_TURN:
             required.add(ACTIVATION_TWICE_PER_TURN_CAPABILITY)
         if any(condition.kind in {ActivationConditionKind.CONTROLLER_CAST_INSTANT_SORCERY_THIS_TURN,
                 ActivationConditionKind.OPPONENT_LOST_LIFE_THIS_TURN} for condition in ability.activation_conditions):

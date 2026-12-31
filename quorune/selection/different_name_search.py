@@ -4,7 +4,10 @@ from __future__ import annotations
 
 from ..carddb_characteristics import different_rules_names, library_card_rules_names
 from ..errors import GameRuleError
-from ..library_search_model import DIFFERENT_NAME_SEARCH_FIELD, DISTINCT_DRAGON_EXCLUDED_NAME_FIELD
+from ..library_search_model import (
+    DIFFERENT_NAME_SEARCH_FIELD, DISTINCT_AURA_SEARCH_SELECTOR, DISTINCT_DRAGON_EXCLUDED_NAME_FIELD,
+)
+from ..replacement.immutable import FrozenMap
 
 
 def validate_search_different_names(host, effect, cards):
@@ -13,6 +16,8 @@ def validate_search_different_names(host, effect, cards):
             description = "basic land or Town cards"
         elif DISTINCT_DRAGON_EXCLUDED_NAME_FIELD in effect.get("selector", {}):
             description = "Dragon cards"
+        elif FrozenMap(effect.get("selector", {})) == DISTINCT_AURA_SEARCH_SELECTOR:
+            description = "Aura cards"
         else:
             description = "creature cards"
         require_distinct_search_card_names(host, cards, description=description)

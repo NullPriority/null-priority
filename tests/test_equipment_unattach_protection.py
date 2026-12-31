@@ -10,7 +10,7 @@ from inherited_composition_fixture import InheritedNativeFixture
 from quorune.attachments import attach_objects
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.equipment_unattach_protection import CAPABILITY, OPERATION
 
 

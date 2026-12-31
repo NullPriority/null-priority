@@ -21,6 +21,7 @@ from common import keep_all, load_assets, make_session
 from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerState, StackItem
 from quorune.projection import ProjectionCursor, StateProjector
 from quorune.record import authoritative_state_hash, replay_record
+from session_fixture_support import teardown_prepared_rules_cls
 
 
 class ProjectionCollectionTests(unittest.TestCase):
@@ -641,6 +642,118 @@ class ProjectionCollectionTests(unittest.TestCase):
                 self.assertNotIn("secret-origin", json.dumps(live))
                 self.assertNotIn("motion", json.dumps(projector.event_page("spectator")))
         self.assertEqual(before, authoritative_state_hash(state))
+
+    def test_life_motion_only_reports_resolved_public_amounts(self):
+        players = {seat: PlayerState(seat, seat) for seat in "ABC"}
+        gain = {"player": "A", "requested_gain": 3, "resolved_gain": 6, "resolved_loss": 0}
+        loss = {"player": "B", "requested_loss": 7, "resolved_loss": 2, "resolved_gain": 0}
+        prevented = {"player": "C", "requested_loss": 3, "resolved_gain": 0, "resolved_loss": 0}
+
+        def life(index, rows, changed="AB", private=False, code="effect.life"):
+            return Event(index, 6, 2, "A", "precombat_main", "main", "A", code, "Life changed.",
+                         {"life_players": rows, "private": "hidden-origin"}, importance=2,
+                         changed_players=list(changed), visibility=["A"] if private else [*players, "spectator"])
+
+        events = [life(1, [gain, loss, prevented]), life(2, [prevented]), life(3, [gain, gain]),
+                  life(4, [gain], private=True), life(5, [gain], changed="B"),
+                  life(6, [dict(gain, resolved_gain=True)]), life(7, [dict(loss, resolved_loss=-1)]),
+                  life(8, [gain], code="life.pay"), life(9, [dict(gain, player="unknown")])]
+        state = GameState("life", GameConfig(), players, {}, {}, {}, list(players), None, None,
+                          turn_sequence=2, revision=6, events=events, event_sequence=len(events))
+        projector = StateProjector(None, state)
+        for principal in ("pilot:A", "pilot:B", "spectator", "analyst"):
+            with self.subTest(principal=principal):
+                live = projector._events(principal, 0)
+                self.assertEqual({1: {"v": 1, "gains": {"A": 6}, "losses": {"B": 2}}},
+                                 {row["id"]: row["life_cues"] for row in live if "life_cues" in row})
+                self.assertNotIn("hidden-origin", json.dumps(live))
+
+    def test_public_shuffle_motion_names_only_the_confirmed_library(self):
+        players = {seat: PlayerState(seat, seat) for seat in "AB"}
+
+        def shuffle(index, changed, visibility=("A", "B", "spectator")):
+            return Event(index, 6, 2, "A", "precombat_main", "main", "A", "library.shuffle",
+                         "hidden-summary", {"reason": "hidden-input", "count": 994},
+                         importance=0, changed_players=changed, visibility=list(visibility))
+
+        events = [shuffle(1, ["B"]), shuffle(2, ["A"]), shuffle(3, ["B"], ("A",)),
+                  shuffle(4, []), shuffle(5, ["A", "B"]), shuffle(6, ["unknown"])]
+        state = GameState("shuffle", GameConfig(), players, {}, {}, {}, list(players), None, None,
+                          turn_sequence=2, revision=6, events=events, event_sequence=len(events))
+        before = authoritative_state_hash(state)
+        projector = StateProjector(None, state)
+        for principal in ("pilot:A", "pilot:B", "spectator", "analyst"):
+            with self.subTest(principal=principal):
+                live = projector._events(principal, 0)
+                self.assertEqual([1, 2], [row["id"] for row in live])
+                self.assertEqual([{"v": 1, "kind": "shuffle", "seat": seat} for seat in "BA"],
+                                 [row["motion"] for row in live])
+                self.assertEqual(["A", "A"], [row["a"] for row in live])
+                self.assertTrue(all(row["pub"] for row in live))
+                self.assertNotIn("hidden", json.dumps(live))
+                self.assertNotIn("994", json.dumps(live))
+                self.assertEqual(live[1:], projector._events(principal, 1))
+        self.assertEqual(before, authoritative_state_hash(state))
+
+    def test_library_exile_motion_hides_order_and_requires_a_public_destination(self):
+        from quorune.event_motion_projection import PublicZonePosition, attach_public_zone_transfers
+
+        players = {seat: PlayerState(seat, seat) for seat in "AB"}
+        events = [
+            Event(i, 6, 2, "A", "precombat_main", "main", "A", "zone.move", "Moved",
+                  {"object": f"B{i}", "from": "library", "to": "exile"},
+                  changed_objects=[f"physical-{i}"], changed_players=["B"], visibility=["A", "B", "spectator"])
+            for i in range(1, 6)
+        ]
+        state = GameState("exile", GameConfig(), players, {}, {}, {}, list(players), None, None,
+                          turn_sequence=2, revision=6, events=events, event_sequence=5)
+        rows = [{"id": i, "c": "zone.move", "pub": i != 4} for i in range(1, 6)]
+        after = {f"physical-{i}": PublicZonePosition(f"B{i}", "B", "exile", 1) for i in (1, 2, 4)}
+        after["physical-5"] = PublicZonePosition("B5", "B", "graveyard", 2)
+        attach_public_zone_transfers(state, rows, {}, after)
+        sleeve = {"v": 1, "kind": "pile_move", "from": "lib", "to": "ex", "seat": "B"}
+        self.assertEqual([sleeve, sleeve, None, None, None], [row.get("motion") for row in rows])
+
+    def test_batch_library_motion_emits_only_correlated_counts_and_no_cards(self):
+        from quorune.event_motion_projection import PublicZonePosition, attach_public_zone_transfers
+
+        players = {seat: PlayerState(seat, seat) for seat in "ABC"}
+        players["A"].zones["hand"].append("private-result")
+        moves = [
+            ("library.opponents_exile_top", {"count": 2, "objects": ["B1", "C1"]}, ["physical-B", "physical-C"]),
+            ("library.search", {"count": 1, "destination": "hand"}, ["private-result"]),
+            ("library.search", {"count": 1, "destination": "hand", "searched_zones": ["library", "graveyard"]},
+             ["private-result"]),
+            ("library.opponents_exile_top", {"count": 1, "objects": []}, []),
+        ]
+        events = [Event(i, 6, 2, "A", "precombat_main", "main", "A", code, "Moved", details,
+                        changed_objects=objects, changed_players=list(players))
+                  for i, (code, details, objects) in enumerate(moves, 1)]
+        state = GameState("batch", GameConfig(), players, {}, {}, {}, list(players), None, None,
+                          turn_sequence=2, revision=6, events=events, event_sequence=len(events))
+        after = {"physical-" + seat: PublicZonePosition(seat + "1", seat, "exile", 1) for seat in "BC"}
+        rows = [{"id": event.event_id, "c": event.code, "pub": True} for event in events]
+        attach_public_zone_transfers(state, rows, {}, after)
+        self.assertEqual([
+            {"v": 1, "kind": "library_exile", "counts": {"B": 1, "C": 1}},
+            {"v": 1, "kind": "pile_move", "from": "lib", "to": "hand", "count": 1, "seat": "A"},
+            None, None,
+        ], [row.get("motion") for row in rows])
+
+    def test_control_motion_requires_the_same_public_battlefield_incarnation(self):
+        from quorune.event_motion_projection import PublicZonePosition, attach_public_zone_transfers
+
+        players = {seat: PlayerState(seat, seat) for seat in "AB"}
+        event = Event(1, 6, 2, "A", "precombat_main", "main", None, "control.change", "Moved",
+                      {"object": "A1", "from": "A", "to": "B"}, changed_objects=["card"], changed_players=["A", "B"])
+        state = GameState("control", GameConfig(), players, {}, {}, {}, list(players), None, None,
+                          turn_sequence=2, revision=6, events=[event], event_sequence=1)
+        before = {"card": PublicZonePosition("A1", "A", "battlefield", 1)}
+        after = PublicZonePosition("A1", "B", "battlefield", 1)
+        for destination in (after, after._replace(counter=2), after._replace(seat="A"), after._replace(zone="exile")):
+            row = {"id": 1, "c": event.code, "pub": True}
+            attach_public_zone_transfers(state, [row], before, {"card": destination})
+            self.assertEqual(destination == after, "motion" in row)
 
     def test_graveyard_exile_set_only_animates_public_cards_committed_to_the_same_seat(self):
         from quorune.event_motion_projection import PublicZonePosition, attach_public_zone_transfers
@@ -1427,8 +1540,7 @@ class PermissionProjectionTests(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
-        cls._prepared_rules_by_players.clear()
-        cls.db.close()
+        teardown_prepared_rules_cls(cls)
 
     def test_stack_trace_exports_only_public_paid_facts_for_the_matching_item(self):
         session = make_session(self.db, self.mishra, self.zimone, seed=61720, prepared_rules_by_players=self._prepared_rules_by_players)
@@ -1876,8 +1988,7 @@ class ArbiterBoundaryTests(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
-        cls._prepared_rules_by_players.clear()
-        cls.db.close()
+        teardown_prepared_rules_cls(cls)
 
     def test_arbiter_projection_does_not_receive_private_hands(self):
         from quorune.model import StackItem

@@ -795,6 +795,20 @@ def carry_land_play_permission_to_battlefield(
     )
 
 
+def valid_cast_cost_provenance(card, value) -> bool:
+    if card.zone != "battlefield":
+        return False
+    try:
+        provenance = CastCostProvenance.from_dict(value)
+    except ObjectContinuationError:
+        return False
+    return provenance.binding.matches_current(
+        object_id=card.object_id,
+        zone=card.zone,
+        logical_object_id=card.logical_object_id,
+    )
+
+
 __all__ = [
     "CAST_COST_PROVENANCE_FIELD",
     "STATIC_ABILITY_CONTINUATION_FIELD",
@@ -817,4 +831,5 @@ __all__ = [
     "is_immediate_successor",
     "match_aura_departure_continuation",
     "parse_logical_object_id",
+    "valid_cast_cost_provenance",
 ]

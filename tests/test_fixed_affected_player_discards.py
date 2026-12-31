@@ -38,22 +38,16 @@ from quorune.rules.capabilities import (
     load_default_capability_registry,
 )
 from scripts.build_test_database import build_fixture_database
+from fixture_db_support import build_fixture_card_database, attach_fixture_db_deck
 from native_database_fixture import native_database_teardown
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
 
 
 def focused_database(directory: str) -> CardDatabase:
-    database = Path(directory) / "affected-player-discard.sqlite3"
-    build_fixture_database(
-        [
-            ROOT / "tests" / "fixtures" / "scryfall-exact-lists.json",
-            ROOT / "tests" / "fixtures" / "qualified-enchant-cards.json",
-        ],
-        database,
-    )
-    return CardDatabase(database)
+    return build_fixture_card_database(directory, "affected-player-discard.sqlite3", ('scryfall-exact-lists.json', 'qualified-enchant-cards.json'))
 
 
 def current_capabilities() -> CapabilityRegistry:
@@ -773,19 +767,13 @@ class FixedAffectedPlayerDiscardRuntimeTests(unittest.TestCase):
         self.assertEqual(before, authoritative_state_hash(engine.state))
 
 
+import test_bound_effect_programs as _witnesses
+@bind_witness_methods(_witnesses.BoundEffectProgramRuntimeTests, "session", "add", "ready", "checkpoint", "resolve", "replay")
 class FixedAffectedPlayerHandExileRuntimeTests(unittest.TestCase):
     register_fixture_cards_on_add = True
-    import test_bound_effect_programs as _witnesses
-    session = _witnesses.BoundEffectProgramRuntimeTests.session
-    add = _witnesses.BoundEffectProgramRuntimeTests.add
-    ready = _witnesses.BoundEffectProgramRuntimeTests.ready
-    checkpoint = _witnesses.BoundEffectProgramRuntimeTests.checkpoint
-    resolve = _witnesses.BoundEffectProgramRuntimeTests.resolve
-    replay = _witnesses.BoundEffectProgramRuntimeTests.replay
 
     @classmethod
     def setUpClass(cls):
-        from quorune.deck import DeckDefinition, DeckEntry
 
         cls.temporary = tempfile.TemporaryDirectory()
         path = Path(cls.temporary.name) / "affected-player-hand-exile.sqlite3"
@@ -794,11 +782,7 @@ class FixedAffectedPlayerHandExileRuntimeTests(unittest.TestCase):
             ROOT / "tests/fixtures/affected-player-hand-exile-cards.json",
         ], path)
         cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Hand-exile witnesses", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        attach_fixture_db_deck(cls, path, 'Hand-exile witnesses', db=cls.db)
 
     tearDownClass = native_database_teardown()
 
@@ -946,14 +930,11 @@ class FixedAffectedPlayerHandExileRuntimeTests(unittest.TestCase):
         self.replay(session, load=True)
 
 
+@bind_witness_methods(_witnesses.BoundEffectProgramRuntimeTests, "session", "add", "ready", "checkpoint", "resolve", "replay")
+@bind_witness_methods(InheritedNativeFixture, "until", "trigger_count", "attack", "prepare")
 class ContextDiscardRuntimeTests(unittest.TestCase):
-    until = InheritedNativeFixture.until
-    trigger_count = InheritedNativeFixture.trigger_count
-    attack = InheritedNativeFixture.attack
-    prepare = InheritedNativeFixture.prepare
     @classmethod
     def setUpClass(cls):
-        from quorune.deck import DeckDefinition, DeckEntry
         cls.temporary = tempfile.TemporaryDirectory()
         path = Path(cls.temporary.name) / "context-discard.sqlite3"
         build_fixture_database([
@@ -961,31 +942,16 @@ class ContextDiscardRuntimeTests(unittest.TestCase):
             ROOT / "tests/fixtures/fixed-context-discard-cards.json",
         ], path)
         cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Context discard", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 99),
-        ], ["Generic Bound Commander"])
+        attach_fixture_db_deck(cls, path, 'Context discard', land_count=99, db=cls.db)
 
     tearDownClass = native_database_teardown()
 
-    import test_bound_effect_programs as _witnesses
-    session = _witnesses.BoundEffectProgramRuntimeTests.session
-    add = _witnesses.BoundEffectProgramRuntimeTests.add
-    ready = _witnesses.BoundEffectProgramRuntimeTests.ready
-    checkpoint = _witnesses.BoundEffectProgramRuntimeTests.checkpoint
-    resolve = _witnesses.BoundEffectProgramRuntimeTests.resolve
-    replay = _witnesses.BoundEffectProgramRuntimeTests.replay
-
     def assert_whole_admission(self, session, name):
-        from quorune.card_programs import bind_card_program_runtime
-        from quorune.card_programs.adapters import compile_best_available_card_program
-        program = compile_best_available_card_program(
-            self.db, self.db.lookup(name), semantic_registry=session.engine.semantics,
-            capability_registry=self.registry, capability_profile="commander_review")
-        binding = bind_card_program_runtime(program, capability_registry=self.registry,
-            profile="commander_review")
-        self.assertTrue(binding["strict_capability_ready"], binding)
+        try:
+            from capability_registry_support import assert_whole_admission as _assert_whole_admission
+        except ImportError:
+            from tests.capability_registry_support import assert_whole_admission as _assert_whole_admission
+        _assert_whole_admission(self, session, self.db.lookup(name))
 
     def test_context_discard_runtime_is_private_principal_correct_and_replays(self):
         session = self.session(331001)
@@ -1173,18 +1139,13 @@ class ContextDiscardRuntimeTests(unittest.TestCase):
 class OppressionNativeTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        from quorune.deck import DeckDefinition, DeckEntry
 
         cls.temporary = tempfile.TemporaryDirectory()
         database = Path(cls.temporary.name) / "oppression.sqlite3"
         fixtures = ROOT / "tests" / "fixtures"
         build_fixture_database([fixtures / "bound-effect-program-cards.json", fixtures / "oppression-cards.json"], database)
         cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Casting-player discard", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+        attach_fixture_db_deck(cls, database, 'Casting-player discard', db=cls.db)
 
     def test_oppression_makes_both_its_controller_and_the_opposing_caster_choose_a_private_discard(self):
         game = self.session(65123120)

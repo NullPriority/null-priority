@@ -8,6 +8,7 @@ from common import keep_all, load_assets, make_session
 from quorune import CommanderSession, GameConfig
 from quorune.engine import TURN_STEPS
 from native_database_fixture import native_database_teardown
+from engine_advance_support import clear_engine_priority
 
 
 class HandRuleTests(unittest.TestCase):
@@ -101,10 +102,7 @@ class HandRuleTests(unittest.TestCase):
             getattr(engine.state.pending_decision, "kind", None),
         )
 
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
+        clear_engine_priority(engine, clear_passes=True)
         engine.state.phase_index = TURN_STEPS.index(
             ("ending", "cleanup")
         )

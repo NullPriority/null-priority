@@ -101,6 +101,9 @@ def whole_modal_spell_template(material_rows, *, compile_effect):
     wizard_modal = _wizard_cast_modal_spell_template(material_rows, compile_effect=compile_effect)
     if wizard_modal is not None:
         return wizard_modal
+    if getattr(compile_effect, "draw_empower", False):
+        # Keep typed children and the mixed spell/creature target in their mode-local groups.
+        return fixed_nonrepeating_modal_template(material_rows, compile_effect=compile_effect)
     ordinary = fixed_choose_one_modal_spell_template(material_rows, compile_effect=compile_effect)
     if ordinary is not None:
         return ordinary

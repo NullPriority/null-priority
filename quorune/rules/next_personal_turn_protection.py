@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from .spell_closure_common import is_unconditional_direct_spell_program
 
 from ..source_entry_cast_information import (
     SOURCE_ENTRY_CAST_CAPABILITY, SOURCE_ENTRY_CAST_HAND_MECHANIC, SOURCE_ENTRY_CAST_MECHANIC,
@@ -213,8 +214,6 @@ def next_personal_turn_protection_runtime_dependencies(program):
     required = next_personal_turn_protection_node_capabilities(
         effects=program.effects, target_schema=program.target_schema, mechanic_ids=program.coverage,
     )
-    if (not required or (program.event, program.active_zone) != ("resolve", "stack")
-            or not program.ability_id.startswith("spell:") or program.handlers
-            or program.cost_schema is not None or program.event_condition is not None):
+    if (not required or not is_unconditional_direct_spell_program(program)):
         raise ValueError("Next-turn life and protection require the complete untargeted resolving spell")
     return required

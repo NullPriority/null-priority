@@ -8,9 +8,9 @@ from inherited_composition_fixture import InheritedNativeFixture
 import test_named_card_copy as named
 import test_controller_player_and_permanent_hexproof as protected
 from quorune.mana import extract_mana_modes
-from quorune.record import authoritative_state_hash
 from quorune.rules.casting import commit
 from quorune.util import normalize_mana_bundle, pay_mana_from_pool
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class CopyAndManaTests(InheritedNativeFixture, TestCase):
@@ -121,9 +121,7 @@ class PaidStackTests(InheritedNativeFixture, TestCase):
         self.assertFalse(game.state.stack)
         self.assertEqual("battlefield", game.state.cards[source.object_id].zone)
         command = self.activation(game, source)
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:C", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:C", command)
         result = scenario.accepted_action(self, game.act, "pilot:A", command)
         ability, = game.state.stack
         self.assertEqual(("activated_ability", "A", source.object_id),

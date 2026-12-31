@@ -4,35 +4,41 @@ import asyncio
 from collections import OrderedDict, deque
 from copy import deepcopy
 from dataclasses import dataclass
-from hashlib import sha256
+import json
 import logging
+from pathlib import Path
 from threading import Lock
 from typing import Any, Callable, Iterable, Mapping
 
+from quorune import preflight
+from quorune.card_programs.trust import FORMAT_PROFILE_CAPABILITIES
 from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition
+from quorune.characteristic_read_frames import pinned_oracle_program_reads
+from quorune.deck import DeckDefinition, DeckLoader, parse_deck_text
 from quorune.record import database_fingerprint
 from quorune.rules.evidence import _capability_validation_snapshot
 from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession, PreparedDeckRules, PreparedSessionRules
-from quorune.util import stable_json
 
 from .community_games import current_runtime_capability_fingerprints
-from .deck_readiness import assess_deck, has_integrity_blocker
+from .deck_readiness import assess_deck, has_integrity_blocker, programs_ready
+from .room_admission import (
+    CatalogFilePin, CommanderAdmission, SavedRevision, catalog_file_pin as _catalog_file_pin,
+    deck_hash as _deck_review_hash,
+)
 from .store import RoomStartSpec, ServerStore, StoreConflict, StoreForbidden, StoreNotFound
 
 
 BROWSER_REVIEW_PROFILE = "commander_review"
-# Keep a complete checked roster for up to eight four-seat tables.
-MAX_WARM_ROOMS = 8
+# Bound preparation to ten full four-seat tables. Cold starts still have the ordinary path.
+MAX_WARM_ROOMS = 10
 MAX_PREPARED_DECKS = MAX_WARM_ROOMS * 4
 MAX_PARALLEL_REVIEWS = 4
+_PRESET_SOURCE = "local-ai-preset"
 LOG = logging.getLogger(__name__)
 Roster = tuple[tuple[str, str, str, int], ...]
-SavedRevision = tuple[str, str]
 WarmKey = tuple[str, Roster]
 ReviewResult = tuple[dict[str, Any], PreparedDeckRules | None]
-CatalogFilePin = tuple[int, int, int, int, int]
 ReviewTask = asyncio.Task[tuple[ReviewResult, CatalogFilePin | None]]
 
 
@@ -42,26 +48,36 @@ class _CheckedSavedDeck:
     catalog_pin: CatalogFilePin
     report: dict[str, Any]
     prepared: PreparedDeckRules
+    policy: tuple
 
 
-def _deck_review_hash(deck: DeckDefinition) -> str:
-    return sha256(stable_json(deck.to_dict()).encode("utf-8")).hexdigest()
+def _review_policy() -> tuple:
+    """The active binding and format policy are part of a successful review."""
+    readers = (assess_deck, preflight.semantic_preflight, preflight.bind_card_program_runtime,
+               preflight.compute_match_trust_closure)
+    return (tuple((fn, getattr(fn, "__code__", None)) for fn in readers),
+            FORMAT_PROFILE_CAPABILITIES.get(BROWSER_REVIEW_PROFILE))
 
 
-def _catalog_file_pin(card_db: CardDatabase) -> CatalogFilePin | None:
-    """Reuse reviews only while the active SQLite snapshot has no pending writes."""
-    path = card_db.path
-    try:
-        stat = path.stat()
-        for suffix in ("-wal", "-journal"):
-            try:
-                if path.with_name(path.name + suffix).stat().st_size:
-                    return None
-            except FileNotFoundError:
-                continue
-    except OSError:
-        return None
-    return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
+def _public_presets(path: Path) -> dict[str, DeckDefinition]:
+    return _preset_decks(json.loads(path.read_text(encoding="utf-8")))
+
+
+def _preset_decks(rows) -> dict[str, DeckDefinition]:
+    # The public manifest uses canonical names. Register complete, ordered
+    # definitions before doing hundreds of catalogue lookups, so an immediate
+    # click can start (or join) the very same check as background preparation.
+    decks: dict[str, DeckDefinition] = {}
+    for row in rows[:MAX_PREPARED_DECKS]:
+        try:
+            if not all(isinstance(row[key], str) for key in ("list", "name", "commander")):
+                raise ValueError("A preset needs a name, a commander and a list")
+            deck = parse_deck_text(row["list"], name=row["name"], commander=row["commander"], source="browser-upload")
+        except (KeyError, ValueError, TypeError) as exc:
+            LOG.warning("Demo deck unavailable for warmup (%s)", type(exc).__name__)
+            continue
+        decks[_deck_review_hash(deck)] = deck
+    return decks
 
 
 class RoomRulesWarmup:
@@ -72,6 +88,11 @@ class RoomRulesWarmup:
         self._card_db = card_db
         self._active_catalog_pin = _catalog_file_pin(card_db)
         self._cold_seed: tuple[CatalogFilePin, PreparedSessionRules] | None = None
+        self._preset_seed: tuple[tuple[PreparedDeckRules, ...], PreparedSessionRules] | None = None
+        self.admission = CommanderAdmission(card_db, self._versions)
+        self._submitted_sources: OrderedDict[tuple[str, str], SavedRevision] = OrderedDict()
+        self._registry_start = Lock()
+        self._registry_started = False
         self._warmups: OrderedDict[WarmKey, asyncio.Task[PreparedSessionRules | None]] = OrderedDict()
         self._recent_starts: deque[WarmKey] = deque(maxlen=MAX_WARM_ROOMS)
         self._starts = asyncio.Semaphore(2)
@@ -81,6 +102,94 @@ class RoomRulesWarmup:
         self._submitted_decks: OrderedDict[str, PreparedDeckRules] = OrderedDict()
         self._checked_revisions: OrderedDict[SavedRevision, _CheckedSavedDeck] = OrderedDict()
         self._checked_lock = Lock()
+        self._presets: frozenset[str] = frozenset()
+        self._preset_index: asyncio.Event | None = None
+        self._duels_requested = False
+
+    @staticmethod
+    def _versions() -> tuple | None:
+        fingerprints = current_runtime_capability_fingerprints()
+        if fingerprints[1] is None:
+            return None
+        return BROWSER_REVIEW_PROFILE, fingerprints, SemanticRegistry.builtin_pack_fingerprints()
+
+    def revision_for(
+        self, owner: str, deck: DeckDefinition, saved_id: str | None = None, shared=None,
+    ) -> SavedRevision:
+        """Called only after the store has resolved ownership and publication."""
+        if saved_id:
+            return owner, saved_id
+        if shared is not None:
+            return owner, "public/" + shared.revision_id
+        digest = _deck_review_hash(deck)
+        if digest in self._presets:
+            return _PRESET_SOURCE, digest
+        # A fresh private import has no persistent ID until its seat is written.
+        return owner, "import/" + digest
+
+    async def warm_duel_starters(self, rows: tuple[dict, ...]) -> None:
+        """Register shipped lists once per server. Prepare only the two defaults before a click."""
+        if self._duels_requested:
+            return
+        self._duels_requested = True
+        try:
+            decks = await asyncio.to_thread(_preset_decks, rows)
+            self._presets |= frozenset(decks)
+            await self._warm_registered(tuple(decks.values())[:2])
+        except Exception as exc:
+            # Failure to precompute never substitutes for or bypasses ordinary review.
+            LOG.warning("Duel list warmup unavailable (%s)", type(exc).__name__)
+
+    async def warm_local_presets(self, path: Path) -> None:
+        """Check only shipped public lists in the dedicated local demo process."""
+        index = self._preset_index = asyncio.Event()
+        try:
+            decks = await asyncio.to_thread(_public_presets, path)
+            self._presets |= frozenset(decks)
+        except (OSError, KeyError, ValueError, TypeError) as exc:
+            LOG.warning("Demo list warmup unavailable (%s)", type(exc).__name__)
+            return
+        finally:
+            index.set()
+            self._preset_index = None
+        await self._warm_registered(decks.values())
+
+    async def _warm_registered(self, decks: Iterable[DeckDefinition]) -> None:
+        # Leave worker slots for actual players. A submit can join the exact
+        # review already in flight or check a later preset immediately.
+        loader = DeckLoader(self._card_db)
+        for deck in decks:
+            try:
+                await asyncio.to_thread(loader.resolve_names, deck)
+                self._presets |= {_deck_review_hash(deck)}
+                await self.review_submission(deck, retained_snapshots=tuple)
+            except Exception as exc:
+                LOG.warning("Demo list review unavailable (%s)", type(exc).__name__)
+
+    def is_public_preset(self, deck: DeckDefinition) -> bool:
+        return bool(self._presets) and _deck_review_hash(deck) in self._presets
+
+    def current_preset_report(
+        self, card_db: CardDatabase, deck: DeckDefinition, prepared: PreparedSessionRules | None,
+        roster: Mapping[str, DeckDefinition], *, campaign_id: str | None = None,
+    ) -> dict[str, Any] | None:
+        """Recheck the complete catalog, roster and rule inputs before reuse."""
+        if not (self._presets or campaign_id) or card_db is not self._card_db or prepared is None:
+            return None
+        digest = _deck_review_hash(deck)
+        if (not campaign_id and digest not in self._presets) or card_db.connection.in_transaction:
+            return None
+        try:
+            if not prepared.matches_runtime_inputs(
+                card_db, roster, BROWSER_REVIEW_PROFILE, current_runtime_capability_fingerprints(),
+            ):
+                return None
+            key = "campaign/" + campaign_id if campaign_id else _PRESET_SOURCE
+            checked = self._reuse_checked_revision((key, digest), deck)
+        except (OSError, ValueError, RuntimeError) as exc:
+            LOG.debug("Demo deck review needs a fresh check (%s)", type(exc).__name__)
+            return None
+        return checked[0] if checked else None
 
     def check_saved_deck(
         self, revision: SavedRevision, deck: DeckDefinition, *, retained_snapshots: Callable[[], Iterable[CardDatabase]],
@@ -96,13 +205,18 @@ class RoomRulesWarmup:
 
     def _remember_review(self, revision, deck, retained_snapshots) -> ReviewResult:
         catalog_pin = _catalog_file_pin(self._card_db)
+        policy = _review_policy()
         report, prepared = self.review_deck(
             deck, retained_snapshots=retained_snapshots, checked_revision=revision,
         )
         if prepared is not None and prepared.capability_fingerprints[1] is not None and (
-            catalog_pin is not None and catalog_pin == self._active_catalog_pin == _catalog_file_pin(self._card_db)
+            revision[0] == _PRESET_SOURCE or revision[0].startswith("campaign/")
+            or revision[0] == "built-in-lesson" or programs_ready(report)
+        ) and (
+            policy == _review_policy() and not self._card_db.connection.in_transaction and catalog_pin is not None
+            and catalog_pin == self._active_catalog_pin == _catalog_file_pin(self._card_db)
         ):
-            checked = _CheckedSavedDeck(_deck_review_hash(deck), catalog_pin, deepcopy(report), prepared)
+            checked = _CheckedSavedDeck(_deck_review_hash(deck), catalog_pin, deepcopy(report), prepared, policy)
             with self._checked_lock:
                 self._checked_revisions[revision] = checked
                 self._checked_revisions.move_to_end(revision)
@@ -115,7 +229,7 @@ class RoomRulesWarmup:
     ) -> tuple[dict[str, Any], PreparedDeckRules] | None:
         with self._checked_lock:
             checked = self._checked_revisions.get(revision)
-        if (checked is None or checked.deck_hash != _deck_review_hash(deck)
+        if (checked is None or checked.policy != _review_policy() or checked.deck_hash != _deck_review_hash(deck)
                 or checked.catalog_pin != _catalog_file_pin(self._card_db)):
             return None
         return self._copy_current_review(checked.report, checked.prepared, checked.catalog_pin)
@@ -123,7 +237,7 @@ class RoomRulesWarmup:
     def _copy_current_review(
         self, report: dict[str, Any], prepared: PreparedDeckRules, pin: CatalogFilePin,
     ) -> ReviewResult | None:
-        if not prepared.matches_runtime_inputs(
+        if self._card_db.connection.in_transaction or not prepared.matches_runtime_inputs(
             self._card_db, database_fingerprint(self._card_db)["metadata_hash"], BROWSER_REVIEW_PROFILE,
             current_runtime_capability_fingerprints(), SemanticRegistry.builtin_pack_fingerprints(),
         ) or pin != _catalog_file_pin(self._card_db):
@@ -139,35 +253,63 @@ class RoomRulesWarmup:
             cached = self._reuse_checked_revision(checked_revision, deck)
             if cached is not None:
                 return cached
-        registry = SemanticRegistry()
+        # The first registry loads the built-in handlers and verifies their
+        # implementation sources. Avoid racing that cold initialization when
+        # several seats submit together. Never share a mutable deck registry.
+        if self._registry_started:
+            registry = SemanticRegistry()
+        else:
+            with self._registry_start:
+                registry = SemanticRegistry()
+                self._registry_started = True
         checked: dict[str, Any] = {}
-        report = assess_deck(
-            self._card_db, deck, retained_snapshots=retained_snapshots,
-            registry=registry, checked_card_programs=checked,
-        )
-        prepared = None if has_integrity_blocker(report) else PreparedDeckRules.from_preflight(
-            self._card_db, deck, registry, report, checked,
-        )
+        with pinned_oracle_program_reads(registry, catalog=self._card_db):
+            report = assess_deck(
+                self._card_db, deck, retained_snapshots=retained_snapshots,
+                registry=registry, checked_card_programs=checked,
+            )
+            prepared = None if has_integrity_blocker(report) else PreparedDeckRules.from_preflight(
+                self._card_db, deck, registry, report, checked,
+            )
         return report, prepared
 
     async def review_submission(
         self, deck: DeckDefinition, *, retained_snapshots: Callable[[], Iterable[CardDatabase]],
-        checked_revision: SavedRevision | None = None,
+        checked_revision: SavedRevision | None = None, campaign_id: str | None = None,
     ) -> ReviewResult:
-        """Bound heavy work before taking a worker. Only identical owned revisions may join."""
-        key = (checked_revision, _deck_review_hash(deck)) if checked_revision else None
+        """Join a review only for exact public presets, owned revisions or the same private campaign."""
+        if campaign_id:
+            if checked_revision is not None:
+                raise ValueError("A campaign submission cannot refer to another revision")
+            checked_revision = ("campaign/" + campaign_id, _deck_review_hash(deck))
+        if checked_revision is None and self._preset_index is not None:
+            # This event covers manifest parsing only, never a deck's rules work.
+            await self._preset_index.wait()
+        digest = _deck_review_hash(deck) if self._presets or checked_revision else None
+        preset = checked_revision == (_PRESET_SOURCE, digest) or checked_revision is None and digest in self._presets
+        if preset:
+            checked_revision = (_PRESET_SOURCE, digest)
+        key = (checked_revision, digest) if checked_revision else None
         other = self._pending.get(key) if key else None
         if other is not None:
-            (report, prepared), pin = await asyncio.shield(other)
-            if prepared and prepared.capability_fingerprints[1] is not None and pin is not None:
-                copy = await asyncio.to_thread(self._copy_current_review, report, prepared, pin)
-                if copy is not None:
-                    return copy
+            try:
+                (report, prepared), pin = await asyncio.shield(other)
+                if prepared and prepared.capability_fingerprints[1] is not None and pin is not None:
+                    copy = await asyncio.to_thread(self._copy_current_review, report, prepared, pin)
+                    if copy is not None:
+                        return copy
+            except Exception as exc:
+                if not preset:
+                    raise
+                LOG.debug("A preset submission needs its own review (%s)", type(exc).__name__)
             # A failed pin, data blocker or absent evidence needs a fresh independent check.
 
         def review() -> tuple[ReviewResult, CatalogFilePin | None]:
             pin = _catalog_file_pin(self._card_db) if key else None
-            result = self.review_deck(deck, retained_snapshots=retained_snapshots, checked_revision=checked_revision)
+            if checked_revision is not None:
+                result = self._remember_review(checked_revision, deck, retained_snapshots)
+            else:
+                result = self.review_deck(deck, retained_snapshots=retained_snapshots, checked_revision=checked_revision)
             if pin is None or pin != self._active_catalog_pin or pin != _catalog_file_pin(self._card_db):
                 return result, None
             return result, pin
@@ -194,12 +336,55 @@ class RoomRulesWarmup:
         # Keep the worker's result private from any one submitting route.
         return (await asyncio.to_thread(deepcopy, report) if pin is not None else report), prepared
 
-    def remember_deck(self, deck_id: str, prepared: PreparedDeckRules | None) -> None:
+    def remember_deck(
+        self, deck_id: str, prepared: PreparedDeckRules | None, *, room_id: str | None = None,
+        revision: SavedRevision | None = None,
+    ) -> None:
         if prepared is None:
             return
+        if revision is not None and room_id is not None:
+            with self._checked_lock:
+                self._submitted_sources[room_id, deck_id] = revision
+                if len(self._submitted_sources) > MAX_PREPARED_DECKS:
+                    self._submitted_sources.popitem(last=False)
         self._submitted_decks[deck_id] = prepared
         if len(self._submitted_decks) > MAX_PREPARED_DECKS:
             self._submitted_decks.popitem(last=False)
+
+    def approved_seats(
+        self, room_id: str, spec: RoomStartSpec, prepared: PreparedSessionRules | None,
+    ) -> set[str]:
+        """Require both checks against the exact frozen seat and current runtime.
+
+        A miss, eviction, changed roster or stale content takes the full Start
+        path. This never carries a preview confirmation or a retained snapshot.
+        """
+        if prepared is None or spec.campaign_id or self._card_db.connection.in_transaction:
+            return set()
+        try:
+            versions = self._versions()
+            if versions is None or not prepared.matches_runtime_inputs(
+                self._card_db, spec.decks, BROWSER_REVIEW_PROFILE, versions[1],
+            ):
+                return set()
+            metadata_hash = database_fingerprint(self._card_db)["metadata_hash"]
+            approved = set()
+            for seat, _, deck_id, ready in spec.roster:
+                with self._checked_lock:
+                    revision = self._submitted_sources.get((room_id, deck_id))
+                    checked = self._checked_revisions.get(revision) if revision else None
+                deck = spec.decks[seat]
+                if (ready and checked is not None and revision is not None
+                        and checked.policy == _review_policy() and checked.deck_hash == _deck_review_hash(deck)
+                        and checked.catalog_pin == _catalog_file_pin(self._card_db)
+                        and self.admission.current(revision, deck, versions=versions)
+                        and checked.prepared.matches_runtime_inputs(
+                            self._card_db, metadata_hash, *versions,
+                        ) and programs_ready(checked.report)):
+                    approved.add(seat)
+            return approved
+        except (OSError, RuntimeError, ValueError):
+            return set()
 
     def _checked_roster(self, roster: Roster) -> tuple[PreparedDeckRules, ...] | None:
         deck_ids = tuple(deck_id for _, _, deck_id, _ in roster)
@@ -245,10 +430,13 @@ class RoomRulesWarmup:
         return task
 
     def _reuse_cold_seed(self, decks: Mapping[str, DeckDefinition]) -> PreparedSessionRules | None:
-        cached = self._cold_seed
-        if cached is None:
+        if (cached := self._cold_seed) is None:
             return None
-        pin, rules = cached
+        return self._current_seed(decks, *cached)
+
+    def _current_seed(
+        self, decks: Mapping[str, DeckDefinition], pin: CatalogFilePin, rules: PreparedSessionRules,
+    ) -> PreparedSessionRules | None:
         try:
             if pin != _catalog_file_pin(self._card_db) or self._card_db.connection.in_transaction:
                 return None
@@ -261,6 +449,21 @@ class RoomRulesWarmup:
             LOG.debug("Cold room rules seed unavailable (%s)", type(exc).__name__)
         return None
 
+    def _preset_roster(
+        self, decks: Mapping[str, DeckDefinition], submitted: tuple[PreparedDeckRules, ...],
+    ) -> bool:
+        """Only the exact public reviews may seed the same matchup in another room."""
+        if not self._presets or len(decks) != len(submitted):
+            return False
+        digests = tuple(_deck_review_hash(deck) for deck in decks.values())
+        with self._checked_lock:
+            return all(
+                digest in self._presets
+                and (checked := self._checked_revisions.get((_PRESET_SOURCE, digest))) is not None
+                and checked.prepared is group
+                for digest, group in zip(digests, submitted, strict=True)
+            )
+
     def _prepare(
         self, room_id: str, owner: str, roster: Roster, spec: RoomStartSpec | None,
         submitted: tuple[PreparedDeckRules, ...] | None,
@@ -270,19 +473,26 @@ class RoomRulesWarmup:
                 spec = self._store.start_spec(room_id, owner)
             if spec.roster != roster:
                 return None
-            pin = _catalog_file_pin(self._card_db) if submitted is None and not self._card_db.connection.in_transaction else None
+            eligible = submitted is None or self._preset_roster(spec.decks, submitted)
+            pin = _catalog_file_pin(self._card_db) if eligible and not self._card_db.connection.in_transaction else None
             if pin is not None and pin == self._active_catalog_pin:
-                cached = self._reuse_cold_seed(spec.decks)
+                cached = self._reuse_cold_seed(spec.decks) if submitted is None else None
+                if submitted is not None and (seed := self._preset_seed) is not None:
+                    groups, rules = seed
+                    if len(groups) == len(submitted) and all(a is b for a, b in zip(groups, submitted, strict=True)):
+                        cached = self._current_seed(spec.decks, pin, rules)
                 if cached is not None:
                     return cached
             prepared = CommanderSession.prepare_rules(
                 self._card_db, spec.decks, review_profile=BROWSER_REVIEW_PROFILE, submitted_decks=submitted,
             )
-            # Submitted groups have their own checked provenance. Only cache
-            # deterministic compilations from the active catalog and shipped rules.
+            # Retain no player data, game state, random choices or private submissions.
             if (pin is not None and not self._card_db.connection.in_transaction
                     and pin == self._active_catalog_pin == _catalog_file_pin(self._card_db)):
-                self._cold_seed = (pin, prepared)
+                if submitted is None:
+                    self._cold_seed = (pin, prepared)
+                else:
+                    self._preset_seed = (submitted, prepared)
             return prepared
         except (StoreConflict, StoreForbidden, StoreNotFound):
             pass

@@ -8,6 +8,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 from common import ROOT
+from inherited_composition_fixture import SelectedCatalogFixture
+import scenario_protocol_fixture as scenario
 from quorune.oracle_ir import compile_oracle_card
 from quorune.query_effect_amount_model import PublicQueryAmountSpec
 from quorune.rules.capabilities import CapabilityRegistry,load_default_capability_registry
@@ -16,6 +18,7 @@ from scripts.build_test_database import build_fixture_database
 from test_qualified_zone_event_queries import query_record
 import test_bound_effect_programs as witnesses
 from native_database_fixture import native_database_teardown, finish_bound_native_database
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 class QueryScaledCounterCompilerTests(unittest.TestCase):
@@ -76,6 +79,7 @@ class QueryScaledCounterCompilerTests(unittest.TestCase):
             self.assertNotEqual('exact',ir.status)
 
 
+@bind_witness_methods(witnesses.BoundEffectProgramRuntimeTests, "session", "add", "ready", "checkpoint", "resolve", "replay")
 class QueryScaledCounterRuntimeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -83,12 +87,6 @@ class QueryScaledCounterRuntimeTests(unittest.TestCase):
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/query-scaled-counter-cards.json',ROOT/'tests/fixtures/counter-doubling-cards.json',ROOT/'tests/fixtures/counter-replacement-cards.json'],path)
         finish_bound_native_database(cls, path, deck_name='Query counters witness')
     tearDownClass = native_database_teardown()
-    session=witnesses.BoundEffectProgramRuntimeTests.session
-    add=witnesses.BoundEffectProgramRuntimeTests.add
-    ready=witnesses.BoundEffectProgramRuntimeTests.ready
-    checkpoint=witnesses.BoundEffectProgramRuntimeTests.checkpoint
-    resolve=witnesses.BoundEffectProgramRuntimeTests.resolve
-    replay=witnesses.BoundEffectProgramRuntimeTests.replay
 
     def test_actual_millipede_counts_after_milling_and_replays(self):
         session=self.session(289001);engine=session.engine
@@ -205,6 +203,119 @@ class QueryScaledCounterRuntimeTests(unittest.TestCase):
             result=session.act('pilot:A',{'action_id':'choose','replacement':option});self.assertTrue(result.ok,result.summary)
         self.resolve(session)
         self.assertIn(session.state.cards[source.object_id].counters['+1/+1'],(5,6))
+
+
+class AnnouncedMillCounterTests(SelectedCatalogFixture, unittest.TestCase):
+    def setUp(self):
+        self.use_selected_catalog()
+
+    def test_announcement_binds_only_the_counter_recipient_and_keeps_the_whole_clause(self):
+        card = self.db.lookup("Grave Strength", fuzzy=False)
+        self.assertEqual("feb2f08e-79c7-4d51-bf55-e649f5ff5e07", card.oracle_id)
+        self.assertEqual(("Sorcery", "{1}{B}"), (card.type_line, card.mana_cost))
+        options = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        ir = compile_oracle_card(card, **options)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        self.assertFalse(ir.material_residuals)
+        node, = ir.faces[0].nodes
+        self.assertEqual((0, len(card.oracle_text)), (node.span.start, node.span.end))
+        self.assertEqual((1, ["creature"]), (node.target_schema["count"], node.target_schema["types_any"]))
+        mill, placement = node.effects
+        self.assertEqual({"op": "mill", "player": "$controller", "count": 3}, mill)
+        self.assertEqual(("place_counters", "$target.0", "$source", "+1/+1"),
+                         (placement["op"], placement["card"], placement["source"], placement["counter"]))
+        amount = PublicQueryAmountSpec.from_dict(placement["amount"])
+        self.assertEqual((1, ("graveyard",), ("creature",)),
+                         (amount.coefficient, amount.quantity.query.zones, amount.quantity.query.types_all))
+        for before, after in (("Choose target creature.", "Choose target artifact."),
+                              ("on that creature", "on another creature"),
+                              ("your graveyard", "that player's graveyard"),
+                              ("then put", "then you may put")):
+            changed = replace(card, oracle_text=card.oracle_text.replace(before, after))
+            self.assertNotEqual(card.oracle_text, changed.oracle_text)
+            self.assertNotEqual("exact", compile_oracle_card(changed, **options).status)
+
+    def test_announced_creature_uses_only_the_controllers_post_mill_graveyard(self):
+        for index, (mode, expected) in enumerate((
+            ("ordinary", 3), ("short", 2), ("zero", 0), ("exiled", 0), ("double", 6), ("bounce", 0),
+        )):
+            with self.subTest(mode=mode):
+                game = self.session(289020 + index)
+                engine = game.engine
+                spell = self.add(engine, "Grave Strength", zone="hand")
+                target = self.add(engine, "Grizzly Bears", seat="A" if mode == "double" else "B")
+                other = self.add(engine, "Hill Giant", seat="C")
+                land = self.add(engine, "Forest")
+                secret = self.add(engine, "Shock", seat="D", zone="hand", ref="private-hand-control")
+                if mode != "exiled":
+                    self.add(engine, "Walking Corpse", seat="B", zone="graveyard", ref="other-graveyard")
+                if mode not in ("zero", "exiled"):
+                    self.add(engine, "Walking Corpse", zone="graveyard", ref="earlier-creature")
+                if mode == "short":
+                    for oid in tuple(game.state.players["A"].zones["library"]):
+                        engine.move_card(oid, "exile", reason="Arrange short library", log=False)
+                if mode == "exiled":
+                    self.assert_closed(game, self.add(engine, "Rest in Peace", seat="C"))
+                if mode == "double":
+                    self.assert_closed(game, self.add(engine, "Doubling Season"))
+                if mode == "bounce":
+                    reply = self.add(engine, "Unsummon", seat="B", zone="hand")
+                    game.state.players["B"].mana_pool["U"] = 1
+                names = ("Walking Corpse", "Forest", "Grizzly Bears")
+                if mode == "short":
+                    names = names[:1]
+                elif mode == "zero":
+                    names = ("Forest", "Island", "Unsummon")
+                milled = [self.add(engine, name, zone="library", ref=f"private-mill-card-{i}") for i, name in enumerate(names)]
+                scenario.prepare_checkpoint(self, game, spell, mana={"C": 1, "B": 1})
+                self.priority(game, "A")
+                actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+                offer = next(row for row in actions if row["id"] == "cast:" + spell.ref)
+                legal = offer["target_schema"]["legal_refs"]
+                self.assertIn(target.ref, legal)
+                self.assertIn(other.ref, legal)
+                self.assertNotIn(land.ref, legal)
+                command = {"action_id": offer["id"], "targets": [target.ref], "pay": "auto"}
+                for actor, refs in (("B", [target.ref]), ("A", []), ("A", [land.ref]), ("A", [target.ref, other.ref])):
+                    before = authoritative_state_hash(game.state)
+                    scenario.rejected_action(self, game.act, "pilot:" + actor, {**command, "targets": refs})
+                    self.assertEqual(before, authoritative_state_hash(game.state))
+                library = list(game.state.players["A"].zones["library"])
+                scenario.accepted_action(self, game.act, "pilot:A", command)
+                self.assertEqual(library, game.state.players["A"].zones["library"])
+                self.assertEqual(0, game.state.cards[target.object_id].counters.get("+1/+1", 0))
+                for viewer in ("pilot:B", "pilot:C", "spectator"):
+                    packet = json.dumps(game.packet(viewer, full=True))
+                    for hidden in (*milled, secret):
+                        self.assertNotIn(hidden.ref, packet)
+                        self.assertNotIn(hidden.object_id, packet)
+                if mode == "bounce":
+                    self.cast_for(game, "B", reply, [target.ref])
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                destination = "exile" if mode == "exiled" else "graveyard"
+                self.assertEqual(destination, game.state.cards[spell.object_id].zone)
+                self.assertEqual(library if mode == "bounce" else library[:-len(milled)],
+                                 game.state.players["A"].zones["library"])
+                for card in milled:
+                    self.assertEqual("library" if mode == "bounce" else destination, game.state.cards[card.object_id].zone)
+                current = game.state.cards[target.object_id]
+                self.assertEqual("hand" if mode == "bounce" else "battlefield", current.zone)
+                self.assertEqual(expected, current.counters.get("+1/+1", 0))
+                self.assertEqual(0, game.state.cards[other.object_id].counters.get("+1/+1", 0))
+                self.assertNotIn(secret.ref, json.dumps(game.packet("pilot:A", full=True)))
+                self.replay(game, load=True)
+
+    def test_no_creature_means_no_offer_or_mill(self):
+        game = self.session(289026)
+        spell = self.add(game.engine, "Grave Strength", zone="hand")
+        scenario.prepare_checkpoint(self, game, spell, mana={"C": 1, "B": 1})
+        self.priority(game, "A")
+        actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        self.assertNotIn("cast:" + spell.ref, {row["id"] for row in actions})
+        before = authoritative_state_hash(game.state)
+        scenario.rejected_action(self, game.act, "pilot:A", {"action_id": "cast:" + spell.ref, "pay": "auto"})
+        self.assertEqual(before, authoritative_state_hash(game.state))
 
 
 if __name__=='__main__':unittest.main()

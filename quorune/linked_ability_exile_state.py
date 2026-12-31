@@ -40,6 +40,50 @@ def card_has_current_exile_link(card, *, source_incarnation: str | None, ability
     )
 
 
+def opposing_draw_viewer(card):
+    """The look grant survives source departure, but never an exile zone change."""
+    from .rules.linked_exile_play import is_opposing_draw_pair
+
+    seat = card.annotations.get("opposing_draw_exiler")
+    if (type(seat) is not str or not seat or seat == card.owner or card.zone != "exile"
+            or not card.is_card_object or card.face_down and tuple(card.known_to) != (seat,)):
+        return None
+    return seat if any(is_opposing_draw_pair(link.ability_pair) for link in _stored_links(card)) else None
+
+
+def can_play_opposing_draw_card(card, *, seat, source_incarnation, ability_pair):
+    from .rules.linked_exile_play import is_opposing_draw_pair
+
+    return (is_opposing_draw_pair(ability_pair) and type(seat) is str and opposing_draw_viewer(card) == seat
+            and card_has_current_exile_link(card, source_incarnation=source_incarnation, ability_pair=ability_pair))
+
+
+def exile_opposing_draw_top(host, *, owner, player, source, ability_pair, reason):
+    from .rules.linked_exile_play import is_opposing_draw_pair
+    from .rules.private_opponent_top_exile import exile_opponents
+
+    if not is_opposing_draw_pair(ability_pair) or owner not in exile_opponents(host, player):
+        raise GameRuleError("The chosen library must belong to a current opponent")
+    library = host.state.players[owner].zones["library"]
+    if not library:
+        return ()
+    card = host.state.cards[library[-1]]
+    if card.zone != "library" or card.owner != owner or not card.is_card_object:
+        raise GameRuleError("A draw replacement lost its opposing library top")
+    moved = ZoneTransitionOwner(host).move_card(
+        card.object_id, "exile", reason=reason, unviewed_library_exile=True, semantic_events=True,
+    )
+    if moved.zone != "exile":
+        return ()
+    if not moved.face_down or moved.object_id != card.object_id or not moved.is_card_object:
+        raise GameRuleError("Opposing library exile lost its private arrival")
+    record_linked_ability_exile(host, source=source, ability_pair=ability_pair,
+                                objects=(ExiledObjectIdentity(moved.object_id, moved.ref, moved.logical_object_id),))
+    moved.known_to = [player]
+    moved.annotations["opposing_draw_exiler"] = player
+    return (moved.object_id,)
+
+
 def public_linked_exile_refs(source, cards, is_public):
     """Expose public links only while both zone objects still match."""
     for object_id, card in cards.items():

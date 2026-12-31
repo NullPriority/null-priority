@@ -9,7 +9,7 @@ from ..qualified_attack_model import (
     ATTACK_FACT_PREFIX, ATTACK_FACT_COLLECTIONS, ATTACK_FACT_BOOLEANS, ATTACK_FACT_NUMBERS,
     ATTACK_FACT_EQUAL_POWER_TOUGHNESS,
     ATTACK_RECIPIENT_KIND_FIELD, QUALIFIED_ATTACK_CAPABILITY, QUALIFIED_ATTACK_FULL_STATS_VERSION,
-    defended_player_condition, defended_player_or_planeswalker_condition,
+    QUALIFIED_ATTACK_EFFECTIVE_KEYWORDS_VERSION, defended_player_condition, defended_player_or_planeswalker_condition,
     qualified_attack_facts_version, qualified_player_defense_condition,
     OPPOSING_PLAYER_ATTACK_PROGRAM_TEMPLATE, opposing_player_attack_condition, source_attacks_battle_condition,
 )
@@ -169,11 +169,15 @@ def attack_characteristic_context(host, card):
         return {}
     row = host._public_object_query_result(card)
     power, toughness = row.effective_power, row.effective_toughness
-    if version == QUALIFIED_ATTACK_FULL_STATS_VERSION:
+    facts = {name: list(getattr(row, name)) for name in ATTACK_FACT_COLLECTIONS - {'counter_names'}}
+    if version >= QUALIFIED_ATTACK_FULL_STATS_VERSION:
         effective = host._effective_card_data(card)
+        if version >= QUALIFIED_ATTACK_EFFECTIVE_KEYWORDS_VERSION:
+            # The cycle-safe public query stops at color. Reuse the effective
+            # stats read to capture grants and losses once, before discovery.
+            facts["keywords"] = [str(keyword).casefold() for keyword in effective.get("keywords", ())]
         power = exact_numeric_characteristic(card, effective, "power")
         toughness = exact_numeric_characteristic(card, effective, "toughness")
-    facts = {name: list(getattr(row, name)) for name in ATTACK_FACT_COLLECTIONS - {'counter_names'}}
     facts.update({name: getattr(row, name) for name in ATTACK_FACT_BOOLEANS - {'monstrous'}})
     facts.update(version=1, power=power, toughness=toughness,
         monstrous=row.monstrous_value is not None,

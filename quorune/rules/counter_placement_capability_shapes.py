@@ -49,6 +49,7 @@ def _placement_capabilities(base, *, effects, target_schema, mechanic_ids):
 
 
 def entrant_source_counters():
+    """Two independent incarnation checks, with the entrant addressed first."""
     from ..event_counter_reference import EVENT_ENTRY_OBJECT
 
     return tuple({"op": "place_counters", "source": "$source", "card": recipient,
@@ -56,11 +57,58 @@ def entrant_source_counters():
                  for recipient in (EVENT_ENTRY_OBJECT, SOURCE_ZONE_OBJECT))
 
 
+ENTRANT_REWARD_CAPABILITY = "trigger.etb.other_hero_vigilance_haste_and_plus_one_counters"
+ENTRANT_REWARD_MECHANICS = (
+    "cr-122-counters", "fixed-entry-event-object-counter", "fixed-public-event-source-counter",
+    "cr-611-continuous-effects", "vigilance", "haste",
+)
+
+
+def entrant_reward_condition():
+    from .qualified_entry_effects import controlled_subtype_entry_condition
+
+    condition = controlled_subtype_entry_condition("hero")
+    return {"all": [*condition["all"], {"field": "card", "op": "ne", "value": "$source.ref"}]}
+
+
+def _entrant_reward_capabilities(effects, target_schema, mechanics):
+    from ..entry_keyword_grants import entrant_turn_keyword_effects
+
+    if (target_schema is not None or not set(ENTRANT_REWARD_MECHANICS) <= set(mechanics)
+            or len(effects) != 4 or tuple(effects[:2]) != entrant_turn_keyword_effects()):
+        return ()
+    pair = fixed_counter_placement_node_capabilities(
+        effects=effects[2:], target_schema=None, mechanic_ids=mechanics,
+    )
+    if not pair:
+        return ()
+    return (
+        ENTRANT_REWARD_CAPABILITY, *pair, "counter.producer.fixed_event_trigger",
+        "trigger.event.normalized_zone_change", "trigger.placement.apnap",
+        "resolution.event_object.fixed_result", "continuous.resolution.fixed_characteristics_until_end_of_turn",
+        "combat.attack.vigilance", "combat.attack.haste", "activation.tap_untap_cost.haste",
+        "counter.placement.quantity_replacement", "counter.placement.prohibition.static",
+    )
+
+
 def entrant_source_runtime_dependencies(program):
     from ..replacement.immutable import FrozenMap
     from .entrant_x_reflexive import entrant_x_condition
 
     markers = {"fixed-entry-event-object-counter", "fixed-public-event-source-counter"}
+    if ENTRANT_REWARD_CAPABILITY in program.capability_dependencies or (
+        markers <= set(program.coverage) and len(program.effects) != 2
+    ) or any(effect.get("op") == "grant_keyword_until_end_of_turn"
+             and effect.get("card") == "$event.entry_object" for effect in program.effects):
+        from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+
+        required = _entrant_reward_capabilities(program.effects, program.target_schema, program.coverage)
+        if (not required or (program.event, program.active_zone) != ("permanent.enter", "battlefield")
+                or FrozenMap(program.event_condition or {}) != FrozenMap(entrant_reward_condition())
+                or program.cost_schema is not None or program.handlers or program.trigger_limit is not None
+                or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage):
+            raise ValueError("Expected two temporary grants and counters for the original Hero and source")
+        return required
     if not markers <= set(program.coverage) and not (
         len(program.effects) == 2 and all(e.get("op") == "place_counters" for e in program.effects)
         and any(e.get("card") == "$event.entry_object" for e in program.effects)
@@ -87,6 +135,8 @@ def fixed_counter_placement_node_capabilities(*, effects, target_schema, mechani
         is_opponent_counter_choice, target_opponent_counter_choice_node_capabilities,
     )
 
+    if len(effects) == 4 and effects[0].get("op") == "grant_keyword_until_end_of_turn":
+        return _entrant_reward_capabilities(effects, target_schema, tuple(mechanic_ids))
     if len(effects) == 1 and uses_equipped_death_counter_amount(effects[0]):
         return equipped_death_counter_node_dependencies(effects, target_schema)
     if len(effects) == 1 and effects[0].get("amount") == "$event.matched_arrival_count":
@@ -113,9 +163,22 @@ def fixed_counter_placement_node_capabilities(*, effects, target_schema, mechani
         return source_counter_reflexive_node_capabilities(
             effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids,
         )
-    if len(effects) == 2 and tuple(effects) == entrant_source_counters():
+    if (len(effects) == 2 and effects[0].get("card") == "$event.counter_object"
+            and effects[1].get("card") == SOURCE_ZONE_OBJECT):
+        from .controlled_connive_trigger import PLAN_DEPENDENCIES, plan_counter_effects
+
+        if (target_schema is not None or "cr-122-counters" not in mechanic_ids
+                or tuple(effects) != plan_counter_effects()
+                or any(type(effect["amount"]) is not int for effect in effects)):
+            return ()
+        return PLAN_DEPENDENCIES
+    if (len(effects) == 2 and effects[0].get("card") == "$event.entry_object"
+            and effects[1].get("card") == SOURCE_ZONE_OBJECT):
+        from ..counter_placement_sets import closed_entrant_counter_pair
+
         mechanics = set(mechanic_ids)
-        if not {"fixed-entry-event-object-counter", "fixed-public-event-source-counter"} <= mechanics:
+        if (not closed_entrant_counter_pair(effects)
+                or not {"fixed-entry-event-object-counter", "fixed-public-event-source-counter"} <= mechanics):
             return ()
         leaves = [_base_fixed_counter_placement_node_capabilities(
             effects=(effect,), target_schema=target_schema, mechanic_ids=mechanics,

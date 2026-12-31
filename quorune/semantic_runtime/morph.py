@@ -26,7 +26,7 @@ from ..morph import (
 )
 from ..rules.capabilities import load_default_capability_registry
 from .component_registry import RuntimeComponentRegistry, exact_fields
-from .context import SemanticNodeError
+from .context import SemanticNodeError, shared_validate_descriptor_fields
 
 
 @dataclass(frozen=True, slots=True)
@@ -79,18 +79,17 @@ class FixedManaMorphHandler:
             },
             field="fixed-mana face-down method handler",
         )
-        if descriptor["handler_id"] != self.handler_id:
-            raise SemanticNodeError("Face-down method handler ID mismatch")
-        if descriptor["schema_version"] != self.schema_version:
-            raise SemanticNodeError(
-                "Unsupported face-down method handler schema version"
-            )
-        if descriptor["event"] != self.event:
-            raise SemanticNodeError("Face-down method handler event mismatch")
-        if descriptor[REQUIRES_COMPLETE_CARD_PROGRAM_FIELD] is not True:
-            raise SemanticNodeError(
-                "Face-down method requires complete-card program admission"
-            )
+        shared_validate_descriptor_fields(
+            descriptor,
+            handler_id=self.handler_id,
+            handler_id_msg="Face-down method handler ID mismatch",
+            schema_version=self.schema_version,
+            schema_version_msg="Unsupported face-down method handler schema version",
+            event=self.event,
+            event_msg="Face-down method handler event mismatch",
+            complete_card_field=REQUIRES_COMPLETE_CARD_PROGRAM_FIELD,
+            complete_card_msg="Face-down method requires complete-card program admission",
+        )
         value = descriptor[payload_field]
         if not isinstance(value, Mapping):
             raise SemanticNodeError(

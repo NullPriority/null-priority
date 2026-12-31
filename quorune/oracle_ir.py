@@ -183,7 +183,7 @@ from .util import stable_json
 
 
 ORACLE_IR_SCHEMA_VERSION = 1
-ORACLE_COMPILER_VERSION = "oracle-ir-v1273"
+ORACLE_COMPILER_VERSION = "oracle-ir-v1306"
 ORACLE_OPERATIONS = {"parse", "explain", "residuals", "coverage"}
 _TRIGGER_PREFIX = re.compile(
     r"^(when|whenever|at the beginning of|at end of combat)\b",
@@ -218,16 +218,12 @@ def _effect_template(
     """Compile only whole, reviewed Oracle sentence templates."""
 
     normalized = text.strip()
-    variant = (fixed_monarch_effect_template(normalized) or fixed_venture_effect_template(normalized)
-               or fixed_initiative_effect_template(normalized))
+    from .compiler.adjust_time_counter_choice_templates import adjust_time_counter_choice_spell_template
+    if adjust_time := adjust_time_counter_choice_spell_template(normalized, source_is_permanent=source_is_permanent):
+        return adjust_time
+    variant = _designation_and_upkeep_draw_template(normalized)
     if variant is not None:
         return variant.compiled()
-    ring = fixed_ring_temptation_template(normalized)
-    if ring is not None:
-        return ring.compiled()
-    delayed_draw = fixed_next_turn_upkeep_draw_effect_template(normalized)
-    if delayed_draw is not None:
-        return delayed_draw.compiled()
     draw_template = fixed_captured_draw_cast_effect_template(normalized) or fixed_draw_effect_template(normalized)
     if draw_template is not None:
         return draw_template
@@ -940,8 +936,8 @@ def _trigger_node(
         target_schema=target_schema,
         event_condition=event_condition,
         runtime_coverage=(*source_entry_cast_runtime_coverage(event_condition),
-            *(("current_ability_fragment_required",)
-              if template == "source-entry-greater-power-exile-color-protection-v1" else ())),
+            *(("current_ability_fragment_required",) if template in {
+                "source-entry-greater-power-exile-color-protection-v1", "entry-optional-destruction-target-mill-v1"} else ())),
         mechanics=dependencies,
         residual_ids=residual_ids,
         **gate.node_capabilities(closure_is_not_none=True),
@@ -980,6 +976,15 @@ def _activated_or_fixed_event_trigger_node(
     bargain_spec: Any = None,
     room_door_face: str | None = None,
 ) -> OracleNode | None:
+    if type_line == "Enchantment":
+        from .compiler.text_box_exchange_nodes import entry_trigger_node
+
+        exchange = entry_trigger_node(
+            node_id=node_id, line=line, material_line=material_line, span=span, card_name=card_name,
+            capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+        )
+        if exchange is not None:
+            return exchange
     from .compiler.typed_observer_nodes import specific_observer_node
 
     if observer := specific_observer_node(
@@ -1204,11 +1209,13 @@ def _material_residual_node(
 
 def _single_face_spell_rows(record, material_rows):
     from .compiler.announced_mana_value_target import prepare_announced_target_spell_rows
+    from .compiler.corrupted_opponent_check_templates import prepare_corrupted_opponent_check_spell_rows
     from .compiler.paid_alternative_cast_results import prepare_paid_opponent_draw_exile_rows
 
     from .rules.planar_vote import join_rows
     if record.type_line == "Sorcery":
         material_rows = join_rows(material_rows, record.mana_cost or "")
+    material_rows = prepare_corrupted_opponent_check_spell_rows(material_rows)
     material_rows = prepare_paid_opponent_draw_exile_rows(material_rows)
     material_rows = prepare_announced_target_spell_rows(material_rows, record.mana_cost)
     return material_rows
@@ -1299,15 +1306,17 @@ def _compile_face(
         capability_registry=capability_registry,capability_profile=capability_profile,effect_template=contextual_effect_template,
         activated_or_event_node=_activated_or_fixed_event_trigger_node,trigger_node=_trigger_node,
         allow_linked_card_type=permanent and class_context is None and leveler_context is None)
-    compile_inner, contextual_trigger_node = linked_face_ability_compilers(
+    compile_inner, contextual_trigger_node, compile_beheld_departure = linked_face_ability_compilers(
         record, material_rows, contextual_trigger_effect_template, compile_inner,
         card_name=face_name or record.name, card_types=card_types, permanent=permanent,
         trigger_node=_trigger_node, match_source=_source_self_zone_trigger_match)
     from .compiler.chosen_creature_departure_nodes import linked_creature_pair_material, source_linked_exile_node
+    from .compiler.etb_hand_exile_until_ltb_templates import hand_exile_trigger_node, linked_hand_exile_triggers
 
     linked_creature_rows = linked_creature_pair_material(
         record, material_rows, source_name=face_name or record.name, card_types=card_types,
     )
+    hand_exile_rows = linked_hand_exile_triggers(material_rows, card_name=face_name or record.name) if permanent else {}
     for index, row in (_class_context.class_compilation_rows(class_context, material_rows) if class_context is not None else _leveler_compilation_rows(leveler_context, material_rows)):
         if modal_blocks.append_to(index - 1, nodes=nodes, residuals=residuals):
             continue
@@ -1327,6 +1336,20 @@ def _compile_face(
             span=span, capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals)
         if player_nodes is not None:
             nodes.extend(player_nodes)
+            continue
+        if compile_beheld_departure is not None and (departure := compile_beheld_departure(
+            node_id=node_id, line=line, material_line=material_line, span=span,
+            card_name=face_name or record.name, trusted_mechanics=trusted_mechanics,
+            capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+        )) is not None:
+            nodes.append(departure)
+            continue
+        if hand_exile := hand_exile_rows.get(span.start):
+            event, compiled = hand_exile
+            nodes.append(hand_exile_trigger_node(
+                node_id=node_id, line=line, span=span, event=event, compiled=compiled,
+                capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+            ))
             continue
         early_nodes = _early_material_nodes(
             record=record, face_id=face_id, node_id=node_id, line=line, type_line=type_line,
@@ -1546,12 +1569,15 @@ def compile_oracle_card(
             for face_id, face_name, type_line, oracle_text, keywords in face_values
         )
     faces=finalize_card_faces(record,faces,material_line_for=_without_parenthetical_reminder,capability_registry=capability_registry,capability_profile=capability_profile)
-    faces = _finalize_p1_w2_card_faces(
+    from .compiler.p2_face_registry import dispatch_face_handlers, enforce_supported_effect_ops
+
+    faces = dispatch_face_handlers(
         faces,
         material_line_for=_without_parenthetical_reminder,
         capability_registry=capability_registry,
         capability_profile=capability_profile,
     )
+    faces = enforce_supported_effect_ops(faces)
     oracle_hash = hashlib.sha256(
         record.oracle_text.encode("utf-8")
     ).hexdigest()
@@ -1573,103 +1599,6 @@ def compile_oracle_card(
             stable_json(semantic_payload).encode("utf-8")
         ).hexdigest(),
     )
-
-
-def _finalize_p1_w2_card_faces(
-    faces: tuple[OracleFaceIR, ...],
-    *,
-    material_line_for: Any,
-    capability_registry: CapabilityRegistry | None,
-    capability_profile: str,
-) -> tuple[OracleFaceIR, ...]:
-    """Wire reviewed P1-W2 card-specific node lowerings and modular P2 wire handlers."""
-    face_names = {face.face_name for face in faces}
-    if face_names & _P1_W2_FACE_NAMES:
-        if "Bilbo, Thief in the Night" in face_names:
-            from .rules.bilbo_thief_in_the_night import compile_bilbo_faces
-            faces = compile_bilbo_faces(
-                faces,
-                material_line_for=material_line_for,
-                capability_registry=capability_registry,
-                capability_profile=capability_profile,
-            )
-        if "Kellan, the Kid" in face_names:
-            from .rules.kellan_the_kid import compile_kellan_faces
-            faces = compile_kellan_faces(
-                faces,
-                material_line_for=material_line_for,
-                capability_registry=capability_registry,
-                capability_profile=capability_profile,
-            )
-        if "Memory Vampire" in face_names:
-            from .rules.memory_vampire import compile_memory_vampire_faces
-            faces = compile_memory_vampire_faces(
-                faces,
-                material_line_for=material_line_for,
-                capability_registry=capability_registry,
-                capability_profile=capability_profile,
-            )
-        if "Share the Spoils" in face_names:
-            from .rules.share_the_spoils import compile_share_the_spoils_faces
-            faces = compile_share_the_spoils_faces(
-                faces,
-                material_line_for=material_line_for,
-                capability_registry=capability_registry,
-                capability_profile=capability_profile,
-            )
-        if "Fblthp, Lost on the Range" in face_names:
-            from .rules.fblthp_lost_on_the_range import compile_fblthp_faces
-            faces = compile_fblthp_faces(
-                faces,
-                material_line_for=material_line_for,
-                capability_registry=capability_registry,
-                capability_profile=capability_profile,
-            )
-        if face_names & {"Invasion of Gobakhan", "Lightshield Array"}:
-            from .rules.invasion_of_gobakhan import compile_invasion_of_gobakhan_faces
-            faces = compile_invasion_of_gobakhan_faces(
-                faces,
-                material_line_for=material_line_for,
-                capability_registry=capability_registry,
-                capability_profile=capability_profile,
-            )
-        if "Master Warcraft" in face_names:
-            from .rules.master_warcraft import compile_master_warcraft_faces
-            faces = compile_master_warcraft_faces(
-                faces,
-                material_line_for=material_line_for,
-                capability_registry=capability_registry,
-                capability_profile=capability_profile,
-            )
-        if "Possibility Storm" in face_names:
-            from .rules.possibility_storm import compile_possibility_storm_faces
-            faces = compile_possibility_storm_faces(
-                faces,
-                material_line_for=material_line_for,
-                capability_registry=capability_registry,
-                capability_profile=capability_profile,
-            )
-    from .compiler.p2_face_registry import dispatch_p2_face_handlers
-    faces = dispatch_p2_face_handlers(
-        faces,
-        material_line_for=material_line_for,
-        capability_registry=capability_registry,
-        capability_profile=capability_profile,
-    )
-    return faces
-
-
-_P1_W2_FACE_NAMES: frozenset[str] = frozenset({
-    "Bilbo, Thief in the Night",
-    "Kellan, the Kid",
-    "Memory Vampire",
-    "Share the Spoils",
-    "Fblthp, Lost on the Range",
-    "Invasion of Gobakhan",
-    "Lightshield Array",
-    "Master Warcraft",
-    "Possibility Storm",
-})
 
 
 def _is_cr_607_2h_static_node(node: OracleNode) -> bool:
@@ -2081,3 +2010,14 @@ def register_generated_programs(
         for program in updated.values():
             registry.put(program)
     return result
+
+
+def _designation_and_upkeep_draw_template(normalized):
+    variant = (fixed_monarch_effect_template(normalized) or fixed_venture_effect_template(normalized)
+               or fixed_initiative_effect_template(normalized))
+    if variant is not None:
+        return variant
+    ring = fixed_ring_temptation_template(normalized)
+    if ring is not None:
+        return ring
+    return fixed_next_turn_upkeep_draw_effect_template(normalized)

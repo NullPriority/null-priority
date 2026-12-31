@@ -24,7 +24,7 @@ from collections.abc import Iterable, Mapping, Sequence
 import random
 from typing import Any
 
-from .p2_b24_spell_util import shares_color
+from .p2_b24_spell_util import radiance_affected_ids, shares_color
 from .p2_common import apnap_order, non_empty_str, require_nonneg_int, state_replay_hash
 
 FAMILY_ID = "p2-b32-spells-big"
@@ -171,19 +171,14 @@ def resolve_cleansing_beam(
             "damage_dealt": {},
         }
 
-    target_colors = creatures[target_id].get("colors", ())
-    affected: list[str] = []
-    damage_dealt: dict[str, int] = {}
-    for cid, data in creatures.items():
-        if cid == target_id or shares_color(target_colors, data.get("colors", ())):
-            affected.append(cid)
-            damage_dealt[cid] = 2
+    affected = radiance_affected_ids(target_id, creatures)
+    damage_dealt = {cid: 2 for cid in affected}
 
     return {
         "source_ref": source_ref,
         "status": "resolved",
         "target_id": target_id,
-        "affected_ids": tuple(affected),
+        "affected_ids": affected,
         "damage_dealt": damage_dealt,
     }
 

@@ -2,14 +2,10 @@ from __future__ import annotations
 
 import unittest
 from tests.test_activated_self_transform import (
-    CardDatabase,
-    DeckDefinition,
-    DeckEntry,
     Path,
     ROOT,
     authoritative_state_hash,
     build_fixture_database,
-    load_default_capability_registry,
     patch,
     replace,
     tempfile,

@@ -34,12 +34,31 @@ def uses_target_owner_shuffle(effect):
     return isinstance(effect, Mapping) and effect.get("op") == "shuffle_into_library" and effect.get("card") == "$target.0"
 
 
+def _opposing_owner_shuffle(effect, schema):
+    """This one opposing target is valid only for a standalone activation."""
+    from ..compiler.direct_target import DirectPermanentTargetSpec
+    from ..replacement.immutable import thaw_value
+
+    if not uses_target_owner_shuffle(effect) or set(effect) != {"op", "card"}:
+        return False
+    try:
+        target = DirectPermanentTargetSpec.from_target_schema(thaw_value(schema))
+    except (TypeError, ValueError):
+        return False
+    return target == DirectPermanentTargetSpec(types_any=("creature", "planeswalker"), controller_relation="opponent")
+
+
+def _shuffle_draw_target(schema):
+    from ..replacement.immutable import thaw_value
+
+    return (isinstance(schema, Mapping) and type(schema.get("count")) is int
+            and thaw_value(schema) == target_owner_shuffle_schema())
+
+
 def target_recipient_prefix_is_closed(effect,schema,relation):
     if uses_target_owner_shuffle(effect):
-        from ..replacement.immutable import thaw_value
-
-        return (relation == "owner" and set(effect) == {"op", "card"} and isinstance(schema, Mapping)
-                and type(schema.get("count")) is int and thaw_value(schema) == target_owner_shuffle_schema())
+        return (relation == "owner" and set(effect) == {"op", "card"}
+                and (_shuffle_draw_target(schema) or _opposing_owner_shuffle(effect, schema)))
     if (not isinstance(effect,Mapping) or effect.get('op') not in _PREFIX_OPS
             or effect.get('card') != '$target.0' or not isinstance(schema,Mapping)
             or type(schema.get('count')) is not int or schema['count'] != 1 or schema.get('up_to')):return False
@@ -129,7 +148,9 @@ def target_recipient_result_node_capabilities(*,effects,target_schema,mechanic_i
     projected=_restored_result(effects[1])
     if projected is None:return ()
     restored,schema,relation=projected
-    if uses_target_owner_shuffle(effects[0]) and (restored.get("op") != "draw" or restored.get("count") != 2):
+    if uses_target_owner_shuffle(effects[0]) and (
+        not _shuffle_draw_target(target_schema) or restored.get("op") != "draw" or restored.get("count") != 2
+    ):
         return ()
     information=(TARGET_CONTROLLER_INFORMATION_CAPABILITY,TARGET_CONTROLLER_INFORMATION_MECHANIC) if relation=='controller' else (
         TARGET_OWNER_INFORMATION_CAPABILITY,TARGET_OWNER_INFORMATION_MECHANIC)
@@ -268,20 +289,29 @@ def target_recipient_result_runtime_dependencies(program):
         )
 
         from .public_zone_move_capability_shapes import creature_owner_shuffle_is_closed
-        if creature_owner_shuffle_is_closed(program.effects[0], program.target_schema):
+        if (creature_owner_shuffle_is_closed(program.effects[0], program.target_schema)
+                or _opposing_owner_shuffle(program.effects[0], program.target_schema)):
+            from ..compiler.activated_costs import activated_ability_cost, activated_ability_cost_capabilities
+            from ..replacement.immutable import thaw_value
             from ..semantic_runtime.activated_abilities import ActivatedAbilityCatalogHandler
+            from ..util import stable_json
 
             if ((program.event, program.active_zone) != ("activate", "battlefield")
                     or program.cost_schema is None or program.event_condition is not None
-                    or program.trigger_limit is not None or len(handlers) != 1):
-                raise ValueError("Creature owner shuffle requires a paid battlefield activation")
+                    or program.trigger_limit is not None or len(handlers) != 1
+                    or program.provenance.get("template_id") == TARGET_RECIPIENT_RESULT_TEMPLATE):
+                raise ValueError("Owner shuffle requires a paid battlefield activation")
             ability = ActivatedAbilityCatalogHandler().validate(handlers[0])
             required = fixed_owner_zone_move_node_capabilities(
                 effects=program.effects, target_schema=program.target_schema, mechanic_ids=program.coverage,
             )
-            if not required or ability.mana_ability or ability.builtin_semantic_key != program.key:
-                raise ValueError("Creature owner shuffle requires its original nonmana activation")
-            return required
+            if (not required or ability.mana_ability or not ability.compiled_cost
+                    or ability.builtin_semantic_key != program.key or ability.zones != ("battlefield",)
+                    or program.ability_id != f"ability:{ability.ability_id}"
+                    or thaw_value(ability.target_schema) != thaw_value(program.target_schema)
+                    or stable_json(activated_ability_cost(ability)) != stable_json(thaw_value(program.cost_schema))):
+                raise ValueError("Owner shuffle requires its original nonmana activation, price and target")
+            return tuple(sorted({*required, *activated_ability_cost_capabilities(ability)}))
         if artifact_enchantment_owner_shuffle_is_closed(program.effects[0], program.target_schema):
             if ((program.event, program.active_zone) != ("resolve", "stack")
                     or program.cost_schema is not None or program.event_condition is not None or handlers

@@ -11,11 +11,56 @@ import re
 
 from .context import card_has_semantic_capability, SemanticNodeError
 from ..characteristic_evaluation import type_parts
-from ..entity_models import CardInstance, Event
-from .semantic_runtime_helpers_01 import shared_emit_event_404cca7f as _emit_event
-from .semantic_runtime_helpers_01 import shared_effective_type_line_fc9c1fb1 as _effective_type_line
-from .semantic_runtime_helpers_02 import shared_find_card_by_object_id_1ec87c90 as _find_card_by_object_id
-from .semantic_runtime_helpers_01 import shared_find_card_by_ref_06f9170c as _find_card_by_ref
+from ..entity_models import CardInstance
+from .event_logging import build_and_append_event
+
+
+def _emit_event(
+    sink: Any,
+    actor: str,
+    code: str,
+    summary: str,
+    details: Mapping[str, Any],
+    *,
+    changed_objects: list[str] | tuple[str, ...] = (),
+    changed_players: list[str] | tuple[str, ...] = (),
+    visibility: str = "public",
+) -> Any:
+    return build_and_append_event(
+        sink,
+        actor,
+        code,
+        summary,
+        details,
+        changed_objects=changed_objects,
+        changed_players=changed_players,
+        visibility=visibility,
+        importance=1,
+        update_yield_epochs=True,
+    )
+def _effective_type_line(card_db: Any, card: CardInstance) -> str:
+    ann = card.annotations if isinstance(card.annotations, Mapping) else {}
+    tl = ann.get("type_line")
+    if isinstance(tl, str) and tl.strip():
+        return tl
+    if card_db is not None:
+        try:
+            rec = card_db.lookup(card.printed_name)
+            if rec is not None and getattr(rec, "type_line", None):
+                return str(rec.type_line)
+        except Exception:
+            pass
+    return ""
+def _find_card_by_object_id(state: Any, object_id: str | None) -> CardInstance | None:
+    if not object_id:
+        return None
+    return state.cards.get(object_id)
+from ..rules.p2_host_helpers import lookup_card_by_ref
+
+
+def _find_card_by_ref(state: Any, ref: str | None) -> CardInstance | None:
+    return lookup_card_by_ref(state, ref, match_object_id=True)
+from ..rules.p2_host_helpers import filtered_active_seats
 
 
 # === p2_b3_08_runtime ===
@@ -112,15 +157,22 @@ def umbra_mystic_bonus_instances(host: Any, recipient_controller: str) -> int:
 # Internal helpers
 # ---------------------------------------------------------------------------
 
-def _current_resolving_item(sink: Any, stack_ref: str, actor: str, allowed_kinds: frozenset[str]) -> Any:
-    for item in reversed(sink.state.stack):
-        if item.ref == stack_ref:
-            if item.controller != actor:
-                raise SemanticNodeError("Stack item controller does not match actor")
-            if item.kind not in allowed_kinds:
-                raise SemanticNodeError(f"Unexpected stack item kind {item.kind!r}")
-            return item
-    raise SemanticNodeError(f"Resolving stack item {stack_ref!r} not found")
+def _current_resolving_item(
+    sink: Any,
+    stack_ref: str,
+    actor: str,
+    allowed_kinds: frozenset[str],
+) -> Any:
+    from ..stack_resolution import shared_find_resolving_item
+
+    return shared_find_resolving_item(
+        sink,
+        stack_ref,
+        actor,
+        error_cls=SemanticNodeError,
+        allowed_kinds=allowed_kinds,
+        per_field_errors=True,
+    )
 
 
 def _card_mana_value(host: Any, card: Any) -> int | None:
@@ -146,9 +198,15 @@ def _card_mana_value(host: Any, card: Any) -> int | None:
 
 
 def _is_permanent_card(host: Any, card: Any) -> bool:
-    eff = host._effective_card_data(card)
-    types, _, _ = host._type_parts(str(eff.get("type_line") or ""))
-    return bool(PERMANENT_TYPES.intersection(t.casefold() for t in types))
+    from ..effect_runtime.state_and_permissions import is_permanent_card
+
+    return is_permanent_card(
+        host,
+        card,
+        PERMANENT_TYPES,
+        type_parts_fn=lambda h, c: h._type_parts(str(h._effective_card_data(c).get("type_line") or "")),
+        lowercase_types=True,
+    )
 
 
 def is_legal_desecrate_exile_target(host: Any, card: Any | None, actor: str, opponent: str) -> bool:
@@ -409,22 +467,17 @@ def _strip_reminder_text(text: str) -> str:
 
 
 def _is_on_battlefield(state: Any, card: CardInstance | None) -> bool:
-    if card is None:
+    if card is None or bool(getattr(card, "phased_out", False)) or getattr(card, "zone", None) != "battlefield":
         return False
-    if card.zone != "battlefield":
-        return False
-    if getattr(card, "phased_out", False):
-        return False
-    owner_or_ctrl = card.controller or card.owner
-    player = state.players.get(owner_or_ctrl)
+    ctrl = getattr(card, "controller", None) or getattr(card, "owner", None)
+    player = (getattr(state, "players", None) or {}).get(ctrl) if ctrl else None
     if player is None:
         return False
-    return card.object_id in player.zones.get("battlefield", ())
+    return getattr(card, "object_id", None) in player.zones.get("battlefield", ())
 
 
 def _active_seats(state: Any) -> tuple[str, ...]:
-    eliminated = set(getattr(state, "eliminated_players", ()) or ())
-    return tuple(p for p in getattr(state, "turn_order", ()) if p not in eliminated)
+    return filtered_active_seats(state, check_direct=False, source="turn_order", filter_eliminated=True, stringify=False)
 
 
 # ---------------------------------------------------------------------------

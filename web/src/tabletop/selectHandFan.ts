@@ -15,7 +15,8 @@ export type HandFanEntry = FanEntry & Readonly<{
 }>;
 
 function offerArea(offer: HandZoneOffer): string {
-  if (offer.zone === "cmd") return "Command";
+  if (offer.zone === "cmd") return "Commander";
+  if (offer.area) return offer.area;
   if (offer.zone === "gy") return "Graveyard";
   if (offer.zone === "known_top") return "Library";
   if (record(offer.card).foretold === true) return "Foretell";
@@ -100,9 +101,7 @@ export function selectHandFan(
   const extras = offerOrder(offers, previousOffers);
   for (const ref of extras) {
     const offer = offers.get(ref);
-    // A command-zone activation alone is not permission to cast this
-    // commander. The command well still handles its other abilities.
-    if (!offer || (offer.zone === "cmd" && !offer.actions.some(action => action.action === "cast"))) continue;
+    if (!offer) continue;
     add(offer.card, offer.seat, `${offer.seat} · ${offerArea(offer)}`, offer.actions, offer);
   }
   return { cards, extras };

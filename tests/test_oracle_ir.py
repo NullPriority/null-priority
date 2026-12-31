@@ -50,16 +50,51 @@ from quorune.rules_corpus import verify_rules_corpus
 from quorune.rules.capabilities import (
     load_default_capability_registry,
 )
-from quorune.record import checkpoint_envelope, replay_record
+from quorune.record import checkpoint_envelope
 from quorune.semantics import (
     SemanticProgram,
     SemanticRegistry,
 )
 from quorune.util import normalize_card_name
 from common import assert_saved_fixture_replay
+from engine_advance_support import (
+    clear_engine_priority,
+    grant_priority_and_reset_checkpoint,
+    keep_all_and_reset_priority,
+    set_phase_step,
+    start_precombat_main,
+)
 
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+class CompilerBlockerDiagnosticTests(unittest.TestCase):
+    def test_mana_and_keyword_diagnostics_share_the_ordered_residual_contract(self):
+        from quorune.compiler.activated_mana_nodes import _blocker_residuals as mana_residuals
+        from quorune.compiler.keyword_nodes import _blocker_residuals as keyword_residuals
+        from quorune.compiler.ir_model import OracleResidual, SourceSpan
+
+        span = SourceSpan(9, 24, 2)
+        prefix = OracleResidual("r1", "unparsed", "Earlier.", SourceSpan(0, 8, 1),
+                                True, "Earlier clause", ("earlier:blocker",))
+        for helper in (mana_residuals, keyword_residuals):
+            for blockers in ((), ("grammar:z", "capability:a", "grammar:z")):
+                with self.subTest(owner=helper.__module__, blockers=blockers):
+                    residuals = [prefix]
+                    result = helper(
+                        residuals, kind="keyword_contract", text="Witness clause.", span=span,
+                        reason="Independent diagnostic boundary", blockers=blockers,
+                    )
+                    self.assertIs(prefix, residuals[0])
+                    self.assertEqual(("r2",) if blockers else (), result)
+                    expected = [prefix]
+                    if blockers:
+                        expected.append(OracleResidual(
+                            "r2", "keyword_contract", "Witness clause.", span, True,
+                            "Independent diagnostic boundary", blockers,
+                        ))
+                    self.assertEqual(expected, residuals)
 
 
 class MechanicContractTests(unittest.TestCase):
@@ -1345,11 +1380,7 @@ class OracleIRTests(unittest.TestCase):
                 auto_pass_empty_priority=False,
             ),
         )
-        keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
+        engine = keep_all_and_reset_priority(session, keep_all_fn=keep_all)
         spirit = next(
             card
             for card in engine.state.cards.values()
@@ -1392,15 +1423,8 @@ class OracleIRTests(unittest.TestCase):
                 visibility=["A", "B"],
             )
         )
-        engine.state.active_player = "A"
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
-        engine._grant_priority("A")
-        engine._issue_priority("A")
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        start_precombat_main(engine)
+        grant_priority_and_reset_checkpoint(session, 'A', checkpoint_fn=checkpoint_envelope)
         hand_before = len(engine.state.players["A"].zones["hand"])
 
         for principal in ("pilot:A", "pilot:B"):
@@ -2596,9 +2620,7 @@ class OracleIRTests(unittest.TestCase):
             seed=9393,
         )
         engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
+        clear_engine_priority(engine)
         for player in engine.state.players.values():
             player.attempted_empty_draw = False
         return session
@@ -2653,19 +2675,12 @@ class OracleIRTests(unittest.TestCase):
             if card.printed_name == "Lone Missionary"
         )
         engine.move_card(missionary.object_id, "hand")
-        engine.state.active_player = "A"
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        start_precombat_main(engine)
         engine.state.priority_player = None
         engine.state.priority_passes = []
         engine.state.players["A"].mana_pool["W"] = 1
         engine.state.players["A"].mana_pool["C"] = 1
-        engine._grant_priority("A")
-        engine._issue_priority("A")
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        grant_priority_and_reset_checkpoint(session, 'A', checkpoint_fn=checkpoint_envelope)
 
         result = scenario.accepted_action(self, session.act,
             "pilot:A",
@@ -2794,9 +2809,7 @@ class OracleIRTests(unittest.TestCase):
             if card.printed_name == "Lightning Bolt"
         )
         engine.move_card(bolt.object_id, "hand")
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
         engine.state.priority_player = "A"
         engine.state.players["A"].mana_pool["R"] = 1
         return session, bolt
@@ -2812,9 +2825,7 @@ class OracleIRTests(unittest.TestCase):
                 "auto_pay": True,
             },
         )
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
+        clear_engine_priority(engine)
         engine._prepare_stack_resolution()
         self.assertEqual(37, engine.state.players["B"].life)
         self.assertFalse(engine.state.stack)

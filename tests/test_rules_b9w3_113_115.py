@@ -49,7 +49,6 @@ from quorune.semantic_runtime.hand_visibility import (
 )
 from quorune.semantic_runtime.self_graveyard_exile import SelfGraveyardExileHandler
 from quorune.semantic_runtime.target_requirements import (
-    FLAGBEARER_TARGET_EVENT,
     FlagbearerTargetRequirementHandler,
 )
 from quorune.semantic_runtime.target_restrictions import TargetRestrictionHandler

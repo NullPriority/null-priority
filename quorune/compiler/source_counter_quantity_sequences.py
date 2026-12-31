@@ -125,7 +125,35 @@ def source_counter_quantity_sequence(text,*,card_name,compile_fixed,allow_pronou
     return None
 
 
+def _source_counter_token_result(binding, body, *, card_name):
+    from .token_templates import fixed_token_creation_effect_template
+    from ..fixed_token_production import FIXED_TOKEN_PRODUCTION_MECHANIC_ID
+    from ..rules import source_counter_token_threshold as threshold
+
+    if not threshold.matches_entry(binding):
+        return None
+    match = re.fullmatch(
+        r"(?P<placement>put a quest counter on this enchantment\.) "
+        r"(?P<creation>Create a 1/1 colorless Borg artifact creature token\.) "
+        r"If this enchantment has six or more quest counters on it, create two of those tokens instead\.",
+        " ".join(body.split()), re.I,
+    )
+    if not match:
+        return None
+    counter = fixed_counter_placement_effect_template(match["placement"], card_name=card_name)
+    token = fixed_token_creation_effect_template(match["creation"])
+    if counter is None or token is None or token.target_schema is not None:
+        return None
+    program = _counter_program(
+        counter.compiled(), (token.template_id,), ({**token.effect, "quantity": threshold.quantity()},),
+        (*token.mechanics, FIXED_TOKEN_PRODUCTION_MECHANIC_ID, threshold.MECHANIC),
+    )
+    return program if threshold.node_dependencies(*program[1:]) else None
+
+
 def source_bound_sequence_result(binding,body,*,card_name,effect_template):
+    if threshold := _source_counter_token_result(binding, body, card_name=card_name):
+        return threshold, True
     from .fixed_damage_life_sequences import binding_damage_life_result
     damage_life=binding_damage_life_result(binding,body,card_name=card_name,effect_template=effect_template)
     if damage_life is not None:return damage_life

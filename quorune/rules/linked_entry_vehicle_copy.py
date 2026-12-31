@@ -9,6 +9,7 @@ from ..linked_ability_exile_state import current_linked_ability_exile
 from ..replacement.immutable import FrozenMap, thaw_value
 from ..token_copy_recipes import TokenCopyExceptionSpec, apply_copy_exception
 from .linked_graveyard_entry import LINKED_VEHICLE_IMPRINT_CAPABILITY, LINKED_VEHICLE_IMPRINT_HANDLER, LINKED_VEHICLE_IMPRINT_PAIR
+from .rdup_4_common import is_closed_redirection_program
 
 
 FIELD = "linked_entry_vehicle_copy"
@@ -84,11 +85,7 @@ def program_dependencies(program):
 
 
 def is_closed_program(program):
-    try:
-        required = program_dependencies(program)
-    except ValueError:
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_redirection_program(program, program_dependencies)
 
 
 def pair_blockers(abilities):

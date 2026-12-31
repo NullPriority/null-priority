@@ -42,6 +42,7 @@ from quorune.rules.first_main_charge_removal_mana import FOLLOWUP
 from quorune.rules.upkeep_power_counter_balance import REMOVAL_FOLLOWUP
 from quorune.semantic_runtime.context import SemanticSourceContext
 from quorune.semantics import SemanticProgram
+from engine_advance_support import enter_main_grant_and_reset_checkpoint
 
 
 class RemovalBoundaryTests(unittest.TestCase):
@@ -241,14 +242,7 @@ class ResolutionBoundaryTests(unittest.TestCase):
             kind="triggered_ability", controller=controller, label=program.label,
             semantic_key=program.key, visibility=list(engine.seats),
         ))
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
-        engine._grant_priority("A")
-        engine._issue_priority("A")
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        enter_main_grant_and_reset_checkpoint(session, 'A', checkpoint_fn=checkpoint_envelope)
         return session, first.object_id, second.object_id
 
     def test_short_and_empty_continue_with_independent_action_and_replay(self):

@@ -8,6 +8,7 @@ from typing import Any
 from ..errors import GameRuleError
 from ..permanent_transform import transform_permanent
 from ..token_creation import create_tokens
+from .condition_schema_common import controller_main_phase_condition
 from .scope_store_common import card_by_id_or_ref, source_card_from_item
 
 
@@ -151,13 +152,7 @@ def is_barracks_of_the_thousand(source, *, host: Any = None) -> bool:
 
 
 def main_phase_event_condition() -> dict[str, Any]:
-    return {
-        "all": [
-            {"field": "player", "op": "eq", "value": "$source.controller"},
-            {"field": "step", "op": "eq", "value": "main"},
-            {"field": "phase", "op": "eq", "value": "precombat_main"},
-        ]
-    }
+    return controller_main_phase_condition("precombat_main")
 
 
 def _is_artifact_or_creature(host, card) -> bool:

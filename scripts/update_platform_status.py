@@ -6,20 +6,27 @@ import difflib
 import hashlib
 import json
 from pathlib import Path
-import subprocess
 import sys
 import tomllib
 
 try:
+    from scripts.architecture_observability import (
+        load_json_object as _load_json,
+    )
     from scripts.certification_receipt import RECEIPT_SCHEMA_VERSION
     from scripts.source_tree_fingerprint import (
         SOURCE_TREE_FINGERPRINT_ALGORITHM,
     )
+    from scripts.tooling_io import run_git
 except ModuleNotFoundError:  # Direct execution from scripts/.
+    from architecture_observability import (  # type: ignore[no-redef]
+        load_json_object as _load_json,
+    )
     from certification_receipt import RECEIPT_SCHEMA_VERSION  # type: ignore[no-redef]
     from source_tree_fingerprint import (  # type: ignore[no-redef]
         SOURCE_TREE_FINGERPRINT_ALGORITHM,
     )
+    from tooling_io import run_git  # type: ignore[no-redef]
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -31,13 +38,6 @@ TEST_SHARDS = ROOT / "platform" / "test-shards.json"
 PLATFORM_INPUT_FINGERPRINT_ALGORITHM = (
     "platform-readiness-derived-inputs-sha256-v1"
 )
-
-
-def _load_json(path: Path) -> dict:
-    value = json.loads(path.read_text(encoding="utf-8"))
-    if not isinstance(value, dict):
-        raise ValueError(f"{path} must contain a JSON object")
-    return value
 
 
 def _validate_provenance(source: dict) -> None:
@@ -135,9 +135,14 @@ def _input_fingerprint(value: dict) -> str:
 
 def _file_count(relative: str) -> int:
     """Count the paths included in the Git source checkpoint."""
-    tracked = subprocess.check_output(
-        ["git", "ls-files", "--cached", "--deduplicate", "-z", "--", f"{relative}/"],
-        cwd=ROOT,
+    tracked = run_git(
+        ROOT,
+        "ls-files",
+        "--cached",
+        "--deduplicate",
+        "-z",
+        "--",
+        f"{relative}/",
     )
     return tracked.count(b"\0")
 

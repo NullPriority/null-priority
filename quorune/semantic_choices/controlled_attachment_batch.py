@@ -3,7 +3,9 @@
 from dataclasses import dataclass
 
 from ..replacement.immutable import FrozenMap
-from ..rules.controlled_attachment_batch import CAPABILITY, COMMIT_FIELD, OPERATION, VERSION, decode_attachment_set_choice
+from ..rules.controlled_attachment_batch import (
+    CAPABILITY, COMMIT_FIELD, OPERATION, SELF_VERSION, VERSION, decode_attachment_set_choice_with_version,
+)
 from .model import (
     ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError,
 )
@@ -12,7 +14,7 @@ from .model import automatic_preparation, requested_preparation
 
 def _bound_target(effect):
     try:
-        return decode_attachment_set_choice(effect, resolved=True)
+        return decode_attachment_set_choice_with_version(effect, resolved=True)
     except (TypeError, ValueError, KeyError) as exc:
         raise SemanticChoiceError(str(exc)) from exc
 
@@ -38,10 +40,14 @@ class ControlledAttachmentSetChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_controlled_attachment_batch",)
 
     def prepare(self, effect, context):
-        target = _bound_target(effect)
+        target, version = _bound_target(effect)
         actor = context.actor
         if actor != context.stack_controller or actor not in context.query.active_seats:
             raise SemanticChoiceError("Only the ability's resolving controller chooses attachments")
+        if version == SELF_VERSION and target is not None:
+            stack = context.query.stack_object(context.stack_ref)
+            if stack is None or stack.targets != () or target != context.source_ref:
+                raise SemanticChoiceError("The self-entry attachment set requires its original source permanent")
         eligible = _eligible_refs(context.query, actor) if target is not None else ()
         if not eligible:
             return automatic_preparation(
@@ -60,10 +66,12 @@ class ControlledAttachmentSetChoiceHandler:
     def complete(self, continuation, response, query):
         effect = continuation.effect
         offered = effect.get("eligible_attachments")
-        target = _bound_target({key: value for key, value in effect.items() if key != "eligible_attachments"})
+        target, version = _bound_target({key: value for key, value in effect.items() if key != "eligible_attachments"})
         actor = continuation.semantic_frame.controller
         stack = query.stack_object(continuation.stack_ref)
-        if stack is None or stack.controller != actor or actor not in query.active_seats or stack.targets != (target,):
+        expected_targets = () if version == SELF_VERSION else (target,)
+        if (stack is None or stack.controller != actor or actor not in query.active_seats
+                or stack.targets != expected_targets or (version == SELF_VERSION and target is None)):
             raise SemanticChoiceError("The resolving attachment target or controller changed")
         live = _eligible_refs(query, actor)
         refs = response.get("cards")
@@ -74,6 +82,6 @@ class ControlledAttachmentSetChoiceHandler:
             return SemanticChoiceCompletion()
         identities = dict(live)
         return SemanticChoiceCompletion(prepend_effects=(FrozenMap({
-            "op": "attach", COMMIT_FIELD: VERSION, "stack": stack.ref, "target": target,
+            "op": "attach", COMMIT_FIELD: version, "stack": stack.ref, "target": target,
             "selected": tuple((ref, identities[ref]) for ref in refs),
         }),))

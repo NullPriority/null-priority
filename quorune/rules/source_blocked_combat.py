@@ -1,10 +1,11 @@
-"""Source-bound extra combat at blocking and a persistent turn block requirement."""
+"""Combat results triggered by becoming blocked and turn block requirements."""
 
 from collections.abc import Mapping
 
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..extra_combat_model import ExtraCombatUntap, extra_combat_effect, extra_combat_effect_capabilities
 from ..replacement.immutable import FrozenMap
+from .rdup_5_common import is_closed_native_program
 
 
 BLOCKED_EXTRA_COMBAT_TEMPLATE = "source-blocked-controlled-untap-extra-combat-v1"
@@ -28,6 +29,83 @@ def blocked_extra_combat_effect():
 def blocked_extra_combat_dependencies():
     return (*extra_combat_effect_capabilities(blocked_extra_combat_effect()), "trigger.effect.fixed_event",
             "trigger.event.normalized_public_action", "trigger.placement.apnap")
+
+
+BLOCKED_DAMAGE_FIELD = "skip_combat_assignment_this_turn"
+BLOCKED_DAMAGE_TEMPLATES = ("blocked-source-power-damage-v1", "blocked-enchanted-power-damage-v1")
+BLOCKED_DAMAGE_MECHANICS = ("fixed-optional-effect-choice", "fixed-creature-power-damage",
+                            "cr-115-targets", "cr-120-damage")
+ASSIGNMENT_MARKER = "no_combat_damage_assignment"
+
+
+def blocked_damage_condition(attached):
+    if attached:
+        return {"field": "source_attachment_target_ref", "op": "eq", "value": "$context.card"}
+    return blocked_extra_combat_condition()
+
+
+def blocked_damage_target():
+    return {"zones": ["battlefield"], "categories": ["permanent"], "types_any": ["creature"], "count": 1}
+
+
+def blocked_damage_effect():
+    from ..creature_power_damage_model import (
+        CREATURE_POWER_DAMAGE_OPERATION, OCCURRENCE_POWER_DAMAGE_LKI,
+        OCCURRENCE_POWER_DAMAGE_SOURCE, OCCURRENCE_POWER_DAMAGE_VERSION,
+    )
+
+    return {"op": "offer_optional_effect", "player": "$controller", "effects": [{
+        "op": CREATURE_POWER_DAMAGE_OPERATION, "schema_version": OCCURRENCE_POWER_DAMAGE_VERSION,
+        "kind": "bite", "source": OCCURRENCE_POWER_DAMAGE_SOURCE, "source_lki": OCCURRENCE_POWER_DAMAGE_LKI,
+        "target": "$target.0", "target_must_be_creature": True, BLOCKED_DAMAGE_FIELD: True,
+    }]}
+
+
+def blocked_damage_dependencies(attached):
+    from .creature_power_damage_capability_shapes import _occurrence_power_damage_capabilities
+
+    bite = blocked_damage_effect()["effects"][0]
+    owners = _occurrence_power_damage_capabilities(bite, blocked_damage_target(), BLOCKED_DAMAGE_MECHANICS)
+    if not owners:
+        raise ValueError("Blocked creature damage requires an occurrence power damage supplier")
+    return (*owners, "effect.choice.optional_fixed", "trigger.effect.fixed_event", "trigger.placement.apnap",
+            "trigger.event.normalized_public_action", "combat.damage.participation.strike_steps",
+            "damage.source.event_object_current_or_lki", *(("attachment.reference.current_or_lki",) if attached else ()))
+
+
+def blocked_damage_requirements(program):
+    from .effect_shape_walkers import contains_nested_key
+
+    template = program.provenance.get("template_id")
+    if template not in BLOCKED_DAMAGE_TEMPLATES and not contains_nested_key(program.effects, BLOCKED_DAMAGE_FIELD):
+        return ()
+    attached = template == BLOCKED_DAMAGE_TEMPLATES[1]
+    if (template not in BLOCKED_DAMAGE_TEMPLATES or program.event != "creature.becomes_blocked"
+            or program.active_zone != "battlefield" or program.trigger_limit is not None
+            or program.handlers or program.cost_schema is not None
+            or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage
+            or {"one_or_more_event_batch", "intervening_condition"}.intersection(program.coverage)
+            or program.event_condition != blocked_damage_condition(attached)
+            or FrozenMap(program.target_schema or {}) != FrozenMap(blocked_damage_target())
+            or type(program.target_schema["count"]) is not int
+            or len(program.effects) != 1 or FrozenMap(program.effects[0]) != FrozenMap(blocked_damage_effect())):
+        raise ValueError("Blocked power damage requires its original attacker, choice and one creature target")
+    child = program.effects[0]["effects"][0]
+    if (child[BLOCKED_DAMAGE_FIELD] is not True or child["target_must_be_creature"] is not True
+            or type(child["schema_version"]) is not int):
+        raise ValueError("Blocked power damage requires its typed assignment result")
+    return blocked_damage_dependencies(attached)
+
+
+def assignment_suppressed(card):
+    return (card.annotations.get("until_end_of_turn") or {}).get(ASSIGNMENT_MARKER) == card.logical_object_id
+
+
+def suppress_assignment(state, snapshot):
+    # CR 609.3. Acceptance is enough, including zero power and prevented damage.
+    card = state.cards.get(snapshot.object_id)
+    if card is not None and card.zone == "battlefield" and card.logical_object_id == snapshot.logical_object_id:
+        card.annotations.setdefault("until_end_of_turn", {})[ASSIGNMENT_MARKER] = card.logical_object_id
 
 
 def must_block_source_effect():
@@ -56,6 +134,8 @@ def must_block_source_activation_capabilities(*, effects, target_schema, mechani
 
 
 def source_blocked_combat_runtime_dependencies(program):
+    if required := blocked_damage_requirements(program):
+        return required
     effects = tuple(program.effects)
     template = program.provenance.get("template_id")
     if template == BLOCKED_EXTRA_COMBAT_TEMPLATE or (program.event == "creature.becomes_blocked" and len(effects) == 1
@@ -79,8 +159,4 @@ def source_blocked_combat_runtime_dependencies(program):
 
 
 def is_closed_source_blocked_combat_program(program):
-    try:
-        required = source_blocked_combat_runtime_dependencies(program)
-    except (TypeError, ValueError, KeyError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_native_program(source_blocked_combat_runtime_dependencies, program)

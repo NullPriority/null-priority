@@ -28,15 +28,17 @@ from typing import Any
 from ..characteristic_evaluation import type_parts
 from ..rules.p2_common import non_empty_str
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import (
-    shared_ensure_stats_list_f4d5c2a5 as _ensure_stats_list,
-    shared_log_event_94dfe0c7 as _log_event,
-    shared_resolve_state_87928090 as _resolve_state,
+from .event_logging import log_sink_event as _log_event
+from .state_access import (
+    card_controller as _card_controller,
+    is_in_game_player as _is_player_in_game,
+    resolve_state as _resolve_state,
 )
-from .semantic_runtime_helpers_02 import (
-    shared_card_by_ref_fb1de3e9 as _card_by_ref,
-    shared_card_type_line_e0a3a392 as _card_type_line,
-)
+from .state_mutators import ensure_stats_list as _ensure_stats_list
+from .card_type_queries import card_type_line_card_ann_rec_oid_hasattr as _card_type_line
+from .card_lookup import card_by_ref as _card_by_ref
+from .card_type_queries import card_type_parts_resolved as shared_card_type_parts_resolved
+from ..tap_state import shared_is_tapped
 
 # ---------------------------------------------------------------------------
 # Reckless Cohort constants
@@ -79,27 +81,16 @@ ALLY_FORCED_ATTACK_AND_PLAYER_BOARD_PING_OPS: frozenset[str] = frozenset(
 # ---------------------------------------------------------------------------
 
 
-def _card_controller(card: Any) -> str:
-    return str(getattr(card, "controller", "") or getattr(card, "owner", "") or "")
-
-
 def _card_zone(card: Any) -> str:
     return str(getattr(card, "zone", "") or "")
 
 
 def _card_type_parts(host: Any, card: Any) -> tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]:
-    type_line = _card_type_line(host, card)
-    if not type_line:
-        return ((), (), ())
-    card_types, subtypes, supertypes = type_parts(type_line)
-    return (tuple(card_types), tuple(subtypes), tuple(supertypes))
+    return shared_card_type_parts_resolved(host, card, steps=("type_line_fn",), type_parts_fn=type_parts, type_line_fn=_card_type_line, container="tuple", normalize="none")
 
 
 def _is_creature_on_battlefield(host: Any, card: Any) -> bool:
-    if card is None or _card_zone(card) != "battlefield":
-        return False
-    card_types, _subtypes, _supertypes = _card_type_parts(host, card)
-    return "creature" in card_types
+    return card is not None and _card_zone(card) == "battlefield" and "creature" in _card_type_parts(host, card)[0]
 
 
 def _is_planeswalker_on_battlefield(host: Any, card: Any) -> bool:
@@ -126,27 +117,16 @@ def _is_ally_permanent(host: Any, card: Any) -> bool:
 
 
 def _is_tapped(card: Any) -> bool:
-    if card is None:
-        return False
-    if bool(getattr(card, "tapped", False)):
-        return True
-    ann = getattr(card, "annotations", None)
-    return isinstance(ann, Mapping) and bool(ann.get("tapped", False))
+    return shared_is_tapped(card)
 
 
 def _has_keyword(card: Any, keyword: str) -> bool:
     needle = keyword.casefold()
-    kws = getattr(card, "keywords", None) or ()
-    if any(str(k).casefold() == needle for k in kws):
+    _seq = lambda s: isinstance(s, (list, tuple, set, frozenset)) and any(str(k).casefold() == needle for k in s)
+    anns = getattr(card, "annotations", None)
+    if isinstance(anns, Mapping) and (anns.get(needle) is True or _seq(anns.get("keywords"))):
         return True
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        if bool(ann.get(needle, False)):
-            return True
-        ann_kws = ann.get("keywords") or ()
-        if any(str(k).casefold() == needle for k in ann_kws):
-            return True
-    return False
+    return _seq(getattr(card, "keywords", None))
 
 
 def _is_summoning_sick(card: Any) -> bool:
@@ -154,12 +134,6 @@ def _is_summoning_sick(card: Any) -> bool:
         return True
     ann = getattr(card, "annotations", None)
     return isinstance(ann, Mapping) and bool(ann.get("summoning_sick", False))
-
-
-def _is_player_in_game(state: Any, seat: str) -> bool:
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(seat)
-    return pstate is not None and bool(getattr(pstate, "in_game", True))
 
 
 def _player_has_target_protection(pstate: Any, spell_controller: str) -> bool:

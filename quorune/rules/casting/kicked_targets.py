@@ -16,6 +16,9 @@ def has_unrestricted_kicked_replacement(program):
 
 
 def bind_kicked_targets(program,option,*,target_limit=None):
+    from ..kicker_sac_land_prevention import bind_kicked_divided_prevention_option
+    divided=bind_kicked_divided_prevention_option(program,option)
+    if divided is not None:return divided
     wrappers=[e for e in getattr(program,'effects',()) if e.get('op')=='apply_if_public_condition' and e.get('schema_version') in {10,11}]
     if not wrappers:return option
     if len(wrappers)!=1 or wrappers[0]!=program.effects[-1]:raise ValueError('Kicked targets require one final source-bound instruction')
@@ -38,6 +41,12 @@ def bind_kicked_targets(program,option,*,target_limit=None):
 
 
 def validate_kicked_target_commit(program,option,*,target_limit=None):
+    from ..kicker_sac_land_prevention import extract_kicked_divided_prevention_effect
+    if extract_kicked_divided_prevention_effect(getattr(program,'effects',())) is not None:
+        expected=bind_kicked_targets(program,{k:v for k,v in option.items() if k!='target_schema'},target_limit=target_limit)
+        if expected.get('target_schema')!=option.get('target_schema'):
+            raise ValueError('Kicker choice and current target schema no longer agree')
+        return
     if not any(e.get('op')=='apply_if_public_condition' and e.get('schema_version') in {10,11} for e in getattr(program,'effects',())):return
     expected=bind_kicked_targets(program,{k:v for k,v in option.items() if k!='target_schema'},target_limit=target_limit)
     if expected.get('target_schema')!=option.get('target_schema'):

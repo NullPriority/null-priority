@@ -22,7 +22,11 @@ from ..counter_names import normalized_counter_name
 from ..extra_combat_model import ExtraCombatUntap, extra_combat_effect
 from ..haste import HASTE_KEYWORD
 from .random_selection import choose_random_integer, roll_fixed_die
-from .p2_common import non_empty_str, require_nonneg_int as _require_nonneg_int
+from .p2_common import (
+    non_empty_str,
+    require_bool as _require_bool,
+    require_nonneg_int as _require_nonneg_int,
+)
 
 __all__ = [
     "P2_HASTE_ATK_FAMILY",
@@ -99,12 +103,6 @@ TREASURE_TOKEN_SPEC: dict[str, Any] = {
     "keywords": (),
     "activated_ability": "{T}, Sacrifice this artifact: Add one mana of any color.",
 }
-
-
-def _require_bool(value: object, label: str) -> bool:
-    if type(value) is not bool:
-        raise ValueError(f"{label} must be a bool")
-    return value
 
 
 # ---------------------------------------------------------------------------
@@ -751,7 +749,7 @@ def resolve_lightning_runner_attack_trigger(
 
 
 def lightning_runner_extra_combat_effect() -> dict[str, Any]:
-    """Return Quorune's canonical extra-combat effect payload for controlled creatures."""
+    """Return Null Priority's canonical extra-combat effect payload for controlled creatures."""
     return extra_combat_effect(ExtraCombatUntap.CONTROLLED_CREATURES)
 
 

@@ -2,7 +2,6 @@ from __future__ import annotations
 import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
-from dataclasses import replace
 import json
 from pathlib import Path
 import tempfile
@@ -10,13 +9,14 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT
+from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.effect_runtime.linked_zone_movement import apply_move_if_in_zone
 from quorune.errors import GameRuleError
 from quorune.model import GameConfig
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash, checkpoint_envelope, replay_record
+from quorune.record import checkpoint_envelope
 from quorune.rules.capabilities import CapabilityRegistry, DEFAULT_CAPABILITY_REGISTRY, load_default_capability_registry
 from quorune.rules.discarded_card_exile import (
     DISCARD_EVENT, DISCARD_EXILE_CAPABILITY, DISCARD_EXILE_DEPENDENCIES, MADNESS_ARRIVAL,
@@ -25,7 +25,7 @@ from quorune.rules.discarded_card_exile import (
 from quorune.session import CommanderSession
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
-from common import assert_saved_fixture_replay
+from runtime_assertion_support import assert_fixture_replay_matches_state_hash, assert_rejected_action_preserves_state_hash
 
 
 SOURCE_NAME = "Generic Discard Exile Fixture"
@@ -256,9 +256,7 @@ class DiscardedCardExileNativeTests(unittest.TestCase):
         self.assertTrue(result.ok, result.summary)
 
     def assert_replay(self, game):
-        expected = authoritative_state_hash(game.state)
-        replay = assert_saved_fixture_replay(self, game, "discard-exile")
-        self.assertEqual(expected, replay["final_state_hash"])
+        replay = assert_fixture_replay_matches_state_hash(self, game, "discard-exile")
 
     def test_occurring_discard_exiles_only_its_card_without_targeting_and_replays(self):
         game, source = self.session(400_700_01)
@@ -362,15 +360,11 @@ class DiscardedCardExileNativeTests(unittest.TestCase):
                 madness, = [item.ref for item in items if item.ref != discard]
                 refs = [discard, madness] if madness_first else [madness, discard]
                 command = {"action_id": "order", "triggers": refs}
-                before = authoritative_state_hash(game.state)
-                self.assertFalse(game.act("pilot:B", command).ok)
-                self.assertEqual(before, authoritative_state_hash(game.state))
+                assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
                 result = scenario.accepted_action(self, game.act, "pilot:A", command)
                 self.pass_until(game, lambda: game.state.pending_decision.kind == "semantic.choice")
                 decision = {"action_id": "choose", "choice": "decline"}
-                before = authoritative_state_hash(game.state)
-                self.assertFalse(game.act("pilot:C", decision).ok)
-                self.assertEqual(before, authoritative_state_hash(game.state))
+                assert_rejected_action_preserves_state_hash(self, game, "pilot:C", decision)
                 result = scenario.accepted_action(self, game.act, "pilot:A", decision)
                 self.assertEqual("graveyard", card.zone)
                 if madness_first:
@@ -434,9 +428,7 @@ class DiscardedCardExileNativeTests(unittest.TestCase):
         self.construct_checkpoint(game)
         self.pay_construct_discard(game, outlet, first)
         self.pass_until(game, lambda: self.construct_choice(game))
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:B", {"action_id": "choose", "choice": "apply"}).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B", {"action_id": "choose", "choice": "apply"})
         self.assert_replay(game)
         self.apply_construct_choice(game)
         first = game.state.cards[first.object_id]
@@ -456,9 +448,7 @@ class DiscardedCardExileNativeTests(unittest.TestCase):
         self.pass_until(game, lambda: not game.state.stack and game.pending_principals() == ["pilot:A"])
         second = game.state.cards[second.object_id]
         self.assertIn("temporary_play_permission", second.annotations)
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:A", {"action_id": f"play-land:{second.ref}"}).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:A", {"action_id": f"play-land:{second.ref}"})
 
         turn = game.state.turn_sequence
         for _ in range(100):
@@ -549,3 +539,395 @@ class DiscardedCardExileNativeTests(unittest.TestCase):
                 else:
                     self.assertIsNone(permission)
                 self.assert_replay(game)
+
+
+class MoonstoneDiscardPlayTests(InheritedNativeFixture, unittest.TestCase):
+    """The optional move and subsequent permission belong to one discarded card."""
+
+    name = "Moonstone, Harsh Mistress"
+    oracle_id = "aeeb50f2-8e02-4d40-a1dd-28b1c5c85c7e"
+
+    @classmethod
+    def setUpClass(cls):
+        from common import resolve_pinned_card_db
+        from fixture_db_support import attach_fixture_db_deck
+
+        attach_fixture_db_deck(cls, resolve_pinned_card_db(), "Discarded card play",
+                               commander="Isamaru, Hound of Konda", land="Plains", land_count=30)
+
+    tearDownClass = native_database_teardown(temporary_attribute=None)
+
+    def _scene(self, seed, *, cast=False):
+        game = self.session(seed)
+        game.state.config.semantic_policy = "trusted_only"
+        # Start below the cleanup hand limit so a later draw cannot add a second discard.
+        for seat in game.engine.active_seats:
+            for oid in tuple(game.state.players[seat].zones["hand"]):
+                game.engine.move_card(oid, "library", log=False)
+        source = self.add(game.engine, self.name, ref="mistress", zone="hand" if cast else "battlefield")
+        self.assertEqual(self.oracle_id, source.oracle_id)
+        outlet = self.add(game.engine, "Noose Constrictor", ref="outlet")
+        self.assert_closed(game, source)
+        self.assert_closed(game, outlet)
+        return game, source, outlet
+
+    def _actions(self, game, seat="A"):
+        self.priority(game, seat)
+        return game.packet("pilot:" + seat, full=True)["decision"]["ctx"]["legal"]["actions"]
+
+    def _discard(self, game, outlet, *cards, seat="A"):
+        rows = self._actions(game, seat)
+        action, = [row["id"] for row in rows if row["id"].startswith("activate:" + outlet.ref + ":")]
+        command = {"action_id": action, "cost_cards": [card.ref for card in cards], "pay": "auto"}
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:D", command)
+        scenario.accepted_action(self, game.act, "pilot:" + seat, command)
+
+    def _offer(self, game):
+        pending = self.resolve(game)
+        self.assertIsNotNone(pending)
+        self.assertEqual(("semantic.choice", ["A"]), (pending.kind, pending.actors))
+
+    def _choose(self, game, choice):
+        command = {"action_id": "choose", "choice": choice}
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:C", command)
+        scenario.accepted_action(self, game.act, "pilot:A", command)
+
+    def _access(self, game, card):
+        current = game.state.cards[card.object_id]
+        self.assertEqual("exile", current.zone)
+        grant = current.annotations.get("temporary_play_permission")
+        self.assertIsNotNone(grant, "Missing play permission for the committed exile")
+        self.assertEqual(("A", "exile", True, True, False),
+                         tuple(grant[k] for k in ("player", "zone", "allow_land", "allow_spell", "without_mana_cost")))
+        self.assertEqual("until_end_of_next_turn", grant["duration"])
+        return grant
+
+    def test_original_trigger_and_flying(self):
+        game, source, outlet = self._scene(868001, cast=True)
+        self.add(game.engine, "Fervor")
+        ground = self.add(game.engine, "Grizzly Bears", seat="B", ref="ground")
+        flyer = self.add(game.engine, "Ornithopter", seat="B", ref="air")
+        card = self.add(game.engine, "Island", zone="hand")
+        scenario.prepare_checkpoint(self, game, source, outlet, mana={"C": 3, "B": 1})
+        self.cast(game, "A", source)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("battlefield", game.state.cards[source.object_id].zone)
+        self._discard(game, outlet, card)
+        self.assertEqual(1, self.trigger_count(game, source))
+        trigger = game.state.stack[-1]
+        self.assertEqual((DISCARD_EVENT, card.ref), (trigger.context["event"], trigger.context["card"]))
+        self.assertFalse(trigger.targets)
+        self._offer(game)
+        self._choose(game, "decline")
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("graveyard", game.state.cards[card.object_id].zone)
+        self.attack(game, [(source, "B")])
+        self.until(game, lambda g: g.state.pending_decision.kind == "combat.blockers")
+        legal = game.packet("pilot:B", full=True)["decision"]["ctx"]["legal_blocks"]
+        self.assertNotIn(source.ref, legal.get(ground.ref, ()))
+        self.assertIn(source.ref, legal[flyer.ref])
+        assert_rejected_action_preserves_state_hash(
+            self, game, "pilot:B", {"action_id": "block", "blocks": {ground.ref: source.ref}},
+        )
+        scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "block", "blocks": {flyer.ref: source.ref}})
+        self.until(game, lambda g: g.state.phase == "postcombat_main")
+        self.assertEqual("graveyard", game.state.cards[flyer.object_id].zone)
+        self.assertEqual("battlefield", game.state.cards[source.object_id].zone)
+        self.replay(game, load=True)
+
+    def test_discard_choices_and_current_owner(self):
+        game, source, _ = self._scene(868002)
+        outlet = self.add(game.engine, "Zombie Infestation")
+        other = self.add(game.engine, "Noose Constrictor", seat="B", ref="other-outlet")
+        private = self.add(game.engine, "Mountain", seat="B", zone="hand", ref="foreign-secret")
+        mill = self.add(game.engine, "Thought Scour", zone="hand")
+        first = self.add(game.engine, "Forest", zone="hand", ref="first-discard")
+        second = self.add(game.engine, "Island", zone="hand", ref="second-discard")
+        scenario.prepare_checkpoint(self, game, source, outlet, mana={"U": 1})
+        for seat in "ACD":
+            self.assertNotIn(private.ref, json.dumps(game.packet("pilot:" + seat, full=True)))
+        self.cast(game, "A", mill, ["A"])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(0, self.trigger_count(game, source))
+        self._discard(game, other, private, seat="B")
+        self.assertEqual(0, self.trigger_count(game, source))
+        self.assertIsNone(self.resolve(game))
+        self._discard(game, outlet, first, second)
+        self.assertEqual("trigger.order", game.state.pending_decision.kind)
+        items = game.state.pending_trigger_batches[0].items
+        self.assertEqual(2, len(items))
+        by_ref = {item.event_facts["card"]: item.ref for item in items}
+        self.assertEqual({first.ref, second.ref}, set(by_ref))
+        command = {"action_id": "order", "triggers": [by_ref[second.ref], by_ref[first.ref]]}
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
+        scenario.accepted_action(self, game.act, "pilot:A", command)
+        self.assertEqual(2, self.trigger_count(game, source))
+        self._offer(game)
+        game = self.replay(game, load=True)
+        self._choose(game, "apply")
+        self._offer(game)
+        self._choose(game, "decline")
+        self.assertIsNone(self.resolve(game))
+        self._access(game, first)
+        self.assertEqual("graveyard", game.state.cards[second.object_id].zone)
+        self.assertEqual("graveyard", game.state.cards[private.object_id].zone)
+        self.replay(game, load=True)
+
+    def test_ordinary_spell_and_land_permissions(self):
+        game, source, outlet = self._scene(868003)
+        first = self.add(game.engine, "Mountain", zone="hand", ref="permission-mountain")
+        second = self.add(game.engine, "Forest", zone="hand", ref="permission-forest")
+        spell = self.add(game.engine, "Shock", zone="hand", ref="permission-shock")
+        scenario.prepare_checkpoint(self, game, source)
+        self._discard(game, outlet, spell)
+        self._offer(game)
+        self._choose(game, "apply")
+        self.assertIsNone(self.resolve(game))
+        self._access(game, spell)
+        cast = {"action_id": "cast:" + spell.ref, "targets": ["C"], "pay": "auto"}
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:A", cast)
+        self._discard(game, outlet, first)
+        self._offer(game)
+        self._choose(game, "apply")
+        self.assertTrue(game.state.stack)
+        action = {"action_id": "play-land:" + first.ref}
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:A", action)
+        self.assertIsNone(self.resolve(game))
+        self._access(game, first)
+        self.assertIn(action["action_id"], {r["id"] for r in self._actions(game)})
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B", action)
+        scenario.accepted_action(self, game.act, "pilot:A", action)
+        self.assertEqual(0, game.state.players["A"].land_plays_remaining)
+        self.assertEqual("battlefield", game.state.cards[first.object_id].zone)
+        self._discard(game, outlet, second)
+        self._offer(game)
+        self._choose(game, "apply")
+        self.assertIsNone(self.resolve(game))
+        self._access(game, second)
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:A", {"action_id": "play-land:" + second.ref})
+        before = game.state.players["C"].life
+        self.assertIn(cast["action_id"], {r["id"] for r in self._actions(game)})
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:A", {**cast, "targets": [first.ref]})
+        scenario.accepted_action(self, game.act, "pilot:A", cast)
+        self.assertTrue(game.state.cards[first.object_id].tapped)
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(before - 2, game.state.players["C"].life)
+        self.assertEqual("graveyard", game.state.cards[spell.object_id].zone)
+        self.replay(game)
+
+    def test_next_turn_cleanup_and_extra_turn(self):
+        from optional_result_followup_fixture import OptionalResultFollowupFixture
+
+        for index, (active, extra) in enumerate((("A", False), ("B", False), ("A", True))):
+            with self.subTest(active=active, extra=extra):
+                game, source, outlet = self._scene(868010 + index)
+                card = self.add(game.engine, "Forest", zone="hand", ref="next-land")
+                if extra:
+                    warp = self.add(game.engine, "Time Warp", zone="hand", ref="extra-turn")
+                scenario.prepare_checkpoint(self, game, source, mana={"C": 3, "U": 2} if extra else {})
+                if active == "B":
+                    OptionalResultFollowupFixture.finish_turn(self, game)
+                    self.until(game, lambda g: g.state.phase == "precombat_main")
+                    self.assertEqual("B", game.state.active_player)
+                if extra:
+                    self.cast(game, "A", warp, ["A"])
+                    self.assertIsNone(self.resolve(game))
+                self._discard(game, outlet, card)
+                self._offer(game)
+                self._choose(game, "apply")
+                self.assertIsNone(self.resolve(game))
+                start = game.state.players["A"].turns_begun
+                self.assertEqual(start + 1, self._access(game, card)["expires_at_turns_begun"])
+                for _ in range(4):
+                    OptionalResultFollowupFixture.finish_turn(self, game)
+                    self._access(game, card)
+                    if game.state.active_player == "A":
+                        break
+                self.assertEqual("A", game.state.active_player)
+                self.assertEqual(extra, game.state.current_turn.extra)
+                self.assertEqual(start + 1, game.state.players["A"].turns_begun)
+                self.until(game, lambda g: g.state.phase == "precombat_main")
+                self.assertIn("play-land:" + card.ref, {row["id"] for row in self._actions(game)})
+                self.until(game, lambda g: g.state.step == "end_step")
+                self._access(game, card)
+                game = self.replay(game, load=True)
+                OptionalResultFollowupFixture.finish_turn(self, game)
+                current = game.state.cards[card.object_id]
+                self.assertEqual("exile", current.zone)
+                self.assertNotIn("temporary_play_permission", current.annotations)
+                self.replay(game)
+
+    def test_source_departure_and_exact_exile_incarnation(self):
+        for index, scenario_id in enumerate(("source", "discard", "reexile")):
+            with self.subTest(moved=scenario_id):
+                game, source, outlet = self._scene(868020 + index)
+                paid = self.add(game.engine, "Forest", zone="hand", ref="to-exile")
+                bounce = self.add(game.engine, "Unsummon", seat="B", zone="hand")
+                pull = self.add(game.engine, "Pull from Eternity", seat="B", zone="hand")
+                cremate = self.add(game.engine, "Cremate", seat="B", zone="hand")
+                self.prepare(game)
+                game.state.players["B"].mana_pool.update({"U": 1, "B": 1, "W": 1})
+                self.checkpoint(game)
+                self._discard(game, outlet, paid)
+                if scenario_id == "source":
+                    self.cast(game, "B", bounce, [source.ref])
+                    self.resolve_top(game)
+                    self.assertEqual("hand", game.state.cards[source.object_id].zone)
+                elif scenario_id == "discard":
+                    old = game.state.cards[paid.object_id].logical_object_id
+                    self.cast(game, "B", cremate, [paid.ref])
+                    self.resolve_top(game)
+                    self.cast(game, "B", pull, [paid.ref])
+                    self.resolve_top(game)
+                    current = game.state.cards[paid.object_id]
+                    self.assertEqual("graveyard", current.zone)
+                    self.assertNotEqual(old, current.logical_object_id)
+                    self.assertIsNone(self.resolve(game))
+                    self.assertEqual("graveyard", game.state.cards[paid.object_id].zone)
+                    self.replay(game)
+                    continue
+                self._offer(game)
+                self._choose(game, "apply")
+                self.assertIsNone(self.resolve(game))
+                self._access(game, paid)
+                if scenario_id == "reexile":
+                    old = game.state.cards[paid.object_id].logical_object_id
+                    self.cast(game, "B", pull, [paid.ref])
+                    self.resolve_top(game)
+                    self.cast(game, "B", cremate, [paid.ref])
+                    self.resolve_top(game)
+                    current = game.state.cards[paid.object_id]
+                    self.assertEqual("exile", current.zone)
+                    self.assertNotEqual(old, current.logical_object_id)
+                    self.assertNotIn("temporary_play_permission", current.annotations)
+                    self.assertNotIn("play-land:" + current.ref, {row["id"] for row in self._actions(game)})
+                self.replay(game, load=True)
+
+    def test_madness_and_redirected_discard(self):
+        for index, route in enumerate(("decline_first", "decline_last", "cast", "redirect")):
+            with self.subTest(route=route):
+                game, source, outlet = self._scene(868030 + index)
+                if route == "redirect":
+                    self.add(game.engine, "Rest in Peace", seat="B")
+                    card = self.add(game.engine, "Island", zone="hand")
+                else:
+                    card = self.add(game.engine, "Basking Rootwalla", zone="hand", ref="discard-madness")
+                scenario.prepare_checkpoint(self, game, source)
+                self._discard(game, outlet, card)
+                self.assertEqual("exile", game.state.cards[card.object_id].zone)
+                if route == "redirect":
+                    self.assertEqual(1, self.trigger_count(game, source))
+                    self.assertIsNone(self.resolve(game))
+                    self.assertNotIn("temporary_play_permission", game.state.cards[card.object_id].annotations)
+                    self.replay(game)
+                    continue
+                self.assertEqual("trigger.order", game.state.pending_decision.kind)
+                items = game.state.pending_trigger_batches[0].items
+                discard, = [x.ref for x in items if x.event_facts.get(MADNESS_ARRIVAL, False) is None]
+                madness, = [x.ref for x in items if x.ref != discard]
+                order = [madness, discard] if route == "decline_last" else [discard, madness]
+                scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "order", "triggers": order})
+                self._offer(game)
+                game = self.replay(game, load=True)
+                self._choose(game, "cast" if route == "cast" else "decline")
+                if route == "decline_first":
+                    current = game.state.cards[card.object_id]
+                    self.assertEqual("graveyard", current.zone)
+                    trigger, = [x for x in game.state.stack if x.source_object_id == source.object_id]
+                    self.assertEqual(current.zone_change_counter, trigger.context[MADNESS_ARRIVAL])
+                    self._offer(game)
+                    self._choose(game, "apply")
+                self.assertIsNone(self.resolve(game))
+                current = game.state.cards[card.object_id]
+                if route == "decline_first":
+                    self._access(game, card)
+                else:
+                    self.assertEqual("battlefield" if route == "cast" else "graveyard", current.zone)
+                    self.assertNotIn("temporary_play_permission", current.annotations)
+                self.replay(game, load=True)
+
+    def test_scope_withdrawal_and_movement_omission(self):
+        from dataclasses import replace
+
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.impulse_access_model import ImpulseAccessDuration
+        from quorune.rules.discarded_card_exile import (
+            DISCARD_PLAY_DEPENDENCIES, DISCARD_PLAY_VERSION, NEXT_TURN_DISCARD_PLAY_CAPABILITY,
+            discarded_card_play_effect,
+        )
+        from quorune.stack_resolution import arbiter_resolution_effects
+        from test_controller_creature_keyword_absence import register_card
+
+        record = self.db.lookup(self.name, fuzzy=False)
+        options = {"capability_registry": self.registry, "capability_profile": PROFILE}
+        ir = compile_oracle_card(record, **options)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        flying, node = ir.faces[0].nodes
+        self.assertTrue(flying.lowerable and node.lowerable)
+        self.assertEqual(record.oracle_text.splitlines()[1], record.oracle_text[node.span.start:node.span.end])
+        self.assertEqual(("battlefield", DISCARD_EVENT, None), (node.active_zone, node.event, node.target_schema))
+        self.assertEqual(controller_discard_condition(), node.event_condition)
+        wrapper, = node.effects
+        leaf, = wrapper["effects"]
+        self.assertEqual(2, leaf[DISCARD_PLAY_VERSION])
+        with self.assertRaises(GameRuleError):
+            arbiter_resolution_effects([wrapper])
+        ready, semantics = register_card(self.db, self.registry, self.name)
+        self.assertTrue(ready["strict_capability_ready"], ready["blockers"])
+        programs = semantics.programs_for_oracle(self.oracle_id)
+        observed, = [p for p in programs if p.event == DISCARD_EVENT]
+        self.assertTrue(bind_semantic_program_runtime(
+            observed, capability_registry=self.registry, profile=PROFILE,
+        )["strict"])
+        for owner in (*DISCARD_PLAY_DEPENDENCIES, NEXT_TURN_DISCARD_PLAY_CAPABILITY):
+            self.assertIn(owner, observed.capability_dependencies)
+            reduced = [dep for dep in observed.capability_dependencies if dep != owner]
+            weakened = replace(observed, capability_dependencies=reduced,
+                               capability_closure=self.registry.closure(reduced, profile=PROFILE).to_dict())
+            denial = bind_semantic_program_runtime(weakened, capability_registry=self.registry, profile=PROFILE)
+            self.assertFalse(denial["strict"], owner)
+        self.assert_shared_capability_required(self.oracle_id, NEXT_TURN_DISCARD_PLAY_CAPABILITY)
+        self.assert_shared_capability_required(self.oracle_id, DISCARD_EXILE_CAPABILITY)
+        for change in (
+            {"effects": [wrapper, wrapper]},
+            {"effects": [{**wrapper, "effects": [leaf, leaf]}]},
+            {"effects": [discarded_card_play_effect()]},
+            {"event": "card.discarded.batch"},
+            {"event_condition": None},
+            {"target_schema": {"count": 1, "zones": ["graveyard"]}},
+            *({"effects": [{**wrapper, "effects": [{**leaf, **amendment}]}]} for amendment in (
+                {DISCARD_PLAY_VERSION: True}, {DISCARD_PLAY_VERSION: 3}, {"from": "hand"},
+                {"duration": "until_end_of_next_turn"}, {"card": "$target.0"},
+            )),
+        ):
+            altered = replace(observed, **change)
+            self.assertFalse(bind_semantic_program_runtime(altered, capability_registry=self.registry,
+                                                            profile=PROFILE)["strict"], change)
+        for before, after in (("you discard", "an opponent discards"), ("play", "cast"),
+                              ("next turn", "next end step"), ("your graveyard", "a graveyard")):
+            adjacent = replace(record, oracle_text=record.oracle_text.replace(before, after))
+            self.assertNotEqual("exact", compile_oracle_card(adjacent, **options).status)
+
+        game, source, outlet = self._scene(868040)
+        card = self.add(game.engine, "Forest", zone="hand")
+        scenario.prepare_checkpoint(self, game, source)
+        self._discard(game, outlet, card)
+        self._offer(game)
+        omitted = self.replay(game, load=True)
+        shortened = self.replay(game, load=True)
+        with patch("quorune.impulse_access.apply_chosen_impulse_access", return_value=None) as skip:
+            self._choose(omitted, "apply")
+            skip.assert_called_once()
+        self.assertEqual("exile", omitted.state.cards[card.object_id].zone)
+        self.assertNotIn("temporary_play_permission", omitted.state.cards[card.object_id].annotations)
+        with patch("quorune.rules.discarded_card_exile.discarded_card_play_duration",
+                   return_value=ImpulseAccessDuration.END_OF_TURN) as altered:
+            self._choose(shortened, "apply")
+            self.assertTrue(altered.called)
+        self.assertEqual("until_end_of_turn",
+                         shortened.state.cards[card.object_id].annotations["temporary_play_permission"]["duration"])
+        self._choose(game, "apply")
+        self.assertIsNone(self.resolve(game))
+        self._access(game, card)
+        self.replay(game, load=True)

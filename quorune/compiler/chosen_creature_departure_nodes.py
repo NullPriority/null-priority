@@ -1,8 +1,7 @@
 """Lower the complete creature-selection and departure-transform pair."""
 
 from . import regex_working_set as re
-from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleNode, append_residual
+from .gated_node import build_gated_triggered_node
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..rules.chosen_creature_departure import (
     LINKED_CREATURE_REQUIREMENTS,
@@ -34,26 +33,22 @@ def linked_creature_pair_material(record, rows, *, source_name, card_types):
 
 def linked_creature_trigger_node(*, phase, node_id, line, span, capability_registry, capability_profile, residuals):
     choosing = phase == "choose"
-    gate = explicit_capabilities_gate(
-        LINKED_CREATURE_REQUIREMENTS, capability_registry=capability_registry, capability_profile=capability_profile,
-    )
-    blocked = gate.blocked_residuals(
-        residuals, text=line, span=span,
-        reason="The linked creature pair requires selection, fixed characteristic and departure owners.",
-    )
     mechanics = ("cr-603-handling-triggered-abilities", "cr-607-linked-abilities")
     coverage = (CURRENT_ABILITY_FRAGMENT_COVERAGE,)
     if not choosing:
         mechanics = (*mechanics, "cr-701-transform", TRIGGERED_SOURCE_TRANSFORM_MECHANIC)
         coverage = (*coverage, "fixed-typed-event-effect-trigger", SPELL_HISTORY_TRANSFORM_COVERAGE)
-    closure = gate.closure
-    return OracleNode(
-        node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
+    return build_gated_triggered_node(
+        node_id=node_id, line=line, span=span, dependencies=LINKED_CREATURE_REQUIREMENTS,
+        capability_registry=capability_registry, capability_profile=capability_profile,
+        residuals=residuals,
         event="permanent.enter.self" if choosing else "permanent.leave",
-        event_condition=None if choosing else linked_creature_departure_condition(),
+        reason="The linked creature pair requires selection, fixed characteristic and departure owners.",
+        template_id=f"linked-creature-{phase}-v1",
         effects=(linked_creature_choice_instruction() if choosing else linked_creature_transform_effect(),),
-        lowerable=True, exact=not blocked, template_id=f"linked-creature-{phase}-v1",
-        runtime_coverage=coverage, mechanics=mechanics, residual_ids=blocked, **gate.node_capabilities(),
+        event_condition=None if choosing else linked_creature_departure_condition(),
+        mechanics=mechanics,
+        runtime_coverage=coverage,
     )
 
 

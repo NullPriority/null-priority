@@ -328,12 +328,12 @@ def _fixed_source_destination_offer_matches(cost_summary, source_flags, destinat
 
 def counted_activation_replacement_selections(response: Mapping[str, Any], object_refs: tuple[str, ...]) -> tuple[Any, ...]:
     """Read one chronological, server-authored counted-cost choice sequence."""
-    from ..semantic_runtime.zone_life_followup import zone_life_cost_selections
+    from ..semantic_runtime.zone_life_followup import zone_result_cost_selections
 
     life_journal = response.get("_mana_replacement_selections") or {}
     if not isinstance(life_journal, Mapping):
         raise ReplacementEffectError("Activation life replacement journal is malformed")
-    life = tuple(value for ref in object_refs for value in zone_life_cost_selections(life_journal, ref))
+    life = tuple(value for ref in object_refs for value in zone_result_cost_selections(life_journal, ref))
     summary = response.get("cost_summary")
     if isinstance(summary, Mapping) and ENERGY_REANIMATION_FIELD in summary:
         journal = response.get("_mana_replacement_selections", {})

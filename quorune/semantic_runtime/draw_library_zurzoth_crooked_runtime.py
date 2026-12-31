@@ -24,7 +24,12 @@ from typing import Any, Mapping
 from ..characteristic_evaluation import type_parts
 from ..rules.p2_common import apnap_order
 from ..rules.random_selection import flip_fixed_coin
-from .context import SemanticNodeError
+from .context import SemanticNodeError, shared_require_version_flag
+from .effect_source_binding import (
+    bind_item_controller_first_actor_source as shared_bind_item_controller_first_actor_source,
+)
+from .card_type_queries import is_creature_card_checked
+from .event_logging import emit_log_or_emit_with_flat_annotation as _emit_log_or_emit_with_flat_annotation_helper
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -90,21 +95,30 @@ _MANA_PAYMENT_ORDER: tuple[str, ...] = ("C", "W", "U", "B", "R", "G")
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_card_by_ref_974c62ad as _card_by_ref
+from .card_lookup import card_by_ref_strict as _card_by_ref
 
 
-from .semantic_runtime_helpers_01 import shared_card_type_line_80ceb73c as _card_type_line
+from .card_type_queries import card_type_line_eff_ann_card_db as _card_type_line
 
 
-from .semantic_runtime_helpers_01 import shared_is_on_battlefield_b6fce5b8 as _is_on_battlefield
+def _is_on_battlefield(sink: Any, card: Any) -> bool:
+    if card is None:
+        return False
+    zone = getattr(card, "zone", None)
+    if zone == "battlefield":
+        return True
+    controller = getattr(card, "controller", None)
+    if controller and controller in sink.state.players:
+        bf = sink.state.players[controller].zones.get("battlefield")
+        if bf is not None and card.object_id in bf:
+            return True
+    return False
+
+
 
 
 def is_creature_card(host: Any, card: Any) -> bool:
-    tl = _card_type_line(host, card)
-    if not tl:
-        return False
-    types, _, _ = type_parts(tl)
-    return "creature" in types
+    return is_creature_card_checked(host, card, type_line_fn=_card_type_line, type_parts_fn=type_parts)
 
 
 def is_devil_card(host: Any, card: Any) -> bool:
@@ -116,6 +130,7 @@ def is_devil_card(host: Any, card: Any) -> bool:
 
 
 def is_creature_row(row: Any) -> bool:
+    """Return True if ``row``'s type line or annotation type line contains ``creature``."""
     tl = getattr(row, "type_line", None)
     if not isinstance(tl, str) or not tl.strip():
         ann = getattr(row, "annotations", None)
@@ -128,18 +143,17 @@ def is_creature_row(row: Any) -> bool:
 
 
 def _is_indestructible(host: Any, card: Any) -> bool:
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping) and bool(ann.get("indestructible", False)):
+    _seq = lambda s: isinstance(s, (list, tuple, set, frozenset)) and any(str(k).strip().casefold() == "indestructible" for k in s)
+    anns = getattr(card, "annotations", None)
+    if isinstance(anns, Mapping) and (bool(anns.get("indestructible")) or _seq(anns.get("keywords"))):
         return True
-    eff = getattr(host, "_effective_card_data", None)
-    if callable(eff):
-        data = eff(card)
-        if isinstance(data, Mapping):
-            kws = data.get("keywords") or ()
-            if any(str(k).strip().casefold() == "indestructible" for k in kws):
-                return True
-    keywords = getattr(card, "keywords", None) or ()
-    return any(str(k).strip().casefold() == "indestructible" for k in keywords)
+    if _seq(getattr(card, "keywords", None)):
+        return True
+    if host is not None and callable(getattr(host, "_effective_card_data", None)):
+        data = host._effective_card_data(card)
+        if isinstance(data, Mapping) and _seq(data.get("keywords")):
+            return True
+    return False
 
 
 def _engine_seed(sink: Any) -> int:
@@ -179,32 +193,36 @@ def _spend_generic_mana(player: Any, amount: int) -> bool:
 
 
 def _move_card_to_zone(sink: Any, card: Any, to_zone: str, *, reason: str) -> None:
-    move_fn = getattr(sink, "move_card", None)
-    if callable(move_fn):
-        try:
-            move_fn(card.object_id, to_zone, reason=reason)
-            return
-        except TypeError:
-            try:
-                move_fn(card.object_id, to_zone)
-                return
-            except Exception:
-                pass
-    old_owner = getattr(card, "controller", None) or getattr(card, "owner", None)
-    old_zone = getattr(card, "zone", None)
-    if old_owner and old_zone and old_owner in sink.state.players:
-        src = sink.state.players[old_owner].zones.get(old_zone)
-        if isinstance(src, list) and card.object_id in src:
-            src.remove(card.object_id)
-    dest_owner = getattr(card, "owner", None) or old_owner
-    if dest_owner and dest_owner in sink.state.players:
-        dst = sink.state.players[dest_owner].zones.get(to_zone)
-        if isinstance(dst, list) and card.object_id not in dst:
-            dst.append(card.object_id)
-    card.zone = to_zone
+    if card is None:
+        return
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return
+    dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(oid, to_zone, controller=None, reason=str(reason or "")),
+    )
 
 
-from .semantic_runtime_helpers_01 import shared_emit_event_6db84374 as _emit_event
+def _emit_event(
+    sink: Any,
+    code: str,
+    summary: str,
+    details: dict[str, Any],
+    *,
+    changed_players: list[str] | tuple[str, ...] = (),
+    actor: str | None = None,
+) -> None:
+    _emit_log_or_emit_with_flat_annotation_helper(
+        sink,
+        code,
+        summary,
+        details,
+        changed_players=changed_players,
+        actor=actor,
+    )
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 
 def _player_turn_order(sink: Any, actor: str) -> list[str]:
@@ -442,14 +460,16 @@ def _execute_zurzoth_devil_token_dies(
 
 
 def _draw_one_card(sink: Any, player_id: str, reason: str) -> str | None:
-    player = sink.state.players.get(player_id)
-    if player is None:
+    state = sink.state
+    players = getattr(state, "players", None) or {}
+    pstate = players.get(player_id)
+    if pstate is None:
         return None
-    library = player.zones.get("library")
-    if not library:
+    library = pstate.zones.get("library")
+    if not isinstance(library, list) or not library:
         return None
     oid = library[-1]
-    card = sink.state.cards.get(oid)
+    card = (getattr(state, "cards", None) or {}).get(oid)
     if card is None:
         return None
     _move_card_to_zone(sink, card, "hand", reason=reason)
@@ -655,17 +675,10 @@ def bind_p2_b3_52_effect(
     op = raw_effect.get("op")
     if op not in P2_B3_52_OPS:
         return None
-    if raw_effect.get("p2_b3_52_version") != 1:
-        raise SemanticNodeError(f"Invalid p2_b3_52_version for op {op!r}")
+    shared_require_version_flag(raw_effect, "p2_b3_52_version", op, prefix="Invalid", op_label="op ", repr_op=True)
 
     bound = dict(raw_effect)
-    actor = getattr(item, "controller", None) or bound.get("_actor")
-    if isinstance(actor, str) and actor:
-        bound["_actor"] = actor
-
-    source_ref = getattr(item, "source_ref", None) or getattr(item, "ref", None)
-    if isinstance(source_ref, str) and source_ref and not bound.get("_source_ref"):
-        bound["_source_ref"] = source_ref
+    shared_bind_item_controller_first_actor_source(item, bound)
 
     details = getattr(item, "event_details", None) or getattr(item, "details", None)
     if isinstance(details, Mapping):

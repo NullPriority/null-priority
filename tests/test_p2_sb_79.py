@@ -23,7 +23,6 @@ from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
 from quorune.model import CardInstance, GameConfig, StackItem
 from quorune.oracle_ir import compile_oracle_card
@@ -51,7 +50,6 @@ from quorune.semantic_runtime.draw_library_travel_azor_runtime import (
     SANCTUM_OF_THE_SUN_NAME,
     SANCTUM_OF_THE_SUN_OP,
     SanctumOfTheSunManaIntent,
-    TRAVEL_THROUGH_CARADHRAS_EXILE_OP,
     TRAVEL_THROUGH_CARADHRAS_NAME,
     TRAVEL_THROUGH_CARADHRAS_ORACLE_ID,
     TRAVEL_THROUGH_CARADHRAS_VOTE_OP,
@@ -63,18 +61,12 @@ from quorune.semantic_runtime.draw_library_travel_azor_runtime import (
     is_basic_land_card,
     tally_caradhras_votes,
 )
+from session_fixture_support import make_filler_deck as _make_deck
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
 
 _ROOT = Path(__file__).resolve().parents[1]
 _SPEC_PATH = _ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b3_19.json"
 _FRAGMENT_PATH = _ROOT / "tests" / "fixtures" / "cap-fragments" / "p2_sb_79.json"
-
-
-def _make_deck(name: str, commander_name: str, fill_name: str) -> DeckDefinition:
-    return DeckDefinition(
-        name,
-        [DeckEntry(commander_name, 1, "commander"), DeckEntry(fill_name, 40)],
-        [commander_name],
-    )
 
 
 def _make_3p_engine(card_db: CardDatabase) -> CommanderEngine:
@@ -98,7 +90,8 @@ def _spawn_card(
     rec = engine.card_db.lookup(name)
     ref = engine._next_ref("C")
     oid = engine._stable_runtime_id("card", ref)
-    card = CardInstance(
+    target = getattr(engine, "state", engine)
+    card = _build_card_instance(
         object_id=oid,
         ref=ref,
         oracle_id=rec.oracle_id,
@@ -108,7 +101,7 @@ def _spawn_card(
         zone=zone,
         tapped=tapped,
     )
-    engine.state.cards[oid] = card
+    card = place_zone_card(target, card, seat=card.owner, strict=True, skip_stack=True)
     if zone == "stack":
         engine.state.stack.append(
             StackItem(
@@ -121,8 +114,6 @@ def _spawn_card(
                 source_object_id=oid,
             )
         )
-    else:
-        engine.state.players[owner].zones[zone].append(oid)
     return card
 
 

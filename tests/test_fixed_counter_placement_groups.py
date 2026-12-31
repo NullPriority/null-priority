@@ -4,7 +4,6 @@ from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import FrozenInstanceError, replace
 import json
-from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -12,7 +11,6 @@ from unittest.mock import patch
 from common import ROOT, make_rules_fixture_session, load_fixture_decks
 from quorune.carddb import CardDatabase
 from quorune.compiler.counter_placement_group_templates import (
-    FixedCounterPlacementGroupTemplate,
     fixed_counter_placement_group_effect_template,
 )
 from quorune.errors import GameRuleError
@@ -22,7 +20,6 @@ from quorune.projection import StateProjector
 from quorune.record import (
     authoritative_state_hash,
     checkpoint_envelope,
-    replay_record,
 )
 from quorune.rules.capabilities import (
     CapabilityRegistry,
@@ -41,24 +38,17 @@ from quorune.semantic_runtime.counter_placement_handlers import (
 )
 from quorune.semantic_runtime.executor import execute_intent_plan
 from quorune.semantics import SemanticProgram
-from scripts.build_test_database import build_fixture_database
+from fixture_db_support import build_fixture_card_database
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from engine_advance_support import enter_main_grant_and_reset_checkpoint
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
 
 
 def focused_card_database(directory: str) -> CardDatabase:
-    database = Path(directory) / "fixed-counter-placement-groups.sqlite3"
-    build_fixture_database(
-        [
-            ROOT / "tests" / "fixtures" / "scryfall-exact-lists.json",
-            ROOT / "tests" / "fixtures" / "counter-replacement-cards.json",
-        ],
-        database,
-    )
-    return CardDatabase(database)
+    return build_fixture_card_database(directory, "fixed-counter-placement-groups.sqlite3", ('scryfall-exact-lists.json', 'counter-replacement-cards.json'))
 
 
 class FixedCounterPlacementGroupCompilerTests(unittest.TestCase):
@@ -795,14 +785,7 @@ class FixedCounterPlacementGroupRuntimeTests(unittest.TestCase):
             refs=[target.ref, target.ref],
             groups={"target_0": [target.ref], "target_1": [target.ref]},
         )
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
-        engine._grant_priority("A")
-        engine._issue_priority("A")
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        enter_main_grant_and_reset_checkpoint(session, 'A', checkpoint_fn=checkpoint_envelope)
 
         for seat in engine.seats:
             result = scenario.accepted_action(self, session.act, f"pilot:{seat}", {"action_id": "pass"})

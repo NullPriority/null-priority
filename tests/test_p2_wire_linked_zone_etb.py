@@ -7,12 +7,9 @@ behavior, and official Scryfall rulings edge cases for all five ``p2-fly-etb`` c
 """
 
 from __future__ import annotations
-from quorune.rules.capabilities import read_capability_registry_document
 
 import json
-import os
 from pathlib import Path
-import tempfile
 import unittest
 
 from common import make_rules_fixture_session, resolve_pinned_card_db

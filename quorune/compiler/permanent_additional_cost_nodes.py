@@ -68,10 +68,8 @@ def permanent_additional_cost_node(*, node_id, line, material_line, span: Source
     gate = dependency_gate(mechanics=mechanics, effects=(), target_schema=None,
         cost_schema=cost_schema, trusted_mechanics=frozenset(),
         capability_registry=capability_registry, capability_profile=capability_profile)
-    residual_ids = ()
-    if gate.blockers:
-        residual_ids = (append_residual(residuals, kind="dependency_contract", text=line, span=span,
-            reason="Permanent casting price requires its existing typed cost capabilities", blockers=gate.blockers),)
+    residual_ids = gate.blocked_residuals(residuals, text=line, span=span,
+        reason="Permanent casting price requires its existing typed cost capabilities")
     return OracleNode(node_id=node_id, kind="spell_ability", text=line, span=span,
         active_zone="stack", event="resolve", lowerable=True, exact=not gate.blockers,
         template_id=PERMANENT_ADDITIONAL_COST_TEMPLATE, cost=cost_schema,

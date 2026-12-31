@@ -30,6 +30,8 @@ BOUNDED_BATTLEFIELD_RETURN_VERSION = 4
 MANDATORY_CREATURE_BATTLEFIELD_RETURN_VERSION = 11
 COMBINED_MANA_VALUE_RETURN_VERSION = 8
 COMBINED_MANA_VALUE_RETURN_CAPABILITY = 'zone.return.own_graveyard_combined_mana_value_choice'
+ARTIFACT_CREATURE_RETURN_VERSION = 13
+ARTIFACT_CREATURE_RETURN_CAPABILITY = 'zone.return.own_graveyard_artifact_creature_total_mana_value'
 COMMITTED_GRAVEYARD_RETURN_VERSION = 7
 COMMITTED_GRAVEYARD_RETURN_CAPABILITY = 'resolution.effect.committed_sacrifice_graveyard_return'
 COMMITTED_GRAVEYARD_RETURN_RECIPE = FrozenMap({
@@ -74,6 +76,7 @@ _DISJOINT_RETURN_VERSIONS = frozenset({
     DIFFERENT_NAME_SELECTION_VERSION,
     COMMITTED_GRAVEYARD_RETURN_VERSION,
     COMBINED_MANA_VALUE_RETURN_VERSION,
+    ARTIFACT_CREATURE_RETURN_VERSION,
 })
 _PUBLIC_FIELDS = frozenset({'op', 'player', 'selection'})
 _CHOICE_FIELDS = frozenset({'_choice_actor', '_legal_refs', '_legal_logical_ids', '_stack_label'})
@@ -133,6 +136,10 @@ class GraveyardReturnSelection:
     @property
     def combined_mana_value_return(self) -> bool:
         return _rules.selection_has_feature(self, "combined_mana_value_return")
+
+    @property
+    def artifact_creature_return(self) -> bool:
+        return _rules.selection_has_feature(self, "artifact_creature_return")
 
     @property
     def different_name_permanents(self) -> bool:

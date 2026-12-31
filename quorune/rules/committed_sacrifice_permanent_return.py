@@ -1,7 +1,8 @@
 """One simultaneous creature sacrifice per player and an optional return."""
 
 from collections.abc import Mapping
-from _quorune_rules_native import native_grouped_return_commit_version
+from ..native_rules import native
+native_grouped_return_commit_version = native.native_grouped_return_commit_version
 
 from ..object_predicate import ObjectQuerySpec
 from ..replacement.immutable import FrozenMap, thaw_value

@@ -13,9 +13,11 @@ from dataclasses import dataclass, field
 from types import SimpleNamespace
 from typing import Any
 
+from fake_query_host_support import filter_query_rows
+from stub_state_support import StubTurnState
+
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
-from quorune.replacement.immutable import FrozenMap
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import AutoContinue, ObjectChoice
 from quorune.semantic_runtime.creation_execution import (
@@ -81,12 +83,13 @@ class _StubPlayer:
         }
 
 
-class _StubState:
+class _StubState(StubTurnState):
     def __init__(self, players: tuple[str, ...]) -> None:
-        self.players: dict[str, _StubPlayer] = {pid: _StubPlayer(pid) for pid in players}
-        self.cards: dict[str, _StubCard] = {}
-        self.annotations: list[dict[str, Any]] = []
-        self.turn_sequence: int = 1
+        super().__init__(
+            players={pid: _StubPlayer(pid) for pid in players},
+            cards={},
+            turn_order=players,
+        )
         self.priority_player: str = players[0]
 
     def add_card(self, card: _StubCard) -> _StubCard:
@@ -107,14 +110,11 @@ class _StubQuery:
 
     def objects(self, *, zone: str | None = None, owner: str | None = None, **kwargs: Any):
         del kwargs
-        results = []
-        for card in self.state.cards.values():
-            if zone is not None and card.zone != zone:
-                continue
-            if owner is not None and card.owner != owner:
-                continue
-            results.append(card)
-        return results
+        return filter_query_rows(
+            self.state.cards.values(),
+            zones=(zone,) if zone is not None else (),
+            owner=owner,
+        )
 
 
 class _StubSink:

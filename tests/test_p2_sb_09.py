@@ -18,13 +18,10 @@ Covers:
 
 from __future__ import annotations
 
-from tests import p2_session_fixture as p2_session
 
 import copy
-from dataclasses import replace
 import json
 from pathlib import Path
-import re
 import unittest
 
 from tests.p2_engine_fixture import engine_fixture_database
@@ -34,9 +31,8 @@ from quorune import native_rules
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.compiler.program_generation import register_generated_programs
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, IdentitySnapshot, StackItem
+from quorune.model import CardInstance, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import (
@@ -68,6 +64,11 @@ from quorune.semantic_runtime.tokens_counters_03_runtime import (
 )
 from quorune.semantics import SemanticProgram, SemanticRegistry
 from quorune.session import CommanderSession
+from runtime_assertion_support import legal_refs as _legal_refs
+from session_fixture_support import (
+    build_predicate_promoted_session,
+)
+from tests.engine_card_fixture_support import attach_engine_record_card
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -99,38 +100,17 @@ def _cloned_registry_with_sb09_trusted() -> CapabilityRegistry:
 
 
 def _build_session(db: CardDatabase, seed: int) -> tuple[CommanderSession, CapabilityRegistry]:
-    deck = DeckDefinition(
-        "P2 SB09 Test",
-        [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Forest", 40)],
-        ["Isamaru, Hound of Konda"],
-    )
-    decks = {"A": deck, "B": deck, "C": deck, "D": deck}
     cap_reg = _cloned_registry_with_sb09_trusted()
-    sem = SemanticRegistry()
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
-    register_generated_programs(
+    session = build_predicate_promoted_session(
         db,
-        sem,
         records,
-        trust_level="provisional",
+        deck_name="P2 SB09 Test",
+        fillers=(("Forest", 40),),
+        seed=seed,
         capability_registry=cap_reg,
-        capability_profile="commander_review",
+        promote_predicate=lambda prog: prog.ability_id == "trigger:front:n2",
     )
-    target_keys: set[str] = set()
-    for oid in _TARGET_ORACLE_IDS:
-        for prog in list(sem.programs_for_oracle(oid)):
-            if prog.ability_id == "trigger:front:n2":
-                closure = dict(prog.capability_closure or {})
-                closure["trusted"] = True
-                closure["blockers"] = []
-                sem.put(replace(prog, trust_level="trusted", requires_arbiter=False, capability_closure=closure))
-                target_keys.add(prog.key)
-
-    config = GameConfig(seed=seed)
-    engine = CommanderEngine.create(db, decks, first_player="A", config=config, semantics=sem)
-    p2_session.trust_program_keys(engine, target_keys)
-    session = CommanderSession._from_opening(db, decks, engine)
-    p2_session.finish_declared_mulligans(session)
     return session, cap_reg
 
 
@@ -144,55 +124,17 @@ def _attach_card(
     face_down: bool = False,
     face_down_method: str | None = None,
 ) -> CardInstance:
-    seq = getattr(engine, "_p2_sb09_seq", 0) + 1
-    engine._p2_sb09_seq = seq  # type: ignore[attr-defined]
-    object_id = f"sb09-obj-{seq:06d}"
-    slug = re.sub(r"[^a-z0-9]+", "-", record.name.lower()).strip("-")
-    card_ref = ref or f"{seat}-{slug}-{seq:06d}"
-    is_public = zone in {"battlefield", "graveyard", "exile", "command", "stack"} and not face_down
-    card = CardInstance(
-        initial_identity=IdentitySnapshot.capture(record),
-        object_id=object_id,
-        ref=card_ref,
-        oracle_id=record.oracle_id,
-        printed_name=record.name,
-        owner=seat,
-        controller=seat,
-        zone=zone,
+    return attach_engine_record_card(
+        engine,
+        record,
+        seat,
+        zone,
+        seq_attr="_p2_sb09_seq",
+        id_format="sb09-obj-{seq:06d}",
+        ref=ref,
         face_down=face_down,
-        known_to=list(engine.seats) if is_public else [seat],
-        revealed_to=list(engine.seats) if is_public else [],
-        entered_battlefield_turn_sequence=max(0, engine.state.turn_sequence - 1) if zone == "battlefield" else None,
+        face_down_method=face_down_method,
     )
-    if face_down and face_down_method:
-        from quorune.compiled_morph import compiled_fixed_mana_face_down_method_spec
-        from quorune.manifest import CLOAK_MARKER, MANIFEST_MARKER
-        from quorune.morph import (
-            MORPH_FACE_DOWN_ANNOTATION,
-            MORPH_METHOD_ANNOTATION,
-            face_down_characteristics,
-            morph_face_down_annotation,
-        )
-
-        if face_down_method == "manifest":
-            card.annotations[MANIFEST_MARKER] = {"schema_version": 1}
-            card.annotations[MORPH_FACE_DOWN_ANNOTATION] = face_down_characteristics("morph")
-        elif face_down_method == "cloak":
-            card.annotations[CLOAK_MARKER] = {"schema_version": 1}
-            card.annotations[MORPH_FACE_DOWN_ANNOTATION] = face_down_characteristics("cloak")
-        else:
-            card.annotations[MORPH_FACE_DOWN_ANNOTATION] = face_down_characteristics(face_down_method)
-            engine.state.cards[object_id] = card
-            spec = compiled_fixed_mana_face_down_method_spec(engine, card, method=face_down_method)
-            if spec is not None:
-                card.annotations[MORPH_METHOD_ANNOTATION] = morph_face_down_annotation(spec)
-            else:
-                card.annotations[MANIFEST_MARKER] = {"schema_version": 1}
-                card.annotations[MORPH_FACE_DOWN_ANNOTATION] = face_down_characteristics("morph")
-    engine.state.cards[object_id] = card
-    if zone in engine.state.players[seat].zones:
-        engine.state.players[seat].zones[zone].append(object_id)
-    return card
 
 
 def _restore_state(engine: CommanderEngine, saved_state: Any) -> None:
@@ -295,18 +237,6 @@ def _push_targeted_spell(
     )
     engine.state.stack.append(item)
     return item
-
-
-def _legal_refs(session: CommanderSession, seat: str = "A") -> list[str]:
-    dec = session.state.pending_decision
-    payload = dec.payload_by_actor[seat]
-    if "choice_schema" in payload:
-        return list(payload["choice_schema"]["legal_refs"])
-    if "legal_actions" in payload and payload["legal_actions"]:
-        return list(payload["legal_actions"][0]["choice_schema"]["legal_refs"])
-    if "choice" in payload and "legal_refs" in payload["choice"]:
-        return list(payload["choice"]["legal_refs"])
-    raise AssertionError(f"Unexpected semantic.choice payload keys: {sorted(payload.keys())}")
 
 
 def _pass_until_choice_or_clear(session: CommanderSession, *, max_steps: int = 50):

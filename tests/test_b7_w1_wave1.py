@@ -1,10 +1,8 @@
 from __future__ import annotations
 import scenario_protocol_fixture as scenario
-from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
-import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -20,7 +18,7 @@ from common import (
 )
 from quorune.card_programs import bind_card_program_runtime
 from quorune.card_programs.adapters import compile_best_available_card_program
-from quorune.carddb import CardDatabase, CardRecord
+from quorune.carddb import CardDatabase
 from quorune.counter_placement import place_counters_on_refs
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.model import CardInstance
@@ -29,7 +27,6 @@ from quorune.record import checkpoint_envelope
 from quorune.ring_state import current_ring_state
 from quorune.rules.capabilities import (
     CapabilityRegistry,
-    DEFAULT_CAPABILITY_REGISTRY,
     load_default_capability_registry,
 )
 from quorune.semantic_runtime.context import SemanticNodeError
@@ -39,22 +36,11 @@ from quorune.semantic_runtime.counter_replacements import (
     CounterQuantityReplacementV2Handler,
 )
 from tests.test_a290_2_test_transmute import build_fixture_database
+from capability_registry_support import registry_downgrading, add_fixture_card, assert_fail_closed_and_altered_non_exact
 
 
 PINNED_DB = resolve_pinned_card_db()
 ROOT = Path(__file__).resolve().parents[1]
-
-
-def _registry_without(capability_id: str) -> CapabilityRegistry:
-    raw = read_capability_registry_document(Path(DEFAULT_CAPABILITY_REGISTRY))
-    found = False
-    for entry in raw["capabilities"]:
-        if entry["id"] == capability_id:
-            entry["status"] = "implemented"
-            found = True
-    if not found:
-        raise AssertionError(f"Unknown capability {capability_id}")
-    return CapabilityRegistry(raw)
 
 
 class Batch7Wave1Tests(unittest.TestCase):
@@ -98,28 +84,11 @@ class Batch7Wave1Tests(unittest.TestCase):
         )
 
     def _add_card(self, session, name: str, *, seat: str, zone: str, ref: str) -> CardInstance:
-        engine = session.engine
-        record = self.db.lookup(name)
-        register_current_fixture_programs(
-            self.db, engine.semantics, (record,),
-            capability_registry=self.caps,
-            profile=engine.state.config.review_profile,
+        return add_fixture_card(
+            self.db, session, self.caps, self.db.lookup(name),
+            seat=seat, zone=zone, ref=ref,
+            register_programs=register_current_fixture_programs, card_cls=CardInstance,
         )
-        card = CardInstance(
-            object_id=f"fixture:{ref}",
-            ref=ref,
-            oracle_id=record.oracle_id,
-            printed_name=record.name,
-            owner=seat,
-            controller=seat,
-            zone=zone,
-            zone_timestamp=engine.state.event_sequence + 1,
-            known_to=list(engine.seats),
-            revealed_to=list(engine.seats),
-        )
-        engine.state.cards[card.object_id] = card
-        engine.state.players[seat].zones[zone].append(card.object_id)
-        return card
 
     def _ready_mana(self, session, seat: str, mana: dict[str, int]) -> None:
         pool = session.engine.state.players[seat].mana_pool
@@ -202,7 +171,7 @@ class Batch7Wave1Tests(unittest.TestCase):
         ok, blockers = self._strict_bind_ok("Winged Hive Tyrant")
         self.assertTrue(ok, blockers)
         ok_missing, blockers_missing = self._strict_bind_ok(
-            "Winged Hive Tyrant", _registry_without("continuous.ability.fixed_query_keyword_grant"),
+            "Winged Hive Tyrant", registry_downgrading("continuous.ability.fixed_query_keyword_grant"),
         )
         self.assertFalse(ok_missing)
         self.assertTrue(blockers_missing)
@@ -249,7 +218,7 @@ class Batch7Wave1Tests(unittest.TestCase):
         ok, blockers = self._strict_bind_ok("Mowu, Loyal Companion")
         self.assertTrue(ok, blockers)
         ok_missing, _ = self._strict_bind_ok(
-            "Mowu, Loyal Companion", _registry_without("counter.placement.quantity_replacement"),
+            "Mowu, Loyal Companion", registry_downgrading("counter.placement.quantity_replacement"),
         )
         self.assertFalse(ok_missing)
 
@@ -307,7 +276,7 @@ class Batch7Wave1Tests(unittest.TestCase):
         ok, blockers = self._strict_bind_ok("Tyrant Guard")
         self.assertTrue(ok, blockers)
         ok_missing, _ = self._strict_bind_ok(
-            "Tyrant Guard", _registry_without("activation.source_zone_change.fixed"),
+            "Tyrant Guard", registry_downgrading("activation.source_zone_change.fixed"),
         )
         self.assertFalse(ok_missing)
 
@@ -344,7 +313,7 @@ class Batch7Wave1Tests(unittest.TestCase):
         ok, blockers = self._strict_bind_ok("Horses of the Bruinen")
         self.assertTrue(ok, blockers)
         ok_missing, _ = self._strict_bind_ok(
-            "Horses of the Bruinen", _registry_without("designation.ring.temptation"),
+            "Horses of the Bruinen", registry_downgrading("designation.ring.temptation"),
         )
         self.assertFalse(ok_missing)
 
@@ -405,20 +374,16 @@ class Batch7Wave1Tests(unittest.TestCase):
 
     def test_sabertooth_mauler_fail_closed_missing_untap_cap_and_altered_text(self) -> None:
         ok, blockers = self._strict_bind_ok("Sabertooth Mauler")
-        self.assertTrue(ok, blockers)
         ok_missing, _ = self._strict_bind_ok(
-            "Sabertooth Mauler", _registry_without("permanent.untap.effect"),
+            "Sabertooth Mauler", registry_downgrading("permanent.untap.effect"),
         )
-        self.assertFalse(ok_missing)
-
-        altered = replace(
-            self.db.lookup("Sabertooth Mauler"),
+        assert_fail_closed_and_altered_non_exact(
+            self, self.db.lookup("Sabertooth Mauler"), ok, blockers, ok_missing,
+            replace_fn=replace, compile_card_fn=compile_oracle_card,
             oracle_id="00000000-0000-4000-8000-000000b70105",
             name="Altered Mauler",
             oracle_text="At the beginning of your end step, if a creature died this turn, put two +1/+1 counters on this creature and untap it.",
         )
-        ir = compile_oracle_card(altered, capability_registry=self.caps, capability_profile="commander_review")
-        self.assertNotEqual("exact", ir.status)
 
 
 if __name__ == "__main__":

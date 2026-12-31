@@ -12,13 +12,13 @@ import unittest
 from pathlib import Path
 from typing import Any
 
+from fake_runtime_support import ConfigurableEventSink
 from quorune.carddb import CardDatabase
-from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, GameState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
 from quorune.semantic_runtime.damage_removal_fertilid_sunder_runtime import (
-    FERTILIDS_FAVOR_CAPABILITY,
     FERTILIDS_FAVOR_COUNTERS_OP,
     FERTILIDS_FAVOR_EVENT,
     FERTILIDS_FAVOR_LAND_OP,
@@ -32,7 +32,6 @@ from quorune.semantic_runtime.damage_removal_fertilid_sunder_runtime import (
     SUNDER_MODE_DESTROY,
     SUNDER_MODE_TRANSFORM,
     SUNDER_RESOLVED_EVENT,
-    SUNDER_THE_GATEWAY_CAPABILITY,
     SUNDER_THE_GATEWAY_NAME,
     SUNDER_THE_GATEWAY_OP,
     SUNDER_THE_GATEWAY_ORACLE_ID,
@@ -45,52 +44,28 @@ from quorune.semantic_runtime.damage_removal_fertilid_sunder_runtime import (
     bind_p2_b6_39_effect,
 )
 from tests.common import resolve_pinned_card_db
+from stack_item_support import make_effect_stack_item
+from tests.engine_card_fixture_support import _build_card_instance, make_gamestate, place_zone_card, seat_for_zone
 
 ROOT = Path(__file__).resolve().parents[1]
 WIRE_SPEC_PATH = ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b6_39.json"
 
 
-class _HostSink:
+class _HostSink(ConfigurableEventSink):
     """Minimal deterministic host/sink wrapping a real ``GameState``."""
 
-    def __init__(self, state: GameState, card_db: CardDatabase) -> None:
-        self.state = state
-        self.card_db = card_db
-        self._event_seq = 0
-
-    def _log(self, actor: str, code: str, summary: str, details: dict[str, Any]) -> None:
-        self._event_seq += 1
-        self.state.events.append(
-            Event(
-                event_id=self._event_seq,
-                revision=self._event_seq,
-                turn_sequence=self.state.turn_sequence,
-                active_player=self.state.active_player or actor,
-                phase=self.state.phase,
-                step=self.state.step,
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
+    _counter_attr = "_event_seq"
+    _counter_start = 0
+    _active_player_mode = "state_or_actor"
 
 
 def _make_state(seed: int = 279) -> GameState:
-    players = {
-        "p1": PlayerState(seat="p1", name="Player 1", in_game=True),
-        "p2": PlayerState(seat="p2", name="Player 2", in_game=True),
-    }
-    return GameState(
+    return make_gamestate(
         game_id="test-p2-sb-279",
-        config=GameConfig(seed=seed),
-        players=players,
-        turn_order=["p1", "p2"],
-        cards={},
-        deck_names={"p1": "d1", "p2": "d2"},
-        commander_oracle_ids={"p1": [], "p2": []},
-        current_turn=None,
-        last_normal_turn_player=None,
+        seats=("p1", "p2"),
+        player_names={"p1": "Player 1", "p2": "Player 2"},
+        seed=seed,
+        commander_empty=list,
     )
 
 
@@ -113,35 +88,32 @@ def _add_card(
     if type_line and "type_line" not in ann:
         ann["type_line"] = type_line
     ctrl = controller if controller is not None else owner
-    card = CardInstance(
+    card = _build_card_instance(
         object_id=object_id,
         ref=ref,
         oracle_id=oracle_id,
         printed_name=name,
-        marked_damage=0,
-        annotations=ann,
         zone=zone,
         owner=owner,
         controller=ctrl,
+        annotations=ann,
         is_token=is_token,
     )
+    card = place_zone_card(state, card, seat=seat_for_zone(card.owner, card.controller, card.zone, 'bf_controller'))
     if counters:
         card.counters.update(counters)
-    state.cards[object_id] = card
-    zone_owner = ctrl if zone == "battlefield" else owner
-    state.players[zone_owner].zones.setdefault(zone, []).append(object_id)
     return card
 
 
 def _make_stack_item(ref: str, controller: str, op: str) -> StackItem:
-    return StackItem(
+    return make_effect_stack_item(
         ref=ref,
         stack_id="1",
         label=op,
-        kind="spell",
         controller=controller,
         source_object_id=ref,
-        context={"effects": [{"op": op, "controller": controller, "source_ref": ref}]},
+        op=op,
+        effect_fields={"controller": controller, "source_ref": ref},
     )
 
 

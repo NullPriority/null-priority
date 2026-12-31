@@ -6,10 +6,8 @@ import json
 import unittest
 from pathlib import Path
 
-import atexit
-from pathlib import Path
 from tempfile import TemporaryDirectory
-from scripts.build_test_database import build_fixture_database
+from tests.session_fixture_support import open_recovery_db
 
 _RECOVERY_FIXTURE_PATH = Path(__file__).resolve().parent / "fixtures" / "functional02-recovery-cards.json"
 _RECOVERY_TMPDIR: TemporaryDirectory[str] | None = None
@@ -18,16 +16,7 @@ _RECOVERY_DB_CACHE: CardDatabase | None = None
 
 
 def _open_recovery_db() -> CardDatabase:
-    global _RECOVERY_TMPDIR, _RECOVERY_DB_PATH, _RECOVERY_DB_CACHE
-    if _RECOVERY_DB_PATH is None:
-        _RECOVERY_TMPDIR = TemporaryDirectory(ignore_cleanup_errors=True)
-        atexit.register(_RECOVERY_TMPDIR.cleanup)
-        _RECOVERY_DB_PATH = Path(_RECOVERY_TMPDIR.name) / "functional02-recovery.sqlite3"
-        build_fixture_database([_RECOVERY_FIXTURE_PATH], _RECOVERY_DB_PATH)
-    if _RECOVERY_DB_CACHE is None:
-        _RECOVERY_DB_CACHE = CardDatabase(_RECOVERY_DB_PATH)
-        atexit.register(_RECOVERY_DB_CACHE.close)
-    return _RECOVERY_DB_CACHE
+    return open_recovery_db(cache=True)
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
 from quorune.oracle_ir import compile_oracle_card

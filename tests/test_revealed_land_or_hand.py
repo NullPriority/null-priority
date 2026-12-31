@@ -11,7 +11,7 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import CapabilityRegistry, DEFAULT_CAPABILITY_REGISTRY, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry, DEFAULT_CAPABILITY_REGISTRY
 from quorune.rules.one_revealed_card_placement import (
     OneRevealedCardPlacement, REVEALED_LAND_OR_HAND_CAPABILITY, REVEALED_LAND_OR_HAND_VERSION,
 )

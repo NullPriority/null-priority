@@ -1,8 +1,10 @@
 """Native source-relative exile and retained battlefield-color protection."""
 
-from _quorune_rules_native import RelativeExileProtection
+from ..native_rules import native
+RelativeExileProtection = native.RelativeExileProtection
 from ..errors import GameRuleError
 from ..replacement_effects import ReplacementChoiceRequired
+from .rdup_5_common import is_closed_native_program
 
 FIELD = "relative_exile_color_protection"
 CAPABILITY = "zone.exile.greater_source_power_legendary_color_protection"
@@ -26,11 +28,7 @@ def relative_exile_protection_runtime_dependencies(program):
 
 
 def is_closed_relative_exile_protection_program(program):
-    try:
-        required = relative_exile_protection_runtime_dependencies(program)
-    except (ValueError, TypeError, KeyError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_native_program(relative_exile_protection_runtime_dependencies, program)
 
 
 def bind_relative_exile_protection(host, item, raw):

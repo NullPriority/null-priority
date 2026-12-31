@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Any, Mapping
 
-import _quorune_rules_native as _native_codecs
+from .native_rules import native as _native_codecs
 
 from .object_predicate import ObjectQueryError, ObjectQuerySpec
 

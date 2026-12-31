@@ -17,6 +17,7 @@ from quorune.variable_library_selection_model import (
     ALL_LOOKED,fixed_selection_for_resolved_count,validate_variable_library_selection,
 )
 from native_database_fixture import native_database_teardown
+from fixture_db_support import attach_fixture_db_deck
 
 
 class VariableLibrarySelectionValueTests(unittest.TestCase):
@@ -149,16 +150,11 @@ class VariableLibrarySelectionNativeTests(unittest.TestCase):
         import tempfile
         from pathlib import Path
         from common import ROOT
-        from quorune.carddb import CardDatabase
-        from quorune.deck import DeckDefinition,DeckEntry
-        from quorune.rules.capabilities import load_default_capability_registry
         from scripts.build_test_database import build_fixture_database
         cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'variable-inspection.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/variable-library-selection-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Variable inspection',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        attach_fixture_db_deck(cls, path, 'Variable inspection')
 
     tearDownClass = native_database_teardown()
 
@@ -264,9 +260,6 @@ class BlockedDamageLibraryCastTests(InheritedNativeFixture, unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        from quorune.carddb import CardDatabase
-        from quorune.deck import DeckDefinition, DeckEntry
-        from quorune.rules.capabilities import load_default_capability_registry
         from scripts.build_test_database import build_fixture_database
 
         cls.temporary = TemporaryDirectory()
@@ -290,12 +283,7 @@ class BlockedDamageLibraryCastTests(InheritedNativeFixture, unittest.TestCase):
             paths.append(scoped)
         db = path / "blocked-damage.sqlite3"
         build_fixture_database(paths, db)
-        cls.db = CardDatabase(db)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Blocked combat damage library cast", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+        attach_fixture_db_deck(cls, db, 'Blocked combat damage library cast')
 
     def send(self, game, seat, command, *, accepted=True):
         from quorune.record import authoritative_state_hash

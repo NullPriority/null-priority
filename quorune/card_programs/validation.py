@@ -93,6 +93,38 @@ def program_source_is_current(
     )
 
 
+def card_source_hashes(
+    db: CardDatabase,
+    record: CardRecord,
+) -> tuple[str, str]:
+    oracle_hash = hashlib.sha256(record.oracle_text.encode("utf-8")).hexdigest()
+    return oracle_hash, rulings_source_hash(db, record)
+
+
+def oracle_reference_token_record(db):
+    """Pin the referenced card and rulings before registration or any token action."""
+    from ..fixed_token_production import FixedTokenProductionError, PRINTED_TOKEN_REFERENCE
+    from ..util import normalize_card_name
+
+    reference = PRINTED_TOKEN_REFERENCE
+    name = reference.name
+    try:
+        child = db.by_oracle_id(reference.oracle_id)
+        resolved = db.lookup(name, fuzzy=False, nameable_only=True, prefer_deck_cards=False)
+        aliases = [
+            card for card in db.search_card_names(name, limit=-1)
+            if any(normalize_card_name(label) == normalize_card_name(name)
+                   for label in (card.name, *(face.get("name", "") for face in card.faces or ())))
+        ]
+    except KeyError as exc:
+        raise FixedTokenProductionError("The referenced Oracle card must be present") from exc
+    if (len(aliases) != 1 or aliases[0].oracle_id != reference.oracle_id or resolved != child
+            or child is None or not reference.matches_record(child)
+            or card_source_hashes(db, child) != (reference.source_oracle_hash, reference.source_rulings_hash)):
+        raise FixedTokenProductionError("Missing, ambiguous or stale Oracle token definition")
+    return child
+
+
 def rulings_source_hash(db: CardDatabase, record: CardRecord | str) -> str:
     return _hash_ruling_rows(db.rulings(record))
 

@@ -2,6 +2,8 @@
 import unittest
 from unittest.mock import patch
 
+from engine_advance_support import resolve_top_stack_item
+
 import test_bestow_rules as bestow
 from quorune.continuous_effect_model import ContinuousObjectIdentity
 from quorune.errors import GameRuleError, StateInvariantError
@@ -62,12 +64,12 @@ class ExchangeAndBestowTests(unittest.TestCase):
         self.assertNotEqual(original.card_object_id, copy.card_object_id)
         self.runtime.assert_stack_form(engine, copy, bestowed=True)
         self.assertEqual(before, engine.state.players["B"].mana_pool)
-        self.runtime.resolve_top(engine)
+        resolve_top_stack_item(engine)
         token = engine.state.cards[copy.card_object_id]
         self.assertTrue(token.is_token)
         self.assertEqual(target.object_id, token.attached_to)
         self.assertIn(token.object_id, target.attachments)
-        self.runtime.resolve_top(engine)
+        resolve_top_stack_item(engine)
         identity = ContinuousObjectIdentity(token.object_id, token.logical_object_id)
         phase_out_permanent(engine, identity, actor="B", reason="direct")
         engine.move_card(target.object_id, "graveyard")
@@ -188,7 +190,7 @@ class ExchangeAndBestowTests(unittest.TestCase):
         engine._commit_storm_copies(context, copies)
         copy, = copies
         engine.move_card(target.object_id, "graveyard")
-        self.runtime.resolve_top(engine)
+        resolve_top_stack_item(engine)
         token = engine.state.cards[copy.card_object_id]
         self.assertEqual("battlefield", token.zone)
         self.assertTrue(token.is_token)

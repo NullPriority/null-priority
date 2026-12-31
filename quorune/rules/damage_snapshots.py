@@ -4,7 +4,10 @@ from __future__ import annotations
 
 from typing import Any, Mapping
 from ..damage_recipient_types import damageable_types
-from ..damage_source import DamageSourceSnapshot,DamageError,represented_toxic_value
+from ..damage_source import (
+    DamageSourceSnapshot, DamageError, represented_toxic_value,
+    normalized_damage_keywords as _normalized_keywords,
+)
 from ..damage_values import DamageRecipientSnapshot
 from ..damage_scope_facts import current_damage_scope_facts,current_damage_combat_partners,canonical_damage_scope_facts
 from ..damage_prevention_permission import UNPREVENTABLE_SOURCE_FACT
@@ -13,10 +16,6 @@ from ..permanent_event_state_model import (
     ABOVE_BASE_POWER_CAPABILITY, COUNTERED_COMBAT_DRAW_PROLIFERATE_CAPABILITY, COUNTERED_DAMAGE_SOURCE_CAPABILITY,
     CREATURE_TOKEN_DAMAGE_CAPABILITY,
 )
-
-
-def _normalized_keywords(values):
-    return tuple(sorted({" ".join(str(value).casefold().split()) for value in values if str(value).strip()}))
 
 
 def _subscribes_to_creature_damage_fact(host, source, card_types, capability):
@@ -59,6 +58,24 @@ def _source_any_counter_presence(host, source, card_types):
 
 def _source_creature_token(host, source, card_types):
     if _subscribes_to_creature_damage_fact(host, source, card_types, CREATURE_TOKEN_DAMAGE_CAPABILITY):
+        return source.is_token
+    from .nontoken_subtype_death_or_damage import CAPABILITY_ID as NONTOKEN_SUBTYPE_CAPABILITY
+
+    registry = getattr(host, "semantics", None)
+    if (
+        registry is not None
+        and source.zone == "battlefield"
+        and not source.phased_out
+        and "creature" in card_types
+        and any(
+            program.trust_level == "trusted"
+            and NONTOKEN_SUBTYPE_CAPABILITY in program.capability_dependencies
+            for program in (
+                *registry.programs_for_event("damage.dealt"),
+                *registry.programs_for_event("creature.dies"),
+            )
+        )
+    ):
         return source.is_token
     return None
 

@@ -6,7 +6,6 @@ import json
 import unittest
 from unittest.mock import patch
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
@@ -15,6 +14,7 @@ from quorune.maximum_hand_size import effective_maximum_hand_size
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from test_controller_creature_keyword_absence import register_card
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 VISE = "Black Vise"
@@ -173,9 +173,7 @@ class LinkedEntryOpponentHandRulesTests(InheritedNativeFixture, unittest.TestCas
         self.assertIsNone(game.packet("pilot:C", full=True)["decision"])
         refs = [item["id"] for item in choice["ctx"]["hand"][:size - 4]]
         command = {"a": "discard", "cards": refs}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:C", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:C", command)
         self.assertTrue(game.act("pilot:B", command).ok)
         self.assertEqual(4, len(game.state.players["B"].zones["hand"]))
         self.replay(game, load=True)

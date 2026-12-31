@@ -27,8 +27,12 @@ from .model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    intent_completion,
+    requested_preparation,
+    shared_actor_source_turn_seq,
+    shared_selected_max_one,
 )
-from .model import automatic_preparation, intent_completion, requested_preparation
 from ..replacement.immutable import FrozenMap
 from ..semantic_runtime.combat_triggers_08_runtime import (
     COMMON_GOAL_CAPABILITY,
@@ -248,9 +252,7 @@ class UnexplainedAbsenceChoiceHandler:
             or not isinstance(candidates, Mapping)
         ):
             raise SemanticChoiceError("Unexplained Absence continuation is malformed")
-        selected = response.get("cards", ())
-        if not isinstance(selected, (list, tuple)) or len(selected) > 1:
-            raise SemanticChoiceError("Choose at most one nonland permanent per player")
+        selected = shared_selected_max_one(response, "Choose at most one nonland permanent per player")
         if selected:
             ref = selected[0]
             if type(ref) is not str or ref not in candidates:
@@ -459,44 +461,27 @@ P2_B3_25_CHOICE_HANDLERS: tuple[Any, ...] = ()
 
 
 # === p2_b5_06_choices ===
-from .semantic_choice_helpers_01 import shared_extract_optional_ref_with_card_alias as _extract_optional_ref
+from .response_extraction import shared_extract_optional_ref_with_card_alias as _extract_optional_ref, shared_extract_scalar_for_keys
+from .response_ref_lists import shared_extract_coerced_ref_tuple_for_keys
 from .model import legal_refs_choice_context
 
 
 def _extract_refs(response: Any, field_name: str) -> tuple[str, ...]:
-    if response is None:
-        return ()
-    if isinstance(response, str):
-        return (response,) if response else ()
-    if isinstance(response, (list, tuple)):
-        out: list[str] = []
-        for item in response:
-            s = str(item) if item is not None else ""
-            if s and s not in out:
-                out.append(s)
-        return tuple(out)
-    if isinstance(response, Mapping):
-        for key in (
-            field_name,
-            "source_refs",
-            "selected_refs",
-            "target_refs",
-            "refs",
-        ):
-            if key in response:
-                return _extract_refs(response[key], field_name)
-        return ()
-    raise SemanticChoiceError(f"Unsupported choice response: {type(response).__name__}")
+    return shared_extract_coerced_ref_tuple_for_keys(
+        response,
+        field_name,
+        ("source_refs", "selected_refs", "target_refs", "refs"),
+        dedup=True,
+    )
 
 
 def _extract_mode(response: Any) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, Mapping):
-        for key in ("mode", "value", "choice", "selected"):
-            if key in response and isinstance(response[key], str):
-                return response[key]
-    raise SemanticChoiceError(f"Unsupported mode response: {type(response).__name__}")
+    return shared_extract_scalar_for_keys(
+        response,
+        "mode",
+        ("value", "choice", "selected"),
+        error_template="Unsupported mode response: {type}",
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -542,9 +527,7 @@ class CommonGoalChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_06_version for {COMMON_GOAL_NAME}"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         legal_own = legal_controlled_creatures(context, actor)
         legal_opp = legal_opponent_creatures(context, actor)
 
@@ -1045,9 +1028,7 @@ class DathonTembaChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_06_version for {DATHON_NAME} (Temba)"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         legal = legal_all_creatures(context)
 
         if "target_ref" in effect:

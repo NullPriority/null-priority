@@ -2,6 +2,10 @@ from __future__ import annotations
 import scenario_protocol_fixture as scenario
 import native_database_fixture as native_fixture
 from quorune.rules.capabilities import read_capability_registry_document
+from engine_advance_support import (
+    clear_engine_priority,
+    reset_session_checkpoint_and_logs,
+)
 
 """CR 115.3/608.2c: one target occurrence, reused reference, printed order.
 
@@ -31,7 +35,6 @@ from quorune.compiler.bound_effect_programs import (
 from quorune.compiler.closed_effect_programs import closed_effect_program_template
 from quorune.compiler.target_player_sequences import TARGET_PLAYER_SEQUENCE_CAPABILITY
 from quorune.continuous_effect_state import expire_end_of_turn_continuous_effects
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.model import CardInstance, GameConfig
 from quorune.oracle_ir import _reviewed_atomic_effect_template, compile_oracle_card, register_generated_programs
 from quorune.util import stable_json
@@ -173,6 +176,34 @@ class BoundEffectProgramCompilerTests(unittest.TestCase):
         with patch("quorune.compiler.bound_effect_programs._target_controller_damage_tail", return_value=None):
             self.assertNotEqual("exact", self.compile(text).status)
 
+    def test_damage_and_controller_loss_require_one_closed_creature_reference(self):
+        from quorune.target_controller_information import target_controller_reference
+
+        text = "{T}: This creature deals 2 damage to target creature and that creature's controller loses 3 life."
+        ir = self.compile(text, "Creature")
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        node, = ir.faces[0].nodes
+        damage, loss = node.effects
+        self.assertEqual({"op": "damage", "source": "$source", "target": "$target.0", "amount": 2}, damage)
+        self.assertEqual({"op": "lose_life", "player": target_controller_reference(), "amount": 3}, loss)
+        for changed in (
+            text.replace("target creature", "up to one target creature"),
+            text.replace("that creature's", "that land's"),
+            text.replace("This creature", "An unrelated source"),
+            text.replace("loses 3", "loses X"),
+        ):
+            with self.subTest(text=changed):
+                self.assertNotEqual("exact", self.compile(changed, "Creature").status)
+        for effects in (
+            ({**damage, "source": "$target.0"}, loss),
+            ({**damage, "amount": True}, loss),
+            (damage, {**loss, "player": target_controller_reference(1)}),
+            (loss, damage),
+        ):
+            self.assertEqual((), bound_effect_program_node_capabilities(
+                effects=effects, target_schema=node.target_schema, mechanic_ids=node.mechanics,
+            ))
+
     def test_target_controller_life_and_draw_keep_one_closed_zone_target(self):
         from quorune.rules.closed_effect_program_shapes import closed_effect_program_runtime_dependencies
         from quorune.target_controller_information import (
@@ -265,13 +296,21 @@ class BoundEffectProgramCompilerTests(unittest.TestCase):
                 forged = _binding_probe(target_schema=node.target_schema, effects=(first, wrapper, draw), coverage=node.mechanics)
                 with self.assertRaisesRegex(ValueError, "preceding closed target instruction"):
                     closed_effect_program_runtime_dependencies(forged)
+        modal = "Choose one or both —\n• Draw a card.\n• Destroy target creature. " + tail
+        modal_ir = self.compile(modal)
+        self.assertEqual("exact", modal_ir.status, modal_ir.material_residuals)
+        modal_node, = modal_ir.faces[0].nodes
+        removal, choice = modal_node.target_schema["modes"]["mode_2"]["effects"]
+        self.assertEqual("destroy", removal["op"])
+        self.assertEqual(target_controller_reference(), choice["player"])
+        self.assertEqual(target_controller_reference(), choice["effects"][0]["searching_player"])
         for text in (
             "Destroy target creature. " + tail.replace("Its controller", "That player"),
             "Destroy target land. " + tail.replace("Its controller", "That creature's controller"),
             "Destroy up to one target creature. " + tail,
             "Tap target creature. " + tail,
             "Destroy target creature. " + tail + " Rewrite history.",
-            "Choose one or both —\n• Draw a card.\n• Destroy target creature. " + tail,
+            modal.replace("Its controller", "That player"),
         ):
             with self.subTest(text=text):
                 self.assertNotEqual("exact", self.compile(text).status)
@@ -556,10 +595,7 @@ class BoundEffectProgramRuntimeTests(unittest.TestCase):
             first_player="A", seed=seed, config=GameConfig(seed=seed, auto_pass_empty_priority=False))
         keep_all(session)
         engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
+        clear_engine_priority(engine, clear_passes=True)
         if not getattr(self, "register_fixture_cards_on_add", False):
             records = tuple(self.db.iter_cards())
             register_generated_programs(self.db, engine.semantics, records, trust_level="provisional",
@@ -614,9 +650,7 @@ class BoundEffectProgramRuntimeTests(unittest.TestCase):
         return next(r for r in actions if r.get("card")==source.ref or r["id"].startswith("activate:"+source.ref+":"))
 
     def checkpoint(self, session):
-        session.initial_checkpoint=checkpoint_envelope(session.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, session.state, checkpoint_envelope)
 
     def resolve(self, session):
         for _ in range(48):
@@ -768,9 +802,6 @@ class BoundEffectProgramRuntimeTests(unittest.TestCase):
         self.replay(session)
 
 
-
-
-
 class BoundTargetControllerRuntimeTests(unittest.TestCase):
     register_fixture_cards_on_add = True
     session = BoundEffectProgramRuntimeTests.session
@@ -782,7 +813,9 @@ class BoundTargetControllerRuntimeTests(unittest.TestCase):
 
     setUpClass = native_fixture.bound_native_database_setup(
         filename='target-controller-damage.sqlite3',
-        sources=('bound-effect-program-cards.json', 'target-controller-damage-cards.json'),
+        sources=('bound-effect-program-cards.json', 'target-controller-damage-cards.json',
+                 'prevention-composition-cards.json'),
+        original=('target-controller-damage-cards.json', 'Rakdos Ickspitter', '329f6e2e-6c37-4e98-bd45-bd252f1a2bd9'),
         deck_name='Target controller witness',
     )
 
@@ -946,6 +979,108 @@ class BoundTargetControllerRuntimeTests(unittest.TestCase):
                                  session.state.cards[target.object_id].zone)
                 life = [40, 40, 38, 40] if indestructible else [40, 38, 40, 40]
                 self.assertEqual(life, [session.state.players[seat].life for seat in "ABCD"])
+                self.replay(session)
+
+    def test_ickspitter_binding_cast_and_summoning_sickness(self):
+        from inherited_composition_fixture import SelectedCatalogFixture
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.target_controller_information import TARGET_CONTROLLER_INFORMATION_CAPABILITY
+
+        SelectedCatalogFixture.use_selected_catalog(self)
+        card = self.db.lookup("Rakdos Ickspitter", fuzzy=False)
+        self.assertEqual("329f6e2e-6c37-4e98-bd45-bd252f1a2bd9", card.oracle_id)
+        self.assertEqual(("{1}{B}{R}", "Creature — Thrull", "1", "1"),
+                         (card.mana_cost, card.type_line, card.power, card.toughness))
+        self.assertEqual("{T}: This creature deals 1 damage to target creature and that creature's controller loses 1 life.",
+                         card.oracle_text)
+        self.assertFalse(self.db.rulings(card))
+        for options in ({}, {"capability_profile": "commander_review"}):
+            ir = compile_oracle_card(card, capability_registry=self.registry, **options)
+            self.assertEqual("exact", ir.status, ir.material_residuals)
+            self.assertFalse(ir.material_residuals)
+        session = self.session(725130)
+        self.assertIs(session.engine.card_db, self.db)
+        source = self.add(session.engine, card.name, zone="hand")
+        self.add(session.engine, "Grizzly Bears", seat="B")
+        program, = [p for p in session.engine.semantics.programs_for_oracle(card.oracle_id)
+                    if CAPABILITY in p.capability_dependencies]
+        self.assertFalse(program.requires_arbiter)
+        self.assertTrue(bind_semantic_program_runtime(
+            program, capability_registry=self.registry, profile="commander_review")["strict"])
+        for missing in (CAPABILITY, TARGET_CONTROLLER_INFORMATION_CAPABILITY):
+            self.assertIn(missing, program.capability_dependencies)
+            deps = tuple(dep for dep in program.capability_dependencies if dep != missing)
+            changed = replace(program, capability_dependencies=deps,
+                              capability_closure=self.registry.closure(deps, profile="commander_review").to_dict())
+            denied = bind_semantic_program_runtime(changed, capability_registry=self.registry, profile="commander_review")
+            self.assertFalse(denied["strict"])
+            self.assertIn("capability:undeclared_runtime_dependency:" + missing, denied["blockers"])
+        cast = self.ready(session, source, {"C": 1, "B": 1, "R": 1})
+        self.checkpoint(session)
+        self._act(session, "A", {"action_id": cast["id"], "pay": "auto"})
+        self.assertIsNone(self.resolve(session))
+        self.assertEqual("battlefield", session.state.cards[source.object_id].zone)
+        self.assertFalse(any(session.state.players["A"].mana_pool.values()))
+        actions = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        self.assertFalse(any(row["id"].startswith(f"activate:{source.ref}:") for row in actions))
+        restored = self.replay(session, load=True)
+        self.assertIs(restored.engine.card_db, self.db)
+
+    def test_ickspitter_rechecks_target_and_controller_after_response(self):
+        from inherited_composition_fixture import SelectedCatalogFixture
+        from runtime_assertion_support import assert_rejected_action_preserves_state_hash
+
+        SelectedCatalogFixture.use_selected_catalog(self)
+        cases = (
+            ("Blind with Anger", {"C": 3, "R": 1}, "target", "C", 1),
+            ("Djeru's Resolve", {"W": 1}, "target", "B", 0),
+            ("Unsummon", {"U": 1}, "target", None, 0),
+            ("Unsummon", {"U": 1}, "source", "B", 1),
+        )
+        for index, (spell, payment, respond_to, loser, marks) in enumerate(cases):
+            with self.subTest(reply=spell, respond_to=respond_to):
+                session = self.session(725131 + index)
+                engine = session.engine
+                self.assertIs(engine.card_db, self.db)
+                source = self.add(engine, "Rakdos Ickspitter")
+                source.acquired_control_turn_count = -1
+                target = self.add(engine, "Grizzly Bears", seat="B")
+                reply = self.add(engine, spell, seat="C", zone="hand", ref="ickspitter-reply")
+                private = self.add(engine, "Giant Growth", seat="C", zone="hand", ref="private-ickspitter")
+                engine.state.players["C"].mana_pool.update(payment)
+                action = self.ready(session, source, {})
+                self.assertTrue(action["id"].startswith(f"activate:{source.ref}:"))
+                self.assertIn(source.ref, action["target_schema"]["legal_refs"])
+                self.assertIn(target.ref, action["target_schema"]["legal_refs"])
+                self.assertNotIn("B", action["target_schema"]["legal_refs"])
+                self.checkpoint(session)
+                command = {"action_id": action["id"], "targets": [target.ref], "pay": "auto"}
+                for actor, invalid in (
+                    ("B", command),
+                    ("A", {**command, "targets": ["B"]}),
+                    ("A", {**command, "action_id": action["id"].replace(source.ref, target.ref)}),
+                ):
+                    assert_rejected_action_preserves_state_hash(self, session, f"pilot:{actor}", invalid)
+                self._act(session, "A", command)
+                self.assertTrue(session.state.cards[source.object_id].tapped)
+                self.assertFalse(session.state.cards[target.object_id].tapped)
+                self.assertEqual(0, session.state.cards[target.object_id].marked_damage)
+                self.assertEqual(40, session.state.players["B"].life)
+                assert_rejected_action_preserves_state_hash(self, session, "pilot:A", command)
+                self._reply(session, "C", reply, source if respond_to == "source" else target, payment)
+                session = self.replay(session, load=True)
+                self.assertIs(session.engine.card_db, self.db)
+                self.assertIsNone(self.resolve(session))
+                victim = session.state.cards[target.object_id]
+                self.assertEqual("hand" if loser is None else "battlefield", victim.zone)
+                if loser is not None:
+                    self.assertEqual(loser, victim.controller)
+                self.assertEqual(marks, victim.marked_damage)
+                self.assertEqual("hand" if respond_to == "source" else "battlefield",
+                                 session.state.cards[source.object_id].zone)
+                for seat in "ABCD":
+                    self.assertEqual(39 if seat == loser else 40, session.state.players[seat].life)
+                    self.assertEqual(seat == "C", private.ref in json.dumps(session.packet(f"pilot:{seat}", full=True)))
                 self.replay(session)
 
     def test_cindervines_resolves_after_sacrificing_the_source(self):

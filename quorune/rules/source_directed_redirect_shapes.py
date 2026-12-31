@@ -7,6 +7,7 @@ from .source_directed_redirect_model import (
     SOURCE_DIRECTED_REDIRECT_CAPABILITY, is_source_directed_redirect, source_directed_redirect_from_effect,
 )
 from .effect_shape_walkers import nested_effects
+from .rdup_5_common import is_closed_native_program
 
 
 def source_directed_redirect_node_capabilities(*, effects, target_schema, mechanic_ids):
@@ -39,8 +40,4 @@ def source_directed_redirect_runtime_dependencies(program):
 
 
 def source_directed_redirect_program_is_closed(program):
-    try:
-        required = source_directed_redirect_runtime_dependencies(program)
-    except (TypeError, ValueError, KeyError):
-        return False
-    return bool(required) and set(required).issubset(program.capability_dependencies)
+    return is_closed_native_program(source_directed_redirect_runtime_dependencies, program)

@@ -2,12 +2,48 @@
 from . import regex_working_set as re
 from ..discard_result_model import (
     DAMAGE_RECIPIENT_REFERENCE, DISCARD_RESULT_MECHANIC, DISCARD_RESULT_OPERATION, SELECTED_LAND_DISCARD_RESULT_VERSION,
-    event_player_discard_result_effect,
+    DISCARD_TYPES_TEMPLATE, discard_types_effects, event_player_discard_result_effect,
 )
 from ..event_player_modifier_model import DEFENDING_PLAYER_REFERENCE
 from ..discard_result_model import FIXED_SUBSET_DISCARD_DRAW_MECHANIC
 from ..discard_result_model import VARIABLE_SUBSET_DISCARD_DRAW_MECHANIC
 from .fixed_numbers import FIXED_COUNT_PATTERN, fixed_number
+
+
+def land_discard_life_node(*, material_line, **source):
+    text = " ".join(material_line.split())
+    if text.casefold() != "whenever you discard one or more land cards, each opponent loses 2 life.":
+        return None
+    from ..discard_effect_origin import DISCARD_BATCH_EVENT
+    from ..rules.discarded_card_exile import (
+        LAND_DISCARD_DEPENDENCIES, LAND_DISCARD_TEMPLATE, land_discard_condition,
+    )
+    from .gated_node import build_gated_triggered_node
+    from .life_templates import fixed_life_effect_template
+
+    result = fixed_life_effect_template(text.partition(", ")[2])
+    if result is None or result.target_schema is not None:
+        return None
+    return build_gated_triggered_node(
+        **source, event=DISCARD_BATCH_EVENT, template_id=LAND_DISCARD_TEMPLATE,
+        event_condition=land_discard_condition(), dependencies=LAND_DISCARD_DEPENDENCIES,
+        mechanics=("cr-603-handling-triggered-abilities", *result.mechanics), effects=result.effects,
+        reason="One committed land discard group causes one life loss for each opponent",
+    )
+
+
+def discard_types_template(text):
+    """The caller admits only spells with an announced X available."""
+    if re.fullmatch(
+        r"Draw X cards, then discard X cards[.] Create a 1/1 white Spirit creature token "
+        r"with flying for each card type among cards discarded this way[.]",
+        " ".join(text.split()), re.I,
+    ) is None:
+        return None
+    return (
+        DISCARD_TYPES_TEMPLATE, discard_types_effects(), None,
+        ("cr-121-drawing-a-card", DISCARD_RESULT_MECHANIC),
+    )
 
 
 def source_entry_creature_discard_or_exile_template(body):

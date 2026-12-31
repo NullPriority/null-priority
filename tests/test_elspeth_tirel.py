@@ -6,7 +6,7 @@ import unittest
 
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 ELSPETH = "Elspeth Tirel"
 
@@ -58,9 +58,7 @@ class ElspethTirelTests(InheritedNativeFixture, unittest.TestCase):
                 offered = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
                 self.assertIn(action_id, {row["id"] for row in offered})
                 command = {"action_id": action_id, "pay": "auto"}
-                before = authoritative_state_hash(game.state)
-                self.assertFalse(game.act("pilot:B", command).ok)
-                self.assertEqual(before, authoritative_state_hash(game.state))
+                assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
                 accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
                 self.assertEqual(loyalty - 5, game.state.cards[source.object_id].counters.get("loyalty", 0))
                 self.assertEqual("battlefield", game.state.cards[artifact.object_id].zone)

@@ -1,5 +1,4 @@
 from __future__ import annotations
-from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -7,6 +6,8 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
+from capability_registry_support import registry_without_cap, build_wired_capability_registry
+from wire_assertion_support import assert_p2_handlers_discovered
 AGE_OF_ULTRON_CAPABILITY = 'saga.age_of_ultron.robot_villain_tokens_and_artifact_buff'
 AGE_OF_ULTRON_CAPS: tuple[str, ...] = ('combat.damage.assignment.deathtouch', 'counter.producer.saga_lore', 'damage.result.deathtouch', 'saga.age_of_ultron.robot_villain_tokens_and_artifact_buff', 'state_based.saga_final_chapter', 'token.creation.fixed_definition', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
 ANCESTRAL_COMMUNION_CAPABILITY = 'trigger.cast.while_control_commander_copy_spell'
@@ -16,11 +17,11 @@ BARON_STRUCKER_CAPS: tuple[str, ...] = ('casting.cost.modifier.fixed_query', 'ha
 LATHIEL_CAPABILITY = 'trigger.end_step.intervening_if_life_gained_distribute_counters'
 LATHIEL_CAPS: tuple[str, ...] = ('damage.result.lifelink', 'life.gain.fixed_public_scope', 'trigger.end_step.intervening_if_life_gained_distribute_counters', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
 PHYREXIAN_PROCESSOR_CAPABILITY = 'artifact.etb_pay_any_life_linked_token_factory'
-PHYREXIAN_PROCESSOR_CAPS: tuple[str, ...] = ('artifact.etb_pay_any_life_linked_token_factory', 'token.creation.fixed_definition', 'zone.change.destination_replacement')
+PHYREXIAN_PROCESSOR_CAPS: tuple[str, ...] = ('artifact.etb_pay_any_life_linked_token_factory', 'life.change.effect', 'token.creation.fixed_definition')
 SONG_OF_FREYALISE_CAPABILITY = 'saga.song_of_freyalise.mana_grant_and_chapter_iii_buff'
 SONG_OF_FREYALISE_CAPS: tuple[str, ...] = ('combat.attack.vigilance', 'combat.damage.assignment.trample', 'counter.producer.saga_lore', 'permanent.indestructible.ordinary', 'saga.song_of_freyalise.mana_grant_and_chapter_iii_buff', 'state_based.saga_final_chapter', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
 from quorune.oracle_ir import compile_oracle_card, generated_programs
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.p2_sa_18 import (
     FAMILY_CARDS,
     create_phyrexian_processor_token,
@@ -34,7 +35,6 @@ from quorune.rules.p2_sa_18 import (
     saga_chapters_triggered,
 )
 from p2_wire_compiler_assertions import assert_wire_card_exact
-from capability_registry_fixture import wire_capability_entry
 from common import resolve_pinned_card_db
 from native_database_fixture import native_database_teardown
 
@@ -79,44 +79,21 @@ _WIRED_CAP_SPECS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
 
 
 def _registry_with_fragment_caps() -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    caps = list(raw["capabilities"])
-    existing_ids = {entry["id"] for entry in caps}
-    for card_name, cap_id, deps in _WIRED_CAP_SPECS:
-        if cap_id in existing_ids:
-            continue
-        caps.append(
-            wire_capability_entry(
-                cap_id=cap_id,
-                official_rules=["603.2", "608.2b", "714.2"],
-                dependencies=list(deps),
-                implementation_components=[
-                    "quorune.compiler.p2_wire_sa_18",
-                    "quorune.rules.p2_sa_18",
-                ],
-                summary=f"Dedicated sa-18 lowering for {card_name}.",
-                inputs=["oracle text matching canonical sa-18 clause"],
-                positive_tests=["test_p2_wire_sa_18_all_cards_exact_with_caps"],
-                negative_tests=["test_p2_wire_sa_18_fail_closed_without_caps_or_none"],
-                interaction_tests=["test_p2_wire_sa_18_preserves_exact_nodes_untouched"],
-                multiplayer_tests=["test_p2_wire_sa_18_ruling_age_of_ultron_and_ancestral_communion"],
-                privacy_tests=["test_p2_wire_sa_18_ruling_baron_strucker_connive"],
-                replay_tests=["test_p2_wire_sa_18_all_cards_exact_with_caps"],
-                dependency_fail_closed_rationale="Verified by explicit_capabilities_gate in p2_wire_sa_18.",
-            )
-        )
-    raw["capabilities"] = caps
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
-
-
-def _registry_without_cap(cap_id: str) -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    raw["capabilities"] = [entry for entry in raw["capabilities"] if entry["id"] != cap_id]
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
+    return build_wired_capability_registry(
+        _DEFAULT_REGISTRY_PATH,
+        _WIRED_CAP_SPECS,
+        official_rules=['603.2', '608.2b', '714.2'],
+        implementation_components=['quorune.compiler.p2_wire_sa_18', 'quorune.rules.p2_sa_18'],
+        summary_template='Dedicated sa-18 lowering for {card_name}.',
+        inputs=['oracle text matching canonical sa-18 clause'],
+        positive_tests=['test_p2_wire_sa_18_all_cards_exact_with_caps'],
+        negative_tests=['test_p2_wire_sa_18_fail_closed_without_caps_or_none'],
+        interaction_tests=['test_p2_wire_sa_18_preserves_exact_nodes_untouched'],
+        multiplayer_tests=['test_p2_wire_sa_18_ruling_age_of_ultron_and_ancestral_communion'],
+        privacy_tests=['test_p2_wire_sa_18_ruling_baron_strucker_connive'],
+        replay_tests=['test_p2_wire_sa_18_all_cards_exact_with_caps'],
+        dependency_fail_closed_rationale='Verified by explicit_capabilities_gate in p2_wire_sa_18.',
+    )
 
 
 class P2WireSA18CompilerTests(unittest.TestCase):
@@ -128,14 +105,11 @@ class P2WireSA18CompilerTests(unittest.TestCase):
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_p2_wire_sa_18_handlers_discovered(self) -> None:
-        handlers = discover_p2_face_handlers(refresh=True)
-        claimed = {
-            name
-            for handler in handlers
-            if handler.source == "p2_wire_sa_18"
-            for name in handler.face_names
-        }
-        self.assertEqual(claimed, set(FAMILY_CARDS))
+        assert_p2_handlers_discovered(
+            self, discover_p2_face_handlers, "p2_wire_sa_18", set(FAMILY_CARDS) - {"Lathiel, the Bounteous Dawn", "Phyrexian Processor", "Song of Freyalise", "Age of Ultron"}
+        )
+        registered = {name for handler in discover_p2_face_handlers() for name in handler.face_names}
+        self.assertFalse(registered.intersection({"Lathiel, the Bounteous Dawn", "Phyrexian Processor", "Song of Freyalise", "Age of Ultron"}))
 
     def test_p2_wire_sa_18_all_cards_exact_with_caps(self) -> None:
         for card_name in FAMILY_CARDS:
@@ -154,8 +128,29 @@ class P2WireSA18CompilerTests(unittest.TestCase):
         lathiel_nodes = {n.node_id: n for n in lathiel_ir.faces[0].nodes}
         self.assertEqual(lathiel_nodes["front:n1"].template_id, "printed-keyword-list-v1")
         self.assertTrue(lathiel_nodes["front:n1"].lowerable)
-        self.assertEqual(lathiel_nodes["front:n2"].template_id, "p2-sa-18-lathiel-end-step-v1")
-        self.assertFalse(lathiel_nodes["front:n2"].lowerable)
+        distribution = lathiel_nodes["front:n2"]
+        self.assertTrue(distribution.exact and distribution.lowerable)
+        self.assertEqual(("triggered_ability", "battlefield", "step.begin", "fixed-counter-step-trigger-v1"),
+                         (distribution.kind, distribution.active_zone, distribution.event, distribution.template_id))
+        self.assertIn(LATHIEL_CAPABILITY, distribution.capability_dependencies)
+        self.assertIsNotNone(distribution.target_schema)
+
+        processor = self.db.lookup("Phyrexian Processor")
+        options = dict(capability_registry=self.reg_with_caps, capability_profile="commander_review")
+        entry, activation = compile_oracle_card(processor, **options).faces[0].nodes
+        self.assertEqual(("entry-linked-life-payment-v1", "static_ability", "all", "zone.change"),
+                         (entry.template_id, entry.kind, entry.active_zone, entry.event))
+        self.assertEqual(("activated-linked-life-token-v1", "activated_ability", "battlefield", "activate"),
+                         (activation.template_id, activation.kind, activation.active_zone, activation.event))
+        for node in (entry, activation):
+            self.assertTrue(node.exact and node.lowerable)
+            self.assertTrue(set(PHYREXIAN_PROCESSOR_CAPS).issubset(node.capability_dependencies))
+        self.assertEqual(({"handler_id": "replacement.zone.entry-linked-life.v1", "schema_version": 1,
+                           "event": "zone.change"},), entry.handlers)
+        self.assertEqual(({"op": "create_token", "controller": "$controller", "quantity": 1,
+                           "linked_entry_life": 1},), activation.effects)
+        self.assertCountEqual(["zone.change", "activate"],
+                              [program.event for program in generated_programs(self.db, processor, **options)])
 
         ultron_ir = compile_oracle_card(
             self.db.lookup("Age of Ultron"),
@@ -165,10 +160,12 @@ class P2WireSA18CompilerTests(unittest.TestCase):
         ultron_nodes = {n.node_id: n for n in ultron_ir.faces[0].nodes}
         self.assertEqual(ultron_nodes["front:n1"].template_id, "ordinary-saga-chapter-1-v1")
         self.assertTrue(ultron_nodes["front:n1"].lowerable)
-        self.assertEqual(ultron_nodes["front:n2"].template_id, "p2-sa-18-age-of-ultron-ii-v1")
-        self.assertFalse(ultron_nodes["front:n2"].lowerable)
-        self.assertEqual(ultron_nodes["front:n3"].template_id, "p2-sa-18-age-of-ultron-iii-v1")
-        self.assertFalse(ultron_nodes["front:n3"].lowerable)
+        self.assertEqual(ultron_nodes["front:n2"].template_id, "saga-opponent-count-artifact-creature-token-v1")
+        self.assertEqual(ultron_nodes["front:n3"].template_id, "ordinary-saga-chapter-3-v1")
+        for index in (2, 3):
+            node = ultron_nodes[f"front:n{index}"]
+            self.assertTrue(node.exact and node.lowerable)
+            self.assertIn(AGE_OF_ULTRON_CAPABILITY, node.capability_dependencies)
 
         communion_ir = compile_oracle_card(
             self.db.lookup("Ancestral Communion"),
@@ -205,10 +202,13 @@ class P2WireSA18CompilerTests(unittest.TestCase):
         self.assertFalse(strucker_nodes["front:n2"].lowerable)
 
     def test_p2_wire_sa_18_fail_closed_without_caps_or_none(self) -> None:
-        for card_name, cap_id, _deps in _WIRED_CAP_SPECS:
+        from quorune.rules.saga_chapter_grants import COHORT_CAPABILITY
+
+        for card_name, archived, _deps in _WIRED_CAP_SPECS:
+            cap_id = COHORT_CAPABILITY if card_name == "Song of Freyalise" else archived
             record = self.db.lookup(card_name)
             with self.subTest(card=card_name, mode="missing_cap"):
-                reg_missing = _registry_without_cap(cap_id)
+                reg_missing = registry_without_cap(_DEFAULT_REGISTRY_PATH, cap_id)
                 ir_missing = compile_oracle_card(
                     record,
                     capability_registry=reg_missing,

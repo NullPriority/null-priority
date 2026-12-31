@@ -7,7 +7,7 @@ from ..soulbond_model import (
     SOULBOND_SELF_CONDITION, SOULBOND_OTHER_CONDITION,
 )
 from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleNode, append_residual
+from .ir_model import OracleNode
 
 
 def soulbond_keyword_nodes(*, node_id, line, span, instances, capability_registry, capability_profile, residuals):

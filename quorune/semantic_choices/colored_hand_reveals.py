@@ -10,8 +10,11 @@ from ..public_quantity_reductions import public_mana_value
 from ..rules.colored_hand_reveals import colored_reveal_result_dependencies
 from ..replacement.immutable import FrozenMap
 from ..semantic_runtime.colored_hand_reveal import RevealColoredHandCardsIntent
-from .model import (AutoContinue,ObjectChoice,SemanticChoiceRequest,SemanticChoicePreparation,
-    SemanticChoiceCompletion,SemanticChoiceError)
+from .model import (
+    ObjectChoice,
+    SemanticChoiceCompletion,
+    SemanticChoiceError,
+)
 from .model import automatic_preparation, requested_preparation
 
 _BASE={'op','player','reveal'}

@@ -1,4 +1,5 @@
 from __future__ import annotations
+from .rdup_5_common import is_closed_native_program
 
 """Closed resolved grants of printed-price Flashback to graveyard cards."""
 
@@ -128,18 +129,17 @@ def target_graveyard_flashback_runtime_dependencies(program):
                       {"field": "controller", "op": "eq", "value": "$source.controller"},
                       {"field": "subtypes", "op": "contains_any", "value": ["human"]},
                   ]}))
-    trigger = program.active_zone == "battlefield" and (entry or combat or human_cast)
+    attack = (program.event == "creature.attacks"
+              and program.trigger_limit is None
+              and program.event_condition == {"field": "card", "op": "eq", "value": "$source.ref"})
+    trigger = program.active_zone == "battlefield" and (entry or combat or human_cast or attack)
     if not required or program.handlers or program.cost_schema is not None or not (spell or trigger):
-        raise ValueError("Temporary Flashback requires an unpriced spell, self-entry, controlled Human cast or sealed combat damage effect")
+        raise ValueError("Temporary Flashback requires an unpriced spell, self-entry, source attack, controlled Human cast or sealed combat damage effect")
     return required
 
 
 def is_closed_target_graveyard_flashback_program(program):
-    try:
-        required = target_graveyard_flashback_runtime_dependencies(program)
-    except (TypeError, ValueError, KeyError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_native_program(target_graveyard_flashback_runtime_dependencies, program)
 
 
 def apply_target_graveyard_flashback(host, effect, *, actor, operation, reason):
@@ -233,11 +233,7 @@ def graveyard_flashback_set_runtime_dependencies(program):
 
 
 def is_closed_graveyard_flashback_set_program(program):
-    try:
-        required = graveyard_flashback_set_runtime_dependencies(program)
-    except (TypeError, ValueError, KeyError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_native_program(graveyard_flashback_set_runtime_dependencies, program)
 
 
 def apply_graveyard_flashback_set(host, effect, *, actor, operation, reason):

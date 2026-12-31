@@ -14,6 +14,14 @@ import tempfile
 import time
 from typing import Any, Mapping, Sequence
 
+if __package__:
+    from scripts.tooling_io import read_json, write_json
+else:
+    _tooling_dir = str(Path(__file__).resolve().parent)
+    if _tooling_dir not in sys.path:
+        sys.path.insert(0, _tooling_dir)
+    from tooling_io import read_json, write_json  # type: ignore[no-redef]
+
 
 DEFAULT_SAMPLE_RATE_HZ = 20
 DEFAULT_TOP_LIMIT = 30
@@ -288,7 +296,7 @@ def _format_speedscope_frame(frame_obj: Mapping[str, Any]) -> str:
 
 
 def parse_speedscope_file(path: Path) -> tuple[Counter[str], Counter[str], float]:
-    data = json.loads(path.read_text(encoding="utf-8"))
+    data = read_json(path)
     shared_frames = data.get("shared", {}).get("frames", [])
     labels = [
         _format_speedscope_frame(frame) if isinstance(frame, Mapping) else str(frame)
@@ -490,7 +498,7 @@ def _load_slowest_modules(result_json: Path | None, limit: int = DEFAULT_TOP_LIM
     if result_json is None or not result_json.is_file():
         return []
     try:
-        document = json.loads(result_json.read_text(encoding="utf-8"))
+        document = read_json(result_json)
     except (OSError, json.JSONDecodeError):
         return []
     timings = document.get("module_timings")
@@ -586,11 +594,7 @@ def build_top_frames_summary(
         "slowest_modules": _load_slowest_modules(result_json, limit=top_limit),
     }
     summary_path = output_dir / "top-frames.json"
-    summary_path.write_text(
-        json.dumps(summary, indent=2, sort_keys=True) + "\n",
-        encoding="utf-8",
-        newline="\n",
-    )
+    write_json(summary_path, summary, indent=2, sort_keys=True, ensure_ascii=True, trailing_newline=True, mkdir=False)
     return summary
 
 

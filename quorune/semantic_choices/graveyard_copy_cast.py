@@ -18,8 +18,10 @@ from ..rules.graveyard_copy_cast_model import (
 from ..rules.library_selection import LibrarySelectionObjectIdentity
 from ..selection.target_query import target_identity_matches_snapshot
 from .model import (
-    AutoContinue, CastOrDeclineChoice, IntentResultObjects, SemanticChoiceCompletion,
-    SemanticChoiceError, SemanticChoicePreparation, SemanticChoiceRequest,
+    CastOrDeclineChoice,
+    IntentResultObjects,
+    SemanticChoiceCompletion,
+    SemanticChoiceError,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
 

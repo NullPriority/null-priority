@@ -36,55 +36,17 @@ from .model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    choice_source_binding,
+    intent_completion,
 )
-from .model import automatic_preparation, intent_completion
-from .semantic_choice_helpers_01 import (
+from .response_extraction import (
+    shared_extract_single_ref_refs_choices as _extract_single_ref,
     shared_extract_str_01e289f5 as _extract_str,
+    shared_optional_int as _optional_int,
 )
-from .model import choice_source_binding
 
 
-def _extract_single_ref(response: Any, field_name: str) -> str:
-    """Extract a single object ref from common response shapes."""
-    raw: Any = None
-    if isinstance(response, Mapping):
-        if field_name in response:
-            raw = response[field_name]
-        elif "refs" in response:
-            raw = response["refs"]
-        elif "ref" in response:
-            raw = response["ref"]
-        elif "value" in response:
-            raw = response["value"]
-        elif "choices" in response:
-            raw = response["choices"]
-    elif hasattr(response, field_name):
-        raw = getattr(response, field_name)
-    elif hasattr(response, "values") and not isinstance(response, (str, bytes)):
-        raw = getattr(response, "values")
-    else:
-        raw = response
-
-    if raw is None or raw == "" or raw == ():
-        return ""
-    if isinstance(raw, str):
-        return raw
-    if isinstance(raw, (list, tuple, set, frozenset)):
-        items = [str(r) for r in raw if r is not None and str(r)]
-        if len(items) != 1:
-            raise SemanticChoiceError(
-                f"Expected exactly 1 object ref for {field_name!r}, got {len(items)}"
-            )
-        return items[0]
-    raise SemanticChoiceError(
-        f"Invalid object choice response for {field_name!r}: {response!r}"
-    )
-
-
-def _optional_int(raw: Any) -> int | None:
-    if isinstance(raw, int) and not isinstance(raw, bool):
-        return raw
-    return None
 
 
 # ---------------------------------------------------------------------------
@@ -253,43 +215,8 @@ class StructuralCollapseChoiceHandler:
 
         # Stage 1: choose target player if not yet selected.
         if not target_player:
-            legal_players = legal_target_player_seats(host_or_query, controller)
-            if not legal_players:
-                raise SemanticChoiceError(
-                    f"{STRUCTURAL_COLLAPSE_NAME}: no legal target players available"
-                )
-            continuation = {
-                "op": STRUCTURAL_COLLAPSE_OP,
-                "stage": "target_player",
-                "controller": controller,
-                "source_ref": source_ref,
-                "legal_players": legal_players,
-                "damage_amount": damage_amount,
-                "turn_sequence": turn_seq,
-            }
-            request = SemanticChoiceRequest(
-                prompt=(
-                    f"{STRUCTURAL_COLLAPSE_NAME}: Choose target player. That player "
-                    "sacrifices an artifact and a land of their choice, and "
-                    f"{STRUCTURAL_COLLAPSE_NAME} deals {damage_amount} damage to them."
-                ),
-                choice=ScalarChoice(
-                    field_name="target_player",
-                    legal_values=legal_players,
-                    nonempty=True,
-                ),
-                public_context=FrozenMap(
-                    {
-                        "controller": controller,
-                        "source_ref": source_ref,
-                        "damage_amount": damage_amount,
-                    }
-                ),
-                simultaneous_actors=(controller,),
-            )
-            return SemanticChoicePreparation(
-                request=request,
-                continuation_effect=FrozenMap(continuation),
+            return self._prepare_target_player(
+                host_or_query, controller, source_ref, damage_amount, turn_seq
             )
 
         # Stage 2: target player is known; determine sacrifice plan per Ruling 70306.
@@ -358,106 +285,174 @@ class StructuralCollapseChoiceHandler:
                 ),
             )
 
-        # Only artifacts controlled (no lands).
         if plan == "artifact_only":
-            if explicit_artifact:
-                if explicit_artifact not in artifact_refs:
-                    raise SemanticChoiceError(
-                        f"{STRUCTURAL_COLLAPSE_NAME}: illegal artifact {explicit_artifact!r}"
-                    )
-                return automatic_preparation(
-                    reason="structural_collapse_explicit_artifact",
-                    intent=StructuralCollapseIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_player=target_player,
-                        artifact_ref=explicit_artifact,
-                        land_ref="",
-                        damage_amount=damage_amount,
-                        turn_sequence=turn_seq,
-                    ),
-                )
-            continuation = {
-                "op": STRUCTURAL_COLLAPSE_OP,
-                "stage": "artifact_only",
-                "controller": controller,
-                "source_ref": source_ref,
-                "target_player": target_player,
-                "legal_refs": artifact_refs,
-                "damage_amount": damage_amount,
-                "turn_sequence": turn_seq,
-            }
-            request = SemanticChoiceRequest(
-                prompt=f"{STRUCTURAL_COLLAPSE_NAME}: Choose an artifact you control to sacrifice.",
-                choice=ObjectChoice(
-                    field_name="artifact_ref",
-                    legal_refs=artifact_refs,
-                    zones=("battlefield",),
-                ),
-                public_context=FrozenMap(
-                    {
-                        "controller": controller,
-                        "target_player": target_player,
-                        "plan": plan,
-                    }
-                ),
-                simultaneous_actors=(target_player,),
-            )
-            return SemanticChoicePreparation(
-                request=request,
-                continuation_effect=FrozenMap(continuation),
+            return self._prepare_single_type_sacrifice(
+                kind="artifact",
+                explicit_ref=explicit_artifact,
+                legal_refs=artifact_refs,
+                controller=controller,
+                source_ref=source_ref,
+                target_player=target_player,
+                plan=plan,
+                damage_amount=damage_amount,
+                turn_seq=turn_seq,
             )
 
-        # Only lands controlled (no artifacts).
         if plan == "land_only":
-            if explicit_land:
-                if explicit_land not in land_refs:
-                    raise SemanticChoiceError(
-                        f"{STRUCTURAL_COLLAPSE_NAME}: illegal land {explicit_land!r}"
-                    )
-                return automatic_preparation(
-                    reason="structural_collapse_explicit_land",
-                    intent=StructuralCollapseIntent(
-                        controller=controller,
-                        source_ref=source_ref,
-                        target_player=target_player,
-                        artifact_ref="",
-                        land_ref=explicit_land,
-                        damage_amount=damage_amount,
-                        turn_sequence=turn_seq,
-                    ),
-                )
-            continuation = {
-                "op": STRUCTURAL_COLLAPSE_OP,
-                "stage": "land_only",
-                "controller": controller,
-                "source_ref": source_ref,
-                "target_player": target_player,
-                "legal_refs": land_refs,
-                "damage_amount": damage_amount,
-                "turn_sequence": turn_seq,
-            }
-            request = SemanticChoiceRequest(
-                prompt=f"{STRUCTURAL_COLLAPSE_NAME}: Choose a land you control to sacrifice.",
-                choice=ObjectChoice(
-                    field_name="land_ref",
-                    legal_refs=land_refs,
-                    zones=("battlefield",),
-                ),
-                public_context=FrozenMap(
-                    {
-                        "controller": controller,
-                        "target_player": target_player,
-                        "plan": plan,
-                    }
-                ),
-                simultaneous_actors=(target_player,),
-            )
-            return SemanticChoicePreparation(
-                request=request,
-                continuation_effect=FrozenMap(continuation),
+            return self._prepare_single_type_sacrifice(
+                kind="land",
+                explicit_ref=explicit_land,
+                legal_refs=land_refs,
+                controller=controller,
+                source_ref=source_ref,
+                target_player=target_player,
+                plan=plan,
+                damage_amount=damage_amount,
+                turn_seq=turn_seq,
             )
 
+        return self._prepare_distinct_pair(
+            stage=stage,
+            explicit_artifact=explicit_artifact,
+            artifact_refs=artifact_refs,
+            land_refs=land_refs,
+            controller=controller,
+            source_ref=source_ref,
+            target_player=target_player,
+            plan=plan,
+            damage_amount=damage_amount,
+            turn_seq=turn_seq,
+        )
+
+    def _prepare_target_player(
+        self,
+        host_or_query: Any,
+        controller: str,
+        source_ref: str,
+        damage_amount: int,
+        turn_seq: int | None,
+    ) -> SemanticChoicePreparation:
+        legal_players = legal_target_player_seats(host_or_query, controller)
+        if not legal_players:
+            raise SemanticChoiceError(
+                f"{STRUCTURAL_COLLAPSE_NAME}: no legal target players available"
+            )
+        continuation = {
+            "op": STRUCTURAL_COLLAPSE_OP,
+            "stage": "target_player",
+            "controller": controller,
+            "source_ref": source_ref,
+            "legal_players": legal_players,
+            "damage_amount": damage_amount,
+            "turn_sequence": turn_seq,
+        }
+        request = SemanticChoiceRequest(
+            prompt=(
+                f"{STRUCTURAL_COLLAPSE_NAME}: Choose target player. That player "
+                "sacrifices an artifact and a land of their choice, and "
+                f"{STRUCTURAL_COLLAPSE_NAME} deals {damage_amount} damage to them."
+            ),
+            choice=ScalarChoice(
+                field_name="target_player",
+                legal_values=legal_players,
+                nonempty=True,
+            ),
+            public_context=FrozenMap(
+                {
+                    "controller": controller,
+                    "source_ref": source_ref,
+                    "damage_amount": damage_amount,
+                }
+            ),
+            simultaneous_actors=(controller,),
+        )
+        return SemanticChoicePreparation(
+            request=request,
+            continuation_effect=FrozenMap(continuation),
+        )
+
+    def _prepare_single_type_sacrifice(
+        self,
+        *,
+        kind: str,
+        explicit_ref: str,
+        legal_refs: tuple[str, ...],
+        controller: str,
+        source_ref: str,
+        target_player: str,
+        plan: str,
+        damage_amount: int,
+        turn_seq: int | None,
+    ) -> SemanticChoicePreparation:
+        is_artifact = kind == "artifact"
+        field_name = "artifact_ref" if is_artifact else "land_ref"
+        if explicit_ref:
+            if explicit_ref not in legal_refs:
+                raise SemanticChoiceError(
+                    f"{STRUCTURAL_COLLAPSE_NAME}: illegal {kind} {explicit_ref!r}"
+                )
+            return automatic_preparation(
+                reason=f"structural_collapse_explicit_{kind}",
+                intent=StructuralCollapseIntent(
+                    controller=controller,
+                    source_ref=source_ref,
+                    target_player=target_player,
+                    artifact_ref=explicit_ref if is_artifact else "",
+                    land_ref="" if is_artifact else explicit_ref,
+                    damage_amount=damage_amount,
+                    turn_sequence=turn_seq,
+                ),
+            )
+        prompt = (
+            f"{STRUCTURAL_COLLAPSE_NAME}: Choose an artifact you control to sacrifice."
+            if is_artifact
+            else f"{STRUCTURAL_COLLAPSE_NAME}: Choose a land you control to sacrifice."
+        )
+        continuation = {
+            "op": STRUCTURAL_COLLAPSE_OP,
+            "stage": f"{kind}_only",
+            "controller": controller,
+            "source_ref": source_ref,
+            "target_player": target_player,
+            "legal_refs": legal_refs,
+            "damage_amount": damage_amount,
+            "turn_sequence": turn_seq,
+        }
+        request = SemanticChoiceRequest(
+            prompt=prompt,
+            choice=ObjectChoice(
+                field_name=field_name,
+                legal_refs=legal_refs,
+                zones=("battlefield",),
+            ),
+            public_context=FrozenMap(
+                {
+                    "controller": controller,
+                    "target_player": target_player,
+                    "plan": plan,
+                }
+            ),
+            simultaneous_actors=(target_player,),
+        )
+        return SemanticChoicePreparation(
+            request=request,
+            continuation_effect=FrozenMap(continuation),
+        )
+
+    def _prepare_distinct_pair(
+        self,
+        *,
+        stage: str,
+        explicit_artifact: str,
+        artifact_refs: tuple[str, ...],
+        land_refs: tuple[str, ...],
+        controller: str,
+        source_ref: str,
+        target_player: str,
+        plan: str,
+        damage_amount: int,
+        turn_seq: int | None,
+    ) -> SemanticChoicePreparation:
         # plan == "distinct_pair": enforce distinct choices even with artifact lands.
         if stage == "land" and explicit_artifact:
             legal_lands = tuple(l for l in land_refs if l != explicit_artifact)

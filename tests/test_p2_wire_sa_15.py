@@ -1,5 +1,4 @@
 from __future__ import annotations
-from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -39,9 +38,13 @@ from quorune.rules.p2_sa_15 import (
     resolve_venser_mode_copy_spell,
     should_trigger_plan_first_noncreature,
 )
-from capability_registry_fixture import wire_capability_entry
 from common import resolve_pinned_card_db
 from native_database_fixture import native_database_teardown
+from capability_registry_support import (
+    build_wired_capability_registry, registry_downgrading, registry_without_cap_transitive,
+)
+from quorune.stack_spell_copy_model import STACK_SPELL_COPY_CAPABILITY
+from quorune.token_copy_recipes import TOKEN_COPY_BATCH_CAPABILITY
 
 _PINNED_DB = resolve_pinned_card_db()
 _DEFAULT_REGISTRY_PATH = (
@@ -62,12 +65,6 @@ _WIRED_CAP_SPECS: tuple[tuple[str, str, tuple[str, ...], tuple[str, ...]], ...] 
         ("401.2", "401.4", "602.2", "602.5d", "608.2"),
     ),
     (
-        "Venser, Fervent Forger",
-        VENSER_FERVENT_FORGER_CAPABILITY,
-        tuple(c for c in VENSER_FERVENT_FORGER_CAPS if c != VENSER_FERVENT_FORGER_CAPABILITY),
-        ("603.7", "700.2", "702.8", "702.10", "707.2", "707.10"),
-    ),
-    (
         "Exchange of Words",
         EXCHANGE_OF_WORDS_CAPABILITY,
         tuple(c for c in EXCHANGE_OF_WORDS_CAPS if c != EXCHANGE_OF_WORDS_CAPABILITY),
@@ -82,82 +79,42 @@ _WIRED_CAP_SPECS: tuple[tuple[str, str, tuple[str, ...], tuple[str, ...]], ...] 
 )
 
 
-def _registry_with_fragment_caps(*, status: str = "trusted") -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    caps = [dict(entry) for entry in raw["capabilities"]]
-    by_id = {entry["id"]: entry for entry in caps}
-    existing_ids = set(by_id)
-    for card_name, cap_id, deps, official_rules in _WIRED_CAP_SPECS:
-        if cap_id in existing_ids:
-            if status != "trusted":
-                by_id[cap_id]["status"] = status
-            continue
-        caps.append(
-            wire_capability_entry(
-                cap_id=cap_id,
-                status=status,
-                official_rules=list(official_rules),
-                dependencies=list(deps),
-                implementation_components=[
-                    "quorune.compiler.p2_wire_sa_15",
-                    "quorune.rules.p2_sa_15",
-                ],
-                summary=f"Dedicated p2-sa-15 lowering for {card_name}.",
-                inputs=["oracle text matching canonical p2-sa-15 clause"],
-                positive_tests=["test_p2_wire_sa_15_all_wired_cards_exact_with_caps"],
-                negative_tests=["test_p2_wire_sa_15_fail_closed_without_caps_or_none"],
-                interaction_tests=["test_p2_wire_sa_15_preserves_omnath_and_venser_flash"],
-                multiplayer_tests=["test_p2_wire_sa_15_ruling_proteus_staff_owner_vs_controller"],
-                privacy_tests=["test_p2_wire_sa_15_all_wired_cards_exact_with_caps"],
-                replay_tests=["test_p2_wire_sa_15_all_wired_cards_exact_with_caps"],
-                dependency_fail_closed_rationale="Verified by explicit_capabilities_gate in p2_wire_sa_15.",
-            )
-        )
-    raw["capabilities"] = caps
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
+def _registry_with_fragment_caps(*, status: str='trusted') -> CapabilityRegistry:
+    return build_wired_capability_registry(
+        _DEFAULT_REGISTRY_PATH,
+        _WIRED_CAP_SPECS,
+        implementation_components=['quorune.compiler.p2_wire_sa_15', 'quorune.rules.p2_sa_15'],
+        summary_template='Dedicated p2-sa-15 lowering for {card_name}.',
+        inputs=['oracle text matching canonical p2-sa-15 clause'],
+        positive_tests=['test_p2_wire_sa_15_all_wired_cards_exact_with_caps'],
+        negative_tests=['test_p2_wire_sa_15_fail_closed_without_caps_or_none'],
+        interaction_tests=['test_p2_wire_sa_15_preserves_omnath_and_venser_flash'],
+        multiplayer_tests=['test_p2_wire_sa_15_ruling_proteus_staff_owner_vs_controller'],
+        privacy_tests=['test_p2_wire_sa_15_all_wired_cards_exact_with_caps'],
+        replay_tests=['test_p2_wire_sa_15_all_wired_cards_exact_with_caps'],
+        dependency_fail_closed_rationale='Verified by explicit_capabilities_gate in p2_wire_sa_15.',
+        status=status,
+        update_existing_status=True,
+    )
 
 
 def _registry_without_cap(cap_id: str) -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    caps = [entry for entry in raw["capabilities"] if entry["id"] != cap_id]
-    existing_ids = {entry["id"] for entry in caps}
-    for card_name, cid, deps, official_rules in _WIRED_CAP_SPECS:
-        if cid == cap_id or cid in existing_ids:
-            continue
-        caps.append(
-            wire_capability_entry(
-                cap_id=cid,
-                official_rules=list(official_rules),
-                dependencies=list(deps),
-                implementation_components=[
-                    "quorune.compiler.p2_wire_sa_15",
-                    "quorune.rules.p2_sa_15",
-                ],
-                summary=f"Dedicated p2-sa-15 lowering for {card_name}.",
-                inputs=["oracle text matching canonical p2-sa-15 clause"],
-                positive_tests=["test_p2_wire_sa_15_all_wired_cards_exact_with_caps"],
-                negative_tests=["test_p2_wire_sa_15_fail_closed_without_caps_or_none"],
-                interaction_tests=["test_p2_wire_sa_15_preserves_omnath_and_venser_flash"],
-                multiplayer_tests=["test_p2_wire_sa_15_ruling_proteus_staff_owner_vs_controller"],
-                privacy_tests=["test_p2_wire_sa_15_all_wired_cards_exact_with_caps"],
-                replay_tests=["test_p2_wire_sa_15_all_wired_cards_exact_with_caps"],
-                dependency_fail_closed_rationale="Verified by explicit_capabilities_gate in p2_wire_sa_15.",
-            )
-        )
-    removed = {cap_id}
-    changed = True
-    while changed:
-        changed = False
-        for entry in caps:
-            if entry["id"] not in removed and removed.intersection(entry.get("dependencies", ())):
-                removed.add(entry["id"])
-                changed = True
-    raw["capabilities"] = [entry for entry in caps if entry["id"] not in removed]
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
+    return build_wired_capability_registry(
+        _DEFAULT_REGISTRY_PATH,
+        _WIRED_CAP_SPECS,
+        implementation_components=['quorune.compiler.p2_wire_sa_15', 'quorune.rules.p2_sa_15'],
+        summary_template='Dedicated p2-sa-15 lowering for {card_name}.',
+        inputs=['oracle text matching canonical p2-sa-15 clause'],
+        positive_tests=['test_p2_wire_sa_15_all_wired_cards_exact_with_caps'],
+        negative_tests=['test_p2_wire_sa_15_fail_closed_without_caps_or_none'],
+        interaction_tests=['test_p2_wire_sa_15_preserves_omnath_and_venser_flash'],
+        multiplayer_tests=['test_p2_wire_sa_15_ruling_proteus_staff_owner_vs_controller'],
+        privacy_tests=['test_p2_wire_sa_15_all_wired_cards_exact_with_caps'],
+        replay_tests=['test_p2_wire_sa_15_all_wired_cards_exact_with_caps'],
+        dependency_fail_closed_rationale='Verified by explicit_capabilities_gate in p2_wire_sa_15.',
+        exclude=cap_id,
+        strip_dependents=True,
+    )
 
 
 class P2WireSa15CompilerTests(unittest.TestCase):
@@ -178,7 +135,13 @@ class P2WireSa15CompilerTests(unittest.TestCase):
         for handler in handlers:
             if handler.source == "p2_wire_sa_15":
                 discovered_faces.update(handler.face_names)
-        self.assertEqual(discovered_faces, set(P2_SA_15_WIRED_CARDS))
+        self.assertNotIn("Extinction Event", discovered_faces)
+        self.assertFalse(any("Exchange of Words" in handler.face_names for handler in handlers))
+        self.assertFalse(any("Plan for All Outcomes" in handler.face_names for handler in handlers))
+        self.assertEqual(discovered_faces, set(P2_SA_15_WIRED_CARDS) - {
+            "Extinction Event", "Venser, Fervent Forger", "Exchange of Words", "Plan for All Outcomes",
+        })
+        self.assertFalse(any("Venser, Fervent Forger" in handler.face_names for handler in handlers))
         for exact_card in P2_SA_15_ALREADY_EXACT_CARDS:
             self.assertNotIn(exact_card, discovered_faces)
 
@@ -188,6 +151,14 @@ class P2WireSa15CompilerTests(unittest.TestCase):
             self.assertEqual(rec.oracle_id, expected_oid, card_name)
 
     def test_p2_wire_sa_15_all_wired_cards_exact_with_caps(self) -> None:
+        venser = self.db.lookup("Venser, Fervent Forger")
+        ir = compile_oracle_card(venser, capability_registry=self.reg_default, capability_profile="commander_review")
+        self.assertEqual("exact", ir.status)
+        self.assertEqual((), ir.material_residuals)
+        deps = set(ir.faces[0].nodes[1].capability_dependencies)
+        self.assertTrue({STACK_SPELL_COPY_CAPABILITY, TOKEN_COPY_BATCH_CAPABILITY}.issubset(deps))
+        self.assertNotIn(VENSER_FERVENT_FORGER_CAPABILITY, deps)
+
         for card_name, cap_id, _deps, _rules in _WIRED_CAP_SPECS:
             rec = self.db.lookup(card_name)
             ir = compile_oracle_card(
@@ -203,6 +174,36 @@ class P2WireSa15CompilerTests(unittest.TestCase):
                 for node in face.nodes
                 for dep in node.capability_dependencies
             }
+            if cap_id == PLAN_FOR_ALL_OUTCOMES_CAPABILITY:
+                from quorune.rules.token_creation_reflexive import (
+                    EMPOWER_JACE_CAPABILITY, empower_jace_instruction, ordinal_empower_dependencies,
+                )
+                entry, cast, surveil, draw = ir.faces[0].nodes
+                self.assertEqual(["permanent.enter.self", "spell.cast", "activate", "activate"],
+                                 [n.event for n in (entry, cast, surveil, draw)])
+                self.assertTrue(all(n.lowerable and n.exact for n in ir.faces[0].nodes))
+                self.assertIn("choice.target_owner.library_position", entry.capability_dependencies)
+                self.assertEqual("first-noncreature-cast-empower-one-v1", cast.template_id)
+                self.assertEqual(1, empower_jace_instruction(cast.effects[0]).amount)
+                self.assertTrue(set(ordinal_empower_dependencies()) <= set(cast.capability_dependencies))
+                self.assertNotIn(EMPOWER_JACE_CAPABILITY, all_deps)
+                self.assertEqual((cast.span, cast.span), (surveil.span, draw.span))
+            if cap_id == EXCHANGE_OF_WORDS_CAPABILITY:
+                from quorune.text_box_exchange_model import DEPENDENCIES, TEMPLATE, exchange_instruction, target_schema
+
+                trigger, = ir.faces[0].nodes
+                self.assertTrue(trigger.lowerable and trigger.exact)
+                self.assertEqual("permanent.enter.self", trigger.event)
+                self.assertEqual(TEMPLATE, trigger.template_id)
+                self.assertEqual((exchange_instruction(),), trigger.effects)
+                self.assertEqual(target_schema(), trigger.target_schema)
+                self.assertTrue(set(DEPENDENCIES).issubset(trigger.capability_dependencies))
+            if cap_id == EXTINCTION_EVENT_CAPABILITY:
+                from quorune.rules.creature_parity_exile import TEMPLATE, instruction
+
+                spell, = ir.faces[0].nodes
+                self.assertTrue(spell.lowerable)
+                self.assertEqual((TEMPLATE, (instruction(),)), (spell.template_id, spell.effects))
             self.assertIn(cap_id, all_deps, card_name)
 
     def test_p2_wire_sa_15_preserves_omnath_and_venser_flash(self) -> None:
@@ -225,15 +226,61 @@ class P2WireSa15CompilerTests(unittest.TestCase):
             capability_profile="commander_review",
         )
         nodes = venser_ir.faces[0].nodes
-        self.assertEqual(len(nodes), 4)
+        self.assertEqual(len(nodes), 2)
         self.assertEqual(nodes[0].template_id, "printed-flash-cast-permission-v1")
         self.assertTrue(nodes[0].lowerable)
         self.assertTrue(nodes[0].exact)
-        for wired in nodes[1:]:
-            self.assertFalse(wired.lowerable)
-            self.assertTrue(wired.exact)
+        trigger = nodes[1]
+        self.assertTrue(trigger.lowerable and trigger.exact)
+        self.assertEqual(("triggered_ability", "battlefield", "permanent.enter.self"),
+                         (trigger.kind, trigger.active_zone, trigger.event))
+        self.assertEqual((), trigger.effects)
+        schema = trigger.target_schema
+        self.assertEqual((1, 1, 1), (schema["mode_count"], schema["min_modes"], schema["max_modes"]))
+        self.assertEqual(("mode_1", "mode_2"), tuple(schema["modes"]))
+        spell, permanent = schema["modes"].values()
+        spell_target, = spell["groups"]
+        token_target, = permanent["groups"]
+        for target, zone, category, identifier in (
+            (spell_target, "stack", "spell", "mode_1_target_1"),
+            (token_target, "battlefield", "permanent", "mode_2_target_1"),
+        ):
+            self.assertEqual(([zone], [category], 1, identifier, "opposing_controller"),
+                             (target["zones"], target["categories"], target["count"], target["id"],
+                              target["controller_relation"]))
+        self.assertEqual(["instant", "sorcery"], spell_target["types_any"])
+        self.assertIs(True, spell_target["source_exclusion"])
+        self.assertEqual([{"op": "copy_stack_item", "stack": "$target.0"}] * 2, spell["effects"])
+        self.assertEqual([{"op": "create_token_batch", "controller": "$controller",
+                           "copy_batch": {"kind": "opposing_permanent_pair", "schema_version": 10}}],
+                         permanent["effects"])
 
     def test_p2_wire_sa_15_fail_closed_without_caps_or_none(self) -> None:
+        venser = self.db.lookup("Venser, Fervent Forger")
+        for dependency in (STACK_SPELL_COPY_CAPABILITY, TOKEN_COPY_BATCH_CAPABILITY):
+            for label, registry, expected in (
+                ("none", None, "capability:" + dependency),
+                ("missing", registry_without_cap_transitive(_DEFAULT_REGISTRY_PATH, dependency),
+                 "capability:missing:" + dependency),
+                ("implemented", registry_downgrading(
+                    dependency, verified_fingerprint=self.reg_default._evidence_fingerprint,
+                ), None),
+            ):
+                with self.subTest(card=venser.name, dependency=dependency, registry=label):
+                    ir = compile_oracle_card(venser, capability_registry=registry, capability_profile="commander_review")
+                    self.assertNotEqual("exact", ir.status)
+                    self.assertTrue(ir.material_residuals)
+                    if expected is not None:
+                        self.assertIn(expected, {b for r in ir.material_residuals for b in r.blockers})
+
+        from quorune.rules.token_creation_reflexive import EMPOWER_JACE_AMOUNT_CAPABILITY
+        plan = self.db.lookup("Plan for All Outcomes")
+        for denied in (None, registry_without_cap_transitive(_DEFAULT_REGISTRY_PATH, EMPOWER_JACE_AMOUNT_CAPABILITY)):
+            ir = compile_oracle_card(plan, capability_registry=denied, capability_profile="commander_review")
+            self.assertNotEqual("exact", ir.status)
+            prefix = "capability:" if denied is None else "capability:missing:"
+            self.assertIn(prefix + EMPOWER_JACE_AMOUNT_CAPABILITY,
+                          {b for residual in ir.material_residuals for b in residual.blockers})
         for card_name, cap_id, _deps, _rules in _WIRED_CAP_SPECS:
             rec = self.db.lookup(card_name)
             ir_none = compile_oracle_card(
@@ -264,6 +311,15 @@ class P2WireSa15CompilerTests(unittest.TestCase):
 
     def test_p2_wire_sa_15_generated_programs_contract(self) -> None:
         omnath = self.db.lookup("Omnath, Locus of the Void")
+        plan = self.db.lookup("Plan for All Outcomes")
+        plan_programs = generated_programs(
+            self.db, plan, capability_registry=self.reg_default, capability_profile="commander_review",
+        )
+        self.assertEqual(["activate", "activate", "permanent.enter.self", "spell.cast"],
+                         sorted(p.event for p in plan_programs))
+        self.assertTrue(all(p.oracle_id == plan.oracle_id for p in plan_programs))
+        self.assertEqual({"ability:granted:front:n2:token:1", "ability:granted:front:n2:token:2"},
+                         {p.ability_id for p in plan_programs if p.event == "activate"})
         omnath_progs = generated_programs(
             self.db,
             omnath,
@@ -286,6 +342,19 @@ class P2WireSa15CompilerTests(unittest.TestCase):
         for prog in venser_progs:
             self.assertTrue(prog.key)
             self.assertEqual(prog.oracle_id, P2_SA_15_ORACLE_IDS["Venser, Fervent Forger"])
+
+
+        from quorune.text_box_exchange_model import DEPENDENCIES, exchange_instruction, target_schema
+
+        exchange = self.db.lookup("Exchange of Words")
+        program, = generated_programs(
+            self.db, exchange, capability_registry=self.reg_default, capability_profile="commander_review",
+        )
+        self.assertEqual(P2_SA_15_ORACLE_IDS["Exchange of Words"], program.oracle_id)
+        self.assertEqual("permanent.enter.self", program.event)
+        self.assertEqual(target_schema(), program.target_schema)
+        self.assertEqual([exchange_instruction()], list(program.effects))
+        self.assertTrue(set(DEPENDENCIES).issubset(program.capability_dependencies))
 
 
 class P2WireSa15RulingsTests(unittest.TestCase):

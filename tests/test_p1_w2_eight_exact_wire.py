@@ -1,11 +1,8 @@
 """Exact Oracle-IR wiring and fail-closed tests for 8 P1-W2 cards."""
 
 from __future__ import annotations
-from quorune.rules.capabilities import read_capability_registry_document
+from capability_registry_support import registry_without_caps
 
-import json
-import os
-from pathlib import Path
 import unittest
 
 from quorune.carddb import CardDatabase
@@ -35,27 +32,6 @@ from native_database_fixture import native_database_teardown
 
 PINNED_DB = resolve_pinned_card_db()
 PROFILE = "commander_review"
-
-
-def _registry_without(base: CapabilityRegistry, *cap_ids: str) -> CapabilityRegistry:
-    removed = set(cap_ids)
-    raw = read_capability_registry_document(Path("quorune/rules/capability-registry.json"))
-    caps = raw["capabilities"]
-    if isinstance(caps, dict):
-        for cap_id in removed:
-            caps.pop(cap_id, None)
-        entries = caps.values()
-    else:
-        raw["capabilities"] = [entry for entry in caps if entry.get("id") not in removed]
-        entries = raw["capabilities"]
-    # Keep the registry graph valid while testing direct node gating on removed IDs.
-    for entry in entries:
-        deps = entry.get("dependencies")
-        if deps:
-            entry["dependencies"] = [dep for dep in deps if dep not in removed]
-    stripped = CapabilityRegistry(raw)
-    stripped.mark_evidence_verified(base.evidence_fingerprint)
-    return stripped
 
 
 class EightExactWireTests(unittest.TestCase):
@@ -122,7 +98,7 @@ class EightExactWireTests(unittest.TestCase):
         )
         for name, withdrawn_cap in cases:
             with self.subTest(card=name, withdrawn=withdrawn_cap):
-                stripped = _registry_without(self.registry, withdrawn_cap)
+                stripped = registry_without_caps(self.registry, withdrawn_cap)
                 ir = self._compile(name, stripped)
                 self.assertNotEqual("exact", ir.status)
                 self.assertTrue(ir.material_residuals)
@@ -169,14 +145,14 @@ class EightExactWireTests(unittest.TestCase):
         self.assertEqual("spell.cast", back.nodes[1].event)
 
         # Withdrawing back capability gates back face fail-closed.
-        stripped_back = _registry_without(self.registry, "trigger.barracks.mana_provenance_cast_gnome_token")
+        stripped_back = registry_without_caps(self.registry, "trigger.barracks.mana_provenance_cast_gnome_token")
         ir_no_back = self._compile(name, stripped_back)
         self.assertEqual("partial", ir_no_back.status)
         self.assertFalse(ir_no_back.faces[1].nodes[1].exact)
         self.assertTrue(ir_no_back.faces[1].residuals)
 
         # Withdrawing front capability still fails closed on front face.
-        stripped = _registry_without(self.registry, SMITHY_FRONT_CAPABILITY)
+        stripped = registry_without_caps(self.registry, SMITHY_FRONT_CAPABILITY)
         ir_stripped = self._compile(name, stripped)
         self.assertFalse(ir_stripped.faces[0].exact)
         self.assertTrue(ir_stripped.faces[0].residuals)

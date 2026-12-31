@@ -8,6 +8,8 @@
 """
 
 from __future__ import annotations
+
+from stack_item_support import make_semantic_choice_continuation
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -29,17 +31,18 @@ from quorune.errors import GameRuleError
 from quorune.model import StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.replacement.immutable import FrozenMap
 from quorune.rules import etb_mana_spent_return as astelli_rules
 from quorune.rules import player_draw_mana_tax as tyranny_rules
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.etb_mana_spent_return import EtbManaSpentReturnChoiceHandler
-from quorune.semantic_choices.model import SemanticChoiceContinuation, SemanticChoiceError, SemanticChoiceFrame
+from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_choices.player_draw_mana_tax import PlayerDrawManaTaxChoiceHandler
 from quorune.semantics import VALID_EFFECT_OPERATIONS, SemanticProgram
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
+from capability_registry_support import registry_without_cap_transitive
+from combined_fixture_db_support import build_combined_fixture_db
 
 PINNED_DB = resolve_pinned_card_db()
 _BASE_PROFILES = ["traditional", "commander_duel", "commander_review"]
@@ -125,19 +128,7 @@ def _staged_capability_entries() -> list[dict]:
 
 
 def _registry_without_cap(cap_id: str) -> CapabilityRegistry:
-    raw = read_capability_registry_document(ROOT / "quorune" / "rules" / "capability-registry.json")
-    removed = {cap_id}
-    changed = True
-    while changed:
-        changed = False
-        for entry in raw["capabilities"]:
-            if entry["id"] not in removed and removed.intersection(entry.get("dependencies", ())):
-                removed.add(entry["id"])
-                changed = True
-    raw["capabilities"] = [entry for entry in raw["capabilities"] if entry["id"] not in removed]
-    reg = CapabilityRegistry(raw, _owns_document=True)
-    reg.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return reg
+    return registry_without_cap_transitive(ROOT / "quorune" / "rules" / "capability-registry.json", cap_id)
 
 
 def _augmented_registry() -> CapabilityRegistry:
@@ -172,22 +163,14 @@ def _make_choice_context(engine, *, actor: str, stack_ref: str, stack_controller
 
 
 def _make_continuation(handler_id: str, stack_ref: str, controller: str, effect: dict, note: str = ""):
-    frame = SemanticChoiceFrame(
-        semantic_program_id="test:p1_26w",
-        semantic_program_version=1,
-        stack_object=stack_ref,
-        instruction_pointer=0,
-        controller=controller,
-    )
-    return SemanticChoiceContinuation(
+    return make_semantic_choice_continuation(
         handler_id=handler_id,
-        handler_version=1,
         stack_ref=stack_ref,
-        effect=FrozenMap(effect),
-        remaining=(),
-        destination=None,
+        effect=effect,
+        semantic_program_id="test:p1_26w",
+        controller=controller,
         note=note,
-        semantic_frame=frame,
+        freeze_effect=True,
     )
 
 
@@ -214,25 +197,7 @@ class P1_26WireTests(InheritedNativeFixture, unittest.TestCase):
     tearDownClass = native_database_teardown(database_attributes=('pinned_db', 'db'))
 
     def _combined_db(self, orig_db):
-        self_pinned = self.pinned_db
-
-        class _CombinedDb:
-            def __getattr__(self, name):
-                return getattr(self_pinned, name)
-
-            def lookup(self, name, *args, **kwargs):
-                try:
-                    return self_pinned.lookup(name, *args, **kwargs)
-                except KeyError:
-                    return orig_db.lookup(name, *args, **kwargs)
-
-            def by_oracle_id(self, oracle_id):
-                try:
-                    return self_pinned.by_oracle_id(oracle_id)
-                except KeyError:
-                    return orig_db.by_oracle_id(oracle_id)
-
-        return _CombinedDb()
+        return build_combined_fixture_db(self.pinned_db, orig_db)
 
     def _setup_session(self, seed: int):
         game = self.session(seed)

@@ -5,7 +5,7 @@ from __future__ import annotations
 from . import regex_working_set as re
 
 from .modal_templates import _mode_body
-from .typed_token_ability_nodes import typed_token_ability_nodes
+from .typed_token_ability_nodes import empower_jace_children, typed_token_ability_nodes
 
 
 def other_attacker_token_mode(header, body):
@@ -47,6 +47,12 @@ class ModalTokenBranchCompiler:
             source_attachment_relation=None, trusted_mechanics=trusted_mechanics,
             capability_registry=capability_registry, capability_profile=capability_profile,
             compile_inner=compile_inner, trigger_node=trigger_node, grant_effect_templates=grant_effect_templates)
+        self.draw_empower = tuple(row[1] for row in material_rows) == (
+            "Choose one —",
+            "• Draw a card. Empower Jace 2.",
+            "• Return target spell or creature to its owner's hand.",
+            "• Creatures you control get +1/+2 until end of turn.",
+        ) and set(printed_card_types) == {"instant"}
         self.rows = {}
         for row in material_rows[1:]:
             body = _mode_body(row[1])
@@ -63,8 +69,31 @@ class ModalTokenBranchCompiler:
     def children(self):
         return tuple(sorted(self._children.values(), key=lambda node: (node.span.line, node.node_id)))
 
+    def _draw_empower_branch(self, body):
+        from ..rules.token_creation_reflexive import empower_jace_effect
+
+        span = self.rows[body][2]
+        args = self.arguments
+        compiled = empower_jace_children(
+            record=args["record"], face_id=args["face_id"], node_id=f"{args['face_id']}:modal:{span.line}",
+            span=span, compile_inner=args["compile_inner"], trigger_node=args["trigger_node"],
+            grant_effect_templates=args["grant_effect_templates"], trusted_mechanics=args["trusted_mechanics"],
+            capability_registry=args["capability_registry"], capability_profile=args["capability_profile"],
+        )
+        draw, effects, target, mechanics = self.effect_template("Draw a card.", card_name=self.source_name)
+        if compiled is None or not draw or len(effects) != 1 or target is not None:
+            return None, (), None, ()
+        fragments, children, _ = compiled
+        if len(children) != 2 or any(not child.exact or child.residual_ids for child in children):
+            return None, (), None, ()
+        self._children.update((child.node_id, child) for child in children)
+        return "draw-empower-jace-two-v1", (*effects, empower_jace_effect(fragments)), None, mechanics
+
     def __call__(self, body):
         if body in self.cache:
+            return self.cache[body]
+        if self.draw_empower and body == "Draw a card. Empower Jace 2.":
+            self.cache[body] = self._draw_empower_branch(body)
             return self.cache[body]
         ordinary = self.effect_template(body, card_name=self.source_name)
         if '"' not in body or 'create' not in body.casefold() or body not in self.rows:

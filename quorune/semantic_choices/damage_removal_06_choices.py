@@ -33,14 +33,21 @@ from ..semantic_runtime.damage_removal_ashes_magus_runtime import (
     legal_creatures_controlled_by,
     legal_opponents_for,
 )
+from .handler_mixins import NoOpCompleteEffectHandlerMixin
 from .model import (
     ObjectChoice,
+    ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    choice_source_binding,
+    intent_completion,
+    shared_resolve_actor_d65c6cbd as _resolve_actor,
 )
-from .semantic_choice_helpers_01 import shared_resolve_actor_d65c6cbd as _resolve_actor
+from .response_extraction import shared_extract_nonempty_str_for_keys, shared_extract_optional_ref_strict_for_keys
+from .response_ref_lists import shared_extract_coerced_ref_tuple_for_keys, shared_extract_strict_ref_tuple_for_keys
 from ..semantic_runtime.damage_removal_draconic_riddle_runtime import (
     DRACONIC_ROAR_BONUS_DAMAGE,
     DRACONIC_ROAR_CAPABILITY,
@@ -66,43 +73,20 @@ from ..semantic_runtime.damage_removal_draconic_riddle_runtime import (
     riddle_legal_target_tokens,
     riddle_top_library_refs,
 )
-from .model import (
-    ScalarChoice,
-)
-from .model import automatic_preparation, intent_completion
-from .model import choice_source_binding
 
 
 # === p2_b4_51_choices ===
-def _resolve_source_ids(effect: Mapping[str, Any], context: Any) -> tuple[str, str]:
-    source_ref = str(effect.get("_source_ref") or "")
-    source_oid = str(effect.get("_source_object_id") or "")
-    if source_ref and not source_oid:
-        card = _card_by_object_id_or_ref(context, source_ref)
-        if card is not None:
-            source_oid = str(getattr(card, "object_id", "") or "")
-    elif source_oid and not source_ref:
-        card = _card_by_object_id_or_ref(context, source_oid)
-        if card is not None:
-            source_ref = str(getattr(card, "ref", "") or "")
-    return source_oid, source_ref
+from .context import shared_resolve_choice_source_ids as _resolve_source_ids
 
 
 
 
 def _extract_refs(response: Any, field_name: str) -> tuple[str, ...]:
-    if response is None:
-        return ()
-    if isinstance(response, str):
-        return (response,) if response else ()
-    if isinstance(response, (list, tuple)):
-        return tuple(str(x) for x in response if x is not None and str(x))
-    if isinstance(response, Mapping):
-        for key in (field_name, "selected_refs", "target_refs", "refs", "chosen_ref", "target_ref", "object_ref"):
-            if key in response:
-                return _extract_refs(response[key], field_name)
-        return ()
-    raise SemanticChoiceError(f"Unsupported choice response: {type(response).__name__}")
+    return shared_extract_coerced_ref_tuple_for_keys(
+        response,
+        field_name,
+        ("selected_refs", "target_refs", "refs", "chosen_ref", "target_ref", "object_ref"),
+    )
 
 
 def _extract_optional_ref(response: Any, field_name: str) -> str | None:
@@ -115,7 +99,7 @@ def _extract_optional_ref(response: Any, field_name: str) -> str | None:
 # ---------------------------------------------------------------------------
 
 @dataclass(frozen=True, slots=True)
-class FromTheAshesChoiceHandler:
+class FromTheAshesChoiceHandler(NoOpCompleteEffectHandlerMixin):
     operation: str = FROM_THE_ASHES_OP
     handler_id: str = FROM_THE_ASHES_HANDLER_ID
     schema_version: int = 1
@@ -201,13 +185,6 @@ class FromTheAshesChoiceHandler:
             prepend_effects=tuple(prepend),
         )
 
-    def complete(
-        self,
-        effect: Mapping[str, Any],
-        response: Any,
-        context: Any,
-    ) -> SemanticChoiceCompletion:
-        return SemanticChoiceCompletion()
 
 
 # ---------------------------------------------------------------------------
@@ -393,7 +370,7 @@ class FromTheAshesSearchChoiceHandler:
 # ---------------------------------------------------------------------------
 
 @dataclass(frozen=True, slots=True)
-class FromTheAshesShuffleChoiceHandler:
+class FromTheAshesShuffleChoiceHandler(NoOpCompleteEffectHandlerMixin):
     operation: str = FROM_THE_ASHES_SHUFFLE_OP
     handler_id: str = FROM_THE_ASHES_SHUFFLE_HANDLER_ID
     schema_version: int = 1
@@ -442,13 +419,6 @@ class FromTheAshesShuffleChoiceHandler:
             reason="from_the_ashes_shuffle_searched_players",
         )
 
-    def complete(
-        self,
-        effect: Mapping[str, Any],
-        response: Any,
-        context: Any,
-    ) -> SemanticChoiceCompletion:
-        return SemanticChoiceCompletion()
 
 
 # ---------------------------------------------------------------------------
@@ -489,106 +459,84 @@ class MagusOfTheArenaChoiceHandler:
     replay_fixture: str = "magus_of_the_arena_fight"
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_171",)
 
-    def prepare(
-        self,
-        effect: Mapping[str, Any],
+    @staticmethod
+    def _resolve_target_oid(context: Any, target_ref: str, target_oid: str) -> str:
+        if target_ref and not target_oid:
+            card = _card_by_object_id_or_ref(context, target_ref)
+            if card is not None:
+                return str(getattr(card, "object_id", "") or "")
+        return target_oid
+
+    @staticmethod
+    def _prepare_own_target(
         context: Any,
+        actor: str,
+        source_oid: str,
+        source_ref: str,
+        opponent_seat: str,
+        turn_seq: Any,
     ) -> SemanticChoicePreparation:
-        if effect.get("p2_b4_51_version") != 1:
-            raise SemanticChoiceError("Unsupported p2_b4_51_version for Magus of the Arena")
-        actor = _resolve_actor(effect, context)
-        source_oid, source_ref = _resolve_source_ids(effect, context)
-        turn_seq = _current_turn_sequence(context)
-
-        own_target_ref = str(effect.get("own_target_ref") or "")
-        own_target_oid = str(effect.get("own_target_object_id") or "")
-        opponent_seat = str(effect.get("opponent_seat") or "")
-        opp_target_ref = str(effect.get("opponent_target_ref") or "")
-        opp_target_oid = str(effect.get("opponent_target_object_id") or "")
-
-        if own_target_ref and not own_target_oid:
-            card = _card_by_object_id_or_ref(context, own_target_ref)
-            if card is not None:
-                own_target_oid = str(getattr(card, "object_id", "") or "")
-        if opp_target_ref and not opp_target_oid:
-            card = _card_by_object_id_or_ref(context, opp_target_ref)
-            if card is not None:
-                opp_target_oid = str(getattr(card, "object_id", "") or "")
-
-        # Pre-supplied resolution path (supports fizzle / one-target-left tests).
-        if ("own_target_ref" in effect and "opponent_target_ref" in effect) or (
-            own_target_ref and opp_target_ref
-        ):
+        own_legal = legal_creatures_controlled_by(context, actor)
+        if not own_legal:
             intent = MagusOfTheArenaFightIntent(
                 controller=actor,
                 source_ref=source_ref,
                 source_object_id=source_oid,
-                own_target_ref=own_target_ref,
-                own_target_object_id=own_target_oid,
+                own_target_ref="",
                 opponent_seat=opponent_seat,
-                opponent_target_ref=opp_target_ref,
-                opponent_target_object_id=opp_target_oid,
+                opponent_target_ref="",
                 turn_sequence=turn_seq,
             )
             return automatic_preparation(
                 continuation_effect=None,
                 intent=intent,
-                reason="presupplied_magus_of_the_arena_targets",
+                reason="no_legal_own_creatures",
             )
+        choice = ObjectChoice(
+            field_name="own_target_ref",
+            legal_refs=own_legal,
+            zones=("battlefield",),
+            controller_relation="self",
+        )
+        request = SemanticChoiceRequest(
+            prompt=f"{MAGUS_OF_THE_ARENA_NAME}: Choose target creature you control.",
+            choice=choice,
+            public_context=FrozenMap(
+                {
+                    "card_name": MAGUS_OF_THE_ARENA_NAME,
+                    "source_ref": source_ref,
+                    "controller": actor,
+                    "own_target_ref": "",
+                    "opponent_seat": opponent_seat,
+                    "legal_refs": own_legal,
+                }
+            ),
+        )
+        return SemanticChoicePreparation(
+            request=request,
+            continuation_effect=FrozenMap(
+                {
+                    "op": MAGUS_OF_THE_ARENA_OP,
+                    "p2_b4_51_version": 1,
+                    "_actor": actor,
+                    "_source_object_id": source_oid,
+                    "_source_ref": source_ref,
+                    "opponent_seat": opponent_seat,
+                }
+            ),
+        )
 
-        # Step 1: Controller chooses a target creature they control first (ruling 2007-02-01).
-        if not own_target_ref:
-            own_legal = legal_creatures_controlled_by(context, actor)
-            if not own_legal:
-                intent = MagusOfTheArenaFightIntent(
-                    controller=actor,
-                    source_ref=source_ref,
-                    source_object_id=source_oid,
-                    own_target_ref="",
-                    opponent_seat=opponent_seat,
-                    opponent_target_ref="",
-                    turn_sequence=turn_seq,
-                )
-                return automatic_preparation(
-                    continuation_effect=None,
-                    intent=intent,
-                    reason="no_legal_own_creatures",
-                )
-            choice = ObjectChoice(
-                field_name="own_target_ref",
-                legal_refs=own_legal,
-                zones=("battlefield",),
-                controller_relation="self",
-            )
-            request = SemanticChoiceRequest(
-                prompt=f"{MAGUS_OF_THE_ARENA_NAME}: Choose target creature you control.",
-                choice=choice,
-                public_context=FrozenMap(
-                    {
-                        "card_name": MAGUS_OF_THE_ARENA_NAME,
-                        "source_ref": source_ref,
-                        "controller": actor,
-                        "own_target_ref": "",
-                        "opponent_seat": opponent_seat,
-                        "legal_refs": own_legal,
-                    }
-                ),
-            )
-            return SemanticChoicePreparation(
-                request=request,
-                continuation_effect=FrozenMap(
-                    {
-                        "op": MAGUS_OF_THE_ARENA_OP,
-                        "p2_b4_51_version": 1,
-                        "_actor": actor,
-                        "_source_object_id": source_oid,
-                        "_source_ref": source_ref,
-                        "opponent_seat": opponent_seat,
-                    }
-                ),
-            )
-
-        # Step 2: Chosen opponent chooses a target creature they control.
+    @staticmethod
+    def _prepare_opponent_target(
+        context: Any,
+        actor: str,
+        source_oid: str,
+        source_ref: str,
+        own_target_ref: str,
+        own_target_oid: str,
+        opponent_seat: str,
+        turn_seq: Any,
+    ) -> SemanticChoicePreparation:
         if not opponent_seat:
             opponents = legal_opponents_for(context, actor)
             opponent_seat = next(
@@ -612,7 +560,6 @@ class MagusOfTheArenaChoiceHandler:
                 intent=intent,
                 reason="no_legal_opponent_creatures",
             )
-
         choice = ObjectChoice(
             field_name="opponent_target_ref",
             legal_refs=opp_legal,
@@ -647,6 +594,66 @@ class MagusOfTheArenaChoiceHandler:
                     "opponent_seat": opponent_seat,
                 }
             ),
+        )
+
+    def prepare(
+        self,
+        effect: Mapping[str, Any],
+        context: Any,
+    ) -> SemanticChoicePreparation:
+        if effect.get("p2_b4_51_version") != 1:
+            raise SemanticChoiceError("Unsupported p2_b4_51_version for Magus of the Arena")
+        actor = _resolve_actor(effect, context)
+        source_oid, source_ref = _resolve_source_ids(effect, context)
+        turn_seq = _current_turn_sequence(context)
+
+        own_target_ref = str(effect.get("own_target_ref") or "")
+        own_target_oid = self._resolve_target_oid(
+            context, own_target_ref, str(effect.get("own_target_object_id") or "")
+        )
+        opponent_seat = str(effect.get("opponent_seat") or "")
+        opp_target_ref = str(effect.get("opponent_target_ref") or "")
+        opp_target_oid = self._resolve_target_oid(
+            context, opp_target_ref, str(effect.get("opponent_target_object_id") or "")
+        )
+
+        # Pre-supplied resolution path (supports fizzle / one-target-left tests).
+        if ("own_target_ref" in effect and "opponent_target_ref" in effect) or (
+            own_target_ref and opp_target_ref
+        ):
+            intent = MagusOfTheArenaFightIntent(
+                controller=actor,
+                source_ref=source_ref,
+                source_object_id=source_oid,
+                own_target_ref=own_target_ref,
+                own_target_object_id=own_target_oid,
+                opponent_seat=opponent_seat,
+                opponent_target_ref=opp_target_ref,
+                opponent_target_object_id=opp_target_oid,
+                turn_sequence=turn_seq,
+            )
+            return automatic_preparation(
+                continuation_effect=None,
+                intent=intent,
+                reason="presupplied_magus_of_the_arena_targets",
+            )
+
+        # Step 1: Controller chooses a target creature they control first (ruling 2007-02-01).
+        if not own_target_ref:
+            return self._prepare_own_target(
+                context, actor, source_oid, source_ref, opponent_seat, turn_seq
+            )
+
+        # Step 2: Chosen opponent chooses a target creature they control.
+        return self._prepare_opponent_target(
+            context,
+            actor,
+            source_oid,
+            source_ref,
+            own_target_ref,
+            own_target_oid,
+            opponent_seat,
+            turn_seq,
         )
 
     def complete(
@@ -728,25 +735,14 @@ P2_B4_51_CHOICE_HANDLERS = (
 
 # === p2_b7_23_choices ===
 def _extract_optional_single_ref(response: Any, field_name: str) -> str | None:
-    if response is None:
-        return None
-    if isinstance(response, str):
-        return response or None
-    if isinstance(response, (list, tuple)):
-        if len(response) == 0:
-            return None
-        if len(response) == 1 and isinstance(response[0], str):
-            return response[0] or None
-        raise SemanticChoiceError(
-            f"Expected at most 1 object ref for '{field_name}', got {response!r}"
-        )
-    if isinstance(response, Mapping):
-        for key in (field_name, "selected_refs", "refs", "values", "value", "choice"):
-            if key in response:
-                return _extract_optional_single_ref(response[key], field_name)
-        return None
-    raise SemanticChoiceError(
-        f"Expected optional single object ref for '{field_name}', got {response!r}"
+    return shared_extract_optional_ref_strict_for_keys(
+        response,
+        field_name,
+        ("selected_refs", "refs", "values", "value", "choice"),
+        return_empty_on_miss=True,
+        raise_on_bad_list=True,
+        list_error="Expected at most 1 object ref for '{field}', got {response!r}",
+        error_template="Expected optional single object ref for '{field}', got {response!r}",
     )
 
 
@@ -760,31 +756,22 @@ def _extract_single_ref(response: Any, field_name: str) -> str:
 
 
 def _extract_ref_list(response: Any, field_name: str) -> tuple[str, ...]:
-    if response is None:
-        return ()
-    if isinstance(response, str):
-        return (response,) if response else ()
-    if isinstance(response, (list, tuple)) and all(isinstance(r, str) for r in response):
-        return tuple(response)
-    if isinstance(response, Mapping):
-        for key in (field_name, "bottom_order", "selected_refs", "refs", "values", "value", "choice"):
-            if key in response:
-                return _extract_ref_list(response[key], field_name)
-        return ()
-    raise SemanticChoiceError(
-        f"Expected list of refs for '{field_name}', got {response!r}"
+    return shared_extract_strict_ref_tuple_for_keys(
+        response,
+        field_name,
+        ("bottom_order", "selected_refs", "refs", "values", "value", "choice"),
+        return_empty_on_miss=True,
+        entry_error="Expected list of refs for '{field}', got {response!r}",
+        error_template="Expected list of refs for '{field}', got {response!r}",
     )
 
 
 def _extract_target_token(response: Any) -> str:
-    if isinstance(response, str) and response:
-        return response
-    if isinstance(response, Mapping):
-        for key in ("target_token", "target", "value", "choice"):
-            val = response.get(key)
-            if isinstance(val, str) and val:
-                return val
-    raise SemanticChoiceError(f"Expected target token string, got {response!r}")
+    return shared_extract_nonempty_str_for_keys(
+        response,
+        ("target_token", "target", "value", "choice"),
+        error_template="Expected target token string, got {response!r}",
+    )
 
 
 def _parse_target_token(token: str) -> tuple[str, str | None, str | None]:

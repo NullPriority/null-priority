@@ -7,6 +7,7 @@ from collections.abc import Mapping
 from ..activation_x import ANNOUNCED_ACTIVATION_X_CAPABILITY, exact_mana_only_x_activation_cost
 from ..replacement.immutable import FrozenMap, thaw_value
 from .graveyard_card_targets import PublicGraveyardCardTargetKind, PublicGraveyardCardTargetSpec
+from .rdup_5_common import is_closed_native_program
 
 
 ANNOUNCED_GRAVEYARD_COPY_VERSION = "announced_graveyard_copy_version"
@@ -64,6 +65,20 @@ def is_announced_graveyard_copy_program(program) -> bool:
     return program is not None and any(is_announced_graveyard_copy_effect(effect) for effect in program.effects)
 
 
+def is_announced_graveyard_token_copy_program(program) -> bool:
+    """Recognize the owned, single-card activation without retaining a self-copy ability."""
+    from ..graveyard_exile_token_model import GRAVEYARD_EXILE_TOKEN_OPERATION, GraveyardExileCopyTokenSpec
+
+    if (program is None or len(program.effects) != 1 or not isinstance(program.effects[0], Mapping)
+            or program.effects[0].get("op") != GRAVEYARD_EXILE_TOKEN_OPERATION
+            or program.event != "activate" or program.active_zone != "battlefield"):
+        return False
+    schema = program.target_schema
+    return (isinstance(schema, Mapping) and type(schema.get("count")) is int
+            and thaw_value(schema) == owned_graveyard_creature_target_schema()
+            and thaw_value(program.effects[0]) == GraveyardExileCopyTokenSpec().effect())
+
+
 def validate_announced_graveyard_copy_effect(effect, *, resolved=False):
     if (not is_announced_graveyard_copy_effect(effect)
             or type(effect[ANNOUNCED_GRAVEYARD_COPY_VERSION]) is not int
@@ -112,11 +127,7 @@ def announced_graveyard_copy_runtime_dependencies(program):
 
 
 def is_closed_announced_graveyard_copy_program(program) -> bool:
-    try:
-        required = announced_graveyard_copy_runtime_dependencies(program)
-    except (TypeError, ValueError, KeyError):
-        return False
-    return bool(required) and set(required).issubset(program.capability_dependencies)
+    return is_closed_native_program(announced_graveyard_copy_runtime_dependencies, program)
 
 
 def retained_announced_graveyard_ability(program, *, sorcery_only):

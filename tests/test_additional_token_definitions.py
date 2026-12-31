@@ -163,7 +163,7 @@ class AdditionalTokenDefinitionTests(unittest.TestCase):
             self.assertFalse(stripped['strict']);self.assertIn('capability:undeclared_runtime_dependency:'+CAP,stripped['blockers'])
 
     def test_only_exact_current_capability_bound_views_supersede_reviewed_programs(self):
-        from quorune.card_programs.additional_token_equivalence import shadowed_reviewed_additional_token_keys as shadow
+        from quorune.card_programs.reviewed_view_equivalence import shadowed_reviewed_additional_token_keys as shadow
         s=self.session(821010);source=self.add(s.engine,NAMES[3]);record=self.db.lookup(NAMES[3])
         current=s.engine.semantics.programs_for_oracle(source.oracle_id);old=SemanticRegistry().programs_for_oracle(source.oracle_id)
         replacement=next(p for p in old if any(h.get('handler_id')=='replacement.token.additional.v2' for h in p.handlers))
@@ -231,18 +231,16 @@ class AdditionalTokenDefinitionTests(unittest.TestCase):
         self.priority(s,'A');self.assertFalse(any(r['id'].startswith('activate:'+tokens[0].ref+':') for r in self.actions(s)));self.private_replay(s,private)
 
     def test_verified_withdrawal_and_fresh_runtime_or_retirement_omissions_fail_closed(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.semantic_runtime.token_replacements import GenericAdditionalTokenReplacementHandler
         raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json');decl=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         changed=deepcopy(raw);next(c for c in changed['capabilities'] if c['id']==CAP).update(status='blocked',blockers=['withdrawn fixed additional token authority'],dependency_fail_closed_status='not_run')
-        registry=CapabilityRegistry(changed);index=build_index(registry_value=changed,declaration_source=decl,discovered_test_ids=set(discover_tests(ROOT).values()));registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+        registry = build_verified_capability_registry(changed, declaration_source=decl)
         ir=compile_oracle_card(self.db.lookup(NAMES[0]),capability_registry=registry,capability_profile='commander_review');blockers=[b for r in ir.material_residuals for b in r.blockers]
         self.assertTrue(any('status:'+CAP+':blocked' in b for b in blockers),blockers);self.assertFalse(any('evidence_index:unverified' in b for b in blockers))
         original=GenericAdditionalTokenReplacementHandler.replacement_effect
         def wrong_controller(handler,descriptor,context):return original(handler,descriptor,replace(context,source_controller='D'))
         with patch.object(GenericAdditionalTokenReplacementHandler,'replacement_effect',wrong_controller):
             with self.assertRaises(AssertionError):type(self)('test_real_quina_adds_one_frog_per_event_and_pays_its_frog_price').test_real_quina_adds_one_frog_per_event_and_pays_its_frog_price()
-        with patch('quorune.card_programs.additional_token_equivalence.shadowed_reviewed_additional_token_keys',return_value=set()):
+        with patch('quorune.card_programs.reviewed_view_equivalence.shadowed_reviewed_additional_token_keys',return_value=set()):
             with self.assertRaises(AssertionError):type(self)('test_real_stridehangar_uses_generated_authority_and_anthem_without_double_replacement').test_real_stridehangar_uses_generated_authority_and_anthem_without_double_replacement()

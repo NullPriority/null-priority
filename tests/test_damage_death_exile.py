@@ -9,8 +9,8 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT
-from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup, bound_native_database_setup
+from inherited_composition_fixture import InheritedNativeFixture, SelectedCatalogFixture
+from native_database_fixture import bound_native_database_setup
 from optional_result_followup_fixture import OptionalResultFollowupFixture
 from quorune.continuous_effect_model import ContinuousObjectIdentity
 from quorune.damage_death_exile_model import (
@@ -18,11 +18,12 @@ from quorune.damage_death_exile_model import (
 )
 from quorune.declaration_rule_effects import continuous_journal_effect_from_dict
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
 from quorune.rules import damage_death_exile as owner
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.excess_damage_treasure import EXCESS_TREASURE_CAPABILITY, EXCESS_TREASURE_FIELD
 from test_bound_effect_programs import record
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 class DamageDeathExileTests(unittest.TestCase):
@@ -77,8 +78,8 @@ class DamageDeathExileTests(unittest.TestCase):
         self.assertEqual((), owner.damage_death_exile_subjects(DamageDeathExileScope.DEALT_CREATURES, (redirected,), original))
 
 
+@bind_witness_methods(OptionalResultFollowupFixture, "finish_turn")
 class DamageDeathExileNativeTests(InheritedNativeFixture, unittest.TestCase):
-    finish_turn = OptionalResultFollowupFixture.finish_turn
     setUpClass = bound_native_database_setup(
         filename="damage-death-exile.sqlite3",
         sources=(
@@ -240,9 +241,7 @@ class DamageDeathExileNativeTests(InheritedNativeFixture, unittest.TestCase):
         options = game.packet("pilot:B", full=True)["decision"]["ctx"]["options"]
         self.assertGreaterEqual(len(options), 2)
         response = {"action_id": "choose", "replacement": options[0]["id"]}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:A", response).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:A", response)
         game = self.replay(game, load=True)
         result = scenario.accepted_action(self, game.act, "pilot:B", response)
         self.assertIsNone(self.resolve(game))
@@ -379,9 +378,7 @@ class DamageDeathExileNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.priority(session, 'A')
         action = self.action(session, 'A', kill_survivor)
         command = {'action_id': action['id'], 'targets': [survivor.ref], 'pay': 'auto'}
-        before = authoritative_state_hash(session.state)
-        self.assertFalse(session.act('pilot:C', command).ok)
-        self.assertEqual(before, authoritative_state_hash(session.state))
+        assert_rejected_action_preserves_state_hash(self, session, 'pilot:C', command)
         session = self.replay(session, load=True)
         self.assertTrue(session.act('pilot:A', command).ok)
         self.assertIsNone(self.resolve(session))
@@ -420,9 +417,7 @@ class DamageDeathExileNativeTests(InheritedNativeFixture, unittest.TestCase):
                 command = {'action_id': action['id'], 'cost_option': selected['id'],
                            'targets': [target.ref], 'pay': 'auto'}
                 if sacrifice:
-                    before = authoritative_state_hash(session.state)
-                    self.assertFalse(session.act('pilot:A', command).ok)
-                    self.assertEqual(before, authoritative_state_hash(session.state))
+                    assert_rejected_action_preserves_state_hash(self, session, 'pilot:A', command)
                     command['sacrifice_cards'] = [payer.ref]
                 result = scenario.accepted_action(self, session.act, 'pilot:A', command)
                 self.assertEqual('graveyard' if sacrifice else 'battlefield', session.state.cards[payer.object_id].zone)
@@ -513,6 +508,151 @@ class DamageDeathExileNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertTrue(card.tapped)
         self.assertEqual("Enchantment", session.engine._effective_card_data(card)["type_line"])
         self.replay(session, load=True)
+
+
+class ControlledEntryHasteTests(SelectedCatalogFixture, unittest.TestCase):
+    source_name = "In the Web of War"
+
+    def setUp(self):
+        self.use_selected_catalog()
+
+    def assert_entrant(self, game, card, power, toughness, *, haste):
+        current = game.state.cards[card.object_id]
+        self.assertEqual("battlefield", current.zone)
+        self.assertEqual((power, toughness), tuple(game.engine._numeric_stat(card.object_id, field)
+                                                  for field in ("power", "toughness")))
+        self.assertEqual(haste, "haste" in game.engine._combat_keywords(current))
+
+    def test_controlled_entry_and_other_controlled_entry_have_distinct_conditions(self):
+        from quorune.compiler.event_card_return_templates import entry_creature_pump_binding
+
+        card = self.db.lookup(self.source_name, fuzzy=False)
+        self.assertEqual("9629e6b7-75e1-4447-bf20-4d4a43d6f60a", card.oracle_id)
+        self.assertEqual(("Enchantment", "{3}{R}{R}"), (card.type_line, card.mana_cost))
+        text = "Whenever a creature you control enters, it gets +2/+0 and gains haste until end of turn."
+        self.assertEqual(text, card.oracle_text)
+        self.assertTrue(any("already on the battlefield" in r.comment for r in self.db.rulings(card)))
+        opts = dict(capability_registry=self.registry, capability_profile="commander_review")
+        ir = compile_oracle_card(card, **opts)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        node, = ir.faces[0].nodes
+        self.assertEqual((0, len(text)), (node.span.start, node.span.end))
+        self.assertEqual(("creature.enter", "battlefield", None), (node.event, node.active_zone, node.target_schema))
+        controller = {"field": "controller", "op": "eq", "value": "$source.controller"}
+        self.assertEqual(controller, node.event_condition)
+        effect, = node.effects
+        self.assertEqual(("$event.entry_object", 2, 0, ["Haste"]),
+                         (effect["card"], effect["power"], effect["toughness"], effect["keywords"]))
+        for capability in ("combat.attack.haste", "activation.tap_untap_cost.haste", "trigger.placement.apnap"):
+            self.assertIn(capability, node.capability_dependencies)
+        other = entry_creature_pump_binding(text.replace("a creature", "another creature"))
+        self.assertEqual({"all": [controller, {"field": "card", "op": "ne", "value": "$source.ref"}]},
+                         other.condition)
+        for changed in (text.replace("you control", "an opponent controls"), text.replace("a creature", "a token"),
+                        text.replace("it gets", "target creature gets"), text.replace("end of turn", "your next turn"),
+                        text.replace("+2/+0 and gains haste", "+0/+0")):
+            self.assertIsNone(entry_creature_pump_binding(changed), changed)
+
+    def test_controlled_entry_trigger_survives_source_removal_and_grants_haste_for_one_turn(self):
+        game = self.session(603070310)
+        source = self.add(game.engine, self.source_name, zone="hand")
+        old = self.add(game.engine, "Grizzly Bears", ref="earlier-entry")
+        entrant = self.add(game.engine, "Grizzly Bears", zone="hand")
+        removal = self.add(game.engine, "Disenchant", seat="B", zone="hand", ref="private-removal")
+        self.add(game.engine, "Plains", seat="B")
+        self.add(game.engine, "Wastes", seat="B")
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 4, "R": 2, "G": 1})
+        programs = game.engine.semantics.programs_for_oracle(source.oracle_id)
+        self.assertTrue(programs)
+        self.assertTrue(all(game.engine.semantic_program_is_current_trusted(p) for p in programs))
+        command = {"action_id": self.action(game, "A", source)["id"],
+                   "pay": "manual", "payment": {"C": 3, "R": 2}}
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:C", command)
+        scenario.accepted_action(self, game.act, "pilot:A", command)
+        self.resolve_top(game)
+        self.assertFalse(game.state.stack)
+        self.assert_entrant(game, old, 2, 2, haste=False)
+        self.cast_for(game, "A", entrant)
+        self.resolve_top(game)
+        trigger, = game.state.stack
+        self.assertEqual(("triggered_ability", source.object_id, "A", []),
+                         (trigger.kind, trigger.source_object_id, trigger.controller, trigger.targets))
+        self.assert_entrant(game, entrant, 2, 2, haste=False)
+        for seat in "ACD":
+            self.assertNotIn(removal.ref, json.dumps(game.packet("pilot:" + seat, full=True)))
+        game = self.replay(game, load=True)
+        self.cast_for(game, "B", removal, [game.state.cards[source.object_id].ref])
+        self.resolve_top(game)
+        self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
+        self.assert_entrant(game, entrant, 2, 2, haste=False)
+        self.assertIsNone(self.resolve(game))
+        self.assert_entrant(game, entrant, 4, 2, haste=True)
+        self.assert_entrant(game, old, 2, 2, haste=False)
+        self.attack(game, [(game.state.cards[entrant.object_id], "B")])
+        OptionalResultFollowupFixture.finish_turn(self, game)
+        self.assertEqual(36, game.state.players["B"].life)
+        self.assert_entrant(game, entrant, 2, 2, haste=False)
+        self.replay(game, load=True)
+
+    def test_control_change_is_not_entry_and_foreign_entries_do_not_trigger(self):
+        game = self.session(603070311)
+        source = self.add(game.engine, self.source_name)
+        bearer = self.add(game.engine, "Grizzly Bears", seat="B")
+        blink = self.add(game.engine, "Cloudshift", seat="B", zone="hand")
+        self.add(game.engine, "Plains", seat="B")
+        steal = self.add(game.engine, "Mind Control", zone="hand")
+        scenario.prepare_checkpoint(self, game, source, steal, mana={"C": 3, "U": 2})
+        self.cast_for(game, "B", blink, [bearer.ref])
+        self.resolve_top(game)
+        self.assertFalse(game.state.stack)
+        current = game.state.cards[bearer.object_id]
+        self.assertEqual("B", current.controller)
+        identity = current.logical_object_id
+        self.cast_for(game, "A", steal, [current.ref])
+        self.resolve_top(game)
+        self.assertFalse(game.state.stack)
+        current = game.state.cards[bearer.object_id]
+        self.assertEqual(("A", identity), (current.controller, current.logical_object_id))
+        self.assert_entrant(game, bearer, 2, 2, haste=False)
+        self.replay(game, load=True)
+
+    def test_reentry_gets_a_new_trigger_without_inheriting_the_first(self):
+        game = self.session(603070312)
+        source = self.add(game.engine, self.source_name)
+        creature = self.add(game.engine, "Memnite", zone="hand")
+        blink = self.add(game.engine, "Cloudshift", zone="hand")
+        scenario.prepare_checkpoint(self, game, source, mana={"W": 1})
+        self.cast_for(game, "A", creature)
+        self.resolve_top(game)
+        old, = game.state.stack
+        current = game.state.cards[creature.object_id]
+        identity = current.logical_object_id
+        self.cast_for(game, "A", blink, [current.ref])
+        self.resolve_top(game)
+        self.assertNotEqual(identity, game.state.cards[creature.object_id].logical_object_id)
+        self.assertEqual(2, len(game.state.stack))
+        self.assertEqual(old.ref, game.state.stack[0].ref)
+        self.resolve_top(game)
+        self.assert_entrant(game, creature, 3, 1, haste=True)
+        self.assertIsNone(self.resolve(game))
+        self.assert_entrant(game, creature, 3, 1, haste=True)
+        self.replay(game, load=True)
+
+    def test_enchantment_can_trigger_for_its_own_creature_entry(self):
+        game = self.session(603070313)
+        source = self.add(game.engine, self.source_name, zone="hand")
+        starfield = self.add(game.engine, "Starfield of Nyx")
+        for index in range(3):
+            self.add(game.engine, "Dueling Grounds", ref=f"grounds-{index}")
+        scenario.prepare_checkpoint(self, game, source, starfield, mana={"C": 3, "R": 2})
+        self.cast_for(game, "A", source)
+        self.resolve_top(game)
+        self.assert_entrant(game, source, 5, 5, haste=False)
+        trigger, = game.state.stack
+        self.assertEqual(source.object_id, trigger.source_object_id)
+        self.assertIsNone(self.resolve(game))
+        self.assert_entrant(game, source, 7, 5, haste=True)
+        self.replay(game, load=True)
 
 
 class EntryAndDeathCharacteristicCompilerTests(unittest.TestCase):

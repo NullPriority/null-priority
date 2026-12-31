@@ -29,22 +29,20 @@ from ..semantic_runtime.clue_end_step_and_exile_burn import (
     legal_burn_from_within_targets,
     legal_hand_creature_refs,
 )
-from ..semantic_runtime.semantic_runtime_helpers_02 import (
-    shared_card_by_ref_fb1de3e9 as _card_by_ref,
-)
+from ..semantic_runtime.card_lookup import card_by_ref as _card_by_ref
 from .model import (
     ObjectChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    choice_source_binding,
+    intent_completion,
+    shared_bind_continuation_source,
 )
-from .model import automatic_preparation, intent_completion
-from .semantic_choice_helpers_01 import (
-    shared_extract_selected_refs_895a3c83 as _extract_selected_refs,
-    shared_extract_single_ref_da9b516e as _extract_single_ref,
-)
-from .model import choice_source_binding
+from .response_extraction import shared_extract_single_ref_da9b516e as _extract_single_ref
+from .response_ref_lists import shared_extract_selected_refs_895a3c83 as _extract_selected_refs
 
 
 def _infer_target_kind(host_or_query: Any, target_ref: str, target_seat: str) -> str:
@@ -162,9 +160,7 @@ class BriarbridgeEndStepChoiceHandler:
                 ),
             )
 
-        continuation = dict(effect)
-        continuation["controller"] = controller
-        continuation["source_ref"] = source_ref
+        continuation = shared_bind_continuation_source(effect, controller, source_ref)
         continuation["legal_refs"] = legal_refs
         continuation["clues_sacrificed_count"] = clues_count
 
@@ -280,9 +276,7 @@ class BurnFromWithinChoiceHandler:
         if not combined:
             raise SemanticChoiceError(f"{BURN_FROM_WITHIN_NAME}: no legal targets available")
 
-        continuation = dict(effect)
-        continuation["controller"] = controller
-        continuation["source_ref"] = source_ref
+        continuation = shared_bind_continuation_source(effect, controller, source_ref)
         continuation["amount"] = amount
         continuation["prevented_amount"] = prevented
         continuation["legal_refs"] = combined

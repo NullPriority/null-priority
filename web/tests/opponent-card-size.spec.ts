@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
 import { expect, test, type Page, type WebSocketRoute } from "@playwright/test";
-import type { GameLifecycle } from "../src/api";
-import { openGameMenu } from "./support/startup";
+import type { GameLifecycle } from "../src/api.ts";
+import { openGameMenu } from "./support/startup.ts";
+import { canonicalizeState } from "./support/tableAuth.ts";
 
 const roomId = "a".repeat(32);
 const gameId = "b".repeat(32);
@@ -51,11 +52,7 @@ async function observerTable(page: Page) {
     B: { life: 40, in: 1, hand: Array.from({ length: 7 }, (_, i) => ({ id: `B-hand-${i}`, n: "Fixture Island", t: "Basic Land — Island" })), cmd: [command("B")] },
     C: { life: 40, in: 1, cmd: [command("C")] }, D: { life: 40, in: 1, cmd: [command("D")] },
   }, stack: [], turn: { active: "A", phase: "precombat_main", priority: "A", seq: 1, step: "main" } };
-  const canonical = JSON.stringify(state, (_key, value: unknown) => {
-    if (value === null || typeof value !== "object" || Array.isArray(value)) return value;
-    const row = value as Record<string, unknown>;
-    return Object.fromEntries(Object.keys(row).sort().map((key) => [key, row[key]]));
-  });
+  const canonical = canonicalizeState(state);
   stream!.send(JSON.stringify({ type: "projection", game, packet: {
     v: "3.0", mode: "full", principal: "pilot:B", base: null, view_revision: 1, pkt: 1,
     view: createHash("sha256").update(canonical).digest("hex").slice(0, 20), decision: null, state,

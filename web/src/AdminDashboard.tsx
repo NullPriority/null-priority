@@ -1,8 +1,11 @@
 import { useState, type ReactNode } from "react";
-import { request } from "./api";
+import { ApiError, errorMessage, request } from "./api";
 import "./adminDashboard.css";
+import { difficultyName } from "./LocalAiDifficulty";
+import type { LocalAiLevel } from "./api/types/rooms";
 import { useAdminSnapshot } from "./useAdminSnapshot";
 import { AdminPlayers, type PlayerView, type Player } from "./AdminPlayers";
+import { mediumDateTimeFormat as date } from "./formatLabel";
 
 type Usage = {
   estimated_tokens: number; tokens_per_turn: number; measured_tokens: number | null;
@@ -14,7 +17,11 @@ type Activity = Omit<Usage, "tokens_per_turn"> & Settings & {
   kind: keyof typeof kinds; game_id: string | null; seat: string | null;
   label: string; at: string; matched: boolean;
 };
-type Controls = {closed: boolean; frozen: boolean};
+type Controls = {
+  closed: boolean; frozen: boolean; match_limit: number; slots_used: number; can_edit_match_limit: boolean;
+  can_pause_matches: boolean; can_resume_matches: boolean;
+  match_limit_upgrade_required?: boolean;
+};
 type Dashboard = {
   controls?: Controls;
   ai_activity: Activity[];
@@ -22,7 +29,8 @@ type Dashboard = {
   online_window_seconds: number;
   totals: Record<"accounts"|"online"|"active"|"paused"|"lobbies"|"completed_24h"|"aborted_24h", number>;
   users: Player[];
-  games: { id: string; status: string; format: string; seats: number; updated_at: string; revision: number; ai_seats: number }[];
+  games: { id: string; status: string; format: string; seats: number; updated_at: string; revision: number; ai_seats: number;
+    personal_seats?: number; local_ai_seats?: Record<string, LocalAiLevel> }[];
   lobbies: { id: string; host: string; format: string; visibility: string; occupied: number; seats: number; created_at: string }[];
   usage: (Usage & { game_id: string; ended_at: string; turns: number;
     seats: (Usage & Settings & { seat: string; calls: number; threads: number })[] })[];
@@ -30,7 +38,6 @@ type Dashboard = {
 };
 
 const number = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 }).format;
-const date = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 function time(value: string | null) {
   return value ? <time dateTime={value} title={value}>{date.format(new Date(value))}</time> : "Unknown";
 }
@@ -45,6 +52,17 @@ function Rows({ title, headers, rows }: { title: string; headers: string[]; rows
 
 function reported(n: number | null) {
   return n == null ? "Unknown" : number(n);
+}
+
+function pilots(game: Dashboard["games"][number]) {
+  const local = Object.entries(game.local_ai_seats ?? {}).sort(([left], [right]) => left.localeCompare(right));
+  const personal = game.personal_seats ?? 0;
+  const codex = game.ai_seats - local.length - personal;
+  return [
+    ...local.map(([seat, level]) => `${seat} · Local AI (${difficultyName(level)})`),
+    ...(personal ? [`Personal ×${personal}`] : []),
+    ...(codex ? [game.local_ai_seats ? `Codex ×${codex}` : `AI ×${codex}`] : []),
+  ].join(" / ") || "—";
 }
 
 function settings(row: Settings) {
@@ -234,11 +252,40 @@ function TokenHistory({ data }: { data: Dashboard }) {
   </section>;
 }
 
-function SiteControls({state, refresh}: {state: Controls; refresh: () => void}) {
+function SiteControls({state, refresh, invalidate}: {
+  state: Controls; refresh: () => void; invalidate: () => void;
+}) {
   const [pending, setPending] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [message, setMessage] = useState("");
-  async function change(control: keyof Controls, enabled: boolean) {
+  const [draft, setDraft] = useState<string>();
+  const [saved, setSaved] = useState<number>();
+  const limit = Number(draft ?? state.match_limit);
+  const valid = Number.isInteger(limit) && limit > 0 && limit <= 2147483647;
+  // The server checks the direction of the change, including a retry of an existing hold.
+  const allowed = (enabled: boolean) => (enabled ? state.can_pause_matches : state.can_resume_matches) === true;
+  const canChangeStarts = allowed(!state.closed);
+  const canChangeHold = allowed(!state.frozen);
+  const canRetry = state.frozen && allowed(true);
+  const canManage = canChangeStarts || canChangeHold || canRetry || state.can_edit_match_limit;
+  async function saveLimit() {
+    if (pending || !state.can_edit_match_limit || !valid || limit === state.match_limit) return;
+    setPending(true);
+    setMessage("");
+    try {
+      const result = await request<{match_limit: number}>("/api/v1/admin/match-limit", {
+        method: "PUT", body: JSON.stringify({match_limit: limit}),
+      });
+      setSaved(result.match_limit);
+      setDraft(undefined);
+      refresh();
+    } catch (e) {
+      if (e instanceof ApiError && (e.status === 401 || e.status === 403)) return invalidate();
+      setMessage(errorMessage(e, "Could not save the game limit."));
+    } finally { setPending(false); }
+  }
+  async function change(control: "closed" | "frozen", enabled: boolean) {
+    if (pending || !allowed(enabled)) return;
     if (control === "frozen" && enabled && !window.confirm("Pause all active matches and block starts and resumes?")) return;
     setPending(true);
     setMessage("");
@@ -249,33 +296,70 @@ function SiteControls({state, refresh}: {state: Controls; refresh: () => void}) 
       if (result.failed.length) setMessage(`Hold enabled. Could not pause ${result.failed.length} matches. Retry the pause.`);
       refresh();
     } catch (e) {
-      setMessage(e instanceof Error ? e.message : "Could not update match controls.");
+      if (e instanceof ApiError && (e.status === 401 || e.status === 403)) return invalidate();
+      setMessage(errorMessage(e, "Could not update match controls."));
     } finally { setPending(false); }
   }
-  return <section className="admin-panel admin-site-controls" aria-label="Match controls" data-restricted={state.closed || state.frozen}>
+  const full = state.slots_used >= state.match_limit;
+  return <section className="admin-panel admin-site-controls" aria-label="Match controls" data-restricted={state.closed || state.frozen || full}>
     <div className="monitor-heading">
       <h3>Match controls</h3>
-      <button type="button" className="secondary-button" aria-expanded={expanded} aria-controls="site-control-actions"
-        onClick={() => setExpanded(value => !value)}>{expanded ? "Hide controls" : "Manage all matches"}</button>
+      {canManage && <button type="button" className="secondary-button" aria-expanded={expanded} aria-controls="site-control-actions"
+        onClick={() => setExpanded(value => !value)}>{expanded ? "Hide controls" : "Manage all matches"}</button>}
     </div>
     <p role="status">{state.frozen ? "Emergency hold. Starts and resumes are blocked. Releasing the hold lets players resume manually."
-      : state.closed ? "New lobbies and starts are disabled. Existing matches can continue." : "Matches are open."}</p>
-    <div hidden={!expanded} id="site-control-actions">
-      <p>These changes affect every table on this server.</p>
+      : state.closed ? "New lobbies and starts are disabled. Existing matches can continue."
+      : full ? "No slots available for new matches." : "Matches are open."}</p>
+    <p>{state.slots_used > state.match_limit
+      ? `${state.slots_used} games exceed the current limit of ${state.match_limit}.`
+      : `${state.slots_used} of ${state.match_limit} game slots in use.`} Active and paused games count, including practice games.</p>
+    {state.match_limit_upgrade_required && <p>Upgrade the server database to change the game limit.</p>}
+    {canManage && <div hidden={!expanded} id="site-control-actions">
+      {state.can_edit_match_limit && <form className="admin-match-limit" onSubmit={event => {
+        event.preventDefault();
+        void saveLimit();
+      }}>
+        <label htmlFor="match-limit">Maximum simultaneous games</label>
+        <input id="match-limit" type="number" min={1} max={2147483647} step={1} required inputMode="numeric"
+          aria-describedby="match-limit-help" aria-invalid={!valid} disabled={pending}
+          value={draft ?? state.match_limit} onChange={event => {
+            setDraft(event.target.value);
+            setMessage("");
+            setSaved(undefined);
+          }}/>
+        <button type="submit" className="secondary-button"
+          disabled={pending || !valid || limit === state.match_limit}>Save limit</button>
+        <p id="match-limit-help">{!valid ? "Enter a whole number from 1 to 2,147,483,647."
+          : "Existing games continue. Hosts need an available slot to create a lobby or start a game."}</p>
+        {saved === state.match_limit && <p role="status">Game limit saved.</p>}
+      </form>}
+      <p>These controls affect every table on this server.</p>
       <div className="admin-actions">
-        <button type="button" className="secondary-button" disabled={pending} onClick={() => void change("closed", !state.closed)}>
-          {state.closed ? "Lift start restriction" : "Disable new matches"}</button>
-        <button type="button" className="admin-danger" disabled={pending} onClick={() => void change("frozen", !state.frozen)}>
-          {state.frozen ? "Release pause" : "Pause all matches"}</button>
-        {state.frozen && <button type="button" className="admin-danger" disabled={pending} onClick={() => void change("frozen", true)}>Retry pause</button>}
+        {canChangeStarts && <button type="button" className="secondary-button" disabled={pending} onClick={() => void change("closed", !state.closed)}>
+          {state.closed ? "Lift start restriction" : "Disable new matches"}</button>}
+        {canChangeHold && <button type="button" className="admin-danger" disabled={pending} onClick={() => void change("frozen", !state.frozen)}>
+          {state.frozen ? "Release pause" : "Pause all matches"}</button>}
+        {canRetry && <button type="button" className="admin-danger" disabled={pending} onClick={() => void change("frozen", true)}>Retry pause</button>}
       </div>
-    </div>
-    {message && <p role="alert">{message}</p>}
+    </div>}
+    {canManage && message && <p role="alert">{message}</p>}
   </section>;
 }
 
-export default function AdminDashboard({tokens, playerView}: {
-  tokens: boolean; playerView: {current: PlayerView | undefined};
+type DashboardProps = {tokens: boolean; playerView: {current: PlayerView | undefined}};
+
+export default function AdminDashboard(props: DashboardProps) {
+  const [generation, setGeneration] = useState(0);
+  // A denied write invalidates the entire snapshot, including an in-flight poll.
+  function invalidate() {
+    props.playerView.current = undefined;
+    setGeneration(value => value + 1);
+  }
+  return <DashboardSnapshot key={generation} {...props} invalidate={invalidate} rechecking={generation > 0}/>;
+}
+
+function DashboardSnapshot({tokens, playerView, invalidate, rechecking}: DashboardProps & {
+  invalidate: () => void; rechecking: boolean;
 }) {
   const { data, error, busy, refresh } = useAdminSnapshot<Dashboard>("/api/v1/admin/dashboard");
   const totals = data?.totals;
@@ -285,6 +369,7 @@ export default function AdminDashboard({tokens, playerView}: {
       <span role="status">{busy ? "Refreshing…" : data && <>Updated {time(data.as_of)} · Every 30 seconds</>}</span>
       <button type="button" className="secondary-button" disabled={busy} onClick={refresh}>Refresh</button>
     </div>
+    {rechecking && busy && !data && <p role="alert">The change was denied. Checking your access…</p>}
     {error && <p role="alert">Couldn’t load site activity. Check your access and try refreshing.</p>}
     {data && tokens && <TokenUsage data={data}/> }
     {data && !tokens && totals && <>
@@ -294,12 +379,14 @@ export default function AdminDashboard({tokens, playerView}: {
         <div><span>Open lobbies</span><strong>{number(totals.lobbies)}</strong>Waiting for players</div>
         <div><span>Completed · 24h</span><strong>{number(totals.completed_24h)}</strong>{number(totals.aborted_24h)} abandoned</div>
       </div>
-      {data.controls && <SiteControls state={data.controls} refresh={refresh}/>}
+      {/* Discard drafts, messages and expansion state when a poll changes permissions. */}
+      {data.controls && <SiteControls state={data.controls} refresh={refresh} invalidate={invalidate}
+        key={[data.controls.can_pause_matches, data.controls.can_resume_matches, data.controls.can_edit_match_limit].join("/")}/>}
       <AdminPlayers players={data.users} view={playerView} seconds={data.online_window_seconds} />
       <section className="admin-panel">
         <h3>Games in progress</h3>
-        {data.games.length ? <Rows title="Games in progress" headers={["Game","Format","Status","Seats","Codex seats","Revision","Updated"]}
-          rows={data.games.map(g => [<span title={g.id}>{g.id.slice(0,8)}</span>, g.format, g.status, g.seats, g.ai_seats, g.revision, time(g.updated_at)])}/> : <p>No active or paused games.</p>}
+        {data.games.length ? <Rows title="Games in progress" headers={["Game","Format","Status","Seats","Automated seats","Revision","Updated"]}
+          rows={data.games.map(g => [<span title={g.id}>{g.id.slice(0,8)}</span>, g.format, g.status, g.seats, pilots(g), g.revision, time(g.updated_at)])}/> : <p>No active or paused games.</p>}
       </section>
       <section className="admin-panel">
         <h3>Open lobbies</h3>

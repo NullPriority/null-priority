@@ -1,11 +1,9 @@
 """Wave 2 direct witnesses for CR 300-309 and 610-613 conformance promotion."""
 from __future__ import annotations
 
-from dataclasses import replace
-from types import SimpleNamespace
 import unittest
 
-from common import load_assets, make_session, keep_all, find_fixture_card
+from common import load_assets, make_session, keep_all
 from quorune.aura.model import AuraEntryOutcome
 from quorune.aura.runtime import prepare_face_up_attachment
 from quorune.characteristic_evaluation import LiveCharacteristics

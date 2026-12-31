@@ -22,7 +22,7 @@ from quorune.crew import crew_candidates
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.entry_permanent_results import (
     ENTRY_ANIMATION_OPERATION, ENTRY_PERMANENT_RESULT_CAPABILITY,
     entry_permanent_result_runtime_dependencies,
@@ -36,6 +36,7 @@ from quorune.semantic_runtime.activated_abilities import ActivatedAbilityCatalog
 from quorune.semantic_runtime.context import SemanticNodeError
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown, finish_bound_native_database
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 ATTACK = "Whenever this creature attacks while saddled, it gets +1/+2 and gains flying until end of turn."
@@ -94,18 +95,12 @@ class SaddleCompilerTests(unittest.TestCase):
         self.assertNotEqual("exact", self.compile(ATTACK.replace("this creature", "a creature you control")).status)
 
     def test_saddle_owner_withdrawal_rejects_attack(self):
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from capability_evidence_support import build_verified_capability_registry
 
         raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         owner = next(row for row in raw["capabilities"] if row["id"] == SADDLE_CAPABILITY)
         owner.update(status="blocked", blockers=["withdrawn for the dependency witness"])
-        registry = CapabilityRegistry(raw)
-        declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
-        index = build_index(registry_value=raw, declaration_source=declarations,
-            discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+        registry = build_verified_capability_registry(raw)
         self.assertNotEqual("exact", self.compile(ATTACK, registry=registry).status)
         self.assertEqual("exact", self.compile("Flying", registry=registry).status)
 
@@ -146,18 +141,12 @@ class SaddleCompilerTests(unittest.TestCase):
                 self.assertNotEqual("exact", self.compile(invalid).status)
 
     def test_entry_permanent_results_require_the_normalized_zone_event(self):
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from capability_evidence_support import build_verified_capability_registry
 
         raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         owner = next(row for row in raw["capabilities"] if row["id"] == "trigger.event.normalized_zone_change")
         owner.update(status="blocked", blockers=["withdrawn for the dependency witness"])
-        registry = CapabilityRegistry(raw)
-        declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
-        index = build_index(registry_value=raw, declaration_source=declarations,
-            discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+        registry = build_verified_capability_registry(raw)
         for text in (ENTRY_SADDLE, ENTRY_ANIMATION):
             self.assertNotEqual("exact", self.compile(text, registry=registry).status)
         self.assertEqual("exact", self.compile("Flying", registry=registry).status)
@@ -170,13 +159,9 @@ class SaddleCompilerTests(unittest.TestCase):
                     self.assertNotEqual("exact", self.compile(text).status)
 
 
+@bind_witness_methods(bound.BoundEffectProgramRuntimeTests, "session", "add", "checkpoint", "resolve", "replay")
 class SaddleNativeTests(unittest.TestCase):
     register_fixture_cards_on_add = True
-    session = bound.BoundEffectProgramRuntimeTests.session
-    add = bound.BoundEffectProgramRuntimeTests.add
-    checkpoint = bound.BoundEffectProgramRuntimeTests.checkpoint
-    resolve = bound.BoundEffectProgramRuntimeTests.resolve
-    replay = bound.BoundEffectProgramRuntimeTests.replay
     prepare = actions.SelfPublicZoneRuntimeTests.prepare
     cast = actions.SelfPublicZoneRuntimeTests.cast
     assert_closed = actions.SelfPublicZoneRuntimeTests.assert_closed
@@ -186,8 +171,15 @@ class SaddleNativeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temporary = tempfile.TemporaryDirectory()
         path = Path(cls.temporary.name) / "saddle.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json",
+        from fixture_db_support import write_fixture_card_subset
+
+        copier = write_fixture_card_subset(ROOT / "tests/fixtures", path.parent,
+                                            "fixed-qualified-stack-copy-cards.json", {"Lithoform Engine"})
+        circle = write_fixture_card_subset(ROOT / "tests/fixtures", path.parent,
+                                           "verity-circle-cards.json", {"Verity Circle"})
+        build_fixture_database([copier, circle, ROOT / "tests/fixtures/bound-effect-program-cards.json",
             ROOT / "tests/fixtures/crew-power-bonus-cards.json",
+            ROOT / "tests/fixtures/crew-contributor-cards.json",
             ROOT / "tests/fixtures/ordinary-saddle-cards.json"], path)
         finish_bound_native_database(cls, path, deck_name="Saddle")
 
@@ -206,6 +198,724 @@ class SaddleNativeTests(unittest.TestCase):
         helpers = [pilot, *(self.add(engine, "Generic Bound Body", ref=f"saddle-helper-{index}") for index in range(3))]
         self.assert_closed(session, mount)
         return session, mount, helpers
+
+    _contributors = (
+        ("Gearshift Ace", "dde61c4c-1815-45b3-9e68-3097c28c363c"),
+        ("Speedway Fanatic", "5e7e1b23-ac4b-4f95-9388-feb099d6779f"),
+        ("Veteran Motorist", "3e6f51ae-7239-4fcc-919f-aa2437e8ef15"),
+        ("Canyon Vaulter", "829e121f-d2fa-40ef-afc7-9b2072a949d7"),
+        ("Reckless Velocitaur", "367420cb-e77b-4d0c-9a83-0deee28f6d36"),
+    )
+
+    def _pay_contributors(self, game, paid, kind, members):
+        action, = [a for a in self.offers(game, paid)
+                   if any(c["k"] == kind for c in a.get("cost_summary", {}).get("choose_cost", ()))]
+        return scenario.accepted_action(self, game.act, "pilot:A", {
+            "action_id": action["id"], "cost_cards": [member.ref for member in members],
+        })
+
+    def test_power_cost_group_grants_only_the_paid_permanent_before_animation_and_expires(self):
+        for kind, name in (("crew", "Cultivator's Caravan"), ("saddle", "Brightfield Glider")):
+            with self.subTest(kind=kind):
+                game = self.session(702122610 + (kind == "saddle"))
+                engine = game.engine
+                paid = self.add(engine, name)
+                other = self.add(engine, name, ref="other-permanent")
+                payers = [self.add(engine, title) for title, _ in self._contributors]
+                for member, (_, oid) in zip(payers, self._contributors, strict=True):
+                    self.assertEqual(oid, member.oracle_id)
+                scenario.prepare_checkpoint(self, game, paid, *payers)
+                self._pay_contributors(game, paid, kind, payers)
+                eligible = payers if kind == "crew" else payers[-2:]
+                self.assertEqual("trigger.order", game.state.pending_decision.kind)
+                game = self.replay(game, load=True)
+                engine = game.engine
+                triggers = game.packet("pilot:A", full=True)["decision"]["ctx"]["triggers"]
+                self.assertEqual(len(eligible), len(triggers))
+                scenario.accepted_action(self, game.act, "pilot:A",
+                                         {"action_id": "order", "triggers": [t["id"] for t in triggers]})
+                activation, *items = game.state.stack
+                self.assertEqual("activated_ability", activation.kind)
+                self.assertEqual({m.object_id for m in eligible}, {i.source_object_id for i in items})
+                self.assertTrue(all(game.state.cards[m.object_id].tapped for m in payers))
+                for item in items:
+                    self.assertFalse(item.targets)
+                    self.assertEqual(("permanent.tap", kind, item.source_object_id),
+                                     (item.context["event"], item.context["power_cost_kind"], item.context["card_object_id"]))
+                    self.assertEqual({"reference": paid.ref, "logical_object_id": paid.logical_object_id},
+                                     item.context["power_cost_permanent"])
+                self.until(game, lambda s: len(s.state.stack) == 1)
+                live = game.state.cards[paid.object_id]
+                grants = {"flying", "trample"}
+                if kind == "crew":
+                    grants.update({"first strike", "haste"})
+                    self.assertNotIn("creature", engine._type_parts(engine._effective_card_data(live)["type_line"])[0])
+                else:
+                    self.assertFalse(is_saddled(live))
+                self.assertLessEqual(grants, set(engine._combat_keywords(live)))
+                self.assertFalse(grants.intersection(engine._combat_keywords(game.state.cards[other.object_id])))
+                self.assertIsNone(self.resolve(game))
+                live = game.state.cards[paid.object_id]
+                self.assertEqual((8, 6) if kind == "crew" else (3, 1),
+                                 tuple(engine._numeric_stat(live.object_id, k) for k in ("power", "toughness")))
+                self.assertLessEqual(grants, set(engine._combat_keywords(live)))
+                self.until(game, lambda s: s.state.active_player == "B" and s.state.step == "upkeep")
+                live = game.state.cards[paid.object_id]
+                self.assertFalse(grants.intersection(engine._combat_keywords(live)))
+                if kind == "saddle":
+                    self.assertEqual(1, engine._numeric_stat(live.object_id, "power"))
+                    self.assertFalse(is_saddled(live))
+                self.replay(game, load=True)
+
+    def test_paid_vehicle_keeps_its_grant_when_the_contributor_leaves(self):
+        game = self.session(702122612)
+        vehicle = self.add(game.engine, "Cultivator's Caravan")
+        pilot = self.add(game.engine, "Veteran Motorist")
+        bounce = self.add(game.engine, "Unsummon", zone="hand")
+        scenario.prepare_checkpoint(self, game, vehicle, pilot, mana={"U": 1})
+        self._pay_contributors(game, vehicle, "crew", [pilot])
+        self.assertEqual(2, len(game.state.stack))
+        self.cast(game, "A", bounce, [pilot.ref])
+        self.until(game, lambda s: len(s.state.stack) == 2)
+        self.assertEqual("hand", game.state.cards[pilot.object_id].zone)
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual((6, 6), tuple(game.engine._numeric_stat(vehicle.object_id, k)
+                                      for k in ("power", "toughness")))
+        self.replay(game, load=True)
+
+    def test_countered_crew_retains_only_its_actual_payment_grant(self):
+        game = self.session(702122618)
+        vehicle = self.add(game.engine, "Cultivator's Caravan")
+        pilot = self.add(game.engine, "Canyon Vaulter")
+        stifle = self.add(game.engine, "Stifle", seat="B", zone="hand")
+        self.prepare(game)
+        game.state.players["B"].mana_pool.update({"U": 1})
+        self.checkpoint(game)
+        self._pay_contributors(game, vehicle, "crew", [pilot])
+        activation, grant = game.state.stack
+        self.assertEqual(pilot.object_id, grant.source_object_id)
+        self.cast(game, "B", stifle, [activation.ref])
+        self.assertIsNone(self.resolve(game))
+        live = game.state.cards[vehicle.object_id]
+        self.assertNotIn("creature", game.engine._type_parts(game.engine._effective_card_data(live)["type_line"])[0])
+        self.assertIn("flying", game.engine._combat_keywords(live))
+        self.replay(game, load=True)
+
+    def test_copying_crew_is_not_payment_but_copying_the_contribution_repeats_the_grant(self):
+        for copy_grant in (False, True):
+            with self.subTest(copy_grant=copy_grant):
+                game = self.session(702122620 + copy_grant)
+                vehicle = self.add(game.engine, "Cultivator's Caravan")
+                pilot = self.add(game.engine, "Veteran Motorist")
+                copier = self.add(game.engine, "Lithoform Engine")
+                scenario.prepare_checkpoint(self, game, vehicle, pilot, copier, mana={"C": 2})
+                self._pay_contributors(game, vehicle, "crew", [pilot])
+                activation, grant = game.state.stack
+                original = grant if copy_grant else activation
+                self.until(game, lambda s: s.state.priority_player == "A")
+                action, = [a for a in self.offers(game, copier)
+                           if original.ref in json.dumps(a.get("target_schema") or {})]
+                scenario.accepted_action(self, game.act, "pilot:A", {
+                    "action_id": action["id"], "targets": [original.ref], "pay": "auto",
+                })
+                self.until(game, lambda s: s.state.stack[-1].context.get("copied_from_stack") == original.ref)
+                copied = game.state.stack[-1]
+                self.assertEqual(original.source_object_id, copied.source_object_id)
+                if copy_grant:
+                    self.assertEqual(grant.context["power_cost_event_id"], copied.context["power_cost_event_id"])
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(1, sum(e.code == "cost.crew" for e in game.state.events))
+                expected = 7 if copy_grant else 6
+                self.assertEqual((expected, expected), tuple(game.engine._numeric_stat(vehicle.object_id, k)
+                                                              for k in ("power", "toughness")))
+                self.replay(game, load=True)
+
+    def test_paid_trigger_and_opposing_tap_observer_resolve_in_apnap_order(self):
+        game = self.session(702122624)
+        vehicle = self.add(game.engine, "Cultivator's Caravan")
+        pilot = self.add(game.engine, "Canyon Vaulter")
+        observer = self.add(game.engine, "Verity Circle", seat="B")
+        blink = self.add(game.engine, "Cloudshift", zone="hand")
+        incarnation = pilot.logical_object_id
+        scenario.prepare_checkpoint(self, game, vehicle, pilot, observer, blink, mana={"W": 1})
+        self._pay_contributors(game, vehicle, "crew", [pilot])
+        self.assertEqual([vehicle.object_id, pilot.object_id, observer.object_id],
+                         [item.source_object_id for item in game.state.stack])
+        self.cast(game, "A", blink, [pilot.ref])
+        choice = self.resolve(game)
+        self.assertEqual(("semantic.choice", ["B"]), (choice.kind, choice.actors))
+        self.assertNotEqual(incarnation, game.state.cards[pilot.object_id].logical_object_id)
+        game = self.replay(game, load=True)
+        scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "choose", "choice": "decline"})
+        self.assertIsNone(self.resolve(game))
+        self.assertIn("flying", game.engine._combat_keywords(game.state.cards[vehicle.object_id]))
+        self.replay(game, load=True)
+
+    def test_power_cost_receipts_and_hidden_contributors_stay_out_of_public_views(self):
+        for kind, name in (("crew", "Cultivator's Caravan"), ("saddle", "Brightfield Glider")):
+            with self.subTest(kind=kind):
+                game = self.session(702122790 + (kind == "saddle"))
+                paid = self.add(game.engine, name)
+                member = self.add(game.engine, "Canyon Vaulter")
+                hidden = self.add(game.engine, "Canyon Vaulter", zone="hand", seat="C", ref="hidden-contributor")
+                scenario.prepare_checkpoint(self, game, paid, member)
+                offered, = [row for row in self.offers(game, paid)
+                            if any(x["k"] == kind for x in row["cost_summary"].get("choose_cost", ()))]
+                before = authoritative_state_hash(game.state)
+                for actor, payer in (("pilot:C", member), ("pilot:A", hidden)):
+                    scenario.rejected_action(self, game.act, actor, {
+                        "action_id": offered["id"], "cost_cards": [payer.ref],
+                    })
+                    self.assertEqual(before, authoritative_state_hash(game.state))
+
+                self._pay_contributors(game, paid, kind, [member])
+                activation, grant = game.state.stack
+                self.assertEqual("activated_ability", activation.kind)
+                self.assertEqual(member.object_id, grant.source_object_id)
+                receipt, = [row for row in game.state.events
+                            if row.event_id == grant.context["power_cost_event_id"]]
+                self.assertEqual("cost." + kind, receipt.code)
+                self.assertEqual([member.ref], list(receipt.details["objects"]))
+                signature, = receipt.details["contributor_receipts"]
+                self.assertEqual(64, len(signature))
+
+                def check_viewers(current):
+                    for viewer in ("pilot:A", "pilot:B", "pilot:C", "pilot:D", "spectator"):
+                        packet = json.dumps(current.packet(viewer, full=True))
+                        self.assertEqual(viewer == "pilot:C", hidden.ref in packet, viewer)
+                        self.assertFalse("contributor_receipts" in packet or signature in packet, viewer)
+                    self.assertTrue(current.state.cards[member.object_id].tapped)
+                    self.assertEqual("hand", current.state.cards[hidden.object_id].zone)
+
+                check_viewers(game)
+                game = self.replay(game, load=True)
+                check_viewers(game)
+                self.assertIsNone(self.resolve(game))
+                self.assertIn("flying", game.engine._combat_keywords(game.state.cards[paid.object_id]))
+                check_viewers(game)
+                self.replay(game, load=True)
+
+    def test_power_cost_published_receipt_fault_and_redirected_grant(self):
+        from record_event_assertions import assert_standard_event_pages
+        from quorune import crew
+        from quorune.errors import GameRuleError
+        from quorune.projection import StateProjector
+        from quorune.rules import crew_capability_shapes as shapes
+
+        for kind, name in (("crew", "Cultivator's Caravan"), ("saddle", "Brightfield Glider")):
+            with self.subTest(kind=kind):
+                game = self.session(702122791 + (kind == "saddle"))
+                paid = self.add(game.engine, name)
+                other = self.add(game.engine, name, ref="unpaid-twin")
+                pilot = self.add(game.engine, "Canyon Vaulter")
+                hidden = self.add(game.engine, "Reckless Velocitaur", zone="hand", seat="C", ref="private-payer")
+                scenario.prepare_checkpoint(self, game, pilot, paid)
+                action, = [a for a in self.offers(game, paid)
+                           if any(c["k"] == kind for c in a.get("cost_summary", {}).get("choose_cost", ()))]
+                command = {"action_id": action["id"], "cost_cards": [pilot.ref]}
+                publish = crew.PowerTapOccurrence.publish
+                partial = []
+
+                def interrupt(occurrence, host):
+                    published = publish(occurrence, host)
+                    event, = [e for e in host.state.events if e.event_id == published.event_id]
+                    receipt, = event.details["contributor_receipts"]
+                    partial.append((host.state.cards[pilot.object_id].tapped, event.code, receipt))
+                    raise GameRuleError("Fault after payer receipt")
+
+                def views(current):
+                    projector = StateProjector(current.engine.card_db, current.state)
+                    pages = {}
+                    for viewer in ("pilot:A", "pilot:B", "pilot:C", "pilot:D", "spectator"):
+                        page = projector.event_page(viewer, newest=True)
+                        packet = json.dumps(current.packet(viewer, full=True))
+                        self.assertEqual(viewer == "pilot:C", json.dumps(hidden.ref) in packet)
+                        self.assertNotIn(json.dumps(hidden.ref), json.dumps(page))
+                        for token in ("contributor_receipts", *(row[2] for row in partial)):
+                            self.assertNotIn(token, packet)
+                            self.assertNotIn(token, json.dumps(page))
+                        pages[viewer] = page
+                    return pages
+
+                before = authoritative_state_hash(game.state)
+                pages = views(game)
+                with patch.object(crew.PowerTapOccurrence, "publish", interrupt):
+                    scenario.rejected_action(self, game.act, "pilot:A", command)
+                (tapped, code, signature), = partial
+                self.assertEqual((True, "cost." + kind, 64), (tapped, code, len(signature)))
+                self.assertEqual(before, authoritative_state_hash(game.state))
+                self.assertEqual(pages, views(game))
+                self.assertFalse(game.state.cards[pilot.object_id].tapped)
+                self.assertFalse(game.state.stack)
+                self.assertFalse(any(e.code == code for e in game.state.events))
+                restored = self.replay(game, load=True)
+                assert_standard_event_pages(self, game, restored, views(restored))
+                scenario.accepted_action(self, game.act, "pilot:A", command)
+                event, = [e for e in game.state.events if e.code == code]
+                self.assertEqual([signature], list(event.details["contributor_receipts"]))
+                activation, grant = game.state.stack
+                self.assertEqual(("activated_ability", pilot.object_id), (activation.kind, grant.source_object_id))
+                program = game.engine.semantics.get(grant.semantic_key)
+                minimum = shapes.contributor_bonus_runtime_dependencies
+                required = minimum(program)
+
+                def check_minimum():
+                    self.assertCountEqual(program.capability_dependencies, minimum(program),
+                                          "payment supplier missing")
+
+                check_minimum()
+                owner = "activation." + kind + ".fixed_power"
+                self.assertIn(owner, required)
+                derive = shapes.contributor_bonus_dependencies
+
+                def omit(**kwargs):
+                    return tuple(key for key in derive(**kwargs) if key != owner)
+
+                with patch.object(shapes, "contributor_bonus_dependencies", omit):
+                    self.assertEqual(tuple(key for key in required if key != owner), minimum(program))
+                    with self.assertRaisesRegex(AssertionError, "payment supplier missing"):
+                        check_minimum()
+                self.assertEqual(required, minimum(program))
+                mutant = self.replay(game, load=True)
+                views(game)
+                assert_standard_event_pages(self, game, mutant, views(mutant))
+
+                def grants(current):
+                    return tuple("flying" in current.engine._combat_keywords(current.state.cards[c.object_id])
+                                 for c in (paid, other))
+
+                def check(current):
+                    self.assertTrue(current.state.cards[pilot.object_id].tapped)
+                    self.assertEqual((True, False), grants(current), "grant followed unpaid twin")
+
+                self.assertEqual((False, False), grants(game))
+                self.assertIsNone(self.resolve(game))
+                check(game)
+                restored = self.replay(game, load=True)
+                check(restored)
+                views(game)
+                assert_standard_event_pages(self, game, restored, views(restored))
+                recipient = crew.validated_power_cost_recipient
+
+                def redirect(host, item):
+                    self.assertEqual(paid.ref, recipient(host, item)["reference"])
+                    return {"reference": other.ref, "logical_object_id": other.logical_object_id}
+
+                with patch.object(crew, "validated_power_cost_recipient", side_effect=redirect) as redirected:
+                    self.assertIsNone(self.resolve(mutant))
+                    redirected.assert_called()
+                self.assertEqual((False, True), grants(mutant))
+                with self.assertRaisesRegex(AssertionError, "grant followed unpaid twin"):
+                    check(mutant)
+
+    def test_power_cost_reference_rejects_swapped_permanent_payer_and_unrelated_taps(self):
+        from copy import deepcopy
+        from quorune.event_counter_reference import POWER_COST_PERMANENT, resolve_sealed_event_object_value
+        from quorune.errors import GameRuleError
+        from quorune.saddle import SaddlePayment
+
+        for kind, name in (("crew", "Cultivator's Caravan"), ("saddle", "Brightfield Glider")):
+            with self.subTest(kind=kind):
+                game = self.session(702122622 + (kind == "saddle"))
+                paid = self.add(game.engine, name)
+                other = self.add(game.engine, name, ref="also-eligible")
+                pilot = self.add(game.engine, "Canyon Vaulter")
+                bystander = self.add(game.engine, "Generic Bound Body")
+                scenario.prepare_checkpoint(self, game, pilot, paid)
+                self._pay_contributors(game, paid, kind, [pilot])
+                activation, grant = game.state.stack
+                context = grant.context
+                receipt = next(e for e in game.state.events if e.event_id == context["power_cost_event_id"])
+                self.assertEqual("cost." + kind, receipt.code)
+                self.assertEqual(1, len(receipt.details["contributor_receipts"]))
+                if kind == "saddle":
+                    fact, = SaddlePayment.from_event(receipt)
+                    self.assertEqual((paid.ref, pilot.ref), (fact.source_ref, fact.payer_ref))
+                    for bad in (None, [], [True], ["not-a-receipt"], ["f" * 64, "e" * 64]):
+                        with self.assertRaises(GameRuleError):
+                            SaddlePayment.from_event(replace(deepcopy(receipt), details={
+                                **receipt.details, "contributor_receipts": bad,
+                            }))
+                def recipient(item):
+                    return resolve_sealed_event_object_value(game.engine, item, POWER_COST_PERMANENT)
+
+                self.assertEqual((True, paid.ref), recipient(grant))
+                before = authoritative_state_hash(game.state)
+                for changes in (
+                    {"power_cost_permanent": {"reference": other.ref, "logical_object_id": other.logical_object_id}},
+                    {"power_cost_permanent": {"reference": paid.ref, "logical_object_id": other.logical_object_id}},
+                    {"card_object_identity": bystander.logical_object_id},
+                    {"source_logical_object_id": bystander.logical_object_id},
+                    {"card": bystander.ref},
+                    {"card_object_id": bystander.object_id},
+                    {"power_cost_event_id": True},
+                    {"power_cost_event_id": receipt.event_id + 1},
+                    {"power_cost_kind": "saddle" if kind == "crew" else "crew"},
+                    {"power_cost_kind": "tap"},
+                    {"power_cost_actor": "B"},
+                    {"controller": "B", "main_phase_power_cost": False},
+                    {"main_phase_power_cost": False},
+                ):
+                    with self.assertRaises(ValueError):
+                        recipient(replace(grant, context={**context, **changes}))
+                for key in ("power_cost_kind", "card_object_identity", "power_cost_event_id", "power_cost_permanent"):
+                    with self.assertRaises(ValueError):
+                        recipient(replace(grant, context={k: v for k, v in context.items() if k != key}))
+                with self.assertRaises(ValueError):
+                    recipient(replace(grant, source_object_id=bystander.object_id, context={
+                        **context, "card": bystander.ref, "card_object_id": bystander.object_id,
+                        "card_object_identity": bystander.logical_object_id,
+                    }))
+                with self.assertRaises(ValueError):
+                    recipient(replace(activation, context=context, source_object_id=pilot.object_id))
+                self.assertEqual(before, authoritative_state_hash(game.state))
+                self.assertIsNone(self.resolve(game))
+                self.assertIn("flying", game.engine._combat_keywords(game.state.cards[paid.object_id]))
+                self.assertNotIn("flying", game.engine._combat_keywords(game.state.cards[other.object_id]))
+                self.replay(game, load=True)
+
+    def test_saddle_grant_cannot_follow_a_returned_mount(self):
+        game = self.session(702122613)
+        mount = self.add(game.engine, "Brightfield Glider")
+        payer = self.add(game.engine, "Reckless Velocitaur")
+        blink = self.add(game.engine, "Cloudshift", zone="hand")
+        old = mount.logical_object_id
+        scenario.prepare_checkpoint(self, game, mount, payer, mana={"W": 1})
+        self._pay_contributors(game, mount, "saddle", [payer])
+        self.assertEqual(2, len(game.state.stack))
+        self.cast(game, "A", blink, [mount.ref])
+        self.assertIsNone(self.resolve(game))
+        returned = game.state.cards[mount.object_id]
+        self.assertNotEqual(old, returned.logical_object_id)
+        self.assertEqual("battlefield", returned.zone)
+        self.assertFalse(is_saddled(returned))
+        self.assertEqual(1, game.engine._numeric_stat(returned.object_id, "power"))
+        self.assertNotIn("trample", game.engine._combat_keywords(returned))
+        self.replay(game, load=True)
+
+    def test_untapped_contributor_can_pay_again_without_redirecting_the_first_grant(self):
+        game = self.session(702122614)
+        first = self.add(game.engine, "Cultivator's Caravan")
+        second = self.add(game.engine, "Cultivator's Caravan", ref="other-vehicle")
+        payer = self.add(game.engine, "Gearshift Ace")
+        helper = self.add(game.engine, "Generic Bound Body")
+        growth = self.add(game.engine, "Generic Bound Growth", zone="hand")
+        scenario.prepare_checkpoint(self, game, first, payer, mana={"G": 1})
+        self._pay_contributors(game, first, "crew", [payer, helper])
+        self.cast(game, "A", growth, [payer.ref])
+        self.until(game, lambda s: len(s.state.stack) == 2 and s.state.priority_player == "A")
+        self.assertFalse(game.state.cards[payer.object_id].tapped)
+        self._pay_contributors(game, second, "crew", [payer])
+        self.assertEqual(4, len(game.state.stack))
+        self.assertEqual([first.ref, second.ref], [row.context["power_cost_permanent"]["reference"]
+                         for row in game.state.stack if row.source_object_id == payer.object_id])
+        self.until(game, lambda s: len(s.state.stack) == 2)
+        self.assertIn("first strike", game.engine._combat_keywords(game.state.cards[second.object_id]))
+        self.assertNotIn("first strike", game.engine._combat_keywords(game.state.cards[first.object_id]))
+        self.assertIsNone(self.resolve(game))
+        self.assertIn("first strike", game.engine._combat_keywords(game.state.cards[first.object_id]))
+        self.replay(game, load=True)
+
+    def test_contributor_crew_uses_original_shared_main_phase_and_paid_identity(self):
+        from quorune.crew import validated_power_cost_recipient
+        from quorune.rules.team_combat import TeamCombat
+
+        for profile, opposing in (("two_headed_giant", "B"), ("archenemy", "D")):
+            for active in ("A", opposing):
+                with self.subTest(profile=profile, active=active):
+                    game = self.session(702122640)
+                    engine = game.engine
+                    vehicle = self.add(engine, "Cultivator's Caravan", seat="C")
+                    pilot = self.add(engine, "Canyon Vaulter", seat="C")
+                    game.state.config.format_name = profile
+                    if profile == "two_headed_giant":
+                        game.state.config.giant_teams = dict(zip("ABCD", "xyxy"))
+                    else:
+                        game.state.config.archenemy_seat = "D"
+                    scenario.prepare_checkpoint(self, game, pilot, vehicle, actor="A", active=active)
+                    self.assertIn("C", game.state.pending_decision.actors)
+                    self.assertEqual(active == "A", "C" in TeamCombat.turn_members(game.state, active))
+                    actions = game.packet("pilot:C", full=True)["decision"]["ctx"]["legal"]["actions"]
+                    offer, = [a for a in actions if a["id"].startswith(f"activate:{vehicle.ref}:")
+                              and any(c["k"] == "crew" for c in a.get("cost_summary", {}).get("choose_cost", ()))]
+                    scenario.accepted_action(self, game.act, "pilot:C", {
+                        "action_id": offer["id"], "cost_cards": [pilot.ref],
+                    })
+                    self.assertTrue(game.state.cards[pilot.object_id].tapped)
+                    activation, *grants = game.state.stack
+                    self.assertEqual(("C", vehicle.object_id), (activation.controller, activation.source_object_id))
+                    self.assertEqual(int(active == "A"), len(grants))
+                    if grants:
+                        grant, = grants
+                        facts = grant.context
+                        self.assertEqual(("A", "C", "C", "C", pilot.object_id), (
+                            facts["active_player"], facts["power_cost_actor"], facts["controller"],
+                            grant.controller, grant.source_object_id,
+                        ))
+                        self.assertIs(facts["main_phase_power_cost"], True)
+                        expected = {"reference": vehicle.ref, "logical_object_id": vehicle.logical_object_id}
+                        self.assertEqual(expected, validated_power_cost_recipient(engine, grant))
+                        for change in ({"main_phase_power_cost": False}, {"main_phase_power_cost": 1},
+                                       {"controller": "A"}, {"power_cost_actor": "A"}):
+                            with self.assertRaises(ValueError):
+                                validated_power_cost_recipient(engine, replace(grant, context={**facts, **change}))
+                        # A copy can outlive the original contributor's controller.
+                        # The copy still refers to the original turn and payment.
+                        if profile == "archenemy":
+                            from copy import deepcopy
+                            departed = deepcopy(game.state)
+                            departed.players["C"].in_game = False
+                            self.assertNotIn("C", TeamCombat.turn_members(departed, "A"))
+                            copy = replace(grant, controller="B", kind="triggered_ability_copy",
+                                           context={**facts, "copied_from_stack": grant.ref})
+                            self.assertEqual(expected, validated_power_cost_recipient(
+                                SimpleNamespace(state=departed, semantics=engine.semantics), copy,
+                            ))
+                    self.assertIsNone(self.resolve(game))
+                    live = game.state.cards[vehicle.object_id]
+                    self.assertIn("creature", engine._type_parts(engine._effective_card_data(live)["type_line"])[0])
+                    self.assertEqual(active == "A", "flying" in engine._combat_keywords(live))
+
+    def test_shared_power_cost_snapshot_uses_current_controller_and_rejects_false_windows(self):
+        from quorune.crew import PowerTapOccurrence, _power_cost_main_phase_members, prepare_crew_cost
+
+        game = self.session(702122641)
+        vehicle = self.add(game.engine, "Cultivator's Caravan")
+        pilot = self.add(game.engine, "Canyon Vaulter")
+        plan = prepare_crew_cost(game.engine, seat="A", source=vehicle, threshold=3,
+                                 response={"cost_cards": [pilot.ref]})
+        state = game.state
+        state.config.format_name = "archenemy_commander"
+        state.config.archenemy_seat = "D"
+        state.active_player = "A"
+        for phase in ("precombat_main", "postcombat_main"):
+            state.phase = phase
+            self.assertEqual(frozenset("ABC"), _power_cost_main_phase_members(state))
+        # Isolate the identity projection after tap-driven control synchronization.
+        payment = PowerTapOccurrence(plan, vehicle.ref, 1, _power_cost_main_phase_members(state))
+        for seat in ("C", "D"):
+            current = replace(pilot, controller=seat, tapped=True)
+            view = SimpleNamespace(cards={pilot.object_id: current})
+            facts = payment.context_for(current, view)
+            self.assertEqual("A", facts["power_cost_actor"])
+            self.assertIs(facts["main_phase_power_cost"], seat == "C")
+        state.players["A"].in_game = False
+        self.assertEqual(frozenset("BC"), _power_cost_main_phase_members(state))
+        state.phase = "combat"
+        self.assertFalse(_power_cost_main_phase_members(state))
+        state.phase = "precombat_main"
+        for bad in ("unknown", None):
+            state.active_player = bad
+            self.assertFalse(_power_cost_main_phase_members(state))
+
+    def test_main_phase_contributors_exclude_opposing_turn_and_own_combat(self):
+        for window in ("opposing_main", "own_combat", "second_main"):
+            with self.subTest(window=window):
+                game = self.session(702122615)
+                vehicle = self.add(game.engine, "Cultivator's Caravan")
+                vaulter = self.add(game.engine, "Canyon Vaulter")
+                ordinary = self.add(game.engine, "Speedway Fanatic")
+                scenario.prepare_checkpoint(self, game, vehicle, vaulter, ordinary,
+                                            active="B" if window == "opposing_main" else "A")
+                if window != "opposing_main":
+                    phase = "combat" if window == "own_combat" else "postcombat_main"
+                    self.until(game, lambda s: s.state.phase == phase and s.state.priority_player == "A"
+                               and s.state.pending_decision.kind == "priority")
+                self._pay_contributors(game, vehicle, "crew", [vaulter, ordinary])
+                if window == "second_main":
+                    self.assertEqual("trigger.order", game.state.pending_decision.kind)
+                    self.until(game, lambda s: len(s.state.stack) == 3)
+                else:
+                    self.assertEqual([vehicle.object_id, ordinary.object_id], [i.source_object_id for i in game.state.stack])
+                self.assertIsNone(self.resolve(game))
+                keywords = game.engine._combat_keywords(game.state.cards[vehicle.object_id])
+                self.assertIn("haste", keywords)
+                self.assertEqual(window == "second_main", "flying" in keywords)
+                self.replay(game, load=True)
+
+    def test_contributor_payment_ignores_an_ordinary_tap_and_wrong_cost_subtype(self):
+        from quorune.crew import commit_crew_cost, prepare_crew_cost
+        from quorune.tap_state import set_permanent_tapped
+
+        game = self.session(702122616)
+        engine = game.engine
+        source = self.add(engine, "Generic Bound Body")
+        payer = self.add(engine, "Canyon Vaulter")
+        scenario.prepare_checkpoint(self, game, payer)
+        set_permanent_tapped(engine, payer.ref, actor="A", tapped=True, reason="Crew 3 activation cost")
+        self.assertFalse(game.state.pending_trigger_batches)
+        set_permanent_tapped(engine, payer.ref, actor="A", tapped=False, reason="untap")
+        plan = prepare_crew_cost(engine, seat="A", source=source, threshold=3,
+                                 response={"cost_cards": [payer.ref]})
+        commit_crew_cost(engine, plan)
+        self.assertTrue(game.state.cards[payer.object_id].tapped)
+        self.assertFalse(game.state.pending_trigger_batches)
+        self.assertFalse(game.state.stack)
+
+    def test_contributor_authority_and_paid_reference_cannot_be_omitted_or_retargeted(self):
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from copy import deepcopy
+        from capability_evidence_support import build_verified_capability_registry
+        from scripts.update_capability_evidence import discover_tests
+        from quorune.rules.crew_capability_shapes import CONTRIBUTOR_BONUS_CAPABILITY, contributor_bonus_runtime_dependencies
+
+        game = self.session(702122617)
+        raw, declarations = getattr(self, "registry_inputs", None) or (
+            read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json"), None)
+        discovered = set(discover_tests(ROOT).values())
+
+        def verified(data):
+            return build_verified_capability_registry(
+                data, declaration_source=declarations, discovered_test_ids=discovered,
+            )
+
+        baseline = verified(raw)
+        self.assertEqual((self.registry.fingerprint, self.registry.evidence_fingerprint),
+                         (baseline.fingerprint, baseline.evidence_fingerprint))
+        mutated = deepcopy(raw)
+        matching = [r for r in mutated["capabilities"] if r["id"] == CONTRIBUTOR_BONUS_CAPABILITY]
+        self.assertEqual(1, len(matching), "Requires an independently reviewed contributor declaration")
+        owner, = matching
+        self.assertEqual("trusted", owner["status"])
+        owner.update(status="blocked", blockers=["Withheld contributor authority"])
+        denied = verified(mutated)
+        self.assertNotEqual(denied.fingerprint, baseline.fingerprint)
+        self.assertNotEqual(denied.evidence_fingerprint, baseline.evidence_fingerprint)
+        for title, oid in self._contributors:
+            with self.subTest(oracle_id=oid):
+                member = self.add(game.engine, title)
+                self.assert_closed(game, member)
+                program, = [p for p in game.engine.semantics.programs_for_oracle(oid)
+                            if CONTRIBUTOR_BONUS_CAPABILITY in p.capability_dependencies]
+                self.assertTrue(bind_semantic_program_runtime(
+                    program, capability_registry=baseline, profile="commander_review",
+                )["strict"])
+                denied_closure = denied.closure(program.capability_dependencies, profile="commander_review").to_dict()
+                self.assertIn("status:" + CONTRIBUTOR_BONUS_CAPABILITY + ":blocked", denied_closure["blockers"])
+                if program.trust_level == "trusted":
+                    with self.assertRaisesRegex(ValueError, "trusted unblocked"):
+                        replace(program, capability_closure=denied_closure)
+                rebound = replace(program, trust_level="provisional", capability_closure=denied_closure)
+                report = bind_semantic_program_runtime(rebound, capability_registry=denied, profile="commander_review")
+                self.assertFalse(report["strict"])
+                self.assertIn("capability:closure_untrusted", report["blockers"])
+                self.assertNotIn("capability:closure_binding_mismatch", report["blockers"])
+                self.assertEqual(denied_closure, report["capability_closure"])
+                effect, = program.effects
+                for mutant in (replace(program, event="vehicle.crewed"), replace(program, event_condition=None),
+                               replace(program, effects=({**effect, "card": "$source.zone_object"},)),
+                               replace(program, effects=({**effect, "power": True},))):
+                    with self.assertRaises(ValueError):
+                        contributor_bonus_runtime_dependencies(mutant)
+                    self.assertFalse(bind_semantic_program_runtime(
+                        mutant, capability_registry=self.registry, profile="commander_review",
+                    )["strict"])
+
+    def test_shared_saddle_partner_first_main_offer_payment_and_occupied_stack(self):
+        from quorune.errors import GameRuleError
+        from quorune.rules.activation.availability import _activation_main_phase_timing
+        from quorune.rules.activation.proposal import validate_activation_window
+
+        for profile in ("two_headed_giant", "archenemy"):
+            with self.subTest(profile=profile):
+                game = self.session(702122642)
+                engine = game.engine
+                mount = self.add(engine, "Brightfield Glider", seat="C")
+                pilot = self.add(engine, "Reckless Velocitaur", seat="C")
+                spare = self.add(engine, "Canyon Vaulter", seat="C")
+                foreign = self.add(engine, "Generic Bound Body", seat="A")
+                game.state.config.format_name = profile
+                if profile == "two_headed_giant":
+                    game.state.config.giant_teams = dict(zip("ABCD", "xyxy"))
+                else:
+                    game.state.config.archenemy_seat = "D"
+                scenario.prepare_checkpoint(self, game, mount, pilot, spare, actor="A", active="A")
+                self.assertIn("C", game.state.pending_decision.actors)
+                ability, = [a for a in engine._activated_abilities(mount) if a.saddle_threshold is not None]
+                self.assertEqual(("precombat_main", "main", "A"),
+                                 (game.state.phase, game.state.step, game.state.active_player))
+                self.assertEqual("payable", engine._ability_availability("C", mount, ability)[0])
+                validate_activation_window(engine, "C", mount, ability)
+                self.assertFalse(_activation_main_phase_timing(
+                    engine, "C", replace(ability, saddle_threshold=None),
+                ))
+
+                def partner_offers():
+                    legal = game.packet("pilot:C", full=True)["decision"]["ctx"]["legal"]["actions"]
+                    return [a for a in legal if a["id"].startswith(f"activate:{mount.ref}:")]
+
+                offer, = partner_offers()
+                choice, = offer["cost_summary"]["choose_cost"]
+                self.assertEqual("saddle", choice["k"])
+                self.assertIn(pilot.ref, choice["legal_refs"])
+                self.assertNotIn(foreign.ref, choice["legal_refs"])
+                command = {"action_id": offer["id"], "cost_cards": [pilot.ref]}
+                before = authoritative_state_hash(game.state)
+                for principal, response in (("pilot:A", command), ("pilot:C", {**command, "cost_cards": [foreign.ref]})):
+                    self.assertFalse(game.act(principal, response).ok)
+                    self.assertEqual(before, authoritative_state_hash(game.state))
+                scenario.accepted_action(self, game.act, "pilot:C", command)
+                activation, grant = game.state.stack
+                self.assertEqual(("C", "C", "C", "A", "saddle"), (
+                    activation.controller, grant.controller, grant.context["power_cost_actor"],
+                    grant.context["active_player"], grant.context["power_cost_kind"],
+                ))
+                self.assertEqual(mount.logical_object_id, grant.context["power_cost_permanent"]["logical_object_id"])
+                self.assertTrue(game.state.cards[pilot.object_id].tapped)
+                self.assertFalse(game.state.cards[spare.object_id].tapped)
+                self.assertFalse(is_saddled(game.state.cards[mount.object_id]))
+                self.assertEqual(("unavailable", "sorcery_timing"),
+                                 engine._ability_availability("C", game.state.cards[mount.object_id], ability))
+                with self.assertRaises(GameRuleError):
+                    validate_activation_window(engine, "C", mount, ability)
+                if "C" in game.state.pending_decision.actors:
+                    self.assertFalse(partner_offers())
+                self.assertIsNone(self.resolve(game))
+                live = game.state.cards[mount.object_id]
+                self.assertTrue(is_saddled(live))
+                self.assertEqual((3, 1), tuple(engine._numeric_stat(live.object_id, k) for k in ("power", "toughness")))
+                self.assertIn("trample", engine._combat_keywords(live))
+
+    def test_shared_saddle_partner_refuses_opponent_and_premature_windows(self):
+        from quorune.errors import GameRuleError
+        from quorune.rules.activation.proposal import validate_activation_window
+
+        for profile, opposing in (("two_headed_giant", "B"), ("archenemy", "D")):
+            with self.subTest(profile=profile):
+                game = self.session(702122643)
+                engine = game.engine
+                mount = self.add(engine, "Brightfield Glider", seat="C")
+                pilot = self.add(engine, "Reckless Velocitaur", seat="C")
+                game.state.config.format_name = profile
+                if profile == "two_headed_giant":
+                    game.state.config.giant_teams = dict(zip("ABCD", "xyxy"))
+                else:
+                    game.state.config.archenemy_seat = opposing
+                scenario.prepare_checkpoint(self, game, mount, pilot, actor="A", active=opposing)
+                self.assertIn("C", game.state.pending_decision.actors)
+                ability, = [a for a in engine._activated_abilities(mount) if a.saddle_threshold is not None]
+                legal = game.packet("pilot:C", full=True)["decision"]["ctx"]["legal"]["actions"]
+                self.assertFalse(any(a["id"].startswith(f"activate:{mount.ref}:") for a in legal))
+                before = authoritative_state_hash(game.state)
+                result = game.act("pilot:C", {
+                    "action_id": f"activate:{mount.ref}:{ability.ability_id}", "cost_cards": [pilot.ref],
+                })
+                self.assertFalse(result.ok)
+                self.assertEqual(before, authoritative_state_hash(game.state))
+                self.assertFalse(game.state.cards[pilot.object_id].tapped)
+                self.assertFalse(game.state.stack)
+                for active, phase, step in ((opposing, "precombat_main", "main"),
+                                            ("A", "beginning", "draw"), ("A", "combat", "beginning_combat")):
+                    game.state.active_player, game.state.phase, game.state.step = active, phase, step
+                    self.assertEqual(("unavailable", "sorcery_timing"),
+                                     engine._ability_availability("C", mount, ability))
+                    with self.assertRaises(GameRuleError):
+                        validate_activation_window(engine, "C", mount, ability)
+                game.state.phase, game.state.step = "postcombat_main", "main"
+                self.assertEqual("payable", engine._ability_availability("C", mount, ability)[0])
+                validate_activation_window(engine, "C", mount, ability)
 
     def test_saddle_is_unavailable_on_an_opponents_main_phase(self):
         session, mount, helpers = self.fixture(70217141)
@@ -1925,3 +2635,237 @@ class SaddleNativeTests(unittest.TestCase):
                     current = session.state.cards[vehicle.object_id]
                     self.assertEqual({"artifact"}, engine._type_parts(engine._effective_card_data(current)["type_line"])[0])
                 self.replay(session, load=True)
+
+
+@bind_witness_methods(
+    SaddleNativeTests, "session", "checkpoint", "resolve", "replay", "prepare", "cast", "assert_closed",
+    "until", "offers", "_pay_contributors",
+)
+class ContributorCatalogTests(unittest.TestCase):
+    """Repeat the common contribution scenarios against the selected immutable catalog."""
+    register_fixture_cards_on_add = True
+    _contributors = SaddleNativeTests._contributors
+
+    @classmethod
+    def setUpClass(cls):
+        from common import resolve_pinned_card_db
+
+        # Keep the selected shared catalog visible to compact dependency discovery.
+        DB_PATH = resolve_pinned_card_db()
+        cls.db = CardDatabase(DB_PATH)
+        cls.addClassCleanup(cls.db.close)
+        cls.registry = load_default_capability_registry()
+        commander = "Isamaru, Hound of Konda"
+        cls.deck = DeckDefinition(
+            "Contributors",
+            [DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30)],
+            [commander],
+        )
+
+    def add(self, engine, name, **kwargs):
+        # The bystander needs two power and no Vehicle or Mount subtype.
+        # Burst untaps Gearshift Ace and raises its power from two to three.
+        support = {"Generic Bound Body": "Grizzly Bears", "Generic Bound Growth": "Burst of Strength"}
+        title = support.get(name, name)
+        self.assertIs(engine.card_db, self.db)
+        record = self.db.lookup(title, fuzzy=False)
+        self.assertEqual(title, record.name)
+        card = SaddleNativeTests.add(self, engine, title, **kwargs)
+        self.assertEqual(record.oracle_id, card.oracle_id)
+        return card
+
+    def test_contributor_payments_in_selected_catalog(self):
+        from common import resolve_pinned_card_db
+
+        self.assertEqual(resolve_pinned_card_db().resolve(), self.db.path.resolve())
+        for name, oid in self._contributors:
+            self.assertEqual(name, self.db.by_oracle_id(oid).name)
+            self.assertEqual(oid, self.db.lookup(name, fuzzy=False).oracle_id)
+        # Verity Circle is absent from compact. Its APNAP case stays in the local fixture suite.
+        for witness in (
+            SaddleNativeTests.test_contributor_authority_and_paid_reference_cannot_be_omitted_or_retargeted,
+            SaddleNativeTests.test_contributor_crew_uses_original_shared_main_phase_and_paid_identity,
+            SaddleNativeTests.test_contributor_payment_ignores_an_ordinary_tap_and_wrong_cost_subtype,
+            SaddleNativeTests.test_copying_crew_is_not_payment_but_copying_the_contribution_repeats_the_grant,
+            SaddleNativeTests.test_countered_crew_retains_only_its_actual_payment_grant,
+            SaddleNativeTests.test_main_phase_contributors_exclude_opposing_turn_and_own_combat,
+            SaddleNativeTests.test_paid_vehicle_keeps_its_grant_when_the_contributor_leaves,
+            SaddleNativeTests.test_power_cost_group_grants_only_the_paid_permanent_before_animation_and_expires,
+            SaddleNativeTests.test_power_cost_published_receipt_fault_and_redirected_grant,
+            SaddleNativeTests.test_power_cost_receipts_and_hidden_contributors_stay_out_of_public_views,
+            SaddleNativeTests.test_power_cost_reference_rejects_swapped_permanent_payer_and_unrelated_taps,
+            SaddleNativeTests.test_saddle_grant_cannot_follow_a_returned_mount,
+            SaddleNativeTests.test_shared_power_cost_snapshot_uses_current_controller_and_rejects_false_windows,
+            SaddleNativeTests.test_shared_saddle_partner_first_main_offer_payment_and_occupied_stack,
+            SaddleNativeTests.test_shared_saddle_partner_refuses_opponent_and_premature_windows,
+            SaddleNativeTests.test_untapped_contributor_can_pay_again_without_redirecting_the_first_grant,
+        ):
+            with self.subTest(witness=witness.__name__):
+                witness(self)
+
+    def test_gearshift_ace_deals_lethal_damage_before_its_blocker(self):
+        from runtime_assertion_support import assert_rejected_action_preserves_state_hash
+
+        game = self.session(702122810)
+        ace = self.add(game.engine, "Gearshift Ace")
+        self.assertEqual(self._contributors[0][1], ace.oracle_id)
+        ace.acquired_control_turn_count = -1
+        bear = self.add(game.engine, "Grizzly Bears", seat="B")
+        scenario.prepare_checkpoint(self, game, ace)
+        self.until(game, lambda g: g.state.pending_decision.kind == "combat.attackers")
+        scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "attack", "attackers": {ace.ref: "B"}})
+        self.until(game, lambda g: g.state.pending_decision.kind == "combat.blockers")
+        block = {"action_id": "block", "blocks": {bear.ref: ace.ref}}
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:C", block)
+        scenario.accepted_action(self, game.act, "pilot:B", block)
+        game = self.replay(game, load=True)
+        self.until(game, lambda g: g.state.cards[bear.object_id].zone == "graveyard")
+        self.assertTrue(game.state.combat.first_strike_step)
+        self.assertEqual(0, game.state.cards[ace.object_id].marked_damage)
+        self.until(game, lambda g: g.state.step == "end_combat")
+        self.assertEqual("battlefield", game.state.cards[ace.object_id].zone)
+        self.replay(game, load=True)
+
+    def test_speedway_fanatic_can_attack_on_the_turn_it_is_cast(self):
+        from runtime_assertion_support import assert_rejected_action_preserves_state_hash
+
+        game = self.session(702122811)
+        fanatic = self.add(game.engine, "Speedway Fanatic", zone="hand")
+        self.assertEqual(self._contributors[1][1], fanatic.oracle_id)
+        bear = self.add(game.engine, "Grizzly Bears")
+        bear.acquired_control_turn_count = game.state.players["A"].turns_begun
+        scenario.prepare_checkpoint(self, game, fanatic, mana={"C": 1, "R": 1})
+        turn = game.state.turn_sequence
+        self.cast(game, "A", fanatic)
+        self.assertIsNone(self.resolve(game))
+        self.until(game, lambda g: g.state.pending_decision.kind == "combat.attackers")
+        self.assertEqual((turn, "A"), (game.state.turn_sequence, game.state.active_player))
+        ctx = game.packet("pilot:A", full=True)["decision"]["ctx"]
+        self.assertEqual([fanatic.ref], [row["id"] for row in ctx["candidates"]])
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:A", {
+            "action_id": "attack", "attackers": {bear.ref: "B", fanatic.ref: "B"},
+        })
+        before = game.state.players["B"].life
+        game = self.replay(game, load=True)
+        scenario.accepted_action(self, game.act, "pilot:A", {
+            "action_id": "attack", "attackers": {fanatic.ref: "B"},
+        })
+        self.assertTrue(game.state.cards[fanatic.object_id].tapped)
+        self.assertFalse(game.state.cards[bear.object_id].tapped)
+        self.until(game, lambda g: g.state.step == "end_combat")
+        self.assertEqual(before - 2, game.state.players["B"].life)
+        self.replay(game, load=True)
+
+    def test_veteran_motorist_entry_scries_two_privately_and_restores_interrupted_order(self):
+        from quorune.errors import GameRuleError
+        from quorune.projection import StateProjector
+        from runtime_assertion_support import assert_rejected_action_preserves_state_hash
+
+        game = self.session(702122812)
+        motorist = self.add(game.engine, "Veteran Motorist", zone="hand")
+        self.assertEqual(self._contributors[2][1], motorist.oracle_id)
+        second = self.add(game.engine, "Grizzly Bears", zone="library", ref="private-motorist-second")
+        first = self.add(game.engine, "Cloudshift", zone="library", ref="private-motorist-first")
+        for card in (first, second):
+            card.known_to.clear()
+            card.revealed_to.clear()
+        scenario.prepare_checkpoint(self, game, motorist, mana={"R": 1, "W": 1})
+        before = list(game.state.players["A"].zones["library"])
+        self.assertEqual([second.object_id, first.object_id], before[-2:])
+        after = [first.object_id, *before[:-1]]
+        self.cast(game, "A", motorist)
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+
+        def private(current):
+            projector = StateProjector(current.engine.card_db, current.state)
+            for viewer in ("pilot:B", "pilot:C", "pilot:D", "spectator"):
+                output = json.dumps([current.packet(viewer, full=True), projector.event_page(viewer, newest=True)])
+                for card in (first, second):
+                    self.assertNotIn(card.ref, output)
+
+        def pending(current):
+            self.assertEqual("battlefield", current.state.cards[motorist.object_id].zone)
+            self.assertEqual(before, current.state.players["A"].zones["library"])
+            self.assertEqual(["A"], current.state.pending_decision.actors)
+            ctx = current.packet("pilot:A", full=True)["decision"]["ctx"]
+            self.assertEqual("scry", ctx["operation"])
+            self.assertEqual([first.ref, second.ref], [row["id"] for row in ctx["objects"]])
+            self.assertFalse(any(e.code == "library.scry" for e in current.state.events))
+            private(current)
+
+        pending(game)
+        choice = {"action_id": "choose", "cards": {"top": [second.ref], "bottom": [first.ref]}}
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B", choice)
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:A", {
+            "action_id": "choose", "cards": {"top": [first.ref], "bottom": [first.ref]},
+        })
+        dispatch = game.engine._dispatch_semantic_event
+        partial = []
+
+        def interrupt(event, context, **kwargs):
+            if event == "player.scried":
+                partial.append((context["looked_count"], list(game.state.players["A"].zones["library"])))
+                raise GameRuleError("Interrupted after scry partition")
+            return dispatch(event, context, **kwargs)
+
+        with patch.object(game.engine, "_dispatch_semantic_event", side_effect=interrupt):
+            assert_rejected_action_preserves_state_hash(self, game, "pilot:A", choice)
+        self.assertEqual([(2, after)], partial)
+        pending(game)
+        game = self.replay(game, load=True)
+        pending(game)
+        scenario.accepted_action(self, game.act, "pilot:A", choice)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(after, game.state.players["A"].zones["library"])
+        event, = [e for e in game.state.events if e.code == "library.scry"]
+        self.assertEqual(("A", 2, 1), (event.actor, event.details["count"], event.details["bottom_count"]))
+        private(game)
+        restored = self.replay(game, load=True)
+        self.assertEqual(after, restored.state.players["A"].zones["library"])
+        private(restored)
+
+    def test_departed_contributors_still_grant_their_keyword_to_the_paid_vehicle(self):
+        for index, keyword in enumerate(("first strike", "haste")):
+            name, oid = self._contributors[index]
+            with self.subTest(oracle_id=oid):
+                game = self.session(702122813 + index)
+                vehicle = self.add(game.engine, "Cultivator's Caravan")
+                payer = self.add(game.engine, name)
+                self.assertEqual(oid, payer.oracle_id)
+                helper = self.add(game.engine, "Grizzly Bears")
+                bounce = self.add(game.engine, "Unsummon", zone="hand")
+                scenario.prepare_checkpoint(self, game, vehicle, payer, mana={"U": 1})
+                self._pay_contributors(game, vehicle, "crew", [payer, helper])
+                activation, grant = game.state.stack
+                self.assertEqual((vehicle.object_id, payer.object_id),
+                                 (activation.source_object_id, grant.source_object_id))
+                initial = payer.logical_object_id
+                self.cast(game, "A", bounce, [payer.ref])
+                self.until(game, lambda g: len(g.state.stack) == 2)
+                self.assertEqual("hand", game.state.cards[payer.object_id].zone)
+                self.assertNotEqual(initial, game.state.cards[payer.object_id].logical_object_id)
+                game = self.replay(game, load=True)
+
+                def keywords():
+                    return game.engine._combat_keywords(game.state.cards[vehicle.object_id])
+
+                self.assertNotIn(keyword, keywords())
+                self.until(game, lambda g: len(g.state.stack) == 1)
+                self.assertEqual(activation.ref, game.state.stack[-1].ref)
+                self.assertIn(keyword, keywords())
+                self.assertIsNone(self.resolve(game))
+                self.assertIn(keyword, keywords())
+                # Unsummon returned the contributor to A's full hand. Discard the
+                # offered excess from the other cards before advancing to upkeep.
+                self.until(game, lambda g: g.state.pending_decision.kind == "cleanup.discard")
+                self.assertEqual(["A"], game.state.pending_decision.actors)
+                ctx = game.packet("pilot:A", full=True)["decision"]["ctx"]
+                self.assertGreater(ctx["count"], 0)
+                available = [row["id"] for row in ctx["hand"] if row["id"] != payer.ref]
+                scenario.accepted_action(self, game.act, "pilot:A", {
+                    "action_id": "discard", "cards": available[:ctx["count"]],
+                })
+                self.assertEqual("hand", game.state.cards[payer.object_id].zone)
+                self.until(game, lambda g: g.state.active_player == "B" and g.state.step == "upkeep")
+                self.assertNotIn(keyword, keywords())
+                self.replay(game, load=True)

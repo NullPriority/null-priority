@@ -1,5 +1,6 @@
 from __future__ import annotations
 from .counter_program_closure import (
+    _node_capabilities_close_program,
     _is_closed_fixed_counter_placement_program,
     _is_closed_fixed_counter_removal_program,
     _is_closed_all_counter_removal_program,
@@ -143,7 +144,7 @@ from ..rules.whole_hand_discard_shapes import is_closed_whole_hand_discard_progr
 from ..transmute import is_closed_transmute_program
 from ..rules.fixed_effect_clause_shapes import is_closed_optional_composed_effect_program
 from ..semantics import SemanticProgram, SemanticRegistry
-from ..card_programs.validation import rulings_source_hash, serialized_effect_proof
+from ..card_programs.validation import oracle_reference_token_record, rulings_source_hash, serialized_effect_proof
 from ..semantic_runtime.activated_abilities import (
     ACTIVATED_ABILITY_CATALOG_HANDLER_ID,
 )
@@ -275,6 +276,7 @@ def _generated_static_declaration(node: Any) -> bool:
         PERMANENT_ADDITIONAL_COST_COVERAGE in node.runtime_coverage
         or static_attack_declaration(node)
         or node.template_id == PRINTED_COMMANDER_ELIGIBILITY_TEMPLATE
+        or node.template_id == "variable-kicker-entry-counters-v1"
         or node.handlers
         or (node.kind == "triggered_ability" and node.event == FIXED_TRIGGERED_MANA_EVENT
             and tuple(node.capability_dependencies) in ((FIXED_TRIGGERED_MANA_CAPABILITY,), (CHOSEN_TRIGGERED_MANA_CAPABILITY,),
@@ -346,15 +348,9 @@ def _is_closed_fixed_draw_program(program: SemanticProgram) -> bool:
 def _is_closed_fixed_mill_program(program: SemanticProgram) -> bool:
     """Recognize only mandatory fixed-count single-player Mill effects."""
 
-    required = set(
-        fixed_mill_node_capabilities(
-            effects=program.effects,
-            target_schema=program.target_schema,
-            mechanic_ids=program.coverage,
-        )
-    )
-    return bool(required) and required.issubset(
-        program.capability_dependencies
+    return _node_capabilities_close_program(
+        program,
+        fixed_mill_node_capabilities,
     )
 
 
@@ -363,15 +359,9 @@ def _is_closed_fixed_library_search_program(
 ) -> bool:
     """Recognize one restrictive fixed library search to the battlefield."""
 
-    required = set(
-        fixed_library_search_node_capabilities(
-            effects=program.effects,
-            target_schema=program.target_schema,
-            mechanic_ids=program.coverage,
-        )
-    )
-    return bool(required) and required.issubset(
-        program.capability_dependencies
+    return _node_capabilities_close_program(
+        program,
+        fixed_library_search_node_capabilities,
     )
 
 
@@ -380,31 +370,9 @@ def _is_closed_fixed_type_to_hand_search_program(
 ) -> bool:
     """Recognize only the closed fixed Typecycling search instruction."""
 
-    required = set(
-        fixed_type_to_hand_search_node_capabilities(
-            effects=program.effects,
-            target_schema=program.target_schema,
-            mechanic_ids=program.coverage,
-        )
-    )
-    return bool(required) and required.issubset(
-        program.capability_dependencies
-    )
-
-
-def _node_capabilities_close_program(
-    program: SemanticProgram,
-    resolver: Any,
-) -> bool:
-    required = set(
-        resolver(
-            effects=program.effects,
-            target_schema=program.target_schema,
-            mechanic_ids=program.coverage,
-        )
-    )
-    return bool(required) and required.issubset(
-        program.capability_dependencies
+    return _node_capabilities_close_program(
+        program,
+        fixed_type_to_hand_search_node_capabilities,
     )
 
 
@@ -538,19 +506,10 @@ def _is_closed_fixed_counter_controller_effect_sequence_program(
 def _is_closed_single_explore_program(program: SemanticProgram) -> bool:
     """Recognize only one source or controlled target exploring once."""
 
-    required = set(
-        single_explore_node_capabilities(
-            effects=program.effects,
-            target_schema=program.target_schema,
-            mechanic_ids=(
-                value
-                for value in program.coverage
-                if value in {"explore", "cr-115-targets"}
-            ),
-        )
-    )
-    return bool(required) and required.issubset(
-        program.capability_dependencies
+    return _node_capabilities_close_program(
+        program,
+        single_explore_node_capabilities,
+        allowed_mechanics={"explore", "cr-115-targets"},
     )
 
 
@@ -601,19 +560,10 @@ def _is_closed_targeted_counter_program(
 ) -> bool:
     """Recognize only the reviewed direct stack-counter effect family."""
 
-    required = set(
-        targeted_counter_node_capabilities(
-            effects=program.effects,
-            target_schema=program.target_schema,
-            mechanic_ids=(
-                value
-                for value in program.coverage
-                if value in {"counter", "cr-115-targets"}
-            ),
-        )
-    )
-    return bool(required) and required.issubset(
-        program.capability_dependencies
+    return _node_capabilities_close_program(
+        program,
+        targeted_counter_node_capabilities,
+        allowed_mechanics={"counter", "cr-115-targets"},
     )
 
 
@@ -722,19 +672,10 @@ def _is_closed_fixed_player_counter_placement_program(
 ) -> bool:
     """Recognize only the reviewed fixed player-counter effect family."""
 
-    required = set(
-        fixed_player_counter_placement_node_capabilities(
-            effects=program.effects,
-            target_schema=program.target_schema,
-            mechanic_ids=(
-                value
-                for value in program.coverage
-                if value in {"cr-122-counters", "cr-115-targets"}
-            ),
-        )
-    )
-    return bool(required) and required.issubset(
-        program.capability_dependencies
+    return _node_capabilities_close_program(
+        program,
+        fixed_player_counter_placement_node_capabilities,
+        allowed_mechanics={"cr-122-counters", "cr-115-targets"},
     )
 
 
@@ -873,17 +814,10 @@ def _is_closed_self_regeneration_program(
 ) -> bool:
     """Recognize only the reviewed fixed regeneration effect family."""
 
-    required = set(
-        self_regeneration_node_capabilities(
-            effects=program.effects,
-            target_schema=program.target_schema,
-            mechanic_ids=(
-                value for value in program.coverage if value in {"regenerate", "cr-115-targets"}
-            ),
-        )
-    )
-    return bool(required) and required.issubset(
-        program.capability_dependencies
+    return _node_capabilities_close_program(
+        program,
+        self_regeneration_node_capabilities,
+        allowed_mechanics={"regenerate", "cr-115-targets"},
     )
 
 
@@ -939,28 +873,11 @@ def _is_closed_targeted_return_to_hand_program(
 ) -> bool:
     """Recognize only the reviewed direct battlefield return family."""
 
-    required = set(
-        targeted_return_to_hand_node_capabilities(
-            effects=program.effects,
-            target_schema=program.target_schema,
-            mechanic_ids=(
-                value
-                for value in program.coverage
-                if value in {"return-to-owner-hand", "cr-115-targets"}
-            ),
-        )
+    return _node_capabilities_close_program(
+        program,
+        targeted_return_to_hand_node_capabilities,
+        allowed_mechanics={"return-to-owner-hand", "cr-115-targets"},
     )
-    return bool(required) and required.issubset(
-        program.capability_dependencies
-    )
-
-
-def _is_closed_targeted_graveyard_return_program(
-    program: SemanticProgram,
-) -> bool:
-    """Recognize only the reviewed own-graveyard card return family."""
-
-    return is_closed_graveyard_return_program(program)
 
 
 def _is_closed_public_graveyard_card_exile_program(
@@ -1139,11 +1056,22 @@ def _closed_effect_recognizers():
         _is_closed_targeted_return_to_hand_program,
         is_closed_chosen_attack_turn_program,
         is_closed_upkeep_game_win_program,
-        _is_closed_targeted_graveyard_return_program,
+        is_closed_graveyard_return_program,
         _is_closed_public_graveyard_card_exile_program,
         _is_closed_fixed_public_zone_move_set_program,
         is_closed_death_exile_return_program,
         _is_closed_targeted_tap_state_program,
+        __import__("quorune.rules.opponent_exile_greatest_mv", fromlist=("is_closed_opponent_exile_greatest_mv_program",)).is_closed_opponent_exile_greatest_mv_program,
+        __import__("quorune.rules.activated_cant_be_regenerated", fromlist=("is_activated_cant_be_regenerated_program",)).is_activated_cant_be_regenerated_program,
+        lambda p: __import__("quorune.rules.reveal_hand_draw_per_match", fromlist=("reveal_hand_draw_per_match_runtime_dependencies",)).reveal_hand_draw_per_match_runtime_dependencies(p) != (),
+        lambda p: __import__("quorune.rules.each_player_draw_up_to_or_gain_life", fromlist=("each_player_draw_up_to_or_gain_life_runtime_dependencies",)).each_player_draw_up_to_or_gain_life_runtime_dependencies(p) != (),
+        lambda p: __import__("quorune.rules.tap_any_number_creatures_gain_life", fromlist=("tap_any_number_creatures_gain_life_runtime_dependencies",)).tap_any_number_creatures_gain_life_runtime_dependencies(p) != (),
+        __import__("quorune.rules.exile_self_and_nonflying_attacker", fromlist=("is_closed_exile_self_and_nonflying_attacker_program",)).is_closed_exile_self_and_nonflying_attacker_program,
+        __import__("quorune.rules.opponent_choose_lone_blocker", fromlist=("is_closed_opponent_choose_lone_blocker_program",)).is_closed_opponent_choose_lone_blocker_program,
+        __import__("quorune.rules.prevent_all_damage_loses_ability", fromlist=("is_prevent_all_damage_loses_ability_program",)).is_prevent_all_damage_loses_ability_program,
+        __import__("quorune.rules.mana_activation_limit_eot_sacrifice", fromlist=("is_mana_activation_limit_eot_sacrifice_program",)).is_mana_activation_limit_eot_sacrifice_program,
+        __import__("quorune.rules.search_opp_lib_onto_bf", fromlist=("is_closed_search_opp_lib_onto_bf_program",)).is_closed_search_opp_lib_onto_bf_program,
+        __import__("quorune.rules.search_lib_any_number_exile", fromlist=("is_closed_search_lib_any_number_exile_program",)).is_closed_search_lib_any_number_exile_program,
     )
 
 
@@ -1200,6 +1128,21 @@ def _is_closed_effect_program(program: SemanticProgram) -> bool:
         return False
     if exchange_dependencies:
         return set(exchange_dependencies) <= set(program.capability_dependencies)
+    from ..rules.defending_artifact_damage import combat_artifact_dependencies
+
+    try:
+        artifact_dependencies = combat_artifact_dependencies(program)
+    except (ValueError, TypeError):
+        return False
+    if artifact_dependencies:
+        return set(artifact_dependencies).issubset(program.capability_dependencies)
+    from ..rules.modal_command_leaves import power_damage_then_sacrifice_capabilities
+
+    pds_deps = power_damage_then_sacrifice_capabilities(
+        program.effects, program.target_schema, program.coverage
+    )
+    if pds_deps and set(pds_deps).issubset(program.capability_dependencies):
+        return True
     if direct_effect_program_is_closed(program):
         return True
     return effect_program_is_closed(program,recognizers=_closed_effect_recognizers(),
@@ -1443,6 +1386,54 @@ def _generated_registration_roster(
     return chain(related_meld_records(db, records), named_records)
 
 
+def _register_runtime_programs(
+    registry, record, provisional_programs, runtime_programs, promotable_effect_keys,
+    checked_effects, counts: dict[str, int],
+) -> None:
+    for provisional, program in zip(
+        provisional_programs,
+        runtime_programs,
+        strict=True,
+    ):
+        if registry.get(program.key) is not None:
+            counts["programs_skipped_existing"] += 1
+            continue
+        if catalog_carrier_is_shadowed(
+            record,
+            program,
+            registry.programs_for_oracle(record.oracle_id),
+        ):
+            counts["programs_skipped_existing"] += 1
+            continue
+        if _generated_runtime_program_is_shadowed(
+            program,
+            registry.programs_for_oracle(record.oracle_id),
+        ):
+            # Reviewed event handlers take precedence. Trigger program
+            # keys are author-defined, so key equality alone cannot detect
+            # that a reviewed pack already owns this event family.
+            counts["programs_skipped_existing"] += 1
+            continue
+        if program is not provisional:
+            counts["exact_programs_promoted"] += 1
+            if _has_executable_runtime_handler(program):
+                counts["runtime_handlers_promoted"] += 1
+            if (
+                program.key in promotable_effect_keys
+                and _reported_effect_is_closed(program, checked_effects)
+                and program.ability_id.startswith(
+                    ("spell:", "ability:")
+                )
+            ):
+                counts["exact_effect_programs_promoted"] += 1
+                if _is_closed_fixed_damage_program(program):
+                    counts["exact_fixed_damage_programs_promoted"] += 1
+                if _is_closed_fixed_draw_program(program):
+                    counts["exact_fixed_draw_programs_promoted"] += 1
+        registry.put(program)
+        counts["programs_generated"] += 1
+
+
 def register_generated_programs(
     db: CardDatabase,
     registry: SemanticRegistry,
@@ -1461,13 +1452,15 @@ def register_generated_programs(
     from ..oracle_ir import ORACLE_COMPILER_VERSION, compile_oracle_card
     from ..rules.named_card_copy import catalog_records as named_copy_records, is_closed_named_copy_program
 
-    generated = 0
-    skipped_existing = 0
-    promoted_runtime_handlers = 0
-    promoted_exact_programs = 0
-    promoted_exact_effect_programs = 0
-    promoted_exact_fixed_damage_programs = 0
-    promoted_exact_fixed_draw_programs = 0
+    counts = {
+        "programs_generated": 0,
+        "programs_skipped_existing": 0,
+        "runtime_handlers_promoted": 0,
+        "exact_programs_promoted": 0,
+        "exact_effect_programs_promoted": 0,
+        "exact_fixed_damage_programs_promoted": 0,
+        "exact_fixed_draw_programs_promoted": 0,
+    }
     generation_parameters = dict(
         capability_registry=capability_registry, capability_profile=capability_profile,
     )
@@ -1493,14 +1486,40 @@ def register_generated_programs(
                 trusted_mechanics=trusted_mechanics, **generation_parameters,
             )
         provisional_programs = lower_programs(trust_level=trust_level)
+        # A named token is not necessarily in a deck. Admit its printed programs
+        # through exactly the same compiler and policy before retaining the parent.
+        from ..fixed_token_production import (
+            is_oracle_reference_token, require_oracle_token_activations,
+        )
+
+        if any(is_oracle_reference_token(effect)
+               for program in provisional_programs for effect in program.effects):
+            child = oracle_reference_token_record(db)
+            if child.oracle_id == record.oracle_id:
+                raise ValueError("Recursive Oracle token reference")
+            if child.oracle_id not in cards_seen:
+                nested = register_generated_programs(
+                    db, registry, (child,), trust_level=trust_level, trusted_mechanics=trusted_mechanics,
+                    promote_exact_runtime_handlers=promote_exact_runtime_handlers,
+                    promote_exact_trigger_programs=promote_exact_trigger_programs,
+                    promote_exact_effect_programs=promote_exact_effect_programs,
+                    promote_exact_capability_declarations=promote_exact_capability_declarations,
+                    compiled_oracle_irs=compiled_oracle_irs, **generation_parameters,
+                )
+                cards_seen.add(child.oracle_id)
+                for key in counts:
+                    counts[key] += nested[key]
+            if trust_level == "trusted" or promote_exact_trigger_programs:
+                from ..card_programs.validation import canonical_program_fingerprint, program_source_is_current
+
+                require_oracle_token_activations(
+                    registry.programs_for_oracle(child.oracle_id),
+                    lambda p: p.trust_level == "trusted" and program_source_is_current(db, p)
+                    and canonical_program_fingerprint(registry, p) is not None,
+                )
         if not named_records and any(is_closed_named_copy_program(program) for program in provisional_programs):
             named_records.extend(named_copy_records(db))
         existing_programs = registry.programs_for_oracle(record.oracle_id)
-        if (not provisional_programs and not existing_programs and ir is not None
-                and capability_registry is not None and promote_exact_capability_declarations):
-            from ..card_programs.adapters import retain_rules_only_card_program
-
-            retain_rules_only_card_program(db, record, ir, registry, **generation_parameters)
         _augment_existing_activation_catalog(registry, record, existing_programs, provisional_programs)
         program_key_counts = Counter(
             program.key for program in provisional_programs
@@ -1532,61 +1551,18 @@ def register_generated_programs(
         retire_reviewed_programs(record,runtime_programs,registry,
             capability_registry=capability_registry,capability_profile=capability_profile,
             oracle_ir=ir)
-        for provisional, program in zip(
-            provisional_programs,
-            runtime_programs,
-            strict=True,
-        ):
-            if registry.get(program.key) is not None:
-                skipped_existing += 1
-                continue
-            if catalog_carrier_is_shadowed(
-                record,
-                program,
-                registry.programs_for_oracle(record.oracle_id),
-            ):
-                skipped_existing += 1
-                continue
-            if _generated_runtime_program_is_shadowed(
-                program,
-                registry.programs_for_oracle(record.oracle_id),
-            ):
-                # Reviewed event handlers take precedence. Trigger program
-                # keys are author-defined, so key equality alone cannot detect
-                # that a reviewed pack already owns this event family.
-                skipped_existing += 1
-                continue
-            if program is not provisional:
-                promoted_exact_programs += 1
-                if _has_executable_runtime_handler(program):
-                    promoted_runtime_handlers += 1
-                if (
-                    program.key in promotable_effect_keys
-                    and _reported_effect_is_closed(program, checked_effects)
-                    and program.ability_id.startswith(
-                        ("spell:", "ability:")
-                    )
-                ):
-                    promoted_exact_effect_programs += 1
-                    if _is_closed_fixed_damage_program(program):
-                        promoted_exact_fixed_damage_programs += 1
-                    if _is_closed_fixed_draw_program(program):
-                        promoted_exact_fixed_draw_programs += 1
-            registry.put(program)
-            generated += 1
+        _register_runtime_programs(
+            registry, record, provisional_programs, runtime_programs,
+            promotable_effect_keys, checked_effects, counts,
+        )
+        if ir is not None and capability_registry is not None and promote_exact_capability_declarations:
+            from ..card_programs.adapters import retain_card_form_programs
+
+            retain_card_form_programs(db, record, ir, registry, runtime_programs,
+                                      existing_programs=existing_programs, **generation_parameters)
     return {
         "cards_considered": len(cards_seen),
-        "programs_generated": generated,
-        "programs_skipped_existing": skipped_existing,
-        "runtime_handlers_promoted": promoted_runtime_handlers,
-        "exact_programs_promoted": promoted_exact_programs,
-        "exact_effect_programs_promoted": promoted_exact_effect_programs,
-        "exact_fixed_damage_programs_promoted": (
-            promoted_exact_fixed_damage_programs
-        ),
-        "exact_fixed_draw_programs_promoted": (
-            promoted_exact_fixed_draw_programs
-        ),
+        **counts,
         "trust_level": trust_level,
         "compiler_version": ORACLE_COMPILER_VERSION,
         "capability_registry_fingerprint": (

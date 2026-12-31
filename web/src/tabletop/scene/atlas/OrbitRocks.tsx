@@ -1,4 +1,5 @@
 import { useLayoutEffect, useMemo, useRef } from "react";
+import { createSeededRng as randomSource } from "../../../seededRng.ts";
 import { useFrame, useThree } from "@react-three/fiber";
 import {
   BufferGeometry, Color, DynamicDrawUsage, Float32BufferAttribute, Group,
@@ -7,22 +8,12 @@ import {
 import { screenToWorld, unprojectPoint, type BoardLayout, type Rect, type Size } from "../boardLayout";
 import type { World } from "../worlds";
 import { obstructions } from "./visitPath";
+import { useReducedMotionQuery } from "../../../reducedMotion";
+import { ease as smooth } from "./ease";
 
 type Props = { world: World; size: Size; layout: BoardLayout; perspective: boolean; enabled: boolean; reserved:readonly Rect[] };
 const tau = Math.PI * 2;
 const { sin, cos, max, min, sqrt } = Math;
-const smooth = (v: number) => {
-  const t = max(0, min(1, v));
-  return t * t * (3 - 2 * t);
-};
-
-function randomSource(seed: number) {
-  let state = seed;
-  return () => {
-    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
-    return state / 4294967296;
-  };
-}
 
 // Sculpt a closed geodesic surface. Each cut plane clips the volume, then a
 // recessed bowl and raised lip are cut into the remaining mantle. Weld the
@@ -278,7 +269,7 @@ function Belt({size,layout,perspective,enabled,reserved}:Omit<Props,"world">) {
   const time=useRef(0);
   const dirty=useRef(true);
   const burst=useRef<{start:number;last:number;duration:number;impulse:number} | undefined>(undefined);
-  const media=useMemo(()=>owner.matchMedia("(prefers-reduced-motion: reduce)"),[owner]);
+  const media=useReducedMotionQuery(owner);
 
   useLayoutEffect(()=>()=>belt.dispose(),[belt]);
   useLayoutEffect(()=>{

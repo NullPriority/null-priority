@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { request } from "./api";
+import { errorMessage, request } from "./api";
 import { useVisibleRoomPoll } from "./RoomSocial";
 
 const pollInterval = 3_000;
@@ -67,7 +67,7 @@ export function SpectatorAdmissionPanel({ gameId }: { gameId: string }) {
         : status === "approved" ? [{ ...row, status }] : []));
       refresh();
     } catch (error) {
-      setReviewProblem(error instanceof Error ? error.message : "Couldn’t review this request.");
+      setReviewProblem(errorMessage(error, "Couldn’t review this request."));
       refresh();
     } finally {
       setBusy(false);

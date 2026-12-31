@@ -13,8 +13,8 @@ from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.counter_placement_sets import SOURCE_POWER_COMBAT_TARGET_HASTE_CAPABILITY
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
 from scripts.build_test_database import build_fixture_database
+from runtime_assertion_support import assert_pilot_action_result
 
 
 NAME = "Halana and Alena, Partners"
@@ -32,11 +32,7 @@ class SourcePowerCounterHasteTests(InheritedNativeFixture, unittest.TestCase):
         native_fixture.finish_native_database(cls, database, deck_name='Source power and haste')
 
     def act(self, game, seat, command, *, accepted=True):
-        before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + seat, command)
-        self.assertEqual(accepted, result.ok, result.summary)
-        if not accepted:
-            self.assertEqual(before, authoritative_state_hash(game.state))
+        return assert_pilot_action_result(self, game, seat, command, expected_ok=accepted)
 
     def ready(self, game, source, target, *strict):
         game.state.config.semantic_policy = "trusted_only"

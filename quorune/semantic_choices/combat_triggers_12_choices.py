@@ -30,12 +30,15 @@ from .model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    intent_completion,
+    shared_require_version_actor_source_turn_seq,
 )
-from .semantic_choice_helpers_01 import shared_extract_selected_refs_0afef171 as _extract_selected_refs
+from .response_extraction import shared_extract_flat_str_choice, shared_extract_single_ref_for_keys
+from .response_ref_lists import shared_extract_selected_refs_0afef171 as _extract_selected_refs
 from ..semantic_runtime.combat_triggers_hexgold_chandra_runtime import (
     CHANDRAS_PYRELING_CAPABILITY,
     CHANDRAS_PYRELING_HANDLER_ID,
-    CHANDRAS_PYRELING_NAME,
     CHANDRAS_PYRELING_OP,
     ChandrasPyrelingIntent,
     HEXGOLD_SLASH_CAPABILITY,
@@ -45,30 +48,13 @@ from ..semantic_runtime.combat_triggers_hexgold_chandra_runtime import (
     HexgoldSlashIntent,
     legal_battlefield_creatures,
 )
-from .model import (
-    ObjectChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
-)
-from .model import automatic_preparation, intent_completion
-from .model import require_choice_version
 
 
 # === p2_b4_28_choices ===
 def _extract_player(response: Any, field_name: str) -> str:
-    if isinstance(response, Mapping):
-        for key in (field_name, "target_opponent", "opponent", "player", "value"):
-            val = response.get(key)
-            if isinstance(val, str) and val.strip():
-                return val.strip()
-        return ""
-    if isinstance(response, str):
-        return response.strip()
-    if response is None:
-        return ""
-    raise SemanticChoiceError(f"Unsupported player choice response: {type(response).__name__}")
+    return shared_extract_flat_str_choice(
+        response, (field_name, "target_opponent", "opponent", "player", "value"), strip=True
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -118,11 +104,7 @@ class EverAfterChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        require_choice_version(effect, 'p2_b4_28_version',
-                               'Unsupported p2_b4_28_version for Ever After')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_require_version_actor_source_turn_seq(effect, context, 'p2_b4_28_version', 'Unsupported p2_b4_28_version for Ever After', _current_turn_sequence)
 
         preset_targets = tuple(
             str(r) for r in (effect.get("target_refs") or ()) if r
@@ -208,11 +190,7 @@ class EverAfterChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        require_choice_version(effect, 'p2_b4_28_version',
-                               'Unsupported p2_b4_28_version for Ever After')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_require_version_actor_source_turn_seq(effect, context, 'p2_b4_28_version', 'Unsupported p2_b4_28_version for Ever After', _current_turn_sequence)
 
         selected = _extract_selected_refs(response, "target_refs")
         legal_refs = {str(c.ref) for c in legal_ever_after_targets(context, actor)}
@@ -280,11 +258,7 @@ class NascentMetamorphChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        require_choice_version(effect, 'p2_b4_28_version',
-                               'Unsupported p2_b4_28_version for Nascent Metamorph')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_require_version_actor_source_turn_seq(effect, context, 'p2_b4_28_version', 'Unsupported p2_b4_28_version for Nascent Metamorph', _current_turn_sequence)
 
         opponents = legal_opponents(context, actor)
         preset_opponent = str(effect.get("target_opponent") or "").strip()
@@ -364,11 +338,7 @@ class NascentMetamorphChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        require_choice_version(effect, 'p2_b4_28_version',
-                               'Unsupported p2_b4_28_version for Nascent Metamorph')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_require_version_actor_source_turn_seq(effect, context, 'p2_b4_28_version', 'Unsupported p2_b4_28_version for Nascent Metamorph', _current_turn_sequence)
 
         opponents = set(legal_opponents(context, actor))
         selected = _extract_player(response, "target_opponent")
@@ -395,22 +365,11 @@ P2_B4_28_CHOICE_HANDLERS = (
 
 # === p2_b6_42_choices ===
 def _extract_single_ref(response: Any, field_name: str) -> str:
-    if response is None:
-        return ""
-    if isinstance(response, str):
-        return "" if response.lower() in ("", "decline", "none") else response
-    if isinstance(response, (list, tuple)):
-        if len(response) != 1 or not isinstance(response[0], str):
-            raise SemanticChoiceError(
-                f"Expected single string ref for '{field_name}', got {response!r}"
-            )
-        return response[0]
-    if isinstance(response, Mapping):
-        for key in (field_name, "selected_refs", "refs", "value", "choice"):
-            if key in response:
-                return _extract_single_ref(response[key], field_name)
-    raise SemanticChoiceError(
-        f"Unsupported object choice response for '{field_name}': {type(response).__name__}"
+    return shared_extract_single_ref_for_keys(
+        response, field_name, ('selected_refs', 'refs', 'value', 'choice'), allow_none=True,
+        decline_tokens=('', 'decline', 'none'),
+        list_error="Expected single string ref for '{field}', got {response!r}",
+        error_template="Unsupported object choice response for '{field}': {type}",
     )
 
 

@@ -1,13 +1,10 @@
 """Exact Oracle-IR, fail-closed, official Scryfall rulings, Meteor colon fix, and P2 registry tests."""
 
 from __future__ import annotations
+from capability_registry_support import registry_without_caps
 import scenario_protocol_fixture as scenario
-from quorune.rules.capabilities import read_capability_registry_document
 
-import json
-import os
 from pathlib import Path
-import sqlite3
 import tempfile
 from types import SimpleNamespace
 import unittest
@@ -60,43 +57,17 @@ from quorune.rules.kellan_the_kid import (
 from common import resolve_pinned_card_db
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_teardown
+from session_fixture_support import all_blockers as _all_blockers, fetch_rulings
+from stub_state_support import ZoneTrackingFakeHost
+from tests.engine_card_fixture_support import make_namespace_card
 
 PINNED_DB = resolve_pinned_card_db()
 PROFILE = "commander_review"
 METEOR_NAME = "Ultimate Magic: Meteor"
 
 
-def _registry_without(base: CapabilityRegistry, *cap_ids: str) -> CapabilityRegistry:
-    removed = set(cap_ids)
-    raw = read_capability_registry_document(Path("quorune/rules/capability-registry.json"))
-    caps = raw["capabilities"]
-    if isinstance(caps, dict):
-        for cap_id in removed:
-            caps.pop(cap_id, None)
-        entries = caps.values()
-    else:
-        raw["capabilities"] = [entry for entry in caps if entry.get("id") not in removed]
-        entries = raw["capabilities"]
-    for entry in entries:
-        deps = entry.get("dependencies")
-        if deps:
-            entry["dependencies"] = [dep for dep in deps if dep not in removed]
-    stripped = CapabilityRegistry(raw)
-    stripped.mark_evidence_verified(base.evidence_fingerprint)
-    return stripped
-
-
 def _fetch_rulings(oracle_id: str) -> list[dict[str, object]]:
-    conn = sqlite3.connect(PINNED_DB)
-    conn.row_factory = sqlite3.Row
-    try:
-        rows = conn.execute(
-            "SELECT id, published_at, source, comment FROM rulings WHERE oracle_id = ? ORDER BY id",
-            (oracle_id,),
-        ).fetchall()
-        return [dict(row) for row in rows]
-    finally:
-        conn.close()
+    return fetch_rulings(PINNED_DB, oracle_id)
 
 
 def _make_card(
@@ -113,8 +84,8 @@ def _make_card(
     logical_object_id: str | None = None,
     zone_timestamp: int = 1,
 ) -> SimpleNamespace:
-    return SimpleNamespace(
-        object_id=object_id,
+    return make_namespace_card(
+        object_id,
         ref=ref,
         name=name,
         type_line=type_line,
@@ -127,16 +98,11 @@ def _make_card(
         zone_timestamp=zone_timestamp,
         phased_out=False,
         face_down=False,
-        annotations={},
+        include_annotations=True,
     )
 
 
-class _FakeHost:
-    def __init__(self, cards: list[SimpleNamespace]) -> None:
-        self.state = SimpleNamespace(cards={card.object_id: card for card in cards})
-        self.zone_removals: list[str] = []
-        self.zone_resets: list[tuple[str, str]] = []
-
+class _FakeHost(ZoneTrackingFakeHost):
     def _effective_card_data(self, card: SimpleNamespace) -> dict[str, object]:
         return {
             "name": card.name,
@@ -144,20 +110,6 @@ class _FakeHost:
             "mana_value": card.mana_value,
             "mana_cost": card.mana_cost,
         }
-
-    def _remove_from_zone(self, card: SimpleNamespace) -> None:
-        self.zone_removals.append(card.ref)
-
-    def _reset_zone_change(self, card: SimpleNamespace, destination: str) -> None:
-        self.zone_resets.append((card.ref, destination))
-
-
-def _all_blockers(ir) -> set[str]:
-    return {
-        blocker
-        for residual in ir.material_residuals
-        for blocker in residual.blockers
-    }
 
 
 def _apply_generic_reduction(cost: dict[str, int], generic_reduction: int) -> dict[str, int]:
@@ -314,7 +266,7 @@ class BilboKellanExactWireTests(unittest.TestCase):
         self.assertEqual(2, len(programs))
 
         # Fail closed when BILBO_CAP is withdrawn.
-        stripped = _registry_without(self.registry, BILBO_CAP)
+        stripped = registry_without_caps(self.registry, BILBO_CAP)
         ir_stripped = compile_oracle_card(
             rec,
             capability_registry=stripped,
@@ -368,7 +320,7 @@ class BilboKellanExactWireTests(unittest.TestCase):
         self.assertEqual(2, len(programs))
 
         # Fail closed when KELLAN_CAP is withdrawn.
-        stripped = _registry_without(self.registry, KELLAN_CAP)
+        stripped = registry_without_caps(self.registry, KELLAN_CAP)
         ir_stripped = compile_oracle_card(
             rec,
             capability_registry=stripped,

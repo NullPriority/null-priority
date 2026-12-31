@@ -1,13 +1,11 @@
 """Exact compiler wiring, fail-closed, and Scryfall ruling tests for p2-trample-men."""
 
 from __future__ import annotations
-from quorune.rules.capabilities import read_capability_registry_document
+from capability_registry_support import registry_without_caps, upsert_card_spec_registry
 
 import json
-import os
 from pathlib import Path
 import random
-import sqlite3
 import unittest
 
 from quorune.carddb import CardDatabase
@@ -21,6 +19,7 @@ from quorune.compiler.p2_wire_trample_menace import (
     UMARO_DEPS,
     UMARO_TEMPLATE,
 )
+from session_fixture_support import all_blockers as _all_blockers, fetch_rulings
 
 CAP_CRIMSON_HONOR_GUARD = "trigger.end_step.each_player_damage_unless_controls_commander"
 CAP_MOLDGRAF_MONSTROSITY = "trigger.dies.self_exile_then_return_random_creatures"
@@ -207,113 +206,23 @@ EXPECTED_RULINGS_COUNTS: dict[str, int] = {
 
 
 def _registry_with_caps(base: CapabilityRegistry) -> CapabilityRegistry:
-    raw = read_capability_registry_document(REGISTRY_PATH)
-    caps: list[dict[str, object]] = raw["capabilities"]
-    by_id = {entry["id"]: entry for entry in caps}
-
-    for _, cap_id, _, deps, _, _, _ in CARD_SPECS:
-        external_deps = [d for d in deps if d != cap_id]
-        profiles = (
-            ["commander_duel", "commander_review"]
-            if cap_id == CAP_CRIMSON_HONOR_GUARD
-            else ["traditional", "commander_duel", "commander_review"]
-        )
-        if cap_id in by_id:
-            entry = by_id[cap_id]
-            entry["status"] = "trusted"
-            entry["blockers"] = []
-            entry["dependencies"] = external_deps
-            entry["supported_profiles"] = profiles
-        else:
-            caps.append(
-                {
-                    "id": cap_id,
-                    "version": 1,
-                    "status": "trusted",
-                    "applicability": {
-                        "summary": f"P2 wire handler for {cap_id}.",
-                        "inputs": ["pinned catalog oracle text"],
-                        "outputs": ["exact typed Oracle IR node"],
-                        "exclusions": ["unmatched face text or missing capability"],
-                    },
-                    "official_rules": ["603.2"],
-                    "supported_profiles": profiles,
-                    "dependencies": external_deps,
-                    "implementation_components": [
-                        "quorune.compiler.p2_wire_trample_menace.P2_FACE_HANDLERS",
-                    ],
-                    "dependency_fail_closed_status": "passed",
-                    "dependency_fail_closed_rationale": (
-                        "Fails closed in test_p2_wire_trample_menace_all_cards_compile_exact_and_fail_closed."
-                    ),
-                    "implementation_mutation_status": "killed",
-                    "implementation_mutation_rationale": "Fails closed on mismatched text or missing capability.",
-                    "required_evidence": [
-                        "positive",
-                        "negative",
-                        "interaction",
-                        "multiplayer",
-                        "privacy",
-                        "replay",
-                    ],
-                    "positive_tests": [
-                        "test_p2_wire_trample_menace_all_cards_compile_exact_and_fail_closed"
-                    ],
-                    "negative_tests": [
-                        "test_p2_wire_trample_menace_all_cards_compile_exact_and_fail_closed"
-                    ],
-                    "interaction_tests": [
-                        "test_p2_wire_trample_menace_all_cards_compile_exact_and_fail_closed"
-                    ],
-                    "multiplayer_tests": [
-                        "test_p2_wire_trample_menace_crimson_honor_guard_and_vincent_rulings"
-                    ],
-                    "privacy_tests": [
-                        "test_p2_wire_trample_menace_all_cards_compile_exact_and_fail_closed"
-                    ],
-                    "replay_tests": [
-                        "test_p2_wire_trample_menace_all_cards_compile_exact_and_fail_closed"
-                    ],
-                    "blockers": [],
-                }
-            )
-    reg = CapabilityRegistry(raw)
-    reg.mark_evidence_verified(base.evidence_fingerprint)
-    return reg
+    return upsert_card_spec_registry(
+        CARD_SPECS,
+        registry_path=REGISTRY_PATH,
+        evidence_fingerprint=base.evidence_fingerprint,
+        implementation_components=['quorune.compiler.p2_wire_trample_menace.P2_FACE_HANDLERS'],
+        main_test='test_p2_wire_trample_menace_all_cards_compile_exact_and_fail_closed',
+        multiplayer_test='test_p2_wire_trample_menace_crimson_honor_guard_and_vincent_rulings',
+        profile_overrides={CAP_CRIMSON_HONOR_GUARD: ['commander_duel', 'commander_review']},
+    )
 
 
 def _registry_without(base: CapabilityRegistry, *cap_ids: str) -> CapabilityRegistry:
-    removed = set(cap_ids)
-    raw = read_capability_registry_document(REGISTRY_PATH)
-    raw["capabilities"] = [entry for entry in raw["capabilities"] if entry.get("id") not in removed]
-    for entry in raw["capabilities"]:
-        deps = entry.get("dependencies")
-        if deps:
-            entry["dependencies"] = [dep for dep in deps if dep not in removed]
-    stripped = CapabilityRegistry(raw)
-    stripped.mark_evidence_verified(base.evidence_fingerprint)
-    return stripped
-
-
-def _all_blockers(card_ir: object) -> set[str]:
-    return {
-        blocker
-        for residual in card_ir.material_residuals  # type: ignore[attr-defined]
-        for blocker in residual.blockers
-    }
+    return registry_without_caps(base, *cap_ids, registry_path=REGISTRY_PATH)
 
 
 def _fetch_rulings(oracle_id: str) -> list[dict[str, object]]:
-    conn = sqlite3.connect(f"file:{PINNED_DB}?mode=ro", uri=True)
-    conn.row_factory = sqlite3.Row
-    try:
-        rows = conn.execute(
-            "SELECT id, published_at, source, comment FROM rulings WHERE oracle_id = ? ORDER BY published_at, id",
-            (oracle_id,),
-        ).fetchall()
-        return [dict(row) for row in rows]
-    finally:
-        conn.close()
+    return fetch_rulings(PINNED_DB, oracle_id, read_only=True, order_by="published_at, id")
 
 
 class P2WireTrampleMenaceTests(unittest.TestCase):

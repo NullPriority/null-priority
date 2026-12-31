@@ -39,6 +39,30 @@ class ReturnPermanentToOwnerHandHandler:
         effect: Mapping[str, Any],
         context: ReadOnlyHandlerContext,
     ) -> IntentPlan:
+        from ..rules.entry_return_capability_shapes import ARTIFACT_RETURN_VERSION_FIELD
+
+        if ARTIFACT_RETURN_VERSION_FIELD in effect:
+            from .domain_intent import DomainEffectIntent
+
+            if (type(effect[ARTIFACT_RETURN_VERSION_FIELD]) is not int
+                    or effect[ARTIFACT_RETURN_VERSION_FIELD] != 1 or context.source is None):
+                raise SemanticNodeError("Artifact return needs its bound source and exact version")
+            if effect.get("card") is None:
+                if set(effect) != {"op", "card", ARTIFACT_RETURN_VERSION_FIELD} or effect["op"] != self.operation:
+                    raise SemanticNodeError("Untargeted return cannot carry a replacement or rider")
+                ref, reason, selections = None, context.default_reason, ()
+            else:
+                fields = validate_direct_target_effect(
+                    effect, context, operation=self.operation, reference_field="card",
+                    family_label="Artifact return", allow_replacement_selections=True,
+                    additional_allowed_fields=(ARTIFACT_RETURN_VERSION_FIELD,),
+                )
+                ref, reason, selections = fields.object_ref, fields.reason, fields.replacement_selections
+            bound = {"op": self.operation, "card": ref, ARTIFACT_RETURN_VERSION_FIELD: 1,
+                     "stack_ref": context.source.stack_ref, "_replacement_selections": selections}
+            return IntentPlan(operation=self.operation, handler_id=self.handler_id, intents=(
+                DomainEffectIntent(actor=context.actor, operation=self.operation, effect=bound, reason=reason),
+            ))
         if CONTROLLED_RETURN_DRAW_FIELD in effect and (
             type(effect[CONTROLLED_RETURN_DRAW_FIELD]) is not int or effect[CONTROLLED_RETURN_DRAW_FIELD] != 1
         ):
@@ -96,7 +120,6 @@ class ReturnGraveyardCardToOwnerHandHandler:
     ) -> IntentPlan:
         if effect.get('schema_version') == 2:
             from ..event_card_return import event_card_return_intent
-            from .context import SemanticNodeError
             try:
                 intent = event_card_return_intent(effect, actor=context.actor, reason=context.default_reason)
             except (ValueError, TypeError, KeyError) as exc:
@@ -108,12 +131,18 @@ class ReturnGraveyardCardToOwnerHandHandler:
             validate_graveyard_return_subtype_draw,
         )
         if SUBTYPE_DRAW_FIELD in effect:
+            # The resolver attaches the announced identity after compilation.
+            # The intent validates and freezes it separately from the printed effect.
+            descriptor = dict(effect)
+            snapshot = descriptor.pop("target_snapshot", None)
+            if "target_snapshot" in effect and snapshot is None:
+                raise SemanticNodeError("Graveyard-return target identity snapshot is malformed")
             try:
-                subtype = validate_graveyard_return_subtype_draw(effect, materialized=True)
+                subtype = validate_graveyard_return_subtype_draw(descriptor, materialized=True)
             except (ValueError, TypeError, KeyError) as exc:
                 raise SemanticNodeError(str(exc)) from exc
             fields = validate_direct_target_effect(
-                effect,
+                descriptor,
                 context,
                 operation=self.operation,
                 reference_field="card",
@@ -121,19 +150,53 @@ class ReturnGraveyardCardToOwnerHandHandler:
                 allow_replacement_selections=True,
                 additional_allowed_fields=(SUBTYPE_DRAW_FIELD,),
             )
-            return IntentPlan(
+            try:
+                intent = ReturnGraveyardCardSubtypeDrawIntent(
+                    actor=context.actor,
+                    object_ref=fields.object_ref,
+                    reason=fields.reason,
+                    replacement_selections=fields.replacement_selections,
+                    target_snapshot=snapshot,
+                    draw_if_subtype=subtype,
+                )
+            except ValueError as exc:
+                raise SemanticNodeError(str(exc)) from exc
+            return IntentPlan(operation=self.operation, handler_id=self.handler_id, intents=(intent,))
+        from ..rules.subtype_gy_return_power_life import (
+            FIELD as SUBTYPE_POWER_LIFE_FIELD,
+            ReturnGraveyardCardSubtypePowerLifeIntent,
+            validate_subtype_gy_return_power_life,
+        )
+        if SUBTYPE_POWER_LIFE_FIELD in effect:
+            descriptor = dict(effect)
+            snapshot = descriptor.pop("target_snapshot", None)
+            if "target_snapshot" in effect and snapshot is None:
+                raise SemanticNodeError("Graveyard-return target identity snapshot is malformed")
+            try:
+                subtype = validate_subtype_gy_return_power_life(descriptor, materialized=True)
+            except (ValueError, TypeError, KeyError) as exc:
+                raise SemanticNodeError(str(exc)) from exc
+            fields = validate_direct_target_effect(
+                descriptor,
+                context,
                 operation=self.operation,
-                handler_id=self.handler_id,
-                intents=(
-                    ReturnGraveyardCardSubtypeDrawIntent(
-                        actor=context.actor,
-                        object_ref=fields.object_ref,
-                        reason=fields.reason,
-                        replacement_selections=fields.replacement_selections,
-                        draw_if_subtype=subtype,
-                    ),
-                ),
+                reference_field="card",
+                family_label="Graveyard-card return",
+                allow_replacement_selections=True,
+                additional_allowed_fields=(SUBTYPE_POWER_LIFE_FIELD,),
             )
+            try:
+                intent = ReturnGraveyardCardSubtypePowerLifeIntent(
+                    actor=context.actor,
+                    object_ref=fields.object_ref,
+                    reason=fields.reason,
+                    replacement_selections=fields.replacement_selections,
+                    target_snapshot=snapshot,
+                    subtype=subtype,
+                )
+            except ValueError as exc:
+                raise SemanticNodeError(str(exc)) from exc
+            return IntentPlan(operation=self.operation, handler_id=self.handler_id, intents=(intent,))
         scope = GraveyardReturnScope.OWN
         if effect.get("schema_version") == PUBLIC_GRAVEYARD_RETURN_VERSION:
             if type(effect["schema_version"]) is not int:

@@ -2,9 +2,8 @@ from __future__ import annotations
 
 """Closed eligibility facts for conditional intrinsic entry copies."""
 
-from collections.abc import Mapping
 from dataclasses import dataclass
-import _quorune_rules_native as _native_codecs
+from .native_rules import native as _native_codecs
 
 
 ENTRY_COPY_PREDICATE_HANDLER='replacement.zone.entry-copy.v4'

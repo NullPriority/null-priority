@@ -7,6 +7,7 @@ from dataclasses import FrozenInstanceError
 from quorune.crime_model import CrimeTarget,classify_crime
 from quorune.model import TurnHistory,TurnHistoryEvent
 from native_database_fixture import native_database_teardown
+from fixture_db_support import attach_fixture_db_deck
 
 
 class CrimeClassificationTests(unittest.TestCase):
@@ -216,18 +217,13 @@ class CrimeNativeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         from common import ROOT
-        from quorune.carddb import CardDatabase
-        from quorune.deck import DeckDefinition,DeckEntry
-        from quorune.rules.capabilities import load_default_capability_registry
         from scripts.build_test_database import build_fixture_database
         cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'crime.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/activation-view-equivalence-cards.json',
             ROOT/'tests/fixtures/activation-target-view-cards.json',
             ROOT/'tests/fixtures/crime-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Crime events',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        attach_fixture_db_deck(cls, path, 'Crime events')
 
     tearDownClass = native_database_teardown()
 

@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "fixture_kind": "public_activation_condition_card_data",
-  "source": "Constructed Scryfall-compatible fixtures for typed public activation-condition tests",
+  "source": "Constructed public activation conditions and pinned Keeper cards with WotC rulings",
   "cards": [
     {
       "oracle_id": "17300000-0000-4000-8000-000000000001",
@@ -154,7 +154,244 @@
       "layout": "normal",
       "released_at": "2026-09-05",
       "legalities": {"commander": "legal"}
+    },
+    {
+      "oracle_id": "45393fba-b1cc-4db7-b7e0-3851bf421a65",
+      "name": "Keeper of the Mind",
+      "mana_cost": "{U}{U}",
+      "cmc": 2.0,
+      "type_line": "Creature — Human Wizard",
+      "oracle_text": "{U}, {T}: Choose target opponent who has at least two more cards in hand than you do as you activate this ability. Draw a card.",
+      "power": "1",
+      "toughness": "2",
+      "loyalty": null,
+      "defense": null,
+      "colors": [
+        "U"
+      ],
+      "color_identity": [
+        "U"
+      ],
+      "keywords": [],
+      "produced_mana": [],
+      "layout": "normal",
+      "released_at": "1998-06-15",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "not_legal",
+        "commander": "legal",
+        "competitivebrawl": "not_legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "not_legal",
+        "historic": "not_legal",
+        "legacy": "legal",
+        "modern": "not_legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "not_legal",
+        "pioneer": "not_legal",
+        "predh": "legal",
+        "premodern": "legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "not_legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      }
+    },
+    {
+      "oracle_id": "50ddd513-e06e-4728-b6cd-981839d0fba6",
+      "name": "Keeper of the Dead",
+      "mana_cost": "{B}{B}",
+      "cmc": 2.0,
+      "type_line": "Creature — Human Wizard",
+      "oracle_text": "{B}, {T}: Choose target opponent who has at least two fewer creature cards in their graveyard than you do as you activate this ability. Destroy target nonblack creature that player controls.",
+      "power": "1",
+      "toughness": "2",
+      "loyalty": null,
+      "defense": null,
+      "colors": [
+        "B"
+      ],
+      "color_identity": [
+        "B"
+      ],
+      "keywords": [],
+      "produced_mana": [],
+      "layout": "normal",
+      "released_at": "1998-06-15",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "not_legal",
+        "commander": "legal",
+        "competitivebrawl": "not_legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "not_legal",
+        "historic": "not_legal",
+        "legacy": "legal",
+        "modern": "not_legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "not_legal",
+        "pioneer": "not_legal",
+        "predh": "legal",
+        "premodern": "legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "not_legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      }
+    },
+    {
+      "oracle_id": "62d1300f-2b76-42b9-8e6c-f920712cd547",
+      "name": "Keeper of the Light",
+      "mana_cost": "{W}{W}",
+      "cmc": 2.0,
+      "type_line": "Creature — Human Wizard",
+      "oracle_text": "{W}, {T}: Choose target opponent who has more life than you do as you activate this ability. You gain 3 life.",
+      "power": "1",
+      "toughness": "2",
+      "loyalty": null,
+      "defense": null,
+      "colors": [
+        "W"
+      ],
+      "color_identity": [
+        "W"
+      ],
+      "keywords": [],
+      "produced_mana": [],
+      "layout": "normal",
+      "released_at": "1998-06-15",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "not_legal",
+        "commander": "legal",
+        "competitivebrawl": "not_legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "not_legal",
+        "historic": "not_legal",
+        "legacy": "legal",
+        "modern": "not_legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "legal",
+        "pioneer": "not_legal",
+        "predh": "legal",
+        "premodern": "legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "not_legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      }
+    },
+    {
+      "oracle_id": "86dcdffd-c14f-4e06-a74f-d2c727f55b1c",
+      "name": "Keeper of the Beasts",
+      "mana_cost": "{G}{G}",
+      "cmc": 2.0,
+      "type_line": "Creature — Human Wizard",
+      "oracle_text": "{G}, {T}: Choose target opponent who controls more creatures than you do as you activate this ability. Create a 2/2 green Beast creature token.",
+      "power": "1",
+      "toughness": "2",
+      "loyalty": null,
+      "defense": null,
+      "colors": [
+        "G"
+      ],
+      "color_identity": [
+        "G"
+      ],
+      "keywords": [],
+      "produced_mana": [],
+      "layout": "normal",
+      "released_at": "1998-06-15",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "not_legal",
+        "commander": "legal",
+        "competitivebrawl": "not_legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "not_legal",
+        "historic": "not_legal",
+        "legacy": "legal",
+        "modern": "not_legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "not_legal",
+        "pioneer": "not_legal",
+        "predh": "legal",
+        "premodern": "legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "not_legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      }
     }
   ],
-  "rulings": []
+  "rulings": [
+    {
+      "oracle_id": "45393fba-b1cc-4db7-b7e0-3851bf421a65",
+      "published_at": "2009-10-01",
+      "source": "wotc",
+      "comment": "A different opposing player may be targeted each time the ability is activated."
+    },
+    {
+      "oracle_id": "45393fba-b1cc-4db7-b7e0-3851bf421a65",
+      "published_at": "2009-10-01",
+      "source": "wotc",
+      "comment": "It is only necessary that the condition be true as you activate the ability. The ability will still resolve normally even if the condition is no longer true at that time."
+    },
+    {
+      "oracle_id": "50ddd513-e06e-4728-b6cd-981839d0fba6",
+      "published_at": "2009-10-01",
+      "source": "wotc",
+      "comment": "A different opposing player may be targeted each time the ability is activated."
+    },
+    {
+      "oracle_id": "50ddd513-e06e-4728-b6cd-981839d0fba6",
+      "published_at": "2009-10-01",
+      "source": "wotc",
+      "comment": "It is only necessary that the condition be true as you activate the ability. The ability will still resolve normally even if the condition is no longer true at that time."
+    },
+    {
+      "oracle_id": "62d1300f-2b76-42b9-8e6c-f920712cd547",
+      "published_at": "2009-10-01",
+      "source": "wotc",
+      "comment": "A different opposing player may be targeted each time the ability is activated."
+    },
+    {
+      "oracle_id": "62d1300f-2b76-42b9-8e6c-f920712cd547",
+      "published_at": "2009-10-01",
+      "source": "wotc",
+      "comment": "It is only necessary that the condition be true as you activate the ability. The ability will still resolve normally even if the condition is no longer true at that time."
+    },
+    {
+      "oracle_id": "86dcdffd-c14f-4e06-a74f-d2c727f55b1c",
+      "published_at": "2009-10-01",
+      "source": "wotc",
+      "comment": "A different opposing player may be targeted each time the ability is activated."
+    },
+    {
+      "oracle_id": "86dcdffd-c14f-4e06-a74f-d2c727f55b1c",
+      "published_at": "2009-10-01",
+      "source": "wotc",
+      "comment": "It is only necessary that the condition be true as you activate the ability. The ability will still resolve normally even if the condition is no longer true at that time."
+    }
+  ]
 }

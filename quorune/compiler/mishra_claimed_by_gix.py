@@ -57,7 +57,6 @@ def compile_mishra_claimed_by_gix_faces(
                 blockers=gate.blockers,
             ),
         ) if gate.blockers else ()
-        closure = gate.closure
         node = OracleNode(
             node_id=nodes[0].node_id,
             kind="triggered_ability",

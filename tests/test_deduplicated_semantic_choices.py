@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import unittest
+from types import MappingProxyType
 from unittest.mock import MagicMock
 
 from quorune.semantic_choices.bounce_exile_02_choices import (
@@ -9,6 +10,7 @@ from quorune.semantic_choices.bounce_exile_02_choices import (
 )
 from quorune.semantic_choices.bounce_exile_05_choices import (
     _extract_single_ref as single_value_ref,
+    _extract_single_value as bounce_single_value,
 )
 from quorune.semantic_choices.combat_triggers_02_choices import (
     _extract_optional_ref as optional_target_first,
@@ -28,10 +30,26 @@ from quorune.semantic_choices.damage_removal_01_choices import (
 from quorune.semantic_choices.damage_removal_11_choices import (
     _extract_single_ref as first_stripped_ref,
 )
+from quorune.semantic_choices.damage_removal_14_choices import (
+    _extract_single_value as damage_single_value,
+)
 from quorune.semantic_choices.damage_removal_16_choices import (
     _extract_optional_ref as optional_chosen_first,
+    _resolve_source_ids as resolve_damage_source_ids,
 )
 from quorune.semantic_choices.model import SemanticChoiceError
+from quorune.semantic_choices.static_control_moonlight_pirated_choices import (
+    _extract_single_ref as static_single_value,
+)
+from quorune.semantic_choices.tokens_counters_02_choices import (
+    _extract_single_value as counter_single_value,
+)
+from quorune.semantic_choices.tokens_counters_08_choices import (
+    _resolve_source_ids as resolve_counter_source_ids,
+)
+from quorune.semantic_choices.tokens_counters_14_choices import (
+    _extract_single_ref as trigger_single_value,
+)
 
 
 class SemanticResponseCodecContractTests(unittest.TestCase):
@@ -78,6 +96,29 @@ class SemanticResponseCodecContractTests(unittest.TestCase):
         with self.assertRaises(SemanticChoiceError) as caught:
             single_value_ref(["a", "b"], "pick")
         self.assertEqual(str(caught.exception), "Expected single object ref for 'pick', got ['a', 'b']")
+
+    def test_single_text_value_uses_the_first_present_alias_and_keeps_its_error(self):
+        readers = {
+            "bounce": bounce_single_value,
+            "damage": damage_single_value,
+            "static": static_single_value,
+            "counter": counter_single_value,
+            "trigger": trigger_single_value,
+        }
+        for family, reader in readers.items():
+            with self.subTest(family=family):
+                selected = ["  selected  "]
+                response = {"pick": {"values": selected}, "selected_refs": ["later"]}
+                self.assertEqual(reader(response, field_name="pick"), "  selected  ")
+                self.assertEqual(response, {
+                    "pick": {"values": ["  selected  "]}, "selected_refs": ["later"],
+                })
+                aliases = MappingProxyType({"refs": ("first",), "choice": "later"})
+                self.assertEqual(reader(aliases, "pick"), "first")
+                self.assertEqual(reader("", "pick"), "")
+                with self.assertRaises(SemanticChoiceError) as caught:
+                    reader({"pick": {"value": [False]}, "refs": ["later"]}, "pick")
+                self.assertEqual(str(caught.exception), "Expected single value for 'pick', got [False]")
 
     def test_target_alias_codec_has_its_own_key_set_and_order(self):
         response = {"target_ref": "target", "object_ref": "object", "selected_refs": ["selected"]}
@@ -289,6 +330,38 @@ class SemanticChoiceRequestPreparationTests(unittest.TestCase):
         fields = {field["name"] for row in summary["variants"] for field in row["candidate_fields"]}
         self.assertEqual(fields, {"card_ref", "action"})
         self.assertNotIn("request_not_traced", summary["review"])
+
+
+class ChoiceSourceIdentifiersContractTests(unittest.TestCase):
+    readers = (resolve_damage_source_ids, resolve_counter_source_ids)
+
+    def test_supplied_or_empty_pair_skips_current_state(self):
+        class UnreadableContext:
+            @property
+            def state(self):
+                raise AssertionError("source identifiers are already determined")
+
+        context = UnreadableContext()
+        for reader in self.readers:
+            self.assertEqual(
+                reader({"_source_ref": "explicit-ref", "_source_object_id": "explicit-id"}, context),
+                ("explicit-id", "explicit-ref"),
+            )
+            self.assertEqual(reader({}, context), ("", ""))
+
+    def test_only_missing_identifier_is_filled_by_current_card_lookup(self):
+        card = SimpleNamespace(object_id="card-id", ref="card-ref")
+        context = SimpleNamespace(state=SimpleNamespace(cards={"card-id": card}))
+        cases = (
+            ({"_source_ref": "card-ref"}, ("card-id", "card-ref")),
+            ({"_source_object_id": "card-id"}, ("card-id", "card-ref")),
+            ({"_source_ref": "departed-ref"}, ("", "departed-ref")),
+            ({"_source_object_id": "departed-id"}, ("departed-id", "")),
+        )
+        for reader in self.readers:
+            for effect, expected in cases:
+                with self.subTest(effect=effect):
+                    self.assertEqual(reader(effect, context), expected)
 
 
 if __name__ == "__main__":

@@ -7,14 +7,14 @@ from unittest.mock import patch
 import json
 import unittest
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup, bound_native_database_setup
+from native_database_fixture import bound_native_database_setup
 from optional_result_followup_fixture import OptionalResultFollowupFixture
 from quorune.compiler.source_block_defender import source_block_defender_result
 from quorune.continuous_effect_model import Layer
-from quorune.record import authoritative_state_hash
 from quorune.source_block_defender_model import SOURCE_BLOCK_DEFENDER_FIELD, SourceBlockDefenderSpec
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 class SourceBlockDefenderCompilerTests(unittest.TestCase):
@@ -73,8 +73,8 @@ class SourceBlockDefenderCompilerTests(unittest.TestCase):
                 source_block_defender_runtime_dependencies(SimpleNamespace(**{**args, **changed}))
 
 
+@bind_witness_methods(OptionalResultFollowupFixture, "finish_turn")
 class SourceBlockDefenderNativeTests(InheritedNativeFixture, unittest.TestCase):
-    finish_turn = OptionalResultFollowupFixture.finish_turn
 
     setUpClass = bound_native_database_setup(
         filename="source-block.sqlite3",
@@ -104,9 +104,7 @@ class SourceBlockDefenderNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.until(game, lambda current: current.state.pending_decision is not None
                    and current.state.pending_decision.kind == "combat.blockers")
         command = {"action_id": "block", "blocks": {source.ref: attacker.ref}}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:D", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:D", command)
         accepted = scenario.accepted_action(self, game.act, "pilot:B", command)
         self.assertEqual(1, self.trigger_count(game, source))
         return game, source, private, spell

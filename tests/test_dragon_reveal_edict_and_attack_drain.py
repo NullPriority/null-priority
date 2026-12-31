@@ -34,6 +34,12 @@ from quorune.semantic_runtime.dragon_reveal_edict_and_attack_drain import (
     execute_dragon_reveal_edict_and_attack_drain_intent,
 )
 from quorune.model import StackItem
+from stack_item_support import make_stack_item as _build_stack_item
+from fake_runtime_support import FakeDictLogSink
+from stub_state_support import (
+    StubFlatZonePlayer as _FakePlayer,
+    StubState as _FakeState,
+)
 
 
 @dataclass
@@ -48,31 +54,8 @@ class _FakeCard:
     annotations: dict[str, Any] = field(default_factory=dict)
 
 
-@dataclass
-class _FakePlayer:
-    seat: str
-    life: int = 40
-    in_game: bool = True
-    battlefield: list[str] = field(default_factory=list)
-    hand: list[str] = field(default_factory=list)
-    graveyard: list[str] = field(default_factory=list)
-    stats: dict[str, Any] = field(default_factory=dict)
-
-
-@dataclass
-class _FakeState:
-    players: dict[str, _FakePlayer]
-    cards: dict[str, _FakeCard]
-    events: list[dict[str, Any]] = field(default_factory=list)
-
-
-class _FakeSink:
-    def __init__(self, state: _FakeState) -> None:
-        self.state = state
-        self.events = state.events
-
-    def log(self, actor: str, kind: str, message: str, details: dict[str, Any] | None = None) -> None:
-        self.events.append({"actor": actor, "kind": kind, "message": message, "details": details or {}})
+class _FakeSink(FakeDictLogSink):
+    _copy_details = False
 
 
 def _make_stack_item(
@@ -85,17 +68,11 @@ def _make_stack_item(
     targets: tuple[str, ...] = (),
     context: dict[str, Any] | None = None,
 ) -> StackItem:
-    return StackItem(
-        stack_id=stack_id,
-        ref=ref,
-        kind=kind,
-        controller=controller,
-        label=label,
-        card_object_id=ref,
-        source_object_id=ref,
+    return _build_stack_item(
+        stack_id=stack_id, ref=ref, kind=kind, controller=controller, label=label,
+        card_object_id=ref, source_object_id=ref,
         semantic_key=label.lower().replace(" ", "_"),
-        targets=targets,
-        context=context or {},
+        targets=targets, context=context or {},
     )
 
 

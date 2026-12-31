@@ -4,14 +4,167 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
+from typing import Any
+
 from ..fractional_quantity_model import (
     HalfQuantitySpec, HALF_LIFE_OPERATION, HALF_LIFE_MECHANIC, HALF_LIFE_CAPABILITY,
     HALF_CHOICE_MECHANIC, HALF_CHOICE_CAPABILITY,
     HALF_LIBRARY_DRAW_CAPABILITY, HALF_LIBRARY_DRAW_MECHANIC, half_library_draw_fraction, is_half_library_draw,
 )
+from ..life_state import LifeChange
 from ..replacement.immutable import thaw_value
 from .affected_player_discard_capability_shapes import fixed_affected_player_discard_node_capabilities
 from .affected_player_sacrifice_capability_shapes import fixed_affected_player_sacrifice_node_capabilities
+
+
+HALF_LIFE_DRAIN_FIELD = "half_life_drain"
+HALF_LIFE_DRAIN_VERSION = 1
+HALF_LIFE_DRAIN_TEMPLATE = "half-player-life-drain-v1"
+HALF_LIFE_DRAIN_TARGET = {
+    "zones": ["player"],
+    "categories": ["player"],
+    "player_relation": "opponent",
+    "count": 1,
+}
+HALF_LIFE_DRAIN_DEPENDENCIES = (
+    HALF_LIFE_CAPABILITY,
+    "life.change.effect",
+    "target.revalidate_resolution",
+)
+_HALF_LIFE_DRAIN_RUNTIME_FIELDS = frozenset({"_runtime_source", "_replacement_selections", "reason", "source"})
+
+
+def half_life_drain_effect(*, player: str = "$target.0") -> dict[str, Any]:
+    return {
+        "op": HALF_LIFE_OPERATION,
+        "player": player,
+        "amount": HalfQuantitySpec("up").to_dict(),
+        HALF_LIFE_DRAIN_FIELD: {"schema_version": HALF_LIFE_DRAIN_VERSION},
+    }
+
+
+def validate_half_life_drain(
+    effect: Mapping[str, Any],
+    *,
+    materialized: bool = False,
+) -> str:
+    if (
+        not isinstance(effect, Mapping)
+        or set(effect) - _HALF_LIFE_DRAIN_RUNTIME_FIELDS != {"op", "player", "amount", HALF_LIFE_DRAIN_FIELD}
+        or effect.get("op") != HALF_LIFE_OPERATION
+    ):
+        raise ValueError("Half-life drain descriptor is malformed")
+    marker = effect.get(HALF_LIFE_DRAIN_FIELD)
+    if (
+        not isinstance(marker, Mapping)
+        or set(marker) != {"schema_version"}
+        or type(marker.get("schema_version")) is not int
+        or marker["schema_version"] != HALF_LIFE_DRAIN_VERSION
+    ):
+        raise ValueError("Half-life drain marker is malformed")
+    if HalfQuantitySpec.from_dict(effect.get("amount")) != HalfQuantitySpec("up"):
+        raise ValueError("Half-life drain requires rounded-up half quantity")
+    player = effect.get("player")
+    if not materialized:
+        if player != "$target.0":
+            raise ValueError("Half-life drain requires $target.0")
+    elif type(player) is not str or not player or player.startswith("$"):
+        raise ValueError("Resolved half-life drain requires a bound player")
+    return player
+
+
+def half_life_drain_node_capabilities(
+    effects,
+    target_schema,
+    mechanics,
+) -> tuple[str, ...]:
+    from ..source_entry_cast_information import (
+        PAID_COLOR_CONDITION_MECHANIC,
+        PAID_TREASURE_CONDITION_MECHANIC,
+        SOURCE_ENTRY_CAST_CAPABILITY,
+        SOURCE_ENTRY_CAST_HAND_MECHANIC,
+        SOURCE_ENTRY_CAST_MECHANIC,
+    )
+
+    required_mechs = {HALF_LIFE_MECHANIC, "cr-119-life", "cr-115-targets"}
+    unsupported_entry_mechs = {
+        SOURCE_ENTRY_CAST_HAND_MECHANIC,
+        PAID_COLOR_CONDITION_MECHANIC,
+        PAID_TREASURE_CONDITION_MECHANIC,
+    }
+    if (
+        len(effects) != 1
+        or not isinstance(effects[0], Mapping)
+        or not required_mechs.issubset(mechanics)
+        or not unsupported_entry_mechs.isdisjoint(mechanics)
+        or thaw_value(target_schema) != HALF_LIFE_DRAIN_TARGET
+    ):
+        return ()
+    try:
+        validate_half_life_drain(effects[0])
+    except (TypeError, ValueError):
+        return ()
+    if SOURCE_ENTRY_CAST_MECHANIC in mechanics:
+        return (*HALF_LIFE_DRAIN_DEPENDENCIES, SOURCE_ENTRY_CAST_CAPABILITY, "trigger.effect.fixed_event")
+    return HALF_LIFE_DRAIN_DEPENDENCIES
+
+
+def apply_half_life_drain(
+    host: Any,
+    effect: Mapping[str, Any],
+    *,
+    actor: str,
+    reason: str,
+) -> int:
+    from ..errors import GameRuleError
+    from ..effect_runtime.life_effects import _commit, _result
+
+    try:
+        player = validate_half_life_drain(effect, materialized=True)
+    except (TypeError, ValueError, KeyError) as exc:
+        raise GameRuleError(str(exc)) from exc
+    if player not in host.active_seats or actor not in host.active_seats:
+        raise GameRuleError("Fractional life drain requires active represented players")
+    if player == actor:
+        raise GameRuleError("Half-life drain requires an opposing player")
+    fraction = HalfQuantitySpec("up")
+    loss_amount = fraction.amount(host.state.players[player].life)
+    prepared_loss = _commit(host, (LifeChange(player, -loss_amount),), effect=effect, actor=actor, reason=reason)
+    loss_result = _result(prepared_loss)
+    actual_loss = loss_result.for_player(player).resolved_loss
+    host._log(
+        actor,
+        "effect.life",
+        "Fractional life loss resolved.",
+        {
+            "players": [player],
+            "deltas": {player: loss_result.for_player(player).delta},
+            "fraction": fraction.to_dict(),
+            **loss_result.to_dict(),
+        },
+        importance=2,
+        changed_players=list(loss_result.changed_players),
+    )
+    if actual_loss > 0:
+        gain_effect: dict[str, Any] = {"op": "life", "player": actor, "delta": actual_loss}
+        if effect.get("source") is not None:
+            gain_effect["source"] = effect["source"]
+        prepared_gain = _commit(host, (LifeChange(actor, actual_loss),), effect=gain_effect, actor=actor, reason=reason)
+        gain_result = _result(prepared_gain)
+        host._log(
+            actor,
+            "effect.life",
+            "Half-life drain gain resolved.",
+            {
+                "players": [actor],
+                "deltas": {actor: gain_result.for_player(actor).delta},
+                "actual_life_lost": actual_loss,
+                **gain_result.to_dict(),
+            },
+            importance=2,
+            changed_players=list(gain_result.changed_players),
+        )
+    return actual_loss
 
 
 def half_life_node_capabilities(*, effects, target_schema, mechanic_ids):
@@ -19,6 +172,8 @@ def half_life_node_capabilities(*, effects, target_schema, mechanic_ids):
     from .half_life_kicked_gain import FIELD as KICKED_HALF_FIELD, half_life_kicked_gain_node_capabilities
     if any(isinstance(effect, Mapping) and KICKED_HALF_FIELD in effect for effect in effects):
         return half_life_kicked_gain_node_capabilities(effects, target_schema, mechanics)
+    if any(isinstance(effect, Mapping) and HALF_LIFE_DRAIN_FIELD in effect for effect in effects):
+        return half_life_drain_node_capabilities(effects, target_schema, mechanics)
     if 'scheduled-player-event-result' in mechanics:
         from .half_event_player_shapes import half_scheduled_player_node_capabilities
         return half_scheduled_player_node_capabilities(effects=effects,target_schema=target_schema,mechanic_ids=mechanic_ids)
@@ -133,10 +288,11 @@ def bind_half_library_draw(state, item, effect):
 def standalone_fractional_result_capabilities(*, effects, target_schema, mechanics):
     """Route a standalone result while leaving composed leaves to their sequence owner."""
     from .closed_effect_program_shapes import CLOSED_EFFECT_PROGRAM_MECHANIC
+    from .fixed_effect_clause_shapes import FIXED_EFFECT_CLAUSE_SEQUENCE_MECHANIC
 
     if not mechanics.isdisjoint({
         "fixed-nonrepeating-modal", "fixed-choose-one-modal-spell", CLOSED_EFFECT_PROGRAM_MECHANIC,
-        HALF_LIBRARY_DRAW_MECHANIC,
+        FIXED_EFFECT_CLAUSE_SEQUENCE_MECHANIC, HALF_LIBRARY_DRAW_MECHANIC,
     }):
         return None
     if "third-current-player-life-loss" in mechanics:

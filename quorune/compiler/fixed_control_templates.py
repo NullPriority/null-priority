@@ -109,7 +109,8 @@ def fixed_control_effect_template(
 ) -> FixedControlTemplate | None:
     normalized = " ".join(text.casefold().split())
     if normalized.startswith("gain control of target creature. it becomes "):
-        from _quorune_rules_native import TargetAnimation
+        from ..native_rules import native
+        TargetAnimation = native.TargetAnimation
 
         from ..creature_subtypes import canonical_creature_subtype
 
@@ -336,12 +337,23 @@ _CONTROL_EXCHANGES = {
 }
 
 
+_SOURCE_EXCHANGES = {
+    "exchange control of this artifact and target nonland permanent.":
+        ("artifact", PermanentControlExchange.SOURCE_AND_NONLAND),
+    "exchange control of this enchantment and target nonland permanent.":
+        ("enchantment", PermanentControlExchange.SOURCE_AND_NONLAND),
+    "exchange control of this creature and target creature.":
+        ("creature", PermanentControlExchange.SOURCE_AND_CREATURE),
+}
+
+
 def permanent_control_exchange_template(text, *, source_is_permanent=None, source_card_types=()):
-    material = " ".join(text.split()).casefold()
-    scope = _CONTROL_EXCHANGES.get(material.removesuffix(" (this effect lasts indefinitely.)"))
-    if (scope is None and material == "exchange control of this artifact and target nonland permanent."
-            and source_is_permanent is True and "artifact" in source_card_types):
-        scope = PermanentControlExchange.SOURCE_AND_NONLAND
+    material = " ".join(text.split()).casefold().removesuffix(" (this effect lasts indefinitely.)")
+    scope = _CONTROL_EXCHANGES.get(material)
+    if source_is_permanent is True and material in _SOURCE_EXCHANGES:
+        required_type, scope = _SOURCE_EXCHANGES[material]
+        if required_type not in source_card_types:
+            return None
     if scope is None:
         return None
     return (

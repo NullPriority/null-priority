@@ -20,3 +20,30 @@ def build_mode_scene(stack):
     scene.checkpoint(game)
     scene.option(scene.action(game, "A", source), "mode_2", "mode_2_repeat_2")
     return game
+
+
+def build_balor_scene(stack):
+    """Leave the declaration, all branches and every answer to the signed-in clients."""
+    from test_p1_w1_multi_a import BalorNativeTests
+
+    class SessionFixture(BalorNativeTests):
+        """The registered card database stays open for this room."""
+
+    SessionFixture.setUpClass()
+    stack.callback(SessionFixture.tearDownClass)
+    fixture = SessionFixture()
+    game = fixture.session(6080203)
+    source = fixture.add(game.engine, "Balor", ref="A91")
+    source.acquired_control_turn_count = -1
+    fixture.add(game.engine, "Sol Ring", seat="B", ref="B91")
+    fixture.add(game.engine, "Sol Ring", seat="C", ref="C91")
+    fixture.add(game.engine, "Ornithopter", seat="C", ref="C92")
+    game.engine.create_token("C", name="Treasure", characteristics={"type_line": "Token Artifact — Treasure"})
+    fixture.add(game.engine, "Mountain", seat="D", zone="hand", ref="D91")
+    fixture.assert_closed(game, source)
+    fixture.prepare(game)
+    fixture.checkpoint(game)
+    fixture.until(game, lambda current: current.state.pending_decision is not None
+                  and current.state.pending_decision.kind == "combat.attackers")
+    fixture.assertEqual(["A"], game.state.pending_decision.actors)
+    return game

@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page, type TestInfo } from "@playwright/test";
-import { boardCard, castOffer, clickMove, evidence, projectedState, startPlaytestPod, submitSingleCleanupDiscard } from "./support/playtest";
-import { driveUntil } from "./support/progress";
-import { completeCastGesture } from "./support/startup";
+import { boardCard, castOffer, clickMove, evidence, projectedState, startPlaytestPod, submitSingleCleanupDiscard } from "./support/playtest.ts";
+import { driveUntil } from "./support/progress.ts";
+import { completeCastGesture } from "./support/startup.ts";
 
 const opponentDeck = { commander: "Yargle and Multani", cards: "99 Swamp" };
 

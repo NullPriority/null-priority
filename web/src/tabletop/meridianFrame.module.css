@@ -601,7 +601,7 @@
 /* The measured well can be narrower than a five-letter label in portrait. */
 [data-zone-well] { container-type: inline-size; }
 @container (width < 47px) {
-  .zoneLabel[data-short] {
+  [data-meridian-frame] [data-zone-well] .zoneLabel[data-short] {
     font-size: 0;
     line-height: 0;
     padding: 1px 0;

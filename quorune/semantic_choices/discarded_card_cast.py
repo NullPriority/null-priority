@@ -14,8 +14,10 @@ from ..rules.discarded_card_cast import (
 from ..semantic_runtime.intents import MoveObjectsSimultaneouslyIntent
 from ..zone_trigger_events import ZoneTransitionKind
 from .model import (
-    AutoContinue, CastOrDeclineChoice, ObjectChoice, SemanticChoiceCompletion,
-    SemanticChoiceError, SemanticChoicePreparation, SemanticChoiceRequest,
+    CastOrDeclineChoice,
+    ObjectChoice,
+    SemanticChoiceCompletion,
+    SemanticChoiceError,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
 

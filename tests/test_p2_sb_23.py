@@ -27,23 +27,19 @@ Covers:
 
 from __future__ import annotations
 
-from tests import p2_session_fixture as p2_session
 
 import copy
 import json
 from pathlib import Path
 import re
 import unittest
-import uuid
 
 from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase, CardRecord
 from common import minimal_card_record
-from quorune.compiler.program_generation import register_generated_programs
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, IdentitySnapshot
+from quorune.model import CardInstance
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import (
@@ -63,7 +59,6 @@ from quorune.semantic_runtime.draw_library_01_runtime import (
     CLAVILENO_NAME,
     CLAVILENO_ORACLE_ID,
     DEEPROOT_HISTORIAN_CAPABILITY,
-    DEEPROOT_HISTORIAN_NAME,
     DEEPROOT_HISTORIAN_ORACLE_ID,
     DEEPROOT_HISTORIAN_TEMPLATE_ID,
     WARP_WORLD_CAPABILITY,
@@ -74,9 +69,12 @@ from quorune.semantic_runtime.draw_library_01_runtime import (
     deeproot_historian_retrace_grant,
     ensure_clavileno_demon_dies_program,
 )
-from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
 from quorune.token_creation import create_tokens
+from session_fixture_support import (
+    build_exact_promoted_session,
+)
+from tests.engine_card_fixture_support import attach_engine_record_card
 
 _ROOT = Path(__file__).resolve().parents[1]
 _FRAGMENT_PATH = _ROOT / "local" / "cap-fragments" / "p2_sb_23.json"
@@ -84,33 +82,18 @@ _TARGET_ORACLE_IDS = (WARP_WORLD_ORACLE_ID, CLAVILENO_ORACLE_ID, DEEPROOT_HISTOR
 
 
 def _build_session(db: CardDatabase, seed: int) -> tuple[CommanderSession, CapabilityRegistry]:
-    deck = DeckDefinition(
-        "P2 SB23 Test",
-        [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 40)],
-        ["Isamaru, Hound of Konda"],
-    )
-    decks = {"A": deck, "B": deck, "C": deck, "D": deck}
     cap_reg = load_default_capability_registry()
-    sem = SemanticRegistry()
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
-    register_generated_programs(
+    session = build_exact_promoted_session(
         db,
-        sem,
         records,
-        trust_level="provisional",
+        deck_name="P2 SB23 Test",
+        seed=seed,
         capability_registry=cap_reg,
-        capability_profile="commander_review",
-        promote_exact_runtime_handlers=True,
-        promote_exact_trigger_programs=True,
-        promote_exact_effect_programs=True,
-        promote_exact_capability_declarations=True,
+        pre_promote=ensure_clavileno_demon_dies_program,
     )
-    ensure_clavileno_demon_dies_program(sem)
-
-    config = GameConfig(seed=seed)
-    engine = CommanderEngine.create(db, decks, first_player="A", config=config, semantics=sem)
+    engine = session.engine
     engine._p2_sb23_synth = {}  # type: ignore[attr-defined]
-    engine._p2_sb23_seq = 0  # type: ignore[attr-defined]
     orig_record = engine.card_record
 
     def _card_record(card_or_oid):
@@ -120,9 +103,6 @@ def _build_session(db: CardDatabase, seed: int) -> tuple[CommanderSession, Capab
         return orig_record(card_or_oid)
 
     engine.card_record = _card_record  # type: ignore[method-assign]
-
-    session = CommanderSession._from_opening(db, decks, engine)
-    p2_session.finish_declared_mulligans(session)
     return session, cap_reg
 
 
@@ -135,31 +115,19 @@ def _attach_card(
     owner: str | None = None,
     ref: str | None = None,
 ) -> CardInstance:
-    seq = int(getattr(engine, "_p2_sb23_seq", 0)) + 1
-    engine._p2_sb23_seq = seq  # type: ignore[attr-defined]
-    object_id = f"sb23-{seq:08d}"
-    card_owner = owner or seat
-    slug = record.name.lower().replace(" ", "-").replace(",", "").replace("'", "")
-    card_ref = ref or f"{seat}-{slug}-{seq:04d}"
-    is_public = zone in {"battlefield", "graveyard", "exile", "command", "stack"}
-    card = CardInstance(
-        initial_identity=IdentitySnapshot.capture(record),
-        object_id=object_id,
-        ref=card_ref,
-        oracle_id=record.oracle_id,
-        printed_name=record.name,
-        owner=card_owner,
-        controller=seat,
-        zone=zone,
-        known_to=list(engine.seats) if is_public else [card_owner],
-        revealed_to=list(engine.seats) if is_public else [],
-        zone_timestamp=engine._next_zone_timestamp() if zone == "battlefield" else 0,
-        entered_battlefield_turn_sequence=max(0, engine.state.turn_sequence - 1) if zone == "battlefield" else None,
+    return attach_engine_record_card(
+        engine,
+        record,
+        seat,
+        zone,
+        seq_attr="_p2_sb23_seq",
+        id_format="sb23-{seq:08d}",
+        ref_slug_mode="simple",
+        ref_suffix_mode="seq4",
+        owner=owner,
+        ref=ref,
+        zone_seat_is_controller_on_bf=True,
     )
-    engine.state.cards[object_id] = card
-    if zone in engine.state.players[seat].zones:
-        engine.state.players[seat].zones[zone].append(object_id)
-    return card
 
 
 def _add_card(
@@ -247,26 +215,6 @@ def _legal_refs(session: CommanderSession, seat: str = "A") -> list[str]:
     if "choice" in payload and "legal_refs" in payload["choice"]:
         return list(payload["choice"]["legal_refs"])
     raise AssertionError(f"Unexpected semantic.choice payload keys: {sorted(payload.keys())}")
-
-
-def _pass_until_choice_or_clear(session: CommanderSession, *, max_steps: int = 40):
-    for _ in range(max_steps):
-        if not session.state.stack and not session.state.pending_trigger_batches:
-            dec = session.state.pending_decision
-            if dec is None or dec.kind != "semantic.choice":
-                return None
-        dec = session.state.pending_decision
-        if dec is not None and dec.kind != "priority":
-            return dec
-        if not session.state.stack:
-            return None
-        principals = session.pending_principals()
-        if not principals:
-            return None
-        res = session.act(principals[0], {"action_id": "pass"})
-        if not res.ok:
-            raise AssertionError(f"pass failed for {principals[0]}: {res.summary}")
-    raise AssertionError("Exceeded max steps resolving stack")
 
 
 def _resolve_warp_world_on_engine(engine: CommanderEngine, seat: str = "A") -> dict:

@@ -6,6 +6,7 @@ from . import regex_working_set as re
 from ..continuous_conditions import FixedPublicStateConditionKind,FixedPublicStateConditionSpec,FixedPublicStateFact
 from ..dungeon_catalog import DUNGEON_CATALOG
 from ..characteristic_fragments import CharacteristicQuantityScope, CharacteristicQuantitySpec
+from .descriptor_template_common import public_fact_condition
 
 
 def _dungeon_status_condition(material: str):
@@ -27,8 +28,7 @@ def _dungeon_status_condition(material: str):
                 parameter = dungeon.value
     if fact is None:
         return None
-    return FixedPublicStateConditionSpec(FixedPublicStateConditionKind.PUBLIC_FACT_AT_LEAST,
-                                         amount=1, schema_version=4, fact=fact, fact_parameter=parameter)
+    return public_fact_condition(fact, parameter=parameter)
 
 
 def _starting_life_condition(material):

@@ -123,15 +123,11 @@ class FinalityCounterCompilerTests(unittest.TestCase):
     def test_verified_finality_withdrawal_keeps_other_entry_counters_available(self):
         from common import ROOT
         from quorune.oracle_ir import compile_oracle_card
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from capability_evidence_support import build_verified_capability_registry
         from test_granted_skulk import record
         raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(c for c in raw['capabilities'] if c['id']=='counter.rule.finality').update(status='blocked',blockers=['Finality authority withdrawn'])
-        registry=CapabilityRegistry(raw);index=build_index(registry_value=raw,declaration_source=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json'),discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+        registry = build_verified_capability_registry(raw)
         prefix='Return target creature card from your graveyard to the battlefield with '
         self.assertNotEqual('exact',compile_oracle_card(record(prefix+'a finality counter on it.','Sorcery'),capability_registry=registry).status)
         self.assertEqual('exact',compile_oracle_card(record(prefix+'a lifelink counter on it.','Sorcery'),capability_registry=registry).status)

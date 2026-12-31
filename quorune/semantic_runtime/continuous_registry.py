@@ -58,6 +58,7 @@ def default_continuous_effect_component_registry(
     )
     from .basic_type_setting import FixedBasicTypeSettingHandler
     from .chosen_basic_land_entry import ChosenBasicLandTypeHandler
+    from ..rules.chosen_basic_land_type_aura import EnchantedChosenBasicLandTypeHandler
     from .chosen_characteristics import ChosenCharacteristicsHandler, LinkedColorProtectionHandler, LinkedPlayerProtectionHandler
     from .chosen_characteristics import LinkedCardTypeProtectionHandler
     from .conditional_chosen_characteristics import ConditionalChosenCharacteristicsHandler
@@ -69,7 +70,6 @@ def default_continuous_effect_component_registry(
     from .attached_commander_protection import AttachedCommanderProtectionHandler
     from .player_outcomes import MatchOutcomeRestrictionHandler
     from .soulbond import SoulbondPairedGrantHandler
-    from .linked_exile_characteristics import LinkedExileCharacteristicsHandler
     from .linked_exile_activations import LinkedExileActivatedGrantHandler, LinkedSelfExileActivatedGrantHandler
     from .fixed_characteristic_settings import (
         FixedCharacteristicSettingsHandler, ConditionalCharacteristicSettingsHandler,
@@ -82,9 +82,7 @@ def default_continuous_effect_component_registry(
     from .combat_metadata import CombatCounterpartLifelinkHandler
     from .battlefield_cascade_grants import ConditionalStackCascadeHandler
     from .counter_placement_keyword_grants import CounterPlacementKeywordGrantHandler
-    from .graveyard_grants import GraveyardQueryAbilityGrantHandler, GraveyardConditionalAbilityGrantHandler
-    from .hand_ninjutsu_grants import HandNinjutsuGrantHandler
-    from .hand_warp_grants import HAND_WARP_GRANT_CAPABILITY, HandWarpGrantHandler
+    from .graveyard_grants import GraveyardConditionalAbilityGrantHandler
     from .composite_grants import CompositeAbilityGrantHandler, FixedTypeReplacementGrantHandler
     from .subtype_composite_grants import FixedSubtypeCompositeGrantHandler
     from .artifact_equipment_grants import (
@@ -98,7 +96,6 @@ def default_continuous_effect_component_registry(
         ConditionalAsUnblockedAssignmentHandler,
         ConditionalBlockCapacityHandler,
         ConditionalDeclarationGrantHandler,
-        GraveyardStaticCharacteristicsHandler,
         ConditionalTypedKeywordHandler,
     )
 
@@ -108,7 +105,7 @@ def default_continuous_effect_component_registry(
             ChosenCharacteristicsHandler(),
             LinkedColorProtectionHandler(),
             LinkedCardTypeProtectionHandler(),
-            LinkedExileCharacteristicsHandler(),
+            *_linked_characteristic_components(),
             LinkedExileActivatedGrantHandler(),
             LinkedSelfExileActivatedGrantHandler(),
             LinkedPlayerProtectionHandler(),
@@ -126,6 +123,7 @@ def default_continuous_effect_component_registry(
             SelfChosenCreatureSubtypeHandler(),
             FixedBasicTypeSettingHandler(),
             ChosenBasicLandTypeHandler(),
+            EnchantedChosenBasicLandTypeHandler(),
             FixedQueryAbilityGrantHandler(),
             FixedQueryKeywordGrantHandler(),
             NontokenRiotGrantHandler(),
@@ -160,12 +158,10 @@ def default_continuous_effect_component_registry(
             ConditionalAsUnblockedAssignmentHandler(),
             ConditionalBlockCapacityHandler(),
             ConditionalDeclarationGrantHandler(),
-            GraveyardStaticCharacteristicsHandler(),
-            GraveyardQueryAbilityGrantHandler(),
             *_graveyard_grant_components(),
-            HandNinjutsuGrantHandler(),
-            *((HandWarpGrantHandler(),)
-              if load_default_capability_registry().capability(HAND_WARP_GRANT_CAPABILITY) is not None else ()),
+            *_hand_grant_components(),
+            *((__import__("quorune.rules.first_face_down_cast_discount", fromlist=("FirstFaceDownCastDiscountStaticHandler",)).FirstFaceDownCastDiscountStaticHandler(),)
+              if load_default_capability_registry().capability(__import__("quorune.rules.first_face_down_cast_discount", fromlist=("CAPABILITY_ID",)).CAPABILITY_ID) is not None else ()),
             CompositeAbilityGrantHandler(),
             FixedTypeReplacementGrantHandler(),
             FixedSubtypeCompositeGrantHandler(),
@@ -198,6 +194,8 @@ def default_continuous_effect_component_registry(
 
 
 def _graveyard_grant_components():
+    from .conditional_continuous import GraveyardStaticCharacteristicsHandler
+    from .graveyard_grants import GraveyardQueryAbilityGrantHandler
     from .graveyard_unearth_grants import GraveyardUnearthGrantHandler
     from .graveyard_encore_grants import (
         GRAVEYARD_ENCORE_MV_GRANT_CAPABILITY,
@@ -209,7 +207,44 @@ def _graveyard_grant_components():
         if load_default_capability_registry().capability(GRAVEYARD_ENCORE_MV_GRANT_CAPABILITY) is not None
         else ()
     )
-    return (GraveyardUnearthGrantHandler(), *encore)
+    return (
+        GraveyardStaticCharacteristicsHandler(),
+        GraveyardQueryAbilityGrantHandler(),
+        GraveyardUnearthGrantHandler(),
+        *encore,
+    )
+
+
+def _hand_grant_components():
+    from .hand_ninjutsu_grants import HandNinjutsuGrantHandler
+    from .hand_warp_grants import HAND_WARP_GRANT_CAPABILITY, HandWarpGrantHandler
+    from ..rules.hand_zone_cycling_grant import (
+        CAPABILITY_ID as HAND_ZONE_CYCLING_GRANT_CAPABILITY,
+        HandZoneCyclingGrantHandler,
+    )
+
+    handlers = [HandNinjutsuGrantHandler()]
+    capabilities = load_default_capability_registry()
+    if capabilities.capability(HAND_WARP_GRANT_CAPABILITY) is not None:
+        handlers.append(HandWarpGrantHandler())
+    if capabilities.capability(HAND_ZONE_CYCLING_GRANT_CAPABILITY) is not None:
+        from ..rules.hand_historic_cycling_grant import HandHistoricCyclingGrantHandler
+        from ..rules.cycling_alt_cost import ZeroCyclingAltCostHandler
+
+        handlers.append(HandZoneCyclingGrantHandler())
+        handlers.append(HandHistoricCyclingGrantHandler())
+        handlers.append(ZeroCyclingAltCostHandler())
+    return tuple(handlers)
+
+
+def _linked_characteristic_components():
+    from ..linked_exile_characteristic_model import MODIFIER_CAPABILITY
+    from .linked_exile_characteristics import LinkedExileCharacteristicsHandler, LinkedExileModifierHandler
+
+    components = (LinkedExileCharacteristicsHandler(),)
+    if load_default_capability_registry().capability(MODIFIER_CAPABILITY) is not None:
+        components += (LinkedExileModifierHandler(),)
+    return components
 
 
 def _attached_type_and_control_components():

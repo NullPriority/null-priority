@@ -8,7 +8,6 @@ from quorune.rules.capabilities import load_default_capability_registry
 class SourcePronounBindingCompilerTests(unittest.TestCase):
     def test_source_led_scalar_pronoun_never_reads_the_result_target(self):
         from quorune.oracle_ir import compile_oracle_card
-        from dataclasses import replace
         registry=load_default_capability_registry()
         source="When this creature enters, it deals damage equal to its power to target creature with flying an opponent controls."
         node,=compile_oracle_card(query_record(source),capability_registry=registry).faces[0].nodes

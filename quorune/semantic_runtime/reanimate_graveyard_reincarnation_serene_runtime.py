@@ -17,9 +17,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from ..characteristic_evaluation import type_parts
 from ..rules.p2_common import apnap_order
-from .context import SemanticNodeError
+from .context import SemanticNodeError, shared_bind_versioned_actor_source
+from ..target_predicates import legal_battlefield_creature_refs_unsorted
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -67,52 +67,47 @@ P2_B4_54_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 
 
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
+from .state_access import current_turn_sequence as _current_turn_sequence
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
+from .card_lookup import card_by_ref as _card_by_ref
 
 
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
+from .card_lookup import card_by_object_id_or_ref as _card_by_object_id_or_ref
 
 
-from .semantic_runtime_helpers_01 import shared_card_controller_0e92d43a as _card_controller
 
 
-from .semantic_runtime_helpers_01 import shared_card_owner_b8fc6491 as _card_owner
+from .state_access import card_owner as _card_owner
 
 
-from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_battlefield
+from .state_access import on_battlefield as _on_battlefield
 
 
-from .semantic_runtime_helpers_02 import shared_in_graveyard_4c762151 as _in_graveyard
+from .state_access import in_graveyard as _in_graveyard
 
 
-from .semantic_runtime_helpers_01 import shared_resolve_card_db_d6935d21 as _resolve_card_db
 
 
-from .semantic_runtime_helpers_02 import shared_lookup_card_record_f7917812 as _lookup_card_record
 
 
-from .semantic_runtime_helpers_03 import shared_card_type_line_53d94f30 as _card_type_line
 
 
-from .semantic_runtime_helpers_03 import shared_is_creature_card_ae813483 as _is_creature_card
+from .card_type_queries import is_creature_card_or_flag as _is_creature_card
 
 
-from .semantic_runtime_helpers_03 import shared_card_printed_power_a656e297 as _card_printed_power
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_bd992ab6 as _ensure_annotations_list
+from .state_mutators import ensure_annotations_list as _ensure_annotations_list
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_e1f1ea9e as _ensure_stats_list
+from .state_mutators import ensure_stats_list as _ensure_stats_list
 
 
-from .semantic_runtime_helpers_03 import shared_log_event_70ad093b as _log_event
+from .event_logging import log_event_main1 as _log_event
 
 
 def _move_card_to_battlefield_under_controller(
@@ -158,8 +153,9 @@ def _move_card_to_battlefield_under_controller(
     return True
 
 
-from .semantic_runtime_helpers_03 import shared_effective_power_raw_723e71c6 as _effective_power_raw
-from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
+from .effective_stats import effective_power_raw as _effective_power_raw
+
+from .effect_source_binding import shared_bind_actor_source_fields
 
 
 def serene_master_power_override(
@@ -239,39 +235,12 @@ def cleanup_serene_master_eoc_effects(
     turn_sequence: int | None = None,
 ) -> int:
     """Remove Serene Master end-of-combat power exchanges."""
-    state = _resolve_state(host_or_query)
-    players = getattr(state, "players", None) or {}
-    removed = 0
-    for pstate in players.values():
-        stats = getattr(pstate, "stats", None)
-        if not isinstance(stats, dict):
-            continue
-        exchanges = stats.get(SERENE_MASTER_STATS_KEY)
-        if not isinstance(exchanges, list):
-            continue
-        kept: list[dict[str, Any]] = []
-        for entry in exchanges:
-            if not isinstance(entry, Mapping):
-                removed += 1
-                continue
-            if turn_sequence is None or entry.get("turn_sequence") == turn_sequence:
-                removed += 1
-            else:
-                kept.append(dict(entry))
-        stats[SERENE_MASTER_STATS_KEY] = kept
-    anns = getattr(state, "annotations", None)
-    if isinstance(anns, list):
-        kept_anns = []
-        for ann in anns:
-            if (
-                isinstance(ann, Mapping)
-                and ann.get("kind") == SERENE_MASTER_ANNOTATION
-                and (turn_sequence is None or ann.get("turn_sequence") == turn_sequence)
-            ):
-                continue
-            kept_anns.append(ann)
-        state.annotations = kept_anns
-    return removed
+    return _cleanup_stats_riders_and_annotations(
+        host_or_query,
+        stats_key=SERENE_MASTER_STATS_KEY,
+        annotation_kind=SERENE_MASTER_ANNOTATION,
+        turn_sequence=turn_sequence,
+    )
 
 
 def cleanup_reincarnation_riders(
@@ -280,6 +249,21 @@ def cleanup_reincarnation_riders(
     turn_sequence: int | None = None,
 ) -> int:
     """Remove expired Reincarnation delayed-trigger riders at end of turn."""
+    return _cleanup_stats_riders_and_annotations(
+        host_or_query,
+        stats_key=REINCARNATION_STATS_KEY,
+        annotation_kind=REINCARNATION_ANNOTATION,
+        turn_sequence=turn_sequence,
+    )
+
+
+def _cleanup_stats_riders_and_annotations(
+    host_or_query: Any,
+    *,
+    stats_key: str,
+    annotation_kind: str,
+    turn_sequence: int | None = None,
+) -> int:
     state = _resolve_state(host_or_query)
     players = getattr(state, "players", None) or {}
     removed = 0
@@ -287,11 +271,11 @@ def cleanup_reincarnation_riders(
         stats = getattr(pstate, "stats", None)
         if not isinstance(stats, dict):
             continue
-        riders = stats.get(REINCARNATION_STATS_KEY)
-        if not isinstance(riders, list):
+        entries = stats.get(stats_key)
+        if not isinstance(entries, list):
             continue
         kept: list[dict[str, Any]] = []
-        for entry in riders:
+        for entry in entries:
             if not isinstance(entry, Mapping):
                 removed += 1
                 continue
@@ -299,14 +283,14 @@ def cleanup_reincarnation_riders(
                 removed += 1
             else:
                 kept.append(dict(entry))
-        stats[REINCARNATION_STATS_KEY] = kept
+        stats[stats_key] = kept
     anns = getattr(state, "annotations", None)
     if isinstance(anns, list):
         kept_anns = []
         for ann in anns:
             if (
                 isinstance(ann, Mapping)
-                and ann.get("kind") == REINCARNATION_ANNOTATION
+                and ann.get("kind") == annotation_kind
                 and (turn_sequence is None or ann.get("turn_sequence") == turn_sequence)
             ):
                 continue
@@ -321,39 +305,22 @@ def cleanup_reincarnation_riders(
 
 def legal_creatures_for_reincarnation(host_or_query: Any) -> tuple[str, ...]:
     """Return refs of all creatures currently on the battlefield."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs: list[str] = []
-    for card in cards.values():
-        if not _on_battlefield(card):
-            continue
-        ref = str(getattr(card, "ref", "") or "")
-        if not ref:
-            continue
-        if _is_creature_card(host_or_query, card):
-            refs.append(ref)
-    return tuple(refs)
+    return legal_battlefield_creature_refs_unsorted(
+        host_or_query,
+        on_battlefield_fn=_on_battlefield,
+        is_creature_fn=_is_creature_card,
+    )
 
 
-def legal_graveyard_creatures_for_owner(
-    host_or_query: Any,
-    owner_seat: str,
-) -> tuple[str, ...]:
+from ..target_predicates import legal_graveyard_creatures_for_owner as _shared_legal_gy_creatures_for_owner
+
+
+def legal_graveyard_creatures_for_owner(host_or_query: Any, owner_seat: str) -> tuple[str, ...]:
     """Return refs of all creature cards in ``owner_seat``'s graveyard."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs: list[str] = []
-    for card in cards.values():
-        if not _in_graveyard(card):
-            continue
-        if _card_owner(card) != owner_seat:
-            continue
-        ref = str(getattr(card, "ref", "") or "")
-        if not ref:
-            continue
-        if _is_creature_card(host_or_query, card):
-            refs.append(ref)
-    return tuple(refs)
+    return _shared_legal_gy_creatures_for_owner(
+        host_or_query, owner_seat,
+        in_graveyard_fn=_in_graveyard, card_owner_fn=_card_owner, is_creature_card_fn=_is_creature_card,
+    )
 
 
 def check_reincarnation_death_triggers(
@@ -505,42 +472,46 @@ P2_B4_54_INTENT_TYPES = (
 # Stack effect binder
 # ---------------------------------------------------------------------------
 
-def bind_p2_b4_54_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = str(raw_effect.get("op") or "")
-    if op not in P2_B4_54_OPS:
-        return None
-    if raw_effect.get("p2_b4_54_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b4_54_version for {op}")
+def _make_bind_p2_b4_54_effect():
+    from .op_guarded_effect_binder import (
+        ContextField,
+        OpBindRule,
+        TargetFallback,
+        from_versioned_actor_source,
+        make_declarative_op_effect_binder,
+    )
 
-    bound, controller, source_ref = shared_bind_actor_source_fields(host, item, raw_effect)
+    return make_declarative_op_effect_binder(
+        P2_B4_54_OPS,
+        from_versioned_actor_source("p2_b4_54_version", shared_bind_actor_source_fields),
+        {
+            REINCARNATION_OP: OpBindRule(
+                context_fields=(ContextField("target_ref", when="truthy", coerce=str),),
+                target_fallback=TargetFallback("target_ref", accept="str_only", guard="missing"),
+            ),
+            REINCARNATION_RETURN_OP: OpBindRule(
+                context_fields=(
+                    ContextField("target_owner", when="truthy", coerce=str),
+                    ContextField("card_ref", when="truthy", coerce=str),
+                )
+            ),
+            SERENE_MASTER_OP: OpBindRule(
+                context_fields=(
+                    ContextField("target_ref", when="truthy", coerce=str),
+                    ContextField(
+                        "blocking_refs",
+                        when="not_none",
+                        coerce=lambda v: tuple(str(x) for x in v),
+                    ),
+                ),
+                target_fallback=TargetFallback("target_ref", accept="str_only", guard="missing"),
+            ),
+        },
+        coerce_op_str=True,
+    )
 
-    item_ctx = getattr(item, "context", None)
-    if isinstance(item_ctx, Mapping):
-        if op == REINCARNATION_OP:
-            if "target_ref" not in bound and item_ctx.get("target_ref"):
-                bound["target_ref"] = str(item_ctx["target_ref"])
-        elif op == REINCARNATION_RETURN_OP:
-            if "target_owner" not in bound and item_ctx.get("target_owner"):
-                bound["target_owner"] = str(item_ctx["target_owner"])
-            if "card_ref" not in bound and item_ctx.get("card_ref"):
-                bound["card_ref"] = str(item_ctx["card_ref"])
-        elif op == SERENE_MASTER_OP:
-            if "target_ref" not in bound and item_ctx.get("target_ref"):
-                bound["target_ref"] = str(item_ctx["target_ref"])
-            if "blocking_refs" not in bound and item_ctx.get("blocking_refs") is not None:
-                bound["blocking_refs"] = tuple(str(x) for x in item_ctx["blocking_refs"])
 
-    targets = getattr(item, "targets", None)
-    if targets:
-        first_target = targets[0]
-        if op in (REINCARNATION_OP, SERENE_MASTER_OP) and "target_ref" not in bound and isinstance(first_target, str):
-            bound["target_ref"] = first_target
-
-    return bound
+bind_p2_b4_54_effect = _make_bind_p2_b4_54_effect()
 
 
 # ---------------------------------------------------------------------------

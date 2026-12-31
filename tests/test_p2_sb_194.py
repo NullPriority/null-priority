@@ -7,7 +7,6 @@ Cards covered:
 
 from __future__ import annotations
 
-from fixture_event_log import append_current_state_event
 import json
 import unittest
 from pathlib import Path
@@ -17,12 +16,8 @@ from tests.common import resolve_pinned_card_db
 from quorune.carddb import CardDatabase
 from quorune.model import (
     CardInstance,
-    Event,
-    GameConfig,
     GameState,
-    PlayerState,
     StackItem,
-    TurnHistory,
 )
 from quorune.rules.casting.additional_tap_costs import TeamworkDeclaration
 from quorune.semantic_choices import default_semantic_choice_registry
@@ -35,13 +30,11 @@ from quorune.semantic_runtime.static_control_13_runtime import (
     BEAST_MODE_KEYWORD_OP,
     BEAST_MODE_NAME,
     BEAST_MODE_OP,
-    BEAST_MODE_ORACLE_ID,
     BEAST_MODE_STATS_KEY,
     BEAST_MODE_THRESHOLD,
     HEROIC_TEAMWORK_KEYWORD_OP,
     HEROIC_TEAMWORK_NAME,
     HEROIC_TEAMWORK_OP,
-    HEROIC_TEAMWORK_ORACLE_ID,
     HEROIC_TEAMWORK_STATS_KEY,
     HEROIC_TEAMWORK_THRESHOLD,
     P2_B5_14_INTENT_TYPES,
@@ -52,52 +45,19 @@ from quorune.semantic_runtime.static_control_13_runtime import (
     build_teamwork_declaration,
     validate_teamwork_payment,
 )
+from runtime_assertion_support import make_history_state as _make_history_state
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card, seat_for_zone
+from fake_runtime_support import CurrentStateEventSink
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 WIRE_SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b5_14.json"
 
 
-class _FakeSink:
-    def __init__(self, state: GameState, card_db: CardDatabase | None = None) -> None:
-        self.state = state
-        self.card_db = card_db
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        append_current_state_event(
-            self, actor, code, summary, details, lambda: Event,
-        )
+_FakeSink = CurrentStateEventSink
 
 
 def _make_state(seats: tuple[str, ...] = ("p1", "p2"), *, turn_seq: int = 1) -> GameState:
-    players = {}
-    for seat in seats:
-        p = PlayerState(seat=seat, name=seat, in_game=True)
-        p.zones = {
-            "library": [],
-            "hand": [],
-            "battlefield": [],
-            "graveyard": [],
-            "exile": [],
-            "command": [],
-        }
-        players[seat] = p
-    return GameState(
-        game_id="test-p2-sb-194",
-        config=GameConfig(seed=1),
-        players=players,
-        cards={},
-        deck_names={seat: f"{seat}-deck" for seat in seats},
-        commander_oracle_ids={seat: [] for seat in seats},
-        turn_order=list(seats),
-        current_turn=None,
-        last_normal_turn_player=None,
-        active_player=seats[0],
-        turn_sequence=turn_seq,
-        stack=[],
-        events=[],
-        annotations=[],
-        turn_history=TurnHistory(schema_version=1),
-    )
+    return _make_history_state("test-p2-sb-194", seats=seats, turn_seq=turn_seq, seed=1)
 
 
 def _add_card(
@@ -112,21 +72,17 @@ def _add_card(
     controller: str | None = None,
     tapped: bool = False,
 ) -> CardInstance:
-    card = CardInstance(
+    card = _build_card_instance(
         object_id=object_id,
         ref=ref,
         oracle_id=oracle_id,
         printed_name=name,
+        zone=zone,
         owner=owner,
         controller=controller or owner,
-        zone=zone,
         tapped=tapped,
-        marked_damage=0,
-        annotations={},
     )
-    state.cards[object_id] = card
-    state.players[card.controller if zone == "battlefield" else owner].zones[zone].append(object_id)
-    return card
+    return place_zone_card(state, card, seat=seat_for_zone(card.owner, card.controller, card.zone, "bf_controller"), strict=True)
 
 
 class TestP2Sb194(unittest.TestCase):

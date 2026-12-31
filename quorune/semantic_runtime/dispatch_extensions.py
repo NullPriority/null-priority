@@ -103,6 +103,18 @@ from .trench_gorger import (
     bind_trench_gorger_effect,
     execute_trench_gorger_intent,
 )
+from ..rules.choose_per_power_destroy_rest import (
+    INTENT_TYPES as CPPDR_INTENT_TYPES,
+    OPS as CPPDR_OPS,
+    bind_choose_per_power_destroy_effect,
+    execute_choose_per_power_destroy_intent,
+)
+from ..rules.reanimate_each_player_decayed_zombie import (
+    INTENT_TYPES as REPDZ_INTENT_TYPES,
+    OPS as REPDZ_OPS,
+    bind_reanimate_each_player_decayed_zombie_effect,
+    execute_reanimate_each_player_decayed_zombie_intent,
+)
 
 TRENCH_GORGER_INTENT_TYPES = (TrenchGorgerExileLandsIntent,)
 
@@ -124,6 +136,8 @@ EXTENSION_INTENT_TYPES = (
     *ROAR_OF_RESISTANCE_INTENT_TYPES,
     *STRATA_SCYTHE_INTENT_TYPES,
     *TRENCH_GORGER_INTENT_TYPES,
+    *CPPDR_INTENT_TYPES,
+    *REPDZ_INTENT_TYPES,
 )
 
 _BINDERS: tuple[tuple[frozenset[str] | set[str] | tuple[str, ...], Any], ...] = (
@@ -141,6 +155,8 @@ _BINDERS: tuple[tuple[frozenset[str] | set[str] | tuple[str, ...], Any], ...] = 
     (ROAR_OF_RESISTANCE_OPS, bind_roar_of_resistance_effect),
     (STRATA_SCYTHE_OPS, bind_strata_scythe_effect),
     (TRENCH_GORGER_OPS, bind_trench_gorger_effect),
+    (CPPDR_OPS, bind_choose_per_power_destroy_effect),
+    (REPDZ_OPS, bind_reanimate_each_player_decayed_zombie_effect),
 )
 
 _EXECUTORS: tuple[tuple[tuple[type, ...], Any], ...] = (
@@ -161,6 +177,8 @@ _EXECUTORS: tuple[tuple[tuple[type, ...], Any], ...] = (
     (ROAR_OF_RESISTANCE_INTENT_TYPES, execute_roar_of_resistance_intent),
     (STRATA_SCYTHE_INTENT_TYPES, execute_strata_scythe_intent),
     (TRENCH_GORGER_INTENT_TYPES, execute_trench_gorger_intent),
+    (CPPDR_INTENT_TYPES, execute_choose_per_power_destroy_intent),
+    (REPDZ_INTENT_TYPES, execute_reanimate_each_player_decayed_zombie_intent),
 )
 
 

@@ -6,12 +6,10 @@ import json
 import unittest
 from unittest.mock import patch
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 import test_event_card_return as prior_returns
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.repeated_apnap_payment import TARGETED_MIXED_CAPABILITY
 from quorune.rules.sacrifice_battlefield_return import GRAVEYARD_ARRIVALS, GRAVEYARD_CAPABILITY
 

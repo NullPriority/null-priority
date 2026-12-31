@@ -23,6 +23,7 @@ TARGET_CREATURE_POWER_VERSION = 16
 SCALAR_REFERENCE_CONTEXT = "scalar_reference_snapshots"
 TARGET_HAND_COUNT_MECHANIC='target-player-hand-count-amount'
 TARGET_HAND_COUNT_CAPABILITY='quantity_expression.target_player_hand_count'
+TARGET_HAND_EXCESS_VERSION = 22
 PAID_SACRIFICE_STAT_MECHANIC = 'paid-sacrifice-creature-stat'
 PAID_SACRIFICE_STAT_CAPABILITY = 'quantity_expression.paid_sacrifice_creature_stat'
 PAID_SACRIFICE_STAT_CONTEXT = 'paid_sacrifice_creature_stats'
@@ -53,6 +54,7 @@ class ScalarAmountOrigin(StrEnum):
     CAST_MANA_COLOR_COUNT = 'cast_mana_color_count'
     MULTIKICKER_COUNT = 'multikicker_count'
     TARGET_HAND_COUNT='target_player_hand_count'
+    TARGET_HAND_EXCESS = "target_opponent_hand_excess"
     UPKEEP_HAND_DIFFERENCE='upkeep_participant_hand_difference'
     PUBLIC_AGGREGATE = 'public_characteristic_aggregate'
     SOURCE = "source_characteristic"

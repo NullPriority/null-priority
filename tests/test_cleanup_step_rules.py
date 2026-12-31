@@ -6,8 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from common import reset_rules_fixture_session
-from common import keep_all, load_assets, make_session
+from common import load_assets
 from quorune.engine import TURN_STEPS
 from quorune.record import (
     authoritative_state_hash,
@@ -16,6 +15,8 @@ from quorune.record import (
 )
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from stack_item_support import make_rules_fixture_session
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class CleanupStepRuleTests(unittest.TestCase):
@@ -26,16 +27,9 @@ class CleanupStepRuleTests(unittest.TestCase):
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def make_session(self, seed: int):
-        session = make_session(
-            self.db,
-            self.mishra,
-            self.zimone,
-            players=2,
-            seed=seed,
-            auto_pass_empty=False,
+        return make_rules_fixture_session(
+            self.db, self.mishra, self.zimone, players=2, seed=seed, reset_mode="base",
         )
-        keep_all(session)
-        return reset_rules_fixture_session(session)
 
     @staticmethod
     def card(session, owner: str, name: str):
@@ -281,9 +275,7 @@ class CleanupStepRuleTests(unittest.TestCase):
         choice = decision.payload_by_actor["A"]["hand"][0]["id"]
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         command = {"a": "discard", "cards": [choice]}
-        before = authoritative_state_hash(session.state)
-        self.assertFalse(session.act("pilot:B", command).ok)
-        self.assertEqual(before, authoritative_state_hash(session.state))
+        assert_rejected_action_preserves_state_hash(self, session, "pilot:B", command)
         result = scenario.accepted_action(self, session.act, "pilot:A", command)
         state = session.state
         current = state.cards[witness.object_id]

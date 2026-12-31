@@ -7,12 +7,24 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from .context import SemanticNodeError
-from ..characteristic_evaluation import type_parts
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_2de45d10 as _card_by_object_id_or_ref
+from .context import SemanticNodeError, shared_bind_controller_source
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
+from ..characteristic_evaluation import effective_type_line, type_parts
+from .state_access import resolve_state as _resolve_state
+from .card_type_queries import card_record_for as shared_card_record_for
+from .state_access import current_turn_sequence_strict as _current_turn_sequence
+from .card_lookup import card_by_ref as _card_by_ref
+
+
+def _next_synthetic_object_id(state: Any, prefix: str) -> str:
+    cards = getattr(state, "cards", None) or {}
+    idx = 1
+    while f"{prefix}_{idx}" in cards:
+        idx += 1
+    return f"{prefix}_{idx}"
+
+
+from ..rules.p2_host_helpers import lookup_card_by_ref
 
 
 # === p2_b3_26_runtime ===
@@ -53,82 +65,40 @@ P2_B3_26_OPS: frozenset[str] = frozenset({
 
 def _card_type_line(host: Any, card: Any) -> str:
     """Best-effort type line lookup for a card instance."""
-    chars = getattr(card, "characteristics", None)
-    if isinstance(chars, Mapping):
-        tl = str(chars.get("type_line") or "").strip()
-        if tl:
-            return tl
-    card_db = getattr(host, "card_db", None)
-    if card_db is not None and not getattr(card, "is_token", False):
-        rec = None
-        oid = getattr(card, "oracle_id", "")
-        if oid and hasattr(card_db, "lookup_by_oracle_id"):
-            try:
-                rec = card_db.lookup_by_oracle_id(str(oid))
-            except Exception:
-                rec = None
-        if rec is None and hasattr(card_db, "lookup"):
-            name = getattr(card, "printed_name", None) or getattr(card, "name", None)
-            if name:
-                try:
-                    rec = card_db.lookup(str(name))
-                except Exception:
-                    rec = None
-        if rec is not None:
-            tl = str(getattr(rec, "type_line", "") or "").strip()
-            if tl:
-                return tl
-    return ""
+    return effective_type_line(host, card)
 
 
 def _card_types(host: Any, card: Any) -> set[str]:
     """Return casefolded card types for a CardInstance."""
-    from ..characteristic_evaluation import type_parts
-
     public_query = getattr(host, "_public_object_query_result", None)
     if callable(public_query):
-        try:
-            result = public_query(card)
-            types = getattr(result, "types", None)
-            if types is not None:
-                return {str(t).casefold() for t in types if t}
-        except Exception:
-            pass
+        vals = getattr(public_query(card), "types", None)
+        if vals is not None:
+            return {str(v).casefold() for v in vals if v}
     chars = getattr(card, "characteristics", None)
     if isinstance(chars, Mapping):
-        raw_types = chars.get("card_types") or chars.get("types")
-        if raw_types:
-            return {str(t).casefold() for t in raw_types if t}
+        for key in ("card_types", "types"):
+            raw = chars.get(key)
+            if raw:
+                return {str(v).casefold() for v in raw if v}
     tl = _card_type_line(host, card)
-    if tl:
-        types, _, _ = type_parts(tl)
-        return {str(t).casefold() for t in types if t}
-    return set()
+    return {str(v).casefold() for v in type_parts(tl)[0] if v} if tl else set()
 
 
 def _card_subtypes(host: Any, card: Any) -> set[str]:
     """Return casefolded subtypes for a CardInstance."""
-    from ..characteristic_evaluation import type_parts
-
     public_query = getattr(host, "_public_object_query_result", None)
     if callable(public_query):
-        try:
-            result = public_query(card)
-            subtypes = getattr(result, "subtypes", None)
-            if subtypes is not None:
-                return {str(s).casefold() for s in subtypes if s}
-        except Exception:
-            pass
+        vals = getattr(public_query(card), "subtypes", None)
+        if vals is not None:
+            return {str(v).casefold() for v in vals if v}
     chars = getattr(card, "characteristics", None)
     if isinstance(chars, Mapping):
-        raw_subtypes = chars.get("subtypes")
-        if raw_subtypes:
-            return {str(s).casefold() for s in raw_subtypes if s}
+        raw = chars.get("subtypes")
+        if raw:
+            return {str(v).casefold() for v in raw if v}
     tl = _card_type_line(host, card)
-    if tl:
-        _, subs, _ = type_parts(tl)
-        return {str(s).casefold() for s in subs if s}
-    return set()
+    return {str(v).casefold() for v in type_parts(tl)[1] if v} if tl else set()
 
 
 def _card_is_creature(host: Any, card: Any) -> bool:
@@ -146,15 +116,7 @@ def _extract_target_ref(raw: Any) -> str:
 
 
 def _find_card_by_ref(host: Any, ref: str) -> Any | None:
-    if not ref:
-        return None
-    cards = host.state.cards
-    if ref in cards:
-        return cards[ref]
-    for card in cards.values():
-        if card.ref == ref or card.object_id == ref:
-            return card
-    return None
+    return lookup_card_by_ref(host, ref, unwrap_state=True, direct_lookup=True, match_object_id=True)
 
 
 def legal_cruel_revival_zombie_refs(host: Any, controller: str) -> tuple[str, ...]:
@@ -535,50 +497,35 @@ P2_B6_21_OPS: frozenset[str] = frozenset(
 
 
 def _card_record_for(host_or_query: Any, card: Any) -> Any | None:
-    card_db = getattr(host_or_query, "card_db", None)
-    if card_db is None:
-        return None
-    oracle_id = getattr(card, "oracle_id", None)
-    if oracle_id:
-        by_oid = getattr(card_db, "by_oracle_id", None)
-        if isinstance(by_oid, Mapping) and oracle_id in by_oid:
-            return by_oid[oracle_id]
-    name = getattr(card, "printed_name", None) or getattr(card, "name", None)
-    if not name:
-        return None
-    try:
-        return card_db.lookup(name)
-    except Exception:
-        return None
+    return shared_card_record_for(host_or_query, card, by_oid_mode="mapping", lookup_mode="direct")
 
 
 def _card_types_and_subtypes(host_or_query: Any, card: Any) -> tuple[set[str], set[str]]:
-    types: set[str] = set()
-    subtypes: set[str] = set()
-
+    if card is None:
+        return set(), set()
+    types_out: set[str] = set()
+    subs_out: set[str] = set()
     ann = getattr(card, "annotations", None)
     if isinstance(ann, Mapping):
-        for raw_t in ann.get("types", ()) or ():
-            if isinstance(raw_t, str) and raw_t.strip():
-                types.add(raw_t.strip().lower())
-        for raw_st in ann.get("subtypes", ()) or ():
-            if isinstance(raw_st, str) and raw_st.strip():
-                subtypes.add(raw_st.strip().lower())
-        tl = ann.get("type_line")
-        if isinstance(tl, str) and tl.strip():
-            parsed_t, parsed_st, _ = type_parts(tl)
-            types.update(parsed_t)
-            subtypes.update(parsed_st)
-
-    record = _card_record_for(host_or_query, card)
-    if record is not None:
-        tl = getattr(record, "type_line", None) or ""
-        if tl:
-            parsed_t, parsed_st, _ = type_parts(tl)
-            types.update(parsed_t)
-            subtypes.update(parsed_st)
-
-    return types, subtypes
+        for k, target in (("types", types_out), ("subtypes", subs_out)):
+            raw = ann.get(k)
+            if isinstance(raw, (list, tuple, set, frozenset)):
+                for item in raw:
+                    val = str(item).strip().lower()
+                    if val:
+                        target.add(val)
+        tl_ann = ann.get("type_line")
+        if isinstance(tl_ann, str) and tl_ann.strip():
+            t_p, s_p, _ = type_parts(tl_ann)
+            types_out.update(t_p)
+            subs_out.update(s_p)
+    rec = _card_record_for(host_or_query, card)
+    tl = str(getattr(rec, "type_line", "") or "") if rec is not None else ""
+    if tl:
+        t_p, s_p, _ = type_parts(tl)
+        types_out.update(t.lower() for t in t_p)
+        subs_out.update(st.lower() for st in s_p)
+    return types_out, subs_out
 
 
 def _is_creature(host_or_query: Any, card: Any) -> bool:
@@ -644,14 +591,6 @@ def _is_attacking_or_blocking(host_or_query: Any, card: Any) -> bool:
         if ann.get("blocking") is True or ann.get("is_blocking") is True:
             return True
     return False
-
-
-def _next_synthetic_object_id(state: Any, prefix: str) -> str:
-    cards = getattr(state, "cards", None) or {}
-    idx = 1
-    while f"{prefix}_{idx}" in cards:
-        idx += 1
-    return f"{prefix}_{idx}"
 
 
 def _next_synthetic_ref(state: Any, prefix: str) -> str:
@@ -794,21 +733,15 @@ def resolve_purphoros_delayed_end_step_sacrifices(
             old_controller = getattr(card, "controller", controller)
             owner = getattr(card, "owner", old_controller)
 
-            move_fn = getattr(host, "move_card", None)
-            if callable(move_fn):
-                move_fn(card.object_id, "graveyard", controller=owner)
-            else:
-                src_player = players.get(old_controller)
-                if src_player is not None and isinstance(src_player.zones.get(old_zone), list):
-                    try:
-                        src_player.zones[old_zone].remove(card.object_id)
-                    except ValueError:
-                        pass
-                card.zone = "graveyard"
-                card.controller = owner
-                dst_player = players.get(owner)
-                if dst_player is not None:
-                    dst_player.zones.setdefault("graveyard", []).append(card.object_id)
+            dispatch_zone_move(
+                host,
+                card,
+                ZoneMoveRequest(
+                    card.object_id,
+                    "graveyard",
+                    controller=str(owner) if owner else None,
+                ),
+            )
 
             sacrificed_refs.append(str(getattr(card, "ref", token_ref) or token_ref))
             _log_event(
@@ -1153,9 +1086,7 @@ def bind_p2_b6_21_effect(
         or ""
     )
 
-    bound = dict(raw_effect)
-    bound["controller"] = controller
-    bound["source_ref"] = source_ref
+    bound = shared_bind_controller_source(raw_effect, controller, source_ref)
 
     if op in (PURPHOROS_OP, PURPHOROS_TARGET_OP):
         bound["x_value"] = resolve_purphoros_x(item, raw_effect)

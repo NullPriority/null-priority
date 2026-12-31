@@ -24,7 +24,6 @@ from quorune.activation_condition_model import (
 )
 from quorune.card_programs import compile_card_program
 from quorune.carddb import CardDatabase, CardRecord
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.continuous_effect_state import commit_continuous_effect
 from quorune.continuous_effects import (
     ContinuousEffect,
@@ -53,8 +52,11 @@ from quorune.rules.activation.proposal import (
 )
 from quorune.rules.capabilities import CapabilityRegistry
 from scripts.build_test_database import build_fixture_database
+from fixture_db_support import build_fixture_card_database, attach_fixture_db_deck
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from capability_registry_support import load_trusted_registry
+from stub_state_support import NoRulingsDatabase
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -63,17 +65,11 @@ FIXTURE_PATH = (
 )
 
 
-class _NoRulingsDatabase:
-    @staticmethod
-    def rulings(record):
-        del record
-        return ()
+_NoRulingsDatabase = NoRulingsDatabase
 
 
 def trusted_registry() -> CapabilityRegistry:
-    registry = CapabilityRegistry.from_path(REGISTRY_PATH)
-    registry.mark_evidence_verified("0" * 64)
-    return registry
+    return load_trusted_registry(registry_path=REGISTRY_PATH, owns_document=True)
 
 
 def condition_record(
@@ -96,16 +92,7 @@ def condition_record(
 
 
 def focused_database(directory: str) -> CardDatabase:
-    database = Path(directory) / "public-activation-conditions.sqlite3"
-    build_fixture_database(
-        [
-            ROOT / "tests" / "fixtures" / "scryfall-exact-lists.json",
-            ROOT / "tests" / "fixtures" / "counter-replacement-cards.json",
-            FIXTURE_PATH,
-        ],
-        database,
-    )
-    return CardDatabase(database)
+    return build_fixture_card_database(directory, "public-activation-conditions.sqlite3", ('scryfall-exact-lists.json', 'counter-replacement-cards.json', FIXTURE_PATH))
 
 
 class PublicActivationConditionCompilerTests(unittest.TestCase):
@@ -1005,7 +992,6 @@ _END_COMBAT_BODY = (
 class EndCombatActivationNativeTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        from quorune.rules.capabilities import load_default_capability_registry
 
         cls.temporary = tempfile.TemporaryDirectory()
         folder = Path(cls.temporary.name)
@@ -1027,12 +1013,7 @@ class EndCombatActivationNativeTests(InheritedNativeFixture, unittest.TestCase):
         fixture.write_text(json.dumps({**template, 'cards': cards, 'rulings': []}), encoding='utf-8')
         database = folder / 'original-end-combat.sqlite3'
         build_fixture_database([fixture], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = 'Generic Bound Commander'
-        cls.deck = DeckDefinition('Original end-combat activation', [
-            DeckEntry(commander, 1, 'commander'), DeckEntry('Generic Bound Plains', 30),
-        ], [commander])
+        attach_fixture_db_deck(cls, database, 'Original end-combat activation')
 
     def test_end_combat_authority_withdrawal_leaves_the_mana_sibling_exact(self):
         from dataclasses import replace

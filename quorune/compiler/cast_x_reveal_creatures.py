@@ -1,7 +1,8 @@
 """Lower the complete counted public reveal for a source-cast X trigger."""
-from _quorune_rules_native import native_cast_x_nonland_clause
+from ..native_rules import native
+native_cast_x_nonland_clause = native.native_cast_x_nonland_clause
 from ..rules import cast_x_nonland as single
-from _quorune_rules_native import native_reveal_until_creatures_clause
+native_reveal_until_creatures_clause = native.native_reveal_until_creatures_clause
 from ..rules.cast_x_reveal_creatures import TEMPLATE, effect
 
 

@@ -1,5 +1,4 @@
 from __future__ import annotations
-from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -7,6 +6,7 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
+from card_setup_support import compile_exact_card_and_programs
 # Constants migrated from retired quorune.compiler.p2_wire_b48 to p2_wire_specs/sb_3.json.
 PRISON_TERM_ETB_MOVE_CAPABILITY = 'trigger.etb.opponent_creature_optional_aura_move'
 PRISON_TERM_ETB_MOVE_CAPS = ('attachment.action.optional_entry_aura_reattachment', 'trigger.etb.opponent_creature_optional_aura_move', 'trigger.event.normalized_zone_change', 'trigger.placement.apnap')
@@ -47,9 +47,12 @@ from quorune.rules.p2_b48 import (
     wreck_and_rebuild_leave_stack_zone,
     wreck_and_rebuild_total_cost,
 )
-from capability_registry_fixture import wire_capability_entry
 from common import resolve_pinned_card_db
 from native_database_fixture import native_database_teardown
+from capability_registry_support import (
+    build_wired_capability_registry,
+    registry_without_cap_transitive,
+)
 
 _PINNED_DB = resolve_pinned_card_db()
 _DEFAULT_REGISTRY_PATH = (
@@ -100,58 +103,28 @@ _WIRED_CAP_SPECS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
 )
 
 
-def _registry_with_fragment_caps(*, cap_status: str = "trusted") -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    caps = list(raw["capabilities"])
-    by_id = {entry["id"]: idx for idx, entry in enumerate(caps)}
-    for card_name, cap_id, deps in _WIRED_CAP_SPECS:
-        if cap_id in by_id:
-            idx = by_id[cap_id]
-            caps[idx] = {**caps[idx], "status": cap_status}
-            continue
-        by_id[cap_id] = len(caps)
-        caps.append(
-            wire_capability_entry(
-                cap_id=cap_id,
-                status=cap_status,
-                official_rules=["603.2", "608.2", "613.1"],
-                dependencies=list(deps),
-                implementation_components=[
-                    "quorune.compiler.p2_wire_b48",
-                    "quorune.rules.p2_b48",
-                ],
-                summary=f"Dedicated p2-b48 lowering for {card_name}.",
-                inputs=["oracle text matching canonical p2-b48 clause"],
-                positive_tests=["test_p2_wire_b48_all_cards_exact_with_caps"],
-                negative_tests=["test_p2_wire_b48_fail_closed_without_caps_or_none"],
-                interaction_tests=["test_p2_wire_b48_preserves_already_exact_nodes"],
-                multiplayer_tests=["test_p2_wire_b48_ruling_xyris_and_yuffie"],
-                privacy_tests=["test_p2_wire_b48_all_cards_exact_with_caps"],
-                replay_tests=["test_p2_wire_b48_all_cards_exact_with_caps"],
-                dependency_fail_closed_rationale="Verified by explicit_capabilities_gate in p2_wire_b48.",
-            )
-        )
-    raw["capabilities"] = caps
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
+def _registry_with_fragment_caps(*, cap_status: str='trusted') -> CapabilityRegistry:
+    return build_wired_capability_registry(
+        _DEFAULT_REGISTRY_PATH,
+        _WIRED_CAP_SPECS,
+        official_rules=['603.2', '608.2', '613.1'],
+        implementation_components=['quorune.compiler.p2_wire_b48', 'quorune.rules.p2_b48'],
+        summary_template='Dedicated p2-b48 lowering for {card_name}.',
+        inputs=['oracle text matching canonical p2-b48 clause'],
+        positive_tests=['test_p2_wire_b48_all_cards_exact_with_caps'],
+        negative_tests=['test_p2_wire_b48_fail_closed_without_caps_or_none'],
+        interaction_tests=['test_p2_wire_b48_preserves_already_exact_nodes'],
+        multiplayer_tests=['test_p2_wire_b48_ruling_xyris_and_yuffie'],
+        privacy_tests=['test_p2_wire_b48_all_cards_exact_with_caps'],
+        replay_tests=['test_p2_wire_b48_all_cards_exact_with_caps'],
+        dependency_fail_closed_rationale='Verified by explicit_capabilities_gate in p2_wire_b48.',
+        status=cap_status,
+        update_existing_status=True,
+    )
 
 
 def _registry_without_cap(missing_cap_id: str) -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    dropped = {missing_cap_id}
-    changed = True
-    while changed:
-        changed = False
-        for row in raw["capabilities"]:
-            cid = row["id"]
-            if cid not in dropped and dropped.intersection(row.get("dependencies", ())):
-                dropped.add(cid)
-                changed = True
-    raw["capabilities"] = [row for row in raw["capabilities"] if row["id"] not in dropped]
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
+    return registry_without_cap_transitive(_DEFAULT_REGISTRY_PATH, missing_cap_id)
 
 
 class P2WireB48CompilerTests(unittest.TestCase):
@@ -188,18 +161,9 @@ class P2WireB48CompilerTests(unittest.TestCase):
         for card_name in FAMILY_CARDS:
             with self.subTest(card=card_name):
                 record = self.db.lookup(card_name)
-                ir = compile_oracle_card(
-                    record,
-                    capability_registry=self.reg_with_caps,
-                    capability_profile="commander_review",
-                )
-                self.assertEqual(ir.status, "exact")
-                self.assertEqual(ir.material_residuals, ())
-                programs = generated_programs(
-                    self.db,
-                    record,
-                    capability_registry=self.reg_with_caps,
-                    capability_profile="commander_review",
+                ir, programs = compile_exact_card_and_programs(
+                    self, record, registry=self.reg_with_caps,
+                    compile_fn=compile_oracle_card, programs_fn=generated_programs,
                 )
                 self.assertIsInstance(programs, list)
                 for prog in programs:

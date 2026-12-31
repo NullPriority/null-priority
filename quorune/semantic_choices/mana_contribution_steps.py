@@ -141,7 +141,9 @@ def complete_contribution_mana_choice(host, decision, item, continuation, respon
     if effect.get("op") != MANA_CONTRIBUTION_DRAW_OPERATION:
         return False
     try:
-        actor, _, _ = contribution_position(effect, item.controller, host.seats, host.active_seats)
+        actor, _, _ = contribution_position(
+            effect, item.controller, host.seats, host.active_seats, apnap=host.apnap_order(),
+        )
         maximum = require_payable_quote(effect)
     except (TypeError, ValueError) as exc:
         raise GameRuleError(str(exc)) from exc

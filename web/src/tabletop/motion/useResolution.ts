@@ -1,6 +1,7 @@
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useLayoutEffect, useReducer, useRef, useState } from "react";
 import { useThree } from "@react-three/fiber";
-import { Vector3 } from "three";
+import { Matrix4, Quaternion, Vector3 } from "three";
+import { wipeGroups } from "./wipePaths";
 import { attackerBreak, blockerBreak, clashGeometry, publicClashes, type Clash } from "./combatClash";
 import { combatContactEnabled } from "../renderingOptions";
 import { list, record } from "../../choices";
@@ -9,6 +10,7 @@ import type { BoardMotion } from "./planCues";
 import { consecutiveMotion, recentPublicEvents } from "./planCues";
 import { departureSet } from "./publicDepartures";
 import {
+  carriesDeparture,
   resolutionPlan,
   faceIn,
   type Sequence,
@@ -16,7 +18,7 @@ import {
   type PublicCard,
   type Target,
 } from "./resolutionPlan";
-import { type Loadout, styleFor, themes, pacing, waveDistance, waveReach } from "./effectLibrary";
+import { type Loadout, styleFor, themes, pacing, contactSpacing, waveDistance, waveReach } from "./effectLibrary";
 import { leavingRect } from "./tableau";
 import { useSpellPrograms } from "../scene/useSpellPrograms";
 import { avatarFaceSocket } from "../scene/SeatAvatar";
@@ -32,12 +34,14 @@ import {
   type Size,
   type CardPlacement,
 } from "../scene/boardLayout";
+import { useReducedMotionQuery } from "../../reducedMotion";
 
 type Slot = { x: number; y: number; width?: number };
 type Prints=ReadonlyMap<string,import("../../MatchArtwork").BoardPrint>;
 type State = { matches?:Prints; motion: BoardMotion; layout: BoardLayout; size: Size; slots: Map<string, Slot> };
 type Picture = {
   image: CardPlacement;
+  previousPile?: CardPlacement;
   pileDepth?: number;
   to?: Destination;
   end: Vector3;
@@ -47,6 +51,10 @@ type Picture = {
   width: number;
 };
 type Mark = Target & {
+  pickup?: { source: Vector3; sourceWidth?: number };
+  origin?: CardPlacement;
+  orientation?: Quaternion;
+  poseScale?: Vector3;
   position: Vector3;
   width: number;
   depth: number;
@@ -56,6 +64,9 @@ type Mark = Target & {
 };
 export type Act = {
   plan: Sequence;
+  routes: ReturnType<typeof wipeGroups>;
+  landed: Set<string>;
+  reveal: (key: string) => void;
   clash?: Clash;
   impact: number;
   wave: boolean;
@@ -66,13 +77,21 @@ export type Act = {
   hero?: Picture;
   source: Vector3;
   sourceWidth?: number;
+  fromPermanent?: boolean;
   focus: Vector3;
+  lifeOrigin?: Vector3;
   scale: number;
   marks: Mark[];
   scope: string;
   size: Size;
   nonce: number;
 };
+
+// A spell may arrive at the same graveyard as the creatures it removed.
+// Never let one flight unmask the other's image or counter.
+export function pileFlightKey(act: Act, picture: Picture) {
+  return act.routes.byRef.get(picture.to!.ref)?.key ?? picture.to!.ref;
+}
 
 // Spend the face budget on actual physical slots. A stack, attachment or
 // another page must not crowd out an on-screen departure from another seat.
@@ -92,9 +111,8 @@ function scenePlan(old: State, motion: BoardMotion, next: BoardLayout) {
   }
   for (const layout of [old.layout, next]) {
     for (const row of layout.cards) {
-      if (!row.zone && !row.relation && row.card && !row.card.faceDown && (row.stack?.length ?? 0) <= 1) {
-        visible.add(row.card.id);
-      }
+      if (row.zone || row.relation?.placement === "under" || !row.card || row.card.faceDown) continue;
+      if (!row.stack || row.stack.length <= 1) visible.add(row.card.id);
     }
   }
   return resolutionPlan(old.motion, motion, visible);
@@ -112,7 +130,10 @@ function authorised(a: Act, board: BoardMotion, layout: BoardLayout, size: Size)
     a.scope !== board.scope ||
     size.width !== a.size.width ||
     size.height !== a.size.height ||
-    (a.hero && !sameModel(a.hero, board))
+    (a.hero && !sameModel(a.hero, board)) ||
+    (a.plan.emitter && !faceIn(board.view, a.plan.emitter)) ||
+    (a.lifeOrigin && a.plan.lifeSource?.kind === "permanent" && !layout.cards.some(row =>
+      !row.zone && !row.card?.faceDown && row.card?.id === a.plan.lifeSource?.ref))
   )
     return false;
   return a.marks.every((m) =>
@@ -120,7 +141,8 @@ function authorised(a: Act, board: BoardMotion, layout: BoardLayout, size: Size)
       ? sameModel(m.picture, board)
       : m.kind === "seat"
         ? layout.seats.some((x) => x.seat.id === m.seat) || Boolean((m.amount || m.loss) && record(record(board.view.state.players)[m.seat]).in===0)
-        : m.effect === "destroy" || layout.cards.some((x) => !x.zone && !x.card?.faceDown && x.card?.id === m.ref),
+        : m.effect === "destroy" || layout.cards.some((x) => !x.zone && !x.card?.faceDown &&
+          (x.card?.id === m.ref || x.stack?.some(c => !c.faceDown && c.id === m.ref))),
   );
 }
 const none: Act[] = [];
@@ -130,9 +152,13 @@ export function useResolution(motion: BoardMotion | undefined, layout: BoardLayo
     invalidate = useThree((state) => state.invalidate);
   const canvas = gl.domElement,
     owner = canvas.ownerDocument.defaultView!;
-  const media = useMemo(() => owner.matchMedia("(prefers-reduced-motion: reduce)"), [owner]);
+  const media = useReducedMotionQuery(owner);
   const previous = useRef<State | undefined>(undefined);
   const [acts, set] = useState<Act[]>(none);
+  const [, refresh] = useReducer((n: number) => n + 1, 0);
+  // Keep transforms only for the actual painted slot. A previous incarnation
+  // of a reused reference cannot lend its pose to another visible card.
+  const poses = useRef(new WeakMap<CardPlacement, Matrix4>()).current;
   useLayoutEffect(() => {
     const stop = () => {
       previous.current = undefined;
@@ -140,7 +166,10 @@ export function useResolution(motion: BoardMotion | undefined, layout: BoardLayo
       invalidate();
     };
     const cancel = () => {
-      set(none);
+      // A click to pass or resolve the next object must not cancel the shot
+      // already in flight. Private and stale models still fail authorised().
+      set(playing => playing.some(a => !a.hero && !a.fromPermanent)
+        ? playing.filter(a => a.hero || a.fromPermanent) : playing);
       invalidate();
     };
     const field = canvas.closest('[data-testid="meridian-field"]');
@@ -195,7 +224,7 @@ export function useResolution(motion: BoardMotion | undefined, layout: BoardLayo
     if (
       !old ||
       !consecutiveMotion(old.motion, motion) ||
-      (motion.view.receivedAt != null && now - motion.view.receivedAt > 400) ||
+      (motion.view.receivedAt != null && now - motion.view.receivedAt > 1500) ||
       size.width !== old.size.width ||
       size.height !== old.size.height
     ) {
@@ -213,26 +242,28 @@ export function useResolution(motion: BoardMotion | undefined, layout: BoardLayo
       world.cards.find(
         (row) =>
           !row.zone &&
-          !row.relation &&
+          row.relation?.placement !== "under" &&
           !row.card?.faceDown &&
           (includeSlot || !row.stack || row.stack.length <= 1) &&
-          row.card?.id === ref,
+          (row.card?.id === ref || (includeSlot && row.stack?.some(card => !card.faceDown && card.id === ref))),
       );
     function picture(card: PublicCard | undefined, to: Destination | undefined, priorRef?:string): Picture | undefined {
       if (!card || !to || !motion) return;
       const destination = layout.cards.find((row) => row.seat === to.seat && row.zone === to.zone);
       if (!destination) return;
       const previousPrint=priorRef?old?.matches?.get(priorRef):undefined;
+      const previousPile = old?.layout.cards.find(row => row.seat === to.seat && row.zone === to.zone);
       const destinationPrint = matches?.get(to.ref);
       const custom = destinationPrint ?? previousPrint;
-      if (custom?.pending) return;
-      const print = custom?.src ?? visibleCardImageUrl(card, "png", motion.view, 976);
+      // A pending print can still resolve with its already public title.
+      // Never request substitute art while the seat's approval is pending.
+      const print = custom?.pending ? undefined : custom?.src ?? visibleCardImageUrl(card, "png", motion.view, 976);
       const image = {
         ...destination,
         card: {
           id: to.ref,
           art: print,
-          artKey: custom ? "approved:"+custom.asset : undefined,
+          artKey: custom && !custom.pending ? "approved:"+custom.asset : undefined,
           fallbackArt: custom ? undefined : visibleCardImageUrl(card, "normal", motion.view),
           name: String(card.n),
           tapped: false,
@@ -240,6 +271,7 @@ export function useResolution(motion: BoardMotion | undefined, layout: BoardLayo
       };
       return {
         image,
+        previousPile,
         to,
         name: String(card.n),
         cid: card.cid,
@@ -250,20 +282,41 @@ export function useResolution(motion: BoardMotion | undefined, layout: BoardLayo
       };
     }
     const pairs = contacts && combatContactEnabled ? publicClashes(old.motion, motion) : [];
-    const batch: Act[] = [];
-    for (const plan of choices) {
-      let hero = picture(plan.source, plan.to, plan.sourceRef);
-      const field=canvas.closest<HTMLElement>("#meridian-battlefield");
-      const rect=field && leavingRect(field,motion,plan.sourceRef);
-      const slot=rect?.width ? {x:rect.left-bounds.left+rect.width/2,y:rect.top-bounds.top+rect.height/2,width:rect.width} :
-        old.slots.get(plan.sourceRef);
-      const near = layout.seats.find((s) => s.seat.id === plan.seat)?.local;
+    const field = canvas.closest<HTMLElement>("#meridian-battlefield");
+    // A counter and its target leave two different visible tableau slots.
+    const pickup = (ref: string) => {
+      const rect = field && leavingRect(field, motion, ref);
+      const slot = rect?.width ? { x: rect.left - bounds.left + rect.width / 2,
+        y: rect.top - bounds.top + rect.height / 2, width: rect.width } : old.slots.get(ref);
       const source = place(slot?.x ?? size.width * 0.965, slot?.y ?? size.height * 0.44, slot?.width ? scale * .6 : 10);
       const sourceWidth = slot?.width && slot.width * (camera.type === "PerspectiveCamera"
         ? 1 - (source.y * Math.cos(pitch) + source.z * Math.sin(pitch)) / perspectiveDistance(size.height) : 1);
+      return { slot, source, sourceWidth };
+    };
+    const batch: Act[] = [];
+    const resolvedEntries = new Set(recentPublicEvents(old.motion, motion).flatMap(event => {
+      const receipt = record(event.motion), entries = record(event.entry_cues);
+      if (event.c !== "stack.resolve" || receipt.v !== 1 || receipt.kind !== "stack" ||
+          typeof receipt.ref !== "string" || entries.v !== 1 || list(entries.cards).length > 64) return [];
+      return list(entries.cards).map(record).some(({ ref, seat }) => typeof ref === "string" &&
+        typeof seat === "string" && rowAt(ref, layout, true)?.seat === seat) ? [receipt.ref] : [];
+    }));
+    for (const plan of choices) {
+      let hero = picture(plan.source, plan.to, plan.sourceRef);
+      const { slot, source, sourceWidth } = pickup(plan.sourceRef);
+      const near = layout.seats.find((s) => s.seat.id === plan.seat)?.local;
       const marks: Mark[] = [];
       const wide = plan.family === "sweep" || plan.family === "banish" || plan.family === "blast";
-      const focus = place(
+      // Keep a spell that brings permanents into play on the side of its
+      // destination pile. Its retreat stays outside the arriving card row.
+      const side = hero && plan.family === "resolve" && resolvedEntries.has(plan.sourceRef)
+        ? rectCenter(hero.image) : undefined;
+      const heroScale = side ? scale * .64 : scale;
+      const focus = side ? place(
+        Math.max(size.width * .115, Math.min(size.width * .885, side.x)),
+        size.height * (side.y > size.height / 2 ? .27 : .64),
+        heroScale * .68,
+      ) : place(
         size.width * (plan.family === "counter" && plan.targets.length ? 0.666 : slot?.width && slot.x>size.width*.59 ? 0.47 : 0.535),
         size.height * (wide ? 0.49 : near ? 0.55 : 0.44),
         scale * 0.68,
@@ -278,53 +331,85 @@ export function useResolution(motion: BoardMotion | undefined, layout: BoardLayo
             width:scale*.22,name,cid:plan.source.cid,face:Number(plan.source.face??0)};
         }
       }
-      if (plan.source && !hero) continue;
-      const pair = !hero && !wide && pairs.find(p => plan.targets.some(t =>
-        t.effect === "destroy" && (t.ref === p.attacker || t.ref === p.blocker)));
+      const emitterSlot = plan.emitter?.zone === "bf" ? rowAt(plan.emitter.ref, layout, true)
+        : plan.emitter && layout.cards.find(row => row.zone === plan.emitter!.zone && row.seat === plan.emitter!.seat);
+      if (emitterSlot) {
+        focus.set(...screenToWorld(rectCenter(emitterSlot), size, placementFace(emitterSlot) + 9));
+      }
+      const pair = plan.combat && pairs.find(p => plan.targets.some(t =>
+        t.to?.zone === "gy" && (t.ref === p.attacker || t.ref === p.blocker)));
       const clash = pair ? clashGeometry(pair, old.layout, size) : undefined;
       const opponents = plan.family === "pulse" || plan.family === "drain";
       const controller = layout.seats.find(s => s.seat.id === plan.seat);
-      if (opponents && controller) focus.set(...avatarFaceSocket(controller, size));
-      const impact = plan.family === "pulse" || plan.family === "drain" ? pacing[plan.family] :
-        clash ? (plan.targets.some(t => t.ref === clash.blocker && t.to) ? blockerBreak : attackerBreak) : wide ? (hero ? pacing.sweepStart : 82) : hero ? pacing.impact : 142;
+      if (plan.family === "pulse" && controller) focus.set(...avatarFaceSocket(controller, size));
+      const emitter = plan.lifeSource?.kind === "permanent" && rowAt(plan.lifeSource.ref, layout, true);
+      const lifeOrigin = emitter ? new Vector3(...screenToWorld(rectCenter(emitter), size, placementFace(emitter) + 4))
+        : plan.lifeSource?.kind === "spell" && hero ? focus : undefined;
+      const impact = plan.family === "pulse" ? pacing.pulse : plan.family === "drain" || plan.family === "restore"
+        ? hero ? pacing.impact : lifeOrigin ? pacing.drain : 142 :
+        clash ? (plan.targets.some(t => t.ref === clash.blocker && t.to) ? blockerBreak : attackerBreak) : wide ? (hero || emitterSlot ? pacing.sweepStart : 82) : hero ? pacing.impact : emitterSlot ? pacing.abilityImpact : 142;
       for (const target of plan.targets) {
+        if (target.kind === "card" && target.to && !carriesDeparture(plan, target)) continue;
         const seat = layout.seats.find((s) => s.seat.id === target.seat && !s.seat.retiring) ??
           ((target.amount || target.loss) && target.kind==="seat" ? old.layout.seats.find(s=>s.seat.id===target.seat) : undefined);
         if (!seat) continue;
-        const priorRow = rowAt(target.ref, old.layout, !!target.to);
-        const liveRow = rowAt(target.ref, layout);
+        const priorRow = rowAt(target.ref, old.layout, !!target.to || !!target.amount);
+        const liveRow = rowAt(target.ref, layout, !!target.amount);
         const row = target.to ? priorRow : (liveRow ?? priorRow);
         const dest = picture(target.card, target.to,target.ref);
-        const position =
-          target.kind === "seat"
+        const life = target.kind === "seat" && (target.effect === "drain" || target.effect === "restore");
+        const total = life && field?.querySelector<HTMLElement>(
+          '[data-meridian-plinth][data-player-ref="' + CSS.escape(target.seat) + '"] strong',
+        )?.getBoundingClientRect();
+        const position = total && total.width && total.height
+          ? place(total.x + total.width / 2 - bounds.x, total.y + total.height / 2 - bounds.y, 12)
+          : target.kind === "seat"
             ? new Vector3(...avatarFaceSocket(seat, size))
             : target.kind === "stack"
               ? place(size.width * 0.405, size.height * 0.455, scale * 0.56)
               : row
                 ? new Vector3(...screenToWorld(rectCenter(row), size, placementFace(row)))
                 : undefined;
-        if (!position || (target.card && !dest)) continue;
-        const tapped = Boolean(row?.card?.tapped);
+        if (!position) continue;
+        const origin = target.kind === "card" && dest ? priorRow : undefined;
+        const pose = origin && poses.get(origin);
+        const orientation = pose ? new Quaternion() : undefined;
+        const poseScale = pose ? new Vector3() : undefined;
+        if (pose && orientation && poseScale) pose.decompose(position, orientation, poseScale);
+        const tapped = Boolean(row?.card?.tapped || row?.card?.landscape);
         const width =
-          target.kind === "stack" ? scale * 0.94 : row ? (tapped ? row.height : row.width) : seat.avatar.width;
+          target.kind === "stack" ? scale * 0.94 : row ? (tapped ? row.height / Math.cos(pitch) : row.width) : seat.avatar.width;
         const radius = waveDistance(plan.family, position.x - focus.x, position.z - focus.z);
         const reach = waveReach(size);
-        const delay = opponents ? 0 : clash ? (target.ref === clash.attacker ? attackerBreak - impact : 0) : wide
+        const delay = opponents || life ? 0 : clash ? (target.ref === clash.attacker ? attackerBreak - impact : 0) : wide
           ? Math.round(Math.min(1, radius / reach) * pacing.propagation)
-          : marks.length * pacing.spacing;
+          : marks.length * (emitterSlot ? contactSpacing(plan.targets.length) : pacing.spacing);
         marks.push({
           ...target,
+          pickup: target.kind === "stack" ? pickup(target.ref) : undefined,
+          origin,
+          orientation,
+          poseScale,
           position,
           width,
           tapped,
-          depth: row ? (tapped ? row.width : row.height) / Math.cos(pitch) : width * 1.4,
+          depth: row ? (tapped ? row.width : row.height / Math.cos(pitch)) : width * 1.4,
           picture: dest,
           delay,
         });
       }
       if (!hero && !marks.length) continue;
+      const routes = wipeGroups(plan.combat ? [] : marks, impact);
+      const landed = new Set<string>();
       batch.push({
         plan,
+        routes,
+        landed,
+        reveal: key => {
+          if (landed.has(key)) return;
+          landed.add(key);
+          refresh();
+        },
         clash,
         impact,
         wave: wide,
@@ -334,11 +419,14 @@ export function useResolution(motion: BoardMotion | undefined, layout: BoardLayo
         marks,
         source,
         sourceWidth,
-        scale,
+        fromPermanent: Boolean(emitterSlot),
+        scale: heroScale,
         focus,
+        lifeOrigin,
         nonce: motion.view.viewRevision,
         palette: themes[styleFor(plan.family, setting)],
-        duration: Math.max(hero ? pacing.settled : 0, impact + 733 + Math.max(0, ...marks.map((m) => m.delay))),
+        duration: Math.max(hero ? pacing.settled : 0, impact + 733 + Math.max(0, ...marks.map((m) => m.delay)),
+          ...routes.groups.map(g => g.land + 130)),
         deadline: now + 6500,
         finish: () => set((playing) => playing.filter((a) => a.plan !== plan)),
       });
@@ -347,12 +435,13 @@ export function useResolution(motion: BoardMotion | undefined, layout: BoardLayo
       const used = new Set(batch.flatMap((b) => b.marks.map((m) => m.ref)));
       const keep = current.filter(
         (row) =>
-          row.deadline > now && authorised(row, motion, layout, size) && !row.marks.some((m) => used.has(m.ref)),
+          row.deadline > now && authorised(row, motion, layout, size) &&
+          !row.marks.some((m) => used.has(m.ref) && (m.kind !== "seat" || !row.plan.emitter)),
       );
       if (!batch.length && keep.length === current.length) return current;
       return [...batch, ...keep].slice(0, 3);
     });
-  }, [motion, layout, size, canvas, camera, owner, media, setting, matches, contacts]);
+  }, [motion, layout, size, canvas, camera, owner, media, setting, matches, contacts, poses]);
   useLayoutEffect(() => {
     if (!acts.length) return;
     // Cleanup still runs after a lost rendering surface or a suspended tab.
@@ -370,13 +459,25 @@ export function useResolution(motion: BoardMotion | undefined, layout: BoardLayo
   const additional = valid.flatMap((a) =>
     [a.hero, ...a.marks.map((m) => m.picture)].flatMap((p) => (p?.image ? [p.image] : [])),
   );
+  const heldPiles = new Map<string, CardPlacement | undefined>();
+  for (const act of valid) {
+    for (const p of [act.hero, ...act.marks.map(m => m.picture)]) {
+      if (!p?.to || p.pileDepth === undefined || act.landed.has(pileFlightKey(act, p))) continue;
+      const prior = p.previousPile;
+      const priorFace = prior?.card;
+      const confirmed = priorFace && motion && faceIn(motion.view, { ...p.to, ref: priorFace.id });
+      const held = confirmed && confirmed.n === priorFace?.name && !priorFace?.faceDown && !priorFace?.artKey
+        ? prior : undefined;
+      heldPiles.set(p.to.ref, held);
+      if (held) additional.push(held);
+    }
+  }
   const keys = new Set(layout.cards.map((c) => sceneArtworkKey(c.card)));
   // Retain a loaded print across the commit that removed it. Only a
   // still-visible, matching destination can borrow the old texture.
   const old = previous.current;
   // Warm just the top two public spell faces while there is still a real
   // response window. Never request images of hidden or face-down objects.
-  let visibleSpell = false;
   if (motion && !media.matches && !owner.document.hidden) {
     for (const entry of list(motion.view.state.stack).slice(0, 2)) {
       const card = record(entry);
@@ -388,7 +489,6 @@ export function useResolution(motion: BoardMotion | undefined, layout: BoardLayo
         typeof card.id !== "string"
       )
         continue;
-      visibleSpell = true;
       const anchor = layout.cards.find((row) => row.seat === card.ctl && row.zone === "gy");
       const custom=matches?.get(card.id);
       if (custom?.pending) continue;
@@ -418,7 +518,7 @@ export function useResolution(motion: BoardMotion | undefined, layout: BoardLayo
       }
     }
   }
-  useSpellPrograms(visibleSpell && readyForLighting, Boolean(motion && readyForLighting));
+  useSpellPrograms(Boolean(motion && readyForLighting));
   const extras = additional
     .filter((c) => {
       const key = sceneArtworkKey(c.card);
@@ -427,5 +527,5 @@ export function useResolution(motion: BoardMotion | undefined, layout: BoardLayo
       return true;
     })
     .slice(0, pacing.maxFaces + 2);
-  return { acts: valid, extras };
+  return { acts: valid, extras, poses, heldPiles };
 }

@@ -18,12 +18,19 @@ from ..semantic_runtime.draw_library_02_runtime import (
 from .model import (
     AutoContinue,
     ObjectChoice,
+    ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    capability_choice_context,
+    intent_completion,
+    requested_preparation,
 )
-from .semantic_choice_helpers_01 import shared_row_mana_value_01e1a63a as _row_mana_value
+from .response_extraction import shared_extract_scalar_for_keys
+from .response_ref_lists import shared_extract_recursive_strict_refs, shared_extract_selected_refs_dffa2074 as _extract_selected_refs
+from .context import shared_row_mana_value_01e1a63a as _row_mana_value
 from ..semantic_runtime.draw_library_danse_diviner_runtime import (
     DANSE_MACABRE_CAPABILITY,
     DANSE_MACABRE_HANDLER_ID,
@@ -39,7 +46,6 @@ from ..semantic_runtime.draw_library_danse_diviner_runtime import (
     danse_macabre_receipt_for_stack,
     legal_nontoken_creatures,
 )
-from .semantic_choice_helpers_01 import shared_extract_selected_refs_dffa2074 as _extract_selected_refs
 from ..semantic_runtime.draw_library_caparocti_case_runtime import (
     CAPAROCTI_CAPABILITY,
     CAPAROCTI_DISCOVER_HANDLER_ID,
@@ -73,11 +79,6 @@ from ..semantic_runtime.draw_library_caparocti_case_runtime import (
     legal_hand_card_refs,
     preview_discover_scan,
 )
-from .model import (
-    ScalarChoice,
-)
-from .model import automatic_preparation, intent_completion, requested_preparation
-from .model import capability_choice_context
 
 
 # === p2_b1_19_choices ===
@@ -930,44 +931,22 @@ P2_B4_13_CHOICE_HANDLERS = (
 
 # === p2_b6_15_choices ===
 def _extract_refs(response: Any, field_name: str) -> tuple[str, ...]:
-    if response is None:
-        return ()
-    if isinstance(response, str):
-        if response == CAPAROCTI_OPTION_DECLINE:
-            return ()
-        return (response,)
-    if isinstance(response, (list, tuple)):
-        out: list[str] = []
-        for elem in response:
-            if not isinstance(elem, str):
-                raise SemanticChoiceError(f"Expected string ref in list, got {type(elem).__name__}")
-            if elem != CAPAROCTI_OPTION_DECLINE:
-                out.append(elem)
-        return tuple(out)
-    if isinstance(response, Mapping):
-        for key in (
-            field_name,
-            "tap_refs",
-            "discard_ref",
-            "selected_refs",
-            "target_refs",
-            "refs",
-            "value",
-            "choice",
-        ):
-            if key in response:
-                return _extract_refs(response[key], field_name)
-    raise SemanticChoiceError(f"Unsupported ref selection response: {type(response).__name__}")
+    return shared_extract_recursive_strict_refs(
+        response,
+        field_name,
+        ("tap_refs", "discard_ref", "selected_refs", "target_refs", "refs", "value", "choice"),
+        allow_none=True,
+        allow_str=True,
+        decline_token=CAPAROCTI_OPTION_DECLINE,
+        error_template="Unsupported ref selection response: {type}",
+    )
 
 
 def _extract_scalar(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, Mapping):
-        for key in (field_name, "discover_action", "action", "value", "choice"):
-            if key in response and isinstance(response[key], str):
-                return response[key]
-    raise SemanticChoiceError(f"Unsupported scalar response: {type(response).__name__}")
+    return shared_extract_scalar_for_keys(
+        response, field_name, ('discover_action', 'action', 'value', 'choice'),
+        error_template='Unsupported scalar response: {type}',
+    )
 
 
 @dataclass(frozen=True)

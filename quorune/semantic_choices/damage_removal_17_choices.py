@@ -22,13 +22,20 @@ from ..semantic_runtime.damage_removal_03_runtime import (
     _current_turn_sequence,
     legal_biomantic_mastery_players,
 )
-from .model import prepare_choice_request
 from .model import (
     ObjectChoice,
+    ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    capability_choice_context,
+    choice_source_binding,
+    intent_completion,
+    prepare_choice_request,
+    shared_require_version_actor_source,
+    shared_require_version_actor_source_turn_seq,
 )
 from ..semantic_runtime.damage_removal_lay_volcanic_runtime import (
     LAY_DOWN_ARMS_CAPABILITY,
@@ -52,41 +59,20 @@ from ..semantic_runtime.damage_removal_lay_volcanic_runtime import (
     legal_volcanic_spite_targets,
     volcanic_spite_did_fizzle,
 )
-from .model import (
-    ScalarChoice,
-)
-from .model import automatic_preparation, intent_completion
-from .model import capability_choice_context
-from .model import choice_source_binding
-from .model import require_choice_version
+from .response_extraction import shared_extract_single_for_keys
+from .response_ref_lists import shared_extract_str_pair_for_keys
 
 
 # === p2_b4_44_choices ===
 def _extract_two_players(response: Any) -> tuple[str, str]:
-    if isinstance(response, Mapping):
-        if "first_target_player" in response or "second_target_player" in response:
-            first = str(response.get("first_target_player") or "")
-            second = str(response.get("second_target_player") or "")
-            if not first or not second:
-                raise SemanticChoiceError(
-                    f"{BIOMANTIC_MASTERY_NAME} requires two target players"
-                )
-            return first, second
-        for key in ("target_players", "players", "selected_refs", "refs"):
-            if key in response:
-                return _extract_two_players(response[key])
-        raise SemanticChoiceError(
-            f"Unsupported choice response mapping for {BIOMANTIC_MASTERY_NAME}"
-        )
-    if isinstance(response, (list, tuple)):
-        items = [str(x) for x in response if x is not None and str(x)]
-        if len(items) != 2:
-            raise SemanticChoiceError(
-                f"{BIOMANTIC_MASTERY_NAME} requires exactly 2 distinct target players, got {len(items)}"
-            )
-        return items[0], items[1]
-    raise SemanticChoiceError(
-        f"Unsupported choice response: {type(response).__name__}"
+    return shared_extract_str_pair_for_keys(
+        response, ("first_target_player", "second_target_player"),
+        ("target_players", "players", "selected_refs", "refs"),
+        require_nonempty_pair=True, coerce_items=True, recursive=True,
+        pair_error=f"{BIOMANTIC_MASTERY_NAME} requires two target players",
+        missing_key_error=f"Unsupported choice response mapping for {BIOMANTIC_MASTERY_NAME}",
+        length_error=f"{BIOMANTIC_MASTERY_NAME} requires exactly 2 distinct target players, got {{length}}",
+        unsupported_error="Unsupported choice response: {type}",
     )
 
 
@@ -138,10 +124,7 @@ class AwakenSkyTyrantChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        require_choice_version(effect, 'p2_b4_44_version',
-                               'Unsupported p2_b4_44_version for Awaken the Sky Tyrant')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
+        actor, source_ref = shared_require_version_actor_source(effect, context, 'p2_b4_44_version', 'Unsupported p2_b4_44_version for Awaken the Sky Tyrant')
         source_oid = str(effect.get("_source_object_id") or "")
         if not source_oid and source_ref:
             card = _card_by_object_id_or_ref(context, source_ref)
@@ -193,10 +176,7 @@ class AwakenSkyTyrantChoiceHandler:
         context: Any,
     ) -> SemanticChoiceCompletion:
         _ = response
-        require_choice_version(effect, 'p2_b4_44_version',
-                               'Unsupported p2_b4_44_version for Awaken the Sky Tyrant')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
+        actor, source_ref = shared_require_version_actor_source(effect, context, 'p2_b4_44_version', 'Unsupported p2_b4_44_version for Awaken the Sky Tyrant')
         source_oid = str(effect.get("_source_object_id") or "")
         if not source_oid and source_ref:
             card = _card_by_object_id_or_ref(context, source_ref)
@@ -274,11 +254,7 @@ class BiomanticMasteryChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        require_choice_version(effect, 'p2_b4_44_version',
-                               'Unsupported p2_b4_44_version for Biomantic Mastery')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_require_version_actor_source_turn_seq(effect, context, 'p2_b4_44_version', 'Unsupported p2_b4_44_version for Biomantic Mastery', _current_turn_sequence)
         legal = legal_biomantic_mastery_players(context, active_seat=actor)
 
         if "first_target_player" in effect and "second_target_player" in effect:
@@ -389,10 +365,7 @@ class BiomanticMasteryChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        require_choice_version(effect, 'p2_b4_44_version',
-                               'Unsupported p2_b4_44_version for Biomantic Mastery')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
+        actor, source_ref = shared_require_version_actor_source(effect, context, 'p2_b4_44_version', 'Unsupported p2_b4_44_version for Biomantic Mastery')
         legal = legal_biomantic_mastery_players(context, active_seat=actor)
         first, second = _extract_two_players(response)
         if first not in legal or second not in legal:
@@ -424,27 +397,11 @@ P2_B4_44_CHOICE_HANDLERS = (
 
 # === p2_b6_34_choices ===
 def _extract_single_ref(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, (list, tuple)) and len(response) == 1 and isinstance(response[0], str):
-        return response[0]
-    if isinstance(response, Mapping):
-        for key in (
-            field_name,
-            "target_ref",
-            "card_ref",
-            "object_ref",
-            "selected_ref",
-            "selected_refs",
-            "target_refs",
-            "refs",
-            "value",
-            "choice",
-            "target",
-        ):
-            if key in response:
-                return _extract_single_ref(response[key], field_name)
-    raise SemanticChoiceError(f"Unsupported single-ref response: {type(response).__name__}")
+    return shared_extract_single_for_keys(
+        response,
+        field_name,
+        ("target_ref", "card_ref", "object_ref", "selected_ref", "selected_refs", "target_refs", "refs", "value", "choice", "target"),
+    )
 
 
 @dataclass(frozen=True)

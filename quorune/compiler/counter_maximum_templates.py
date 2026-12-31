@@ -9,6 +9,7 @@ from ..ability_fragments import ability_fragment_to_dict
 from ..counter_maximums import CounterMaximumSpec
 from ..rules.source_references import SourceReferenceSpec
 from .fixed_numbers import FIXED_COUNT_PATTERN, fixed_number
+from .descriptor_template_common import descriptor_envelope
 
 
 COUNTER_MAXIMUM_TEMPLATE_ID = "static-counter-maximum-fixed-self-v1"
@@ -64,12 +65,11 @@ def static_counter_maximum_handler(
         return None
     return (
         COUNTER_MAXIMUM_TEMPLATE_ID,
-        {
-            "handler_id": COUNTER_MAXIMUM_HANDLER_ID,
-            "schema_version": 1,
-            "event": "continuous",
-            "fragment": ability_fragment_to_dict(spec),
-        },
+        descriptor_envelope(
+            COUNTER_MAXIMUM_HANDLER_ID,
+            "continuous",
+            fragment=ability_fragment_to_dict(spec),
+        ),
         COUNTER_MAXIMUM_CAPABILITY_ID,
     )
 

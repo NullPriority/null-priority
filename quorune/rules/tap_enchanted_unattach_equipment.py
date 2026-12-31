@@ -4,15 +4,15 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
-from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..attachment_references import (
     ATTACHMENT_INFORMATION_CAPABILITY, AttachmentReferenceKind, AttachmentReferenceSpec,
     resolve_source_attachment,
 )
 from ..attachments import attached_object_identity
 from ..errors import GameRuleError
-from ..replacement.immutable import FrozenMap, thaw_value
+from .dependency_validators import validate_effect_field_trigger_program
 from .effect_shape_walkers import nested_effects
+from .rdup_4_common import validate_bound_trigger_program
 
 
 FIELD = "tap_enchanted_unattach_equipment"
@@ -37,22 +37,17 @@ def instruction() -> dict:
 
 
 def program_dependencies(program) -> tuple[str, ...]:
-    if not any(FIELD in effect for effect in nested_effects((program.effects, program.handlers))):
-        return ()
-    if (
-        (program.event, program.active_zone) != (EVENT, "battlefield")
-        or program.event_condition is not None
-        or program.target_schema is not None
-        or program.cost_schema is not None
-        or program.handlers
-        or program.trigger_limit is not None
-        or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage
-        or len(program.effects) != 1
-        or type(program.effects[0].get(FIELD)) is not int
-        or thaw_value(FrozenMap(program.effects[0])) != instruction()
-    ):
-        raise ValueError("Tap enchanted permanent and unattach Equipment requires its exact Aura entry trigger")
-    return DEPENDENCIES
+    return validate_effect_field_trigger_program(
+        program,
+        field=FIELD,
+        event=EVENT,
+        event_condition={},
+        expected_effects=(instruction(),),
+        dependencies=DEPENDENCIES,
+        error_message="Tap enchanted permanent and unattach Equipment requires its exact Aura entry trigger",
+        require_none_condition=True,
+        require_int_field=True,
+    )
 
 
 def _resolve_target(host, source, context: Mapping, *, source_object_id: str | None = None):
@@ -82,19 +77,18 @@ def _resolve_target(host, source, context: Mapping, *, source_object_id: str | N
 def bind_tap_enchanted_unattach_equipment(host, item, effects):
     if not any(FIELD in effect for effect in nested_effects(effects)):
         return None
-    program = host.semantics.get(item.semantic_key) if item.semantic_key else None
+    error_message = "Tap enchanted permanent lost its original Aura entry trigger"
+    validate_bound_trigger_program(
+        host,
+        item,
+        effects,
+        program_dependencies_fn=program_dependencies,
+        expected_effects=(instruction(),),
+        error_message=error_message,
+    )
     try:
-        required = program_dependencies(program) if program is not None else ()
-        if (
-            not required
-            or not set(required).issubset(program.capability_dependencies)
-            or not host.semantic_program_is_current_trusted(program)
-            or item.kind not in {"triggered_ability", "triggered_ability_copy"}
-            or item.targets
-            or item.context.get("event") not in {"permanent.enter", EVENT}
-            or tuple(thaw_value(FrozenMap(eff)) for eff in effects) != (instruction(),)
-        ):
-            raise ValueError("Tap enchanted permanent lost its original Aura entry trigger")
+        if item.targets or item.context.get("event") not in {"permanent.enter", EVENT}:
+            raise ValueError(error_message)
     except (TypeError, ValueError, KeyError) as exc:
         raise GameRuleError(str(exc)) from exc
     source = host.state.cards.get(item.source_object_id) if item.source_object_id else None

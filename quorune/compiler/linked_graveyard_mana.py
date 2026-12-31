@@ -1,7 +1,5 @@
-from dataclasses import replace
 from hashlib import sha256
 
-from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..color_set_mana_abilities import (
     ColorSetActivatedManaAbilitySpec, ColorSetRelation, ColorSetSelection, color_set_mana_handler_descriptor,
 )
@@ -12,17 +10,12 @@ from ..rules.linked_graveyard_mana import (
     graveyard_target_schema, linked_graveyard_exile_instruction,
 )
 from ..rules.linked_hand_mana_model import normalized
+from .capability_gate_helpers import replace_with_trusted_gate
 from .dependency_gate import explicit_capabilities_gate
 
 
 def _with_closure(node, gate, **changes):
-    return replace(
-        node, lowerable=True, exact=True, residual_ids=(), capability_dependencies=gate.capabilities,
-        capability_closure=gate.closure.reachable, capability_profile=gate.closure.profile,
-        capability_fingerprint=gate.closure.fingerprint,
-        runtime_coverage=tuple(dict.fromkeys((*node.runtime_coverage, CURRENT_ABILITY_FRAGMENT_COVERAGE))),
-        **changes,
-    )
+    return replace_with_trusted_gate(node, gate, **changes)
 
 
 def paired_linked_graveyard_mana(nodes, residuals, *, oracle_id, face_id, source_types,

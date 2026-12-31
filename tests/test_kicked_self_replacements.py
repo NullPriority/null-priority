@@ -17,6 +17,7 @@ from scripts.build_test_database import build_fixture_database
 import test_compound_damage_recipients as controls
 from test_bound_effect_programs import record
 from native_database_fixture import native_database_teardown, finish_bound_native_database
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 class KickedSelfReplacementCompilerTests(unittest.TestCase):
@@ -121,19 +122,9 @@ class KickedSelfReplacementCompilerTests(unittest.TestCase):
         with self.assertRaises(SemanticChoiceError):handler.prepare({**bound,'cast_fact':True,'player':'B'},context)
 
 
+@bind_witness_methods(controls.CompoundDamageRuntimeTests, "session", "add", "prepare", "checkpoint", "cast", "resolve", "replay", "binding", "actions", "action", "private_replay")
 class KickedSelfReplacementRuntimeTests(unittest.TestCase):
     register_fixture_cards_on_add=True
-    session=controls.CompoundDamageRuntimeTests.session
-    add=controls.CompoundDamageRuntimeTests.add
-    prepare=controls.CompoundDamageRuntimeTests.prepare
-    checkpoint=controls.CompoundDamageRuntimeTests.checkpoint
-    cast=controls.CompoundDamageRuntimeTests.cast
-    resolve=controls.CompoundDamageRuntimeTests.resolve
-    replay=controls.CompoundDamageRuntimeTests.replay
-    binding=controls.CompoundDamageRuntimeTests.binding
-    actions=controls.CompoundDamageRuntimeTests.actions
-    action=controls.CompoundDamageRuntimeTests.action
-    private_replay=controls.CompoundDamageRuntimeTests.private_replay
 
     @classmethod
     def setUpClass(cls):

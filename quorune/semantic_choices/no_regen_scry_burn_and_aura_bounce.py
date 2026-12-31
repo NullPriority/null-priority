@@ -29,31 +29,24 @@ from .model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    choice_source_binding,
+    intent_completion,
+    shared_target_resolution_flags,
 )
-from .model import automatic_preparation, intent_completion
-from .semantic_choice_helpers_01 import (
-    shared_extract_single_ref_da9b516e as _extract_single_ref,
-    shared_extract_str_01e289f5 as _extract_str,
-)
-from .model import choice_source_binding
+from .response_extraction import shared_extract_single_ref_da9b516e as _extract_single_ref, shared_extract_str_01e289f5 as _extract_str, shared_optional_int
+from .response_ref_lists import shared_extract_bool_tokens
 
 
 def _extract_turn_seq(mapping: Mapping[str, Any]) -> int | None:
-    raw = mapping.get("turn_sequence")
-    if isinstance(raw, int) and not isinstance(raw, bool):
-        return raw
-    return None
+    return shared_optional_int(mapping.get("turn_sequence"))
 
 
 def _extract_scry_choice(response: Any) -> bool:
-    if isinstance(response, Mapping) and isinstance(response.get("scry_put_bottom"), bool):
-        return response["scry_put_bottom"]
-    raw = _extract_str(response, "scry_put_bottom").lower()
-    if raw not in {"top", "bottom"}:
-        raise SemanticChoiceError(
-            f"{RAGE_OF_PURPHOROS_NAME}: expected 'top' or 'bottom' for scry_put_bottom, got {raw!r}"
-        )
-    return raw == "bottom"
+    return shared_extract_bool_tokens(
+        response, "scry_put_bottom", _extract_str, true_tokens=("bottom",), false_tokens=("top",),
+        raw_fallback_error=f"{RAGE_OF_PURPHOROS_NAME}: expected 'top' or 'bottom' for scry_put_bottom, got {{raw!r}}",
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -83,9 +76,7 @@ class RageOfPurphorosChoiceHandler:
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
         controller, source_ref = choice_source_binding(effect, item)
-        target_ref = str(effect.get("target_ref") or "")
-        had_target = bool(effect.get("had_target", True))
-        target_illegal = bool(effect.get("target_illegal", False))
+        target_ref, had_target, target_illegal = shared_target_resolution_flags(effect)
         prevented = int(effect.get("prevented_damage", 0) or 0)
         redirected_to_ref = str(effect.get("redirected_to_ref") or "")
         redirected_to_kind = str(effect.get("redirected_to_kind") or "")
@@ -334,9 +325,7 @@ class HubrisChoiceHandler:
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
         controller, source_ref = choice_source_binding(effect, item)
-        target_ref = str(effect.get("target_ref") or "")
-        had_target = bool(effect.get("had_target", True))
-        target_illegal = bool(effect.get("target_illegal", False))
+        target_ref, had_target, target_illegal = shared_target_resolution_flags(effect)
         turn_seq = _extract_turn_seq(effect)
 
         if target_ref or target_illegal or not had_target:

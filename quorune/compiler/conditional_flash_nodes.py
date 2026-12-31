@@ -15,6 +15,7 @@ from ..semantic_runtime.conditional_flash import (
 )
 from .public_state_queries import fixed_public_state_condition
 from .static_runtime_nodes import runtime_handler_node
+from .descriptor_template_common import descriptor_envelope
 
 
 def conditional_self_flash_nodes(*, node_id, line, material_line, span, source_name,
@@ -23,6 +24,13 @@ def conditional_self_flash_nodes(*, node_id, line, material_line, span, source_n
     paid=surcharge_flash_node(node_id=node_id,line=line,material_line=material_line,span=span,
         capability_registry=capability_registry,capability_profile=capability_profile,residuals=residuals)
     if paid is not None:return (paid,)
+    from .tap_creatures_flash_cost_templates import tap_permanents_flash_node
+    tapped = tap_permanents_flash_node(
+        node_id=node_id, line=line, material_line=material_line, span=span,
+        capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+    )
+    if tapped is not None:
+        return (tapped,)
     text=re.sub(r'\s+\([^()]*\)\.?$','',material_line.strip()).rstrip('.')
     text=re.sub(r"^[A-Za-z][A-Za-z' ]{0,80} — ",'',text)
     patterns=(
@@ -41,8 +49,7 @@ def conditional_self_flash_nodes(*, node_id, line, material_line, span, source_n
     if commander_target_scope and not actual and match["condition"].casefold() == "it targets a commander":
         handler = CommanderTargetFlashPermissionHandler()
         timing = CastTimingPermission(scope=COMMANDER_TARGET_FLASH_SCOPE, schema_version=2)
-        descriptor = {"handler_id": handler.handler_id, "schema_version": 1, "event": handler.event,
-                      "permission": timing.to_dict()}
+        descriptor = descriptor_envelope(handler.handler_id, handler.event, permission=timing.to_dict())
         return (runtime_handler_node(
             node_id=node_id, line=line, span=span,
             compiled=("commander-target-flash-v1", descriptor, handler.capability_dependencies),
@@ -54,8 +61,7 @@ def conditional_self_flash_nodes(*, node_id, line, material_line, span, source_n
     if condition is None:
         return None
     permission=ConditionalFlashPermissionHandler()
-    descriptor={'handler_id':permission.handler_id,'schema_version':1,'event':permission.event,
-        'source_condition':condition.to_dict()}
+    descriptor=descriptor_envelope(permission.handler_id, permission.event, source_condition=condition.to_dict())
     try:
         permission.validate(descriptor)
         if actual:ConditionalFlashKeywordHandler().validate({**descriptor,

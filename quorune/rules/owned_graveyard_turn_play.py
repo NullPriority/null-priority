@@ -4,6 +4,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 from ..continuous_effect_state import ResolutionEffectSource
+from .scope_store_common import resolving_stack_item
 from ..errors import GameRuleError
 from ..replacement.immutable import FrozenMap, thaw_value
 from ..replacement.model import ReplacementClass, ReplacementEffect
@@ -11,6 +12,7 @@ from ..replacement.operations import SetField
 from ..shared_type_doors import DOOR_UNLOCKED_EVENT, ROOM_UNLOCK_EVENT_CAPABILITY, SHARED_TYPE_FORM_CAPABILITY
 from .activation.paid_characteristic_price import source_tap_exile_price_is_closed
 from .effect_shape_walkers import nested_effect_operations
+from .rdup_5_common import is_closed_native_program
 
 
 OPERATION = "grant_owned_graveyard_turn_play"
@@ -162,11 +164,7 @@ def graveyard_turn_play_runtime_dependencies(program):
 
 
 def is_closed_graveyard_turn_play_program(program):
-    try:
-        required = graveyard_turn_play_runtime_dependencies(program)
-    except (TypeError, ValueError, KeyError):
-        return False
-    return bool(required) and set(required).issubset(program.capability_dependencies)
+    return is_closed_native_program(graveyard_turn_play_runtime_dependencies, program)
 
 
 def current_graveyard_turn_play_grants(host, seat, *, for_land=False):
@@ -235,8 +233,7 @@ def apply_owned_graveyard_turn_play(host, effect, *, actor, operation, reason):
             from .legendary_graveyard_turn_play import grant
 
             return grant(host, effect, actor=actor, reason=reason)
-        source = ResolutionEffectSource.from_effect(effect)
-        item = next((row for row in host.state.stack if row.ref == source.stack_ref), None)
+        source, item = resolving_stack_item(host, effect)
         if (item is None or item.controller != actor or item.context.get("currently_resolving") is not True or item.targets):
             raise ValueError("Graveyard play requires its original untargeted stack object")
         program = host.semantics.get(item.semantic_key)

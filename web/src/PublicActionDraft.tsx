@@ -145,7 +145,10 @@ export function PublicActionDraft({
   const sourceRef = String(action.card ?? action.source ?? "");
   const sourceCard = dockTargetList || modes.some(mode => !modeLabels[mode]) ? projectedChoiceCards(view).get(sourceRef) : undefined;
   const spellText = choiceRules(sourceCard, view, action);
-  const modesReady = !hasModes || list(values.modes).length >= Number(schema.min_modes ?? schema.mode_count ?? 1);
+  const selectedModeCount = list(values.modes).length;
+  const modesReady = !hasModes || (schema.legal_mode_counts !== undefined
+    ? list(schema.legal_mode_counts).includes(selectedModeCount)
+    : selectedModeCount >= Number(schema.min_modes ?? schema.mode_count ?? 1));
   const selectedTargets = record(values[String(target?.name ?? "targets")]);
   const targetsReady = groups.every((group) => {
     const count = list(selectedTargets[String(group.id ?? "target")]).length;

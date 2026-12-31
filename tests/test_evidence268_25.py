@@ -6,15 +6,14 @@ import tempfile
 import unittest
 
 from common import ROOT
+from engine_advance_support import resolve_top_stack_item
 from inherited_composition_fixture import InheritedNativeFixture
 from test_recovered265_02 import fixture
-from quorune.carddb import CardDatabase
 from quorune.conditional_copy_model import EMBALMED_DESIGNATION
 from quorune.crew import has_crewed_source_this_turn
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from fixture_db_support import attach_fixture_db_deck
 
 
 class KeywordTransitions(unittest.TestCase):
@@ -124,7 +123,7 @@ class KeywordTransitions(unittest.TestCase):
                 # Isolate the first trigger from the new permanent's own ETB.
                 engine.move_card(source.object_id, "battlefield", controller="A", semantic_events=False)
                 self.assertNotEqual(original, game.state.cards[source.object_id].logical_object_id)
-            f.resolve_top(engine)
+            resolve_top_stack_item(engine)
             self.assertEqual(["pilot:A"], game.pending_principals())
             before = authoritative_state_hash(game.state)
             for actor, value in (("C", "token"), ("A", "counter")):
@@ -201,12 +200,7 @@ class KeywordComposition(InheritedNativeFixture, unittest.TestCase):
         local.write_text(json.dumps({"schema_version": 1, "fixture_kind": "public_exact-list_card_data", "cards": rows, "rulings": []}), encoding="utf-8")
         path = local.with_suffix(".sqlite3")
         build_fixture_database([root / "bound-effect-program-cards.json", local], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Keyword transitions", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+        attach_fixture_db_deck(cls, path, 'Keyword transitions')
 
     def test_improvise_uses_only_the_remaining_tax_after_reduction(self):
         from quorune.rules.casting.proposal import build_cast_offer

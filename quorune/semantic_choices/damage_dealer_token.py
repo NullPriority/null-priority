@@ -4,8 +4,11 @@ from dataclasses import dataclass
 
 from ..replacement.immutable import FrozenMap
 from ..rules.subtype_damage_controller import CAPABILITY, CHOICE_OPERATION, subtype_damage_dependencies
-from .model import (AutoContinue, ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError,
-                    SemanticChoicePreparation, SemanticChoiceRequest)
+from .model import (
+    ScalarChoice,
+    SemanticChoiceCompletion,
+    SemanticChoiceError,
+)
 from .model import automatic_preparation, requested_preparation
 
 

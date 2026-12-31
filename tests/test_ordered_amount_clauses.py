@@ -190,17 +190,15 @@ class OrderedAmountClauseTests(unittest.TestCase):
         self.assertFalse(invalid['strict']);self.assertTrue(any(b.startswith('runtime_typed_result_amount:invalid:') for b in invalid['blockers']))
 
     def test_canonical_sequence_and_quantity_withdrawals_keep_full_originals_residual(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.oracle_ir import compile_oracle_card
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from scripts.update_capability_evidence import discover_tests
         raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         known=set(discover_tests(ROOT).values())
         for owner in ('resolution.effect_program.closed_components','quantity_expression.scalar_effect_amount'):
             changed=deepcopy(raw);next(r for r in changed['capabilities'] if r['id']==owner).update(status='blocked',blockers=['withdrawn ordered quantity owner'])
-            registry=CapabilityRegistry(changed);index=build_index(registry_value=changed,declaration_source=declarations,discovered_test_ids=known)
-            registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+            registry = build_verified_capability_registry(changed, declaration_source=declarations, discovered_test_ids=known)
             closure=registry.closure((owner,),profile='commander_review');self.assertFalse(closure.trusted)
             self.assertTrue(any('status:'+owner+':blocked' in b for b in closure.blockers))
             for name in ('Blossoming Bogbeast','Essence Pulse'):

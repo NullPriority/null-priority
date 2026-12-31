@@ -15,7 +15,7 @@ from quorune.ability_source_information import (
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 
 REGISTRY_PATH = ROOT / "quorune/rules/capability-registry.json"
 from quorune.semantic_runtime.context import SemanticNodeError

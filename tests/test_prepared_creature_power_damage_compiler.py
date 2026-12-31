@@ -6,7 +6,7 @@ import unittest
 from common import ROOT
 import test_fixed_creature_power_damage as controls
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry, CapabilityRegistry
+from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.prepared_creature_power_damage_shapes import (
     PREPARED_POWER_DAMAGE_CAPABILITY, prepared_creature_power_damage_capabilities,
 )
@@ -72,14 +72,10 @@ class PreparedPowerDamageCompilerTests(unittest.TestCase):
         self.assertEqual((), closed(s=changed))
 
     def test_prepared_damage_verified_capability_withdrawal_retains_plain_bite(self):
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from capability_evidence_support import build_verified_capability_registry
         raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         next(r for r in raw['capabilities'] if r['id'] == PREPARED_POWER_DAMAGE_CAPABILITY).update(status='blocked', blockers=['Preparation authority withdrawn'])
-        registry = CapabilityRegistry(raw)
-        index = build_index(registry_value=raw, declaration_source=read_evidence_document(ROOT / 'platform/capability-evidence-declarations.json'), discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+        registry = build_verified_capability_registry(raw)
         body = "Target creature you control gets +1/+0 until end of turn. It deals damage equal to its power to target creature you don't control."
         self.assertNotEqual('exact', self.compile(body, registry).status)
         self.assertEqual('exact', self.compile("Target creature you control deals damage equal to its power to target creature you don't control.", registry).status)

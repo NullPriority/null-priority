@@ -7,7 +7,7 @@ from .graveyard_cast_replacement import (
     MAIN_PHASE_CAST_ADDITIVE_TEMPLATE, MAIN_PHASE_CAST_DISCARD_TEMPLATE, MAIN_PHASE_CAST_PREPARATION_TEMPLATE,
     MAIN_PHASE_CAST_TEMPLATE, MAIN_PHASE_CAST_UNTAP_TEMPLATE, cast_main_phase_replacement_template,
 )
-from .ir_model import OracleFaceIR,OracleNode,SourceSpan,append_residual
+from .ir_model import OracleFaceIR,OracleNode,SourceSpan
 from . import regex_working_set as re
 
 

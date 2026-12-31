@@ -22,6 +22,7 @@ from quorune.rules.mana_pool_payment import (
 )
 from quorune.util import normalize_mana_bundle
 from native_database_fixture import native_database_teardown
+from engine_advance_support import keep_all_and_clear_pending
 
 
 class OriginRuntimeTests(TestCase):
@@ -33,10 +34,7 @@ class OriginRuntimeTests(TestCase):
 
     def engine(self):
         session = make_session(self.db, self.first, self.second, players=2, seed=24717)
-        keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
+        engine = keep_all_and_clear_pending(session, keep_all_fn=keep_all)
         engine.state.active_player = engine.state.priority_player = "A"
         engine.state.phase, engine.state.step = "precombat_main", "main"
         engine.state.stack.clear()

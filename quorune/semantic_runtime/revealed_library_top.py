@@ -1,9 +1,9 @@
 """Typed boundary for the resolving public top-card reveal."""
 
 from dataclasses import dataclass
-from typing import Any, Mapping
+from typing import Any, Callable, Mapping
 
-from _quorune_rules_native import revealed_entry_tapped
+from ..native_rules import native
 
 from ..rules.library_selection import LibrarySelectionArrangement, LibrarySelectionObjectIdentity
 from ..rules.one_revealed_card_placement import ENTER_REVEALED_TOP_OPERATION
@@ -45,7 +45,7 @@ class EnterRevealedLibraryTopHandler:
 
     def lower(self, effect: Mapping[str, Any], context: ReadOnlyHandlerContext) -> IntentPlan:
         try:
-            tapped = revealed_entry_tapped(effect, context.source is not None, self.operation, WARP_OWNER_BINDING)
+            tapped = native.revealed_entry_tapped(effect, context.source is not None, self.operation, WARP_OWNER_BINDING)
             player = context.actor
             if WARP_OWNER_BINDING in effect:
                 player = bound_shuffle_reveal_owner(
@@ -78,3 +78,61 @@ class EnterRevealedLibraryTopHandler:
         except (TypeError, ValueError) as exc:
             raise SemanticNodeError(str(exc)) from exc
         return IntentPlan(operation=self.operation, handler_id=self.handler_id, intents=(intent,))
+
+
+def shared_top_library_cards(
+    state: Any,
+    seat: str,
+    count: int,
+    *,
+    card_lookup: Callable[[Any, str], Any] | None = None,
+    require_library_zone: bool = False,
+) -> tuple[Any, ...]:
+    """Return up to ``count`` cards from the top of ``seat``'s library (top-first)."""
+    if count <= 0:
+        return ()
+    players = getattr(state, "players", None) or {}
+    pstate = players.get(seat)
+    if pstate is None:
+        return ()
+    zones = getattr(pstate, "zones", None) or {}
+    library = zones.get("library") or ()
+    if not library:
+        return ()
+    cards = getattr(state, "cards", None) or {}
+    out: list[Any] = []
+    for oid in reversed(library[-count:]):
+        card = card_lookup(state, str(oid)) if card_lookup is not None else cards.get(oid)
+        if card is None and card_lookup is None:
+            card = cards.get(str(oid))
+        if card is None:
+            continue
+        if require_library_zone and getattr(card, "zone", None) != "library":
+            continue
+        out.append(card)
+    return tuple(out)
+
+
+def shared_top_library_refs(
+    state: Any,
+    seat: str,
+    count: int,
+    *,
+    card_lookup: Callable[[Any, str], Any] | None = None,
+    ref_getter: Callable[[Any], str] | None = None,
+    require_library_zone: bool = False,
+) -> tuple[str, ...]:
+    """Return refs for up to ``count`` cards from the top of ``seat``'s library."""
+    top_cards = shared_top_library_cards(
+        state,
+        seat,
+        count,
+        card_lookup=card_lookup,
+        require_library_zone=require_library_zone,
+    )
+    refs: list[str] = []
+    for card in top_cards:
+        ref = ref_getter(card) if ref_getter is not None else str(getattr(card, "ref", "") or "")
+        if ref:
+            refs.append(ref)
+    return tuple(refs)

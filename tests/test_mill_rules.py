@@ -20,28 +20,26 @@ from quorune.milling import MillRequest, commit_mill, mill_cards, prepare_mill
 from quorune.model import CardInstance
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.projection import StateProjector
-from quorune.record import authoritative_state_hash, checkpoint_envelope, replay_record
+from quorune.record import authoritative_state_hash, checkpoint_envelope
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.semantic_runtime import MillCardsIntent
 from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
+from fixture_db_support import build_fixture_card_database, attach_fixture_db_deck
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from card_setup_support import (
+    make_default_test_session,
+    register_fixture_card,
+)
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
 
 
 def focused_card_database(directory: str) -> CardDatabase:
-    database = Path(directory) / "mill.sqlite3"
-    build_fixture_database(
-        [
-            ROOT / "tests" / "fixtures" / "scryfall-exact-lists.json",
-            ROOT / "tests" / "fixtures" / "mill-cards.json",
-        ],
-        database,
-    )
-    return CardDatabase(database)
+    return build_fixture_card_database(directory, "mill.sqlite3", ('scryfall-exact-lists.json', 'mill-cards.json'))
 
 
 class FixedMillCompilerTests(unittest.TestCase):
@@ -418,17 +416,14 @@ class FixedMillRuntimeTests(unittest.TestCase):
     tearDownClass = native_database_teardown()
 
     def session(self, seed: int, *, players: int = 4):
-        session = make_session(
-            self.db,
-            self.mishra,
-            self.zimone,
+        session = make_default_test_session(
+            self,
+            make_session_fn=make_session,
             players=players,
             seed=seed,
+            keep_all_fn=keep_all,
         )
-        keep_all(session)
         engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
         engine.state.pending_trigger_batches.clear()
         engine.state.stack.clear()
         engine.state.priority_player = None
@@ -437,18 +432,9 @@ class FixedMillRuntimeTests(unittest.TestCase):
         session.decisions.clear()
         return session
 
-    def register(self, engine, *names: str) -> None:
-        register_generated_programs(
-            self.db,
-            engine.semantics,
-            tuple(self.db.lookup(name) for name in names),
-            trust_level="provisional",
-            capability_registry=self.capabilities,
-            capability_profile=engine.state.config.review_profile,
-            promote_exact_runtime_handlers=True,
-            promote_exact_trigger_programs=True,
-            promote_exact_effect_programs=True,
-            promote_exact_capability_declarations=True,
+    def register(self, engine, *records) -> None:
+        register_fixture_card(
+            self, engine, *records, register_fn=register_generated_programs
         )
 
     def add_card(self, engine, *, seat: str, name: str, ref: str, zone: str):
@@ -483,7 +469,7 @@ class FixedMillRuntimeTests(unittest.TestCase):
         )
 
     def cast_target_mill(self, engine, *, target: str = "B"):
-        self.register(engine, "Fixed Target Mill")
+        self.register(engine, self.db.lookup("Fixed Target Mill"))
         spell = self.add_card(
             engine,
             seat="A",
@@ -501,7 +487,7 @@ class FixedMillRuntimeTests(unittest.TestCase):
 
     def add_exile_replacement(self, engine):
         name = "Mill Exile Replacement"
-        self.register(engine, name)
+        self.register(engine, self.db.lookup("Mill Exile Replacement"))
         return self.add_card(
             engine,
             seat="A",
@@ -749,7 +735,7 @@ class FixedMillRuntimeTests(unittest.TestCase):
     def test_aura_attachment_and_triggered_mill_compose(self):
         session = self.session(7011705)
         engine = session.engine
-        self.register(engine, "Fixed Mill Aura")
+        self.register(engine, self.db.lookup("Fixed Mill Aura"))
         aura = self.add_card(
             engine,
             seat="A",
@@ -789,7 +775,7 @@ class FixedMillRuntimeTests(unittest.TestCase):
     def test_typed_aura_optional_triggered_mill_is_atomic_private_and_replays(self):
         session = self.session(7011715)
         engine = session.engine
-        self.register(engine, "Fixed Typed Mill Aura")
+        self.register(engine, self.db.lookup("Fixed Typed Mill Aura"))
         aura = self.add_card(
             engine,
             seat="A",
@@ -886,7 +872,7 @@ class FixedMillRuntimeTests(unittest.TestCase):
     def test_characteristic_target_and_triggered_mill_compose_on_one_object(self):
         session = self.session(7011716)
         engine = session.engine
-        self.register(engine, "Fixed Mill Targeter")
+        self.register(engine, self.db.lookup("Fixed Mill Targeter"))
         source = self.add_card(
             engine,
             seat="A",
@@ -973,7 +959,7 @@ class FixedMillRuntimeTests(unittest.TestCase):
     def test_hexproof_target_legality_and_activated_mill_compose(self):
         session = self.session(7011706)
         engine = session.engine
-        self.register(engine, "Fixed Mill Hexproofer")
+        self.register(engine, self.db.lookup("Fixed Mill Hexproofer"))
         source = self.add_card(
             engine,
             seat="A",
@@ -1048,12 +1034,13 @@ class FixedMillRuntimeTests(unittest.TestCase):
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
 
+import test_bound_effect_programs as _bound
+@bind_witness_methods(_bound.BoundEffectProgramRuntimeTests, "session", "add", "ready", "checkpoint", "resolve", "replay")
 class AllPlayerMillRuntimeTests(unittest.TestCase):
     """Original offered actions exercise CR 701.17 and 608.2f together."""
 
     @classmethod
     def setUpClass(cls):
-        from quorune.deck import DeckDefinition, DeckEntry
 
         cls.temporary = tempfile.TemporaryDirectory()
         path = Path(cls.temporary.name) / "all-player-mill.sqlite3"
@@ -1062,22 +1049,10 @@ class AllPlayerMillRuntimeTests(unittest.TestCase):
             ROOT / "tests/fixtures/mill-cards.json",
             ROOT / "tests/fixtures/each-player-mill-cards.json",
         ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("All-player Mill", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 10),
-        ], ["Generic Bound Commander"])
+        attach_fixture_db_deck(cls, path, 'All-player Mill', land_count=10)
 
     tearDownClass = native_database_teardown()
 
-    import test_bound_effect_programs as _bound
-    session = _bound.BoundEffectProgramRuntimeTests.session
-    add = _bound.BoundEffectProgramRuntimeTests.add
-    ready = _bound.BoundEffectProgramRuntimeTests.ready
-    checkpoint = _bound.BoundEffectProgramRuntimeTests.checkpoint
-    resolve = _bound.BoundEffectProgramRuntimeTests.resolve
-    replay = _bound.BoundEffectProgramRuntimeTests.replay
 
     def assert_admission(self, name):
         from quorune.card_programs import bind_card_program_runtime
@@ -1249,7 +1224,6 @@ class HalfLibraryMillRuntimeTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        from quorune.deck import DeckDefinition, DeckEntry
 
         cls.temporary = tempfile.TemporaryDirectory()
         path = Path(cls.temporary.name) / "half-library-mill.sqlite3"
@@ -1258,12 +1232,7 @@ class HalfLibraryMillRuntimeTests(unittest.TestCase):
             ROOT / "tests/fixtures/mill-cards.json",
             ROOT / "tests/fixtures/half-library-mill-cards.json",
         ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Half-library Mill", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 20),
-        ], ["Generic Bound Commander"])
+        attach_fixture_db_deck(cls, path, 'Half-library Mill', land_count=20)
 
     tearDownClass = native_database_teardown()
 
@@ -1402,7 +1371,6 @@ class MillAmountReplacementTests(InheritedNativeFixture, unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        from quorune.deck import DeckDefinition, DeckEntry
 
         cls.temporary = tempfile.TemporaryDirectory()
         fixture = ROOT / "tests/fixtures"
@@ -1410,11 +1378,7 @@ class MillAmountReplacementTests(InheritedNativeFixture, unittest.TestCase):
         build_fixture_database([
             fixture / "bound-effect-program-cards.json", fixture / "mill-amount-replacement-cards.json",
         ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Mill quantities", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        attach_fixture_db_deck(cls, path, 'Mill quantities')
 
     def test_bruvac_expanded_single_mill_sums_only_current_public_arrivals(self):
         from quorune.rules.committed_mill_cards import MilledManaDamage, public_milled_mana_value

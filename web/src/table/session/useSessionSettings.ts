@@ -41,7 +41,7 @@ export function useSessionSettings(guestId: string, tablePreferences: TablePrefe
         holdTargetedCreatures:"Your creature targeted", holdCreatureCast:"Creature cast",
         holdOtherCast:"Noncreature spell", holdGraveyard:"Graveyard change", holdCounterableSpells:"Counter available",
       };
-      priorityAutomation.seekStop(value ? names[key] : undefined);
+      priorityAutomation.seekStop(value ? names[key] : undefined, "event");
       changeStops(update);
     }
     else setTablePreferences(update);

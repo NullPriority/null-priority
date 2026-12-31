@@ -4,7 +4,6 @@ import scenario_protocol_fixture as scenario
 import json
 import unittest
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.library_battlefield_model import private_top_land_entry_effect

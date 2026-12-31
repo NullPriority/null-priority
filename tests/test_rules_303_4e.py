@@ -6,6 +6,7 @@ import test_fixed_attachment_actions as fixed
 from quorune.attachments import attach_objects
 from quorune.errors import GameRuleError
 from quorune.record import authoritative_state_hash
+from engine_advance_support import set_phase_step
 
 
 class AuraAbilityOriginTests(unittest.TestCase):
@@ -50,9 +51,7 @@ class AuraAbilityOriginTests(unittest.TestCase):
                 "type_line": "Token Creature — Bear", "power": "2", "toughness": "2",
             })[0]) for seat in ("B", "C")]
         attach_objects(engine.state.cards, aura, first, source_timestamp=engine._next_zone_timestamp())
-        engine.state.active_player = "B"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'B')
         for seat in "AB":
             engine.state.players[seat].mana_pool["U"] = 3
         command = {"source": aura.ref, "ability": "ab3", "targets": [second.ref]}

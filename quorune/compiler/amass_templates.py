@@ -86,23 +86,21 @@ def compile_amass_then_hexproof_face(*, face_id, face_name, oracle_text, materia
     from ..rules.amass_capability_shapes import (
         AMASS_HEXPROOF_MECHANICS, AMASS_THEN_HEXPROOF_TEMPLATE, amass_then_hexproof_dependencies,
     )
-    from .dependency_gate import explicit_capabilities_gate
-    from .ir_model import OracleFaceIR, OracleNode, SourceSpan, append_residual
+    from .gated_node import build_gated_spell_node
+    from .ir_model import OracleFaceIR, SourceSpan
 
     effects = (*amass.effects, *controller_and_permanents_turn_hexproof_effects())
-    gate = explicit_capabilities_gate(amass_then_hexproof_dependencies(effects, None),
-        capability_registry=capability_registry, capability_profile=capability_profile)
     start, end = material_rows[0][2], material_rows[1][2]
     span = SourceSpan(start.start, end.end, start.line)
-    residual_ids = gate.blocked_residuals(
-        residuals, text=oracle_text, span=span,
+    node = build_gated_spell_node(
+        node_id=f"{face_id}:n1", line=oracle_text, span=span,
+        dependencies=amass_then_hexproof_dependencies(effects, None),
+        capability_registry=capability_registry, capability_profile=capability_profile,
+        residuals=residuals,
         reason="Amass and hexproof require their joint resolution authority",
+        effects=effects, mechanics=AMASS_HEXPROOF_MECHANICS,
+        template_id=AMASS_THEN_HEXPROOF_TEMPLATE,
     )
-    closure = gate.closure
-    node = OracleNode(node_id=f"{face_id}:n1", kind="spell_ability", text=oracle_text, span=span,
-        active_zone="stack", event="resolve", effects=effects, mechanics=AMASS_HEXPROOF_MECHANICS,
-        template_id=AMASS_THEN_HEXPROOF_TEMPLATE, lowerable=True, exact=not residual_ids,
-        residual_ids=residual_ids, **gate.node_capabilities(),)
     return OracleFaceIR(face_id=face_id, face_name=face_name, oracle_text=oracle_text,
                         nodes=(node,), residuals=tuple(residuals))
 

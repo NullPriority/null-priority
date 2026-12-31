@@ -65,6 +65,8 @@ def exile_spell_copy_grant_nodes(*, record, face_id, node_id, line, material_lin
 
 def typed_token_or_exile_copy_nodes(**arguments):
     from .contract_aura_token import contract_token_nodes
+    from .shared_cast_attack_results import cast_and_death_token_nodes
     from .typed_token_ability_nodes import typed_token_ability_nodes
 
-    return contract_token_nodes(**arguments) or exile_spell_copy_grant_nodes(**arguments) or typed_token_ability_nodes(**arguments)
+    return (contract_token_nodes(**arguments) or exile_spell_copy_grant_nodes(**arguments)
+            or cast_and_death_token_nodes(**arguments) or typed_token_ability_nodes(**arguments))

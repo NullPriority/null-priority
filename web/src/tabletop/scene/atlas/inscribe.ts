@@ -1,5 +1,6 @@
 import {worlds,type World} from "../worlds";
 import {jet} from "./spillJets.ts";
+import { createSeededRng } from "../../../seededRng.ts";
 import type {Trace,Point} from "./threads";
 
 const {sin,cos,PI}=Math;
@@ -10,8 +11,7 @@ const along=([x,y,z]:Point,[a,b,c]:Point)=>(u:number):Point=>[x+(a-x)*u,y+(b-y)*
 // table units, with y pointing up and positive z toward the player.
 export function inscribe(world:World,serial:number,ambient:boolean,trace:Trace){
   const rare=!ambient && serial%3===0;
-  let seed=serial*15731+world.charCodeAt(0)*287+world.length;
-  const rand=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
+  const rand=createSeededRng(serial*15731+world.charCodeAt(0)*287+world.length);
   const side=rand()<.5 ? -1 : 1;
   const {glint,fire}=worlds[world];
   const a=rand()*PI*2;

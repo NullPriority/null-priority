@@ -31,6 +31,10 @@ from .p2_common import (
     card_subtypes as _extract_subtypes,
     primary_types as _extract_primary_types,
 )
+from .condition_schema_common import (
+    controller_step_condition,
+    source_logical_id_combat_damage_condition,
+)
 from .p2_common import is_permanent_type_line, mana_value_from_cost
 
 # ---------------------------------------------------------------------------
@@ -137,12 +141,7 @@ def heroes_effect_spec() -> dict[str, Any]:
 
 
 def irma_event_condition() -> dict[str, Any]:
-    return {
-        "all": [
-            {"field": "player", "op": "eq", "value": "$source.controller"},
-            {"field": "step", "op": "eq", "value": "beginning_combat"},
-        ]
-    }
+    return controller_step_condition("beginning_combat")
 
 
 def irma_effect_spec() -> dict[str, Any]:
@@ -176,13 +175,7 @@ def leonardo_effect_spec() -> dict[str, Any]:
 
 
 def mole_module_event_condition() -> dict[str, Any]:
-    return {
-        "all": [
-            {"field": "target_kind", "op": "eq", "value": "player"},
-            {"field": "combat", "op": "truthy", "value": True},
-            {"field": "source_logical_object_id", "op": "eq", "value": "$source.logical_object_id"},
-        ]
-    }
+    return source_logical_id_combat_damage_condition()
 
 
 def mole_module_effect_spec() -> dict[str, Any]:

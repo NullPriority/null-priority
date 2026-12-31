@@ -202,6 +202,30 @@ class VoteChoiceHandler:
 VOTE_REGISTRY = SemanticChoiceRegistry((VoteChoiceHandler(),)).freeze()
 
 
+def councils_dilemma_vote_totals(
+    details: Mapping[str, object],
+    options: tuple[str, str],
+) -> tuple[int, int]:
+    """Validate and extract additive (first, second) vote totals from a completed vote."""
+    if (
+        not isinstance(options, tuple)
+        or len(options) != 2
+        or any(type(option) is not str or not option for option in options)
+        or options[0] == options[1]
+    ):
+        raise SemanticChoiceError("Council's dilemma requires two distinct option names")
+    if not isinstance(details, Mapping):
+        raise SemanticChoiceError("Vote completion details must be a mapping")
+    totals = details.get("totals")
+    if not isinstance(totals, Mapping) or set(totals) != set(options):
+        raise SemanticChoiceError("Vote totals must match the exact two dilemma options")
+    first = totals[options[0]]
+    second = totals[options[1]]
+    if type(first) is not int or first < 0 or type(second) is not int or second < 0:
+        raise SemanticChoiceError("Vote totals must be nonnegative integers")
+    return first, second
+
+
 def prepare_vote(text, context, *, target_player=None, vote_counts=None):
     """Start a bound public vote, leaving unrelated instructions to their owners."""
     instruction = parse_vote(text)

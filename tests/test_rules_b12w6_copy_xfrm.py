@@ -6,9 +6,8 @@ import scenario_protocol_fixture as scenario
 import unittest
 from types import SimpleNamespace
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup, native_database_teardown, bound_native_database_setup
+from native_database_fixture import native_database_teardown, bound_native_database_setup
 
 from quorune.characteristic_evaluation import _base_characteristic_state, type_parts
 from quorune.continuous_effect_model import (

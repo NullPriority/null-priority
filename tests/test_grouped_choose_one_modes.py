@@ -16,7 +16,7 @@ import optional_result_followup_fixture as turns
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition,DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import CapabilityRegistry,load_default_capability_registry,capability_dependencies_for_node
+from quorune.rules.capabilities import load_default_capability_registry, capability_dependencies_for_node
 from quorune.rules.modal_capability_shapes import fixed_choose_one_modal_branches,_choose_one_target_schema
 from quorune.targets import target_plan,mode_effects
 from quorune.card_programs.binding import bind_semantic_program_runtime
@@ -73,14 +73,10 @@ class GroupedChooseOneCompilerTests(unittest.TestCase):
         self.assertEqual(1,len(target_plan(ir.faces[0].nodes[0].target_schema,['mode_1']).groups))
 
     def test_verified_child_withdrawal_blocks_the_whole_modal_but_retains_life(self):
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from capability_evidence_support import build_verified_capability_registry
         raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(r for r in raw['capabilities'] if r['id']=='damage.creature_power.fixed_interaction').update(status='blocked',blockers=['grouped child withdrawn'])
-        registry=CapabilityRegistry(raw)
-        index=build_index(registry_value=raw,declaration_source=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json'),discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+        registry = build_verified_capability_registry(raw)
         self.assertNotEqual('exact',self.compile(registry=registry).status)
         self.assertEqual('exact',self.compile('You gain 2 life.',registry=registry).status)
 

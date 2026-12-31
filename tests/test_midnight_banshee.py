@@ -12,6 +12,7 @@ from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.counter_placement_capability_shapes import fixed_counter_placement_set_node_capabilities
 from test_qualified_zone_event_queries import query_record
+from fixture_db_support import attach_fixture_db_deck
 
 
 class MidnightBansheeCompilerTests(unittest.TestCase):
@@ -55,8 +56,6 @@ class MidnightBansheeNativeTests(InheritedNativeFixture, unittest.TestCase):
         from pathlib import Path
         from tempfile import TemporaryDirectory
 
-        from quorune.carddb import CardDatabase
-        from quorune.deck import DeckDefinition, DeckEntry
         from scripts.build_test_database import build_fixture_database
 
         cls.temporary = TemporaryDirectory()
@@ -67,12 +66,7 @@ class MidnightBansheeNativeTests(InheritedNativeFixture, unittest.TestCase):
             fixtures / "public-negative-color-cards.json",
             fixtures / "midnight-banshee-cards.json",
         ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Upkeep counters", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        attach_fixture_db_deck(cls, path, 'Upkeep counters')
 
     def test_pinned_banshee_marks_all_nonblack_creatures_on_its_controllers_upkeep(self):
         game = self.session(122105002)

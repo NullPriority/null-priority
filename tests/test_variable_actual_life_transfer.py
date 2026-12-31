@@ -51,18 +51,16 @@ class VariableActualLifeTransferCompilerTests(unittest.TestCase):
         self.assertNotEqual('exact',compile_oracle_card(debt,capability_registry=registry).status)
 
     def test_verified_quantity_withdrawals_keep_fixed_actual_transfer_available(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from scripts.update_capability_evidence import discover_tests
         from quorune.query_effect_amount_model import DECLARED_AMOUNT_CAPABILITY,PUBLIC_QUERY_AMOUNT_CAPABILITY
         original=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json');known=set(discover_tests(ROOT).values())
         for missing,text in ((DECLARED_AMOUNT_CAPABILITY,'Each opponent loses X life. You gain life equal to the life lost this way.'),
                 (PUBLIC_QUERY_AMOUNT_CAPABILITY,'Each opponent loses X life, where X is your devotion to black. You gain life equal to the life lost this way.')):
             raw=json.loads(json.dumps(original));next(c for c in raw['capabilities'] if c['id']==missing).update(status='blocked',blockers=['Quantity authority withdrawn'])
-            registry=CapabilityRegistry(raw);index=build_index(registry_value=raw,declaration_source=declarations,discovered_test_ids=known)
-            registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+            registry = build_verified_capability_registry(raw, declaration_source=declarations, discovered_test_ids=known)
             card=replace(record(text,'Sorcery'),mana_cost='{X}{B}{B}',mana_value=2) if missing==DECLARED_AMOUNT_CAPABILITY else record(text,'Sorcery')
             self.assertNotEqual('exact',compile_oracle_card(card,capability_registry=registry).status)
             self.assertEqual('exact',compile_oracle_card(record('Each opponent loses 3 life. You gain life equal to the life lost this way.','Sorcery'),capability_registry=registry).status)

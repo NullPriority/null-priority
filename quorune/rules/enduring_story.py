@@ -1,7 +1,9 @@
 """Persistent Storied designation and its conditioned subtype participation."""
 from dataclasses import dataclass
 from typing import Mapping
-from _quorune_rules_native import native_enduring_story_threshold, native_enduring_story_dwarf_multiplier
+from ..native_rules import native
+native_enduring_story_threshold = native.native_enduring_story_threshold
+native_enduring_story_dwarf_multiplier = native.native_enduring_story_dwarf_multiplier
 from ..ability_fragments import StaticComponentSpec, canonical_ability_fragments
 from ..characteristic_read_frames import invalidate_characteristic_reads
 from ..initiative_model import ENDURING_STORY_KEY as KEY, has_story

@@ -352,7 +352,9 @@ def zone_change_snapshot_event(
             **({"object_colors": list(subject.object_colors)}
                if has_object_colors and subject.object_colors is not None else {}),
             **({BATTLEFIELD_ENTRY_COUNTER_SCOPE: True}
-               if any(counter.additional for counter in subject.effect_entry_counters) else {}),
+               if any(counter.additional or (
+                   counter.rule_id == "assimilation" and counter.destination == "battlefield"
+               ) for counter in subject.effect_entry_counters) else {}),
             **({ENTRY_TIME_COUNTER_TYPES_FIELD: subject.entry_time_counter_types.to_dict()}
                if subject.entry_time_counter_types is not None else {}),
             "logical_object_id": subject.logical_object_id,
@@ -405,15 +407,21 @@ def zone_change_snapshot_events(snapshot: ZoneChangeReplacementSnapshot) -> tupl
 
 def source_zone_replacement_context(host, source, descriptor):
     from ..continuous_effect_model import ContinuousObjectIdentity
-    from ..graveyard_exile_model import GRAVEYARD_EXILE_HANDLER, GraveyardExileScope
+    from ..graveyard_exile_model import DIRECT_TOKEN_HANDLER, GRAVEYARD_EXILE_HANDLER, GraveyardExileScope
     from ..qualified_entry_state_model import EntryStateSourceSnapshot, QUALIFIED_ENTRY_STATE_HANDLER
     from ..external_entry_counter_model import EXTERNAL_ENTRY_COUNTER_HANDLER_IDS
     from ..rules.external_entry_counters import snapshot_external_entry_counter_source
+    from ..rules.damage_death_exile import (
+        STATIC_SOURCE_DAMAGE_DEATH_EXILE_HANDLER,
+        snapshot_static_source_damage_death_exile_context,
+    )
     from ..rules.linked_graveyard_play import REPLACEMENT_HANDLER
     from ..rules.linked_death_exile_life import DEATH_EXILE_LIFE_HANDLER
     from ..rules.zone_replacement_token_trigger import HANDLER as TOKEN_TRIGGER_HANDLER, ReplacementTokenSource
 
     handler = descriptor.get("handler_id")
+    if handler == STATIC_SOURCE_DAMAGE_DEATH_EXILE_HANDLER:
+        return snapshot_static_source_damage_death_exile_context(host, source, descriptor)
     if handler == TOKEN_TRIGGER_HANDLER:
         return ReplacementTokenSource.from_card(source)
     if handler in EXTERNAL_ENTRY_COUNTER_HANDLER_IDS:
@@ -422,7 +430,7 @@ def source_zone_replacement_context(host, source, descriptor):
         return EntryStateSourceSnapshot(source.ref, source.controller, source.tapped)
     if handler == GRAVEYARD_EXILE_HANDLER and descriptor.get("subject", {}).get("scope") == GraveyardExileScope.SOURCE_DIES:
         return ContinuousObjectIdentity(source.object_id, source.logical_object_id)
-    if handler in {REPLACEMENT_HANDLER, DEATH_EXILE_LIFE_HANDLER}:
+    if handler in {REPLACEMENT_HANDLER, DEATH_EXILE_LIFE_HANDLER, DIRECT_TOKEN_HANDLER}:
         return ContinuousObjectIdentity(source.object_id, source.logical_object_id)
     return None
 
@@ -505,7 +513,9 @@ def intrinsic_subject_replacement_effects(
             raise SemanticNodeError("Printed and granted Read Ahead chapters disagree")
         return ()
 
-    if isinstance(handler, (CountedCreatureTypeEntryDesignationHandler, EntryOpponentDesignationHandler,
+    from .entry_designations import LinkedLifeEntryHandler
+
+    if isinstance(handler, (LinkedLifeEntryHandler, CountedCreatureTypeEntryDesignationHandler, EntryOpponentDesignationHandler,
                             LinkedGraveyardEntryHandler, EntryCounterTransferHandler, DayNightEntryHandler,
                             ChosenBasicLandEntryHandler, EntryRadChoiceHandler)):
         return handler.subject_replacement_effects(

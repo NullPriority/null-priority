@@ -4,7 +4,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from .continuous_effect_model import ContinuousEffectDuration
+from .continuous_effect_values import ContinuousEffectDuration
 
 
 ATTACK_RESTRICTION_OPERATION = "restrict_player_attacks_during_next_turn"

@@ -12,7 +12,7 @@ from pathlib import Path
 import unittest
 
 from quorune.carddb import CardDatabase
-from quorune.model import CardInstance, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, GameConfig, GameState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
 from quorune.semantic_runtime.combat_triggers_vigor_agrus_runtime import (
@@ -26,43 +26,25 @@ from quorune.semantic_runtime.combat_triggers_vigor_agrus_runtime import (
     bind_p2_b7_39_effect,
 )
 from tests.common import resolve_pinned_card_db
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card, seat_for_zone
+from runtime_assertion_support import make_basic_state as _make_basic_state
+from fake_runtime_support import FakeLoggedSink
 
 VIGOR_MORTIS_OID = "6de27cba-5500-4448-abef-68e69fe519dc"
 AGRUS_KOS_OID = "e758aecd-6ce1-42f6-9716-32871e3bfa41"
 
 
-class _FakeSink:
-    def __init__(self, state: GameState, card_db: CardDatabase) -> None:
-        self.state = state
-        self.card_db = card_db
-        self.logged: list[tuple[str, str, str, dict]] = []
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        self.logged.append((actor, code, summary, dict(details)))
+_FakeSink = FakeLoggedSink
 
 
 def _make_state() -> GameState:
-    players = {
-        "p1": PlayerState(seat="p1", name="p1", in_game=True),
-        "p2": PlayerState(seat="p2", name="p2", in_game=True),
-    }
-    for p in players.values():
-        p.zones.setdefault("battlefield", [])
-        p.zones.setdefault("graveyard", [])
-        p.zones.setdefault("hand", [])
-        p.zones.setdefault("library", [])
-        p.zones.setdefault("exile", [])
-        p.zones.setdefault("stack", [])
-    return GameState(
-        game_id="test-p2-sb-339",
-        config=GameConfig(),
-        players=players,
-        turn_order=["p1", "p2"],
-        cards={},
+    return _make_basic_state(
+        "test-p2-sb-339",
+        active_player=None,
+        turn_sequence=None,
+        zones=("battlefield", "graveyard", "hand", "library", "exile", "stack"),
         deck_names={"p1": "d1", "p2": "d2"},
-        commander_oracle_ids={"p1": [], "p2": []},
-        current_turn=None,
-        last_normal_turn_player=None,
+        config=GameConfig(),
     )
 
 
@@ -79,27 +61,18 @@ def _add_card(
     colors: tuple[str, ...] = (),
     attacking: str | None = None,
 ) -> CardInstance:
-    ctrl = controller or owner
-    card = CardInstance(
+    card = _build_card_instance(
         object_id=object_id,
         ref=f"ref-{object_id}",
         oracle_id=oracle_id,
         printed_name=name,
-        marked_damage=0,
-        annotations={
-            "type_line": type_line,
-            "colors": list(colors),
-        },
         zone=zone,
         owner=owner,
-        controller=ctrl,
+        controller=controller,
+        annotations={"type_line": type_line, "colors": list(colors)},
         attacking=attacking,
     )
-    state.cards[object_id] = card
-    state.players[ctrl if zone == "battlefield" else owner].zones.setdefault(zone, []).append(
-        object_id
-    )
-    return card
+    return place_zone_card(state, card, seat=seat_for_zone(card.owner, card.controller, card.zone, "bf_controller"))
 
 
 class TestP2Sb339(unittest.TestCase):

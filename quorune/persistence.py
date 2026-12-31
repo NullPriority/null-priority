@@ -500,9 +500,10 @@ def initialize_sqlite(path: str | Path) -> None:
 class SqliteIdempotencyRepository(IdempotencyRepository):
     """Durable idempotency adapter containing no bearer capabilities."""
 
-    def __init__(self, path: str | Path) -> None:
+    def __init__(self, path: str | Path, *, initialized: bool = False) -> None:
         self.path = Path(path)
-        initialize_sqlite(self.path)
+        if not initialized:
+            initialize_sqlite(self.path)
 
     def get(
         self, game_id: str, principal: str, command_id: str

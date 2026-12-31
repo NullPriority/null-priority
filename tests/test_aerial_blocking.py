@@ -6,7 +6,7 @@ import tempfile
 from pathlib import Path
 from types import SimpleNamespace
 
-from common import keep_all, load_assets, make_session
+from common import load_assets
 from quorune.aerial_blocking import (
     AerialBlockVerdict,
     aerial_block_verdict,
@@ -23,6 +23,7 @@ from quorune.record import (
     replay_record,
 )
 from native_database_fixture import native_database_teardown
+from stack_item_support import make_rules_fixture_session
 
 
 class _Host:
@@ -116,25 +117,10 @@ class AerialBlockingIntegrationTests(unittest.TestCase):
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def make_session(self, seed: int):
-        session = make_session(
-            self.db,
-            self.mishra,
-            self.zimone,
-            players=4,
-            seed=seed,
-            auto_pass_empty=False,
+        return make_rules_fixture_session(
+            self.db, self.mishra, self.zimone, players=4, seed=seed,
+            priority_player=None, clear_passes=True, clear_logs=True, combat_step="declare_blockers",
         )
-        keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        engine.state.phase = "combat"
-        engine.state.step = "declare_blockers"
-        session.commands.clear()
-        session.decisions.clear()
-        return session
 
     @staticmethod
     def token(engine, controller: str, name: str, *, keywords=()):

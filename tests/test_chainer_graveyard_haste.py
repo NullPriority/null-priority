@@ -17,6 +17,7 @@ from quorune.rules.resolved_graveyard_creature_cast import (
 from quorune.source_entry_cast_information import SOURCE_ENTRY_CAST_INFORMATION_FIELD
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import finish_bound_native_database
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 CHAINER = "Chainer, Nightmare Adept"
@@ -57,9 +58,7 @@ class ChainerGraveyardHasteTests(InheritedNativeFixture, unittest.TestCase):
         result = scenario.accepted_action(self, game.act, "pilot:" + actor, command)
 
     def reject(self, game, actor, command):
-        before = authoritative_state_hash(game.state)
-        result = scenario.rejected_action(self, game.act, "pilot:" + actor, command)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + actor, command)
 
     def begin(self, game, *, active="A", opposing_mana=None):
         self.prepare(game, actor="A", active=active, mana={"C": 18, "B": 5, "R": 5, "U": 6, "G": 6})

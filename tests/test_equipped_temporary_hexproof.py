@@ -4,12 +4,12 @@ import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import unittest
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from test_controller_creature_keyword_absence import register_card
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 ORIGINAL = "Ring of Evos Isle"
@@ -72,9 +72,7 @@ class EquippedTemporaryHexproofTests(InheritedNativeFixture, unittest.TestCase):
     def activate(self, game, ring):
         offer = self.action_for(game, "A", ring, targeted=False)
         command = {"action_id": offer, "pay": "auto"}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:B", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
         accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertFalse(game.state.stack[-1].targets)
         self.assertEqual(0, game.state.players["A"].mana_pool.get("C", 0))

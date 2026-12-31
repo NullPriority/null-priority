@@ -40,24 +40,12 @@ from .model import (
     SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion
+from .response_extraction import shared_extract_optional_str_recursive_tm
+from .model import shared_actor_source_turn_seq
 
 
 def _extract_optional_str(response: Any, *keys: str) -> str | None:
-    if response is None:
-        return None
-    if isinstance(response, str):
-        return response or None
-    if isinstance(response, (list, tuple)):
-        for item in response:
-            if item is not None and str(item):
-                return str(item)
-        return None
-    if isinstance(response, Mapping):
-        for key in keys:
-            if key in response:
-                return _extract_optional_str(response[key], *keys)
-        return None
-    raise SemanticChoiceError(f"Unsupported choice response: {type(response).__name__}")
+    return shared_extract_optional_str_recursive_tm(response, keys)
 
 
 # ---------------------------------------------------------------------------
@@ -212,9 +200,7 @@ class PantherPounceChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_22_version for {PANTHER_POUNCE_NAME}"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         legal_players = legal_players_for_panther_pounce(context)
         legal_creatures = legal_creatures_for_panther_pounce(context)
 
@@ -338,9 +324,7 @@ class PantherPounceChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         legal_players = legal_players_for_panther_pounce(context)
         legal_creatures = legal_creatures_for_panther_pounce(context)
 

@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
-import { projectedPacket } from "./support/playtest";
-import { publicEvents, submitOnce, withGame } from "./support/liveInteractions";
+import { projectedPacket } from "./support/playtest.ts";
+import { publicEvents, submitOnce, withGame } from "./support/liveInteractions.ts";
 
 async function treasures(viewer: Page) {
   const { players } = (await projectedPacket(viewer)).state;

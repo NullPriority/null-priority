@@ -3,7 +3,6 @@
 from __future__ import annotations
 from quorune.rules.capabilities import read_capability_registry_document
 
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -13,6 +12,7 @@ from unittest.mock import patch
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
+from capability_registry_support import build_cap_entry
 
 FRACTURED_POWERSTONE_NAME = "Fractured Powerstone"
 ICHOR_ELIXIR_NAME = "Ichor Elixir"
@@ -45,40 +45,24 @@ class _Host:
 
 
 def _make_cap_entry(cap_id: str, summary: str, deps: list[str], components: list[str], tests: list[str]) -> dict:
-    return {
-        "applicability": {
-            "exclusions": ["non-battlefield sources and non-sorcery priority windows"],
-            "inputs": ["current planar table, active seat priority, and battlefield permanents"],
-            "outputs": ["planar die roll occurrence batch or replacement extra-roll-ignore-one"],
-            "summary": summary,
-        },
-        "blockers": [],
-        "dependencies": deps,
-        "dependency_fail_closed_rationale": "Compiler handler enforces explicit_capabilities_gate and fails closed when missing or untrusted.",
-        "dependency_fail_closed_status": "passed",
-        "id": cap_id,
-        "implementation_components": components,
-        "implementation_mutation_rationale": "Removing or altering the capability entry causes compile_oracle_card to emit dependency_contract residuals.",
-        "implementation_mutation_status": "killed",
-        "interaction_tests": tests,
-        "multiplayer_tests": tests,
-        "negative_tests": tests,
-        "official_rules": ["602.2", "614.1", "901.9", "901.9d"],
-        "positive_tests": tests,
-        "privacy_tests": tests,
-        "replay_tests": tests,
-        "required_evidence": [
-            "positive",
-            "negative",
-            "interaction",
-            "multiplayer",
-            "privacy",
-            "replay",
-        ],
-        "status": "trusted",
-        "supported_profiles": ["traditional", "commander_duel", "commander_review"],
-        "version": 1,
-    }
+    return build_cap_entry(
+        cap_id=cap_id,
+        official_rules=["602.2", "614.1", "901.9", "901.9d"],
+        dependencies=deps,
+        implementation_components=components,
+        summary=summary,
+        inputs=["current planar table, active seat priority, and battlefield permanents"],
+        outputs=["planar die roll occurrence batch or replacement extra-roll-ignore-one"],
+        exclusions=["non-battlefield sources and non-sorcery priority windows"],
+        positive_tests=tests,
+        negative_tests=tests,
+        interaction_tests=tests,
+        multiplayer_tests=tests,
+        privacy_tests=tests,
+        replay_tests=tests,
+        dependency_fail_closed_rationale="Compiler handler enforces explicit_capabilities_gate and fails closed when missing or untrusted.",
+        implementation_mutation_rationale="Removing or altering the capability entry causes compile_oracle_card to emit dependency_contract residuals.",
+    )
 
 
 def _build_registry_with_caps(tmp_dir: str) -> CapabilityRegistry:

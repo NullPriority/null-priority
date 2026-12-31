@@ -1,33 +1,50 @@
-"""Exact self-block extra combat and paid turn requirement lowering."""
+"""Lower blocked attacker outcomes and paid turn requirements."""
 
-from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..native_rules import native
 from ..rules.source_blocked_combat import (
+    BLOCKED_DAMAGE_MECHANICS, BLOCKED_DAMAGE_TEMPLATES, blocked_damage_condition,
+    blocked_damage_dependencies, blocked_damage_effect, blocked_damage_target,
     BLOCKED_EXTRA_COMBAT_TEMPLATE, MUST_BLOCK_SOURCE_CAPABILITY, MUST_BLOCK_SOURCE_MECHANIC, MUST_BLOCK_SOURCE_TEMPLATE,
     blocked_extra_combat_condition, blocked_extra_combat_dependencies, blocked_extra_combat_effect,
     must_block_source_activation_capabilities, must_block_source_effect, must_block_source_price,
 )
 from ..rules.source_references import SourceReferenceSpec
 from .activated_costs import activated_ability_cost
-from .dependency_gate import DependencyGate, explicit_capabilities_gate
-from .ir_model import OracleNode, append_residual
+from .capability_gate_helpers import mechanic_activation_gate
+from .gated_node import build_gated_triggered_node
 
 
 def blocked_extra_combat_node(*, node_id, line, material_line, span, card_name, capability_registry,
                               capability_profile, residuals):
-    subject = native.source_blocked_extra_combat_subject(" ".join(material_line.split()))
+    normalized = " ".join(material_line.split())
+    if normalized.casefold().endswith(" assigns no combat damage this turn."):
+        for attached, (attacker, affected) in enumerate((
+            ("this creature", "this creature"), ("enchanted creature", "the first creature"),
+        )):
+            if normalized.casefold() == (
+                f"whenever {attacker} becomes blocked, you may have it deal damage equal to its power "
+                f"to target creature. if you do, {affected} assigns no combat damage this turn."
+            ):
+                return build_gated_triggered_node(
+                    node_id=node_id, line=line, span=span, dependencies=blocked_damage_dependencies(attached),
+                    capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+                    event="creature.becomes_blocked", template_id=BLOCKED_DAMAGE_TEMPLATES[attached],
+                    reason="Optional blocked power damage needs the original attacker and turn assignment rule",
+                    event_condition=blocked_damage_condition(attached), effects=(blocked_damage_effect(),),
+                    target_schema=blocked_damage_target(), mechanics=BLOCKED_DAMAGE_MECHANICS,
+                )
+    subject = native.source_blocked_extra_combat_subject(normalized)
     if subject is None or not SourceReferenceSpec(card_name).matches(subject):
         return None
-    gate = explicit_capabilities_gate(blocked_extra_combat_dependencies(),
-        capability_registry=capability_registry, capability_profile=capability_profile)
-    blocked = gate.blocked_residuals(residuals, text=line, span=span,
-        reason="The blocked source requires a committed blocking occurrence and its controlled extra combat effect",)
-    closure = gate.closure
-    return OracleNode(node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
-        event="creature.becomes_blocked", event_condition=blocked_extra_combat_condition(), effects=(blocked_extra_combat_effect(),),
-        lowerable=True, exact=not blocked, residual_ids=blocked, template_id=BLOCKED_EXTRA_COMBAT_TEMPLATE,
-        mechanics=("fixed-extra-combat-after-untap", "trigger-event-normalized-public-action", "cr-603-handling-triggered-abilities"),
-        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,), **gate.node_capabilities(),)
+    return build_gated_triggered_node(
+        node_id=node_id, line=line, span=span, dependencies=blocked_extra_combat_dependencies(),
+        capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+        event='creature.becomes_blocked',
+        reason='The blocked source requires a committed blocking occurrence and its controlled extra combat effect',
+        template_id=BLOCKED_EXTRA_COMBAT_TEMPLATE, effects=(blocked_extra_combat_effect(),),
+        event_condition=blocked_extra_combat_condition(),
+        mechanics=('fixed-extra-combat-after-untap', 'trigger-event-normalized-public-action', 'cr-603-handling-triggered-abilities'),
+    )
 
 
 def must_block_source_activation(ability, text, *, source_name, public_timing):
@@ -42,12 +59,9 @@ def must_block_source_activation(ability, text, *, source_name, public_timing):
 
 
 def must_block_source_activation_gate(**scope):
-    if MUST_BLOCK_SOURCE_MECHANIC not in scope["mechanics"]:
-        return None
-    required = must_block_source_activation_capabilities(**{
-        key: scope[key] for key in ("effects", "target_schema", "mechanics", "active_zone", "cost_schema")
-    })
-    if not required:
-        return DependencyGate(blockers=(f"capability:{MUST_BLOCK_SOURCE_CAPABILITY}",))
-    return explicit_capabilities_gate(required, capability_registry=scope["capability_registry"],
-                                      capability_profile=scope["capability_profile"])
+    return mechanic_activation_gate(
+        scope,
+        mechanic=MUST_BLOCK_SOURCE_MECHANIC,
+        capability_fn=must_block_source_activation_capabilities,
+        fallback_capability=MUST_BLOCK_SOURCE_CAPABILITY,
+    )

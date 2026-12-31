@@ -28,8 +28,11 @@ text and controls for reviewing details. If a receipt lacks a natural face,
 only the reported result is known.
 
 When a designation or dungeon is active, open **Table status** to see the
-holder, current room, paths and completed journeys. This panel is read-only.
-Select a destination in the separate choice presented when you venture.
+holder, current room, paths and completed journeys. The dungeon card beside
+each adventurer’s battlefield marks the current room. On a small board,
+select its compact map beside the player’s name. Open the card for a larger
+map and a list of exits. Only the separate venture prompt can select a room.
+The map closes when the visit ends.
 
 Generic decisions use the smallest measured dock that fits the controls.
 Dense selections expand within the viewport. The fields scroll independently
@@ -50,6 +53,50 @@ For development, start Vite with `npm run dev` in `web` and open
 views and an in-memory submission adapter. Choose a fixture, viewport,
 perspective, motion preference and lifecycle to inspect a form or result.
 The production build omits this route.
+
+To review an interaction in its game context, add `&audit=1`. The local
+explorer reuses the game screen and accepts synthetic decisions without
+sending commands to a live game. Captured examples preserve the issued
+choices. Surrounding seats and the hand can include cards from public
+precons for layout review. Diagnostics also includes representative forms
+and artificial test cards. Review the narrow and crowded views using the
+same case link. **Issue notes** stores feedback in this browser and exports
+it by category or for all cases.
+
+For a shared review, open **Administration → Animations** at
+`/#/admin/animations`. Search by scene or card and filter by animation type.
+**Engine captures** replay public events from seeded matches. **Staged
+examples** isolate individual movements, effects and figure reactions.
+Choose a map and use **Focus board** to enlarge the preview. For a capture,
+change **Perspective** to see the same public event from another seat.
+Hands stay private. **From the stack** starts after casting. **Full action**
+includes events delivered together. Individual resolutions let you inspect
+a repeated trigger one hit at a time.
+
+**Sound cues** identifies the planned effects and indicates muted audio.
+Save a note under the preview to share it with the other administrators.
+Choose **With notes** in the type filter to return to saved feedback.
+Each playback variant keeps its own note, including the selected map and
+perspective. If another reviewer saved a change, compare it with your
+draft before choosing which to keep. **Export saved notes** downloads
+the nonempty notes as JSON. Unsaved drafts stay in this tab.
+
+Developers can also use the local viewer described in
+[the interaction coverage guide](../testing/interaction-coverage.md).
+Select a card movement, effect or figure action and choose **Play**.
+Switching examples keeps the table loaded. The first load prepares the
+shaders for the table's lighting. To review a life change, try **Each
+opponent loses life** on Cinder Vault or search for **Revitalize**.
+White light travels from the spell or ability source to the player gaining
+life. Violet light travels outward to each player losing life. If the
+source is gone or cannot be identified, the effect stays at the life total.
+These lights indicate resolved changes and are independent of target selection.
+
+A library animation can reveal only what the current viewer may see.
+Opponents draw sleeves. Milling and face-up exile reveal the destination
+prints during flight. A shuffle plays on the affected player's deck and
+clears previous knowledge of the top card unless the game reveals it again.
+For legal gameplay checks, use an isolated game with the rules engine.
 
 For a priced cast that fixes every mode, the form shows each mode once
 with its repeat count. Choose targets separately for each use, then confirm.
@@ -101,12 +148,21 @@ first roll after continuing.
 
 ## Join and start a game
 
-A guest chooses a display name before hosting, joining, or watching. If Discord
-sign-in is available, you can sign in with Discord or link your current guest
-session from the lobby. Linking keeps your saved decks and seats.
+Under **Play as a guest**, enter a display name and choose **Continue as guest**.
+The browser remembers your guest for up to a year. Returning in the same
+browser profile while the session is active can renew it for another year.
+Before signing out, clearing cookies or switching devices, open
+**Account settings** and choose **Link Discord account** or another available method.
+Linking keeps your decks and seats. A display name alone cannot recover them.
 
-The packaged browser opens Meridian at `/` and also accepts `/tabletop`. An available game
-appears under **Resume a game**, above **Join by invite** and **Host a table**.
+When the returning guest notice is enabled, **Welcome back!** can appear on
+the home page after the browser restores your guest. If available,
+**Link a sign-in method** opens account settings. Choose **Not now** to dismiss
+it or **Not you?** to review sign-out. Anyone using the unlocked browser profile
+can access that guest. On shared devices use a private window and sign out.
+
+The packaged browser opens Meridian at `/` and also accepts `/tabletop`. Home shows
+**Resume a game** for one active or paused game you can reopen.
 The room shows seat portraits, deck readiness, and **Room rules** beside the
 seats on wide screens. Opening an eligible game loads the 3D scene when the
 **3D battlefield** option is on.
@@ -118,8 +174,16 @@ lobby in its tab also lets the browser remember it. Null Priority stores its
 own session in an HttpOnly cookie. Discord credentials and access tokens stay
 out of Null Priority browser storage.
 
-Use **Sign out** in the lobby to end the current session and clear its
-remembered sign-in. Another browser or device has its own sign-in. To return
+The **Discord** button in the lobby opens the community invite. If your
+linked account is a confirmed server member, it opens **#looking-for-game**
+directly. This button does not link accounts. To link your guest, open
+**Account settings**.
+
+Choose **Account and tools → Sign out** to end the current session and clear
+its remembered sign-in. Guests see a warning before they lose access.
+**Cancel** keeps the session. **Link Discord account**, when available,
+keeps the guest and its decks. **Sign out anyway** ends it. A display name
+cannot recover an unlinked guest. Another browser or device has its own sign-in. To return
 after signing out or when your session expires, sign in again with the same
 Discord account to reopen your saved decks and seats.
 
@@ -127,16 +191,22 @@ If Discord sign-in is canceled or expires, Null Priority returns you to a page
 where you can retry or continue as a guest. A failed link leaves your guest
 session and saved decks available.
 
-Open **Your profile** for recent games and lifetime results. The win rate uses
-verified wins, losses, and draws. Completed games with results still being
+Open **Your profile** for **Recent games** and **Lifetime results**.
+**Table settings** opens a dialog. In Meridian, **Default deck style** opens
+a separate dialog for your character and sleeve. Only the site owner can
+equip the Null Keeper character.
+
+The win rate uses verified wins, losses, and draws. Completed games with results still being
 checked or unavailable are shown separately, alongside unfinished and aborted
 games. Use **Check more results** to check the next group of saved games.
 A concession counts with the final result of the game.
 Recent entries show the format, actual table size, and the deck and commanders
-you submitted when that information is available. Recent games, the Games
-directory, and profile history show summaries while the app checks saved
+you submitted when that information is available. The Games directory
+and profile history show summaries while the app checks saved
 rules builds. Open and watch controls appear after that check.
-**Recorded activity** groups totals from analyzed completed games. It shows
+
+Your profile shows **Recorded activity** in full. When games are pending,
+choose **Refresh activity**. Totals from analyzed completed games include
 incoming damage prevented, damage dealt to battles, recorded stack copies,
 battle protector assignments, and life gained or lost from logged effects.
 The totals available depend on the details in each analyzed game.
@@ -175,15 +245,32 @@ incoming requests, outgoing requests, and friendships in **Your profile**
 under **Friends**. A request becomes a friendship when the other player
 accepts it. Either friend can remove it.
 
+Open **Inbox** under **More** in Meridian or from the Classic lobby to review
+table invitations and friend requests. You can accept or decline a request,
+cancel one you sent or remove a friend. Requests expire after seven days.
+A friend request link opens a prompt for the intended account. Sign out and
+sign in as that player in the same tab if the request is unavailable.
+
+A player must be available here or confirmed online on Discord when you
+invite them. **Account settings → Let friends invite me when I’m online on
+Discord** is on by default for linked accounts. Turn it off to hide from
+friends' pickers while away from the app. Both users must be linked members
+and confirmed friends. Only **Online** counts for the Discord route. Idle,
+Do Not Disturb, offline, invisible and unconfirmed status do not. A fresh
+in-app availability listing remains sufficient on its own. Muting Discord
+notifications does not change either availability setting. A sent invitation
+expires after five minutes even if presence changes.
+
 The account manager can open **Find players**, expand **Manage system accounts**,
 search by display name, and toggle **System account**. These accounts can
 still use tables and shared links. The player directory and online invite
 picker omit them. Codex seats are managed as system accounts automatically.
 
-Open an invite link to go directly to the join form after signing in, or paste
-an invite link from the current Null Priority site or an invite code into
-**Join a table**. Choose **Take seat** to play. **Watch only** opens
-spectator access to a public game. The host can share the link or code from
+Open a table invite link and sign in if prompted. To join as a guest, enter
+a display name and choose **Continue with invite**. You can also paste a link
+from this site or an invite code into **Join by invite** in Meridian or
+**Join a table** in Classic. Select a seat and choose **Take seat** to play.
+Choose **Watch only** to watch a public game. The host can share the link or code from
 the room header.
 
 Open **Invite** in a Meridian room to choose **Invite to play** or
@@ -195,6 +282,18 @@ opt in with the same switch. Classic uses **Available for invitations** under
 **Accept** and **Decline** on the lobby, room, or game screen. Accept opens the
 invited table and keeps any seat you already hold. An invitation to watch
 opens spectator access.
+
+Linked players receive eligible Discord notices by default when the server
+has enabled delivery. Under **Account settings → Private Discord notifications**,
+clear **Send me Discord notifications** to mute them. Online game invitations
+and friend requests also have separate controls. The mute cancels queued
+notices without cancelling the in-game invitations.
+
+Each new notice opens a separate private thread under **#looking-for-game**.
+Only the intended account can act on the link. Thread managers and server
+administrators can see private threads. Addressed or invalid notices are
+archived. The default limit is seven days from creation. A five-minute game
+invitation expires sooner. Archive history can be reopened.
 
 In Classic, open **Ready for a pod** under **Table invitations**. Choose a preferred
 format and session length, then select **Mark ready**. People inviting a
@@ -229,13 +328,20 @@ frozen winning deck name and commanders.
 The host can remove a player from an unstarted room. After three consecutive
 removals, that player's next attempt sends a request to the host. In **Join
 requests**, the host can allow the player to join once more or ban them from
-that room. The player can retry joining after approval. Inactive lobbies close
-after two minutes without a seated human or the watching host present. A host who is the only
+that room. The player can retry joining after approval. Lobbies close after
+two minutes without a seated human or the watching host present. Even with
+a connected browser, an open lobby closes after the configured period
+without a seat or setup action. The default is one hour. A host who is the only
 human at the table can also close the lobby from the room header.
 
 Open **Room rules** before starting. The host can set the Commander bracket
 and add house rules, such as a restriction on extra turns. Seated players
 can read both in the lobby. Use **Clear room rules** to reset them.
+
+In **Game setup**, the host can browse the available maps or keep the shared
+random map. The lobby shows the same selection to the other seats. Changing it
+before Start replaces the pending terrain and music. The soundtrack follows the
+map. Volume, mute, reduced motion and the 2D option stay local to each player.
 
 Choose a saved deck or enter a public deck URL. Open **Paste a deck list**
 to enter a deck name, commander, and list. Public URLs can come from Moxfield,
@@ -243,7 +349,9 @@ Archidekt, TappedOut, MTGGoldfish, MTGTop8, or MTG.WTF. Paste the deck page
 link, including the deck ID (`d`) for MTGTop8 events. MTGGoldfish imports
 use the Arena list for card counts and commander assignments. Printing
 details are added when the paper export has a unique matching row.
-If a provider blocks import, paste its text export.
+If a provider blocks import, paste its text export. When the list marks
+each commander, leave the separate commander field empty or enter either
+listed partner. Enter a commander name for a list without a marked leader.
 **Import and edit visually** opens the imported cards in the editor. Editing
 a saved or submitted deck opens the visual editor too. **Check and submit
 deck** stays above the room start controls while you work. The editor shows
@@ -263,6 +371,203 @@ selected snapshot applies to the whole match and is pinned for replay.
 A four-seat room can start with three players. Every seated player must be
 ready, including the fourth player once they join. The owner can rotate the
 invite, remove a nonowner before start, or replace an unstarted room.
+
+### Pair a personal model
+
+Link Discord and open **Account settings → Personal AI**. Use a trusted
+client that supports Streamable HTTP MCP, bearer authentication and repeated
+tool calls. A text-only chat cannot connect by pasting a prompt. The
+configured Discord-linked bootstrap administrator uses local Codex only.
+
+1. Choose **Pair my model** and name the device. In the client's MCP
+   settings, add the server URL and paste the token into its private bearer
+   field. Keep the token out of prompts and chat history.
+2. Copy the setup prompt into that client. Enter the six-digit code it
+   returns in Account settings and confirm within five minutes.
+3. Take a seat in an open room. Choose **Use my model**, select one of
+   your saved decks and choose **Replace my seat and watch**. The host
+   can also fill an empty seat with **Assign pilot**. Copy the prompt
+   into your paired client. Keep the chat open and approve tool calls
+   as your client requires.
+
+Each player can bring their own pilot. Your client sees your selected
+list, your seat’s private choices and its view of the table. Your browser
+shows the spectator view. Other players see a **Personal AI** badge.
+Until the game starts, **Reclaim my seat** restores your position and
+previous table deck. The host can remove a player and their pilot.
+
+Disconnecting stops new moves but leaves the seat reserved. Only the
+player who assigned that pilot can reconnect it. Pair again after signing
+in, reconnect the seat from Account settings and copy the new prompt.
+The host can start once every personal pilot is connected. A paused game
+also needs to be resumed.
+
+For another task, finish or disconnect the current one. Open a saved deck
+and choose **Review or write a primer with my model**, or open **Artwork →
+Illustrate with my model**. Prepare and copy the prompt. Review the result
+before using it. An image-capable client can return a PNG or provide one for
+**Upload art**. A returned illustration is a private draft until approved
+and applied. You can replace your primer draft and save it yourself.
+Clear the result when finished. Deck tasks expire after 30 minutes.
+
+**Remove** in Account settings disconnects the named device and clears its
+tasks. Sign-out, session expiry or a server restart also ends access. Pair
+again after signing in. Remove saved credentials and chat history from
+the client separately. Your provider may keep shared content and charge
+for its use. Server-funded generation requires a separate grant, including
+on servers configured to use OpenAI for artwork.
+
+### Play Commander Campaign
+
+Visit `/campaign` directly. When enabled by the operator, **Commander Campaign** also appears on Home. A new
+guest chooses a name and a commander. Use **Deck & reserves** to inspect
+the starting list and **Preview a pack** to see the reveal without
+collecting anything. Choose **Begin campaign** to start *The Ember March*.
+
+- Sram draws cards from Equipment and Auras. Kemba turns Equipment into Cats.
+- Goreclaw develops mana for large creatures that can trample over blockers.
+- Talrand rewards well-timed instants and sorceries with flying Drakes.
+- Ayara trades creatures for cards and life swings.
+- Torbran rewards repeated red damage.
+- Tatyova uses green and blue to turn land drops into more cards and life.
+
+The campaign uses one-on-one Commander with 40 life. You take the first
+turn and skip its draw. London mulligans have no free redraw. Your
+commander and 99 library cards obey the normal construction checks.
+
+**Frontier.** Compare both fronts before you commit. Expand a town's
+occupation risk to see exactly which cards the boss gains. Ignoring a
+friendly town loses it even if you win elsewhere. A successful rescue
+protects the town from the next crisis. Between crises you can reclaim
+a town, raid for a focused pack or take a themed expedition. Free
+practice keeps the current choice open and pays no rewards.
+
+**Deck.** Start with a complete deck and twelve reserves. Select a card,
+choose a replacement, check the pair and save it to Field, Siege or Boss.
+You can mark flexible cards for later changes. These names are saved
+configurations of one collection. Basic lands and editing are free.
+The collection never limits your ordinary multiplayer decks.
+
+**Rewards.** Pack contents are already saved. Open the wrapper, skip the
+animation or use reduced motion. Inspect the cards and go straight to
+the editor. Extra copies beyond your allowed supply turn into gold once.
+Finish any pending card choice to unlock the next expedition. Replaying
+an opening doesn't reroll it. The essentials shop at Emberwatch stays open
+when all four towns are occupied.
+
+**Return.** Closing the tab does not concede. Reopen the campaign in the
+same browser profile and resume the duel. A confirmed surrender or a
+rules draw spends a scheduled expedition and earns the one-time defeat
+stipend. A technical interruption preserves the expedition. Use the
+offered recovery action before choosing another encounter.
+
+**Siege.** After six expeditions you can prepare and retry the final
+assault. No new expeditions or repeat stipends are available. Inspect
+every enemy substitution. The assisted attempt removes all occupation
+packages for that attempt and records an assisted clear. Restoring the
+starter and practicing are free.
+
+Campaign progress lives on this server under your guest identity.
+Keep the browser sign-in or link an account before clearing browser
+storage. Opening the link as a different guest starts a separate
+adventure. Account recovery depends on the sign-in methods enabled
+on that installation.
+
+### Recruiting a second color
+
+After your second expedition, visit Emberwatch with a mono-color commander.
+Each leader has two possible allies. Inspect the color, mana base and cards
+that would enter or leave the deck. You can wait or continue with your
+current commander. Confirming a recruit chooses one ally for this chapter.
+
+The new commander makes the additional color legal. Your original leader
+keeps all three saved decks. You can switch freely between leaders in the
+refuge once pending choices are settled. A switch never awards a second
+kit or refills the shop. Future rewards follow your active commander.
+Starting as Tatyova already gives you two colors.
+
+Select a mono-color starter and open **Meet your allies** to see both
+routes before starting a save. At recruitment, choose which deck to use
+first. **Siege** is preselected when a gradual rebuild is available. It
+keeps most of your current deck, changes some basic lands and adds a few
+spells of similar cost and role. **Field** gives you the ally’s complete
+deck. Review the swaps and the starting loadout before you confirm.
+The suggested spells leave your own edits and flex marks intact. If that
+mana base or card combination cannot be adapted safely, use Field and
+make the changes yourself. Your original deck stays available either way.
+
+| Start | One possible ally | Another possible ally |
+| --- | --- | --- |
+| Isamaru | Elas il-Kor adds black | Emmara adds green |
+| Goreclaw | Emmara adds white | Tatyova adds blue |
+| Talrand | Tatyova adds green | Balmor adds red |
+| Torbran | Balmor adds blue | Juri adds black |
+| Ayara | Juri adds red | Elas il-Kor adds white |
+
+### Play with Local AI
+
+Open **Play a bot** or visit `/duel`. Choose a featured commander, browse
+**Discover**, select **My decks** with your current account or use **Import**
+for a pasted list, text file or supported public link. Mark your commander
+in the list or enter it separately. **Choose bot deck** uses the same choices.
+Imports in this mode stay with the private table. Browsing creates no account
+or game. Fresh solo links check for a remembered sign-in even when a lobby
+is open in another tab. Check **Playing as** before starting. If you’re a new
+guest, type your name to enable **Start duel**. To return to an existing
+account, sign in from the home screen instead of creating another guest.
+Signed-in players keep the normal navigation and account controls during
+duel setup. Use **Tables** or **Decks** to leave and **Duel a bot** to return.
+
+The featured lists come from the authored starter catalog. The mono-color
+lists were built offline with the commander-only deck builder and reviewed
+before inclusion. Tatyova carries forward an earlier two-color list.
+The pilot can also play unfamiliar lists that pass normal room checks.
+
+The direct duel defaults to 40 life and Navigator. Choose 20 life for a shorter
+game. To set up a pod, observe a game, or create a custom table, open
+**Four-player & observer modes** in the [local demo](../operations/local-app.md#local-commander-demo).
+That launcher's **1v1 duel** defaults to 20 life and Strategist and also
+offers 40. Both use the app's Commander duel profile and deck checks.
+The separate tournament Duel Commander ban list is outside this preset.
+
+- **Start duel** gives you seat A. Try Sram against Goreclaw to compare
+  equipment pressure with large creatures, or Talrand against Torbran to
+  practice timing a response.
+- **You + 3 AI** gives you seat A and three independent opponents at 40 life.
+- **Watch 4 AI** hands the host's seat to the last pilot. Watch public actions
+  and combat as a spectator. The host keeps the stop and resume controls.
+
+Set **AI difficulty** before starting. The slider applies to all AI seats
+in a preset match. For mixed levels, assign seats separately at a custom
+table. The levels describe how the pilot evaluates choices, without a
+promised win rate.
+
+| Level | What changes |
+| --- | --- |
+| 1 · Learner | Develops mana and takes straightforward plays in offer order. |
+| 2 · Standard | Compares board value, color needs, costs and potential targets. |
+| 3 · Tactical | Weighs removal, protection, evasion, trades and finishing attacks. |
+| 4 · Strategist | Also compares short sequences, evaluates board-wide effects and keeps defenders against counterattacks. This is the default. |
+| 5 · Navigator | Looks for connections in its own deck, checks alternate targets and payments, and estimates combat on the return turn. |
+
+All levels use the same rules and deck checks. None can inspect opponents’
+hidden hands or see future draws. Navigator can use its own submitted list,
+without the draw order. Read [how the pilots make decisions](local-ai.md)
+for examples and limits. Levels describe behavior and do not guarantee a win rate.
+
+For another deck, choose **Open custom table**, then **Add Local AI** in
+the lobby. Select an open seat or explicitly hand over your seat. Use a demo
+list, saved deck, pasted list or public deck link. Wait for the same deck
+review as for a human player. Replace seats before starting. During play use
+**Priority stops** for your own responses and **Game menu** to stop or
+resume. Allow time for setup and for the engine to resolve each stack item.
+
+When the pilot cannot answer a required choice, the table pauses with the
+seat and revision. Save the game identifier and revision for reproduction.
+Resume retries the current decision. It cannot supply missing card rules.
+
+### Configure local Codex seats
+
 If your account has permission to configure Codex seats, open **Add Codex
 seat**. The next open seat is selected automatically. You can choose any
 other open seat. Select **Saved deck** under **Deck source**
@@ -290,18 +595,41 @@ left, with public listings in the taller right column. The list refreshes while 
 is visible and offers **Join table** for open seats and **Watch game** for
 public matches.
 
-In Classic, under **Games**, choose **Play** to host or join a table and see **Recent games**.
-Match summaries appear first, with open actions added after the rules build
-check completes. **Public tables** lists open tables and visible games.
+In Classic, under **Games**, choose **Play** to host, join or resume a game.
+**Public tables** lists open tables and visible games.
 
 ## Build and save decks
 
-Open **Decks** to create or import a deck in the center workspace. **Discover**
-shows public lists on the left. **Your decks** shows saved lists and follows on
-the right. Select a saved list to open its revision in the same editor.
-On a narrow screen, use the workspace panel controls to switch between the
-three areas. Choose **Focus mode** to hide both rails while working. **Exit
-focus** restores their filters and selections.
+In Meridian, open **Decks** to browse **Saved**, **Followed**, **Liked**,
+**Discover** and **Precons** in the same directory. Choose **New deck** to
+create or import a list. Select a saved deck to edit it, then use **All decks**
+to return to the directory. On wide screens, open **Discover** in the editor
+to browse public decks alongside your work.
+
+Choose **Precons** to search ready-made decks. Open a deck to review it
+and choose **Save to My Decks** to keep a copy. **Back to Precons** returns
+to the list with your filters intact.
+
+In Classic, **Discover** shows public lists on the left, the editor sits in
+the center and **Your decks** appears on the right. On narrow screens, use
+the panel controls to switch between them. Choose **Focus mode** to hide
+both side panels and **Exit focus** to restore them.
+
+To import from ManaBox, choose **Deck text or JSON**. Paste the list or
+use **Open text or JSON file** to select a `.txt` or `.csv` file, then
+choose **Review import**.
+
+- For deck text, keep both partners together under `// COMMANDER`. A blank
+  line after that block starts the mainboard. Keep the companion under
+  `// COMPANION`. Sideboard, maybeboard and token sections stay separate.
+  Custom text can use bracketed sections such as `[COMMANDER]` and
+  `[CREATURES]`. The editor preserves distinct printings, starred collector
+  numbers, `*F*` foil finishes and `*E*` etched finishes when supplied.
+- A ManaBox collection CSV contains printing details but omits deck roles.
+  Export one list at a time. After importing, select each leader and change
+  **Board** to **Commander**. Check companions and other sections before saving.
+- For a shared ManaBox link, download the deck as text first. Review the
+  commander assignments and card counts before replacing a draft.
 
 Import a public deck from any of the supported sites above, or choose **Build from
 scratch** to start with an empty list. In the visual editor, **Card grid** shows
@@ -369,9 +697,13 @@ clipboard, or a portable Null Priority JSON copy with quantities, sections,
 tags, printings, and public import provenance. Use **Open text or JSON file** to
 reopen the JSON copy.
 
-**Export PDF** fits nine 63 × 88 mm cards on US Letter with 2 mm white gaps.
-Trim marks in the page margins identify both edges of each gap. The PDF
-requests Actual Size in viewers that honor its print settings. Selected full-card artwork
+**Export PDF** defaults to nine upright 63 × 88 mm cards on US Letter
+with 2 mm gaps and no bleed. For two columns of four rotated cards, select
+**2 × 4 sideways**. Choose Letter or A4. Set **Bleed per edge** in 0.1 mm
+steps, up to 2 mm on nine-up Letter sheets or 3 mm on the other layouts.
+Choose mirrored artwork or black for the bleed. The gaps widen automatically
+when adjacent bleeds need more room. Trim using the marks on the front.
+The PDF requests Actual Size in viewers that honor its print settings. Selected full-card artwork
 uses its original PNG. Entries with illustration-only artwork use the
 chosen card printing. Choose fronts only, a playtest card back, or a PNG
 or JPEG from your computer. Fit the whole back to the card or crop to fill.
@@ -388,7 +720,7 @@ localhost to use **Direct print with manual flip**. Allow the app to print
 this deck, then submit the test front and back individually. Wait for ink
 to dry, flip on the long edge, and reload the same sheet with its unprinted
 side up and the same short edge first. Confirm the alignment to unlock the
-remaining sheets. The app requests US Letter, Actual Size, color and
+remaining sheets. The app requests the chosen paper size, Actual Size, color and
 single-sided jobs. Epson media type, quality, and color management use the
 Windows printing preferences for that queue.
 The **Tokens** section keeps listed token printings for reference outside the
@@ -536,8 +868,8 @@ The optional alternate title leaves the original name on the card. Flavor text i
 In **Template library**, search the starting templates by name, example card,
 or ingredient. Choose **All templates** under **Preview collection** to browse
 the complete image gallery in collection groups. Hover a tile to enlarge it and click the tile to select its recipe. **Artwork gallery** in the main navigation opens
-the public gallery. Visitors can also open it from the sign-in page or directly
-at `/artwork/templates/`. Null Priority Local also serves the public
+the public gallery for players with artwork access. Visitors can still read
+published examples at `/artwork/templates/`. Null Priority Local also serves the public
 showcase at `/proxies/artwork-templates/`.
 Under **Administration → Artwork templates**, browse a scrollable gallery by
 template name, example card, ingredient, collection, or draft status.
@@ -686,19 +1018,19 @@ For a view beyond the card edge, open **Refine the overart blank** and use
 effects into the added area. The app places the lettering inside the print
 trim and keeps an expanded export alongside the trimmed card.
 
-On the blank, choose **Apply MTG lettering**. Quorune takes the mana, type,
-rules, and stats from the selected MTG face and puts those fields above the
-art, including the translucent underprint in the paper panel. The app
+On the blank, choose **Apply MTG lettering**. Null Priority takes the mana,
+type, rules, and stats from the selected MTG face and puts those fields above
+the art, including the translucent underprint in the paper panel. The app
 suggests lettering positions from the blank's title strip, light paper,
 and dark divider. Open **Fit lettering to the blank** to fine-tune them.
 The gold title is left-aligned and vertically centered in the emboss. A soft
 bevel shades the contours of the letters. The MTG subtitle shares its left
 inset and fits between the emboss and the inner art border. Mana anchors to
-the right of that row. Quorune samples the artwork around the entire mana
-group and applies one muted, contrasting outline to all pips. The type and rules share a
-single left inset and use compact leading. When the paper panel has a clear
-divider with excess room below it, the divider and stats move down together.
-The title, subtitle, mana, and rules margins can each be adjusted.
+the right of that row. The app samples the artwork around the entire mana
+group and applies one muted, contrasting outline to all pips. The type and
+rules share a single left inset and use compact leading. When the paper panel
+has a clear divider with excess room below it, the divider and stats move down
+together. The title, subtitle, mana, and rules margins can each be adjusted.
 Use **Preserve the original picture** when a generated pass drifts from the
 source. Align the original cropped illustration to the blank as a separate
 layer and blend its outer edges into the extension.
@@ -729,7 +1061,7 @@ editor clips it to the rules interior and exports the subject and uniform
 
 When the alternate title matches an existing dark-outlined gold title, add
 the matching full-card source under **Original printing for the gold title**.
-Quorune lifts the printed letter shapes into the title PNG at their source
+The app lifts the printed letter shapes into the title PNG at their source
 position. Use **Adjust original title crop** to keep adjacent emblems out of
 the layer, and inspect the preview and the exported title PNG.
 
@@ -823,7 +1155,7 @@ gallery leaves the current printing in place. The gallery shows English
 printings by default and can include other languages.
 **Advanced printing options** accepts manual set, collector, and
 finish details. Checking and submitting saves the edited list. The host can
-use **Decks and games** from the editor to return to saved lists and recent games.
+use **Decks and games** from the editor to return to saved lists.
 
 Preview-card exceptions use an exact confirmation fingerprint and never waive
 banned, missing, already-released illegal, or unsupported semantic behavior.
@@ -836,8 +1168,13 @@ Choose **Tutorials → Learn to play** for a private duel or four-player game.
 Both use the normal match, phases, stack and rules. The fixed opening teaches
 one land play, manual mana and a creature spell. Inspect a Forest and Llanowar
 Elves, then keep the hand. The lesson disables mulligans. After the guided
-opening, play continues with the usual legal choices. Use **Practice** to
-resume an unfinished lesson.
+opening, play continues with the usual legal choices. **Continue playing**
+keeps the current table. Leaving a tutorial closes that attempt and preserves
+its record. **Retry** and **Next chapter** close the outgoing lesson before
+starting another. If closing fails, retry from the current lesson. Refreshing
+the page or briefly losing the connection can reconnect you to the same
+attempt. Closing a browser window may interrupt the exit request. Use the
+in-game exit to finish a lesson. Ordinary practice games remain resumable.
 
 A click selects a hand card. Click the same card again or drag onto the open
 play area to play it. You can also press Enter on a focused hand card.
@@ -864,10 +1201,34 @@ and competitive results.
 
 ## Use the table
 
+The opening screen waits for the selected terrain and visible cards.
+**Building cache…** means the browser is preparing card images. If a
+print is slow, choose **Play while artwork loads** after eight seconds.
+A timeout releases the controls after 30 seconds. The rest of your deck can
+continue loading during play.
+
+Open **Cmd** to see each commander with its current tax and available
+actions. In Meridian, the commander moves from that well to the stack and
+then to the battlefield when it resolves.
+
+When a visible combat hit ends a game, the blow lands and the figures react
+before the result fades in. Choose **Skip to result** to go straight to the
+summary. Reduced motion, amount-only combat and reopening a completed game
+also go straight to the result. Recent activity stays available on the right.
+Use **View final table** to inspect the board without the summary covering it.
+
+
 In Meridian, open **Chat** and select **Preview** beside **Your figure**.
 Use **All figures** to compare the roster. Previewing a gesture sends
 nothing to other players. Choose **Use figure** to apply your selection.
 On a narrow screen, open the game menu to find the chat controls.
+
+Use **Account settings → System colors** to preview the main and accent
+colors, active and inactive buttons, hover and keyboard focus before saving.
+The saved palette follows your account. **Game audio** changes this device’s
+master volume, mute and six channel levels. The game and account controls
+share the same mix. On a phone, scroll to the audio section and expand
+**Music and effects** for individual channels.
 
 The speaker control adjusts master volume and mute. Open **Audio** in
 the game settings for individual channels. To suppress movement, use
@@ -955,15 +1316,20 @@ Click a permanent to pin it in the card viewer. Hover or focus an activated
 ability in its rules text to inspect the cost. Select the row to prepare the
 action in the bottom right. A simple mana activation can resolve immediately.
 If an ability has no matching rules paragraph, look below the text for the
-additional controls. Press Escape or choose **Unpin** to follow previews again.
+additional controls. The **Pinned** marker means the window stays open
+while you move the pointer. Select the marker, click outside the window or
+press Escape to dismiss it.
 The hand uses the space its cards need, up to your hand-width setting. The
 decision dock uses the remaining width above the bottom table controls.
 The decision dock highlights offered targets and payments on the table when
 those objects are visible there. Choose a target and a payment separately, then
 confirm the commitment. Cancel closes the draft.
 
-When choosing targets, hover or focus an eligible player or card to see an
-arrow from the source. If a target is in the graveyard or exile, the highlighted
+An aiming arrow points from the visible source of a spell or ability.
+For a triggered ability, it starts at the permanent if available, otherwise
+at the stack item. Click a highlighted target or use the list in the dock.
+Both edit the same selection. Confirm any outstanding choices in the dock.
+If a target is in the graveyard or exile, the highlighted
 zone opens a picker for its eligible cards. The arrow stays on the selected
 target while you finish the remaining choices. When a spell allows up to
 several optional targets in one group, the draft shows the limit and the
@@ -1041,9 +1407,13 @@ Public top-card reveals show the card to every seat. Private looks show its
 identity to the permitted viewer. Exile uses a card back for concealed cards
 and marks a visible face-down card with its status.
 
-When your offered actions include a card in another zone, the hand area shows
-a shortcut marked with its source zone. The acting player sees the offered mana
-cost on the shortcut. Select the card to choose an action or inspect its full text. The mana symbols
+On the tabletop, **Commander** shows your commanders while they are in the
+command zone. A graveyard or exile card stays beside your hand while its zone
+permission or ability still applies, even without priority or enough mana.
+These shortcuts do not count toward hand size. Hover or focus one to inspect
+it. The blue glow and offered cost reflect only the current playable actions.
+A shortcut disappears when its permission expires or the card changes zones.
+Other zones show a shortcut when the server offers an action. The mana symbols
 are bundled with the browser. [Mana by Andrew Gioia](https://mana.andrewgioia.com/icons.html)
 
 The hand shows complete printed faces when tall and art crops when short.
@@ -1073,8 +1443,11 @@ The land lane groups lands by printed mana output where that data is
 available. Matching unmarked lands and tokens can share a stack.
 Choose its count to act on an individual card. **Arrange** lets you
 change a permanent's lane or order for your view. Equipment and Auras
-appear beside their permanent with a connector. Hover or focus any attachment
-to inspect it. Adjust **Battlefield lane sizes** in table settings to give
+appear beside their permanent. Hover over a permanent or its attachment
+pile on desktop to spread multiple cards out beside it. Move to any card
+and select it to inspect or use it. Open the pile by click, tap or keyboard
+to see a gallery named for the permanent. Cards linked in exile stay separate.
+Adjust **Battlefield lane sizes** in table settings to give
 lands, creatures, or other permanents more room. A wide battlefield with a
 few permanents places lands and other permanents beside the taller creature lane.
 
@@ -1146,6 +1519,12 @@ Only an unchanged pure tap-for-mana activation can be undone before spending or
 passing. Costs with sacrifice, life payment, restrictions, or other side
 effects are not locally reversible.
 
+When the table is waiting for you, the cue above the pass button shows
+the priority stop or an available response. A single activated ability shows
+its source and cost. With several responses, expand the count to inspect
+them by card. Ordinary mana taps and concession do not inflate the count.
+Changing the display does not change which priority windows you receive.
+
 **Pass priority** or **Resolve** passes once from your seat. On someone
 else’s turn, **Pass until my turn** skips routine responses until your
 next turn. Automatic passing pauses if it recognizes a way to save a
@@ -1171,6 +1550,9 @@ the cost is unpayable. If you can pay, you still choose.
 For a recurring optional effect such as Pawn of Ulamog’s token creation,
 check **Remember for this ability** before choosing **Apply** or **Decline**.
 Auto-pass repeats that answer for the same ability this game.
+For multiple identical attack triggers from one source hitting the same
+defender, Auto-pass submits their order for you. You can still respond to
+each trigger. Attacks split across defenders keep the ordering choice.
 Use **Concede on my next turn** in the game menu to pass priority until the
 first priority window you control on your next turn, when the server concedes
 for you. You can cancel the scheduled concession before then. **Cancel pass turn** holds your
@@ -1333,7 +1715,7 @@ declaration. Concession uses a
 true-only confirmation on an active player decision. The player stays at the
 table as a spectator while play continues. A completed game removes
 gameplay controls and preserves the result after restart. **Leave room**
-returns you to Home. The completed game remains available in **Recent games**.
+returns you to Home. Find the completed game under **Your profile** → **Recent games**.
 Choose **Start a new game** after the match to open the next room. The host
 can open it immediately. A remaining player can open it if the host has left.
 Players who stayed return to the room with their saved deck selected and
@@ -1362,7 +1744,10 @@ public replies.
 
 Open **Administration** from the lobby if your account has administrative
 permissions. The dashboard shows the sections your account can access. In
-**Roles**, create a role and select its permissions. In **Accounts**, search by
+**Roles**, edit **Basic** to choose whether players can pause, resume, or propose
+rewinds in their own matches. This role applies automatically to existing and new
+players, including guests. It cannot grant moderation, be renamed, or be deleted.
+Create another role to grant additional permissions. In **Accounts**, search by
 name or account ID and verify the selected ID when names match. To grant a role,
 choose **System-wide** or **One match**. For one match, enter its ID. Only the
 role's match permissions apply in that scope. In **Permissions**, review the
@@ -1370,10 +1755,45 @@ permission catalog and its available scopes. Revoke a grant to remove the
 permissions it supplies. Permissions supplied by another applicable grant still
 apply.
 
-Use **Matches** to pause, resume, or abandon an eligible match. A moderator's
-match controls give access to the lifecycle status. The ordinary membership
-rules still control what the moderator can see at the table. Abandoned matches
-stay in history and do not count as wins, losses, or draws.
+On the administration dashboard, **First sign-in** records when the server
+first issued a usable session. **Unknown** means no timestamp was recorded.
+Accounts created before tracking began keep this value even after a new sign-in.
+
+In **Configuration → Idle timeouts**, set separate whole-minute limits for
+open lobbies and active games. Each defaults to 60 and accepts 1 to 10,080.
+Choose **Save changes**. A shorter interval can affect existing tables
+at the next check. Active games pause without a loss and keep their save
+and slot. Resume from the game menu. A move or resume starts a new interval.
+Opening a tab, watching the match or chatting does not count as a move.
+
+Under **Match controls**, choose **Manage all matches**. Administrators with
+system-wide pause and resume permissions can enter **Maximum simultaneous
+games** and choose **Save limit**. The default is 20. Each active or paused
+game uses one slot, including practice games. Lowering the limit leaves
+existing games alone. New lobbies and starts wait until the number of occupied
+slots falls below the saved limit. A paused game keeps its slot when it resumes.
+
+Open **Games → Matches**. Dashboard administrators can search active and
+paused games by player, lesson topic or ID. Select a game to see when it began
+and last changed, its format and visibility, and the host and seats. **Departed**
+means the person left that room. **Online** refers to recent site activity.
+Tutorial and practice labels distinguish these games from regular matches.
+A Local AI entry shows its seat, difficulty and system user label, such as
+`local-ai-5` for Navigator. Each automated seat has independent game state
+and does not count as a signed-in human.
+
+Selecting an eligible game loads a single **Public board** snapshot beside
+the controls. **Refresh snapshot** checks for changes. **Watch live** checks
+about every five seconds while the tab is visible. Hide the board, select
+another match or leave the page to discard it. This view does not create a
+spectator seat, notify the table, change a clock or save screenshots. You
+can see public permanents, life totals and zone counts. Hands, library order
+and the identities of face-down cards stay private. Delayed or unverified
+games may have no preview.
+
+A match moderator with only lifecycle permissions can see status and use
+their assigned pause, resume or abandon controls. Abandoned matches stay
+in history and do not count as wins, losses or draws.
 
 **Revoke all sessions** signs an account out on all devices. A Discord-linked
 user can sign in again with the same identity. A guest with no linked login
@@ -1444,8 +1864,9 @@ can unpublish the recap.
 Every game member can inspect safe lifecycle metadata. If you hold a seat or
 own the table, choose **Resume game** from **Tables** in Meridian or
 **Rejoin game** from **Games** in Classic to open your saved view.
-The host controls **Stop match**. A seated player or the host can open
-**Game menu** and choose **Resume match** when a stopped game is resumable.
+By default, the host or a player still in the match can choose **Stop match**
+from **Game menu**. A seated player or the host can choose **Resume match**
+when a stopped game is resumable.
 That restores the saved decision. If you see **Codex seat paused**, choose
 **Resume with fresh Codex chats**. The new chats get the current seat view as
 their decisions arrive. During reconnect, actions become
@@ -1519,7 +1940,10 @@ decision, or resolution. The proposal shows the active seat, turn, phase, and
 how far back it goes. A proposal pauses the table. All human seats must approve,
 and the table needs at least two human players. A decline leaves the original
 checkpoint in place. An approved rewind restores the verified action boundary
-and leaves the table paused for the players to resume.
+and resumes play if the vote interrupted an active game. An existing pause,
+a server restart, a site hold, a player reconnecting at the time of resume,
+or a missing resume permission can leave the table paused. Use **Resume match**
+when available. Players who cannot propose a rewind still have a vote.
 
 The game menu has **Match**, **Table settings**, and **About** sections. Open
 **Your library** to combine card type, mana value, and color filters. Choose

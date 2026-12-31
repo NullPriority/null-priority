@@ -3,8 +3,9 @@ import type {LegalAction} from "../../generated/protocol";
 import type {ProjectedView} from "../../protocol";
 import {record} from "../../choices";
 import {ManaText} from "../../ManaText";
+import { prefersReducedMotion } from "../../reducedMotion";
 import {complete} from "../courseProgress";
-import {startPosition,preparePosition} from "../board/positions";
+import {preparePosition,type Topic} from "../board/positions";
 import {instructions, type LessonCue} from "./guideText";
 import {Narration} from "../Narration";
 import {LessonSpotlight} from "./LessonSpotlight";
@@ -176,9 +177,9 @@ function instruction(lesson:Lesson, assignedCount:number, aiming:boolean, blockP
     case "complete":return item(round===4?"D9":"C9","complete","Choose what to do next.",'.lesson-complete [data-next-tutorial]');
   }
 }
-export function LiveLesson({lesson,onGame,blocked,assigned,assignedCount,choosingDefender,choosingBlock,inspecting,guestId,onExit}:{
-  lesson:Lesson;onGame?:(id:string,roomId?:string)=>void;blocked?:boolean;assigned:boolean;assignedCount?:number;choosingDefender?:boolean;
-  choosingBlock:boolean;inspecting?:string;guestId:string;onExit:()=>void;
+export function LiveLesson({lesson,onNext,opening,blocked,assigned,assignedCount,choosingDefender,choosingBlock,inspecting,guestId,onExit}:{
+  lesson:Lesson;onNext:(topic:Topic)=>void;opening:boolean;blocked?:boolean;assigned:boolean;assignedCount?:number;choosingDefender?:boolean;
+  choosingBlock:boolean;inspecting?:string;guestId:string;onExit:(route:string)=>void;
 }) {
   const [folded,fold]=useState(false);
   const help=useId();
@@ -191,7 +192,7 @@ export function LiveLesson({lesson,onGame,blocked,assigned,assignedCount,choosin
   const [watchingCombat, watch] = useState(false);
   useLayoutEffect(() => {
     if (!cue || !["C5","C8","C9","D9"].includes(cue) || document.hidden ||
-        matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+        prefersReducedMotion(window)) return;
     const field = document.querySelector('[data-field-renderer="webgl"]');
     if (!field) return;
     let frame = 0;
@@ -215,28 +216,9 @@ export function LiveLesson({lesson,onGame,blocked,assigned,assignedCount,choosin
     const id=setTimeout(()=>preparePosition("types"),1800);
     return ()=>clearTimeout(id);
   },[]);
-  const [opening,open]=useState(false);
-  const [error,report]=useState("");
-  const request=useRef<AbortController|null>(null);
-  useEffect(()=>()=>request.current?.abort(),[]);
   useEffect(()=>{
     if(finished)complete(guestId,lesson.kind==="duel"?"gameplay":"four-seat");
   },[finished,guestId,lesson.kind]);
-  async function nextLesson(){
-    if(!onGame){finish("tutorials/board");return;}
-    if(request.current)return;
-    const job=new AbortController();
-    request.current=job;open(true);report("");
-    try {
-      const next=await startPosition("types",job.signal);
-      if(!job.signal.aborted)onGame(next.game_id,next.room_id);
-    } catch {if(!job.signal.aborted)report("Couldn’t open Kenrith. Try again.");}
-    finally {request.current=null;open(false);}
-  }
-  function finish(destination?:"tutorials"|"tutorials/board") {
-    lesson.finish();
-    if(destination){onExit();window.location.hash="/"+destination;}
-  }
   return <aside aria-label="Lesson" data-lesson-cue={cue} className="live-lesson" data-guide={step} data-folded={folded||undefined}>
     <div><small>{lesson.kind==="duel"?"Guided duel":"Four-player lesson"}</small><h2>{title}</h2></div>
     {!folded && <p className="lesson-body" tabIndex={0}><ManaText text={body}/></p>}
@@ -246,11 +228,10 @@ export function LiveLesson({lesson,onGame,blocked,assigned,assignedCount,choosin
       <button type="button" popoverTarget={help} popoverTargetAction="hide">Back to the table</button>
     </div>
     {finished ? <div className="lesson-complete">
-      <button type="button" disabled={opening} onClick={()=>finish()}>Continue playing</button>
-      <button type="button" data-next-tutorial="" disabled={opening} onClick={()=>void nextLesson()}>{opening?"Preparing Kenrith…":"Next tutorial"}</button>
-      {error&&<span role="alert">{error}</span>}
-      <button type="button" onClick={()=>finish("tutorials")}>Return to tutorials</button>
-    </div> : <strong role="status"><ManaText text={blocked ? "An opponent needs help. Return to practice from the game menu." : !lesson.now ? "Watch the table. No action needed." : lesson.inspect && lesson.feedback || task}/></strong>}
+      <button type="button" disabled={opening} onClick={lesson.finish}>Continue playing</button>
+      <button type="button" data-next-tutorial="" disabled={opening} onClick={()=>onNext("types")}>{opening?"Preparing Kenrith…":"Next tutorial"}</button>
+      <button type="button" disabled={opening} onClick={()=>onExit("/tutorials")}>Return to tutorials</button>
+    </div> : <strong role="status"><ManaText text={blocked ? "An opponent needs help. Choose Exit tutorial in the game menu." : !lesson.now ? "Watch the table. No action needed." : lesson.inspect && lesson.feedback || task}/></strong>}
     <div className="lesson-buttons">
       <Narration cue={speech} onTime={mark} onComplete={lesson.instructionGate || (lesson.stage && beats[lesson.stage]) || cue==="B5"
         ? lesson.heardCue : undefined} fallback="auto"/>

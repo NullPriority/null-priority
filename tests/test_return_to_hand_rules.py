@@ -17,6 +17,7 @@ from quorune import return_to_hand as return_module
 from quorune.carddb import CardDatabase
 from quorune.oracle_ir import compile_oracle_card
 from inherited_composition_fixture import InheritedNativeFixture
+from fake_runtime_support import find_priority_action_hint
 from quorune.projection import StateProjector
 from quorune.record import authoritative_state_hash, checkpoint_envelope
 from quorune.replacement.immutable import thaw_value
@@ -39,19 +40,12 @@ from quorune.semantic_runtime.return_to_hand_handlers import (
 from quorune.semantics import SemanticProgram
 from quorune.turn_history import roll_turn_history
 from scripts.build_test_database import build_fixture_database
+from fixture_db_support import build_fixture_card_database
 from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 def focused_card_database(directory: str) -> CardDatabase:
-    database = Path(directory) / "return-to-owner-hand.sqlite3"
-    build_fixture_database(
-        [
-            ROOT / "tests" / "fixtures" / "scryfall-exact-lists.json",
-            ROOT / "tests" / "fixtures" / "targeted-return-to-hand-cards.json",
-        ],
-        database,
-    )
-    return CardDatabase(database)
+    return build_fixture_card_database(directory, "return-to-owner-hand.sqlite3", ('scryfall-exact-lists.json', 'targeted-return-to-hand-cards.json'))
 
 
 class ReturnToOwnerHandRuleTests(unittest.TestCase):
@@ -204,6 +198,35 @@ class ReturnToOwnerHandRuleTests(unittest.TestCase):
                         context,
                     )
 
+    def test_artifact_return_binds_the_resolving_source_without_extending_plain_bounce(self):
+        from quorune.semantic_runtime.context import SemanticSourceContext
+        from quorune.semantic_runtime.domain_intent import DomainEffectIntent
+        from quorune.replacement_decisions import _quantity_followup_plan
+
+        context = ReadOnlyHandlerContext(
+            actor="A", default_reason="artifact return",
+            source=SemanticSourceContext(stack_ref="S1", object_id="p", logical_object_id="p@2", card_ref="A01"),
+            query=ReadOnlyRulesQuery(seats=("A", "B"), active_seats=("A", "B"), apnap_order=("A", "B")),
+        )
+        handler = ReturnPermanentToOwnerHandHandler()
+        effect = {"op": "bounce", "card": "B01", "return_artifact_counter_version": 1}
+        for ref in (None, "B01"):
+            with self.subTest(target=ref):
+                plan = handler.lower({**effect, "card": ref}, context)
+                self.assertTrue(_quantity_followup_plan(plan))
+                intent, = plan.intents
+                self.assertIsInstance(intent, DomainEffectIntent)
+                self.assertEqual(intent.effect["stack_ref"], "S1")
+                self.assertEqual(intent.effect["card"], ref)
+        self.assertFalse(_quantity_followup_plan(handler.lower({"op": "bounce", "card": "B01"}, context)))
+        for extra in ({"return_artifact_counter_version": True}, {"return_artifact_counter_version": 2},
+                      {"stack_ref": "S2"}, {"return_draw_if_controlled_version": 1},
+                      {"card": None, "_replacement_selections": ["forged"]}):
+            with self.subTest(extra=extra), self.assertRaises(SemanticNodeError):
+                handler.lower({**effect, **extra}, context)
+        with self.assertRaises(SemanticNodeError):
+            handler.lower(effect, replace(context, source=None))
+
     def test_controlled_permanent_returns_to_owners_hand(self):
         session = self.session(7010902)
         engine = session.engine
@@ -347,24 +370,9 @@ class ReturnToOwnerHandRuleTests(unittest.TestCase):
         )
         engine.move_card(source.object_id, "hand", log=False)
         engine.state.players["A"].mana_pool["U"] = 1
-        engine.state.priority_player = "A"
-        hints = engine._priority_action_hints("A")
-        action = next(
-            row for row in hints["actions"] if row.get("card") == source.ref
+        action, before = find_priority_action_hint(
+            self, session, engine, source, target
         )
-        self.assertEqual("cast", action["action"])
-        self.assertIn(target.ref, action["target_schema"]["legal_refs"])
-        self.assertFalse(
-            {"A", "B", "C", "D"}.intersection(
-                action["target_schema"]["legal_refs"]
-            )
-        )
-        engine._issue_priority("A", hints)
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
-
-        before = authoritative_state_hash(engine.state)
         rejected = scenario.rejected_action_without_message(self, session.act,
             "pilot:A",
             {

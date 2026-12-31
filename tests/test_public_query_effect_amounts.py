@@ -62,13 +62,17 @@ from quorune.trigger_processing import collect_trigger_items, enqueue_trigger_ba
 from scripts.build_test_database import _card_payload, build_fixture_database
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from engine_advance_support import (
+    grant_priority_and_reset_checkpoint,
+    reset_session_checkpoint_and_logs,
+    start_precombat_main,
+)
+from tests.engine_card_fixture_support import bind_witness_methods
+import test_linked_exile_return as _helpers_mod
+from stub_state_support import NoRulingsDatabase
 
 
-class _NoRulingsDatabase:
-    @staticmethod
-    def rulings(record):
-        del record
-        return ()
+_NoRulingsDatabase = NoRulingsDatabase
 
 
 def query_amount_record(
@@ -1359,15 +1363,8 @@ class PublicQueryEffectAmountRuntimeTests(unittest.TestCase):
         self.assertTrue(all(ref not in projected for ref in hand_refs))
         expected_gain = 2 * len(hand_refs)
         life_before = engine.state.players["A"].life
-        engine.state.active_player = "A"
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
-        engine._grant_priority("A")
-        engine._issue_priority("A")
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        start_precombat_main(engine)
+        grant_priority_and_reset_checkpoint(session, 'A', checkpoint_fn=checkpoint_envelope)
 
         for _ in range(20):
             if not engine.state.stack:
@@ -1553,10 +1550,7 @@ class PublicQueryCharacteristicActionTests(unittest.TestCase):
             )
         )
         engine.state.players["A"].mana_pool["C"] = 1
-        engine.state.active_player = "A"
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        start_precombat_main(engine)
         engine._grant_priority("A")
         engine.pump()
         action_id = f"activate:{source.ref}:ab1"
@@ -1583,9 +1577,7 @@ class PublicQueryCharacteristicActionTests(unittest.TestCase):
         self.assertEqual(before_rejection, authoritative_state_hash(engine.state))
         self.assertEqual(1, engine.state.players["A"].mana_pool["C"])
 
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         activated = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
@@ -1607,16 +1599,10 @@ class PublicQueryCharacteristicActionTests(unittest.TestCase):
         self.assertNotIn("vigilance", engine._combat_keywords(target))
 
 
+@bind_witness_methods(_helpers_mod.LinkedExileReturnActionTests, "session", "add", "seal", "cast", "finish", "replay")
 class PublicCollectionQuantityActionTests(unittest.TestCase):
     """Real offered commands with canonical exact promotion, never trust mocks."""
 
-    from test_linked_exile_return import LinkedExileReturnActionTests as _helpers
-    session = _helpers.session
-    add = _helpers.add
-    seal = _helpers.seal
-    cast = _helpers.cast
-    finish = _helpers.finish
-    replay = _helpers.replay
 
     @classmethod
     def setUpClass(cls):
@@ -2024,19 +2010,9 @@ class _CastCountWitnessCatalog(_NoRulingsDatabase):
         return {"test_catalog": "original-synthetic-quarry-v1"}
 
 
+@bind_witness_methods(InheritedNativeFixture, "session", "add", "prepare", "cast_for", "action", "priority", "checkpoint", "until", "resolve", "replay", "assert_closed")
 class ControllerEndStepCastCountTokenTests(unittest.TestCase):
     register_fixture_cards_on_add = True
-    session = InheritedNativeFixture.session
-    add = InheritedNativeFixture.add
-    prepare = InheritedNativeFixture.prepare
-    cast_for = InheritedNativeFixture.cast_for
-    action = InheritedNativeFixture.action
-    priority = InheritedNativeFixture.priority
-    checkpoint = InheritedNativeFixture.checkpoint
-    until = InheritedNativeFixture.until
-    resolve = InheritedNativeFixture.resolve
-    replay = InheritedNativeFixture.replay
-    assert_closed = InheritedNativeFixture.assert_closed
     text = (
         "At the beginning of your end step, create a 2/3 red Lizard creature token with haste "
         "for each spell you've cast this turn."

@@ -45,3 +45,43 @@ def cast_spell_suspend_template(binding, text):
             or material != _BODY):
         return None
     return (TEMPLATE, cast_copy_then_suspend_effects(), None, (EVENT_SPELL_COPY_MECHANIC, MECHANIC)), False
+
+
+def external_suspension_template(binding, body):
+    """Keep the exile timing and linked grant together on the original trigger."""
+    from ..rules.cast_spell_suspend import (
+        ATTACK_EXILE_VERSION, CONTROLLER_LIBRARY_EXILE_VERSION, LIBRARY_EXILE_VERSION,
+        suspension_result, suspension_trigger,
+    )
+
+    if body != binding.body or binding.active_zone != "battlefield":
+        return None
+    material = " ".join(without_parenthetical_reminder(body).split()).casefold().replace("’", "'")
+    controller_scan = (
+        "exile cards from the top of your library until you exile a nonland card. "
+        "put three time counters on it. if it doesn't have suspend, it gains suspend."
+    )
+    if binding.variant == "controller_attack_batch" and material == controller_scan:
+        version, expected, template = (
+            CONTROLLER_LIBRARY_EXILE_VERSION, controller_scan, "attack-exile-then-three-time-suspend-v1",
+        )
+    elif binding.variant == "controller_attack_batch":
+        version, expected, template = (
+            ATTACK_EXILE_VERSION,
+            "exile target nonland card from your graveyard with two time counters on it. "
+            "if it doesn't have suspend, it gains suspend.",
+            "attack-exile-with-time-suspend-v1",
+        )
+    elif binding.variant == "source_enters_or_attacks":
+        version, expected, template = (
+            LIBRARY_EXILE_VERSION,
+            "exile cards from the top of your library until you exile a nonland card. "
+            "put two time counters on that card. if it doesn't have suspend, it gains suspend.",
+            "enter-or-attack-exile-then-time-suspend-v1",
+        )
+    else:
+        return None
+    if material != expected or (binding.event.value, binding.event_condition) != suspension_trigger(version):
+        return None
+    effect, target = suspension_result(version)
+    return (template, (effect,), target, ()), True

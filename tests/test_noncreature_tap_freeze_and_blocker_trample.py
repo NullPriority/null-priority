@@ -9,6 +9,7 @@ import unittest
 from dataclasses import dataclass, field
 from typing import Any
 
+from fake_runtime_support import FakeTupleLogSink
 from quorune.carddb import CardDatabase
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import (
@@ -35,7 +36,6 @@ from quorune.semantic_runtime.noncreature_tap_freeze_and_blocker_trample import 
     QUIET_CONTEMPLATION_NAME,
     QUIET_CONTEMPLATION_OP,
     QUIET_CONTEMPLATION_ORACLE_ID,
-    QUIET_CONTEMPLATION_STATS_KEY,
     RIDE_DOWN_CAPABILITY,
     RIDE_DOWN_NAME,
     RIDE_DOWN_OP,
@@ -113,13 +113,8 @@ class FakeGameState:
         return card
 
 
-class FakeSink:
-    def __init__(self, state: FakeGameState) -> None:
-        self.state = state
-        self.events: list[tuple[str, str, str, dict[str, Any]]] = []
-
-    def _log(self, actor: str, code: str, summary: str, details: dict[str, Any]) -> None:
-        self.events.append((actor, code, summary, dict(details)))
+class FakeSink(FakeTupleLogSink):
+    _log_attr = "events"
 
 
 @dataclass

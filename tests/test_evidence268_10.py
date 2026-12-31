@@ -15,6 +15,7 @@ from quorune import zone_trigger_processing
 from quorune.devotion import current_devotion
 from quorune.record import authoritative_state_hash
 from quorune.zone_trigger_events import normalized_zone_trigger_events
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class MutateEntryTests(InheritedNativeFixture, unittest.TestCase):
@@ -217,9 +218,7 @@ class SacrificeHistoryTests(InheritedNativeFixture, unittest.TestCase):
                 old_id = victim.logical_object_id
                 command = {"action_id": self.action(game, "A", spell)["id"],
                            "sacrifice_cards": [victim.ref], "pay": "auto"}
-                before = authoritative_state_hash(game.state)
-                self.assertFalse(game.act("pilot:C", command).ok)
-                self.assertEqual(before, authoritative_state_hash(game.state))
+                assert_rejected_action_preserves_state_hash(self, game, "pilot:C", command)
                 result = scenario.accepted_action(self, game.act, "pilot:A", command)
                 game = self.replay(game, load=True)
                 moved = game.state.cards[victim.object_id]

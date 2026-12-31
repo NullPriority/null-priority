@@ -4,11 +4,11 @@ from __future__ import annotations
 from quorune.rules.capabilities import load_default_capability_registry
 
 import copy
-import hashlib
 import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
@@ -24,6 +24,7 @@ SILAS_NAME = 'Silas Renn, Seeker Adept'
 from quorune.errors import GameRuleError
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import CapabilityRegistry
+from quorune.rules import combat_damage_zones
 from quorune.rules.p2_deathtouch_saboteur import (
     CAPABILITY_ANHELO_FIRST_SPELL_CASUALTY,
     CAPABILITY_ASHNOD_SACRIFICE_ABILITY_COPY,
@@ -118,6 +119,11 @@ class P2WireDeathtouchSaboteurTests(unittest.TestCase):
             self.assertTrue(all(face.exact for face in ir.faces))
 
     def test_p2_wire_deathtouch_saboteur_node_contracts_and_sorted_deps(self) -> None:
+        # Exercise the original residual rewrite with the executable result withdrawn.
+        self.enterContext(patch.object(combat_damage_zones, "FAMILIES", tuple(
+            family for family in combat_damage_zones.FAMILIES
+            if family is not combat_damage_zones.ArtifactGraveyardCast
+        )))
         for name, cap_id, expected_deps in WIRED_CARD_SPECS:
             ir = compile_oracle_card(
                 self.records[name],
@@ -144,6 +150,9 @@ class P2WireDeathtouchSaboteurTests(unittest.TestCase):
                 self.assertEqual(face.nodes[2].template_id, "commander-pairing-eligibility-v1")
                 self.assertTrue(face.nodes[2].exact)
                 self.assertEqual(wired.target_schema["card_type"], "artifact")
+                fallback = generated_programs(self.db, self.records[name], capability_registry=self.reg_with_caps,
+                                              capability_profile="commander_review")
+                self.assertEqual(2, len(fallback))
 
     def test_p2_wire_deathtouch_saboteur_fail_closed_without_cap_or_registry(self) -> None:
         for name, cap_id, _ in WIRED_CARD_SPECS:
@@ -171,7 +180,7 @@ class P2WireDeathtouchSaboteurTests(unittest.TestCase):
             "Damia, Sage of Stone": 3,
             "Liliana's Reaver": 2,
             "Shadow, Mysterious Assassin": 1,
-            "Silas Renn, Seeker Adept": 2,
+            "Silas Renn, Seeker Adept": 3,
             "Anhelo, the Painter": 1,
             "Ashnod the Uncaring": 1,
         }
@@ -184,6 +193,57 @@ class P2WireDeathtouchSaboteurTests(unittest.TestCase):
             )
             self.assertIsInstance(programs, list)
             self.assertEqual(len(programs), expected_count, msg=name)
+
+    def test_targeted_artifact_permission_requires_exact_combat_and_graveyard_scope(self):
+        from dataclasses import replace
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from test_controller_creature_keyword_absence import register_card
+        from test_qualified_zone_event_queries import query_record
+
+        record = self.records[SILAS_NAME]
+        options = dict(capability_registry=self.reg_with_caps, capability_profile="commander_review")
+        # The traditional profile excludes Partner. The combat trigger is independent.
+        ordinary = compile_oracle_card(record, capability_registry=self.reg_with_caps)
+        self.assertTrue(ordinary.faces[0].nodes[1].exact and ordinary.faces[0].nodes[1].lowerable)
+        self.assertEqual("combat-player-graveyard-artifact-cast-turn-v1", ordinary.faces[0].nodes[1].template_id)
+        for profile in ("commander_duel", "commander_review"):
+            ir = compile_oracle_card(record, capability_registry=self.reg_with_caps, capability_profile=profile)
+            self.assertEqual("exact", ir.status, ir.material_residuals)
+            keyword, trigger, partner = ir.faces[0].nodes
+            self.assertTrue(all(n.exact and n.lowerable for n in (keyword, trigger, partner)))
+            self.assertEqual("printed-keyword-list-v1", keyword.template_id)
+            self.assertEqual("commander-pairing-eligibility-v1", partner.template_id)
+            self.assertEqual("combat-player-graveyard-artifact-cast-turn-v1", trigger.template_id)
+            self.assertEqual(record.oracle_text.splitlines()[1], record.oracle_text[trigger.span.start:trigger.span.end])
+            self.assertEqual("damage.dealt.self", trigger.event)
+            self.assertEqual({"zones": ["graveyard"], "categories": ["card"], "owner": "you",
+                              "artifact": True, "count": 1}, trigger.target_schema)
+            self.assertTrue(set(SILAS_DEPENDENCIES) | {"target.revalidate_resolution"}
+                            <= set(trigger.capability_dependencies))
+        ready, semantics = register_card(self.db, self.reg_with_caps, "Silas Renn, Seeker Adept")
+        self.assertTrue(ready["strict_capability_ready"], ready)
+        ability, = (p for p in semantics.programs_for_oracle(record.oracle_id) if p.event == "damage.dealt.self")
+        deps = tuple(cap for cap in ability.capability_dependencies if cap != "target.revalidate_resolution")
+        with self.assertRaisesRegex(ValueError, "combat_damage_zone_result"):
+            replace(ability, capability_dependencies=deps, capability_closure=self.reg_with_caps.closure(
+                deps, profile="commander_review").to_dict())
+        for field, changes in (
+            ("event_condition", {"event_condition": None}),
+            ("active_zone", {"active_zone": "graveyard"}),
+            ("target_owner", {"target_schema": {**ability.target_schema, "owner": "opponent"}}),
+            ("target_count", {"target_schema": {**ability.target_schema, "count": 2}}),
+            ("without_mana_cost", {"effects": ({**ability.effects[0], "without_mana_cost": True},)}),
+        ):
+            with self.subTest(field=field), self.assertRaisesRegex(ValueError, "combat_damage_zone_result"):
+                replace(ability, **changes)
+        text = record.oracle_text.splitlines()[1].replace("Silas Renn", "this creature")
+        generic = compile_oracle_card(query_record(text), **options)
+        self.assertEqual(trigger.template_id, generic.faces[0].nodes[0].template_id)
+        for different in (text.replace("this creature", "another creature"),
+                          text.replace("combat damage", "damage"), text.replace("your graveyard", "a graveyard"),
+                          text.replace("cast that card", "play that card"), text.replace("this turn", "next turn")):
+            other = compile_oracle_card(query_record(different), **options)
+            self.assertNotIn(trigger.template_id, [n.template_id for n in other.faces[0].nodes])
 
     def test_p2_wire_deathtouch_saboteur_ruling_damia_upkeep_recheck_and_multiplier(self) -> None:
         # 2011-09-22: >= 7 cards at beginning of upkeep does not trigger.

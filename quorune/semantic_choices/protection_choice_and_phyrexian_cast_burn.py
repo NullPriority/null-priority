@@ -34,58 +34,20 @@ from .model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    intent_completion,
 )
-from .model import automatic_preparation, intent_completion
-
-
-def _optional_int(raw: Any) -> int | None:
-    if isinstance(raw, int) and not isinstance(raw, bool):
-        return raw
-    return None
-
-
-def _extract_choice_value(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response.strip()
-    if isinstance(response, Mapping):
-        for key in (field_name, "value", "choice", "selected", "ref", "target"):
-            val = response.get(key)
-            if isinstance(val, str) and val.strip():
-                return val.strip()
-            if isinstance(val, (list, tuple)) and len(val) == 1 and isinstance(val[0], str):
-                return val[0].strip()
-    val = getattr(response, "value", None)
-    if isinstance(val, str) and val.strip():
-        return val.strip()
-    values = getattr(response, "values", None)
-    if isinstance(values, Mapping):
-        inner = values.get(field_name)
-        if isinstance(inner, str) and inner.strip():
-            return inner.strip()
-    raise SemanticChoiceError(f"Missing scalar choice value for field {field_name!r}.")
+from .response_extraction import (
+    shared_extract_scalar_choice_value as _extract_choice_value,
+    shared_extract_target_ref_from_item_and_effect,
+    shared_optional_int as _optional_int,
+)
 
 
 def _extract_target_ref(item: Any, effect: Mapping[str, Any]) -> str:
-    for key in ("target_ref", "target", "target_player"):
-        val = effect.get(key)
-        if isinstance(val, str) and val.strip():
-            return val.strip()
-        if isinstance(val, Mapping):
-            ref = val.get("ref") or val.get("object_id") or val.get("seat")
-            if ref:
-                return str(ref).strip()
-    targets = getattr(item, "targets", ()) or ()
-    for target in targets:
-        if isinstance(target, str) and target.strip():
-            return target.strip()
-        if isinstance(target, Mapping):
-            ref = target.get("ref") or target.get("object_id") or target.get("seat")
-            if ref:
-                return str(ref).strip()
-        ref = getattr(target, "ref", None) or getattr(target, "object_id", None)
-        if ref:
-            return str(ref).strip()
-    return ""
+    return shared_extract_target_ref_from_item_and_effect(
+        item, effect, ("target_ref", "target", "target_player"), ("ref", "object_id", "seat")
+    )
 
 
 # ---------------------------------------------------------------------------

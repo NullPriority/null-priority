@@ -32,12 +32,15 @@ from quorune.trigger_processing import begin_pending_trigger_batch
 from quorune.record import (
     authoritative_state_hash,
     checkpoint_envelope,
-    replay_record,
 )
 from quorune.semantics import SemanticProgram
 from scripts.build_test_database import build_fixture_database
 from common import assert_saved_fixture_replay
 from native_database_fixture import finish_bound_native_database
+from engine_advance_support import (
+    clear_engine_priority,
+    enter_main_grant_and_reset_checkpoint,
+)
 
 
 class PreventionTriggerStackTests(DamageReplacementPipelineBase):
@@ -486,10 +489,7 @@ class PreventionTriggerStackTests(DamageReplacementPipelineBase):
         )
         self.assertEqual(["A"], engine.state.stack[-1].targets)
 
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
+        clear_engine_priority(engine, clear_passes=True)
         engine._prepare_stack_resolution()
         self.assertEqual(37, engine.state.players["A"].life)
         self.assertEqual(40, engine.state.players["B"].life)
@@ -612,14 +612,7 @@ class PreventionTriggerStackTests(DamageReplacementPipelineBase):
             item.context["dynamic_effects"][0]["source_snapshot"]["zone"],
         )
 
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
-        engine._grant_priority("A")
-        engine._issue_priority("A")
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        enter_main_grant_and_reset_checkpoint(session, 'A', checkpoint_fn=checkpoint_envelope)
 
         for principal in ("pilot:A", "pilot:B"):
             response = scenario.accepted_action(self, session.act, principal, {"action_id": "pass"})

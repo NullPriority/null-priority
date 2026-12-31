@@ -4,19 +4,41 @@ Bundles: p2_b3_43_runtime, p2_b6_37_runtime
 """
 from __future__ import annotations
 
+from .op_guarded_effect_binder import make_op_guarded_effect_binder
+
 from dataclasses import dataclass
 from typing import Any, Mapping
-import random
 
 from ..characteristic_evaluation import type_parts
-from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import shared_card_by_ref_974c62ad as _card_by_ref
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
-from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
-from .semantic_runtime_helpers_01 import shared_ensure_stats_dict_a85c4446 as _ensure_stats_dict
-from .semantic_runtime_helpers_02 import shared_card_by_object_id_or_ref_644054e1 as _card_by_object_id_or_ref
-from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
+from .context import (
+    SemanticNodeError,
+    shared_player_stats,
+    shared_resolve_state_cards,
+    shared_resolve_state_player,
+)
+from .card_lookup import card_by_ref_strict as _card_by_ref
+from .state_access import resolve_state as _resolve_state
+from .state_access import current_turn_sequence_strict as _current_turn_sequence
+from .event_logging import log_sink_event as _log_event
+from .state_mutators import ensure_stats_dict_if_none as _ensure_stats_dict
+def _card_by_object_id_or_ref(host_or_query: Any, ident: str) -> Any | None:
+    if not ident:
+        return None
+    state = _resolve_state(host_or_query)
+    cards = getattr(state, "cards", None) or {}
+    if ident in cards:
+        return cards[ident]
+    return next(
+        (card for card in cards.values() if getattr(card, "ref", None) == ident),
+        None,
+    )
+from .effect_source_binding import bind_controller_source_object_fields as _bind_source_object_fields
+from .card_type_queries import (
+    card_record_for as shared_card_record_for,
+    card_type_line_ordered as shared_card_type_line_ordered,
+)
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
+from .library_shuffle import deterministic_shuffle_in_place
 
 
 # === p2_b3_43_runtime ===
@@ -72,24 +94,7 @@ _MAIN_PHASES = frozenset({"precombat_main", "postcombat_main", "main1", "main2"}
 
 
 def _card_type_line(host: Any, card: Any) -> str:
-    eff = getattr(host, "_effective_card_data", None)
-    if callable(eff):
-        data = eff(card)
-        if isinstance(data, Mapping):
-            tl = data.get("type_line")
-            if isinstance(tl, str) and tl.strip():
-                return tl
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        tl = ann.get("type_line")
-        if isinstance(tl, str) and tl.strip():
-            return tl
-    db = getattr(host, "card_db", None)
-    if db is not None and getattr(card, "oracle_id", None):
-        rec = db.by_oracle_id(card.oracle_id)
-        if rec is not None and getattr(rec, "type_line", None):
-            return str(rec.type_line)
-    return ""
+    return shared_card_type_line_ordered(host, card, steps=("eff", "ann", "db"), eff_catch=False, db_attrs=("card_db",), db_lookups=("by_oracle_id",), db_oid_mode="direct", db_catch=False)
 
 
 def _printed_type_line(host: Any, card: Any) -> str:
@@ -108,13 +113,12 @@ def _printed_type_line(host: Any, card: Any) -> str:
 
 
 def is_creature_card(host: Any, card: Any) -> bool:
+    if card is None:
+        return False
     if getattr(card, "face_down", False):
         return True
     tl = _card_type_line(host, card)
-    if not tl:
-        return False
-    types, _subtypes, _supertypes = type_parts(tl)
-    return "creature" in types
+    return bool(tl) and "creature" in type_parts(tl)[0]
 
 
 def is_creature_row(row: Any) -> bool:
@@ -615,43 +619,32 @@ P2_B6_37_OPS: frozenset[str] = frozenset(
 
 
 def _card_record_for(host_or_query: Any, card: Any) -> Any | None:
-    card_db = getattr(host_or_query, "card_db", None)
-    if card_db is None:
-        return None
-    oracle_id = getattr(card, "oracle_id", None)
-    if oracle_id and callable(getattr(card_db, "by_oracle_id", None)):
-        try:
-            rec = card_db.by_oracle_id(oracle_id)
-            if rec is not None:
-                return rec
-        except Exception:
-            pass
-    name = getattr(card, "printed_name", None) or getattr(card, "name", None)
-    if name and callable(getattr(card_db, "lookup", None)):
-        try:
-            return card_db.lookup(name)
-        except Exception:
-            pass
-    return None
+    return shared_card_record_for(host_or_query, card)
 
 
 def _card_mana_value(host_or_query: Any, card: Any) -> float | None:
-    for attr in ("mana_value", "cmc"):
-        val = getattr(card, attr, None)
-        if isinstance(val, (int, float)) and not isinstance(val, bool):
-            return float(val)
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
+    if card is None:
+        return None
+    for source in ("card", "ann", "rec"):
+        if source == "card":
+            obj, is_map = card, False
+        elif source == "ann":
+            obj = getattr(card, "annotations", None)
+            if not isinstance(obj, Mapping):
+                continue
+            is_map = True
+        else:
+            obj = _card_record_for(host_or_query, card)
+            if obj is None:
+                continue
+            is_map = False
         for key in ("mana_value", "cmc"):
-            val = ann.get(key)
+            val = obj.get(key) if is_map else getattr(obj, key, None)
+            if val is None:
+                continue
             if isinstance(val, (int, float)) and not isinstance(val, bool):
                 return float(val)
-    rec = _card_record_for(host_or_query, card)
-    if rec is not None:
-        for attr in ("mana_value", "cmc"):
-            val = getattr(rec, attr, None)
-            if isinstance(val, (int, float)) and not isinstance(val, bool):
-                return float(val)
+            return None
     return None
 
 
@@ -662,42 +655,20 @@ def _move_card_zone(
     dest_controller: str,
 ) -> None:
     """Move ``card`` to ``dest_zone`` under ``dest_controller``."""
-    state = _resolve_state(sink)
-    oid = str(getattr(card, "object_id", ""))
-    old_zone = str(getattr(card, "zone", "") or "")
-    old_controller = str(getattr(card, "controller", None) or dest_controller)
-
-    if callable(getattr(sink, "move_card", None)):
-        from ..zone_transitions import ZoneTransitionOwner
-
-        ZoneTransitionOwner(sink).move_card(oid, dest_zone, controller=dest_controller)
+    if card is None:
         return
-
-    players = getattr(state, "players", {}) or {}
-    if old_zone and old_controller in players:
-        src = players[old_controller].zones.get(old_zone, [])
-        if oid in src:
-            src.remove(oid)
-    elif old_zone:
-        for p in players.values():
-            src = p.zones.get(old_zone, [])
-            if oid in src:
-                src.remove(oid)
-                break
-    dest_player = players.get(dest_controller)
-    if dest_player is not None:
-        bucket = dest_player.zones.setdefault(dest_zone, [])
-        if oid not in bucket:
-            bucket.append(oid)
-    card.zone = dest_zone
-    card.controller = dest_controller
-    card.tapped = False
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return
+    dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(oid, dest_zone, controller=dest_controller or None),
+    )
 
 
 def _deterministic_shuffle(state: Any, library: list[str], actor: str) -> None:
     """Shuffle ``library`` deterministically using the state's seed & revision."""
-    if len(library) <= 1:
-        return
     config = getattr(state, "config", None)
     base_seed = getattr(config, "seed", 0)
     if not isinstance(base_seed, int):
@@ -705,8 +676,10 @@ def _deterministic_shuffle(state: Any, library: list[str], actor: str) -> None:
     revision = getattr(state, "revision", 0)
     if not isinstance(revision, int):
         revision = 0
-    rng = random.Random(f"{base_seed}:{revision}:{actor}:{len(library)}")
-    rng.shuffle(library)
+    deterministic_shuffle_in_place(
+        library,
+        seed_str=f"{base_seed}:{revision}:{actor}:{len(library)}",
+    )
 
 
 def _create_treasure_token(sink: Any, controller: str, source_ref: str) -> str:
@@ -768,12 +741,9 @@ def axgard_artisan_already_triggered_this_turn(
     """Return True if this Axgard Artisan object already triggered this turn (CR 400.7)."""
     if not source_object_id:
         return False
-    state = _resolve_state(host_or_query)
-    pstate = (getattr(state, "players", None) or {}).get(controller)
-    if pstate is None:
-        return False
-    stats = getattr(pstate, "stats", None)
-    if not isinstance(stats, Mapping):
+    state, pstate = shared_resolve_state_player(host_or_query, controller, _resolve_state)
+    stats = shared_player_stats(pstate)
+    if stats is None:
         return False
     record = stats.get(AXGARD_ARTISAN_STATS_KEY)
     if not isinstance(record, Mapping):
@@ -811,8 +781,7 @@ def should_trigger_axgard_artisan(
 
 def legal_hand_cards(host_or_query: Any, controller: str) -> tuple[str, ...]:
     """Return sorted refs of cards currently in ``controller``'s hand."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs = [
         str(card.ref)
         for card in cards.values()
@@ -825,8 +794,7 @@ def legal_hand_cards(host_or_query: Any, controller: str) -> tuple[str, ...]:
 
 def legal_graveyard_mv3_cards(host_or_query: Any, controller: str) -> tuple[str, ...]:
     """Return sorted refs of cards in ``controller``'s graveyard with mana value >= 3."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if getattr(card, "zone", None) != "graveyard":
@@ -1130,16 +1098,7 @@ def execute_p2_b6_37_intent(sink: Any, intent: Any) -> tuple[str, dict[str, Any]
 # ---------------------------------------------------------------------------
 
 
-def bind_p2_b6_37_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in P2_B6_37_OPS:
-        return None
-    controller, source_ref, source_object_id, bound = _bind_source_object_fields(item, raw_effect, op)
-    return bound
+bind_p2_b6_37_effect = make_op_guarded_effect_binder(P2_B6_37_OPS, _bind_source_object_fields)
 
 
 __all__ = [

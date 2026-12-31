@@ -16,13 +16,17 @@ Cards covered:
 
 from __future__ import annotations
 
+from .op_guarded_effect_binder import make_op_guarded_host_effect_binder
+
 from dataclasses import dataclass
 from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
 from ..rules.random_selection import sample_identity_rows
 from ..turn_history import current_turn_history_events
-from .context import SemanticNodeError
+from .context import SemanticNodeError, shared_require_version_flag
+from .effect_source_binding import bind_item_controller_first_actor_source as shared_bind_item_controller_first_actor_source
+from ..rules.p2_host_helpers import lookup_card_by_ref
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -67,10 +71,11 @@ P2_B4_05_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_card_by_ref_ffdf602a as _card_by_ref
+def _card_by_ref(host: Any, ref: str | None) -> Any | None:
+    return lookup_card_by_ref(host, ref, unwrap_state=True, require_mapping=True)
 
 
-from .semantic_runtime_helpers_01 import shared_card_type_line_80ceb73c as _card_type_line
+from .card_type_queries import card_type_line_eff_ann_card_db as _card_type_line
 
 
 def _is_physical_card(card: Any) -> bool:
@@ -111,7 +116,11 @@ def _card_owner(card: Any) -> str | None:
     return None
 
 
-from .semantic_runtime_helpers_01 import shared_game_seed_2e1c8756 as _game_seed
+from .card_value_helpers import game_seed_host_or_state as _shared_game_seed_host_or_state
+
+
+def _game_seed(host: Any) -> Any:
+    return _shared_game_seed_host_or_state(host)
 
 
 def _turn_sequence(host: Any) -> int:
@@ -119,7 +128,7 @@ def _turn_sequence(host: Any) -> int:
     return int(getattr(state, "turn_sequence", 0) or 0)
 
 
-from .semantic_runtime_helpers_01 import shared_emit_log_fbd20abb as _emit_log
+from .event_logging import log_sink_event as _emit_log
 
 
 def _record_annotation(sink: Any, entry: dict[str, Any]) -> None:
@@ -128,7 +137,7 @@ def _record_annotation(sink: Any, entry: dict[str, Any]) -> None:
         state.annotations.append(entry)
 
 
-from .semantic_runtime_helpers_02 import shared_logical_incarnation_613ac2d5 as _logical_incarnation
+from .state_access import logical_incarnation as _logical_incarnation
 
 
 def _graveyard_from_battlefield_incarnations_this_turn(host: Any) -> frozenset[str]:
@@ -425,22 +434,11 @@ def execute_p2_b4_05_intent(sink: Any, intent: Any) -> tuple[str, dict[str, Any]
 # Stack effect binder
 # ---------------------------------------------------------------------------
 
-def bind_p2_b4_05_effect(
-    host: Any, item: Any, raw_effect: Mapping[str, Any]
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in P2_B4_05_OPS:
-        return None
-    if raw_effect.get("p2_b4_05_version") != 1:
-        raise SemanticNodeError(f"Invalid p2_b4_05_version for op {op!r}")
-
+def _bind_p2_b4_05_effect_impl(_host: Any, item: Any, raw_effect: Mapping[str, Any], op: Any) -> dict[str, Any]:
+    shared_require_version_flag(raw_effect, "p2_b4_05_version", op, prefix="Invalid", op_label="op ", repr_op=True)
     bound = dict(raw_effect)
-    actor = getattr(item, "controller", None) or bound.get("_actor")
-    if isinstance(actor, str) and actor:
-        bound["_actor"] = actor
-
-    source_ref = getattr(item, "source_ref", None) or getattr(item, "ref", None)
-    if isinstance(source_ref, str) and source_ref and not bound.get("_source_ref"):
-        bound["_source_ref"] = source_ref
-
+    shared_bind_item_controller_first_actor_source(item, bound)
     return bound
+
+
+bind_p2_b4_05_effect = make_op_guarded_host_effect_binder(P2_B4_05_OPS, _bind_p2_b4_05_effect_impl)

@@ -32,11 +32,10 @@ from .model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    intent_completion,
 )
-from .model import automatic_preparation, intent_completion
-from .semantic_choice_helpers_01 import (
-    shared_extract_str_01e289f5 as _extract_str,
-)
+from .response_extraction import shared_extract_str_01e289f5 as _extract_str
 
 
 def _normalize_removals_mapping(raw: Any) -> dict[str, int]:

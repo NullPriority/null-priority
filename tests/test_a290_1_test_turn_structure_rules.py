@@ -5,7 +5,7 @@ import test_turn_structure_rules as fixture
 import json
 import unittest
 from pathlib import Path
-from quorune.record import checkpoint_envelope, replay_record
+from quorune.record import checkpoint_envelope
 from common import assert_saved_fixture_replay
 
 

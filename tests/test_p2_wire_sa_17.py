@@ -1,5 +1,4 @@
 from __future__ import annotations
-from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -7,12 +6,11 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
+from capability_registry_support import registry_without_cap_transitive, build_wired_capability_registry
 ANCIENT_CORNUCOPIA_CAPABILITY = 'trigger.spell_cast.colored_gain_life_per_color_once_each_turn'
 ANCIENT_CORNUCOPIA_CAPS: tuple[str, ...] = ('life.gain.fixed_public_scope', 'trigger.event.normalized_public_action', 'trigger.placement.apnap', 'trigger.spell_cast.colored_gain_life_per_color_once_each_turn')
 GRUFF_TRIPLETS_CAPABILITY = 'trigger.etb_nontoken_copy_two_and_dies_counters_named'
 GRUFF_TRIPLETS_CAPS: tuple[str, ...] = ('counter.placement.mixed_controlled_recipients_plus_one', 'token.copy.optional_controlled_set', 'token.creation.fixed_definition', 'trigger.etb_nontoken_copy_two_and_dies_counters_named', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
-SOOTHSAYING_CAPABILITY = 'activation.announced_x.look_top_x_reorder'
-SOOTHSAYING_CAPS: tuple[str, ...] = ('activation.announced_x.look_top_x_reorder', 'activation.mana_cost.announced_x', 'library.order.fixed_target_then_optional_shuffle')
 SPACE_BELEREN_CAPABILITY = 'planeswalker.space_sculptor.sector_abilities'
 SPACE_BELEREN_CAPS: tuple[str, ...] = ('activation.loyalty.committed_usage', 'activation.loyalty.positive_counter_cost', 'combat.block.bounded_as_though', 'counter.placement.mixed_controlled_recipients_plus_one', 'permanent.destroy.chosen_type_set', 'planeswalker.space_sculptor.sector_abilities')
 VESUVAN_DRIFTER_CAPABILITY = 'trigger.combat_begin.reveal_top_copy_until_eot_with_flying'
@@ -29,7 +27,6 @@ from quorune.rules.p2_sa_17 import (
     resolve_ancient_cornucopia_cast,
     resolve_gruff_triplets_dies,
     resolve_gruff_triplets_etb,
-    resolve_soothsaying_look_reorder,
     resolve_space_beleren_minus_five,
     resolve_space_beleren_minus_one,
     resolve_vesuvan_drifter_combat_trigger,
@@ -39,7 +36,6 @@ from quorune.rules.p2_sa_17 import (
     vesuvan_drifter_can_look_at_top,
 )
 from p2_wire_compiler_assertions import assert_wire_card_exact
-from capability_registry_fixture import wire_capability_entry
 from common import resolve_pinned_card_db
 from native_database_fixture import native_database_teardown
 
@@ -50,11 +46,6 @@ _DEFAULT_REGISTRY_PATH = (
 _FRAGMENT_PATH = (Path(__file__).resolve().parent / "fixtures" / "cap-fragments" / "P2_wire_sa_17_capabilities.json")
 
 _WIRED_CAP_SPECS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
-    (
-        "Soothsaying",
-        SOOTHSAYING_CAPABILITY,
-        tuple(c for c in SOOTHSAYING_CAPS if c != SOOTHSAYING_CAPABILITY),
-    ),
     (
         "Space Beleren",
         SPACE_BELEREN_CAPABILITY,
@@ -79,44 +70,21 @@ _WIRED_CAP_SPECS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
 
 
 def _registry_with_fragment_caps() -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    caps = list(raw["capabilities"])
-    existing_ids = {entry["id"] for entry in caps}
-    for card_name, cap_id, deps in _WIRED_CAP_SPECS:
-        if cap_id in existing_ids:
-            continue
-        caps.append(
-            wire_capability_entry(
-                cap_id=cap_id,
-                official_rules=["603.2", "608.2", "613.1f"],
-                dependencies=list(deps),
-                implementation_components=[
-                    "quorune.compiler.p2_wire_sa_17",
-                    "quorune.rules.p2_sa_17",
-                ],
-                summary=f"Dedicated sa-17 lowering for {card_name}.",
-                inputs=["oracle text matching canonical sa-17 clause"],
-                positive_tests=["test_p2_wire_sa_17_all_cards_exact_with_caps"],
-                negative_tests=["test_p2_wire_sa_17_fail_closed_without_caps_or_none"],
-                interaction_tests=["test_p2_wire_sa_17_preserves_exact_nodes_untouched"],
-                multiplayer_tests=["test_p2_wire_sa_17_ruling_space_beleren_sectors"],
-                privacy_tests=["test_p2_wire_sa_17_ruling_vesuvan_drifter_copy_and_peek"],
-                replay_tests=["test_p2_wire_sa_17_all_cards_exact_with_caps"],
-                dependency_fail_closed_rationale="Verified by explicit_capabilities_gate in p2_wire_sa_17.",
-            )
-        )
-    raw["capabilities"] = caps
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
-
-
-def _registry_without_cap(cap_id: str) -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    raw["capabilities"] = [entry for entry in raw["capabilities"] if entry["id"] != cap_id]
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
+    return build_wired_capability_registry(
+        _DEFAULT_REGISTRY_PATH,
+        _WIRED_CAP_SPECS,
+        official_rules=['603.2', '608.2', '613.1f'],
+        implementation_components=['quorune.compiler.p2_wire_sa_17', 'quorune.rules.p2_sa_17'],
+        summary_template='Dedicated sa-17 lowering for {card_name}.',
+        inputs=['oracle text matching canonical sa-17 clause'],
+        positive_tests=['test_p2_wire_sa_17_all_cards_exact_with_caps'],
+        negative_tests=['test_p2_wire_sa_17_fail_closed_without_caps_or_none'],
+        interaction_tests=['test_p2_wire_sa_17_preserves_exact_nodes_untouched'],
+        multiplayer_tests=['test_p2_wire_sa_17_ruling_space_beleren_sectors'],
+        privacy_tests=['test_p2_wire_sa_17_ruling_vesuvan_drifter_copy_and_peek'],
+        replay_tests=['test_p2_wire_sa_17_all_cards_exact_with_caps'],
+        dependency_fail_closed_rationale='Verified by explicit_capabilities_gate in p2_wire_sa_17.',
+    )
 
 
 class P2WireSA17CompilerTests(unittest.TestCase):
@@ -135,7 +103,11 @@ class P2WireSA17CompilerTests(unittest.TestCase):
             if handler.source == "p2_wire_sa_17"
             for name in handler.face_names
         }
-        self.assertEqual(claimed, set(WIRED_CARDS))
+        migrated = {"Ancient Cornucopia", "Vesuvan Drifter", "Space Beleren", "Gruff Triplets"}
+        self.assertEqual(claimed, set(WIRED_CARDS) - migrated)
+        self.assertFalse(any((migrated - {"Space Beleren"}).intersection(h.face_names) for h in handlers))
+        self.assertEqual(["quorune.compiler.sector_abilities"],
+                         [h.source for h in handlers if "Space Beleren" in h.face_names])
         for card in ALREADY_EXACT_CARDS:
             self.assertNotIn(card, claimed)
 
@@ -160,7 +132,7 @@ class P2WireSA17CompilerTests(unittest.TestCase):
         self.assertEqual(grove_ir.faces[0].nodes[0].template_id, "activated-mana-fixed-output-v1")
         self.assertEqual(grove_ir.faces[0].nodes[1].template_id, "create-fixed-creature-token-v2")
 
-        # Partial cards preserve their already-exact nodes verbatim.
+        # Both activations now resolve through shared owners.
         sooth = compile_oracle_card(
             self.db.lookup("Soothsaying"),
             capability_registry=self.reg_with_caps,
@@ -169,6 +141,9 @@ class P2WireSA17CompilerTests(unittest.TestCase):
         self.assertEqual(sooth.faces[0].nodes[0].template_id, "fixed-controller-shuffle-v1")
         self.assertTrue(sooth.faces[0].nodes[0].lowerable)
 
+        self.assertEqual(sooth.faces[0].nodes[1].template_id, "announced-controller-top-order-v1")
+        self.assertTrue(sooth.faces[0].nodes[1].lowerable)
+
         drifter = compile_oracle_card(
             self.db.lookup("Vesuvan Drifter"),
             capability_registry=self.reg_with_caps,
@@ -176,6 +151,18 @@ class P2WireSA17CompilerTests(unittest.TestCase):
         )
         self.assertEqual(drifter.faces[0].nodes[0].template_id, "printed-keyword-list-v1")
         self.assertEqual(drifter.faces[0].nodes[1].template_id, "look-at-own-library-top-v1")
+        flying, look, combat = drifter.faces[0].nodes
+        self.assertTrue(all(node.exact and node.lowerable for node in (flying, look, combat)))
+        self.assertEqual(
+            ("triggered_ability", "battlefield", "step.begin", "fixed-typed-effect-step-trigger-v1"),
+            (combat.kind, combat.active_zone, combat.event, combat.template_id),
+        )
+        self.assertIsNone(combat.target_schema)
+        self.assertEqual({"all": [{"field": "step", "op": "eq", "value": "beginning_combat"}]},
+                         combat.event_condition)
+        offer, = combat.effects
+        self.assertEqual("offer_revealed_top_copy", offer["op"])
+        self.assertIn(VESUVAN_DRIFTER_CAPABILITY, combat.capability_dependencies)
 
         corn = compile_oracle_card(
             self.db.lookup("Ancient Cornucopia"),
@@ -183,6 +170,14 @@ class P2WireSA17CompilerTests(unittest.TestCase):
             capability_profile="commander_review",
         )
         self.assertEqual(corn.faces[0].nodes[1].template_id, "activated-mana-fixed-output-v1")
+
+        gain, mana = corn.faces[0].nodes
+        self.assertTrue(gain.exact and gain.lowerable and mana.exact and mana.lowerable)
+        self.assertEqual(("triggered_ability", "battlefield", "spell.cast", "fixed-optional-cast-spell-color-life-v1"),
+                         (gain.kind, gain.active_zone, gain.event, gain.template_id))
+        self.assertIn(ANCIENT_CORNUCOPIA_CAPABILITY, gain.capability_dependencies)
+        self.assertIn("trigger.usage.once_per_turn_optional_result", gain.capability_dependencies)
+        self.assertIsNotNone(gain.trigger_limit)
 
         gruff = compile_oracle_card(
             self.db.lookup("Gruff Triplets"),
@@ -192,10 +187,16 @@ class P2WireSA17CompilerTests(unittest.TestCase):
         self.assertEqual(gruff.faces[0].nodes[0].template_id, "printed-keyword-list-v1")
 
     def test_p2_wire_sa_17_fail_closed_without_caps_or_none(self) -> None:
-        for card_name, cap_id, _deps in _WIRED_CAP_SPECS:
+        from quorune.rules import nontoken_entry_copy, source_death_named_counters
+
+        current = [(name, cap) for name, cap, _ in _WIRED_CAP_SPECS if name != "Gruff Triplets"]
+        current.extend([("Gruff Triplets", nontoken_entry_copy.CAPABILITY),
+                        ("Gruff Triplets", source_death_named_counters.CAPABILITY),
+                        ("Space Beleren", "state.sector.space_sculptor")])
+        for card_name, cap_id in current:
             with self.subTest(card=card_name, mode="missing_cap"):
                 record = self.db.lookup(card_name)
-                reg_missing = _registry_without_cap(cap_id)
+                reg_missing = registry_without_cap_transitive(_DEFAULT_REGISTRY_PATH, cap_id)
                 ir = compile_oracle_card(
                     record,
                     capability_registry=reg_missing,
@@ -224,7 +225,11 @@ class P2WireSA17CompilerTests(unittest.TestCase):
         self.assertTrue(_FRAGMENT_PATH.exists())
         data = json.loads(_FRAGMENT_PATH.read_text(encoding="utf-8"))
         self.assertEqual(data["status"], "ready-to-wire")
-        self.assertEqual(len(data["capabilities"]), len(_WIRED_CAP_SPECS))
+        # The archived fragment predates the announced-X migration.
+        archived = {row["name"] for row in data["cards"] if row["mode"] == "wired"}
+        self.assertEqual(archived, {*WIRED_CARDS, "Soothsaying"})
+        self.assertCountEqual([cap["id"] for cap in data["capabilities"]],
+                              [*(row[1] for row in _WIRED_CAP_SPECS), "activation.announced_x.look_top_x_reorder"])
         for cap in data["capabilities"]:
             self.assertEqual(cap["status"], "ready-to-wire")
             self.assertEqual(cap["blockers"], [])
@@ -232,18 +237,6 @@ class P2WireSA17CompilerTests(unittest.TestCase):
 
 
 class P2WireSA17RulingsTests(unittest.TestCase):
-    def test_p2_wire_sa_17_ruling_soothsaying_look_reorder(self) -> None:
-        res = resolve_soothsaying_look_reorder(
-            ["a", "b", "c", "d"], announced_x=3, new_order=["c", "a", "b"]
-        )
-        self.assertEqual(res.looked_count, 3)
-        self.assertEqual(res.library_after, ("c", "a", "b", "d"))
-        clamped = resolve_soothsaying_look_reorder(["a", "b"], announced_x=5, new_order=["b", "a"])
-        self.assertEqual(clamped.looked_count, 2)
-        self.assertEqual(clamped.library_after, ("b", "a"))
-        with self.assertRaises(ValueError):
-            resolve_soothsaying_look_reorder(["a", "b"], announced_x=2, new_order=["a", "z"])
-
     def test_p2_wire_sa_17_ruling_space_beleren_sectors(self) -> None:
         bf = [
             {"object_id": "sb", "name": "Space Beleren", "type_line": "Legendary Planeswalker — Jace", "controller": "p1"},

@@ -542,6 +542,8 @@
       "oracle_text": "({T}: Add {W} or {U}.)\nThis land enters tapped.\nCycling {2} ({2}, Discard this card: Draw a card.)",
       "power": null,
       "toughness": null,
+      "loyalty": null,
+      "defense": null,
       "colors": [],
       "color_identity": [
         "U",
@@ -555,7 +557,7 @@
         "W"
       ],
       "layout": "normal",
-      "released_at": "2026-06-26",
+      "released_at": "2023-10-13",
       "legalities": {
         "alchemy": "not_legal",
         "brawl": "legal",

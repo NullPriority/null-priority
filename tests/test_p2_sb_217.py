@@ -14,15 +14,7 @@ from pathlib import Path
 from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase
-from quorune.model import (
-    CardInstance,
-    Event,
-    GameConfig,
-    GameState,
-    PlayerState,
-    StackItem,
-    TurnHistory,
-)
+from quorune.model import CardInstance, GameState, StackItem
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import (
@@ -44,31 +36,17 @@ from quorune.semantic_runtime.static_control_12_runtime import (
     MetamorphosePutIntent,
     bind_p2_b5_37_effect,
 )
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card, seat_for_zone
+from runtime_assertion_support import make_history_state as _make_history_state
+from fake_runtime_support import ConfigurableEventSink
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 WIRE_SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b5_37.json"
 
 
-class _FakeSink:
-    def __init__(self, state: GameState, card_db: CardDatabase | None = None) -> None:
-        self.state = state
-        self.card_db = card_db
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        self.state.events.append(
-            Event(
-                event_id=len(self.state.events) + 1,
-                revision=self.state.revision,
-                turn_sequence=self.state.turn_history.turn_sequence,
-                active_player=self.state.active_player,
-                phase=self.state.phase,
-                step=self.state.step,
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
+class _FakeSink(ConfigurableEventSink):
+    _revision_mode = "state"
+    _turn_seq_mode = "history"
 
 
 def _make_state(
@@ -79,36 +57,18 @@ def _make_state(
     step: str = "main",
     seed: int = 12345,
 ) -> GameState:
-    players: dict[str, PlayerState] = {}
-    for seat in seats:
-        p = PlayerState(seat=seat, name=seat, in_game=True, life=40)
-        p.zones = {
-            "library": [],
-            "hand": [],
-            "battlefield": [],
-            "graveyard": [],
-            "exile": [],
-            "command": [],
-        }
-        players[seat] = p
-    return GameState(
-        game_id="test-p2-sb-217",
-        config=GameConfig(seed=seed),
-        players=players,
-        cards={},
-        deck_names={seat: f"{seat}-deck" for seat in seats},
-        commander_oracle_ids={seat: [] for seat in seats},
-        turn_order=list(seats),
+    state = _make_history_state(
+        "test-p2-sb-217",
+        seats=seats,
+        seed=seed,
+        life=40,
         active_player=active_player,
         priority_player=active_player,
         phase=phase,
         step=step,
-        stack=[],
-        events=[],
-        turn_history=TurnHistory(turn_sequence=1),
-        current_turn=None,
-        last_normal_turn_player=None,
     )
+    state.turn_history.turn_sequence = 1
+    return state
 
 
 def _add_card(
@@ -125,28 +85,18 @@ def _add_card(
     marked_damage: int = 0,
     position: str = "bottom",
 ) -> CardInstance:
-    ctrl = owner if controller is None else controller
-    annotations = {"type_line": type_line} if type_line else {}
-    card = CardInstance(
+    card = _build_card_instance(
         object_id=object_id,
         ref=ref,
         oracle_id=oracle_id,
         printed_name=printed_name,
-        marked_damage=marked_damage,
-        annotations=annotations,
         zone=zone,
         owner=owner,
-        controller=ctrl,
+        controller=controller,
+        annotations={"type_line": type_line} if type_line else {},
+        marked_damage=marked_damage,
     )
-    state.cards[object_id] = card
-    zone_seat = ctrl if zone == "battlefield" else owner
-    if zone in state.players[zone_seat].zones:
-        target_list = state.players[zone_seat].zones[zone]
-        if position == "top":
-            target_list.insert(0, object_id)
-        else:
-            target_list.append(object_id)
-    return card
+    return place_zone_card(state, card, seat=seat_for_zone(card.owner, card.controller, card.zone, "bf_controller"), if_present=True, insert_front=position == "top")
 
 
 def _add_library_cards(

@@ -27,6 +27,13 @@ from quorune.continuous_effects import (
 )
 from quorune.object_predicate import ObjectQuerySpec
 from quorune.model import CardInstance, PlayerState
+if __package__:
+    from scripts.tooling_io import read_json, write_json
+else:
+    _tooling_dir = str(Path(__file__).resolve().parent)
+    if _tooling_dir not in sys.path:
+        sys.path.insert(0, _tooling_dir)
+    from tooling_io import read_json, write_json  # type: ignore[no-redef]
 
 
 BASELINE = ROOT / "platform" / "continuous-effect-performance-baseline.json"
@@ -256,7 +263,7 @@ def _baseline_from(results: list[dict[str, Any]]) -> dict[str, Any]:
 
 
 def _check(results: list[dict[str, Any]]) -> list[str]:
-    baseline = json.loads(BASELINE.read_text(encoding="utf-8"))
+    baseline = read_json(BASELINE)
     failures = []
     if baseline.get("source_sha256") != _source_hash():
         failures.append("runtime source fingerprint changed")
@@ -286,11 +293,7 @@ def main() -> int:
     args = parser.parse_args()
     results = run_benchmark()
     if args.write:
-        BASELINE.write_text(
-            json.dumps(_baseline_from(results), indent=2) + "\n",
-            encoding="utf-8",
-            newline="\n",
-        )
+        write_json(BASELINE, _baseline_from(results), indent=2, sort_keys=False)
         return 0
     failures = _check(results)
     print(json.dumps({"failures": failures, "observed": results}, indent=2))

@@ -9,15 +9,13 @@ without paying its mana cost.
 from __future__ import annotations
 
 from collections.abc import Mapping
-import re
 
 from ..errors import GameRuleError
-from .effect_shape_walkers import nested_effects
 from .rdup_2_common import (
+    clause_matches,
     clean_effect,
-    normalize_clause,
+    validate_op_trigger_program,
     validate_resolving_trigger,
-    validate_trigger_program,
 )
 
 
@@ -45,30 +43,25 @@ def instruction(player: str = "$controller") -> dict:
 
 
 def matches_clause(text: str) -> bool:
-    normalized = normalize_clause(text, strip_prefix=True)
-    return re.fullmatch(
+    return clause_matches(
+        text,
         r"when (?:this creature|mysterious stranger) enters, for each graveyard with an instant or sorcery card in it, "
         r"exile target instant or sorcery card from that graveyard\. if two or more cards are exiled this way, "
         r"choose one of them at random and copy it\. you may cast the copy without paying its mana cost\.",
-        normalized,
-        re.IGNORECASE,
-    ) is not None
+        strip_prefix=True,
+    )
 
 
 def program_dependencies(program) -> tuple[str, ...]:
-    if not any(
-        effect.get("op") in {OPERATION, COPY_OFFER_OP} or APPLY_FIELD in effect
-        for effect in nested_effects((program.effects, program.handlers))
-    ):
-        return ()
-    return validate_trigger_program(
+    return validate_op_trigger_program(
         program,
+        ops=(OPERATION, COPY_OFFER_OP),
+        fields=(APPLY_FIELD,),
         event=EVENT,
         event_condition=EVENT_CONDITION,
         expected_effects=(instruction(),),
         dependencies=DEPENDENCIES,
         error="Mysterious Stranger requires its exact ETB per-graveyard exile trigger",
-        check_schema_version_index=0,
     )
 
 

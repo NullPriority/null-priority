@@ -32,17 +32,16 @@ from typing import Any
 
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import (
-    shared_ensure_stats_list_789c30e6 as _ensure_stats_list,
-    shared_remove_from_all_zones_d4d1c28f as _remove_from_all_zones,
-    shared_resolve_state_87928090 as _resolve_state,
+from .state_mutators import (
+    ensure_card_annotations_dict as _ensure_annotations,
+    ensure_stats_list as _ensure_stats_list,
 )
-from .semantic_runtime_helpers_02 import (
-    shared_card_by_ref_fb1de3e9 as _card_by_ref,
-    shared_card_type_line_e0a3a392 as _card_type_line,
-    shared_current_turn_sequence_3606e6e2 as _current_turn_sequence,
-)
-from .semantic_runtime_helpers_03 import shared_log_event_1bf4bccd as _log_event
+from .state_access import resolve_state as _resolve_state
+from .zone_move_intent import remove_from_all_player_zones as _remove_from_all_zones
+from .card_type_queries import card_type_line_card_ann_rec_oid_hasattr as _card_type_line
+from .card_lookup import card_by_ref as _card_by_ref
+from .state_access import current_turn_sequence_strict as _current_turn_sequence
+from .event_logging import log_event_main1_strict as _log_event
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -120,17 +119,6 @@ def is_card_renowned(card: Any) -> bool:
     return False
 
 
-def _has_targeting_block(card: Any, controller: str) -> bool:
-    ann = getattr(card, "annotations", None)
-    if not isinstance(ann, Mapping):
-        return False
-    if ann.get("shroud") is True or ann.get("illegal_target") is True:
-        return True
-    if ann.get("hexproof") is True:
-        card_ctrl = str(getattr(card, "controller", "") or "")
-        if card_ctrl and controller and card_ctrl != controller:
-            return True
-    return False
 
 
 def _iter_state_cards(host_or_query: Any) -> list[Any]:
@@ -141,25 +129,16 @@ def _iter_state_cards(host_or_query: Any) -> list[Any]:
     return []
 
 
+from ..target_protection import is_legal_creature_target as _shared_is_legal_creature_target
+
+
 def is_legal_creature_target(
-    host_or_query: Any,
-    card: Any,
-    *,
-    controller: str = "",
-    source_ref: str = "",
+    host_or_query: Any, card: Any, *, controller: str = "", source_ref: str = "",
 ) -> bool:
-    if card is None:
-        return False
-    ref = str(getattr(card, "ref", "") or "")
-    if not ref or (source_ref and ref == source_ref):
-        return False
-    if str(getattr(card, "zone", "") or "") != "battlefield":
-        return False
-    if not _is_creature_card(host_or_query, card):
-        return False
-    if _has_targeting_block(card, controller):
-        return False
-    return True
+    return _shared_is_legal_creature_target(
+        host_or_query, card, controller=controller, source_ref=source_ref,
+        is_creature_card_fn=_is_creature_card,
+    )
 
 
 def legal_creature_target_refs(
@@ -262,14 +241,6 @@ def reveal_hand_snapshot(host_or_query: Any, seat: str) -> tuple[dict[str, Any],
             }
         )
     return tuple(entries)
-
-
-def _ensure_annotations(card: Any) -> dict[str, Any]:
-    ann = getattr(card, "annotations", None)
-    if not isinstance(ann, dict):
-        ann = dict(ann) if isinstance(ann, Mapping) else {}
-        card.annotations = ann
-    return ann
 
 
 def _discard_card_by_ref(state: Any, seat: str, card: Any) -> bool:

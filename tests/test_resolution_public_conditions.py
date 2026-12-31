@@ -16,14 +16,13 @@ from quorune.oracle_ir import _reviewed_effect_template
 from quorune.resolution_conditions import RESOLUTION_CONDITION_CAPABILITY
 from quorune.rules.capabilities import capability_dependencies_for_node
 from quorune.rules.capabilities import load_default_capability_registry
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
 from scripts.compact_ci_dependencies import read_card_fixture
 from scripts.build_test_database import build_fixture_database
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup, native_database_teardown
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class ResolutionPublicConditionCompilerTests(unittest.TestCase):
@@ -202,8 +201,10 @@ class ResolutionPublicConditionCompilerTests(unittest.TestCase):
                     capability_registry=registry,capability_profile='commander_review')
                 self.assertEqual('exact',ir.status,ir.to_dict())
                 node=next(n for n in ir.faces[0].nodes if n.kind=='triggered_ability')
-                child_program=SimpleNamespace(event=child.event.value,event_condition=child.event_condition,active_zone=child.active_zone)
-                composed=SimpleNamespace(event=node.event,event_condition=node.event_condition,active_zone=node.active_zone)
+                child_program=SimpleNamespace(event=child.event.value,event_condition=child.event_condition,
+                    active_zone=child.active_zone,capability_dependencies=child.public_capabilities)
+                composed=SimpleNamespace(event=node.event,event_condition=node.event_condition,
+                    active_zone=node.active_zone,capability_dependencies=node.capability_dependencies)
                 for ref,expected in (('observer',True),('friendly',False),('opponent',False),('same-name',False)):
                     context={**facts,'card':ref,'controller':'B' if ref=='opponent' else 'A'}
                     if event=='damage.dealt':
@@ -263,8 +264,10 @@ class ResolutionPublicConditionCompilerTests(unittest.TestCase):
         from quorune.model import CardInstance
         source=CardInstance(object_id='source',ref='actual-source',oracle_id='fixture:dual-source',
             printed_name='Fixture',owner='A',controller='A',zone='battlefield')
-        standalone=SimpleNamespace(event=child.event.value,event_condition=child.event_condition,active_zone=child.active_zone)
-        program=SimpleNamespace(event=node.event,event_condition=node.event_condition,active_zone=node.active_zone)
+        standalone=SimpleNamespace(event=child.event.value,event_condition=child.event_condition,
+            active_zone=child.active_zone,capability_dependencies=child.public_capabilities)
+        program=SimpleNamespace(event=node.event,event_condition=node.event_condition,
+            active_zone=node.active_zone,capability_dependencies=node.capability_dependencies)
         cases=(('actual-source',True,'player',True),('friendly-other',True,'player',False),
                ('opponent-other',True,'player',False),('same-name-other',True,'player',False),
                ('actual-source',False,'player',False),('actual-source',True,'permanent',False))
@@ -1646,6 +1649,423 @@ class TurnLifeGainDrawTests(InheritedNativeFixture, unittest.TestCase):
         self.replay(game, load=True)
 
 
+class ConditionalFirstInstructionTests(InheritedNativeFixture, unittest.TestCase):
+    # CR 608.2b–c, 701.25, 702.33, 702.170. Only the first instruction is conditional.
+    CARDS = (
+        {
+            "oracle_id": "a9471b33-b5b0-408a-9900-6964e5fe42da", "name": "Plan the Heist",
+            "mana_cost": "{2}{U}{U}", "type_line": "Sorcery",
+            "oracle_text": (
+                "Surveil 3 if you have no cards in hand. Then draw three cards. (To surveil 3, look at the "
+                "top three cards of your library, then put any number of them into your graveyard and the "
+                "rest on top of your library in any order.)\n"
+                "Plot {3}{U} (You may pay {3}{U} and exile this card from your hand. Cast it as a sorcery "
+                "on a later turn without paying its mana cost. Plot only as a sorcery.)"
+            ),
+            "power": None, "toughness": None, "loyalty": None, "defense": None, "layout": "normal",
+            "released_at": "2024-04-19", "colors": ["U"], "color_identity": ["U"],
+            "keywords": ["Surveil", "Plot"], "produced_mana": [],
+            "legalities": {
+                "alchemy": "not_legal", "brawl": "legal", "commander": "legal", "competitivebrawl": "legal",
+                "duel": "legal", "future": "not_legal", "gladiator": "legal", "historic": "legal",
+                "legacy": "legal", "modern": "legal", "oathbreaker": "legal", "oldschool": "not_legal",
+                "pauper": "not_legal", "paupercommander": "not_legal", "penny": "not_legal", "pioneer": "legal",
+                "predh": "not_legal", "premodern": "not_legal", "standard": "legal", "standardbrawl": "legal",
+                "timeless": "legal", "tlr": "not_legal", "vintage": "legal",
+            },
+            "faces": [], "cmc": 4.0,
+        },
+        {
+            "oracle_id": "d6afb1a9-c9ed-4a56-ba7d-700ab71f2e0d", "name": "Fires of Victory",
+            "mana_cost": "{1}{R}", "type_line": "Instant",
+            "oracle_text": (
+                "Kicker {2}{U} (You may pay an additional {2}{U} as you cast this spell.)\n"
+                "If this spell was kicked, draw a card. Fires of Victory deals damage to target creature or "
+                "planeswalker equal to the number of cards in your hand."
+            ),
+            "power": None, "toughness": None, "loyalty": None, "defense": None, "layout": "normal",
+            "released_at": "2022-09-09", "colors": ["R"], "color_identity": ["R", "U"], "keywords": ["Kicker"],
+            "produced_mana": [],
+            "legalities": {
+                "alchemy": "not_legal", "brawl": "legal", "commander": "legal", "competitivebrawl": "legal",
+                "duel": "legal", "future": "not_legal", "gladiator": "legal", "historic": "legal",
+                "legacy": "legal", "modern": "legal", "oathbreaker": "legal", "oldschool": "not_legal",
+                "pauper": "not_legal", "paupercommander": "not_legal", "penny": "not_legal", "pioneer": "legal",
+                "predh": "not_legal", "premodern": "not_legal", "standard": "not_legal",
+                "standardbrawl": "not_legal", "timeless": "legal", "tlr": "legal", "vintage": "legal",
+            },
+            "faces": [], "cmc": 2.0,
+        },
+    )
+    RULINGS = (
+        ("a9471b33-b5b0-408a-9900-6964e5fe42da", (
+            ("2024-04-12",
+             "Exiling a card using its plot ability is a special action. Once you announce you\u2019re "
+             "taking that action, no other player can respond by trying to remove that card from your "
+             "hand."),
+            ("2024-04-12",
+             "If a plotted card has {X} in its mana cost, you must choose 0 as the value of X when "
+             "casting it without paying its mana cost."),
+            ("2024-04-12",
+             "If you\u2019re casting a plotted card from exile without paying its mana cost, you "
+             "can\u2019t choose to cast it for any other alternative costs. You can, however, pay "
+             "additional costs, such as kicker costs. If the plotted card has any mandatory additional "
+             "costs, those must still be paid to cast the spell."),
+            ("2024-04-12",
+             "Plot abilities are written \u201cPlot [cost],\u201d which means \u201cAny time you have "
+             "priority during your main phase while the stack is empty, you may pay [cost] and exile "
+             "this card from your hand. It becomes plotted.\u201d"),
+            ("2024-04-12",
+             "You can\u2019t cast a plotted card on the same turn it became plotted. On any future "
+             "turn, you may cast that card from exile without paying its mana cost during your main "
+             "phase while the stack is empty."),
+            ("2024-04-12",
+             "You\u2019ll only surveil 3 if you have no cards in hand when Plan the Heist resolves, "
+             "but you\u2019ll still draw three cards either way."),
+        )),
+        ("d6afb1a9-c9ed-4a56-ba7d-700ab71f2e0d", (
+            ("2022-09-09",
+             "You will draw a card only if Fires of Victory was kicked, but it will deal damage to the "
+             "target creature or planeswalker whether it was kicked or not."),
+            ("2024-11-08",
+             "If a card or token enters as a copy of a permanent, the new permanent isn't kicked, even "
+             "if the original was."),
+            ("2024-11-08",
+             "If a spell's kicker cost was paid, the spell is \"kicked.\""),
+            ("2024-11-08",
+             "If you copy a kicked spell on the stack, the copy is also kicked. If the copied spell is "
+             "a permanent spell, the token the copy of that spell becomes when it enters is also "
+             "kicked."),
+            ("2024-11-08",
+             "If you put a permanent with a kicker ability onto the battlefield without casting it, "
+             "you can't kick it."),
+            ("2024-11-08",
+             "The kicker ability doesn't let you pay a kicker cost more than once."),
+            ("2024-11-08",
+             "To determine a spell's total cost, start with the mana cost (or an alternative cost if "
+             "another card's effect allows you to pay one instead), add any cost increases (such as "
+             "kicker), then apply any cost reductions. The spell's mana value remains unchanged, no "
+             "matter what the total cost to cast it was."),
+        )),
+    )
+
+    @classmethod
+    def setUpClass(cls):
+        from fixture_db_support import write_fixture_card_subset
+
+        cls.temporary = tempfile.TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        fixtures = ROOT / "tests/fixtures"
+        originals = folder / "conditional-first.json"
+        originals.write_text(json.dumps({
+            "schema_version": 1,
+            "source": "pinned Oracle 0ec26cce4105ca96083453d98cfa50974b149de096aeb276f4844394bfd9a813",
+            "cards": cls.CARDS,
+            "rulings": [
+                {"oracle_id": oracle_id, "source": "wotc", "published_at": date, "comment": comment}
+                for oracle_id, entries in cls.RULINGS for date, comment in entries
+            ],
+        }), encoding="utf-8")
+        path = folder / "conditional-first.sqlite3"
+        build_fixture_database([
+            originals,
+            write_fixture_card_subset(fixtures, folder, "bound-effect-program-cards.json",
+                                      {"Generic Bound Commander", "Generic Bound Plains", "Generic Bound Body", "Unsummon"}),
+            write_fixture_card_subset(fixtures, folder, "public-history-query-cards.json", {"Island"}),
+            write_fixture_card_subset(fixtures, folder, "all-player-turn-rule-cards.json", {"Twincast", "Mountain"}),
+            write_fixture_card_subset(fixtures, folder, "public-condition-self-replacement-cards.json",
+                                      {"Generic Public Replacement Chandra"}),
+        ], path)
+        native_fixture.finish_bound_native_database(cls, path, deck_name="Conditional first instructions")
+
+    def test_separate_spans_and_bound_results_preserve_plot_and_kicker(self):
+        from quorune.oracle_ir import compile_oracle_card
+        from quorune.query_effect_amount_model import PublicQueryAmountSpec
+        from test_controller_creature_keyword_absence import register_card
+
+        for name, keyword, price, child, tail in (
+            ("Plan the Heist", "plot", "{3}{U}", "surveil", "draw"),
+            ("Fires of Victory", "kicker", "{2}{U}", "draw", "damage"),
+        ):
+            with self.subTest(name=name):
+                card = self.db.lookup(name, fuzzy=False)
+                ir = compile_oracle_card(card, capability_registry=self.registry, capability_profile="commander_review")
+                self.assertEqual("exact", ir.status, ir.material_residuals)
+                self.assertFalse(ir.material_residuals)
+                nodes = ir.faces[0].nodes
+                self.assertEqual(3, len(nodes))
+                for node in nodes:
+                    self.assertEqual(node.text, card.oracle_text[node.span.start:node.span.end])
+                special, = (node for node in nodes if node.kind == "keyword_ability")
+                first, second = (node for node in nodes if node.kind == "spell_ability")
+                self.assertEqual(first.span.line, second.span.line)
+                self.assertEqual(card.oracle_text.splitlines()[first.span.line - 1], first.text + " " + second.text)
+                self.assertEqual(price, special.handlers[0]["lifecycle" if keyword == "plot" else "kicker"]["cost_text"])
+                self.assertIn(RESOLUTION_CONDITION_CAPABILITY, first.capability_dependencies)
+                self.assertIsNone(first.target_schema)
+                binding, semantics = register_card(self.db, self.registry, name)
+                self.assertTrue(binding["strict_capability_ready"], binding["blockers"])
+                self.assertEqual("capability_closed", binding["trust_basis"])
+                program, = (p for p in semantics.programs_for_oracle(card.oracle_id) if p.event == "resolve")
+                guard, unconditional = program.effects
+                self.assertEqual("apply_if_public_condition", guard["op"])
+                self.assertEqual([child], [effect["op"] for effect in guard["effects"]])
+                self.assertEqual(tail, unconditional["op"])
+                self.assertEqual(second.target_schema, program.target_schema)
+                if keyword == "plot":
+                    self.assertEqual(("controller_hand_count_at_most", 0),
+                                     (guard["condition"]["kind"], guard["condition"]["amount"]))
+                    self.assertEqual((3, 3), (guard["effects"][0]["count"], unconditional["count"]))
+                    self.assertIsNone(program.target_schema)
+                else:
+                    self.assertEqual("$context.kicked", guard["cast_fact"])
+                    self.assertEqual(1, guard["effects"][0]["count"])
+                    self.assertEqual(["creature", "planeswalker"], program.target_schema["types_any"])
+                    self.assertEqual(1, program.target_schema["count"])
+                    self.assertIn("quantity_expression.public_query_effect_amount", second.capability_dependencies)
+                    amount = PublicQueryAmountSpec.from_dict(unconditional["amount"])
+                    self.assertEqual(("hand",), amount.quantity.query.zones)
+
+    def test_unsupported_conditions_or_followups_keep_the_full_card_unresolved(self):
+        from quorune.oracle_ir import compile_oracle_card
+
+        for name, changes in (
+            ("Plan the Heist", (("no cards in hand", "no creature cards in hand"),
+                                ("Then draw three cards.", "Then draw three cards if you do."),
+                                ("Then draw three cards.", "Then draw three cards. Rewrite the game."))),
+            ("Fires of Victory", (("If this spell was kicked", "If this spell was kicked twice"),
+                                  ("Fires of Victory deals", "Another source deals"),
+                                  ("cards in your hand.", "cards in your hand this way."))),
+        ):
+            record = self.db.lookup(name, fuzzy=False)
+            for old, new in changes:
+                with self.subTest(name=name, changed=new):
+                    altered = replace(record, oracle_text=record.oracle_text.replace(old, new, 1))
+                    ir = compile_oracle_card(altered, capability_registry=self.registry,
+                                             capability_profile="commander_review")
+                    self.assertNotEqual("exact", ir.status)
+                    self.assertTrue(ir.material_residuals)
+
+    def clear_hand(self, game, seat="A"):
+        for card_id in tuple(game.state.players[seat].zones["hand"]):
+            game.engine.move_card(card_id, "library", log=False)
+
+    def lands(self, game, seat, *names):
+        return [self.add(game.engine, name, seat=seat, ref=f"land-{seat}-{i}") for i, name in enumerate(names)]
+
+    def reloaded(self, game):
+        expected = authoritative_state_hash(game.state)
+        resumed = self.replay(game, load=True)
+        self.assertEqual(expected, authoritative_state_hash(resumed.state))
+        return resumed
+
+    def assert_private(self, game, actor, card_ids):
+        for viewer in (*("pilot:" + seat for seat in "ABCD" if seat != actor), "spectator"):
+            packet = json.dumps(game.packet(viewer, full=True))
+            for card_id in card_ids:
+                self.assertNotIn(game.state.cards[card_id].ref, packet)
+
+    def test_surveil_checks_the_hand_at_resolution_and_only_then_draws_three(self):
+        for index, mode in enumerate(("nonempty", "empty", "last card in response")):
+            with self.subTest(mode=mode):
+                game = self.session(608204100 + index)
+                self.clear_hand(game)
+                spell = self.add(game.engine, "Plan the Heist", zone="hand")
+                if mode != "empty":
+                    response = self.add(game.engine, "Unsummon", zone="hand")
+                target = self.add(game.engine, "Generic Bound Body", seat="B")
+                self.lands(game, "A", *("Island",) * 5)
+                scenario.prepare_checkpoint(self, game, spell)
+                self.cast(game, "A", spell)
+                if mode == "last card in response":
+                    self.cast(game, "A", response, [target.ref])
+                    self.resolve_top(game)
+                hand = set(game.state.players["A"].zones["hand"])
+                top = list(reversed(game.state.players["A"].zones["library"][-4:]))
+                pending = self.resolve(game)
+                if mode == "nonempty":
+                    self.assertIsNone(pending)
+                    draws = top[:3]
+                else:
+                    self.assertFalse(hand)
+                    self.assertEqual("semantic.choice", pending.kind)
+                    refs = [game.state.cards[card_id].ref for card_id in top]
+                    schema = pending.payload_by_actor["A"]["legal_actions"][0]["choice_schema"]
+                    self.assertEqual(refs[:3], schema["legal_refs"])
+                    self.assert_private(game, "A", top[:3])
+                    command = {"action_id": "choose", "cards": {"top": [refs[2], refs[0]], "graveyard": [refs[1]]}}
+                    assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
+                    assert_rejected_action_preserves_state_hash(self, game, "pilot:A", {
+                        "action_id": "choose", "cards": {"top": refs[:2], "graveyard": [refs[3]]},
+                    })
+                    game = self.reloaded(game)
+                    scenario.accepted_action(self, game.act, "pilot:A", command)
+                    self.assertIsNone(self.resolve(game))
+                    self.assertEqual("graveyard", game.state.cards[top[1]].zone)
+                    draws = [top[2], top[0], top[3]]
+                self.assertEqual(hand | set(draws), set(game.state.players["A"].zones["hand"]))
+                self.assertEqual("graveyard", game.state.cards[spell.object_id].zone)
+                self.assert_private(self.reloaded(game), "A", draws)
+
+    def test_plot_is_a_special_action_with_a_later_free_main_phase_cast(self):
+        game = self.session(608204110)
+        for seat in "ABCD":
+            self.clear_hand(game, seat)
+        spell = self.add(game.engine, "Plan the Heist", zone="hand")
+        lands = self.lands(game, "A", "Island", "Mountain", "Mountain", "Mountain")
+        scenario.prepare_checkpoint(self, game, spell)
+
+        def offers():
+            rows = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+            return [row for row in rows if row.get("card") == game.state.cards[spell.object_id].ref]
+
+        stage, = [row for row in offers() if row.get("action") == "stage_cast_lifecycle"]
+        command = {"action_id": stage["id"], "pay": "auto"}
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
+        scenario.accepted_action(self, game.act, "pilot:A", command)
+        self.assertFalse(game.state.stack)
+        self.assertTrue(all(game.state.cards[c.object_id].tapped for c in lands))
+        plotted = game.state.cards[spell.object_id]
+        self.assertEqual("exile", plotted.zone)
+        self.assertFalse(plotted.face_down)
+        self.priority(game, "A")
+        self.assertFalse(offers())
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:A", {
+            "action_id": "cast:" + plotted.ref, "cost_option": "plot", "pay": "auto",
+        })
+        game = self.reloaded(game)
+        for seat in "BCDA":
+            self.until(game, lambda s: s.state.active_player == seat and s.state.phase == "precombat_main")
+            self.priority(game, "A")
+            if seat != "A":
+                self.assertFalse(offers())
+        cast, = [row for row in offers() if row.get("action") == "cast"]
+        option, = cast["cost_options"]
+        self.assertEqual("plot", option["id"])
+        self.assertEqual(0, sum(option["requirements"].values()))
+        hand = len(game.state.players["A"].zones["hand"])
+        self.assertGreater(hand, 0)
+        scenario.accepted_action(self, game.act, "pilot:A", {
+            "action_id": cast["id"], "cost_option": "plot", "pay": "auto",
+        })
+        self.assertEqual("stack", game.state.cards[spell.object_id].zone)
+        self.assertFalse(any(game.state.cards[c.object_id].tapped for c in lands))
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(hand + 3, len(game.state.players["A"].zones["hand"]))
+        self.assertEqual("graveyard", game.state.cards[spell.object_id].zone)
+        self.reloaded(game)
+
+    def cast_hand_damage(self, game, spell, target, *, kicked):
+        self.priority(game, "A")
+        action = self.action(game, "A", spell)
+        options = {option["id"]: option for option in action["cost_options"]}
+        self.assertEqual({"normal", "kicked"}, set(options))
+        for mode, expected in (("normal", {"R": 1, "GENERIC": 1}), ("kicked", {"R": 1, "U": 1, "GENERIC": 3})):
+            self.assertEqual(expected, {k: v for k, v in options[mode]["requirements"].items() if v})
+        command = {"action_id": action["id"], "cost_option": "kicked" if kicked else "normal",
+                   "targets": [target.ref], "pay": "auto"}
+        for targets in ([], ["B"], [target.ref, target.ref]):
+            assert_rejected_action_preserves_state_hash(self, game, "pilot:A", {**command, "targets": targets})
+        scenario.accepted_action(self, game.act, "pilot:A", command)
+        cast, = game.state.stack
+        self.assertIs(kicked, cast.context["kicked"])
+        self.assertEqual([target.ref], cast.targets)
+        return cast.ref
+
+    def test_damage_uses_the_current_hand_after_the_conditional_draw(self):
+        cases = (
+            (False, False, False, 0), (False, False, False, 1), (False, False, True, 1),
+            (True, False, False, 1), (True, True, False, 1),
+        )
+        for index, (kicked, walker, respond, held) in enumerate(cases):
+            with self.subTest(kicked=kicked, walker=walker, respond=respond, held=held):
+                game = self.session(608204120 + index)
+                self.clear_hand(game)
+                spell = self.add(game.engine, "Fires of Victory", zone="hand")
+                if held:
+                    self.add(game.engine, "Island", zone="hand", ref="held-card")
+                if respond:
+                    answer = self.add(game.engine, "Unsummon", zone="hand")
+                    other = self.add(game.engine, "Generic Bound Body", seat="C", ref="returned-body")
+                target = self.add(game.engine, "Generic Public Replacement Chandra" if walker else "Generic Bound Body",
+                                  seat="B", ref="damage-recipient")
+                if walker:
+                    target.counters["loyalty"] = 4
+                lands = self.lands(game, "A", "Mountain", "Island", "Island", "Island", "Island")
+                scenario.prepare_checkpoint(self, game, spell)
+                self.cast_hand_damage(game, spell, target, kicked=kicked)
+                self.assertEqual(5 if kicked else 2, sum(game.state.cards[c.object_id].tapped for c in lands))
+                if respond:
+                    self.cast(game, "A", answer, [other.ref])
+                    self.resolve_top(game)
+                hand = set(game.state.players["A"].zones["hand"])
+                self.assertEqual(held, len(hand))
+                game = self.reloaded(game)
+                self.assertIsNone(self.resolve(game))
+                drawn = set(game.state.players["A"].zones["hand"]) - hand
+                self.assertEqual(int(kicked), len(drawn))
+                current = game.state.cards[target.object_id]
+                self.assertEqual(held + int(kicked),
+                                 4 - current.counters["loyalty"] if walker else current.marked_damage)
+                self.assert_private(self.reloaded(game), "A", drawn)
+
+    def test_departed_sole_target_suppresses_even_the_paid_draw(self):
+        game = self.session(608204130)
+        spell = self.add(game.engine, "Fires of Victory", zone="hand")
+        target = self.add(game.engine, "Generic Bound Body", seat="B")
+        response = self.add(game.engine, "Unsummon", seat="B", zone="hand")
+        lands = self.lands(game, "A", "Mountain", "Island", "Island", "Island", "Island")
+        self.lands(game, "B", "Island")
+        scenario.prepare_checkpoint(self, game, spell, response)
+        self.cast_hand_damage(game, spell, target, kicked=True)
+        hand = set(game.state.players["A"].zones["hand"])
+        self.cast(game, "B", response, [target.ref])
+        self.resolve_top(game)
+        self.assertEqual("hand", game.state.cards[target.object_id].zone)
+        game = self.reloaded(game)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(hand, set(game.state.players["A"].zones["hand"]))
+        self.assertTrue(all(game.state.cards[c.object_id].tapped for c in lands))
+        self.assertEqual("graveyard", game.state.cards[spell.object_id].zone)
+        self.reloaded(game)
+
+    def test_copy_keeps_kicker_but_reads_its_own_controller_hand_and_target(self):
+        game = self.session(608204140)
+        for seat, count in (("A", 1), ("B", 3)):
+            self.clear_hand(game, seat)
+            for i in range(count):
+                self.add(game.engine, "Island", seat=seat, zone="hand", ref=f"held-{seat}-{i}")
+        spell = self.add(game.engine, "Fires of Victory", zone="hand")
+        copy_spell = self.add(game.engine, "Twincast", seat="B", zone="hand")
+        first = self.add(game.engine, "Generic Bound Body", seat="C", ref="original-target")
+        second = self.add(game.engine, "Generic Bound Body", seat="D", ref="copy-target")
+        self.lands(game, "A", "Mountain", "Island", "Island", "Island", "Island")
+        self.lands(game, "B", "Island", "Island")
+        scenario.prepare_checkpoint(self, game, spell, copy_spell)
+        original = self.cast_hand_damage(game, spell, first, kicked=True)
+        self.cast(game, "B", copy_spell, [original])
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        command = {"action_id": "choose", "targets": [second.ref]}
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:A", command)
+        scenario.accepted_action(self, game.act, "pilot:B", command)
+        copied, = (item for item in game.state.stack if item.kind == "spell_copy")
+        self.assertIs(True, copied.context["kicked"])
+        self.assertEqual(("B", [second.ref]), (copied.controller, copied.targets))
+        hands = {seat: set(game.state.players[seat].zones["hand"]) for seat in "AB"}
+        game = self.reloaded(game)
+        self.resolve_top(game)
+        self.assertEqual(4, game.state.cards[second.object_id].marked_damage)
+        self.assertEqual(0, game.state.cards[first.object_id].marked_damage)
+        self.assertEqual(hands["A"], set(game.state.players["A"].zones["hand"]))
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(2, game.state.cards[first.object_id].marked_damage)
+        for seat, hand in hands.items():
+            drawn = set(game.state.players[seat].zones["hand"]) - hand
+            self.assertEqual(1, len(drawn))
+            self.assert_private(game, seat, drawn)
+        self.reloaded(game)
+
+
 class EntryUntapSubtypeCounterTests(InheritedNativeFixture, unittest.TestCase):
     setUpClass = native_database_setup(
         filename="entry-untap.sqlite3",
@@ -1839,3 +2259,302 @@ class EntryUntapSubtypeCounterTests(InheritedNativeFixture, unittest.TestCase):
         with patch("quorune.rules.conditional_artifact_results.object_matches_query", return_value=True):
             with self.assertRaisesRegex(AssertionError, r"^0 != 1$"):
                 witness()
+
+
+_LIFE_UNLESS_FORMATS = {
+    "alchemy": "not_legal", "brawl": "legal", "commander": "legal", "competitivebrawl": "legal",
+    "duel": "legal", "future": "not_legal", "gladiator": "legal", "historic": "legal", "legacy": "legal",
+    "modern": "legal", "oathbreaker": "legal", "oldschool": "not_legal", "pauper": "not_legal",
+    "paupercommander": "not_legal", "penny": "legal", "pioneer": "legal", "predh": "not_legal",
+    "premodern": "not_legal", "standard": "not_legal", "standardbrawl": "not_legal", "timeless": "legal",
+    "tlr": "not_legal", "vintage": "legal",
+}
+_LIFE_UNLESS_FIXTURE = {
+    "schema_version": 1,
+    "source": "pinned Oracle 0ec26cce4105ca96083453d98cfa50974b149de096aeb276f4844394bfd9a813",
+    "cards": [
+        {
+            "oracle_id": "6dd887be-484b-4ecc-8c02-8cce7e43ec89", "name": "Reaver Drone",
+            "mana_cost": "{B}", "cmc": 1.0, "type_line": "Creature — Eldrazi Drone",
+            "oracle_text": "Devoid (This card has no color.)\nAt the beginning of your upkeep, "
+                           "you lose 1 life unless you control another colorless creature.",
+            "power": "2", "toughness": "1", "loyalty": None, "defense": None, "layout": "normal",
+            "released_at": "2016-01-22", "colors": [], "color_identity": ["B"], "keywords": ["Devoid"],
+            "produced_mana": [], "faces": [],
+            "legalities": {
+                **_LIFE_UNLESS_FORMATS, "brawl": "not_legal", "competitivebrawl": "not_legal",
+                "gladiator": "not_legal", "historic": "not_legal", "penny": "not_legal",
+                "timeless": "not_legal", "tlr": "legal",
+            },
+        },
+        {
+            "oracle_id": "cffcd887-660c-4646-9333-bcc8549f6609", "name": "Fathom Fleet Boarder",
+            "mana_cost": "{2}{B}", "cmc": 3.0, "type_line": "Creature — Orc Pirate",
+            "oracle_text": "When this creature enters, you lose 2 life "
+                           "unless you control another Pirate.",
+            "power": "3", "toughness": "3", "loyalty": None, "defense": None, "layout": "normal",
+            "released_at": "2018-01-19", "colors": ["B"], "color_identity": ["B"], "keywords": [],
+            "produced_mana": [], "faces": [],
+            "legalities": {
+                **_LIFE_UNLESS_FORMATS, "pauper": "legal", "paupercommander": "legal", "tlr": "legal",
+            },
+        },
+        {
+            "oracle_id": "e1e5ad8c-d425-44ad-a8f6-e9290667f6f5", "name": "Bellowing Saddlebrute",
+            "mana_cost": "{3}{B}", "cmc": 4.0, "type_line": "Creature — Orc Warrior",
+            "oracle_text": "Raid — When this creature enters, you lose "
+                           "4 life unless you attacked this turn.",
+            "power": "4", "toughness": "5", "loyalty": None, "defense": None, "layout": "normal",
+            "released_at": "2014-09-26", "colors": ["B"], "color_identity": ["B"], "keywords": ["Raid"],
+            "produced_mana": [], "faces": [], "legalities": _LIFE_UNLESS_FORMATS,
+        },
+    ],
+    "rulings": [
+        {
+            "oracle_id": "6dd887be-484b-4ecc-8c02-8cce7e43ec89", "published_at": "2016-01-22", "source": "wotc",
+            "comment": "Whether you control another colorless creature is checked as the ability resolves. "
+                       "This check will happen even if Reaver Drone leaves the battlefield in response to the "
+                       "ability.",
+        },
+        {
+            "oracle_id": "cffcd887-660c-4646-9333-bcc8549f6609", "published_at": "2018-01-19", "source": "wotc",
+            "comment": "Fathom Fleet Boarder’s ability triggers regardless of whether you control another "
+                       "Pirate. Whether you control another Pirate is checked only as the ability resolves.",
+        },
+        {
+            "oracle_id": "e1e5ad8c-d425-44ad-a8f6-e9290667f6f5", "published_at": "2024-11-08", "source": "wotc",
+            "comment": "Raid abilities care only that you attacked with a creature. It doesn't matter how "
+                       "many creatures you attacked with or which player, planeswalker, or battle those "
+                       "creatures attacked.",
+        },
+        {
+            "oracle_id": "e1e5ad8c-d425-44ad-a8f6-e9290667f6f5", "published_at": "2024-11-08", "source": "wotc",
+            "comment": "Raid abilities evaluate the entire turn to see if you attacked with a creature. That "
+                       "creature doesn't have to still be on the battlefield. Similarly, the player, "
+                       "planeswalker, or battle it attacked doesn't have to still be in the game or on the "
+                       "battlefield.",
+        },
+    ],
+}
+
+
+class AttackHistoryLifeLossTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from fixture_db_support import write_fixture_card_subset
+
+        cls.temporary = tempfile.TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        fixtures = ROOT / "tests/fixtures"
+        source = folder / "life-unless.json"
+        source.write_text(json.dumps(_LIFE_UNLESS_FIXTURE), encoding="utf-8")
+        support = [
+            write_fixture_card_subset(fixtures, folder, filename + "-cards.json", names)
+            for filename, names in (
+                ("attack-history-draw-discard", {"Chart a Course"}),
+                ("activated-self-transform", {"Word of Seizing", "Mountain", "Swamp"}),
+                ("activation-paid-result-slot", {"Vedalken Orrery", "Island", "Boomerang"}),
+                ("declared-attacker-controller-life", {"Jace Beleren", "Invasion of Zendikar // Awakened Skyclave"}),
+            )
+        ]
+        path = folder / "attack-history.sqlite3"
+        build_fixture_database([fixtures / "bound-effect-program-cards.json", source, *support], path)
+        native_fixture.finish_bound_native_database(cls, path, deck_name="Attacks this turn")
+
+    def test_unconditional_entry_and_draw_share_only_the_resolving_controllers_history(self):
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.oracle_ir import compile_oracle_card
+        from quorune.public_history_query_model import PUBLIC_HISTORY_QUERY_CAPABILITY
+        from quorune.resolution_conditions import RESOLUTION_CONDITION_OPERATION
+        from test_controller_creature_keyword_absence import register_card
+
+        conditions = []
+        for name in ("Bellowing Saddlebrute", "Chart a Course"):
+            with self.subTest(name=name):
+                record = self.db.lookup(name, fuzzy=False)
+                ir = compile_oracle_card(
+                    record, capability_registry=self.registry, capability_profile="commander_review",
+                )
+                self.assertEqual("exact", ir.status, ir.material_residuals)
+                self.assertFalse(ir.material_residuals)
+                node, = ir.faces[0].nodes
+                self.assertEqual(record.oracle_text, record.oracle_text[node.span.start:node.span.end])
+                self.assertIsNone(node.target_schema)
+                binding, semantics = register_card(self.db, self.registry, name)
+                self.assertTrue(binding["strict_capability_ready"], binding["blockers"])
+                self.assertEqual("capability_closed", binding["trust_basis"])
+                program, = semantics.programs_for_oracle(record.oracle_id)
+                if name == "Bellowing Saddlebrute":
+                    self.assertEqual("permanent.enter.self", program.event)
+                    self.assertNotIn("intervening_condition", node.runtime_coverage)
+                    wrapper, = program.effects
+                    loss, = wrapper["effects"]
+                    self.assertEqual(("lose_life", "$controller", 4), (loss["op"], loss["player"], loss["amount"]))
+                else:
+                    draw, wrapper = program.effects
+                    self.assertEqual(("draw", "$controller", 2), (draw["op"], draw["player"], draw["count"]))
+                    discard, = wrapper["effects"]
+                    self.assertEqual(("choose_cards_apnap", ["$controller"], 1, True),
+                                     (discard["op"], discard["players"], discard["count"], discard["hidden"]))
+                self.assertEqual((RESOLUTION_CONDITION_OPERATION, "$controller"), (wrapper["op"], wrapper["player"]))
+                condition = wrapper["condition"]
+                self.assertEqual(("history_count_at_most", 0), (condition["kind"], condition["amount"]))
+                query = condition["history_query"]
+                self.assertEqual(("controller", "creature_attacked"), (query["relation"], query["event"]))
+                conditions.append(condition)
+                for dependency in (RESOLUTION_CONDITION_CAPABILITY, PUBLIC_HISTORY_QUERY_CAPABILITY):
+                    self.assertIn(dependency, program.capability_dependencies)
+                    deps = tuple(d for d in program.capability_dependencies if d != dependency)
+                    closure = self.registry.closure(deps, profile="commander_review").to_dict()
+                    missing = replace(program, capability_dependencies=deps, capability_closure=closure)
+                    denied = bind_semantic_program_runtime(
+                        missing, capability_registry=self.registry, profile="commander_review",
+                    )
+                    self.assertFalse(denied["strict"], denied)
+                    self.assertIn("capability:undeclared_runtime_dependency:" + dependency, denied["blockers"])
+        self.assertEqual(conditions[0], conditions[1])
+
+    def test_source_exclusion_and_unrelated_history_stay_outside_the_condition(self):
+        from quorune.oracle_ir import compile_oracle_card
+
+        record = self.db.lookup("Bellowing Saddlebrute")
+        variants = [
+            replace(record, oracle_text=record.oracle_text.replace("you attacked this turn", condition))
+            for condition in ("an opponent attacked this turn", "you attacked last turn",
+                              "you attacked with a Warrior this turn", "you control another Villain",
+                              "you control a BogusType", "you control a colorless creature")
+        ]
+        for card in (self.db.lookup("Reaver Drone"), self.db.lookup("Fathom Fleet Boarder"), *variants):
+            with self.subTest(text=card.oracle_text):
+                ir = compile_oracle_card(
+                    card, capability_registry=self.registry, capability_profile="commander_review",
+                )
+                self.assertNotEqual("exact", ir.status)
+                self.assertTrue(any(r.kind == "trigger_effect" and "unless" in r.text for r in ir.material_residuals))
+
+    def _lands(self, game, seat, name, count):
+        for i in range(count):
+            self.add(game.engine, name, seat=seat, ref=f"mana-{seat}-{name}-{i}")
+
+    def _reload(self, game):
+        loaded = self.replay(game, load=True)
+        self.assertEqual(authoritative_state_hash(game.state), authoritative_state_hash(loaded.state))
+        return loaded
+
+    def _enter(self, game, source):
+        life = game.state.players["A"].life
+        self.cast_for(game, "A", source)
+        self.resolve_top(game)
+        self.assertEqual("battlefield", game.state.cards[source.object_id].zone)
+        self.assertEqual(1, self.trigger_count(game, source))
+        self.assertEqual(life, game.state.players["A"].life)
+        return self._reload(game)
+
+    def test_opponents_attack_and_later_control_of_the_source_do_not_change_the_trigger(self):
+        game = self.session(603119001)
+        source = self.add(game.engine, "Bellowing Saddlebrute", zone="hand")
+        flash = self.add(game.engine, "Vedalken Orrery")
+        attacker = self.add(game.engine, "Grizzly Bears", seat="B")
+        attacker.acquired_control_turn_count = -1
+        take = self.add(game.engine, "Word of Seizing", seat="B", zone="hand")
+        self._lands(game, "A", "Swamp", 4)
+        self._lands(game, "B", "Mountain", 5)
+        scenario.prepare_checkpoint(self, game, source, flash, take, actor="B", active="B")
+        self.until(game, lambda s: s.state.pending_decision.kind == "combat.attackers")
+        scenario.accepted_action(self, game.act, "pilot:B", {
+            "action_id": "attack", "attackers": {attacker.ref: "C"},
+        })
+        self.assertEqual(["B"], [event.actor for event in game.engine._current_turn_history("creature_attacked")])
+        game = self._enter(game, source)
+        self.cast_for(game, "B", take, [game.state.cards[source.object_id].ref])
+        self.resolve_top(game)
+        game = self._reload(game)
+        self.assertEqual("B", game.state.cards[source.object_id].controller)
+        self.assertEqual(1, self.trigger_count(game, source))
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual((36, 40), (game.state.players["A"].life, game.state.players["B"].life))
+        self._reload(game)
+
+    def test_original_trigger_survives_departure_and_a_second_entry_has_its_own_trigger(self):
+        game = self.session(603119002)
+        source = self.add(game.engine, "Bellowing Saddlebrute", zone="hand")
+        flash = self.add(game.engine, "Vedalken Orrery")
+        bounce = self.add(game.engine, "Unsummon", seat="B", zone="hand")
+        self._lands(game, "A", "Swamp", 8)
+        self._lands(game, "B", "Island", 1)
+        scenario.prepare_checkpoint(self, game, source, flash, bounce)
+        game = self._enter(game, source)
+        self.priority(game, "B")
+        action = self.action(game, "B", game.state.cards[bounce.object_id])
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B", {
+            "action_id": action["id"], "targets": ["mana-A-Swamp-0"], "pay": "auto",
+        })
+        original = game.state.cards[source.object_id]
+        first = original.logical_object_id
+        trigger = game.state.stack[-1].ref
+        self.cast_for(game, "B", bounce, [original.ref])
+        self.resolve_top(game)
+        self.assertEqual("hand", game.state.cards[source.object_id].zone)
+        self.cast_for(game, "A", game.state.cards[source.object_id])
+        self.resolve_top(game)
+        game = self._reload(game)
+        self.assertNotEqual(first, game.state.cards[source.object_id].logical_object_id)
+        self.assertEqual(2, self.trigger_count(game, source))
+        self.assertNotEqual(trigger, game.state.stack[-1].ref)
+        self.resolve_top(game)
+        self.assertEqual(36, game.state.players["A"].life)
+        self.assertEqual(trigger, game.state.stack[-1].ref)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(32, game.state.players["A"].life)
+        self._reload(game)
+
+    def test_committed_attacks_survive_lost_attackers_and_defenders_for_both_results(self):
+        for index, destination in enumerate(("player", "planeswalker", "battle", "multiple")):
+            with self.subTest(destination=destination):
+                game = self.session(603119010 + index)
+                source = self.add(game.engine, "Bellowing Saddlebrute", zone="hand")
+                chart = self.add(game.engine, "Chart a Course", zone="hand")
+                bounce = self.add(game.engine, "Unsummon", seat="B", zone="hand")
+                attacker = self.add(game.engine, "Grizzly Bears", ref="first-attacker")
+                attacker.acquired_control_turn_count = -1
+                defender = None
+                if destination == "battle":
+                    defender = self.add(game.engine, "Invasion of Zendikar", seat="C")
+                    defender.counters["defense"], defender.battle_protector = 3, "B"
+                elif destination == "planeswalker":
+                    defender = self.add(game.engine, "Jace Beleren", seat="B")
+                    defender.counters["loyalty"] = 3
+                if defender is not None:
+                    remove = self.add(game.engine, "Boomerang", seat="B", zone="hand")
+                assignments = [(attacker, defender.ref if defender else "B")]
+                if destination == "multiple":
+                    other = self.add(game.engine, "Grizzly Bears", ref="second-attacker")
+                    other.acquired_control_turn_count = -1
+                    assignments.append((other, "C"))
+                self._lands(game, "A", "Swamp", 4)
+                self._lands(game, "A", "Island", 5)
+                self._lands(game, "B", "Island", 3)
+                cards = [self.add(game.engine, "Island", zone="library", ref=f"hidden-{i}") for i in range(2)]
+                scenario.prepare_checkpoint(self, game, source, chart, bounce)
+                self.attack(game, assignments)
+                self.cast_for(game, "B", bounce, [attacker.ref])
+                self.resolve_top(game)
+                self.assertEqual("hand", game.state.cards[attacker.object_id].zone)
+                if defender is not None:
+                    self.cast_for(game, "B", remove, [defender.ref])
+                    self.resolve_top(game)
+                    self.assertEqual("hand", game.state.cards[defender.object_id].zone)
+                self.until(game, lambda s: s.state.phase == "postcombat_main")
+                history = game.engine._current_turn_history("creature_attacked")
+                self.assertEqual(["A"] * len(assignments), [event.actor for event in history])
+                game = self._enter(game, source)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(40, game.state.players["A"].life)
+                self.cast_for(game, "A", chart)
+                self.assertIsNone(self.resolve(game))
+                game = self._reload(game)
+                for card in cards:
+                    self.assertEqual("hand", game.state.cards[card.object_id].zone)
+                    self.assertIn(card.ref, json.dumps(game.packet("pilot:A", full=True)))
+                    for viewer in ("pilot:B", "pilot:C", "pilot:D", "spectator"):
+                        self.assertNotIn(card.ref, json.dumps(game.packet(viewer, full=True)))

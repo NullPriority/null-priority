@@ -55,11 +55,7 @@ def _current_window(query, target):
     return rows
 
 
-def _window_identities(rows):
-    return tuple(
-        LibrarySelectionObjectIdentity(row.object_id, row.logical_object_id, row.ref)
-        for row in rows
-    )
+from .response_ref_lists import library_selection_identities as _window_identities
 
 
 @dataclass(frozen=True, slots=True)

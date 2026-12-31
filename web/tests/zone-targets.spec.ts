@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { boardCard, castOffer, clickMove, driveTo, evidence, startPlaytestPod } from "./support/playtest";
+import { boardCard, castOffer, clickMove, driveTo, evidence, startPlaytestPod } from "./support/playtest.ts";
 
 test("@browser-rules aim a cast at a graveyard, choose its card, and retain the link", async ({ browser }, info) => {
   test.setTimeout(300_000);
@@ -34,6 +34,8 @@ test("@browser-rules aim a cast at a graveyard, choose its card, and retain the 
 
     const raise = castOffer(host, "Raise Dead");
     await driveTo(pages, raise, info, "Offer Raise Dead with a creature in the graveyard");
+    await host.getByTestId("auto-mana-toggle").click();
+    await expect(host.getByTestId("auto-mana-toggle")).toHaveAttribute("aria-pressed", "false");
     await raise.click();
     await expect(draft).toContainText("Raise Dead");
     await expect(draft.getByText("Casting cost", { exact: true })).toHaveCount(0);
@@ -90,6 +92,8 @@ test("@browser-rules a raised spell aims at a legal player by keyboard or pointe
     await clickMove(host, land);
     const spell = castOffer(host, "Duress");
     await driveTo(pages, spell, info, "Offer a spell that targets an opponent");
+    await host.getByTestId("auto-mana-toggle").click();
+    await expect(host.getByTestId("auto-mana-toggle")).toHaveAttribute("aria-pressed", "false");
     await spell.click();
     const opponent = host.getByRole("button", { name: /^Select Seat B,/ });
     await expect(host.getByRole("button", { name: /^Select Seat A,/ })).toHaveCount(0);

@@ -4,24 +4,20 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from collections.abc import Mapping
-import hashlib
 
 from ..drawing.miracle_model import (
     FixedMiracleCost, MiracleRevealedHand, MIRACLE_CAPABILITY_ID, MIRACLE_CHOICE_OPERATION,
 )
-from ..replacement.immutable import FrozenMap, thaw_value
+from ..replacement.immutable import FrozenMap
 from ..semantic_runtime.context import SemanticSourceContext
 from ..semantic_runtime.miracle_intent import MiracleCastChoiceIntent
-from ..util import stable_json
+from .choice_row_helpers import options_fingerprint
 from .model import (
-    CastOrDeclineChoice, SemanticChoiceCompletion, SemanticChoiceContinuation,
-    SemanticChoiceError, SemanticChoicePreparation, SemanticChoiceRequest,
+    CastOrDeclineChoice,
+    SemanticChoiceContinuation,
+    SemanticChoiceError,
 )
 from .model import intent_completion, requested_preparation
-
-
-def _fingerprint(options):
-    return hashlib.sha256(stable_json([thaw_value(option) for option in options]).encode()).hexdigest()
 
 
 def _hand(effect):
@@ -63,7 +59,7 @@ class MiracleCastChoiceHandler:
             public_context=FrozenMap({'stack':context.stack_ref,'operation':self.operation,
                                       'card':hand.hand_ref,'cast_options':list(options)}),
             continuation_effect=FrozenMap({**effect,'_choice_actor':context.actor,
-                '_trigger_ref':context.stack_ref,'_options_fingerprint':_fingerprint(options)}),
+                '_trigger_ref':context.stack_ref,'_options_fingerprint':options_fingerprint(options)}),
         )
 
     def complete(self, continuation: SemanticChoiceContinuation, response, query):
@@ -73,7 +69,7 @@ class MiracleCastChoiceHandler:
             raise SemanticChoiceError('Miracle choice continuation changed')
         hand = _hand(effect)
         options = tuple(query.authorized_cast_options())
-        if _fingerprint(options) != effect.get('_options_fingerprint'):
+        if options_fingerprint(options) != effect.get('_options_fingerprint'):
             raise SemanticChoiceError('Miracle cast options changed')
         choice = response.get('choice')
         if choice not in ({'cast','decline'} if options else {'decline'}):

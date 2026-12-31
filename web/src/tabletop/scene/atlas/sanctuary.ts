@@ -4,7 +4,7 @@ import { Sculpt, metal, sides, tau, type V, type Paint } from "../characters/scu
 import type { World } from "../worlds";
 import {gear} from "./SkyRelics";
 import {glazedWake, bamboo, amberCells, basin, bindings, clockBed, shelfFungus, spillingWater} from "./bankCraft";
-import { hash } from "./motionMath";
+import { hash } from "./motionMath.ts";
 
 type Form = "pendant" | "pearl" | "prism" | "armillary" | "brazier" | "honey" | "sun" | "beacon" | "wheel" | "cascade" | "bamboo";
 type Setting = { form: Form; glass: string; stone: string; foliage?: string; pace: number };

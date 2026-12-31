@@ -27,6 +27,7 @@ def pending_basic_land_payment(event):
         and event.payload.get("destination") == "battlefield"
         and event.payload.get(_TYPE_FIELD) is not None
         and event.payload.get(BASIC_LAND_ENTRY_PAID_FIELD) is None
+        and any(BASIC_LAND_ENTRY_HANDLER_ID in str(eid) for eid in getattr(event, "applied_effects", ()))
     )
 
 

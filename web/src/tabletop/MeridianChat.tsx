@@ -1,6 +1,6 @@
 import { interfaceSound } from "./audio/interfaceSound";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { request } from "../api";
+import { errorMessage, request } from "../api";
 import { useVisibleRoomPoll } from "../RoomSocial";
 import { SeatLabel } from "../SeatLabel";
 import styles from "./meridianChat.module.css";
@@ -22,7 +22,7 @@ export function MeridianChat({ gameId, canChat, emotes }: { gameId: string; canC
       const next = await request<ChatFeed>(url, { cache: "no-store", signal });
       if (!signal.aborted) setFeed(next);
     } catch (caught) {
-      if (!signal.aborted) setError(caught instanceof Error ? caught.message : "Chat is unavailable.");
+      if (!signal.aborted) setError(errorMessage(caught, "Chat is unavailable."));
     }
   });
 
@@ -51,7 +51,7 @@ export function MeridianChat({ gameId, canChat, emotes }: { gameId: string; canC
         ? { ...previous, messages: [...previous.messages, result.message].slice(-40) } : previous);
       refresh();
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "The message could not be sent.");
+      setError(errorMessage(caught, "The message could not be sent."));
     } finally {
       setSending(false);
       composition.current?.focus({ preventScroll: true });

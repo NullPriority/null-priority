@@ -1,19 +1,15 @@
 """PRW10: Gwenom, Remorseless (turn-duration library-top look + play + life-for-mana-value)."""
 from quorune.rules.capabilities import read_capability_registry_document
 
-import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from fixture_db_support import setup_inline_cards_fixture_cls
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
 from quorune.compiler.program_generation import generated_programs
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.library_top_turn_life_play import (
     LIBRARY_TOP_LIFE_PLAY_TURN_CAPABILITIES,
     LIBRARY_TOP_LIFE_PLAY_TURN_STAT,
@@ -25,7 +21,6 @@ from quorune.semantic_runtime.action_permissions import (
     controller_life_priced_library_top_permissions,
     library_top_visibility,
 )
-from scripts.build_test_database import build_fixture_database
 
 
 PROFILE = "commander_review"
@@ -96,27 +91,8 @@ def _put_on_top(engine, seat, card):
 class GwenomRemorselessTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        cls.addClassCleanup(cls.temporary.cleanup)
-        tmp = Path(cls.temporary.name)
-        fixture_path = tmp / "prw10-gwenom.json"
-        fixture_path.write_text(
-            json.dumps({"schema_version": 1, "source": "PRW10 Gwenom", "cards": CARDS}),
-            encoding="utf-8",
-        )
-        db_path = tmp / "prw10-gwenom.sqlite3"
-        build_fixture_database(
-            [fixture_path, ROOT / "tests/fixtures/bound-effect-program-cards.json"],
-            db_path,
-        )
-        cls.db = CardDatabase(db_path)
-        cls.addClassCleanup(cls.db.close)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition(
-            "PRW10 Gwenom",
-            [DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30)],
-            [commander],
+        setup_inline_cards_fixture_cls(
+            cls, "prw10-gwenom.sqlite3", "prw10-gwenom.json", "PRW10 Gwenom", CARDS,
         )
 
     def test_prw10_gwenom_compiles_exact_strict_binds_and_gates_capabilities(self):

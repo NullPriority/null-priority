@@ -19,6 +19,7 @@ from quorune.semantic_runtime.action_permissions import (
     FOREST_PLAY_FROM_OWN_GRAVEYARD_HANDLER_ID, LAND_PLAY_FROM_OWN_GRAVEYARD_HANDLER_ID,
 )
 from scripts.build_test_database import build_fixture_database
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 SOURCE = "Titania, Nature's Force"
@@ -89,9 +90,7 @@ class TitaniaNaturesForceTests(InheritedNativeFixture, unittest.TestCase):
         self.resolve_top(game)
         self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
         self.assertNotIn(forest.ref, self._land_actions(game))
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:A", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:A", command)
         self.replay(game, load=True)
 
     def test_titania_uses_the_distinct_forest_handler_and_exact_native_matcher(self):

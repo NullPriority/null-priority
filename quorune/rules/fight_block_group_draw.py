@@ -1,5 +1,6 @@
 """Host adapter for the native committed fight or block group owner."""
-from _quorune_rules_native import C10Neyith, native_fight_or_block_draw_text, native_fight_or_block_group_qualifies
+from ..native_rules import native
+C10Neyith = native.C10Neyith
 
 CAPABILITY = 'trigger.event.controlled_fight_or_block_group_draw'
 EVENT = 'creature.controlled_fight_or_block_group'

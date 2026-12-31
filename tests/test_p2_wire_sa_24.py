@@ -1,5 +1,4 @@
 from __future__ import annotations
-from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -11,6 +10,7 @@ from quorune.compiler.p2_wire_sa_24 import (
     KIMOYO_BEADS_CAPABILITY,
     KIMOYO_BEADS_CAPS,
 )
+from capability_registry_support import registry_without_cap, build_wired_capability_registry
 KLAW_COMBAT_EXILE_PLAY_CAPABILITY = 'trigger.combat_damage.exile_opponent_top_facedown_play_any_mana'
 KLAW_COMBAT_EXILE_PLAY_CAPS: tuple[str, ...] = ('trigger.combat_damage.exile_opponent_top_facedown_play_any_mana', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
 KLAW_PLAY_FROM_EXILE_CAPABILITY = 'trigger.play_from_exile.self_indestructible_eot'
@@ -20,11 +20,9 @@ LADY_LOKI_CAPS: tuple[str, ...] = ('damage.amount.positive', 'trigger.event.norm
 LIVING_LASER_CAPABILITY = 'trigger.attack.token_copy_self_nonlegendary_per_discard_exile_end_step'
 LIVING_LASER_CAPS: tuple[str, ...] = ('token.copy.optional_controlled_set', 'trigger.attack.token_copy_self_nonlegendary_per_discard_exile_end_step', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
 LOKI_DECEIVER_CAPABILITY = 'trigger.attack.token_copy_other_villain_nonlegendary_illusion_sacrifice_end_step'
-LOKI_DECEIVER_CAPS: tuple[str, ...] = ('token.copy.optional_controlled_set', 'trigger.attack.token_copy_other_villain_nonlegendary_illusion_sacrifice_end_step', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
-LOVE_ON_BATTLEFIELD_CAPABILITY = 'trigger.attack.exactly_two_first_strike_draw_delayed_combat_counter'
-LOVE_ON_BATTLEFIELD_CAPS: tuple[str, ...] = ('counter.producer.fixed_effect', 'trigger.attack.exactly_two_first_strike_draw_delayed_combat_counter', 'trigger.event.normalized_public_action', 'trigger.placement.apnap', 'zone.draw.library_to_hand')
+from quorune.rules.attacking_entry_copy import TEMPORARY_COPY_DEPENDENCIES as LOKI_DECEIVER_CAPS
 from quorune.oracle_ir import compile_oracle_card, generated_programs
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.p2_sa_24 import (
     FAMILY_CARDS,
     RESIDUAL_CARDS,
@@ -38,9 +36,9 @@ from quorune.rules.p2_sa_24 import (
     resolve_love_on_the_battlefield_combat_damage,
     state_replay_hash,
 )
-from capability_registry_fixture import wire_capability_entry
 from common import resolve_pinned_card_db
 from native_database_fixture import native_database_teardown
+from runtime_assertion_support import assert_p2_wire_all_cards_exact_with_caps, assert_p2_wire_fail_closed_without_caps
 
 _PINNED_DB = resolve_pinned_card_db()
 _DEFAULT_REGISTRY_PATH = (
@@ -84,54 +82,27 @@ _WIRED_CAP_SPECS: tuple[tuple[str, str, tuple[str, ...], tuple[str, ...]], ...] 
         tuple(c for c in LOKI_DECEIVER_CAPS if c != LOKI_DECEIVER_CAPABILITY),
         ("205.4a", "508.4", "603.2", "603.7", "701.17", "707.2", "707.9b", "707.9d"),
     ),
-    (
-        "Love on the Battlefield",
-        LOVE_ON_BATTLEFIELD_CAPABILITY,
-        tuple(c for c in LOVE_ON_BATTLEFIELD_CAPS if c != LOVE_ON_BATTLEFIELD_CAPABILITY),
-        ("121.1", "122.1a", "508.1", "510.1", "603.2", "603.7", "702.7"),
-    ),
+
 )
 
 
 def _registry_with_fragment_caps() -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    caps = list(raw["capabilities"])
-    existing_ids = {entry["id"] for entry in caps}
-    for card_name, cap_id, deps, official_rules in _WIRED_CAP_SPECS:
-        if cap_id in existing_ids:
-            continue
-        caps.append(
-            wire_capability_entry(
-                cap_id=cap_id,
-                official_rules=list(official_rules),
-                dependencies=list(deps),
-                implementation_components=[
-                    "quorune.compiler.p2_wire_sa_24",
-                    "quorune.rules.p2_sa_24",
-                ],
-                summary=f"Dedicated sa-24 lowering for {card_name}.",
-                inputs=["oracle text matching canonical sa-24 clause"],
-                positive_tests=["test_p2_wire_sa_24_all_cards_exact_with_caps"],
-                negative_tests=["test_p2_wire_sa_24_fail_closed_missing_cap_and_none_registry"],
-                interaction_tests=["test_p2_wire_sa_24_preserves_already_exact_nodes"],
-                multiplayer_tests=["test_p2_wire_sa_24_lady_loki_first_spell_diff_damage"],
-                privacy_tests=["test_p2_wire_sa_24_klaw_exile_play_and_facedown_privacy"],
-                replay_tests=["test_p2_wire_sa_24_kimoyo_beads_modal_and_blink_reset"],
-                dependency_fail_closed_rationale="Verified by explicit_capabilities_gate in p2_wire_sa_24.",
-            )
-        )
-    raw["capabilities"] = caps
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
-
-
-def _registry_without_cap(cap_id: str) -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    raw["capabilities"] = [entry for entry in raw["capabilities"] if entry["id"] != cap_id]
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
+    return build_wired_capability_registry(
+        _DEFAULT_REGISTRY_PATH,
+        (spec for spec in _WIRED_CAP_SPECS if spec[1] not in {
+            KLAW_COMBAT_EXILE_PLAY_CAPABILITY, KLAW_PLAY_FROM_EXILE_CAPABILITY,
+        }),
+        implementation_components=['quorune.compiler.p2_wire_sa_24', 'quorune.rules.p2_sa_24'],
+        summary_template='Dedicated sa-24 lowering for {card_name}.',
+        inputs=['oracle text matching canonical sa-24 clause'],
+        positive_tests=['test_p2_wire_sa_24_all_cards_exact_with_caps'],
+        negative_tests=['test_p2_wire_sa_24_fail_closed_missing_cap_and_none_registry'],
+        interaction_tests=['test_p2_wire_sa_24_preserves_already_exact_nodes'],
+        multiplayer_tests=['test_p2_wire_sa_24_lady_loki_first_spell_diff_damage'],
+        privacy_tests=['test_p2_wire_sa_24_klaw_exile_play_and_facedown_privacy'],
+        replay_tests=['test_p2_wire_sa_24_kimoyo_beads_modal_and_blink_reset'],
+        dependency_fail_closed_rationale='Verified by explicit_capabilities_gate in p2_wire_sa_24.',
+    )
 
 
 class P2WireSa24CompilerTests(unittest.TestCase):
@@ -150,55 +121,24 @@ class P2WireSa24CompilerTests(unittest.TestCase):
             if handler.source == "p2_wire_sa_24"
             for name in handler.face_names
         }
-        self.assertEqual(claimed, set(RESIDUAL_CARDS))
+        self.assertEqual(claimed, set(RESIDUAL_CARDS) - {"Loki, the Deceiver"})
 
     def test_p2_wire_sa_24_all_cards_exact_with_caps(self) -> None:
-        for card_name in FAMILY_CARDS:
-            with self.subTest(card=card_name):
-                record = self.db.lookup(card_name)
-                ir = compile_oracle_card(
-                    record,
-                    capability_registry=self.reg_with_caps,
-                    capability_profile="commander_review",
-                )
-                self.assertEqual(ir.status, "exact")
-                self.assertEqual(ir.material_residuals, ())
-                programs = generated_programs(
-                    self.db,
-                    record,
-                    capability_registry=self.reg_with_caps,
-                    capability_profile="commander_review",
-                )
-                self.assertIsInstance(programs, list)
-                for prog in programs:
-                    self.assertTrue(prog.key)
+        assert_p2_wire_all_cards_exact_with_caps(
+            self,
+            self.db,
+            [(card_name, self.db.lookup(card_name)) for card_name in FAMILY_CARDS],
+            self.reg_with_caps,
+            compile_fn=compile_oracle_card, generated_programs_fn=generated_programs,
+        )
 
     def test_p2_wire_sa_24_fail_closed_missing_cap_and_none_registry(self) -> None:
-        for card_name, cap_id, _deps, _rules in _WIRED_CAP_SPECS:
-            with self.subTest(card=card_name, cap=cap_id):
-                record = self.db.lookup(card_name)
-                reg_missing = _registry_without_cap(cap_id)
-                ir_missing = compile_oracle_card(
-                    record,
-                    capability_registry=reg_missing,
-                    capability_profile="commander_review",
-                )
-                self.assertNotEqual(ir_missing.status, "exact")
-                blockers_missing = {
-                    b for r in ir_missing.material_residuals for b in r.blockers
-                }
-                self.assertIn(f"capability:missing:{cap_id}", blockers_missing)
-
-                ir_none = compile_oracle_card(
-                    record,
-                    capability_registry=None,
-                    capability_profile="commander_review",
-                )
-                self.assertNotEqual(ir_none.status, "exact")
-                blockers_none = {
-                    b for r in ir_none.material_residuals for b in r.blockers
-                }
-                self.assertIn(f"capability:{cap_id}", blockers_none)
+        assert_p2_wire_fail_closed_without_caps(
+            self,
+            [(spec[0], self.db.lookup(spec[0]), spec[1]) for spec in _WIRED_CAP_SPECS],
+            _DEFAULT_REGISTRY_PATH,
+            compile_fn=compile_oracle_card, registry_without_cap_fn=registry_without_cap,
+        )
 
     def test_p2_wire_sa_24_preserves_already_exact_nodes(self) -> None:
         klaw = self.db.lookup("Klaw, Master of Sound")
@@ -209,8 +149,12 @@ class P2WireSa24CompilerTests(unittest.TestCase):
         )
         self.assertEqual(ir_klaw.faces[0].nodes[0].template_id, "printed-keyword-list-v1")
         self.assertTrue(ir_klaw.faces[0].nodes[0].exact)
-        self.assertFalse(ir_klaw.faces[0].nodes[1].lowerable)
-        self.assertFalse(ir_klaw.faces[0].nodes[2].lowerable)
+        _, play, hit = ir_klaw.faces[0].nodes
+        self.assertTrue(play.lowerable and hit.lowerable)
+        self.assertEqual("land.played", play.event)
+        self.assertEqual("damage.dealt.self", hit.event)
+        self.assertIn(KLAW_PLAY_FROM_EXILE_CAPABILITY, play.capability_dependencies)
+        self.assertIn(KLAW_COMBAT_EXILE_PLAY_CAPABILITY, hit.capability_dependencies)
 
         laser = self.db.lookup("Living Laser")
         ir_laser = compile_oracle_card(
@@ -233,7 +177,7 @@ class P2WireSa24CompilerTests(unittest.TestCase):
             "fixed-typed-effect-public-damage-trigger-v1",
         )
         self.assertTrue(ir_loki.faces[0].nodes[1].exact)
-        self.assertFalse(ir_loki.faces[0].nodes[0].lowerable)
+        self.assertTrue(ir_loki.faces[0].nodes[0].lowerable)
 
 
 class P2WireSa24RulingsTests(unittest.TestCase):

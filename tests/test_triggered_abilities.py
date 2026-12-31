@@ -9,6 +9,7 @@ from quorune.semantics import SemanticProgram
 
 from common import keep_all, load_assets, make_session, find_fixture_card
 from native_database_fixture import native_database_teardown
+from card_setup_support import make_default_test_session
 
 
 class TriggeredAbilityRuleTests(unittest.TestCase):
@@ -19,17 +20,14 @@ class TriggeredAbilityRuleTests(unittest.TestCase):
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def make_engine(self, seed: int):
-        session = make_session(
-            self.db,
-            self.mishra,
-            self.zimone,
+        session = make_default_test_session(
+            self,
+            make_session_fn=make_session,
             players=2,
             seed=seed,
+            keep_all_fn=keep_all,
         )
-        keep_all(session)
         engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
         engine.state.priority_player = None
         engine.state.stack.clear()
         return engine

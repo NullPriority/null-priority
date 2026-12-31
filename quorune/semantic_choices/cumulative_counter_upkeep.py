@@ -6,7 +6,7 @@ from ..replacement.immutable import FrozenMap
 from ..semantic_runtime.intents import PlaceCountersIntent
 from .cumulative_effect_cost_upkeep import place_upkeep_age, resolved_age_count, upkeep_source
 from .source_maintenance import _declined_source_sacrifice
-from .model import AutoContinue,ObjectChoice,ScalarChoice,SemanticChoiceCompletion,SemanticChoiceError,SemanticChoicePreparation,SemanticChoiceRequest
+from .model import ObjectChoice, ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError
 from .model import automatic_preparation, intent_completion, requested_preparation
 
 _PHASE={'stage','counter_required','counter_chosen'}

@@ -99,9 +99,7 @@ def _emblem_child(body, *, node_id, span, registry, profile, effects, trusted_me
         capability_registry=registry, capability_profile=profile)
     if gate.blockers or gate.closure is None:
         return None
-    return replace(child, capability_dependencies=gate.capabilities,
-        capability_closure=gate.closure.reachable, capability_profile=gate.closure.profile,
-        capability_fingerprint=gate.closure.fingerprint)
+    return replace(child, **gate.node_capabilities(closure_is_not_none=True))
 
 
 def _command_emblem_step_template(body):
@@ -145,8 +143,7 @@ def _cast_target_control_emblem_child(body, *, node_id, span, registry, profile)
         node_id=node_id, kind="triggered_ability", text=body, span=span, active_zone="command",
         event="spell.cast", event_condition=emblem_cast_target_control_condition(), lowerable=True, exact=True,
         template_id="emblem-original-cast-permanent-control-v1", effects=(emblem_cast_target_control_effect(),),
-        capability_dependencies=gate.capabilities, capability_closure=gate.closure.reachable,
-        capability_profile=gate.closure.profile, capability_fingerprint=gate.closure.fingerprint,
+        **gate.node_capabilities(closure_is_not_none=True),
     )
 
 
@@ -170,8 +167,7 @@ def _artifact_graveyard_emblem_child(body, *, node_id, span, registry, profile):
         event=ARTIFACT_GRAVEYARD_RETURN_EVENT, event_condition=artifact_graveyard_return_condition(),
         lowerable=True, exact=True, template_id="emblem-original-artifact-delayed-return-v1",
         effects=(artifact_graveyard_return_effect(),), mechanics=(DELAYED_OBJECT_MECHANIC,),
-        capability_dependencies=gate.capabilities, capability_closure=gate.closure.reachable,
-        capability_profile=gate.closure.profile, capability_fingerprint=gate.closure.fingerprint,
+        **gate.node_capabilities(closure_is_not_none=True),
     )
 
 
@@ -195,8 +191,7 @@ def _artifact_animation_emblem_child(body, *, node_id, span, registry, profile):
         event=binding.event.value, event_condition=binding.event_condition, lowerable=True, exact=True,
         template_id="emblem-combat-counters-then-artifact-animation-v1", effects=effects, target_schema=target_schema,
         mechanics=("cr-603-handling-triggered-abilities", *binding.event_mechanics, *COMBAT_MECHANICS),
-        capability_dependencies=gate.capabilities, capability_closure=gate.closure.reachable,
-        capability_profile=gate.closure.profile, capability_fingerprint=gate.closure.fingerprint,
+        **gate.node_capabilities(closure_is_not_none=True),
     )
 
 
@@ -237,9 +232,22 @@ def _emblem_land_mana_nodes(body, *, record, face_id, node_id, slot, span, regis
     return (
         replace(command, node_id=node_id, kind="granted_static_ability", active_zone="command",
                 runtime_coverage=(*command.runtime_coverage, EMBLEM_CHILD_COVERAGE, EMBLEM_LAND_MANA_COVERAGE),
-                capability_dependencies=gate.capabilities, capability_closure=gate.closure.reachable,
-                capability_profile=gate.closure.profile, capability_fingerprint=gate.closure.fingerprint),
+                **gate.node_capabilities(closure_is_not_none=True)),
         granted,
+    )
+
+
+def _sacrifice_power_emblem_child(body, *, record, face_id, node_id, span, registry, profile):
+    from ..rules.sacrifice_power_emblem import child as sacrifice_power_child
+
+    ability_id = generated_ability_id(
+        kind="granted_activated_ability", face_id=face_id, line=span.line,
+        static_declaration=False, node_id=node_id,
+    )
+    semantic_key = f"{record.oracle_id}:{ability_id}" if ability_id is not None else None
+    return sacrifice_power_child(
+        body, node_id=node_id, span=span, registry=registry, profile=profile,
+        semantic_key=semantic_key,
     )
 
 
@@ -258,9 +266,8 @@ def _opponent_draw_loss_emblem_child(body, *, node_id, span, registry, profile):
         node_id=node_id, kind="granted_triggered_ability", text=body, span=span,
         active_zone="command", event="card.drawn", lowerable=True, exact=True,
         template_id="command-opponent-draw-loss-v1", effects=(opponent_draw_loss_emblem_child_effect(),),
-        runtime_coverage=(EMBLEM_CHILD_COVERAGE,), capability_dependencies=gate.capabilities,
-        capability_closure=gate.closure.reachable, capability_profile=gate.closure.profile,
-        capability_fingerprint=gate.closure.fingerprint,
+        runtime_coverage=(EMBLEM_CHILD_COVERAGE,),
+        **gate.node_capabilities(closure_is_not_none=True),
     )
 
 
@@ -290,11 +297,45 @@ def _each_opponent_upkeep_damage_emblem_child(body, *, node_id, span, registry, 
         effects=(each_opponent_upkeep_damage_emblem_child_effect(),),
         mechanics=("cr-603-handling-triggered-abilities", "cr-120-damage", *binding.event_mechanics),
         runtime_coverage=(EMBLEM_CHILD_COVERAGE,),
-        capability_dependencies=gate.capabilities,
-        capability_closure=gate.closure.reachable,
-        capability_profile=gate.closure.profile,
-        capability_fingerprint=gate.closure.fingerprint,
+        **gate.node_capabilities(closure_is_not_none=True),
     )
+
+
+def _emblem_effect_compiler(source_effects):
+    def emblem_atomic_effect(text, **kwargs):
+        from .damage_templates import source_pronoun_damage_effect_template
+        damage = re.fullmatch(r'This emblem deals (?P<body>.+)', text, re.I)
+        if damage is not None:
+            leaf = source_pronoun_damage_effect_template('It deals ' + damage['body'])
+            if leaf is not None:
+                return leaf.compiled()
+        return source_effects(text, **kwargs)
+
+    def emblem_effect(text, **kwargs):
+        from .fixed_effect_clause_sequences import fixed_effect_clause_sequence_template
+        joined = re.fullmatch(r'(?P<damage>This emblem deals [^.]+?) and you (?P<draw>draw [^.]+)\.', text.strip(), re.I)
+        if joined is not None:
+            sequence = fixed_effect_clause_sequence_template(
+                joined['damage'] + '. ' + joined['draw'].capitalize() + '.',
+                compile_clause=lambda clause: emblem_atomic_effect(clause, **kwargs))
+            if sequence is not None:
+                return sequence.compiled()
+        return emblem_atomic_effect(text, **kwargs)
+
+    return emblem_effect
+
+
+def _emblem_ability_references(*, record, face_id, line, children):
+    return tuple(EmblemAbilityProgram(
+        semantic_key=record.oracle_id + ':' + generated_ability_id(
+            kind=child.kind, face_id=face_id, line=line,
+            static_declaration=child.event != 'activate' and bool(child.handlers),
+            node_id=child.node_id,
+        ),
+        kind='activated' if child.event == 'activate' else ('static' if child.handlers else 'triggered'),
+        event=child.event, text=child.text,
+        capabilities=tuple(sorted(child.capability_dependencies)),
+    ) for child in children)
 
 
 def compiled_emblem_nodes(*, record, face_id, node_id, line, material_line, span, source_name,
@@ -324,24 +365,7 @@ def compiled_emblem_nodes(*, record, face_id, node_id, line, material_line, span
             return None
     bodies = re.findall(r'"([^\"]+)"', match['quote'])
     source_effects, _ = grant_effect_templates(False, (), None)
-    def emblem_atomic_effect(text, **kwargs):
-        from .damage_templates import source_pronoun_damage_effect_template
-        damage = re.fullmatch(r'This emblem deals (?P<body>.+)', text, re.I)
-        if damage is not None:
-            leaf = source_pronoun_damage_effect_template('It deals ' + damage['body'])
-            if leaf is not None:
-                return leaf.compiled()
-        return source_effects(text, **kwargs)
-    def emblem_effect(text, **kwargs):
-        from .fixed_effect_clause_sequences import fixed_effect_clause_sequence_template
-        joined = re.fullmatch(r'(?P<damage>This emblem deals [^.]+?) and you (?P<draw>draw [^.]+)\.', text.strip(), re.I)
-        if joined is not None:
-            sequence = fixed_effect_clause_sequence_template(
-                joined['damage'] + '. ' + joined['draw'].capitalize() + '.',
-                compile_clause=lambda clause: emblem_atomic_effect(clause, **kwargs))
-            if sequence is not None:
-                return sequence.compiled()
-        return emblem_atomic_effect(text, **kwargs)
+    emblem_effect = _emblem_effect_compiler(source_effects)
     children = []
     granted_abilities = []
     for slot, body in enumerate(bodies, 1):
@@ -368,6 +392,11 @@ def compiled_emblem_nodes(*, record, face_id, node_id, line, material_line, span
                 return None
             child, granted = result
             granted_abilities.append(granted)
+        elif (child := _sacrifice_power_emblem_child(
+            body, record=record, face_id=face_id, node_id=child_id, span=span,
+            registry=capability_registry, profile=capability_profile,
+        )) is not None:
+            pass
         else:
             child = _emblem_child(body, node_id=child_id, span=span,
                 registry=capability_registry, profile=capability_profile, effects=emblem_effect,
@@ -375,11 +404,7 @@ def compiled_emblem_nodes(*, record, face_id, node_id, line, material_line, span
             if child is None:
                 return None
         children.append(child)
-    references = tuple(EmblemAbilityProgram(
-        semantic_key=record.oracle_id + ':' + generated_ability_id(kind=child.kind, face_id=face_id,
-            line=span.line, static_declaration=bool(child.handlers), node_id=child.node_id),
-        kind='static' if child.handlers else 'triggered', event=child.event, text=child.text,
-        capabilities=tuple(sorted(child.capability_dependencies))) for child in children)
+    references = _emblem_ability_references(record=record, face_id=face_id, line=span.line, children=children)
     spec = CompiledEmblemSpec(record.oracle_id, references)
     compiled = ('create-compiled-emblem-v1', ({'op': 'create_compiled_emblem', 'controller': '$controller',
         'emblem': spec.to_dict()},), None, ())
@@ -454,7 +479,5 @@ def compiled_emblem_nodes(*, record, face_id, node_id, line, material_line, span
             explicit_capabilities=(*parent.capability_dependencies, *spec.capabilities))
         if gate.blockers or gate.closure is None:
             return None
-        closed.append(replace(parent, capability_dependencies=gate.capabilities,
-            capability_closure=gate.closure.reachable, capability_profile=gate.closure.profile,
-            capability_fingerprint=gate.closure.fingerprint))
+        closed.append(replace(parent, **gate.node_capabilities(closure_is_not_none=True)))
     return (*closed, *children, *granted_abilities)

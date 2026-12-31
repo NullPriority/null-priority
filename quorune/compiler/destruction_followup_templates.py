@@ -8,7 +8,9 @@ from ..rules.announced_destruction_controller_tokens import (
     AnnouncedDestructionControllerTokens, announced_destruction_controller_token_dependencies,
 )
 from ..rules.artifact_destruction_treasure import ArtifactDestructionTreasure, artifact_destruction_treasure_dependencies
-from ..rules.destruction_result_model import DESTRUCTION_RESULT_MECHANIC, DestructionFollowup
+from ..rules.destruction_result_model import (
+    DESTRUCTION_RESULT_MECHANIC, NONARTIFACT_CREATURES_SCOPE, DestructionFollowup,
+)
 from ..rules.destruction_sized_token import DESTRUCTION_SIZED_TOKEN_SCOPE, DESTRUCTION_SIZED_TOKEN_VERSION
 from ..object_predicate import ObjectQuerySpec
 from ..rules.target_player_destruction_death_tokens import (
@@ -27,6 +29,10 @@ _CONTROLLED_LIFE = re.compile(
 )
 _PREFIXED_TOKEN = re.compile(
     rf"For each {_SUBJECT} destroyed this way, you (?P<effect>create a [^.]+? token)\.$", re.I,
+)
+_COUNTED_TOKEN = re.compile(
+    r"Create X (?P<token>\d+/\d+ colorless [A-Za-z][A-Za-z'-]* artifact creature) tokens, "
+    r"where X is the number of (?P<subject>nonartifact creatures) destroyed this way\.$", re.I,
 )
 
 
@@ -53,6 +59,8 @@ def _literal_followup(text):
     if match := _PREFIXED_TOKEN.search(text):
         body = match["effect"]
         return match, body[0].upper() + body[1:] + "."
+    if (match := _COUNTED_TOKEN.search(text)) and text[:match.start()].casefold() == "destroy all creatures. ":
+        return match, "Create a " + match["token"] + " token."
     return None
 
 
@@ -431,6 +439,40 @@ def _destroy_subtype_toughness_life(text, *, compile_literal):
     )
 
 
+_DESTROY_SUBTYPE_EXILE = re.compile(
+    r"(?P<destroy>destroy target(?: attacking)? creature\.) "
+    r"if that creature is (?:a|an) (?P<subtype>[A-Za-z][A-Za-z'-]*), exile it instead\.",
+    re.IGNORECASE,
+)
+
+
+def _destroy_subtype_exile(text, *, compile_literal):
+    match = _DESTROY_SUBTYPE_EXILE.fullmatch(" ".join(text.split()))
+    if match is None:
+        return None
+    from ..rules.destruction_result_model import (
+        CONDITIONAL_SUBTYPE_EXILE_TEMPLATE,
+        ConditionalSubtypeExile,
+        conditional_subtype_exile_dependencies,
+    )
+
+    _, destroy, schema, mechanics = compile_literal(match["destroy"])
+    if destroy != ({"op": "destroy", "card": "$target.0"},) or schema is None:
+        return None
+    try:
+        followup = ConditionalSubtypeExile(subtype=match["subtype"])
+        effect = followup.effect()
+        conditional_subtype_exile_dependencies(effect, schema)
+    except (TypeError, ValueError):
+        return None
+    return (
+        CONDITIONAL_SUBTYPE_EXILE_TEMPLATE,
+        (effect,),
+        schema,
+        tuple(dict.fromkeys((*mechanics, "exile"))),
+    )
+
+
 def destruction_followup_template(text, *, compile_literal, source_name=""):
     from ..native_rules import native
 
@@ -458,6 +500,8 @@ def destruction_followup_template(text, *, compile_literal, source_name=""):
         return other_died
     if subtype_life := _destroy_subtype_toughness_life(normalized, compile_literal=compile_literal):
         return subtype_life
+    if subtype_exile := _destroy_subtype_exile(normalized, compile_literal=compile_literal):
+        return subtype_exile
     if life := affected_artifact_life_template(normalized):
         return life
     if copies := _destroyed_creature_half_copy_template(normalized, compile_literal=compile_literal):
@@ -500,6 +544,9 @@ def destruction_followup_template(text, *, compile_literal, source_name=""):
             followup = _controller_token_followup(
                 effects[0], effects[1], subject=subject, target_schema=target_schema,
             )
+        elif subject == "nonartifact creatures":
+            followup = DestructionFollowup(NONARTIFACT_CREATURES_SCOPE, effects[1])
+            followup.validate_destruction_set(AffectedPermanentSetSpec.from_dict(effects[0]["set"]))
         else:
             followup = DestructionFollowup(
                 AffectedPermanentSetSpec(
@@ -511,7 +558,7 @@ def destruction_followup_template(text, *, compile_literal, source_name=""):
                 ),
                 effects[1],
             )
-    except (TypeError, ValueError):
+    except (KeyError, TypeError, ValueError):
         return None
     markers = tuple(
         mechanic for mechanic in mechanics

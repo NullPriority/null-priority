@@ -17,6 +17,7 @@ from scripts.build_test_database import build_fixture_database
 from test_qualified_zone_event_queries import query_record
 import test_bound_effect_programs as witnesses
 from native_database_fixture import native_database_teardown, finish_bound_native_database
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 class HistoryEntryCounterCompilerTests(unittest.TestCase):
@@ -52,6 +53,7 @@ class HistoryEntryCounterCompilerTests(unittest.TestCase):
                 DynamicEntryCounterAmountSpec(source,calculation,minimum=minimum)
 
 
+@bind_witness_methods(witnesses.BoundEffectProgramRuntimeTests, "session", "add", "ready", "checkpoint", "resolve", "replay")
 class HistoryEntryCounterRuntimeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -59,12 +61,6 @@ class HistoryEntryCounterRuntimeTests(unittest.TestCase):
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/history-entry-counters.json'],path)
         finish_bound_native_database(cls, path, deck_name='History entry')
     tearDownClass = native_database_teardown()
-    session=witnesses.BoundEffectProgramRuntimeTests.session
-    add=witnesses.BoundEffectProgramRuntimeTests.add
-    ready=witnesses.BoundEffectProgramRuntimeTests.ready
-    checkpoint=witnesses.BoundEffectProgramRuntimeTests.checkpoint
-    resolve=witnesses.BoundEffectProgramRuntimeTests.resolve
-    replay=witnesses.BoundEffectProgramRuntimeTests.replay
 
     def test_actual_revolt_cast_uses_prior_departure_controller_and_replays(self):
         for controller,expected in (('A',2),('B',0)):

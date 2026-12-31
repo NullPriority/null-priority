@@ -10,11 +10,11 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT, keep_all, pass_current
-from quorune import CardDatabase, CommanderSession, GameConfig
+from quorune import CommanderSession, GameConfig
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash, checkpoint_envelope, replay_record
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.opponent_blight import (
     OPPONENT_BLIGHT_BATCH_KIND,
     OPPONENT_BLIGHT_CAPABILITY,
@@ -26,6 +26,11 @@ from quorune.rules.opponent_blight import (
 from quorune.semantic_choices.apnap_commit import APNAP_OBJECT_COMMIT_OPERATION, ApnapObjectCommitHandler
 from quorune.semantic_choices.intent_replacement import semantic_intent_identity, validate_semantic_intent_identity
 from quorune.semantic_choices.model import SemanticChoiceError
+from engine_advance_support import (
+    clear_engine_priority,
+    reset_session_checkpoint_and_logs,
+    set_phase_step,
+)
 
 
 SOURCE = "High Perfect Morcant"
@@ -96,12 +101,8 @@ class OpponentBlightTests(unittest.TestCase):
         )
         keep_all(game)
         engine = game.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        clear_engine_priority(engine)
+        set_phase_step(engine, 'A')
         engine.state.priority_passes = []
         return game
 
@@ -149,9 +150,7 @@ class OpponentBlightTests(unittest.TestCase):
         engine.state.players["A"].mana_pool["G"] = 1
         engine.state.priority_player = "A"
         engine._issue_priority("A", engine._priority_action_hints("A"))
-        game.initial_checkpoint = checkpoint_envelope(game.state)
-        game.commands.clear()
-        game.decisions.clear()
+        reset_session_checkpoint_and_logs(game, game.state, checkpoint_envelope)
         offered = next(row for row in engine._priority_action_hints("A")["actions"] if row.get("card") == elf.ref)
         accepted = game.act("pilot:A", {"action_id": offered["id"], "pay": "manual", "payment": {"G": 1}})
         self.assertTrue(accepted.ok, accepted.summary)

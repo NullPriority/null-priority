@@ -16,12 +16,15 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import hashlib
-import random
 from typing import Any, Mapping
 
-from ..characteristic_evaluation import type_parts
+from ..characteristic_evaluation import effective_type_line, type_parts
 from ..rules.p2_common import apnap_order
-from .context import SemanticNodeError
+from .context import (
+    SemanticNodeError,
+    shared_bind_versioned_actor_source,
+    shared_resolve_state_cards,
+)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -69,51 +72,51 @@ P2_B4_45_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
+from .state_access import current_turn_sequence as _current_turn_sequence
 
 
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
+from .card_lookup import card_by_ref as _card_by_ref
 
 
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
+from .card_lookup import card_by_object_id_or_ref as _card_by_object_id_or_ref
 
 
-from .semantic_runtime_helpers_01 import shared_card_controller_0e92d43a as _card_controller
+from .state_access import card_controller as _card_controller
 
 
-from .semantic_runtime_helpers_01 import shared_card_owner_b8fc6491 as _card_owner
+from .state_access import card_owner as _card_owner
 
 
-from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_battlefield
+from .state_access import on_battlefield as _on_battlefield
 
 
-from .semantic_runtime_helpers_02 import shared_in_library_320add69 as _in_library
+from .state_access import in_library as _in_library
 
 
-from .semantic_runtime_helpers_01 import shared_resolve_card_db_d6935d21 as _resolve_card_db
 
 
-from .semantic_runtime_helpers_02 import shared_lookup_card_record_f7917812 as _lookup_card_record
+from .card_type_queries import lookup_card_record_with_attr as _lookup_card_record
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    tl = getattr(card, "type_line", None)
-    if isinstance(tl, str) and tl:
-        return tl
-    annotations = getattr(card, "annotations", None)
-    if isinstance(annotations, Mapping):
-        ann_tl = annotations.get("type_line")
-        if isinstance(ann_tl, str) and ann_tl:
-            return ann_tl
-    rec = _lookup_card_record(host_or_query, card)
-    if rec is not None:
-        rec_tl = getattr(rec, "type_line", None)
-        if isinstance(rec_tl, str) and rec_tl:
-            return rec_tl
-    return ""
+    try:
+        return effective_type_line(host_or_query, card)
+    except KeyError:
+        # Library tests can carry synthetic cards with annotations/type_line
+        # and no backing catalog oracle_id.
+        val = getattr(card, "type_line", None)
+        if isinstance(val, str) and val:
+            return val
+        annotations = getattr(card, "annotations", None)
+        if isinstance(annotations, Mapping):
+            for key in ("effective_type_line", "type_line"):
+                ann_val = annotations.get(key)
+                if isinstance(ann_val, str) and ann_val:
+                    return ann_val
+        return ""
 
 
 def _is_instant_card(host_or_query: Any, card: Any) -> bool:
@@ -129,57 +132,67 @@ def _is_instant_card(host_or_query: Any, card: Any) -> bool:
 
 
 def _card_mana_value(host_or_query: Any, card: Any) -> int | None:
-    raw = getattr(card, "mana_value", None)
-    if raw is None:
-        annotations = getattr(card, "annotations", None)
-        if isinstance(annotations, Mapping):
-            raw = annotations.get("mana_value")
-            if raw is None:
-                raw = annotations.get("cmc")
-    if raw is None:
-        rec = _lookup_card_record(host_or_query, card)
-        if rec is not None:
-            raw = getattr(rec, "mana_value", None)
-    if raw is None:
+    if card is None:
         return None
-    if isinstance(raw, bool):
+
+    def _parse(raw: Any) -> int | None:
+        if raw is None or isinstance(raw, bool):
+            return None
+        if isinstance(raw, int):
+            return raw
+        if isinstance(raw, float):
+            return int(raw) if raw.is_integer() else None
+        s = str(raw).strip()
+        if s.isdigit():
+            return int(s)
+        try:
+            f = float(s)
+            if f.is_integer():
+                return int(f)
+        except ValueError:
+            pass
         return None
-    if isinstance(raw, int):
-        return raw
-    if isinstance(raw, float):
-        return int(raw) if raw.is_integer() else None
-    s = str(raw).strip()
-    if s.isdigit():
-        return int(s)
+
+    val = _parse(getattr(card, "mana_value", None))
+    if val is not None:
+        return val
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        for key in ("mana_value", "cmc"):
+            val = _parse(ann.get(key))
+            if val is not None:
+                return val
     try:
-        f = float(s)
-        return int(f) if f.is_integer() else None
-    except ValueError:
-        return None
+        rec = _lookup_card_record(host_or_query, card)
+    except Exception:
+        rec = None
+    if rec is not None:
+        return _parse(getattr(rec, "mana_value", None))
+    return None
 
 
 def _card_keywords(host_or_query: Any, card: Any) -> frozenset[str]:
-    kws: set[str] = set()
-    raw = getattr(card, "keywords", None)
-    if raw is not None:
-        for k in raw:
-            kws.add(str(k).strip().lower())
-    annotations = getattr(card, "annotations", None)
-    if isinstance(annotations, Mapping):
-        ann_kws = annotations.get("keywords")
-        if isinstance(ann_kws, (list, tuple, set, frozenset)):
-            for k in ann_kws:
-                kws.add(str(k).strip().lower())
-        for flag in ("shroud", "hexproof", "protection_from_blue", "protection_from_sorceries"):
-            if annotations.get(flag) is True:
-                kws.add(flag.replace("_", " "))
+    if card is None:
+        return frozenset()
+    out: list[str] = []
+    def _extend(raw: Any) -> None:
+        if isinstance(raw, (list, tuple, set, frozenset)):
+            for k in raw:
+                if k is not None:
+                    s = str(k).strip().casefold()
+                    if s:
+                        out.append(s)
+    _extend(getattr(card, "keywords", None))
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        _extend(ann.get("keywords"))
+        for f in ("shroud", "hexproof", "protection_from_blue", "protection_from_sorceries"):
+            if ann.get(f) is True:
+                out.append(f.replace("_", " "))
     rec = _lookup_card_record(host_or_query, card)
     if rec is not None:
-        rec_kws = getattr(rec, "keywords", None)
-        if rec_kws is not None:
-            for k in rec_kws:
-                kws.add(str(k).strip().lower())
-    return frozenset(kws)
+        _extend(getattr(rec, "keywords", None))
+    return frozenset(out)
 
 
 def _is_targetable_by_blatant_thievery(
@@ -199,77 +212,61 @@ def _is_targetable_by_blatant_thievery(
     return True
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_bd992ab6 as _ensure_annotations_list
+from .state_mutators import ensure_annotations_list as _ensure_annotations_list
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_e1f1ea9e as _ensure_stats_list
+from .state_mutators import ensure_stats_list as _ensure_stats_list
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_card_annotations_dict_5ba8cda9 as _ensure_card_annotations_dict
+def _ensure_card_annotations_dict(card: Any) -> dict[str, Any]:
+    anns = getattr(card, "annotations", None)
+    if isinstance(anns, dict):
+        return anns
+    if anns is None:
+        created: dict[str, Any] = {}
+        setattr(card, "annotations", created)
+        return created
+    if isinstance(anns, Mapping):
+        created = dict(anns)
+        setattr(card, "annotations", created)
+        return created
+    return {}
 
 
-from .semantic_runtime_helpers_03 import shared_log_event_70ad093b as _log_event
-from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
+from .event_logging import log_event_main1 as _log_event
+from .effect_source_binding import shared_bind_actor_source_fields
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
+from .library_shuffle import shuffle_library_count
 
 
-def _move_card_to_hand(sink: Any, card: Any, owner: str) -> bool:
-    """Move ``card`` from library to ``owner``'s hand using ZoneTransitionOwner."""
-    state = _resolve_state(sink)
-    object_id = str(getattr(card, "object_id", "") or "")
-    if not object_id:
+def _move_card_to_hand(sink: Any, card: Any, actor: str) -> bool:
+    """Move ``card`` to its owner's hand using ``ZoneTransitionOwner``."""
+    if card is None:
         return False
-    try:
-        from ..zone_transitions import ZoneTransitionOwner
-
-        mover = ZoneTransitionOwner(sink)
-        mover.move_card(object_id, "hand")
-        return True
-    except Exception:
-        pass
-    # Fallback for minimal mock/test hosts without full ZoneTransitionOwner wiring.
-    old_zone = str(getattr(card, "zone", "") or "").lower()
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(owner)
-    if pstate is not None:
-        zones = getattr(pstate, "zones", None)
-        if isinstance(zones, dict):
-            src_zone = zones.get(old_zone)
-            if isinstance(src_zone, list):
-                src_zone[:] = [
-                    x for x in src_zone if x != object_id and x != getattr(card, "ref", None)
-                ]
-            hand = zones.get("hand")
-            if isinstance(hand, list) and object_id not in hand:
-                hand.append(object_id)
-    card.zone = "hand"
-    card.controller = owner
-    return True
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return False
+    owner_seat = _card_owner(card) or actor
+    return dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(oid, "hand", controller=owner_seat or None),
+    ).moved
 
 
 def _shuffle_library(sink: Any, player_id: str, turn_sequence: int) -> int:
     """Deterministically shuffle ``player_id``'s library (CR 701.20)."""
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(player_id)
-    if pstate is None:
-        return 0
-    zones = getattr(pstate, "zones", None)
-    if not isinstance(zones, dict):
-        return 0
-    library = zones.get("library")
-    if not isinstance(library, list):
-        return 0
-    if len(library) <= 1:
-        return len(library)
-    state_rng = getattr(state, "rng", None)
-    if state_rng is not None and hasattr(state_rng, "shuffle"):
-        state_rng.shuffle(library)
-        return len(library)
-    seed_material = f"{player_id}:{turn_sequence}:{','.join(str(x) for x in library)}"
-    digest = hashlib.sha256(seed_material.encode("utf-8")).digest()
-    rng = random.Random(int.from_bytes(digest[:8], "big"))
-    rng.shuffle(library)
-    return len(library)
+    def _seed(_s: Any, _st: Any, lib: list[Any]) -> int:
+        seed_material = f"{player_id}:{turn_sequence}:{','.join(str(x) for x in lib)}"
+        digest = hashlib.sha256(seed_material.encode("utf-8")).digest()
+        return int.from_bytes(digest[:8], "big")
+
+    return shuffle_library_count(
+        sink,
+        player_id,
+        seed_fn=_seed,
+        rng_source="state",
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -307,8 +304,7 @@ def legal_blatant_thievery_targets_by_opponent(
     controller: str,
 ) -> dict[str, tuple[str, ...]]:
     """Map each active opponent to the refs of legal targetable permanents they control."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     result: dict[str, tuple[str, ...]] = {}
     for opp in legal_blatant_thievery_opponents(state, controller):
         refs: list[str] = []
@@ -364,8 +360,7 @@ def legal_fireminds_foresight_targets_by_mv(
     controller: str,
 ) -> dict[int, tuple[str, ...]]:
     """Map mana values (3, 2, 1) to refs of matching instant cards in ``controller``'s library."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     grouped: dict[int, list[str]] = {3: [], 2: [], 1: []}
     for card in cards.values():
         if not _in_library(card):
@@ -423,10 +418,7 @@ def bind_p2_b4_45_effect(
     op = str(raw_effect.get("op") or "")
     if op not in P2_B4_45_OPS:
         return None
-    if raw_effect.get("p2_b4_45_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b4_45_version for {op}")
-
-    bound, controller, source_ref = shared_bind_actor_source_fields(host, item, raw_effect)
+    bound, controller, source_ref = shared_bind_versioned_actor_source(host, item, raw_effect, version_key="p2_b4_45_version", op=op, bind_fn=shared_bind_actor_source_fields)
 
     item_ctx = getattr(item, "context", None)
     if isinstance(item_ctx, Mapping):

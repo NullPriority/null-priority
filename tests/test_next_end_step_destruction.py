@@ -207,10 +207,9 @@ class NextEndStepDestructionTests(InheritedNativeFixture, unittest.TestCase):
             self.assertTrue(control["strict_capability_ready"], control["blockers"])
 
     def test_genuine_delayed_set_authority_withdrawal_denies_the_complete_original(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from scripts.update_capability_evidence import discover_tests
 
         raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
@@ -218,9 +217,7 @@ class NextEndStepDestructionTests(InheritedNativeFixture, unittest.TestCase):
         doc = deepcopy(raw)
         next(row for row in doc["capabilities"] if row["id"] == NEXT_END_STEP_DESTRUCTION_CAPABILITY).update(
             status="blocked", blockers=["Scoped next-end-step universal destruction withdrawal"])
-        registry = CapabilityRegistry(doc)
-        index = build_index(registry_value=doc, declaration_source=declarations, discovered_test_ids=known)
-        registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+        registry = build_verified_capability_registry(doc, declaration_source=declarations, discovered_test_ids=known)
         closure = registry.closure((NEXT_END_STEP_DESTRUCTION_CAPABILITY,), profile=PROFILE)
         self.assertIn("status:" + NEXT_END_STEP_DESTRUCTION_CAPABILITY + ":blocked", closure.blockers)
         self.assertFalse(any("unverified" in blocker for blocker in closure.blockers))

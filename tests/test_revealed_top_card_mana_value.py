@@ -14,6 +14,7 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.library_selection_capability_shapes import revealed_top_hand_life_effect
 from test_controller_creature_keyword_absence import register_card
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 CONFIDANT = "Dark Confidant"
@@ -279,9 +280,7 @@ class RevealedTopCardManaValueTests(InheritedNativeFixture, unittest.TestCase):
         action = self.action(game, "A", original)
         option, = (item for item in action["cost_options"] if "+offspring:" in item["id"])
         command = {"action_id": action["id"], "cost_option": option["id"], "pay": "auto"}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:C", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:C", command)
         cast = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertIsNone(self.resolve(game))
         copy, = (row for row in game.state.cards.values() if row.zone == "battlefield" and row.is_token

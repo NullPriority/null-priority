@@ -15,15 +15,12 @@ from ..rules.linked_exile_activations import (
 from ..rules.source_references import SourceReferenceSpec, source_self_permanent_type
 from ..semantic_runtime.linked_exile_activations import LinkedExileActivatedGrantHandler
 from .dependency_gate import explicit_capabilities_gate
+from .linked_exile_play_templates import _normalize as _normalized
 
 
 _TRIGGER = "exile up to one target card from a graveyard and create a food token."
 _STATIC = "foods you control have all activated abilities of all creature cards exiled with "
 _SELF_STATIC = " has all activated abilities of all creature cards exiled with "
-
-
-def _normalized(text):
-    return " ".join(text.replace("’", "'").casefold().split())
 
 
 def _source_matches(sources, text):
@@ -184,9 +181,7 @@ def _compile_links(faces, *, material_line_for, capability_registry, capability_
                                           capability_profile=capability_profile)
         if gate.blockers or gate.closure is None:
             return faces
-        by_id[node.node_id] = replace(node, capability_dependencies=gate.capabilities,
-                                      capability_closure=gate.closure.reachable, capability_profile=gate.closure.profile,
-                                      capability_fingerprint=gate.closure.fingerprint)
+        by_id[node.node_id] = replace(node, **gate.node_capabilities(closure_is_not_none=True))
     updated = []
     for origin in faces:
         consumed = _exclusive_reader_residuals(origin, readers)
@@ -233,8 +228,7 @@ def compile_linked_exile_activation_faces(faces, *, material_line_for, capabilit
                     )
                     if gate.closure and not gate.blockers:
                         marked = replace(producer, effects=({**producer.effects[0], "spell_pair": LINKED_SPELL_PAIR},),
-                                         capability_dependencies=gate.capabilities, capability_closure=gate.closure.reachable,
-                                         capability_profile=gate.closure.profile, capability_fingerprint=gate.closure.fingerprint)
+                                         **gate.node_capabilities(closure_is_not_none=True))
                         face = replace(face, nodes=tuple(marked if n is producer else n for n in face.nodes))
             updated.append(face)
     return tuple(updated)

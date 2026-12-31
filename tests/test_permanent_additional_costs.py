@@ -280,3 +280,290 @@ class PermanentAdditionalCostActionTests(unittest.TestCase):
         before=authoritative_state_hash(s.state)
         rejected=s.act('pilot:A',{'action_id':'cast:'+spell.ref,'pay':'auto'})
         self.assertFalse(rejected.ok);self.assertEqual(before,authoritative_state_hash(s.state))
+
+
+class OptionalCollectEvidenceAdditionalCostTests(unittest.TestCase):
+    _MKM_CARDS = (
+        ("Vitu-Ghazi Inspector", 6),
+        ("Crimestopper Sprite", 6),
+        ("Behind the Mask", 6),
+        ("Extract a Confession", 6),
+        ("Analyze the Pollen", 8),
+    )
+
+    def test_optional_collect_evidence_template_matches_all_five_mkm_cards_and_rejects_invalid_clauses(self):
+        from quorune.compiler.spell_additional_cost_nodes import (
+            optional_collect_evidence_additional_cost_template,
+        )
+        from quorune.rules.collect_evidence import (
+            OPTIONAL_COLLECT_EVIDENCE_CHOICE_FIELD,
+            OPTIONAL_COLLECT_EVIDENCE_COST_KIND,
+        )
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "collect_evidence.sqlite3"
+            build_fixture_database([ROOT / "tests/fixtures/permanent-additional-costs.json"], path)
+            with CardDatabase(path) as db:
+                registry = load_default_capability_registry()
+                for name, expected_minimum in self._MKM_CARDS:
+                    record = db.lookup(name)
+                    first_line = record.oracle_text.splitlines()[0]
+                    parsed = optional_collect_evidence_additional_cost_template(first_line)
+                    with self.subTest(name=name):
+                        self.assertIsNotNone(parsed)
+                        self.assertEqual(expected_minimum, parsed.minimum)
+                        self.assertEqual(
+                            "spell-additional-cost-optional-collect-evidence-v1",
+                            parsed.template_id,
+                        )
+                        descriptor = parsed.cost_schema["additional_costs"][0]
+                        self.assertEqual(OPTIONAL_COLLECT_EVIDENCE_COST_KIND, descriptor["kind"])
+                        self.assertTrue(descriptor["optional"])
+                        self.assertEqual(expected_minimum, descriptor["minimum"])
+                        self.assertEqual(
+                            OPTIONAL_COLLECT_EVIDENCE_CHOICE_FIELD,
+                            descriptor["choice_field"],
+                        )
+                        # Whole-card compilation must remain fail-closed until
+                        # conditional result effects/triggers and casting wiring exist.
+                        ir = compile_oracle_card(
+                            record,
+                            capability_registry=registry,
+                            capability_profile="commander_review",
+                        )
+                        self.assertNotEqual("exact", ir.status)
+                        self.assertTrue(ir.material_residuals)
+
+                    without_reminder = first_line.split(" (", 1)[0]
+                    parsed_plain = optional_collect_evidence_additional_cost_template(without_reminder)
+                    self.assertEqual(parsed, parsed_plain)
+
+        for invalid in (
+            "As an additional cost to cast this spell, you may collect evidence 0.",
+            "As an additional cost to cast this spell, you may collect evidence -3.",
+            "As an additional cost to cast this spell, you may collect evidence X.",
+            "As an additional cost to cast this spell, collect evidence 6.",
+            "As an additional cost to cast this spell, you may collect evidence 6. (Exile cards with total mana value 8 or greater from your graveyard.)",
+            "As an additional cost to cast this spell, you may collect evidence 6. Draw a card.",
+        ):
+            with self.subTest(invalid=invalid):
+                self.assertIsNone(optional_collect_evidence_additional_cost_template(invalid))
+
+    def test_optional_collect_evidence_spell_node_preserves_cost_and_fails_closed_on_unlowered_result(self):
+        from quorune.compiler.ir_model import SourceSpan
+        from quorune.compiler.spell_additional_cost_nodes import typed_additional_cost_spell_node
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "collect_evidence.sqlite3"
+            build_fixture_database([ROOT / "tests/fixtures/permanent-additional-costs.json"], path)
+            with CardDatabase(path) as db:
+                registry = load_default_capability_registry()
+                for name, expected_minimum in (
+                    ("Behind the Mask", 6),
+                    ("Extract a Confession", 6),
+                    ("Analyze the Pollen", 8),
+                ):
+                    record = db.lookup(name)
+                    lines = record.oracle_text.splitlines()
+                    rows = (
+                        (lines[0], lines[0], SourceSpan(0, len(lines[0]), 1)),
+                        (lines[1], lines[1], SourceSpan(len(lines[0]) + 1, len(record.oracle_text), 2)),
+                    )
+                    residuals = []
+                    node = typed_additional_cost_spell_node(
+                        node_id=f"{record.oracle_id}:n1",
+                        rows=rows,
+                        card_name=record.name,
+                        effect_template=lambda *_args, **_kwargs: (None, (), None, ()),
+                        trusted_mechanics=frozenset(),
+                        capability_registry=registry,
+                        capability_profile="commander_review",
+                        residuals=residuals,
+                    )
+                    with self.subTest(name=name):
+                        self.assertIsNotNone(node)
+                        self.assertFalse(node.exact)
+                        self.assertFalse(node.lowerable)
+                        self.assertEqual(expected_minimum, node.cost["additional_costs"][0]["minimum"])
+                        self.assertTrue(any(r.kind == "spell_effect" for r in residuals))
+
+    def test_optional_evidence_offer_handles_threshold_decline_privacy_rollback_and_replay(self):
+        from quorune.errors import GameRuleError
+        from quorune.model import GameState, StackItem
+        from quorune.rules.collect_evidence import (
+            EvidenceCost,
+            evidence_collected,
+            offer_optional_evidence,
+        )
+        from quorune.zone_transitions import ZoneTransitionOwner
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "collect_evidence_rt.sqlite3"
+            build_fixture_database(
+                [
+                    ROOT / "tests/fixtures/fixed-resolution-payment-cards.json",
+                    ROOT / "tests/fixtures/permanent-additional-costs.json",
+                ],
+                path,
+            )
+            with CardDatabase(path) as db:
+                deck = DeckDefinition(
+                    "Collect evidence deck",
+                    [
+                        DeckEntry("Generic Payment Commander", 1, "commander"),
+                        DeckEntry("Generic Payment Plains", 30),
+                    ],
+                    ["Generic Payment Commander"],
+                )
+                session = CommanderSession.create(
+                    db,
+                    {seat: deepcopy(deck) for seat in "ABCD"},
+                    first_player="A",
+                    seed=1180901,
+                    config=GameConfig(seed=1180901, auto_pass_empty_priority=False),
+                )
+                keep_all(session)
+                engine = session.engine
+
+                def add_card(name, ref, *, zone, owner="A"):
+                    record = db.lookup(name)
+                    card = CardInstance(
+                        object_id="ce:" + ref,
+                        ref=ref,
+                        oracle_id=record.oracle_id,
+                        printed_name=record.name,
+                        owner=owner,
+                        controller=owner,
+                        zone=zone,
+                        zone_timestamp=engine._next_zone_timestamp(),
+                        known_to=[owner] if zone in {"hand", "library"} else list(engine.seats),
+                        revealed_to=[] if zone in {"hand", "library"} else list(engine.seats),
+                    )
+                    engine.state.cards[card.object_id] = card
+                    if zone != "stack":
+                        engine.state.players[owner].zones[zone].append(card.object_id)
+                    return card
+
+                def make_spell(ref):
+                    card = add_card("Behind the Mask", ref, zone="stack")
+                    item = StackItem(
+                        stack_id="stack:" + ref,
+                        ref="sref:" + ref,
+                        kind="spell",
+                        controller="A",
+                        label="Behind the Mask",
+                        card_object_id=card.object_id,
+                    )
+                    engine.state.stack.append(item)
+                    return item
+
+                # Mana values: Extract a Confession (2) + Crimestopper Sprite (3) = 5 (< 6)
+                # Adding Vitu-Ghazi Inspector (2) reaches total MV 7 (>= 6, overpayment).
+                mv2 = add_card("Extract a Confession", "MV2", zone="graveyard")
+                mv3 = add_card("Crimestopper Sprite", "MV3", zone="graveyard")
+                other_gy = add_card("Vitu-Ghazi Inspector", "OTHER_GY", zone="graveyard", owner="B")
+                hand_card = add_card("Analyze the Pollen", "HAND", zone="hand")
+                cost = EvidenceCost(6, "additional:collect_evidence")
+                allow = lambda _card: True
+
+                # Negative control: MV 5 < 6 suppresses pay option, decline still succeeds.
+                unpayable_spell = make_spell("SPELL_LOW")
+                low_offer = offer_optional_evidence(engine, "A", cost, can_exile=allow, spell=unpayable_spell)
+                self.assertIsNotNone(low_offer)
+                self.assertFalse(low_offer.can_pay)
+                self.assertEqual({}, low_offer.choice_schema("B"))
+                self.assertFalse(low_offer.choice_schema("A")["can_collect_evidence"])
+                before_low = authoritative_state_hash(engine.state)
+                with self.assertRaises(GameRuleError):
+                    low_offer.submit(engine, "A", collect=True, refs=[mv2.ref, mv3.ref], can_exile=allow)
+                self.assertEqual(before_low, authoritative_state_hash(engine.state))
+                self.assertIsNone(low_offer.submit(engine, "A", collect=False, can_exile=allow))
+                self.assertFalse(evidence_collected(unpayable_spell, cost))
+                self.assertEqual(before_low, authoritative_state_hash(engine.state))
+
+                # Add MV 2 card to graveyard -> total MV 7 (>= 6).
+                mv2_extra = add_card("Vitu-Ghazi Inspector", "MV2_EXTRA", zone="graveyard")
+
+                # Optional decline with sufficient graveyard leaves cards untouched.
+                declined_spell = make_spell("SPELL_DECLINE")
+                decline_offer = offer_optional_evidence(engine, "A", cost, can_exile=allow, spell=declined_spell)
+                self.assertTrue(decline_offer.can_pay)
+                before_decline = authoritative_state_hash(engine.state)
+                with self.assertRaises(GameRuleError):
+                    decline_offer.submit(engine, "A", collect=False, refs=[mv2.ref], can_exile=allow)
+                self.assertIsNone(decline_offer.submit(engine, "A", collect=False, can_exile=allow))
+                self.assertFalse(evidence_collected(declined_spell, cost))
+                self.assertEqual(before_decline, authoritative_state_hash(engine.state))
+
+                # Wrong-zone, wrong-owner, duplicate, insufficient, and wrong-viewer controls.
+                paid_spell = make_spell("SPELL_PAID")
+                offer = offer_optional_evidence(engine, "A", cost, can_exile=allow, spell=paid_spell)
+                self.assertTrue(offer.can_pay)
+                for viewer in "BCD":
+                    self.assertEqual({}, offer.choice_schema(viewer))
+                before_paid = authoritative_state_hash(engine.state)
+                with self.assertRaises(GameRuleError):
+                    offer.submit(engine, "B", collect=True, refs=[mv2.ref, mv3.ref, mv2_extra.ref], can_exile=allow)
+                for bad_refs in (
+                    [mv2.ref, mv3.ref],  # MV 5 < 6
+                    [mv3.ref, mv3.ref],  # duplicate
+                    [other_gy.ref, mv3.ref],  # opponent's graveyard
+                    [hand_card.ref, mv3.ref],  # wrong zone (hand)
+                ):
+                    with self.subTest(bad_refs=bad_refs), self.assertRaises(GameRuleError):
+                        offer.submit(engine, "A", collect=True, refs=bad_refs, can_exile=allow)
+                self.assertEqual(before_paid, authoritative_state_hash(engine.state))
+
+                # Rollback on partial transition preserves hash and leaves receipt unbound.
+                real_move = ZoneTransitionOwner.move_cards_simultaneously
+
+                def partial_move(owner, changes, **kwargs):
+                    return real_move(owner, changes[:1], **kwargs)
+
+                with mock.patch.object(ZoneTransitionOwner, "move_cards_simultaneously", partial_move):
+                    with self.assertRaisesRegex(GameRuleError, "did not reach exile"):
+                        offer.submit(
+                            engine,
+                            "A",
+                            collect=True,
+                            refs=[mv2.ref, mv3.ref, mv2_extra.ref],
+                            can_exile=allow,
+                        )
+                self.assertEqual(before_paid, authoritative_state_hash(engine.state))
+                self.assertFalse(evidence_collected(paid_spell, cost))
+
+                # Positive legal payment (overpayment MV 7 >= 6) exiles simultaneously and binds receipt.
+                receipt = offer.submit(
+                    engine,
+                    "A",
+                    collect=True,
+                    refs=[mv2.ref, mv3.ref, mv2_extra.ref],
+                    can_exile=allow,
+                )
+                self.assertIsNotNone(receipt)
+                paid_spell = next(item for item in engine.state.stack if item.stack_id == paid_spell.stack_id)
+                self.assertTrue(receipt.matches(paid_spell))
+                self.assertTrue(evidence_collected(paid_spell, cost))
+                self.assertTrue(evidence_collected(replace(paid_spell, controller="C"), cost))
+                self.assertFalse(evidence_collected(declined_spell, cost))
+                self.assertEqual(
+                    {"exile"},
+                    {
+                        engine.state.cards[mv2.object_id].zone,
+                        engine.state.cards[mv3.object_id].zone,
+                        engine.state.cards[mv2_extra.object_id].zone,
+                    },
+                )
+                self.assertEqual("graveyard", engine.state.cards[other_gy.object_id].zone)
+                self.assertEqual("hand", engine.state.cards[hand_card.object_id].zone)
+                # Cannot re-offer payment on an already-paid spell.
+                self.assertIsNone(offer_optional_evidence(engine, "A", cost, can_exile=allow, spell=paid_spell))
+
+                # Checkpoint/replay round-trip preserves exact state hash and paid/declined link.
+                expected_hash = authoritative_state_hash(engine.state)
+                restored = GameState.from_dict(json.loads(json.dumps(engine.state.to_dict())))
+                self.assertEqual(expected_hash, authoritative_state_hash(restored))
+                restored_declined = next(item for item in restored.stack if item.stack_id == declined_spell.stack_id)
+                restored_paid = next(item for item in restored.stack if item.stack_id == paid_spell.stack_id)
+                self.assertFalse(evidence_collected(restored_declined, cost))
+                self.assertTrue(evidence_collected(restored_paid, cost))

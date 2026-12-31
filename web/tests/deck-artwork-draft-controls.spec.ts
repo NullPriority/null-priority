@@ -1,5 +1,6 @@
+import { allowArtwork } from "./support/personalModel";
 import { expect, test } from "@playwright/test";
-import type { CatalogDeckCard, WorkspaceDeck } from "../src/api";
+import type { CatalogDeckCard, WorkspaceDeck } from "../src/api.ts";
 
 test("@browser-lifecycle draft artwork controls require a save and open the exact owned face after reload", async ({ page }) => {
   const deckId = "4".repeat(32);
@@ -69,6 +70,7 @@ test("@browser-lifecycle draft artwork controls require a save and open the exac
     }
   });
 
+  await allowArtwork(page);
   await page.goto("/#/decks/new");
   png = await page.evaluate(() => {
     const canvas = document.createElement("canvas");

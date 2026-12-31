@@ -6,6 +6,7 @@ from collections.abc import Mapping
 
 from ..replacement.immutable import FrozenMap, thaw_value
 from .graveyard_card_targets import PublicGraveyardCardTargetKind, PublicGraveyardCardTargetSpec
+from .rdup_5_common import is_closed_native_program
 
 
 GRAVEYARD_EXILE_COPY_CAPABILITY = "continuous.resolution.graveyard_exile_self_copy"
@@ -83,11 +84,7 @@ def graveyard_exile_copy_runtime_dependencies(program):
 
 
 def is_closed_graveyard_exile_copy_program(program) -> bool:
-    try:
-        required = graveyard_exile_copy_runtime_dependencies(program)
-    except (TypeError, ValueError, KeyError):
-        return False
-    return bool(required) and set(required).issubset(program.capability_dependencies)
+    return is_closed_native_program(graveyard_exile_copy_runtime_dependencies, program)
 
 
 def graveyard_exile_copy_values(host, target, *, receiver, retained_ability) -> FrozenMap:

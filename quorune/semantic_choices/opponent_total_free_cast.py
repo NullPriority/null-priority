@@ -1,25 +1,24 @@
 """Resumable per-opponent top scan using committed public exile incarnations."""
-from collections.abc import Mapping
 from dataclasses import dataclass
 from ..discover_model import discover_zone_counter
 from ..mana_value_exile_model import ManaValueExileProgress
-from ..replacement.immutable import FrozenMap, thaw_value
 from ..rules.library_selection import LibrarySelectionObjectIdentity
 from ..rules.opponent_total_free_cast import (
     EXILE_CAPABILITY, EXILE_OPERATION, GRANT_FIELD, SCOPE, STEP_VERSION, VERSION, validate_scan_effect,
 )
 from ..semantic_runtime.zone_move_intent import ZoneMoveIntent
 from .mana_value_exile import _append_actual_exile
-from .model import AutoContinue, SemanticChoiceError, SemanticChoicePreparation
-from .model import automatic_preparation
+from .model import SemanticChoiceError
+from .model import shared_automatic_preparation
 
 
 def _auto(effect, follow=None, intents=()):
-    return automatic_preparation(
-        continuation_effect=FrozenMap(effect),
+    return shared_automatic_preparation(
+        effect,
+        'Continue opponent total-mana exile.',
         intents=tuple(intents),
-        reason='Continue opponent total-mana exile.',
-        prepend_effects=(FrozenMap(follow),) if follow is not None else (),
+        prepend_effects=(follow,) if follow is not None else (),
+        freeze_prepend=True,
     )
 
 

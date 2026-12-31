@@ -2,6 +2,8 @@ import type {Group} from "three";
 import type {Figure} from "../../motion/figureCatalog";
 import {enamel,gold,joint,Sculpt,shine,sides,silver,tau,type FigureDetail,type V} from "./sculpt";
 import {perform,type Rig} from "./motion";
+import {guideWrist} from "./motion/rig";
+import {ease} from "../atlas/ease.ts";
 
 // Most scenes use only the original skeleton. The four extensions below
 // inherit the moving bone's transform even as the neck or jaw turns.
@@ -58,7 +60,6 @@ export function buildCameo(root:Group,id:Figure,detail:FigureDetail){
   return set;
 }
 
-function ease(t:number){const v=Math.max(0,Math.min(1,t));return v*v*(3-2*v);}
 function eyes(rig:Rig,blink:number,focus=0){
   for(const eye of rig.eyes){
     if(eye.userData.closeLid){
@@ -112,7 +113,9 @@ export function playCameo(rig:Rig,t:number){
       for(const part of rig.stones){
         const side=part.userData.side;
         if(part.name==="satellite"){
-          part.position.set(side*.457*Math.cos(.33+turn),.417*Math.sin(.33+turn),-.168+.353*awake);
+          const crossing=Math.sin(.33+turn);
+          part.position.set(side*.457*Math.cos(.33+turn),.417*crossing,
+            -.168+awake*(.353+side*.096*crossing));
           part.rotation.z+=side*turn;
         }else if(part.name==="moonstone"){
           part.position.x+=side*.115*awake;
@@ -151,6 +154,7 @@ export function playCameo(rig:Rig,t:number){
       perform(rig,"hello",.312*lift);
       const hand=rig.arms.find(arm=>arm.s===1)!;
       hand.palm.rotation.z+=.386*charge*Math.sin(2*cycle);
+      if(charge>0)guideWrist(hand);
       hand.curl.rotation.x=.39*(1-lift)+lift*(1.13-1.1*charge);
       hand.flex?.(hand.curl.rotation.x);
       if(rig.spell){
@@ -235,7 +239,8 @@ export function playCameo(rig:Rig,t:number){
       for(const arm of rig.arms){
         const push=.5+.5*arm.s*Math.sin(3*cycle);
         arm.upper.rotation.x-=.321*push*awake;
-        arm.palm.rotation.x+=.861*awake;
+        arm.palm.rotation.x+=.57*awake;
+        guideWrist(arm);
         arm.curl.rotation.x+=1.12*push*awake;
         arm.flex?.(arm.curl.rotation.x);
       }

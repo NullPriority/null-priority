@@ -18,6 +18,7 @@ from quorune.rules.trigger_limits import (
     trigger_limit_capabilities,
 )
 from native_database_fixture import native_database_teardown
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 def source(*,counter=0,controller='A'):
@@ -67,6 +68,51 @@ class DepartureTriggerLimitOwnerTests(unittest.TestCase):
                 {**new,'source_scope':'current_object'},{**old,'source_scope':None},
                 {'schema_version':2,'kind':'once_per_turn'},{**new,'extra':0}):
             with self.subTest(bad=bad),self.assertRaises(ValueError):TriggerLimitSpec.from_dict(bad)
+
+    def test_optional_limit_schemas_match_runtime_and_preserve_departure_scope(self):
+        import json
+        from common import ROOT
+        from jsonschema import Draft202012Validator
+        from quorune.rules.trigger_limits import (
+            CAST_COLOR_LIFE_LIMIT_VERSION, OPTIONAL_RESULT_LIMIT_KIND, OPTIONAL_RESULT_LIMIT_CAPABILITY,
+        )
+        from quorune.rules.cast_spell_color_counters import LIFE_DEPENDENCIES
+
+        self.assertEqual(11, CAST_COLOR_LIFE_LIMIT_VERSION)
+        for name in ("semantic-program", "card-program-v2"):
+            document = json.loads((ROOT / "schemas" / f"{name}.schema.json").read_text(encoding="utf-8"))
+            runtime = document if name == "semantic-program" else document["$defs"]["runtime"]
+            validator = Draft202012Validator(runtime["properties"]["trigger_limit"])
+            for version in range(3, CAST_COLOR_LIFE_LIMIT_VERSION + 1):
+                with self.subTest(schema=name, version=version):
+                    value = {"schema_version": version, "kind": OPTIONAL_RESULT_LIMIT_KIND}
+                    validator.validate(value)
+                    self.assertEqual(value, TriggerLimitSpec.from_dict(value).to_dict())
+                    self.assertIn(OPTIONAL_RESULT_LIMIT_CAPABILITY, trigger_limit_capabilities(value))
+                    if version == CAST_COLOR_LIFE_LIMIT_VERSION:
+                        self.assertEqual((OPTIONAL_RESULT_LIMIT_CAPABILITY, *LIFE_DEPENDENCIES),
+                                         trigger_limit_capabilities(value))
+                    for change in ({"kind": "once_per_turn"}, {"source_scope": "event_incarnation"},
+                                   {"schema_version": True}, {"schema_version": 2}, {"schema_version": 12}):
+                        malformed = {**value, **change}
+                        self.assertFalse(validator.is_valid(malformed))
+                        with self.assertRaises(ValueError):
+                            TriggerLimitSpec.from_dict(malformed)
+
+    def test_cast_color_limit_rejects_an_unrelated_optional_life_program(self):
+        from quorune.rules.cast_spell_color_counters import life_limit
+
+        p = program(version=1, event="spell.cast")
+        p.trigger_limit = life_limit()
+        p.capability_dependencies = trigger_limit_capabilities(p.trigger_limit)
+        p.handlers = ()
+        p.requires_arbiter = False
+        p.cost_schema = p.target_schema = None
+        p.coverage = ()
+        p.effects = ({"op": "offer_optional_effect", "player": "$controller",
+                      "effects": [{"op": "life", "player": "$controller", "delta": 1}]},)
+        with self.assertRaises(ValueError):
+            validate_program_trigger_limit(p)
 
     def test_surviving_source_reads_both_event_time_and_current_usage_without_writes(self):
         live=source();snapshot=deepcopy(live);state=SimpleNamespace(cards={live.object_id:live},turn_sequence=7)
@@ -133,10 +179,8 @@ class DepartureTriggerLimitOwnerTests(unittest.TestCase):
         from common import ROOT
         from test_qualified_zone_event_queries import query_record
         from quorune.oracle_ir import compile_oracle_card
-        from quorune.rules.capabilities import CapabilityRegistry,load_default_capability_registry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from capability_evidence_support import build_verified_capability_registry
+        from quorune.rules.capabilities import load_default_capability_registry
         from quorune.card_programs.binding import bind_semantic_program_runtime
         registry=load_default_capability_registry()
         death=query_record('Whenever one or more other creatures die, draw a card. This ability triggers only once each turn.')
@@ -147,10 +191,7 @@ class DepartureTriggerLimitOwnerTests(unittest.TestCase):
         raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(row for row in raw['capabilities'] if row['id']==DEPARTURE_TRIGGER_LIMIT_CAPABILITY).update(
             status='blocked',blockers=['Departure incarnation authority withdrawn'])
-        blocked=CapabilityRegistry(raw)
-        index=build_index(registry_value=raw,declaration_source=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json'),
-            discovered_test_ids=set(discover_tests(ROOT).values()))
-        blocked.mark_evidence_verified(validate_capability_evidence_index(index,registry=blocked))
+        blocked = build_verified_capability_registry(raw)
         self.assertNotEqual('exact',compile_oracle_card(death,capability_registry=blocked,capability_profile='commander_review').status)
         self.assertEqual('exact',compile_oracle_card(counter,capability_registry=blocked,capability_profile='commander_review').status)
         from quorune.semantics import SemanticProgram
@@ -165,13 +206,9 @@ class DepartureTriggerLimitOwnerTests(unittest.TestCase):
         self.assertTrue(any(DEPARTURE_TRIGGER_LIMIT_CAPABILITY in row for row in bound['blockers']))
 
 
+@bind_witness_methods(witnesses.BoundEffectProgramRuntimeTests, "session", "add", "checkpoint", "replay", "resolve")
 class DepartureTriggerLimitNativeTests(unittest.TestCase):
     register_fixture_cards_on_add=True
-    session=witnesses.BoundEffectProgramRuntimeTests.session
-    add=witnesses.BoundEffectProgramRuntimeTests.add
-    checkpoint=witnesses.BoundEffectProgramRuntimeTests.checkpoint
-    replay=witnesses.BoundEffectProgramRuntimeTests.replay
-    resolve=witnesses.BoundEffectProgramRuntimeTests.resolve
 
     @classmethod
     def setUpClass(cls):

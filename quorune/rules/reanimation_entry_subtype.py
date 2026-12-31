@@ -10,6 +10,7 @@ from ..errors import GameRuleError
 from ..replacement.immutable import thaw_value
 from ..zone_transitions import ZoneTransitionOwner
 from .effect_shape_walkers import nested_effects
+from .rdup_5_common import controller_upkeep_condition
 
 
 FIELD = "reanimation_entry_subtype"
@@ -33,10 +34,7 @@ COLORED_DEPENDENCIES = (
     COLORED_CAPABILITY, "zone.reanimate.fixed_target", "target.revalidate_resolution",
     "zone.change.destination_replacement",
 )
-_UPKEEP = {"all": [
-    {"field": "player", "op": "eq", "value": "$source.controller"},
-    {"field": "step", "op": "eq", "value": "upkeep"},
-]}
+_UPKEEP = controller_upkeep_condition()
 _RUNTIME_FIELDS = {"_runtime_source", "_replacement_selections", "reason"}
 
 

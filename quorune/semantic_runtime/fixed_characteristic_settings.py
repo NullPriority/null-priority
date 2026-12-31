@@ -74,8 +74,40 @@ def slime_counter_creature_settings_descriptor():
     }
 
 
-def fixed_setting_modifier_node(modifier):
-    """Validate the shared closed modifier independently of its receiver scope."""
+def snow_supertype_setting_descriptor(kind):
+    """Add Snow only to the attached land or to all permanents with at least one ice counter."""
+    from ..compiler.continuous_templates import _attached_modifier
+
+    if kind == "attached":
+        predicate = ObjectQuerySpec(zones=("battlefield",), types_all=("land",))
+        controller = None
+    elif kind == "fixed_query":
+        predicate = ObjectQuerySpec(
+            zones=("battlefield",),
+            state_predicate=PermanentStatePredicateSpec(counter_name="ice", minimum_counter_count=1),
+        )
+        controller = "any"
+    else:
+        raise SemanticNodeError("Snow requires a supported live recipient")
+    modifier = _attached_modifier()
+    modifier["type_operations"] = [{"op": "add_types", "field": "supertypes", "values": ["Snow"]}]
+    return {
+        "handler_id": FIXED_SETTING_HANDLER_ID, "schema_version": 1, "event": "characteristics.evaluate",
+        "target": {"kind": kind, "controller": controller, "predicate": predicate.to_dict(), "exclude_source": False},
+        "modifier": modifier,
+    }
+
+
+def _is_snow_setting(descriptor):
+    from ..replacement.immutable import FrozenMap
+
+    if descriptor is None or descriptor["target"]["kind"] not in {"attached", "fixed_query"}:
+        return False
+    return FrozenMap(descriptor) == FrozenMap(snow_supertype_setting_descriptor(descriptor["target"]["kind"]))
+
+
+def fixed_setting_modifier_node(modifier, *, descriptor=None):
+    """Validate constant operations. Adding Snow also requires its complete recipient descriptor."""
     from ..creature_subtypes import canonical_creature_subtype,CREATURE_SUBTYPES
     from ..keyword_abilities import FIXED_CHARACTERISTIC_KEYWORDS
     allowed_types={'artifact','battle','creature','enchantment','land','planeswalker'}
@@ -90,8 +122,10 @@ def fixed_setting_modifier_node(modifier):
         values=tuple(operation.value)
         if operation.field=='card_types' and (operation.op!='add_types' or not set(v.lower() for v in values)<=allowed_types):
             raise SemanticNodeError("Fixed settings preserve card types when adding represented permanent types")
-        if operation.field=='supertypes' and (operation.op!='add_types' or set(v.lower() for v in values)!={'legendary'}):
-            raise SemanticNodeError("Fixed setting supertype operation is unsupported")
+        if operation.field == "supertypes":
+            legendary = operation.op == "add_types" and {v.lower() for v in values} == {"legendary"}
+            if not legendary and (not _is_snow_setting(descriptor) or descriptor["modifier"] != modifier):
+                raise SemanticNodeError("Fixed setting supertype operation is unsupported")
         if operation.field=='subtypes':
             if operation.op=='set_types' or any(canonical_creature_subtype(value) is None for value in values):
                 raise SemanticNodeError("Fixed settings modify canonical creature subtype sets")
@@ -161,7 +195,7 @@ class FixedCharacteristicSettingsHandler:
         if predicate.state_predicate is not None and predicate.state_predicate != PermanentStatePredicateSpec(counter_name='+1/+1',minimum_counter_count=1):
             from ..replacement.immutable import FrozenMap
 
-            if FrozenMap(descriptor) != FrozenMap(slime_counter_creature_settings_descriptor()):
+            if not _is_snow_setting(descriptor) and FrozenMap(descriptor) != FrozenMap(slime_counter_creature_settings_descriptor()):
                 raise SemanticNodeError("Fixed settings support only the named positive counter qualification")
         if target['kind'] == 'source':
             if target['controller'] is not None or target['exclude_source'] or predicate != ObjectQuerySpec(zones=('battlefield',)):
@@ -173,7 +207,7 @@ class FixedCharacteristicSettingsHandler:
                 raise SemanticNodeError("Attached settings require one ordinary permanent subject type")
         elif target["controller"] not in {"any", "source_controller", "source_opponents", "source_owner"}:
             raise SemanticNodeError("Fixed setting controller relation is unsupported")
-        node = fixed_setting_modifier_node(descriptor['modifier'])
+        node = fixed_setting_modifier_node(descriptor['modifier'], descriptor=descriptor)
         return target, predicate, node
 
     def lower(self, descriptor: Mapping[str, Any], context: ContinuousEffectSourceContext):

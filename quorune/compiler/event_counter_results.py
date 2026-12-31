@@ -16,6 +16,94 @@ PUBLIC_SOURCE_COUNTER_MECHANIC='fixed-public-event-source-counter'
 PUBLIC_TARGET_COUNTER_MECHANIC='fixed-public-event-target-counter'
 
 
+_SOURCE_ATTACK_GRANT = re.compile(
+    r"Whenever (?P<subject>.+?) attacks, put a \+1/\+1 counter on "
+    r"(?:him\. He|her\. She|it\. It) gains indestructible until end of turn\.", re.I,
+)
+_FIRST_DAMAGE_COUNTERS = re.compile(
+    r"Whenever (?P<subject>.+?) is dealt damage for the first time each turn, "
+    r"put that many \+1/\+1 counters on (?:him|her|it)\."
+    r"(?: \((?:He|She|It) must survive the damage to get the counters\.\))?", re.I,
+)
+
+
+def _death_counter_placement(text, **source):
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from ..rules import death_counter_shuffle as placement
+    from .gated_node import build_gated_triggered_node
+
+    guarded = text == (
+        "when this creature dies, if it had counters on it, put those counters on target creature you control."
+    )
+    if not guarded and text != "when this creature dies, put its counters on up to one target creature you control.":
+        return None
+    coverage = placement.GUARDED_PLACEMENT_COVERAGE if guarded else ()
+    return build_gated_triggered_node(
+        **source, event="creature.dies.self",
+        template_id=placement.GUARDED_PLACEMENT_TEMPLATE if guarded else placement.OPTIONAL_TARGET_TEMPLATE,
+        dependencies=(placement.GUARDED_PLACEMENT_DEPENDENCIES if guarded
+                      else placement.DEATH_COUNTER_PLACEMENT_DEPENDENCIES),
+        event_condition=placement.death_counter_condition() if guarded else None,
+        effects=placement.death_counter_placement_effects(),
+        target_schema=placement.death_counter_shuffle_target_schema(optional=not guarded),
+        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE, *coverage),
+        mechanics=("cr-603-handling-triggered-abilities",),
+        reason="Death counter placement requires the original counter snapshot and controlled creature target.",
+    )
+
+
+def source_counter_trigger_node(*, card_name, material_line, **source):
+    """Bind counter results to the attacking, damaged or dying source incarnation."""
+    text = material_line.casefold()
+    if "counter" not in text:
+        return None
+    if text.startswith("when this creature dies, "):
+        return _death_counter_placement(text, **source)
+    attack = _SOURCE_ATTACK_GRANT.fullmatch(material_line)
+    match = attack or _FIRST_DAMAGE_COUNTERS.fullmatch(material_line)
+    if not match:
+        return None
+    from ..rules.source_references import SourceReferenceSpec
+    from .gated_node import build_gated_triggered_node
+
+    if match["subject"].casefold() != "this creature" and not SourceReferenceSpec(card_name).matches(match["subject"]):
+        return None
+    if attack:
+        from .fixed_source_effect_sequences import fixed_source_effect_sequence_template
+        from ..rules.attack_event_results import SOURCE_ATTACK_COUNTER_TEMPLATE, source_attack_counter_dependencies
+
+        sequence = fixed_source_effect_sequence_template(
+            "Put a +1/+1 counter on this creature. It gains indestructible until end of turn.",
+            card_name=card_name, source_is_permanent=True,
+        )
+        if not sequence:
+            return None
+        owners = source_attack_counter_dependencies(sequence.effects, None, sequence.mechanic_ids)
+        if not owners:
+            return None
+        return build_gated_triggered_node(
+            **source, event="creature.attacks", template_id=SOURCE_ATTACK_COUNTER_TEMPLATE,
+            event_condition={"field": "card", "op": "eq", "value": "$source.ref"},
+            effects=sequence.effects, mechanics=("cr-603-handling-triggered-abilities", *sequence.mechanic_ids),
+            dependencies=owners,
+            reason="Attack rewards require counter placement followed by a temporary source keyword.",
+        )
+    from ..rules.received_damage_events import (
+        FIRST_DAMAGE_TEMPLATE, first_received_damage_condition, first_received_damage_counter,
+        first_received_damage_dependencies,
+    )
+    from ..received_damage_model import RECEIVED_DAMAGE_EVENT, RECEIVED_DAMAGE_MECHANIC
+
+    return build_gated_triggered_node(
+        **source, event=RECEIVED_DAMAGE_EVENT, template_id=FIRST_DAMAGE_TEMPLATE,
+        event_condition=first_received_damage_condition(), effects=(first_received_damage_counter(),),
+        mechanics=("cr-603-handling-triggered-abilities", RECEIVED_DAMAGE_MECHANIC, "cr-122-counters",
+                   "scalar-effect-amount", "declared-effect-amount"),
+        dependencies=first_received_damage_dependencies(),
+        reason="First damage counters require committed recipient history and the complete event amount.",
+    )
+
+
 def source_counter_keyword_result(binding, body, *, card_name, effect_template):
     if (binding.event.value, binding.active_zone, binding.variant) != (
         "counter.put", "battlefield", "counter_placement_one_or_more",
@@ -182,7 +270,8 @@ def public_event_target_counter_result(binding, body, *, effect_template, card_n
 def is_discard_batch_source_damage_body(body):
     if "deals that much damage" not in body.casefold():
         return False
-    from _quorune_rules_native import native_discard_batch_damage_text
+    from ..native_rules import native
+    native_discard_batch_damage_text = native.native_discard_batch_damage_text
 
     return native_discard_batch_damage_text(body)
 
@@ -240,9 +329,14 @@ def public_event_source_counter_result(binding, body, *, effect_template, card_n
             or effect.get('card') not in ('$source', '$source.zone_object')
             or type(effect.get('amount')) is not int or effect['amount'] < 1):
         return None
+    pinned = tuple({**child, 'card': '$source.zone_object'} if child is effect else child for child in compiled[1])
+    if binding.variant == "controller_copies_instant":
+        from ..rules.event_spell_copy import instant_copy_counter_result_is_closed
+
+        if binding.event.value != "spell.cast_or_copy" or not instant_copy_counter_result_is_closed(pinned):
+            return None
     return (compiled[0] if sequence else 'fixed-public-event-source-counter-v1',
-            tuple({**child, 'card': '$source.zone_object'} if child is effect else child for child in compiled[1]), None,
-            (*compiled[3], PUBLIC_SOURCE_COUNTER_MECHANIC)), True
+            pinned, None, (*compiled[3], PUBLIC_SOURCE_COUNTER_MECHANIC)), True
 
 
 def entry_event_counter_result(binding,body,*,effect_template,card_name):

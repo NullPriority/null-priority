@@ -69,7 +69,7 @@ def commit_single_zone_move(host, card, intent, *, types, tapped, selections, pr
 
 
 def _bottom_stage(query, stack_ref, controller, effect):
-    from _quorune_rules_native import owner_bottom_batch
+    from ..native_rules import native
 
     parent = query.stack_object(stack_ref)
     if parent is None or parent.controller != controller or parent.targets:
@@ -79,7 +79,7 @@ def _bottom_stage(query, stack_ref, controller, effect):
     pins = [(row.ref, row.logical_object_id, row.owner, row.token) for row in cards]
     answers = effect.get("orders", ())
     try:
-        pending, order = owner_bottom_batch(tuple(query.apnap_order), rows, answers)
+        pending, order = native.owner_bottom_batch(tuple(query.apnap_order), rows, answers)
     except (TypeError, ValueError) as exc:
         raise SemanticChoiceError(str(exc)) from exc
     state = FrozenMap({**owner_bottom_effect(), "stack": stack_ref, "pins": pins,
@@ -150,7 +150,7 @@ class OwnerBottomChoiceHandler:
         )
 
     def complete(self, continuation, response, query):
-        from _quorune_rules_native import owner_bottom_batch
+        from ..native_rules import native
 
         effect = continuation.effect
         parent, cards, pending, _, state = _bottom_stage(
@@ -162,7 +162,7 @@ class OwnerBottomChoiceHandler:
             raise SemanticChoiceError("Expected the current owner's exact ordering response")
         answers = (*state["orders"], tuple(response["cards"]))
         try:
-            remaining, order = owner_bottom_batch(
+            remaining, order = native.owner_bottom_batch(
                 tuple(query.apnap_order), [(row.owner, row.ref, row.token) for row in cards], answers,
             )
         except (TypeError, ValueError) as exc:

@@ -38,8 +38,7 @@ const sections = [
   ] },
 ];
 
-export function ProfileActivityView({ activity, checking, onCheckMore, collapsible = false }: {
-  collapsible?: boolean;
+export function ProfileActivityView({ activity, checking, onCheckMore }: {
   activity: ProfileActivity;
   checking?: boolean;
   onCheckMore?: () => void;
@@ -62,12 +61,17 @@ export function ProfileActivityView({ activity, checking, onCheckMore, collapsib
         </>}
       </div>
     </section>
-    <details className="profile-activity" open={!collapsible}>
-      <summary><span>Recorded activity</span>
-      <small>{number.format(analyzed_games)} completed {analyzed_games === 1 ? "game" : "games"} analyzed
-        {pending_games > 0 && " · " + number.format(pending_games) + " pending"}
-        {unavailable_games > 0 && " · " + number.format(unavailable_games) + " unavailable"}
-      </small></summary>
+    <section className="profile-activity" aria-labelledby="profile-activity-title">
+      <header>
+        <h3 id="profile-activity-title">Recorded activity</h3>
+        <span>{number.format(analyzed_games)} completed {analyzed_games === 1 ? "game" : "games"} analyzed
+          {pending_games > 0 && " · " + number.format(pending_games) + " pending"}
+          {unavailable_games > 0 && " · " + number.format(unavailable_games) + " unavailable"}
+        </span>
+        {pending_games > 0 && onCheckMore && <button type="button" className="secondary-button" disabled={checking} onClick={onCheckMore}>
+          {checking ? "Refreshing activity…" : "Refresh activity"}
+        </button>}
+      </header>
       {analyzed_games > 0 && <p>Available totals depend on the details in each analyzed game. Battle damage is listed separately.</p>}
       {analyzed_games === 0 ? <p>Activity appears after a completed game is analyzed.</p> : <div className="profile-stat-groups">
         {sections.map(({ title, stats }) => {
@@ -81,9 +85,6 @@ export function ProfileActivityView({ activity, checking, onCheckMore, collapsib
           </section>;
         })}
       </div>}
-      {pending_games > 0 && onCheckMore && <button type="button" className="secondary-button" disabled={checking} onClick={onCheckMore}>
-        {checking ? "Refreshing activity…" : "Refresh activity"}
-      </button>}
-    </details>
+    </section>
   </>;
 }

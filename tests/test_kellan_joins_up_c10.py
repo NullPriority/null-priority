@@ -1,29 +1,29 @@
 """Hand Plot keeps its exact incarnation, later-turn timing and private choice."""
-import json,tempfile,unittest
-from pathlib import Path
-from unittest.mock import patch
-from common import ROOT
+import json,unittest
+from fixture_db_support import (
+    assert_original_and_native_mutation_blocks,
+    setup_bound_fixture_class,
+)
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 class KellanJoinsUpC10Tests(InheritedNativeFixture,unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.temporary=tempfile.TemporaryDirectory();folder=Path(cls.temporary.name)
-        db=folder/'cards.sqlite3';build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
-            ROOT/'tests/fixtures/edhrec-c10-originals.json'],db);cls.db=CardDatabase(db);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('External Plot',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        setup_bound_fixture_class(
+            cls,
+            ("bound-effect-program-cards.json", "edhrec-c10-originals.json"),
+            deck_name="External Plot",
+        )
 
     def test_c293_original_and_native_plot_grammar_mutation(self):
-        record=self.db.lookup('Kellan Joins Up',fuzzy=False);opts={'capability_registry':self.registry,'capability_profile':'commander_review'}
-        ir=compile_oracle_card(record,**opts);self.assertEqual('exact',ir.status,ir.material_residuals)
-        with patch('quorune.rules.optional_hand_plot.native_optional_plot_hand_text',return_value=False):
-            self.assertNotEqual('exact',compile_oracle_card(record,**opts).status)
+        assert_original_and_native_mutation_blocks(
+            self,
+            self.db.lookup("Kellan Joins Up", fuzzy=False),
+            "quorune.rules.optional_hand_plot.native_optional_plot_hand_text",
+            compile_fn=compile_oracle_card,
+        )
 
     def test_c293_actual_plot_is_private_and_not_castable_this_turn(self):
         from quorune.cast_lifecycles import FIXED_ZONE_CAST_DESIGNATION_FIELD,fixed_zone_cast_designation

@@ -148,8 +148,17 @@ def _finish_preparation(
     committed_results: Mapping[int,Any],
 ) -> None:
     if preparation.auto_continue is not None:
-        from .manifest import commit_manifest_dread
-        commit_manifest_dread(host, continuation.effect)
+        from .manifest import SHUFFLED_PILE, commit_manifest_dread, commit_shuffled_pile
+        if (continuation.effect.get("op") == "manifest_card"
+                and continuation.effect.get("mode") == SHUFFLED_PILE):
+            if not commit_shuffled_pile(
+                host, continuation.effect, pointer=continuation.semantic_frame.instruction_pointer,
+                remaining=[thaw_value(value) for value in continuation.remaining],
+                destination=continuation.destination, note=continuation.note,
+            ):
+                return
+        else:
+            commit_manifest_dread(host, continuation.effect)
         host._continue_resolution(
             stack_ref=continuation.stack_ref,
             effects=[
@@ -173,10 +182,12 @@ def _finish_preparation(
 
     payload = preparation.request.payload()
     actions = ["choose"]
+    from .hidden_hand_guess import hidden_hand_guess_concession_offer
     from .planar_vote import concession_offer
     from ..rules.opponent_event_mana_payment import payment_concession_offer
 
     concession = (pile_concession_offer(host, continuation, actor)
+                  or hidden_hand_guess_concession_offer(host, continuation, actor)
                   or concession_offer(host, continuation, actor)
                   or fame_fortune_concession_offer(host, continuation, actor)
                   or payment_concession_offer(host, continuation, actor))
@@ -408,6 +419,9 @@ def resume_semantic_preparation(
             continuation.semantic_frame.to_dict(), item
         )
         actor = restored.semantic_choice_actor
+        from .engine_coordination import require_saved_trigger_choice
+
+        require_saved_trigger_choice(host, item, continuation, actor, registry=registry, handler=handler)
         preparation = _reprepare_saved_choice(host, item, actor, handler, continuation.effect)
         continue_semantic_preparation(
             host,

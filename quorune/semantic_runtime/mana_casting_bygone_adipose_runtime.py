@@ -23,7 +23,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from ..characteristic_evaluation import type_parts
+from ..characteristic_evaluation import effective_type_line, printed_type_line, type_parts
 from ..emerge_model import FixedManaEmergeSpec
 from ..entity_models import CardInstance, StackItem
 from ..replacement.immutable import FrozenMap
@@ -94,17 +94,20 @@ P2_B2_43_ORACLE_IDS: dict[str, str] = {
 # Internal helpers (aligned to real quorune.model.GameState / CardInstance)
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_card_record_3a375d06 as _card_record
+def _card_record(card_db: Any, card: Any) -> Any | None:
+    if card_db is None:
+        return None
+    oid = getattr(card, "oracle_id", None)
+    if not oid:
+        return None
+    try:
+        return card_db.by_oracle_id(oid)
+    except Exception:
+        return None
 
 
 def _card_type_line(card: Any, card_db: Any = None) -> str:
-    rec = _card_record(card_db, card)
-    if rec is not None and getattr(rec, "type_line", None):
-        return str(rec.type_line)
-    ann = getattr(card, "annotations", None) or {}
-    if isinstance(ann, Mapping) and ann.get("type_line"):
-        return str(ann["type_line"])
-    return str(getattr(card, "type_line", "") or "")
+    return printed_type_line(card_db, card) or effective_type_line(None, card)
 
 
 def _card_is_permanent_card(card: Any, card_db: Any = None) -> bool:
@@ -124,26 +127,25 @@ def _card_is_permanent_card(card: Any, card_db: Any = None) -> bool:
 
 
 def _card_is_creature(card: Any, card_db: Any = None) -> bool:
-    type_line = _card_type_line(card, card_db)
-    if type_line:
-        parsed = type_parts(type_line)
-        if "creature" in {t.casefold() for t in parsed[0]}:
-            return True
-    raw_types = getattr(card, "types", None)
-    if raw_types and "creature" in {str(t).strip().casefold() for t in raw_types}:
+    if card is None:
+        return False
+    tl = _card_type_line(card, card_db)
+    if tl and "creature" in type_parts(tl)[0]:
         return True
-    return False
+    raw_types = getattr(card, "types", None)
+    return bool(raw_types) and "creature" in {str(t).strip().casefold() for t in raw_types}
 
 
 def _card_mana_value(card: Any, card_db: Any = None) -> int:
-    rec = _card_record(card_db, card)
-    if rec is not None:
-        mv = getattr(rec, "mana_value", None)
-        if isinstance(mv, (int, float)) and not isinstance(mv, bool):
-            return max(0, int(mv))
-    ann = getattr(card, "annotations", None) or {}
-    if isinstance(ann, Mapping) and isinstance(ann.get("mana_value"), (int, float)):
-        return max(0, int(ann["mana_value"]))
+    if card is None:
+        return 0
+    ann = getattr(card, "annotations", None)
+    for obj in (_card_record(card_db, card), ann if isinstance(ann, Mapping) else None):
+        if obj is None:
+            continue
+        val = obj.get("mana_value") if isinstance(obj, Mapping) else getattr(obj, "mana_value", None)
+        if not isinstance(val, bool) and isinstance(val, (int, float)):
+            return max(0, int(val))
     return 0
 
 
@@ -155,15 +157,13 @@ def _card_toughness(card: Any, card_db: Any = None) -> int:
         except (TypeError, ValueError):
             pass
     rec = _card_record(card_db, card)
-    if rec is not None:
-        raw = getattr(rec, "toughness", None)
-        if isinstance(raw, int) and not isinstance(raw, bool):
-            return raw
-        if isinstance(raw, str):
-            try:
-                return int(raw.strip())
-            except ValueError:
-                return 0
+    raw = getattr(rec, "toughness", None) if rec is not None else None
+    if isinstance(raw, int) and not isinstance(raw, bool):
+        return raw
+    if isinstance(raw, str):
+        text = raw.strip()
+        if text.lstrip("-").isdigit():
+            return int(text)
     return 0
 
 
@@ -180,12 +180,17 @@ def _find_card_by_ref_or_id(state: Any, token: str) -> CardInstance | None:
 
 
 def _player_zone_list(state: Any, seat: str, zone: str) -> list[str]:
-    player = state.players.get(seat)
-    if player is None:
+    pstate = state.players.get(seat)
+    if pstate is None:
         return []
-    zones = getattr(player, "zones", None)
+    zones = getattr(pstate, "zones", None)
     if isinstance(zones, dict):
-        return zones.setdefault(zone, [])
+        z = zones.get(zone)
+        if isinstance(z, list):
+            return z
+        new_list: list[str] = []
+        zones[zone] = new_list
+        return new_list
     return []
 
 

@@ -41,7 +41,7 @@ def contribution_instruction(effect):
     return {key: value for key, value in effect.items() if key not in local}
 
 
-def contribution_position(effect, controller, seats, active):
+def contribution_position(effect, controller, seats, active, *, apnap):
     instruction = contribution_instruction(effect)
     validate_mana_contribution_draw(instruction, resolved=True)
     if instruction["player"] != controller:
@@ -50,7 +50,13 @@ def contribution_position(effect, controller, seats, active):
     if not isinstance(choices, (tuple, list)):
         raise ValueError("Mana contributions require an ordered journal")
     journal = tuple(ManaContribution.from_dict(row) for row in choices)
-    ordered = apnap_participants(seats, active, controller)
+    # Validate physical membership independently. Rotate the directed decision
+    # ring at the resolving spell's controller, not at the active player.
+    live = apnap_participants(seats, active, controller)
+    ring = tuple(apnap)
+    if len(ring) != len(live) or set(ring) != set(live) or controller not in live:
+        raise ValueError("Mana contributions require the complete live turn order")
+    ordered = apnap_participants(ring, ring, controller)
     if (len(journal) >= len(ordered)
             or tuple(row.player for row in journal) != ordered[:len(journal)]):
         raise ValueError("Mana contributions must follow the original controller's turn order")
@@ -80,7 +86,9 @@ def bind_mana_contribution_draw(host, item, effect):
         return effect, None
     if {_MAXIMUM, _CHOICES, _POOL_ROWS, MANA_PENDING} & set(effect):
         raise ValueError("A resolving contribution must get a new payment quote")
-    actor, journal, _ = contribution_position(effect, item.controller, host.seats, host.active_seats)
+    actor, journal, _ = contribution_position(
+        effect, item.controller, host.seats, host.active_seats, apnap=host.apnap_order(),
+    )
     pool = host._spendable_mana_pool(actor, None)
     return {
         **effect,
@@ -146,6 +154,7 @@ class ManaContributionDrawHandler:
         try:
             actor, journal, _ = contribution_position(
                 effect, context.stack_controller, context.query.seats, context.query.active_seats,
+                apnap=context.query.apnap_order,
             )
             maximum = require_payable_quote(effect)
         except (TypeError, ValueError) as exc:
@@ -172,6 +181,7 @@ class ManaContributionDrawHandler:
         try:
             actor, journal, ordered = contribution_position(
                 effect, continuation.semantic_frame.controller, query.seats, query.active_seats,
+                apnap=query.apnap_order,
             )
             maximum = require_payable_quote(effect)
         except (TypeError, ValueError) as exc:

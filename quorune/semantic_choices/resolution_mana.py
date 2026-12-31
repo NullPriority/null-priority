@@ -2,15 +2,19 @@ from __future__ import annotations
 
 """Fixed resolution output through the existing mana choice and intent owners."""
 
-from typing import Mapping
+from typing import Any, Callable, Mapping
 from ..resolution_mana_model import RETAINED_CHOICE_VERSION, ResolutionManaChoiceSpec, RetainedColorChoice
 from ..variable_resolution_mana_model import (
     OPTIONAL_TARGET_MANA_CHOICE_VERSION, VariableResolutionManaChoiceSpec, is_optional_target_mana_choice,
 )
 from ..replacement.immutable import FrozenMap
 from ..semantic_runtime.intents import AddManaIntent
-from .model import (ManaBundleChoice,ScalarChoice,SemanticChoiceError,SemanticChoiceRequest,
-    SemanticChoicePreparation,SemanticChoiceCompletion,AutoContinue)
+from .model import (
+    ManaBundleChoice,
+    ScalarChoice,
+    SemanticChoiceError,
+    SemanticChoiceCompletion,
+)
 from .model import automatic_preparation, requested_preparation
 
 
@@ -87,3 +91,60 @@ def complete_resolution_mana(continuation,response,query):
         retained_stack_ref=effect.get("_retained_stack"),
         spend_restriction=spec.spend_restriction if isinstance(spec, (ResolutionManaChoiceSpec, RetainedColorChoice)) else None)
         for color in colors if bundle.get(color,0)))
+
+
+def shared_row_mana_value_with_cmc(
+    row: Any,
+    *,
+    require_int_float: bool = False,
+    require_nonnegative: bool = False,
+    coerce_fallback: bool = False,
+    default: int | None = None,
+) -> int | None:
+    if coerce_fallback:
+        for attr in ("mana_value", "cmc"):
+            val = getattr(row, attr, None)
+            if val is not None:
+                try:
+                    return int(val)
+                except (TypeError, ValueError):
+                    pass
+        return default
+    raw = getattr(row, "mana_value", None)
+    if raw is None:
+        raw = getattr(row, "cmc", None)
+    if isinstance(raw, bool):
+        return default
+    if isinstance(raw, int):
+        return raw if (not require_nonnegative or raw >= 0) else default
+    if isinstance(raw, float) and (not require_int_float or raw.is_integer()):
+        val = int(raw)
+        return val if (not require_nonnegative or val >= 0) else default
+    return default
+
+
+def shared_resolve_mana_spent(
+    effect: Mapping[str, Any],
+    context: Any,
+    card_by_ref: Callable[[Any, str], Any],
+    *,
+    source_ref: str | None = None,
+    effect_keys: tuple[str, ...] = ("mana_spent_to_cast", "mana_spent", "total_mana_spent"),
+    annotation_keys: tuple[str, ...] = ("mana_spent_to_cast", "mana_spent", "total_mana_spent"),
+    x_base: int | None = None,
+) -> int:
+    for key in effect_keys:
+        raw = effect.get(key)
+        if raw is not None:
+            return max(0, int(raw))
+    if x_base is not None and "x_value" in effect and effect["x_value"] is not None:
+        return max(0, x_base + int(effect["x_value"]))
+    ref = str(effect.get("_source_ref") or "") if source_ref is None else source_ref
+    card = card_by_ref(context, ref)
+    if card is not None:
+        anns = getattr(card, "annotations", None)
+        if isinstance(anns, Mapping):
+            for key in annotation_keys:
+                if key in anns and anns[key] is not None:
+                    return max(0, int(anns[key]))
+    return 0

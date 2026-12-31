@@ -13,17 +13,38 @@ from .context import ReadOnlyHandlerContext, SemanticNodeError
 from .intents import IntentPlan, PayManaCostIntent, ZoneMoveIntent
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_2de45d10 as _card_by_object_id_or_ref
-from .semantic_runtime_helpers_01 import shared_card_record_for_1d70c5ca as _card_record_for
-from .semantic_runtime_helpers_02 import shared_card_type_line_fc3b17f2 as _card_type_line
-from .semantic_runtime_helpers_03 import shared_is_battlefield_creature_2713b122 as _is_battlefield_creature
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_09d7b894 as _ensure_stats_list
-from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
-from .semantic_runtime_helpers_02 import shared_move_card_to_zone_7d1a2196 as _move_card_to_zone
-from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
+from .state_access import resolve_state as _resolve_state
+from .state_access import current_turn_sequence_strict as _current_turn_sequence
+from .card_lookup import card_by_key_or_ref as _card_by_object_id_or_ref
+from .card_type_queries import card_record_for_oid_hasattr as _card_record_for
+from .card_type_queries import card_type_line_ordered
+def _card_type_line(host_or_query: Any, card: Any) -> str:
+    return card_type_line_ordered(host_or_query, card, steps=("ann", "rec"), record_for_fn=_card_record_for, require_card=True, require_str=True, require_strip=False)
+from .card_type_queries import is_battlefield_creature_unphased as _is_battlefield_creature
+from .state_mutators import ensure_stats_list_setdefault as _ensure_stats_list
+from .event_logging import log_sink_event as _log_event
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
+
+
+def _move_card_to_zone(
+    sink: Any,
+    card: Any,
+    destination: str,
+    dest_controller: str,
+) -> None:
+    oid = str(getattr(card, "object_id", ""))
+    if not oid:
+        return
+    dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
+            oid,
+            destination,
+            controller=dest_controller or None,
+        ),
+    )
+from .effect_source_binding import bind_controller_source_fields as _bind_source_fields
 
 
 # === p2_b2_02_runtime ===
@@ -242,7 +263,9 @@ def bind_p2_b2_02_effect(host: Any, item: Any, raw_effect: Mapping[str, Any]) ->
         }
 
     if op == NIPTON_LOTTERY_OP:
-        if item.kind not in {"spell", "spell_copy"}:
+        if type(raw_effect["p2_b2_02_version"]) is not int or set(raw_effect) != {"op", "p2_b2_02_version"}:
+            raise ValueError("The lottery takes no player, target, result or continuation")
+        if item.kind not in {"spell", "spell_copy"} or item.targets:
             raise ValueError("The Nipton Lottery requires a resolving spell")
         return {
             **dict(raw_effect),
@@ -460,6 +483,15 @@ class NiptonLotteryHandler:
         return IntentPlan(self.operation, self.handler_id, (intent,))
 
 
+def _lottery_creatures(sink):
+    # Both instructions use current characteristics, never target eligibility.
+    return tuple(
+        card for card in sink.state.cards.values()
+        if card.zone == "battlefield" and not card.phased_out
+        and "creature" in sink._effective_type_parts(card)[0]
+    )
+
+
 def execute_nipton_lottery_intent(sink: Any, intent: NiptonLotteryIntent) -> dict[str, Any]:
     """Choose a creature at random (untargeted), steal + untap + haste EOT, destroy all other creatures."""
     from ..continuous_effect_model import ContinuousEffectDuration, ContinuousOperation, Layer
@@ -473,13 +505,7 @@ def execute_nipton_lottery_intent(sink: Any, intent: NiptonLotteryIntent) -> dic
     if item.kind not in {"spell", "spell_copy"}:
         raise SemanticNodeError("The Nipton Lottery requires a resolving spell")
 
-    creatures = []
-    for card in sink.state.cards.values():
-        if card.zone != "battlefield" or card.phased_out:
-            continue
-        card_types, _subtypes, _supertypes = sink._effective_type_parts(card)
-        if "creature" in card_types:
-            creatures.append(card)
+    creatures = _lottery_creatures(sink)
     if not creatures:
         return {"chosen": None, "destroyed": []}
 
@@ -493,6 +519,7 @@ def execute_nipton_lottery_intent(sink: Any, intent: NiptonLotteryIntent) -> dic
     )
     chosen_id = picked[0]["object_id"]
     chosen = sink.state.cards[chosen_id]
+    original = chosen.logical_object_id
     sink._log(
         intent.actor,
         "permanent.random_choice",
@@ -515,7 +542,7 @@ def execute_nipton_lottery_intent(sink: Any, intent: NiptonLotteryIntent) -> dic
     )
 
     # 2. Untap it.
-    if chosen.zone == "battlefield" and not chosen.phased_out:
+    if chosen.logical_object_id == original and chosen.zone == "battlefield" and not chosen.phased_out:
         set_permanent_tapped(
             sink,
             chosen.ref,
@@ -526,7 +553,7 @@ def execute_nipton_lottery_intent(sink: Any, intent: NiptonLotteryIntent) -> dic
         )
 
     # 3. It gains haste until end of turn (Layer 6).
-    if chosen.zone == "battlefield" and not chosen.phased_out:
+    if chosen.logical_object_id == original and chosen.zone == "battlefield" and not chosen.phased_out:
         create_resolution_continuous_effect(
             sink,
             source=source,
@@ -545,13 +572,10 @@ def execute_nipton_lottery_intent(sink: Any, intent: NiptonLotteryIntent) -> dic
             changed_objects=[chosen.object_id],
         )
 
-    # 4. Then destroy all other creatures (respects indestructible / regeneration shields).
+    # CR 608.2c, 608.2h. Control and untapping can change the current set.
+    # Exclude only the selected incarnation from the simultaneous destruction.
     other_refs = sorted(
-        card.ref
-        for card in creatures
-        if card.object_id != chosen.object_id
-        and card.zone == "battlefield"
-        and not card.phased_out
+        card.ref for card in _lottery_creatures(sink) if card.logical_object_id != original
     )
     destroyed_refs: list[str] = []
     if other_refs:
@@ -898,31 +922,28 @@ def _is_goblin_or_orc_type_line(type_line: str) -> bool:
 
 
 def _has_keyword(host_or_query: Any, card: Any, keyword: str) -> bool:
-    target_kw = keyword.strip().lower()
-    if not target_kw or card is None:
+    if card is None:
         return False
-    temp_kws = getattr(card, "temporary_keywords", None) or ()
-    for kw in temp_kws:
-        if isinstance(kw, str) and kw.strip().lower() == target_kw:
-            return True
+    target = str(keyword).strip().lower()
+    if not target:
+        return False
+    raw = getattr(card, "temporary_keywords", None)
+    if isinstance(raw, (list, tuple, set, frozenset)) and any(str(k).strip().lower() == target for k in raw):
+        return True
     ann = getattr(card, "annotations", None)
     if isinstance(ann, Mapping):
-        ann_kws = ann.get("keywords") or ()
-        if isinstance(ann_kws, str):
-            if ann_kws.strip().lower() == target_kw:
-                return True
-        else:
-            for kw in ann_kws:
-                if isinstance(kw, str) and kw.strip().lower() == target_kw:
-                    return True
-        if ann.get(target_kw) is True:
+        if ann.get(target) is True:
+            return True
+        vals = ann.get("keywords")
+        if (isinstance(vals, str) and vals.strip().lower() == target) or (
+            isinstance(vals, (list, tuple, set, frozenset)) and any(str(k).strip().lower() == target for k in vals)
+        ):
             return True
     rec = _card_record_for(host_or_query, card)
     if rec is not None:
-        rec_kws = getattr(rec, "keywords", None) or ()
-        for kw in rec_kws:
-            if isinstance(kw, str) and kw.strip().lower() == target_kw:
-                return True
+        rk = getattr(rec, "keywords", None)
+        if isinstance(rk, (list, tuple, set, frozenset)) and any(str(k).strip().lower() == target for k in rk):
+            return True
     return False
 
 
@@ -935,13 +956,16 @@ def _has_keyword(host_or_query: Any, card: Any, keyword: str) -> bool:
 def _add_plus_one_counters(card: Any, count: int) -> int:
     if count <= 0:
         return int((getattr(card, "counters", None) or {}).get("+1/+1", 0))
+    if card is None:
+        return 0
     counters = getattr(card, "counters", None)
-    if counters is None or not isinstance(counters, dict):
-        counters = {}
-        setattr(card, "counters", counters)
-    new_total = int(counters.get("+1/+1", 0) or 0) + count
-    counters["+1/+1"] = new_total
-    return new_total
+    if isinstance(counters, dict):
+        new_total = int(counters.get("+1/+1", 0) or 0) + count
+        counters["+1/+1"] = new_total
+        return new_total
+    new_counters = {"+1/+1": count}
+    card.counters = new_counters
+    return count
 
 
 # ---------------------------------------------------------------------------

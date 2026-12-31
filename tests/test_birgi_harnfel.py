@@ -4,7 +4,6 @@ from dataclasses import replace
 import json
 import unittest
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
@@ -12,10 +11,10 @@ from quorune.deck import DeckDefinition, DeckEntry
 from quorune.mana_provenance import mana_provenance_lots
 from quorune.oracle_ir import compile_oracle_card
 from quorune.preflight import card_semantic_status, semantic_preflight
-from quorune.record import authoritative_state_hash
 from quorune.rules.boast_allowance import CAPABILITY as BOAST_CAPABILITY
 from quorune.rules.turn_retained_resolution_mana import CAPABILITY as MANA_CAPABILITY
 from quorune.semantics import SemanticRegistry
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 ORIGINAL = "Birgi, God of Storytelling // Harnfel, Horn of Bounty"
@@ -34,9 +33,7 @@ class BirgiHarnfelTests(InheritedNativeFixture, unittest.TestCase):
         result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
 
     def reject(self, game, seat, command):
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:" + seat, command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, command)
 
     def actions(self, game, seat="A"):
         self.priority(game, seat)

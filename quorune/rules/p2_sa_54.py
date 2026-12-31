@@ -43,7 +43,6 @@ from dataclasses import dataclass
 from ..errors import GameRuleError
 from .p2_common import (
     has_subtype,
-    normalize_tokens as _normalize_tokens,
     split_type_line as _split_type_line,
 )
 from .p2_common import (

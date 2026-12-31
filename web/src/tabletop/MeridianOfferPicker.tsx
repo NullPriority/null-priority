@@ -8,6 +8,7 @@ import styles from "./meridianOfferRail.module.css";
 
 type Gesture = { entry: HandFanEntry; pointer: number; x: number; y: number; drop: Props["onDrop"]; moved: boolean };
 type Props = {
+  enabled: boolean;
   groups: readonly { key: string; title: string; entries: readonly HandFanEntry[] }[];
   view: Pick<ProjectedView, "tokenArt">;
   onActivate: (entry: HandFanEntry) => void;
@@ -15,7 +16,7 @@ type Props = {
   close: () => void;
 };
 
-export function MeridianOfferPicker({ groups, view, onActivate, onDrop, close }: Props) {
+export function MeridianOfferPicker({ enabled, groups, view, onActivate, onDrop, close }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const gesture = useRef<Gesture>(undefined);
   const [drag, setDrag] = useState<Pick<Gesture, "entry" | "x" | "y">>();
@@ -23,6 +24,15 @@ export function MeridianOfferPicker({ groups, view, onActivate, onDrop, close }:
   useLayoutEffect(() => {
     dialog.current?.showModal();
   }, []);
+
+  useLayoutEffect(() => {
+    const active = gesture.current;
+    if (!active || (enabled && groups.some(group => group.entries.some(item =>
+      item.id === active.entry.id && item.zone === active.entry.zone && item.playable)))) return;
+    gesture.current = undefined;
+    setDrag(undefined);
+    if (!dialog.current?.open) dialog.current?.showModal();
+  }, [groups, enabled]);
 
   const move = useEffectEvent((event: globalThis.PointerEvent) => {
     const active = gesture.current;
@@ -60,7 +70,7 @@ export function MeridianOfferPicker({ groups, view, onActivate, onDrop, close }:
   }, []);
 
   function prepare(event: PointerEvent, entry: HandFanEntry) {
-    if (event.button !== 0 || !event.isPrimary) return;
+    if (!enabled || !entry.playable || event.button !== 0 || !event.isPrimary) return;
     gesture.current = { entry, pointer: event.pointerId, x: event.clientX, y: event.clientY, drop: onDrop, moved: false };
   }
 
@@ -73,6 +83,8 @@ export function MeridianOfferPicker({ groups, view, onActivate, onDrop, close }:
           <h3>{group.title}</h3>
           <div className={styles.pickerCards}>
             {group.entries.map(entry => <button type="button" key={entry.id} onPointerDown={event => prepare(event, entry)}
+              data-playable={enabled && entry.playable || undefined}
+              aria-description={!enabled || !entry.playable ? "Inspect only. No action available." : undefined}
               aria-label={entry.name} onClick={() => { close(); onActivate(entry); }}>
               <span className={styles.pickerPortrait}>
                 <CardArtworkThumbnail value={entry.card} size="normal" view={view} className={styles.art} />

@@ -38,15 +38,20 @@ from ..semantic_runtime.mana_casting_06_runtime import (
     legal_tapped_opponent_creatures,
     legal_waterbend_helpers,
 )
-from .model import prepare_choice_request
 from .model import (
     ObjectChoice,
+    ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    capability_choice_context,
+    intent_completion,
+    prepare_choice_request,
 )
-from .semantic_choice_helpers_01 import shared_extract_str_01e289f5 as _extract_str
+from .response_extraction import shared_extract_scalar_for_keys, shared_extract_str_01e289f5 as _extract_str
+from .response_ref_lists import shared_extract_validated_ref_list
 from ..semantic_runtime.mana_casting_tenacious_brazen_runtime import (
     BRAZEN_BLADEMASTER_CAPABILITY,
     BRAZEN_BLADEMASTER_CHOICE_RESOLVE,
@@ -77,34 +82,17 @@ from ..semantic_runtime.mana_casting_tenacious_brazen_runtime import (
     can_cast_tenacious_underdog_with_blitz,
     count_controlled_artifacts,
 )
-from .model import (
-    ScalarChoice,
-)
-from .model import automatic_preparation, intent_completion
-from .model import capability_choice_context
 
 
 # === p2_b5_54_choices ===
 def _extract_refs(response: Any, *field_names: str) -> tuple[str, ...]:
-    if response is None:
-        return ()
-    if isinstance(response, str):
-        return (response,) if response else ()
-    if isinstance(response, (list, tuple)):
-        return tuple(str(x) for x in response if x)
-    if isinstance(response, Mapping):
-        for key in field_names:
-            if key in response:
-                val = response[key]
-                if val is None:
-                    return ()
-                if isinstance(val, str):
-                    return (val,) if val else ()
-                if isinstance(val, (list, tuple)):
-                    return tuple(str(x) for x in val if x)
-                return (str(val),)
-        return ()
-    raise SemanticChoiceError(f"Unsupported choice response: {type(response).__name__}")
+    if not field_names:
+        if isinstance(response, Mapping):
+            return ()
+        return shared_extract_validated_ref_list(response, "", source_mode="mapping_keys", allow_scalar_fallback=True)
+    return shared_extract_validated_ref_list(
+        response, field_names[0], fallback_keys=field_names[1:], source_mode="mapping_keys", allow_scalar_fallback=True
+    )
 
 
 def _parse_int(value: Any, *, label: str, default: int = 0) -> int:
@@ -1078,13 +1066,7 @@ P2_B5_54_CHOICE_HANDLERS = (
 
 # === p2_b6_14_choices ===
 def _extract_scalar(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, Mapping):
-        for key in (field_name, "action", "choice", "value", "decision"):
-            if key in response and isinstance(response[key], str):
-                return response[key]
-    raise SemanticChoiceError(f"Unsupported scalar response for {field_name}: {type(response).__name__}")
+    return shared_extract_scalar_for_keys(response, field_name, ('action', 'choice', 'value', 'decision'))
 
 
 def _prepare_blitz_choice(

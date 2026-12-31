@@ -1,11 +1,11 @@
 """Additive public departure-name facts with truthful unavailable legacy history."""
-from collections.abc import Mapping
 
 DEATH_RULES_NAMES_FIELD='departure_rules_names'
 
 
-from .death_history_name_model import (validate_event_rules_names, decode_event_rules_names,
-    validate_death_name_history, death_name_history_fields)
+from .death_history_name_model import (
+    validate_event_rules_names,
+)
 
 
 def capture_departure_rules_names(host,card,characteristics):

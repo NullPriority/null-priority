@@ -135,11 +135,22 @@ def cast_fact_result_is_fixed(effects: Any, mechanic_ids: Any, *, allow_fixed_da
         attributed.add('damage_fixed_set')
     if allow_targeted_damage_source:
         attributed.add('damage')
-    values = tuple(
-        {key: value for key, value in effect.items() if key != 'source'}
-        if effect.get('op') in attributed and effect.get('source') == '$source'
-        else effect for effect in effects
-    )
+    def _strip_source(effect):
+        if effect.get('op') in attributed and effect.get('source') == '$source':
+            return {key: value for key, value in effect.items() if key != 'source'}
+        if (
+            allow_targeted_damage_source
+            and effect.get('op') == 'create_damage_prevention_shield'
+            and effect.get('source') == '$source'
+            and effect.get('mode') == 'all'
+            and effect.get('damage_kind') == 'combat'
+            and effect.get('subject') == '*'
+            and effect.get('duration') == 'until_end_of_turn'
+            and effect.get('chosen_source') == '$target_group.target_1.0'
+        ):
+            return {key: value for key, value in effect.items() if key != 'source'}
+        return effect
+    values = tuple(_strip_source(effect) for effect in effects)
     return resolution_result_is_fixed(values, mechanic_ids)
 
 
@@ -184,7 +195,7 @@ def public_replacement_result_is_fixed(effects, mechanic_ids):
         return True
     values=tuple({key:value for key,value in effect.items() if key!='source'}
         if effect.get('op')=='place_counters' and effect.get('source')=='$source' else effect for effect in effects)
-    return cast_fact_result_is_fixed(values,mechanic_ids,allow_targeted_damage_source=True)
+    return cast_fact_result_is_fixed(values,mechanic_ids,allow_targeted_damage_source=True,allow_fixed_damage_source=True)
 
 
 def public_source_replacement_result_is_fixed(effects,mechanic_ids,*,source_binding='$source'):
@@ -194,7 +205,7 @@ def public_source_replacement_result_is_fixed(effects,mechanic_ids,*,source_bind
         {key: value for key, value in effect.items() if key != "source"}
         if effect.get("source") == source_binding and (
             effect.get("op") == "mana"
-            or effect.get("op") == "destroy_all" and effect.get("regeneration_prohibited") is True
+            or effect.get("op") == "destroy_all"
             or effect.get("op") == "create_damage_prevention_shield"
             and public_combat_prevention_replacement_side(effect, source_binding=source_binding) is not None
         ) else effect
@@ -522,13 +533,51 @@ def validate_upkeep_power_counter_stage(effect):
     return condition, (counter,)
 
 
-def validate_resolution_condition_instruction(
-    effect: Mapping[str, Any],
-    *,
-    resolved: bool = False,
-) -> tuple[FixedPublicStateConditionSpec | KickedCastCondition | ManaSpentCondition | DeclaredCastCostCondition | PaidSacrificeCharacteristicCondition | CastOriginCondition, tuple[Mapping[str, Any], ...]]:
-    if not isinstance(effect, Mapping):
-        raise ValueError("Resolution condition instructions require an object")
+def _fixed_set_destroy_result_is_fixed(effects, mechanic_ids, *, resolved: bool = False):
+    if len(effects) != 1 or set(mechanic_ids) != {"destroy", "destroy-fixed-set"} or len(mechanic_ids) != 2:
+        return False
+    child = effects[0]
+    if not isinstance(child, Mapping):
+        return False
+    source = child.get("source")
+    valid_source = (
+        type(source) is str and bool(source) and not source.startswith("$")
+        if resolved
+        else source == "$source"
+    )
+    set_spec = child.get("set")
+    return (
+        child.get("op") == "destroy_all"
+        and set(child) == {"op", "source", "set"}
+        and valid_source
+        and isinstance(set_spec, Mapping)
+        and set_spec.get("exclude_source") is False
+        and set_spec.get("target_controller") is None
+        and not _contains_derived_result_value(set_spec)
+    )
+
+
+def _fixed_set_damage_result_is_fixed(effects, mechanic_ids, *, resolved: bool = False):
+    if len(effects) != 1 or tuple(mechanic_ids) != ("cr-120-damage",):
+        return False
+    child = effects[0]
+    if not isinstance(child, Mapping):
+        return False
+    source = child.get("source")
+    valid_source = (
+        type(source) is str and bool(source) and not source.startswith("$")
+        if resolved
+        else source == "$source"
+    )
+    return (
+        child.get("op") == "damage_fixed_set"
+        and type(child.get("amount")) is int
+        and child["amount"] > 0
+        and valid_source
+    )
+
+
+def _validate_versioned_resolution_condition(effect: Mapping[str, Any]):
     if ORDERED_UPKEEP_POWER_COUNTER_FIELD in effect:
         return validate_upkeep_power_counter_stage(effect)
     from .temporary_all_blocker_model import BLOCKER_PROTECTION_CONDITION_VERSION
@@ -537,7 +586,6 @@ def validate_resolution_condition_instruction(
         from .temporary_all_blocker_model import validate_blocker_protection_condition
 
         return validate_blocker_protection_condition(effect)
-
     if effect.get("schema_version") == CONTROLLED_ARTIFACT_TAP_EXILE_VERSION:
         return _validate_controlled_artifact_tap_exile(effect)
     if is_other_blue_permanent_draw(effect):
@@ -550,6 +598,18 @@ def validate_resolution_condition_instruction(
         return condition, alternate
     if effect.get("schema_version") in CAST_ORIGIN_REPLACEMENT_VERSIONS:
         return validate_cast_origin_replacement(effect, bound=type(effect.get("cast_fact")) is bool)
+    return None
+
+
+def validate_resolution_condition_instruction(
+    effect: Mapping[str, Any],
+    *,
+    resolved: bool = False,
+) -> tuple[FixedPublicStateConditionSpec | KickedCastCondition | ManaSpentCondition | DeclaredCastCostCondition | PaidSacrificeCharacteristicCondition | CastOriginCondition, tuple[Mapping[str, Any], ...]]:
+    if not isinstance(effect, Mapping):
+        raise ValueError("Resolution condition instructions require an object")
+    if (versioned := _validate_versioned_resolution_condition(effect)) is not None:
+        return versioned
     if effect.get('schema_version') == 18:
         from .paid_alternative_cast_model import validate_paid_alternative_instruction
         return validate_paid_alternative_instruction(effect,allow_bound=True)
@@ -659,6 +719,8 @@ def validate_resolution_condition_instruction(
         and (
             spell_mastery_mana_result_is_fixed(condition, nested, effect["mechanic_ids"], player=effect["player"])
             or controller_damage_result_is_fixed(nested, effect["mechanic_ids"], player=effect["player"])
+            or _fixed_set_damage_result_is_fixed(nested, effect["mechanic_ids"], resolved=resolved)
+            or _fixed_set_destroy_result_is_fixed(nested, effect["mechanic_ids"], resolved=resolved)
         )
     ):
         raise ValueError("Derived or source-relative results require a separate binding and timing boundary")

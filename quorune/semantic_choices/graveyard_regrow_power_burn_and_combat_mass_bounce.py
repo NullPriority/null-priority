@@ -29,29 +29,21 @@ from .model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    choice_source_binding,
+    intent_completion,
 )
-from .model import automatic_preparation, intent_completion
-from .semantic_choice_helpers_01 import (
+from .response_extraction import (
+    shared_extract_flat_mapping_str,
     shared_extract_single_ref_da9b516e as _extract_single_ref,
 )
-from .model import choice_source_binding
 
 
 def _extract_scalar_token(response: Any, field_name: str) -> str:
-    if response is None:
-        return ""
-    if isinstance(response, Mapping):
-        raw = response.get(field_name)
-    else:
-        raw = response
-    if raw is None:
-        return ""
-    token = str(raw).strip()
-    if not token:
-        raise SemanticChoiceError(
-            f"{MORGUE_BURST_NAME}: empty {field_name} selection"
-        )
-    return token
+    return shared_extract_flat_mapping_str(
+        response, field_name, strip=True, allow_none_empty=True, allow_non_mapping=True, coerce_str=True,
+        empty_error=f"{MORGUE_BURST_NAME}: empty {{field}} selection",
+    )
 
 
 @dataclass(frozen=True)

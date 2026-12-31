@@ -15,7 +15,7 @@ from quorune.compiler.behold_cost_templates import fixed_behold_cost_leaf, witho
 from quorune.compiler.spell_additional_cost_templates import fixed_alternative_additional_cost_template
 from quorune.rules.casting_additional_cost_groups import FixedAlternativeAdditionalCost, fixed_alternative_additional_cost_node_capabilities, selected_zone_cost_payload_dependencies
 from quorune.rules.casting.behold_costs import behold_cost_candidates, behold_cost_selection, commit_behold_additional_costs
-from common import ROOT
+from common import ROOT, minimal_card_record
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -245,17 +245,60 @@ class FixedBeholdCostCompilerTests(unittest.TestCase):
                 bound=bind_card_program_runtime(program,capability_registry=self.registry,profile='commander_review')
                 self.assertTrue(bound['strict_capability_ready'],(card.name,bound['blockers']));self.assertEqual('capability_closed',bound['trust_basis'])
 
+    def test_mandatory_behold_exile_claims_only_its_exact_departure(self):
+        from capability_registry_support import registry_without_cap_transitive
+        from quorune.linked_ability_exile_model import LINKED_ABILITY_EXILE_CAPABILITY
+        from quorune.linked_exile_return_model import LINKED_EXILE_RETURN_OPERATION
+        from quorune.rules.behold_additional_cost import linked_behold_from_cost_schema
+        from quorune.rules.etb_hand_exile_until_ltb import TEMPLATE_LINKED_EXILE, TEMPLATE_LINKED_RETURN
+
+        price = "As an additional cost to cast this spell, behold a Dragon and exile it."
+        departure = "When this creature leaves the battlefield, return the exiled card to its owner's hand."
+        witness = minimal_card_record(
+            oracle_id="fixture:behold-exile-departure", name="Behold Exile Witness",
+            mana_cost="{3}{R}", mana_value=4, type_line="Creature — Dragon", power="2", toughness="2",
+            oracle_text=f"{price}\n{departure}",
+        )
+        profile = "commander_review"
+        ir = compile_oracle_card(witness, capability_registry=self.registry, capability_profile=profile)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        price_node, departure_node = ir.faces[0].nodes
+        self.assertEqual("linked-behold-source-departure-v1", departure_node.template_id)
+        self.assertEqual("permanent.leave.self", departure_node.event)
+        returning, = departure_node.effects
+        self.assertEqual(LINKED_EXILE_RETURN_OPERATION, returning["op"])
+        self.assertEqual(linked_behold_from_cost_schema(price_node.cost).linked_exile_pair,
+                         returning["binding_id"])
+
+        without_link = registry_without_cap_transitive(
+            ROOT/'quorune/rules/capability-registry.json', LINKED_ABILITY_EXILE_CAPABILITY,
+        )
+        blocked = compile_oracle_card(witness, capability_registry=without_link, capability_profile=profile)
+        self.assertEqual("partial", blocked.status)
+        self.assertEqual("linked-behold-source-departure-v1", blocked.faces[0].nodes[1].template_id)
+        self.assertIn(f"capability:missing:{LINKED_ABILITY_EXILE_CAPABILITY}",
+                      {blocker for residual in blocked.material_residuals for blocker in residual.blockers})
+
+        wrong_destination = replace(witness, oracle_text=f"{price}\n{departure.replace('hand.', 'graveyard.')}")
+        incomplete = compile_oracle_card(
+            wrong_destination, capability_registry=self.registry, capability_profile=profile,
+        )
+        self.assertNotEqual("exact", incomplete.status)
+        self.assertIsNone(linked_behold_from_cost_schema(incomplete.faces[0].nodes[0].cost))
+
+        entry = "When this creature enters, target opponent reveals their hand and you choose a nonland card from it. Exile that card."
+        hand_exile = replace(witness, oracle_text=f"{entry}\n{departure}")
+        legacy = compile_oracle_card(hand_exile, capability_registry=self.registry, capability_profile=profile)
+        self.assertEqual("exact", legacy.status, legacy.material_residuals)
+        self.assertEqual([TEMPLATE_LINKED_EXILE, TEMPLATE_LINKED_RETURN],
+                         [node.template_id for node in legacy.faces[0].nodes])
+
     def test_verified_behold_capability_withdrawal_blocks_originals_and_keeps_old_reveal(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from capability_evidence_support import build_verified_capability_registry
         from test_granted_skulk import record
         raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json');changed=deepcopy(raw)
         next(r for r in changed['capabilities'] if r['id']==BEHOLD_ADDITIONAL_COST_CAPABILITY).update(status='blocked',blockers=['Behold casting cost owner withdrawn'])
-        registry=CapabilityRegistry(changed);index=build_index(registry_value=changed,
-            declaration_source=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json'),discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+        registry = build_verified_capability_registry(changed)
         for name in NAMES:self.assertNotEqual('exact',compile_oracle_card(self.db.lookup(name),capability_registry=registry,capability_profile='commander_review').status)
         old='As an additional cost to cast this spell, reveal a Merfolk card from your hand or pay {3}.\nDraw a card.'
         self.assertEqual('exact',compile_oracle_card(record(old,'Sorcery'),capability_registry=registry,capability_profile='commander_review').status)

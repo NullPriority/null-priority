@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
-import type { GameLifecycle, PlayerInvitation, PodReadiness, Room } from "../src/api";
+import type { GameLifecycle, PlayerInvitation, PodReadiness, Room } from "../src/api.ts";
 
 const guestId = "1".repeat(32);
 const ownerId = "2".repeat(32);
@@ -136,11 +136,12 @@ test("pod readiness is explicit, clears in the seat picker, and keeps invitation
     await page.goto("/");
     await page.getByText("Invite an online player", { exact: true }).click();
     const picker = page.getByRole("list", { name: "Available players" });
-    const readyLabel = "Ready · Commander table · 75 min";
+    const readyLabel = "Available in app · Ready · Commander table · 75 min";
     await expect(picker.getByText(readyLabel, { exact: true })).toHaveCount(1);
     pickerUnavailable = true;
     await page.getByRole("button", { name: "Refresh available players" }).click();
     await expect(page.getByText("Couldn’t refresh available players.")).toBeVisible();
+    await expect(picker).toHaveCount(0);
     await expect(picker.getByText(readyLabel, { exact: true })).toHaveCount(0);
     pickerUnavailable = false;
     await page.getByRole("button", { name: "Refresh available players" }).click();
@@ -398,7 +399,7 @@ test("visible invitation polling respects privacy, retries, and the current view
   await page.goto("/");
   const inbox = page.getByRole("region", { name: "Table invitations" });
   const toast = page.getByRole("complementary", { name: "Table invitation notification" });
-  const availability = inbox.getByRole("checkbox", { name: "Available for invitations" });
+  const availability = inbox.getByRole("checkbox", { name: "Available for invitations in the app" });
   await expect.poll(() => posted[0]).toEqual({ available: true, allow_private_profile: false });
   await expect(availability).not.toBeChecked();
   await availability.check();
@@ -472,7 +473,7 @@ test("online guests can decline or accept a real host invitation", async ({ page
     await receiver.getByTestId("display-name").fill("Social online guest");
     await receiver.getByTestId("create-guest").click();
     const inbox = receiver.getByRole("region", { name: "Table invitations" });
-    await expect(inbox.getByRole("checkbox", { name: "Available for invitations" })).toBeChecked();
+    await expect(inbox.getByRole("checkbox", { name: "Available for invitations in the app" })).toBeChecked();
     const player = picker.getByRole("list", { name: "Available players" });
     await expect(player.getByText("Social online guest", { exact: true })).toHaveCount(1);
     const send = player.getByRole("button", { name: "Invite Social online guest", exact: true });
@@ -543,6 +544,7 @@ test("Meridian keeps one availability switch and still delivers pending invitati
 
   await page.goto("/tabletop");
   const availability = page.getByRole("switch", { name: "Available for invites" });
+  await expect(availability).toHaveAttribute("title", /In-app availability only/);
   const toast = page.getByRole("complementary", { name: "Table invitation notification" });
   await expect(availability).toHaveAttribute("aria-checked", "true");
   await expect.poll(() => presence[0]).toEqual({ available: true, allow_private_profile: false });

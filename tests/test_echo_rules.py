@@ -45,6 +45,10 @@ from quorune.rules.echo_capability_shapes import (
 from quorune.semantics import SemanticProgram
 from quorune.trigger_processing import collect_trigger_items
 from native_database_fixture import native_database_teardown
+from engine_advance_support import (
+    clear_engine_priority,
+    reset_session_checkpoint_and_logs,
+)
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -448,9 +452,7 @@ class EchoRuntimeTests(unittest.TestCase):
         self.assertEqual("battlefield", source.zone)
         self.assertEqual("B", source.controller)
 
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
+        clear_engine_priority(engine)
         source = self.add_echo_permanent(engine, ref="echo-returned")
         self.echo_program(engine, source)
         item = self.discover_upkeep(engine, "A")[0]
@@ -550,9 +552,7 @@ class EchoRuntimeTests(unittest.TestCase):
         item = self.discover_upkeep(engine, "A")[0]
         self.begin_echo_resolution(engine, item)
 
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         projector = StateProjector(self.db, engine.state)
         projected = projector._decision("pilot:A")
         self.assertIsNotNone(projected)

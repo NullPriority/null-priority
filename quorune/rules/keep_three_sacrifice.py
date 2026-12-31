@@ -3,6 +3,7 @@
 from collections.abc import Mapping
 
 from ..object_predicate import ObjectQuerySpec
+from .condition_schema_common import opponent_step_condition
 
 
 KEEP_THREE_SACRIFICE_FIELD = "keep_three_then_sacrifice"
@@ -13,10 +14,7 @@ KEEP_UP_TO_TWO_VARIANT = "opponent_end_step_keep_up_to_two_creatures"
 
 
 def opponent_end_step_retention_condition():
-    return {"all": [
-        {"field": "step", "op": "eq", "value": "end_step"},
-        {"field": "player", "op": "ne", "value": "$source.controller"},
-    ]}
+    return opponent_step_condition("end_step")
 
 
 def keep_up_to_two_sacrifice_effect(*, actor="$controller", player="$context.player"):

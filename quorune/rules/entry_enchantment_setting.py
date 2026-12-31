@@ -47,13 +47,16 @@ def enchantment_only_entry_characteristics(characteristics):
 
 
 def resolution_entry_type_characteristics(characteristics, setting):
-    from .borg_entry_setting import BorgEntrySetting, characteristics as borg_characteristics
+    from .borg_entry_setting import (
+        BorgEntrySetting, LibraryBorgEntrySetting, characteristics as borg_characteristics,
+    )
 
     from .artifact_entry import ArtifactSetting
     if isinstance(setting, ArtifactSetting):
-        from _quorune_rules_native import native_artifact_entry_line
+        from ..native_rules import native
+        native_artifact_entry_line = native.native_artifact_entry_line
         return {**characteristics, "type_line": native_artifact_entry_line(characteristics["type_line"])}
-    if isinstance(setting, BorgEntrySetting):
+    if isinstance(setting, (BorgEntrySetting, LibraryBorgEntrySetting)):
         return borg_characteristics(characteristics)
     if not isinstance(setting, (EntryEnchantmentSetting, EntryEnchantmentForm)):
         raise ValueError("A resolution entry requires a typed setting")
@@ -69,6 +72,10 @@ def entry_type_setting(event):
     if FIELD in payload:
         if ENTRY_ENCHANTMENT_FIELD in payload:
             raise ValueError("Conflicting entry type settings")
+        if isinstance(payload[FIELD], Mapping) and payload[FIELD].get("schema_version") == 2:
+            from .borg_entry_setting import library_entry_setting
+
+            return library_entry_setting(event)
         return BorgEntrySetting.from_dict(payload[FIELD])
     if ENTRY_ENCHANTMENT_FIELD in payload:
         return EntryEnchantmentSetting.from_dict(payload[ENTRY_ENCHANTMENT_FIELD])
@@ -115,7 +122,11 @@ def plan_resolution_entry_characteristics(plan, subtype, enchantment):
             from .artifact_entry import ArtifactSetting, plan_entry as plan_artifact
             if isinstance(enchantment, ArtifactSetting):
                 return plan_artifact(plan, enchantment)
-            from .borg_entry_setting import BorgEntrySetting,plan_entry as plan_borg_entry
+            from .borg_entry_setting import (
+                BorgEntrySetting, LibraryBorgEntrySetting, plan_entry as plan_borg_entry, plan_library_entry,
+            )
+            if isinstance(enchantment, LibraryBorgEntrySetting):
+                return plan_library_entry(plan, enchantment)
             plan = plan_borg_entry(plan,enchantment) if isinstance(enchantment,BorgEntrySetting) else with_resolution_entry_enchantment(plan, enchantment)
         except (ValueError, TypeError) as exc:
             raise GameRuleError(str(exc)) from exc

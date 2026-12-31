@@ -1,4 +1,5 @@
 import type { JsonValue } from "./generated/protocol";
+import { isJsonRecord } from "./jsonRecord.ts";
 import type { PublicActivitySource, PublicGameEvent } from "./api";
 import type { ProjectedView } from "./protocol";
 import { publicEventSummary } from "./tablePresentation.ts";
@@ -14,8 +15,8 @@ const activitySourceNames = {
 } satisfies Record<PublicActivitySource["kind"], string>;
 
 function activitySource(value: unknown): PublicActivitySource | undefined {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return;
-  const { v, kind, label } = value as Record<string, unknown>;
+  if (!isJsonRecord(value)) return;
+  const { v, kind, label } = value;
   if (v !== 1 || typeof kind !== "string" || !Object.hasOwn(activitySourceNames, kind)) return;
   if (label !== undefined && (typeof label !== "string" || !label.trim())) return;
   return { v: 1, kind: kind as PublicActivitySource["kind"], ...(typeof label === "string" ? { label } : {}) };
@@ -28,8 +29,8 @@ export function activitySourceLabel(event: ActivityEvent): string | undefined {
 
 export function recordedPublicEventSummary(event: PublicGameEvent) {
   return publicEventSummary(event, ref => {
-    const card = event.cards?.find(value => value && typeof value === "object" && !Array.isArray(value) && value.id === ref);
-    if (card && typeof card === "object" && !Array.isArray(card) && typeof card.n === "string" && card.n !== "?") return card.n;
+    const card = event.cards?.find(value => isJsonRecord(value) && value.id === ref);
+    if (isJsonRecord(card) && typeof card.n === "string" && card.n !== "?") return card.n;
   });
 }
 
@@ -56,7 +57,7 @@ export function activityTurns(
 ) {
   const counts = new Map<string, number>();
   for (const [seat, player] of Object.entries(players)) {
-    if (player && typeof player === "object" && !Array.isArray(player)
+    if (isJsonRecord(player)
       && typeof player.turns_begun === "number") counts.set(seat, player.turns_begun);
   }
   const starts = new Map<number, SeatTurn>();

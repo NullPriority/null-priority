@@ -27,9 +27,8 @@ from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, StackItem
+from quorune.model import CardInstance, StackItem
 from quorune.rules.capabilities import (
     CapabilityRegistry,
     read_capability_registry_document,
@@ -43,21 +42,16 @@ from quorune.semantic_choices.model import (
 from quorune.semantic_runtime.static_control_sigardian_undead_runtime import (
     P2_B4_10_CAPABILITIES,
     P2_B4_10_OPS,
-    SIGARDIAN_ZEALOT_CAPABILITY,
     SIGARDIAN_ZEALOT_EVENT,
     SIGARDIAN_ZEALOT_NAME,
     SIGARDIAN_ZEALOT_OP,
     SIGARDIAN_ZEALOT_ORACLE_ID,
-    UNDEAD_ALCHEMIST_COMBAT_MILL_CAPABILITY,
     UNDEAD_ALCHEMIST_COMBAT_MILL_EVENT,
-    UNDEAD_ALCHEMIST_COMBAT_MILL_OP,
-    UNDEAD_ALCHEMIST_EXILE_ZOMBIE_CAPABILITY,
     UNDEAD_ALCHEMIST_EXILE_ZOMBIE_EVENT,
     UNDEAD_ALCHEMIST_EXILE_ZOMBIE_OP,
     UNDEAD_ALCHEMIST_NAME,
     UNDEAD_ALCHEMIST_ORACLE_ID,
     SigardianZealotCombatIntent,
-    UndeadAlchemistCombatMillIntent,
     UndeadAlchemistExileZombieIntent,
     bind_p2_b4_10_effect,
     card_effective_power_p2_b4_10,
@@ -70,6 +64,8 @@ from quorune.semantic_runtime.static_control_sigardian_undead_runtime import (
     sigardian_zealot_eligible_creatures,
 )
 from quorune.semantics import SemanticRegistry
+from session_fixture_support import create_deck_spec_engine
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -111,36 +107,26 @@ def _build_engine(
     seats: tuple[str, ...] = ("A", "B"),
     seed: int = 130,
 ) -> CommanderEngine:
-    decks = {}
-    for seat in seats:
-        if seat == "A":
-            cmd_name, cmd_qty = SIGARDIAN_ZEALOT_NAME, 1
-            entries = (
-                DeckEntry(cmd_name, cmd_qty, "commander"),
-                DeckEntry(UNDEAD_ALCHEMIST_NAME, 1, "mainboard"),
-                DeckEntry("Walking Corpse", 1, "mainboard"),
-                DeckEntry("Gravecrawler", 1, "mainboard"),
-                DeckEntry("Grizzly Bears", 1, "mainboard"),
-                DeckEntry("Craw Wurm", 1, "mainboard"),
-                DeckEntry("Forest", 50, "mainboard"),
-                DeckEntry("Island", 44, "mainboard"),
+    specs = [
+        (
+            seat,
+            f"Deck {seat}",
+            SIGARDIAN_ZEALOT_NAME if seat == "A" else "Isamaru, Hound of Konda",
+            (
+                (UNDEAD_ALCHEMIST_NAME, 1),
+                ("Walking Corpse", 1),
+                ("Gravecrawler", 1),
+                ("Grizzly Bears", 1),
+                ("Craw Wurm", 1),
+                ("Forest", 50),
+                ("Island", 44),
             )
-            decks[seat] = DeckDefinition(f"Deck {seat}", entries, (cmd_name,))
-        else:
-            cmd_name, cmd_qty = "Isamaru, Hound of Konda", 1
-            entries = (
-                DeckEntry(cmd_name, cmd_qty, "commander"),
-                DeckEntry("Grizzly Bears", 1, "mainboard"),
-                DeckEntry("Craw Wurm", 1, "mainboard"),
-                DeckEntry("Plains", 97, "mainboard"),
-            )
-            decks[seat] = DeckDefinition(f"Deck {seat}", entries, (cmd_name,))
-    return CommanderEngine.create(
-        db,
-        decks,
-        first_player=seats[0],
-        config=GameConfig(seed=seed),
-    )
+            if seat == "A"
+            else (("Grizzly Bears", 1), ("Craw Wurm", 1), ("Plains", 97)),
+        )
+        for seat in seats
+    ]
+    return create_deck_spec_engine(db, specs, seed=seed, first_player=seats[0])
 
 
 def _place_on_battlefield(
@@ -154,22 +140,18 @@ def _place_on_battlefield(
     controller: str | None = None,
     annotations: dict | None = None,
 ) -> CardInstance:
-    ctrl = controller or owner
-    card = CardInstance(
+    target = getattr(engine, "state", engine)
+    card = _build_card_instance(
         object_id=object_id,
         ref=ref,
         oracle_id=oracle_id,
         printed_name=name,
         owner=owner,
-        controller=ctrl,
+        controller=controller,
         zone="battlefield",
-        annotations=dict(annotations or {}),
+        annotations=annotations,
     )
-    engine.state.cards[object_id] = card
-    bf = engine.state.players[ctrl].zones["battlefield"]
-    if object_id not in bf:
-        bf.append(object_id)
-    return card
+    return place_zone_card(target, card, seat=card.controller, strict=True, dedup=True)
 
 
 def _place_in_zone(

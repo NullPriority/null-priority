@@ -27,21 +27,16 @@ from .model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    choice_source_binding,
+    intent_completion,
 )
-from .model import automatic_preparation, intent_completion
-from .semantic_choice_helpers_01 import (
+from .response_extraction import (
+    shared_extract_nonneg_int as _as_nonneg_int,
     shared_extract_str_01e289f5 as _extract_str,
 )
-from .model import choice_source_binding
 
 
-def _as_nonneg_int(val: Any, default: int = 0) -> int:
-    if isinstance(val, bool) or val is None:
-        return default
-    try:
-        return max(0, int(val))
-    except (TypeError, ValueError):
-        return default
 
 
 def _as_optional_int(val: Any) -> int | None:

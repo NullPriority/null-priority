@@ -4,6 +4,7 @@ from typing import Mapping
 """Closed controller-only Ascend instruction shape."""
 
 from ..city_blessing_model import CITYS_BLESSING_CAPABILITY
+from .rdup_5_common import is_closed_node_capabilities_program
 
 
 def ascend_spell_node_capabilities(*,effects,target_schema,mechanic_ids,**_unused):
@@ -13,8 +14,7 @@ def ascend_spell_node_capabilities(*,effects,target_schema,mechanic_ids,**_unuse
 
 
 def ascend_program_is_closed(program):
-    required=ascend_spell_node_capabilities(effects=program.effects,target_schema=program.target_schema,mechanic_ids=program.coverage)
-    return bool(required) and set(required).issubset(program.capability_dependencies)
+    return is_closed_node_capabilities_program(ascend_spell_node_capabilities, program)
 
 
 def city_activation_runtime_dependencies(program):

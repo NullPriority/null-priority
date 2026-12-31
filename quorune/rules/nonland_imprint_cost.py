@@ -7,6 +7,7 @@ from ..linked_exile_return_model import validate_linked_ability_binding
 from ..object_predicate import ObjectQuerySpec
 from ..replacement.immutable import FrozenMap
 from .effect_shape_walkers import nested_effects
+from .rdup_5_common import is_closed_native_program
 
 
 CHOICE = "choose_linked_nonland_imprint"
@@ -82,11 +83,7 @@ def nonland_imprint_cost_program_dependencies(program):
 
 
 def is_closed_nonland_imprint_cost_program(program):
-    try:
-        required = nonland_imprint_cost_program_dependencies(program)
-    except (TypeError, ValueError, KeyError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_native_program(nonland_imprint_cost_program_dependencies, program)
 
 
 def validate_nonland_imprint_cost_group(abilities):

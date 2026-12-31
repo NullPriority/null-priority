@@ -1,5 +1,4 @@
 from __future__ import annotations
-from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -7,6 +6,11 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
+from capability_registry_support import (
+    build_cap_entry,
+    build_registry_with_cap_entries,
+)
+from wire_assertion_support import assert_expected_node_capability_dependencies
 SPHINX_ACTIVATE_CAPS: tuple[str, ...] = (
     'activation.energy.fixed_payment',
     'activation.energy.pay_x_draw_x_cards',
@@ -85,7 +89,7 @@ TITANS_VANGUARD_DEPS: tuple[str, ...] = (
 )
 from quorune.errors import GameRuleError
 from quorune.oracle_ir import compile_oracle_card, generated_programs
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.p2_sa_68 import (
     ALREADY_EXACT_CARDS,
     CAPABILITY_SPHINX_ACTIVATE,
@@ -159,71 +163,38 @@ _NEW_CAPS: tuple[tuple[str, str, tuple[str, ...], tuple[str, ...]], ...] = (
 def _cap_entry(
     card_name: str, cap_id: str, deps: tuple[str, ...], rules: tuple[str, ...]
 ) -> dict[str, object]:
-    return {
-        "id": cap_id,
-        "version": 1,
-        "status": "trusted",
-        "official_rules": list(rules),
-        "supported_profiles": ["traditional", "commander_duel", "commander_review"],
-        "dependencies": list(deps),
-        "implementation_components": [
-            "quorune.compiler.p2_wire_sa_68",
-            "quorune.rules.p2_sa_68",
-        ],
-        "applicability": {
-            "summary": f"Dedicated p2-sa-68 lowering for {card_name}.",
-            "inputs": ["oracle text matching canonical p2-sa-68 clause"],
-            "outputs": ["exact non-lowerable OracleNode gated on capability closure"],
-            "exclusions": ["non-matching oracle text or untrusted capability"],
-        },
-        "required_evidence": [
-            "positive",
-            "negative",
-            "interaction",
-            "multiplayer",
-            "privacy",
-            "replay",
-        ],
-        "positive_tests": ["test_p2_wire_sa_68_all_cards_exact_with_caps"],
-        "negative_tests": ["test_p2_wire_sa_68_fail_closed_without_caps_or_none"],
-        "interaction_tests": ["test_p2_wire_sa_68_preserves_already_exact_nodes"],
-        "multiplayer_tests": ["test_p2_wire_sa_68_rulings_tempt_with_mayhem"],
-        "privacy_tests": ["test_p2_wire_sa_68_rulings_sunken_palace"],
-        "replay_tests": ["test_p2_wire_sa_68_generated_programs_returns_list"],
-        "blockers": [],
-        "dependency_fail_closed_status": "passed",
-        "dependency_fail_closed_rationale": "Verified by explicit_capabilities_gate in p2_wire_sa_68.",
-        "implementation_mutation_status": "killed",
-        "implementation_mutation_rationale": "Verified by fail-closed tests without capability.",
-    }
+    return build_cap_entry(
+        cap_id=cap_id,
+        official_rules=list(rules),
+        dependencies=list(deps),
+        implementation_components=[ "quorune.compiler.p2_wire_sa_68", "quorune.rules.p2_sa_68", ],
+        summary=f"Dedicated p2-sa-68 lowering for {card_name}.",
+        inputs=["oracle text matching canonical p2-sa-68 clause"],
+        outputs=["exact non-lowerable OracleNode gated on capability closure"],
+        exclusions=["non-matching oracle text or untrusted capability"],
+        positive_tests=["test_p2_wire_sa_68_all_cards_exact_with_caps"],
+        negative_tests=["test_p2_wire_sa_68_fail_closed_without_caps_or_none"],
+        interaction_tests=["test_p2_wire_sa_68_preserves_already_exact_nodes"],
+        multiplayer_tests=["test_p2_wire_sa_68_rulings_tempt_with_mayhem"],
+        privacy_tests=["test_p2_wire_sa_68_rulings_sunken_palace"],
+        replay_tests=["test_p2_wire_sa_68_generated_programs_returns_list"],
+        dependency_fail_closed_rationale="Verified by explicit_capabilities_gate in p2_wire_sa_68.",
+        implementation_mutation_rationale="Verified by fail-closed tests without capability.",
+        required_evidence=[ "positive", "negative", "interaction", "multiplayer", "privacy", "replay", ],
+    )
 
 
 def _registry_with_fragment_caps() -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    caps = list(raw["capabilities"])
-    existing_ids = {entry["id"] for entry in caps}
-    for card_name, cap_id, deps, rules in _NEW_CAPS:
-        if cap_id in existing_ids:
-            continue
-        caps.append(_cap_entry(card_name, cap_id, deps, rules))
-    raw["capabilities"] = caps
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
+    return build_registry_with_cap_entries(_DEFAULT_REGISTRY_PATH, _NEW_CAPS, _cap_entry)
 
 
 def _registry_without_cap(missing_cap: str) -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    caps = [entry for entry in raw["capabilities"] if entry["id"] != missing_cap]
-    existing_ids = {entry["id"] for entry in caps}
-    for card_name, cap_id, deps, rules in _NEW_CAPS:
-        if cap_id == missing_cap or cap_id in existing_ids:
-            continue
-        caps.append(_cap_entry(card_name, cap_id, deps, rules))
-    raw["capabilities"] = caps
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
+    return build_registry_with_cap_entries(
+        _DEFAULT_REGISTRY_PATH,
+        _NEW_CAPS,
+        _cap_entry,
+        missing_cap=missing_cap,
+    )
 
 
 class P2WireSA68Tests(unittest.TestCase):
@@ -260,15 +231,9 @@ class P2WireSA68Tests(unittest.TestCase):
             "Tempt with Mayhem": (0, TEMPT_WITH_MAYHEM_CAPS),
             "Titans' Vanguard": (1, TITANS_VANGUARD_CAPS),
         }
-        for name, (node_idx, caps) in expected_caps.items():
-            ir = self._compile(name, self.reg_with_caps)
-            face = ir.faces[0]
-            self.assertTrue(face.exact, f"{name} should be exact with fragment caps")
-            self.assertEqual(face.residuals, ())
-            node = face.nodes[node_idx]
-            self.assertTrue(node.exact)
-            self.assertFalse(node.lowerable)
-            self.assertEqual(set(node.capability_dependencies), set(caps))
+        assert_expected_node_capability_dependencies(
+            self, self._compile, self.reg_with_caps, expected_caps
+        )
         sphinx = self._compile("Sphinx of the Revelation", self.reg_with_caps).faces[0]
         self.assertEqual(
             set(sphinx.nodes[2].capability_dependencies), set(SPHINX_ACTIVATE_CAPS)

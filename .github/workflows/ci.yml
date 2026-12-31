@@ -509,7 +509,11 @@ jobs:
           merge-multiple: false
       - name: Certify Windows mode, partition, results, and package
         env:
-          CI_WINDOWS_NEEDS_JSON: ${{ toJSON(needs) }}
+          # Only results are consumed. The plan's matrix can exceed the OS environment limit.
+          CI_WINDOWS_NEEDS_JSON: >-
+            {"plan":{"result":"${{ needs.plan.result }}"},
+            "windows_compatibility":{"result":"${{ needs.windows_compatibility.result }}"},
+            "windows_package":{"result":"${{ needs.windows_package.result }}"}}
         run: >-
           python scripts/verify_windows_ci.py
           --results-dir local/windows-results

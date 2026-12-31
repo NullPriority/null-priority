@@ -50,14 +50,10 @@ class EmptyBattlefieldConditionCompilerTests(unittest.TestCase):
         b=bind_card_program_runtime(p,capability_registry=self.registry,profile='commander_review');self.assertTrue(b['strict_capability_ready'],b['blockers'])
 
     def test_genuine_intervening_condition_withdrawal_keeps_unrelated_token_spell(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from capability_evidence_support import build_verified_capability_registry
         raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(r for r in raw['capabilities'] if r['id']=='trigger.condition.fixed_public_state').update(status='blocked',blockers=['condition owner withdrawn'])
-        reg=CapabilityRegistry(raw);index=build_index(registry_value=raw,declaration_source=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json'),discovered_test_ids=set(discover_tests(ROOT).values()))
-        reg.mark_evidence_verified(validate_capability_evidence_index(index,registry=reg))
+        reg = build_verified_capability_registry(raw)
         self.assertNotEqual('exact',compile_oracle_card(self.db.lookup('Call to the Grave'),capability_registry=reg,capability_profile='commander_review').status)
         self.assertEqual('exact',compile_oracle_card(self.db.lookup('Raise the Alarm'),capability_registry=reg,capability_profile='commander_review').status)
 

@@ -1,6 +1,9 @@
 import { type CSSProperties, type DragEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { asList, asRecord, cardName, CardTile } from "./CardSurface";
 import { CardPages } from "./CardPages";
+import { CampaignObjective, useCampaignDuel } from "./gameSession/CampaignDuel";
+import { DungeonCard } from "./DungeonCard";
+import { dungeonVisit } from "./dungeonVisit";
 import { BattlefieldCardPages, sharedBattlefieldPacking } from "./BattlefieldCardPages";
 import { type TableZone, ZonePiles } from "./TableZones";
 import { CommanderDamage, PlayerCounters, SeatManaPool } from "./TableStatus";
@@ -123,6 +126,7 @@ export function PlayerBoard({
   dragRelease: number;
 }) {
   const [dragActive, setDragActive] = useState(false);
+  const duel = useCampaignDuel()?.duel;
   const [arranging, setArranging] = useState(false);
   const [arrangement, setArrangement] = useState<string[]>([]);
   const [laneOverrides, setLaneOverrides] = useState<Record<string, BattlefieldLane>>({});
@@ -384,6 +388,7 @@ export function PlayerBoard({
       style={style} trackClassName={trackClass} focusKey={combatFocus} render={render} />;
   }
   const lands = lane("lands", "Lands");
+  const dungeon = dungeonVisit(player);
   return (
     <article className={`player-board${active ? " active-player" : ""}${priority ? " has-priority" : ""}${mine ? " own-board" : ""}`}
       hidden={hidden} data-seat={seat} data-testid={`player-${seat}`}
@@ -391,7 +396,9 @@ export function PlayerBoard({
       <header>
         <span className="seat-letter small">{seat}</span>
         <div className="player-name">
-          <strong>Seat {seat}</strong>{mine && <span className="you-chip">You</span>}
+          <strong>{duel ? (seat === "B" ? duel.opponent.name : duel.hero.name) : "Seat " + seat}</strong>
+          {duel && seat === "B" && <CampaignObjective duel={duel} />}
+          {mine && <span className="you-chip">You</span>}
           {reconnecting && !mine && Number(player.in ?? 1) !== 0 && <small role="status">Reconnecting</small>}
           <CommanderDamage seat={seat} value={player.cmd_dmg ?? []} />
           <PlayerCounters value={player.counters} poison={player.poison} energy={player.energy} />
@@ -400,6 +407,7 @@ export function PlayerBoard({
             aria-label={`View revealed cards in Seat ${seat}'s hand`} onClick={() => onOpenZone(seat, "known_hand")}>
             Revealed hand
           </button>}
+          {dungeon && <DungeonCard seat={seat} visit={dungeon} />}
           {windowLinks}
         </div>
         {attack?.canChooseTarget(seat) ? <button type="button" className="life player-selection" data-player-ref={seat}

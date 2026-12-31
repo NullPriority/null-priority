@@ -12,6 +12,7 @@ from quorune.errors import StateInvariantError
 from quorune.projection import StateProjector
 from quorune.record import authoritative_state_hash, checkpoint_envelope, replay_record
 from quorune.zone_transitions import ZoneTransitionOwner
+from engine_advance_support import reset_session_checkpoint_and_logs
 
 
 class ScavengePaymentTests(unittest.TestCase):
@@ -104,9 +105,7 @@ class ScavengePaymentTests(unittest.TestCase):
         engine = session.engine
         source.annotations["continuous_power"] = 9
         engine.move_card(source.object_id, "graveyard", log=False)
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         self.fixture.pass_until(session, lambda: not engine.state.stack)
         self.assertEqual(9, target.counters.get("+1/+1", 0))
         with tempfile.TemporaryDirectory() as tmp:

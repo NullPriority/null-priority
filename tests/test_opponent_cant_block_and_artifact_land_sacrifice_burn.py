@@ -36,91 +36,30 @@ from quorune.semantic_runtime.opponent_cant_block_and_artifact_land_sacrifice_bu
     is_valid_sacrifice_selection,
     sacrifice_plan_for,
 )
+from stub_state_support import StubPlayer as _StubPlayer, StubStackItem, StubTurnState as _StubState, TupleLogHost
+from stub_state_support import StubCard
 
 
-@dataclass
-class _StubCard:
-    object_id: str
-    ref: str
-    printed_name: str
-    owner: str
-    controller: str
-    zone: str = "battlefield"
-    type_line: str = ""
-    tapped: bool = False
-    phased_out: bool = False
-    marked_damage: int = 0
-    entered_battlefield_turn_sequence: int = 1
-    annotations: dict[str, Any] = field(default_factory=dict)
-    keywords: tuple[str, ...] = ()
 
 
-@dataclass
-class _StubPlayer:
-    seat: str
-    life: int = 20
-    lost: bool = False
-    zones: dict[str, list[str]] = field(
-        default_factory=lambda: {
-            "hand": [],
-            "graveyard": [],
-            "exile": [],
-            "library": [],
-        }
-    )
-    stats: dict[str, Any] = field(default_factory=dict)
-
-
-@dataclass
-class _StubState:
-    players: dict[str, _StubPlayer]
-    cards: dict[str, _StubCard]
-    turn_sequence: int = 1
-    annotations: list[dict[str, Any]] = field(default_factory=list)
-
-
-class _StubHost:
-    def __init__(self, state: _StubState) -> None:
-        self.state = state
-        self.logs: list[tuple[str, str, str, dict[str, Any]]] = []
-
-    def _log(
-        self,
-        actor: str,
-        code: str,
-        summary: str,
-        details: dict[str, Any],
-    ) -> None:
-        self.logs.append((actor, code, summary, dict(details)))
-
-    def _effective_card_data(self, card: _StubCard) -> dict[str, Any]:
+class _StubHost(TupleLogHost):
+    def _effective_card_data(self, card: StubCard) -> dict[str, Any]:
         return {
             "name": card.printed_name,
             "type_line": card.type_line,
             "keywords": list(card.keywords),
         }
 
-    def _type_parts(self, card: _StubCard) -> tuple[set[str], set[str], set[str]]:
+    def _type_parts(self, card: StubCard) -> tuple[set[str], set[str], set[str]]:
         return type_parts(card.type_line)
 
 
-@dataclass
-class _StubStackItem:
-    stack_id: str
-    ref: str
-    kind: str
-    controller: str
-    label: str
-    card_object_id: str
-    source_object_id: str
-    targets: tuple[str, ...] = ()
-    context: dict[str, Any] = field(default_factory=dict)
-    mana_spent_counts: Any = None
+_StubStackItem = StubStackItem
 
 
 def _make_host(
     seats: tuple[str, ...] = ("p1", "p2"),
-    cards: tuple[_StubCard, ...] = (),
+    cards: tuple[StubCard, ...] = (),
     turn_sequence: int = 3,
 ) -> _StubHost:
     players = {s: _StubPlayer(seat=s) for s in seats}
@@ -191,14 +130,11 @@ class OpponentCantBlockAndArtifactLandSacrificeBurnTests(unittest.TestCase):
     # ------------------------------------------------------------------
 
     def test_mark_for_death_untaps_forces_block_and_restricts_others_multiplayer(self) -> None:
-        c_p1 = _StubCard("o1", "c1", "Ally Bear", "p1", "p1", type_line="Creature — Bear")
-        c_p2_tapped = _StubCard(
-            "o2", "c2", "Marked Goblin", "p2", "p2",
-            type_line="Creature — Goblin", tapped=True,
-        )
-        c_p2_other = _StubCard("o3", "c3", "Other Elf", "p2", "p2", type_line="Creature — Elf")
-        c_p3 = _StubCard("o4", "c4", "Third Player Beast", "p3", "p3", type_line="Creature — Beast")
-        a_p2 = _StubCard("o5", "a2", "Sol Ring", "p2", "p2", type_line="Artifact")
+        c_p1 = StubCard(object_id="o1", ref="c1", printed_name="Ally Bear", owner="p1", controller="p1", type_line="Creature — Bear")
+        c_p2_tapped = StubCard(object_id="o2", ref="c2", printed_name="Marked Goblin", owner="p2", controller="p2", type_line="Creature — Goblin", tapped=True)
+        c_p2_other = StubCard(object_id="o3", ref="c3", printed_name="Other Elf", owner="p2", controller="p2", type_line="Creature — Elf")
+        c_p3 = StubCard(object_id="o4", ref="c4", printed_name="Third Player Beast", owner="p3", controller="p3", type_line="Creature — Beast")
+        a_p2 = StubCard(object_id="o5", ref="a2", printed_name="Sol Ring", owner="p2", controller="p2", type_line="Artifact")
         host = _make_host(
             seats=("p1", "p2", "p3"),
             cards=(c_p1, c_p2_tapped, c_p2_other, c_p3, a_p2),
@@ -234,7 +170,7 @@ class OpponentCantBlockAndArtifactLandSacrificeBurnTests(unittest.TestCase):
         self.assertEqual(len(host.state.players["p2"].stats[MARK_FOR_DEATH_STATS_KEY]), 1)
 
     def test_mark_for_death_no_targets_and_fizzle_on_resolution(self) -> None:
-        c_p1 = _StubCard("o1", "c1", "Ally Bear", "p1", "p1", type_line="Creature — Bear")
+        c_p1 = StubCard(object_id="o1", ref="c1", printed_name="Ally Bear", owner="p1", controller="p1", type_line="Creature — Bear")
         host = _make_host(seats=("p1", "p2"), cards=(c_p1,))
         handler = MarkForDeathChoiceHandler()
         item = _make_spell_item(MARK_FOR_DEATH_NAME, controller="p1")
@@ -249,8 +185,8 @@ class OpponentCantBlockAndArtifactLandSacrificeBurnTests(unittest.TestCase):
         self.assertEqual(res["reason"], "no_target")
 
         # Illegal target on resolution (moved to graveyard before resolve).
-        dead = _StubCard("o2", "c2", "Gone Goblin", "p2", "p2", zone="graveyard", type_line="Creature — Goblin")
-        other = _StubCard("o3", "c3", "Safe Elf", "p2", "p2", type_line="Creature — Elf")
+        dead = StubCard(object_id="o2", ref="c2", printed_name="Gone Goblin", owner="p2", controller="p2", zone="graveyard", type_line="Creature — Goblin")
+        other = StubCard(object_id="o3", ref="c3", printed_name="Safe Elf", owner="p2", controller="p2", type_line="Creature — Elf")
         host2 = _make_host(seats=("p1", "p2"), cards=(dead, other))
         fizz = execute_opponent_cant_block_and_artifact_land_sacrifice_burn_intent(
             host2, MarkForDeathIntent(controller="p1", source_ref="spell:1", target_ref="c2")
@@ -264,15 +200,9 @@ class OpponentCantBlockAndArtifactLandSacrificeBurnTests(unittest.TestCase):
     # ------------------------------------------------------------------
 
     def test_structural_collapse_standard_pair_and_hexproof_allowed(self) -> None:
-        art = _StubCard(
-            "oa", "art1", "Hexproof Relic", "p2", "p2",
-            type_line="Artifact", keywords=("hexproof",),
-        )
-        land = _StubCard(
-            "ol", "land1", "Mountain", "p2", "p2",
-            type_line="Basic Land — Mountain",
-        )
-        p3_land = _StubCard("ol3", "land3", "Island", "p3", "p3", type_line="Basic Land — Island")
+        art = StubCard(object_id="oa", ref="art1", printed_name="Hexproof Relic", owner="p2", controller="p2", type_line="Artifact", keywords=("hexproof",))
+        land = StubCard(object_id="ol", ref="land1", printed_name="Mountain", owner="p2", controller="p2", type_line="Basic Land — Mountain")
+        p3_land = StubCard(object_id="ol3", ref="land3", printed_name="Island", owner="p3", controller="p3", type_line="Basic Land — Island")
         host = _make_host(seats=("p1", "p2", "p3"), cards=(art, land, p3_land))
         handler = StructuralCollapseChoiceHandler()
         item = _make_spell_item(STRUCTURAL_COLLAPSE_NAME, controller="p1")
@@ -321,8 +251,8 @@ class OpponentCantBlockAndArtifactLandSacrificeBurnTests(unittest.TestCase):
         self.assertEqual(host.state.players["p2"].life, 18)
 
     def test_structural_collapse_ruling_70306_artifact_land_plus_normal_land(self) -> None:
-        al = _StubCard("oal", "al1", "Great Furnace", "p2", "p2", type_line="Artifact Land")
-        land = _StubCard("ol", "l1", "Mountain", "p2", "p2", type_line="Basic Land — Mountain")
+        al = StubCard(object_id="oal", ref="al1", printed_name="Great Furnace", owner="p2", controller="p2", type_line="Artifact Land")
+        land = StubCard(object_id="ol", ref="l1", printed_name="Mountain", owner="p2", controller="p2", type_line="Basic Land — Mountain")
         host = _make_host(seats=("p1", "p2"), cards=(al, land))
         handler = StructuralCollapseChoiceHandler()
         item = _make_spell_item(STRUCTURAL_COLLAPSE_NAME, controller="p1", targets=("p2",))
@@ -344,8 +274,8 @@ class OpponentCantBlockAndArtifactLandSacrificeBurnTests(unittest.TestCase):
         self.assertEqual(host.state.players["p2"].life, 18)
 
     def test_structural_collapse_ruling_70306_artifact_land_plus_normal_artifact(self) -> None:
-        al = _StubCard("oal", "al1", "Great Furnace", "p2", "p2", type_line="Artifact Land")
-        art = _StubCard("oa", "a1", "Sol Ring", "p2", "p2", type_line="Artifact")
+        al = StubCard(object_id="oal", ref="al1", printed_name="Great Furnace", owner="p2", controller="p2", type_line="Artifact Land")
+        art = StubCard(object_id="oa", ref="a1", printed_name="Sol Ring", owner="p2", controller="p2", type_line="Artifact")
         host = _make_host(seats=("p1", "p2"), cards=(al, art))
         handler = StructuralCollapseChoiceHandler()
         item = _make_spell_item(STRUCTURAL_COLLAPSE_NAME, controller="p1", targets=("p2",))
@@ -364,7 +294,7 @@ class OpponentCantBlockAndArtifactLandSacrificeBurnTests(unittest.TestCase):
         self.assertEqual(host.state.players["p2"].life, 18)
 
     def test_structural_collapse_ruling_70306_single_artifact_land_only(self) -> None:
-        al = _StubCard("oal", "al1", "Great Furnace", "p2", "p2", type_line="Artifact Land")
+        al = StubCard(object_id="oal", ref="al1", printed_name="Great Furnace", owner="p2", controller="p2", type_line="Artifact Land")
         host = _make_host(seats=("p1", "p2"), cards=(al,))
         handler = StructuralCollapseChoiceHandler()
         item = _make_spell_item(STRUCTURAL_COLLAPSE_NAME, controller="p1", targets=("p2",))
@@ -379,8 +309,8 @@ class OpponentCantBlockAndArtifactLandSacrificeBurnTests(unittest.TestCase):
         self.assertEqual(host.state.players["p2"].life, 18)
 
     def test_structural_collapse_rejects_duplicate_artifact_land_when_distinct_exists(self) -> None:
-        al1 = _StubCard("oal1", "al1", "Great Furnace", "p2", "p2", type_line="Artifact Land")
-        al2 = _StubCard("oal2", "al2", "Seat of the Synod", "p2", "p2", type_line="Artifact Land")
+        al1 = StubCard(object_id="oal1", ref="al1", printed_name="Great Furnace", owner="p2", controller="p2", type_line="Artifact Land")
+        al2 = StubCard(object_id="oal2", ref="al2", printed_name="Seat of the Synod", owner="p2", controller="p2", type_line="Artifact Land")
         host = _make_host(seats=("p1", "p2"), cards=(al1, al2))
 
         self.assertTrue(can_pair_distinct_artifact_and_land(("al1", "al2"), ("al1", "al2")))
@@ -406,7 +336,7 @@ class OpponentCantBlockAndArtifactLandSacrificeBurnTests(unittest.TestCase):
         self.assertEqual(host.state.players["p2"].life, 20)
 
     def test_structural_collapse_artifact_only_and_land_only_plans(self) -> None:
-        art = _StubCard("oa", "a1", "Sol Ring", "p2", "p2", type_line="Artifact")
+        art = StubCard(object_id="oa", ref="a1", printed_name="Sol Ring", owner="p2", controller="p2", type_line="Artifact")
         host_a = _make_host(seats=("p1", "p2"), cards=(art,))
         handler = StructuralCollapseChoiceHandler()
         item = _make_spell_item(STRUCTURAL_COLLAPSE_NAME, controller="p1", targets=("p2",))
@@ -416,7 +346,7 @@ class OpponentCantBlockAndArtifactLandSacrificeBurnTests(unittest.TestCase):
         self.assertEqual(art.zone, "graveyard")
         self.assertEqual(host_a.state.players["p2"].life, 18)
 
-        land = _StubCard("ol", "l1", "Mountain", "p2", "p2", type_line="Basic Land — Mountain")
+        land = StubCard(object_id="ol", ref="l1", printed_name="Mountain", owner="p2", controller="p2", type_line="Basic Land — Mountain")
         host_l = _make_host(seats=("p1", "p2"), cards=(land,))
         prep_l = handler.prepare(host_l, item, {"op": STRUCTURAL_COLLAPSE_OP, "controller": "p1", "source_ref": "spell:1"})
         comp_l = handler.complete(host_l, prep_l.request, prep_l.continuation_effect, {"land_ref": "l1"})

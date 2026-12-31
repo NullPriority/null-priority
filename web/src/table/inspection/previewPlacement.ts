@@ -1,3 +1,5 @@
+import { clampRange as clamp } from "../../tabletop/scene/atlas/motionMath.ts";
+
 export type PreviewBounds = Readonly<{ left: number; top: number; right: number; bottom: number }>;
 
 const clearance = 10;
@@ -28,10 +30,6 @@ function clearOf(area: PreviewBounds, obstacle: PreviewBounds): PreviewBounds[] 
     { ...area, top: blocked.bottom },
     { ...area, bottom: blocked.top },
   ].filter(room => room.right - room.left >= minimumWidth && room.bottom - room.top >= minimumHeight);
-}
-
-function clamp(value: number, minimum: number, maximum: number) {
-  return Math.max(minimum, Math.min(maximum, value));
 }
 
 export type InspectionPreviewPosition = Readonly<{ left: number; top: number; width: number; maxHeight: number }>;

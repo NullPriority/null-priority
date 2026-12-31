@@ -7,6 +7,7 @@ from ..counter_names import normalized_counter_name
 from ..recipient_modifier_model import RecipientQuantitySpec,RecipientQuantityKind,RECIPIENT_MODIFIER_CAPABILITY
 from ..semantic_runtime.recipient_anthems import RecipientAnthemHandler,RECIPIENT_ANTHEM_HANDLER
 from .public_state_queries import fixed_characteristic_battlefield_query_subject
+from .descriptor_template_common import descriptor_envelope
 
 
 def recipient_modifier_handler(text):
@@ -39,9 +40,12 @@ def recipient_modifier_handler(text):
     if match['maximum'] is not None:
         spec=RecipientQuantitySpec(spec.kind,counter=spec.counter,mana_color=spec.mana_color,maximum=int(match['maximum']))
     relation,predicate,exclude=subject
-    descriptor={'handler_id':RECIPIENT_ANTHEM_HANDLER,'schema_version':1,'event':'characteristics.evaluate',
-        'condition':{'target_controller':relation,'predicate':predicate.to_dict(),'exclude_source':exclude},
-        'modifier':{'schema_version':1,'quantity':spec.to_dict(),'power':int(match['power']),'toughness':int(match['toughness'])}}
+    descriptor=descriptor_envelope(
+        RECIPIENT_ANTHEM_HANDLER,
+        'characteristics.evaluate',
+        condition={'target_controller':relation,'predicate':predicate.to_dict(),'exclude_source':exclude},
+        modifier={'schema_version':1,'quantity':spec.to_dict(),'power':int(match['power']),'toughness':int(match['toughness'])},
+    )
     try:RecipientAnthemHandler().validate(descriptor)
     except (TypeError,ValueError):return None
     return 'continuous-recipient-quantity-anthem-v1',(descriptor,),('continuous.power_toughness.fixed_anthem',RECIPIENT_MODIFIER_CAPABILITY)

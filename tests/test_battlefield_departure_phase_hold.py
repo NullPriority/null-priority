@@ -11,20 +11,19 @@ from inherited_composition_fixture import InheritedNativeFixture
 from optional_result_followup_fixture import OptionalResultFollowupFixture
 from quorune.attachments import attach_objects
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
 from quorune.continuous_effect_model import ContinuousObjectIdentity
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.phasing_model import PhasingRecord, validate_battlefield_phase_out
 from quorune.rules.battlefield_phase_hold import (
     BATTLEFIELD_PHASE_HOLD_CAPABILITY, BATTLEFIELD_PHASE_HOLD_SCHEMA,
     battlefield_phase_hold_runtime_dependencies,
 )
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.phase_occurrence_model import PHASE_IN_EVENT
 from quorune.replacement.immutable import FrozenMap
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
+from fixture_db_support import attach_fixture_db_deck
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 CARD = "Oubliette"
@@ -32,8 +31,8 @@ KING = "King of the Oathbreakers"
 PROFILE = "commander_review"
 
 
+@bind_witness_methods(OptionalResultFollowupFixture, "finish_turn")
 class BattlefieldDeparturePhaseHoldTests(InheritedNativeFixture, unittest.TestCase):
-    finish_turn = OptionalResultFollowupFixture.finish_turn
 
     @classmethod
     def setUpClass(cls):
@@ -60,12 +59,12 @@ class BattlefieldDeparturePhaseHoldTests(InheritedNativeFixture, unittest.TestCa
             pieces.append(piece)
         path = folder / "battlefield-departure-phase-hold.sqlite3"
         build_fixture_database(pieces, path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Battlefield departure phase hold", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+        attach_fixture_db_deck(
+            cls,
+            path,
+            'Battlefield departure phase hold',
+            commander='Isamaru, Hound of Konda',
+        )
 
     def test_complete_entry_and_closed_phase_record_reject_changed_scope(self):
         card = self.db.lookup(CARD, fuzzy=False)

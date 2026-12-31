@@ -131,6 +131,84 @@ class CardProgramFingerprintAuditTests(unittest.TestCase):
 
 
 class CardProgramTrustTests(unittest.TestCase):
+    def test_profile_scoped_recognition_keeps_unexecuted_attack_and_cast_effects_visible(self):
+        from quorune.compiler.p2_face_registry import lookup_spec_capabilities
+        from quorune.card_programs.adapters import deferred_effect_residuals
+        from quorune.deck import DeckDefinition, DeckEntry
+        from quorune.oracle_ir import compile_oracle_card
+        from quorune.preflight import semantic_preflight
+        from quorune.semantic_runtime.context import card_has_semantic_capability
+        from server.deck_readiness import programs_ready
+
+        subjects = (
+            (self.db.lookup("Crystal, Inhuman Princess", fuzzy=False), (
+                ("front:n2", "p2-sa-19-crystal-noncreature-damage-v1",
+                 "trigger.cast.noncreature_damage_each_opponent_spell_colors", ".current_or_last_known"),
+            )),
+            (self.db.lookup("Killmonger, Ruthless Usurper", fuzzy=False), (
+                ("front:n2", "p2-sa-23-killmonger-attack-v1",
+                 "trigger.attack.self_power_per_defending_artifact", ".at_resolution"),
+                ("front:n3", "p2-sa-23-killmonger-combat-damage-v1",
+                 "trigger.combat_damage.player_sacrifice_artifact_treasure", ".ordered"),
+            )),
+            (self.db.lookup("Namor, Atlantean King", fuzzy=False), (
+                ("front:n3", "p2-sa-26-namor-attack-more-life-pump-v1",
+                 "trigger.attack_player_more_life.other_attackers_same_player_plus2_0", ".at_resolution"),
+            )),
+        )
+        for card, specs in subjects:
+            for profile in ("traditional", "commander_duel"):
+                with self.subTest(name=card.name, profile=profile):
+                    ir = compile_oracle_card(card, capability_registry=self.capabilities, capability_profile=profile)
+                    self.assertEqual("exact", ir.status)
+                    self.assertFalse(ir.material_residuals)
+                    nodes = {n.node_id: n for n in ir.faces[0].nodes}
+                    self.assertEqual({"front:n1", "front:n2", "front:n3"}, set(nodes))
+                    gaps = {row.residual_id: row for _, row in deferred_effect_residuals(ir)}
+                    self.assertEqual({"unlowered:" + item[0] for item in specs}, set(gaps))
+                    semantics = SemanticRegistry()
+                    report = semantic_preflight(
+                        self.db, DeckDefinition("Profile coverage", [DeckEntry(card.name)], []),
+                        registry=semantics, capability_profile=profile,
+                    )
+                    row, = report["cards"]
+                    self.assertIn("program_lowering", row["unresolved"])
+                    self.assertFalse(programs_ready(report))
+                    self.assertFalse(row["card_program_strict_capability_ready"])
+                    self.assertFalse(report["card_rules_ready"])
+                    self.assertFalse(report["trusted_only_ready"])
+                    programs = semantics.programs_for_oracle(card.oracle_id)
+                    for node_id, template, old, suffix in specs:
+                        node = nodes[node_id]
+                        self.assertTrue(node.exact)
+                        self.assertFalse(node.lowerable)
+                        self.assertEqual(template, node.template_id)
+                        self.assertIn("requires_effect_lowering", node.runtime_coverage)
+                        self.assertIn(old, node.capability_dependencies)
+                        self.assertNotIn(old + suffix, node.capability_dependencies)
+                        gap = gaps["unlowered:" + node_id]
+                        self.assertTrue(gap.material)
+                        self.assertEqual(("program_lowering", node.span, (template,)),
+                                         (gap.kind, gap.span, gap.blockers))
+                        self.assertNotIn("trigger:" + node_id, [p.ability_id for p in programs])
+                        self.assertFalse({old, old + suffix} & lookup_spec_capabilities(card.name))
+                        self.assertFalse(card_has_semantic_capability(
+                            SimpleNamespace(printed_name=card.name), (old, old + suffix),
+                        ))
+                        self.assertFalse(self.capabilities.closure([old + suffix], profile=profile).trusted)
+                    for other in nodes.keys() - {item[0] for item in specs}:
+                        self.assertTrue(nodes[other].exact and nodes[other].lowerable)
+
+            # A missing registry cannot select a legacy descriptor during review.
+            unverified = compile_oracle_card(card, capability_registry=None, capability_profile="commander_review")
+            for node_id, template, old, suffix in specs:
+                node, = [n for n in unverified.faces[0].nodes if n.node_id == node_id]
+                self.assertNotEqual(template, node.template_id)
+                self.assertFalse(node.exact)
+                self.assertIn("capability:" + old + suffix, {
+                    b for r in unverified.material_residuals if r.residual_id in node.residual_ids for b in r.blockers
+                })
+
     def test_recognition_without_execution_cannot_hide_behind_a_working_sibling(self):
         from dataclasses import replace
         from unittest.mock import patch
@@ -158,6 +236,44 @@ class CardProgramTrustTests(unittest.TestCase):
                 self.assertEqual(omitted == 0, row["card_program_strict_capability_ready"])
                 self.assertEqual(omitted == 0, programs_ready(report))
                 self.assertEqual(omitted > 0, "program_lowering" in row["unresolved"])
+
+    def test_unregistered_saga_ward_token_stays_a_material_gap_during_deck_preflight(self):
+        from quorune.deck import DeckDefinition, DeckEntry
+        from quorune.oracle_ir import compile_oracle_card
+        from quorune.preflight import semantic_preflight
+        from quorune.semantic_runtime.components import validate_runtime_handler_descriptors
+        from quorune.semantic_runtime.context import SemanticNodeError
+        from server.deck_readiness import programs_ready
+
+        # WHO 103, chapter I. Recognizing a ward fragment cannot execute the
+        # two-token chapter. Deck analysis must retain the actual source gap.
+        card = self.db.by_oracle_id("cacda1c2-2fe8-40a3-89f3-38a835f10af3")
+        self.assertEqual("Fugitive of the Judoon", card.name)
+        ir = compile_oracle_card(card, capability_registry=self.capabilities, capability_profile="commander_review")
+        chapter, = [node for face in ir.faces for node in face.nodes
+                    if node.template_id == "kw2-judoon-chapter-one-ward-token-v1"]
+        self.assertEqual("I — Create a 1/1 white Human creature token with ward {2} "
+                         "and a 4/4 white Alien Rhino creature token.", chapter.text)
+        self.assertFalse(chapter.lowerable)
+        self.assertIn("requires_effect_lowering", chapter.runtime_coverage)
+        handler, = chapter.handlers
+        self.assertEqual("token.creation.saga-chapter-ward.v1", handler["handler_id"])
+        with self.assertRaisesRegex(SemanticNodeError, "Unknown runtime handler ID"):
+            validate_runtime_handler_descriptors(chapter.handlers)
+
+        blocker = "capability:missing:token.creation.saga_human_with_ward"
+        gap, = [residual for residual in ir.material_residuals if residual.residual_id in chapter.residual_ids]
+        self.assertEqual(("dependency_contract", chapter.span), (gap.kind, gap.span))
+        self.assertIn(blocker, gap.blockers)
+        deck = DeckDefinition("Saga chapter coverage", [DeckEntry(card.name)], [])
+        report = semantic_preflight(self.db, deck, capability_profile="commander_review")
+        row, = report["cards"]
+        self.assertEqual(card.oracle_id, row["oracle_id"])
+        self.assertTrue(any(item["source_line"] == chapter.span.line and blocker in item["blockers"]
+                            for item in row["oracle_ir"]["material_residuals"]))
+        self.assertIn("triggered_ability", row["unresolved"])
+        self.assertFalse(row["card_program_strict_capability_ready"])
+        self.assertFalse(programs_ready(report))
 
     def test_deck_component_binding_snapshot_has_isolated_inputs_and_results(self):
         from dataclasses import replace
@@ -737,6 +853,223 @@ class CardProgramTrustTests(unittest.TestCase):
                     self.assertEqual(row["card_program_fingerprint"], program.fingerprint)
                     self.assertEqual(["intrinsic_ability"], [ability.event for ability in program.abilities])
 
+    def test_mixed_land_registration_retains_intrinsic_mana_with_entry(self):
+        from dataclasses import replace
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+
+        from capability_registry_support import registry_without_cap_transitive
+        from common import register_current_fixture_programs
+        from quorune.deck import DeckDefinition, DeckEntry
+        from quorune.preflight import semantic_preflight
+        from quorune.rules.capabilities import DEFAULT_CAPABILITY_REGISTRY
+
+        cases = (
+            (self.db.lookup("Contaminated Aquifer", fuzzy=False), {"island": "U", "swamp": "B"}),
+            (self.db.lookup("Idyllic Beachfront", fuzzy=False), {"plains": "W", "island": "U"}),
+            (self.db.lookup("Sunlit Marsh", fuzzy=False), {"plains": "W", "swamp": "B"}),
+        )
+        deck = DeckDefinition("Intrinsic mana and tapped entry",
+                              [DeckEntry("Contaminated Aquifer"), DeckEntry("Idyllic Beachfront"),
+                               DeckEntry("Sunlit Marsh")], [])
+        without_mana = registry_without_cap_transitive(
+            DEFAULT_CAPABILITY_REGISTRY, "mana.intrinsic.basic_land_type",
+        )
+        exercised = set()
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "registry.json"
+            registry = SemanticRegistry(path)
+            report = semantic_preflight(self.db, deck, registry=registry)
+            before = path.read_bytes()
+            reopened = SemanticRegistry(path)
+            repeated = semantic_preflight(self.db, deck, registry=reopened)
+            self.assertEqual(before, path.read_bytes())
+            rows = {row["name"]: row for row in report["cards"]}
+            repeated_rows = {row["name"]: row for row in repeated["cards"]}
+            for record, expected in cases:
+                with self.subTest(card=record.name):
+                    row = rows[record.name]
+                    self.assertEqual("fully_playable", row["status"], row["unresolved"])
+                    self.assertTrue(row["source_hash_match"])
+                    self.assertEqual("capability_closed", row["card_program_trust_basis"])
+                    program = reopened.card_program_for_oracle(record.oracle_id)
+                    self.assertEqual(row["card_program_fingerprint"], program.fingerprint)
+                    self.assertEqual(repeated_rows[record.name]["card_program_fingerprint"], program.fingerprint)
+                    binding = row["card_program_runtime_binding"]
+                    self.assertTrue(binding["strict_capability_ready"], binding["blockers"])
+                    self.assertCountEqual(
+                        ["static:front:n2", *(f"static:front:intrinsic-mana-{t}" for t in expected)],
+                        [item["ability_id"] for item in binding["ability_bindings"]],
+                    )
+                    entry, = (p for p in program.abilities if p.event == "zone.change")
+                    self.assertEqual("zone-entry-state-self-tapped-v1", entry.provenance["template_id"])
+                    self.assertEqual("replacement.zone.entry-state.v1", entry.handlers[0]["handler_id"])
+                    self.assertTrue(entry.handlers[0]["instruction"]["tapped"])
+                    forms = [p.provenance for p in program.abilities if p.event == "intrinsic_ability"]
+                    self.assertCountEqual(
+                        [("front", "type_line", subtype, symbol) for subtype, symbol in expected.items()],
+                        [(p["face_id"], p["source_kind"], p["card_form_descriptor"]["basic_land_type"],
+                          p["card_form_descriptor"]["mana_symbol"]) for p in forms],
+                    )
+                    # Upgrade a previously saved entry-only registry, but never
+                    # use an override or stale source as the missing sibling's proof.
+                    stale = replace(entry, provenance={**entry.provenance, "source_oracle_hash": "0" * 64})
+                    overlay = replace(entry, provenance={**entry.provenance, "authored_by": "reviewed-entry-fixture"})
+                    for stored, count in ((entry, 3), (stale, 1), (overlay, 1)):
+                        prior = SemanticRegistry()
+                        prior.put(stored)
+                        register_current_fixture_programs(self.db, prior, (record,))
+                        self.assertEqual(stored.to_dict(), prior.get(entry.key).to_dict())
+                        self.assertEqual(count, len(prior.programs_for_oracle(record.oracle_id)))
+                    blocked = SemanticRegistry()
+                    register_current_fixture_programs(self.db, blocked, (record,), capability_registry=without_mana)
+                    self.assertFalse(any(p.event == "intrinsic_ability"
+                                         for p in blocked.programs_for_oracle(record.oracle_id)))
+                    exercised.add(record.oracle_id)
+        self.assertEqual({"c27b771d-b5ec-459a-a101-f078cb8d0184", "0aea7e5d-40d7-46c7-a8a6-479cb8061e49",
+                          "a5e5a259-5fa7-4b01-93cb-a2b4aaf80927"}, exercised)
+
+    def test_mixed_land_registration_requires_complete_current_ordinary_programs(self):
+        from dataclasses import replace
+
+        from common import register_current_fixture_programs
+        from quorune.card_programs.adapters import retain_card_form_programs
+        from quorune.oracle_ir import compile_oracle_card
+        from quorune.semantics import SemanticProgram
+        from quorune.util import stable_json
+
+        record = self.db.lookup("Xander's Lounge", fuzzy=False)
+        arguments = {"capability_registry": self.capabilities, "capability_profile": "commander_review"}
+        ir = compile_oracle_card(record, **arguments)
+        compiled = compile_card_program(self.db, record, trust_level="trusted", **arguments)
+        self.assertEqual("capability_closed", compiled.trust_closure["trust_basis"])
+        programs = {p.ability_id: p for p in compiled.abilities}
+        self.assertEqual({
+            "ability:ab3", "ability:catalog:front:ab3", "static:front:n2",
+            "static:front:intrinsic-mana-island", "static:front:intrinsic-mana-swamp",
+            "static:front:intrinsic-mana-mountain",
+        }, set(programs))
+        entry = programs["static:front:n2"]
+        cycling = programs["ability:ab3"]
+        catalog = programs["ability:catalog:front:ab3"]
+        self.assertEqual("provisional", catalog.trust_level)
+        ordinary = (entry, cycling, catalog)
+        registry = SemanticRegistry()
+        register_current_fixture_programs(self.db, registry, (record,))
+        self.assertEqual(programs, {p.ability_id: p for p in registry.programs_for_oracle(record.oracle_id)})
+
+        # Both the lowered candidates and the actual registry must independently
+        # equal the original declarations. Matching just keys, counts or source
+        # spans would admit the changed siblings below.
+        altered = replace(cycling, provenance={**cycling.provenance, "source_rulings_hash": "0" * 64})
+        changed_catalog = replace(catalog, label="different discovery carrier")
+        partial = programs["static:front:intrinsic-mana-island"]
+        wire = copy.deepcopy(entry.to_dict())
+        self.assertIs(type(wire["provenance"]["source_span"]["line"]), int)
+        self.assertEqual(2, wire["provenance"]["source_span"]["line"])
+        wire["provenance"]["source_span"]["line"] = 2.0
+        changed_span = SemanticProgram.from_dict(json.loads(json.dumps(wire)))
+        self.assertIs(type(changed_span.provenance["source_span"]["line"]), float)
+        self.assertNotEqual(stable_json(entry.to_dict()), stable_json(changed_span.to_dict()))
+        for case, lowered, stored in (
+            ("absent trigger or activation", (entry, catalog), (entry, catalog)),
+            ("absent catalog", (entry, cycling), (entry, cycling)),
+            ("duplicate key", (entry, cycling, cycling), ordinary),
+            ("source drift", (entry, altered, catalog), (entry, altered, catalog)),
+            ("reviewed overlay", ordinary, (entry, altered, catalog)),
+            ("changed carrier", ordinary, (entry, cycling, changed_catalog)),
+            ("stored floating line", ordinary, (changed_span, cycling, catalog)),
+            ("lowered floating line", (changed_span, cycling, catalog), ordinary),
+            ("extra form", ordinary, (*ordinary, partial)),
+        ):
+            with self.subTest(case=case):
+                candidate = SemanticRegistry(include_builtin_packs=False)
+                for program in stored:
+                    candidate.put(program)
+                before = stable_json({p.key: p.to_dict() for p in stored})
+                retain_card_form_programs(self.db, record, ir, candidate, lowered, **arguments)
+                after = candidate.programs_for_oracle(record.oracle_id)
+                self.assertEqual(before, stable_json({p.key: p.to_dict() for p in after}))
+
+    def test_mixed_land_preflight_preserves_partial_and_reviewed_registry_gaps(self):
+        from dataclasses import replace
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+
+        from quorune.deck import DeckDefinition, DeckEntry
+        from quorune.preflight import semantic_preflight
+        from quorune.util import stable_json
+        from scripts.deck_clause_audit import inspect_card
+
+        record = self.db.lookup("Xander's Lounge", fuzzy=False)
+        deck = DeckDefinition("Typed cycling land", [DeckEntry("Xander's Lounge")], [])
+        compiled = compile_card_program(self.db, record, capability_registry=self.capabilities,
+                                        capability_profile="commander_review", trust_level="trusted")
+        programs = {p.ability_id: p for p in compiled.abilities}
+        entry = programs["static:front:n2"]
+        cycling = programs["ability:ab3"]
+        catalog = programs["ability:catalog:front:ab3"]
+        island = programs["static:front:intrinsic-mana-island"]
+        ordinary = (entry, cycling, catalog)
+        partial = (*ordinary, island)
+        changed = (entry, cycling, replace(catalog, label="different discovery carrier"))
+        override = replace(entry, provenance={**entry.provenance, "authored_by": "reviewed-entry-fixture"})
+        reviewed = (override, cycling, catalog)
+        for case, seed, expected in (
+            ("cold", (), compiled.abilities),
+            ("ordinary only", ordinary, compiled.abilities),
+            ("partial", partial, partial),
+            ("missing cycling with partial forms", (entry, catalog, island), partial),
+            ("changed catalog", changed, changed),
+            ("reviewed entry", reviewed, reviewed),
+        ):
+            with self.subTest(case=case), TemporaryDirectory() as directory:
+                path = Path(directory) / "registry.json"
+                registry = SemanticRegistry(path)
+                expected_wire = stable_json({p.key: p.to_dict() for p in expected})
+                for program in seed:
+                    registry.put(program)
+                first, = semantic_preflight(self.db, deck, registry=registry)["cards"]
+                saved = path.read_bytes()
+                reopened = SemanticRegistry(path)
+                repeated, = semantic_preflight(self.db, deck, registry=reopened)["cards"]
+                self.assertEqual(saved, path.read_bytes())
+                for candidate, row in ((registry, first), (reopened, repeated)):
+                    actual = candidate.card_program_for_oracle(record.oracle_id)
+                    self.assertEqual(first["card_program_fingerprint"], actual.fingerprint)
+                    self.assertEqual(row["card_program_fingerprint"], actual.fingerprint)
+                    self.assertEqual(expected_wire, stable_json({p.key: p.to_dict() for p in actual.abilities}))
+                    self.assertEqual(["ability:catalog:front:ab3"],
+                                     [p.ability_id for p in actual.abilities if p.trust_level == "provisional"])
+                    issue = inspect_card(self.db, record, row, actual, self.capabilities)
+                    if expected is compiled.abilities:
+                        self.assertIsNone(issue)
+                        bound = row["card_program_runtime_binding"]
+                        self.assertTrue(bound["strict_capability_ready"])
+                        self.assertEqual(6, len(bound["ability_bindings"]))
+                        self.assertCountEqual(programs, [b["ability_id"] for b in bound["ability_bindings"]])
+                    else:
+                        self.assertIsNotNone(issue)
+                        self.assertIn(["front", "front:n1", "intrinsic-basic-land-mana-reminder-v1"],
+                                      issue["unmatched"])
+
+    def test_vanilla_preflight_reloads_empty_current_card_program(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+
+        from quorune.deck import DeckDefinition, DeckEntry
+        from quorune.preflight import semantic_preflight
+
+        deck = DeckDefinition("Vanilla retention", [DeckEntry("Grizzly Bears")], [])
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "registry.json"
+            row, = semantic_preflight(self.db, deck, registry=SemanticRegistry(path))["cards"]
+            program = SemanticRegistry(path).card_program_for_oracle(row["oracle_id"])
+            self.assertEqual(row["card_program_fingerprint"], program.fingerprint)
+            self.assertEqual("capability_closed", program.trust_closure["trust_basis"])
+            self.assertFalse(program.abilities)
+            self.assertFalse(program.residuals)
+
     def test_retained_dryad_form_recompiles_identically_after_preflight_and_reload(self):
         from pathlib import Path
         from tempfile import TemporaryDirectory
@@ -840,6 +1173,13 @@ class CardProgramTrustTests(unittest.TestCase):
             runtime_component_ids,
         )
         component_families = {(row["handler_id"], row["family"]) for row in status["runtime_components"]}
+        replicate, = (row for row in status["runtime_components"]
+                      if row["handler_id"] == "casting.replicate.artifact-grant.v1")
+        self.assertEqual("continuous.ability.grant_artifact_spells_replicate_2u", replicate["family"])
+        self.assertCountEqual(
+            ("casting.additional_cost.replicate_fixed_mana", replicate["family"]),
+            replicate["capability_dependencies"],
+        )
         self.assertIn(
             ("modification.cast-cost.untapped-mana-floor.v1", "casting.cost.minimum_mana.untapped_source"),
             component_families,
@@ -854,6 +1194,10 @@ class CardProgramTrustTests(unittest.TestCase):
         )
         self.assertIn(("prevention.damage.half_rounded_up.v1", "prevention.damage.fixed"), component_families)
         self.assertIn(
+            ("continuous.characteristics.linked-exile-modifier.v1", "continuous.characteristics.linked_exile_modifier"),
+            component_families,
+        )
+        self.assertIn(
             ("participation.draw-step.command-emblem.v1", "participation.draw_step.command_emblem"),
             component_families,
         )
@@ -864,8 +1208,65 @@ class CardProgramTrustTests(unittest.TestCase):
                 for row in status["runtime_components"]
             },
         )
+        reviewed_components = {
+            "ability.static.first-face-down-cast-discount.v1": (
+                "ability.static.first_face_down_cast_discount",
+                ("casting.cost.static_face_down_creature_reduction", "casting.cost.modifier.fixed_query"),
+            ),
+            "activation.price.zero-cycling-alt-cost.v1": (
+                "activation.cycling.hand",
+                ("activation.cycling.hand", "continuous.characteristics.fixed_public_state"),
+            ),
+            "casting.kicker.variable-mana.v1": (
+                "casting.kicker.variable_mana",
+                ("casting.kicker.fixed_mana", "casting.kicker.positive_generic_x"),
+            ),
+            "modification.cast-cost.self-creature-type-count.v1": (
+                "casting.cost.modifier.self_creature_type_count",
+                ("casting.cost.self_public_reduction",),
+            ),
+            "permission.cast.tap-permanents-flash.v1": (
+                "permission.cast.tap_permanents_flash",
+                ("timing.cast.tap_permanents_flash", "timing.cast.printed_flash", "casting.additional_cost.fixed_tap"),
+            ),
+            "continuous.ability.hand-zone-cycling-grant.v1": (
+                "continuous.ability.hand_zone_cycling_grant",
+                ("continuous.ability.hand_zone_cycling_grant", "activation.cycling.hand",
+                 "zone.draw.library_to_hand", "continuous.characteristics.fixed_public_state"),
+            ),
+            "replacement.zone.static-source-damage-death-exile.v1": (
+                "replacement.zone.static_source_damage_death_exile",
+                ("zone.change.static_source_damage_death_exile", "zone.change.destination_replacement",
+                 "trigger.event.source_damage_death_history"),
+            ),
+            "replacement.zone.entry-linked-life.v1": (
+                "replacement.zone.entry_linked_life",
+                ("artifact.etb_pay_any_life_linked_token_factory", "life.change.effect",
+                 "token.creation.fixed_definition"),
+            ),
+            "replacement.draw.result.opponent_top_face_down_linked_play.v1": (
+                "replacement.draw.opponent_top_face_down_linked_play",
+                ("replacement.draw.exile_opponent_top_face_down_linked_play",
+                 "zone.draw.result_generated_ordering", "zone.exile.linked_ability_pair",
+                 "zone.exile.linked_landfall_play", "zone.change.destination_replacement"),
+            ),
+            "rule.spell.demonstrate.battlefield-grant.v1": (
+                "static.spell_grant.controlled_creatures_demonstrate",
+                ("static.spell_grant.controlled_creatures_demonstrate", "keyword.demonstrate.intrinsic",
+                 "stack.copy.cast_event_spell", "trigger.event.normalized_spell_cast",
+                 "trigger.effect.fixed_event", "trigger.placement.apnap"),
+            ),
+        }
+        by_handler = {row["handler_id"]: row for row in status["runtime_components"]}
+        for handler, (family, dependencies) in reviewed_components.items():
+            with self.subTest(handler=handler):
+                row = by_handler[handler]
+                self.assertEqual(family, row["family"])
+                self.assertCountEqual(dependencies, row["capability_dependencies"])
+                self.assertTrue(row["capability_closure"]["trusted"])
         self.assertEqual(
             {
+                *(family for family, _ in reviewed_components.values()),
                 "ability.static.controlled_creature_damaged_trigger_multiplier",
                 "ability.static.face_down_cost_reduction",
                 "ability.static.turn_face_up_trigger_multiplier",
@@ -892,6 +1293,7 @@ class CardProgramTrustTests(unittest.TestCase):
                 "ability.activated.mana.linked-graveyard-colors",
                 "ability.activated.mana.exert-source",
                 "ability.activated.mana.forage-combination",
+                "casting.flashback.owned_commander_reduction",
                 "ability.activated.mana.whole-hand-sacrifice",
                 "ability.activated.mana.commander-entry-counters",
                 "ability.activated.mana.commander-identity",
@@ -915,6 +1317,7 @@ class CardProgramTrustTests(unittest.TestCase):
                 "ability.activated.self_zone_move",
                 "ability.activated.unearth",
                 "continuous.ability.battlefield_creature_activation_grant",
+                "continuous.ability.controller_graveyard_artifact_activation_grant",
                 "continuous.ability.graveyard_creature_activation_grant",
                 "continuous.ability.opponent_creature_activation_grant",
                 "continuous.ability.graveyard_unearth_grant",
@@ -1050,6 +1453,7 @@ class CardProgramTrustTests(unittest.TestCase):
                 "casting.lifecycle.cipher",
                 "casting.lifecycle.paradigm",
                 "continuous.ability.cipher_encoding",
+                "continuous.ability.grant_artifact_spells_replicate_2u",
                 "casting.madness.trigger",
                 "casting.megamorph.fixed_mana",
                 "casting.morph.fixed_mana",
@@ -1117,6 +1521,7 @@ class CardProgramTrustTests(unittest.TestCase):
                 "continuous.characteristics.conditional_chosen_designation",
                 "continuous.characteristics.linked_color_protection",
                 "continuous.characteristics.linked_exile_creature",
+                "continuous.characteristics.linked_exile_modifier",
                 "continuous.ability.linked_exile_activations",
                 "continuous.ability.linked_self_exile_activations",
                 "continuous.characteristics.linked_card_type_protection",

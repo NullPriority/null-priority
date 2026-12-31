@@ -370,20 +370,6 @@ def _searched_split_source(host, source_stack_ref, actor, player, arrangement, a
     return True
 
 
-def _validate_library_commit_metadata(reason, source_stack_ref, looked_are_public, selected_are_public):
-    if (
-        type(reason) is not str
-        or not reason
-        or type(source_stack_ref) is not str
-        or not source_stack_ref
-        or type(looked_are_public) is not bool
-        or type(selected_are_public) is not bool
-    ):
-        raise LibrarySelectionError(
-            "Library selection commit metadata is malformed"
-        )
-
-
 def _library_selection_zone_changes(host, *, actor, player, arrangement, cards,
                                     source_stack_ref, looked_are_public, selected_are_public):
     """Validate the selected arrival and plan movements before the bottom partition."""
@@ -544,60 +530,26 @@ def _commit_revealed_counter_entry(host, actor, stack_ref, arrangement, cards, r
     return tuple(row.ref for row in arrangement.looked)
 
 
-def commit_library_selection(
+_UNHANDLED = object()
+
+
+def _dispatch_specialized_selection(
     host: LibrarySelectionCommitHost,
     *,
     actor: str,
     player: str,
     arrangement: LibrarySelectionArrangement,
+    cards: dict[str, CardInstance],
     reason: str,
     source_stack_ref: str,
     looked_are_public: bool,
     selected_are_public: bool,
-    replacement_selections: Sequence[
-        str | None | Mapping[str, Any]
-    ] = (),
-    entry_aura_target_ref: str | None = None,
-    attacking_entry_target: str | None = None,
-    require_graveyard_order: bool = False,
-    graveyard_orders=None,
-    committed_graveyard_treasure: bool = False,
-    announce_selection: bool = False,
-) -> tuple[str, ...] | CommittedQuantityFollowup:
-    """Commit one identity-pinned selection and remainder as one process."""
-
-    from ..zone_transitions import ZoneTransitionOwner
-
-    _validate_commit_metadata(actor, player, arrangement, reason, source_stack_ref, looked_are_public, selected_are_public)
-    from .private_damage_library_cast import damage_library_cast_arrangement
-
-    damage_cast = damage_library_cast_arrangement(arrangement)
-    if arrangement.silver_exile and (actor != player or not looked_are_public or not selected_are_public
-            or not any(item.ref == source_stack_ref and item.controller == actor and item.context.get("currently_resolving")
-                       for item in host.state.stack)):
-        raise LibrarySelectionError("Marked public library exile requires its resolving controller")
-    hand_partition = _validate_library_selection_commit(
-        actor=actor, player=player, arrangement=arrangement, reason=reason, source_stack_ref=source_stack_ref,
-        looked_are_public=looked_are_public, selected_are_public=selected_are_public, damage_cast=damage_cast,
-        require_graveyard_order=require_graveyard_order, graveyard_orders=graveyard_orders,
-    )
-    _validate_treasure_followup(
-        host, actor, source_stack_ref, hand_partition, looked_are_public,
-        require_graveyard_order, committed_graveyard_treasure,
-    )
-    cards = _validated_objects(
-        host,
-        actor=actor,
-        player=player,
-        arrangement=arrangement,
-        source_stack_ref=source_stack_ref,
-        allow_searched_split=looked_are_public and selected_are_public and require_graveyard_order,
-        looked_are_public=looked_are_public,
-        selected_are_public=selected_are_public,
-    )
-    _announce_public_selection(
-        host, actor, player, cards, arrangement, looked_are_public, selected_are_public, announce_selection,
-    )
+    damage_cast: bool,
+    replacement_selections: Sequence[str | None | Mapping[str, Any]],
+    entry_aura_target_ref: str | None,
+    attacking_entry_target: str | None,
+    graveyard_orders: Any,
+) -> Any:
     if (
         arrangement.remainder_destination == PRIVATE_HAND_BOTTOM_EXILE_REMAINDER
         or arrangement.selected_destination in PRIVATE_PARTITION_ROLE_DESTINATIONS
@@ -660,6 +612,27 @@ def commit_library_selection(
             looked_are_public=looked_are_public,selected_are_public=selected_are_public,
             replacement_selections=replacement_selections, entry_aura_target_ref=entry_aura_target_ref,
             attacking_entry_target=attacking_entry_target)
+    return _UNHANDLED
+
+
+def _commit_standard_selection(
+    host: LibrarySelectionCommitHost,
+    *,
+    actor: str,
+    player: str,
+    arrangement: LibrarySelectionArrangement,
+    cards: dict[str, CardInstance],
+    reason: str,
+    source_stack_ref: str,
+    looked_are_public: bool,
+    selected_are_public: bool,
+    replacement_selections: Sequence[str | None | Mapping[str, Any]],
+    require_graveyard_order: bool,
+    graveyard_orders: Any,
+    committed_graveyard_treasure: bool,
+) -> tuple[str, ...] | CommittedQuantityFollowup:
+    from ..zone_transitions import ZoneTransitionOwner
+
     destination, changes = _library_selection_zone_changes(
         host, actor=actor, player=player, arrangement=arrangement, cards=cards, source_stack_ref=source_stack_ref,
         looked_are_public=looked_are_public, selected_are_public=selected_are_public,
@@ -703,6 +676,93 @@ def commit_library_selection(
 
         return treasure_from_committed_library_graveyard(arrangement, moved, actor)
     return tuple(value.ref for value in arrangement.looked)
+
+
+def commit_library_selection(
+    host: LibrarySelectionCommitHost,
+    *,
+    actor: str,
+    player: str,
+    arrangement: LibrarySelectionArrangement,
+    reason: str,
+    source_stack_ref: str,
+    looked_are_public: bool,
+    selected_are_public: bool,
+    replacement_selections: Sequence[
+        str | None | Mapping[str, Any]
+    ] = (),
+    entry_aura_target_ref: str | None = None,
+    attacking_entry_target: str | None = None,
+    require_graveyard_order: bool = False,
+    graveyard_orders=None,
+    committed_graveyard_treasure: bool = False,
+    announce_selection: bool = False,
+) -> tuple[str, ...] | CommittedQuantityFollowup:
+    """Commit one identity-pinned selection and remainder as one process."""
+
+    _validate_commit_metadata(actor, player, arrangement, reason, source_stack_ref, looked_are_public, selected_are_public)
+    from .private_damage_library_cast import damage_library_cast_arrangement
+
+    damage_cast = damage_library_cast_arrangement(arrangement)
+    if arrangement.silver_exile and (actor != player or not looked_are_public or not selected_are_public
+            or not any(item.ref == source_stack_ref and item.controller == actor and item.context.get("currently_resolving")
+                       for item in host.state.stack)):
+        raise LibrarySelectionError("Marked public library exile requires its resolving controller")
+    hand_partition = _validate_library_selection_commit(
+        actor=actor, player=player, arrangement=arrangement, reason=reason, source_stack_ref=source_stack_ref,
+        looked_are_public=looked_are_public, selected_are_public=selected_are_public, damage_cast=damage_cast,
+        require_graveyard_order=require_graveyard_order, graveyard_orders=graveyard_orders,
+    )
+    _validate_treasure_followup(
+        host, actor, source_stack_ref, hand_partition, looked_are_public,
+        require_graveyard_order, committed_graveyard_treasure,
+    )
+    cards = _validated_objects(
+        host,
+        actor=actor,
+        player=player,
+        arrangement=arrangement,
+        source_stack_ref=source_stack_ref,
+        allow_searched_split=looked_are_public and selected_are_public and require_graveyard_order,
+        looked_are_public=looked_are_public,
+        selected_are_public=selected_are_public,
+    )
+    _announce_public_selection(
+        host, actor, player, cards, arrangement, looked_are_public, selected_are_public, announce_selection,
+    )
+    result = _dispatch_specialized_selection(
+        host,
+        actor=actor,
+        player=player,
+        arrangement=arrangement,
+        cards=cards,
+        reason=reason,
+        source_stack_ref=source_stack_ref,
+        looked_are_public=looked_are_public,
+        selected_are_public=selected_are_public,
+        damage_cast=damage_cast,
+        replacement_selections=replacement_selections,
+        entry_aura_target_ref=entry_aura_target_ref,
+        attacking_entry_target=attacking_entry_target,
+        graveyard_orders=graveyard_orders,
+    )
+    if result is not _UNHANDLED:
+        return result
+    return _commit_standard_selection(
+        host,
+        actor=actor,
+        player=player,
+        arrangement=arrangement,
+        cards=cards,
+        reason=reason,
+        source_stack_ref=source_stack_ref,
+        looked_are_public=looked_are_public,
+        selected_are_public=selected_are_public,
+        replacement_selections=replacement_selections,
+        require_graveyard_order=require_graveyard_order,
+        graveyard_orders=graveyard_orders,
+        committed_graveyard_treasure=committed_graveyard_treasure,
+    )
 
 
 def place_library_remainder_on_bottom(host, player, source_stack_ref, arrangement, cards):

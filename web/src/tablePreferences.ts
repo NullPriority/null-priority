@@ -1,5 +1,6 @@
 import type { CSSProperties } from "react";
 import { PRIORITY_STOPS, type PriorityStop } from "./tableAutomation.ts";
+import { readStorageJson, removeStorageKey, writeStorageJson } from "./storageUtils.ts";
 
 export const TABLE_PREFERENCES_KEY = "commander-table-preferences:v2";
 export const LEGACY_TABLE_PREFERENCES_KEY = "commander-table-preferences:v1";
@@ -28,11 +29,13 @@ export function parseTableColors(raw: string | null): TableColors {
 }
 
 export function loadTableColors(userId: string): TableColors {
-  return parseTableColors(userId ? window.localStorage.getItem(`${TABLE_COLORS_KEY}:${userId}`) : null);
+  if (!userId) return parseTableColors(null);
+  const saved = readStorageJson<unknown>(`${TABLE_COLORS_KEY}:${userId}`, null);
+  return parseTableColors(saved === null ? null : JSON.stringify(saved));
 }
 
 export function saveTableColors(userId: string, colors: TableColors): void {
-  if (userId) window.localStorage.setItem(`${TABLE_COLORS_KEY}:${userId}`, JSON.stringify(colors));
+  if (userId) writeStorageJson(`${TABLE_COLORS_KEY}:${userId}`, colors);
 }
 
 export function tableColorStyle(colors: TableColors): CSSProperties | undefined {
@@ -276,15 +279,16 @@ export function parseTablePreferences(raw: string | null): TablePreferences {
 
 export function loadTablePreferences(): TablePreferences {
   if (typeof window === "undefined") return parseTablePreferences(null);
-  const current = window.localStorage.getItem(TABLE_PREFERENCES_KEY);
-  if (current) return parseTablePreferences(current);
-  return parseTablePreferences(window.localStorage.getItem(LEGACY_TABLE_PREFERENCES_KEY));
+  const current = readStorageJson<unknown>(TABLE_PREFERENCES_KEY, null);
+  if (current !== null) return parseTablePreferences(JSON.stringify(current));
+  const legacy = readStorageJson<unknown>(LEGACY_TABLE_PREFERENCES_KEY, null);
+  return parseTablePreferences(legacy === null ? null : JSON.stringify(legacy));
 }
 
 export function saveTablePreferences(value: TablePreferences): void {
   if (typeof window === "undefined") return;
-  window.localStorage.setItem(TABLE_PREFERENCES_KEY, JSON.stringify(value));
-  window.localStorage.removeItem(LEGACY_TABLE_PREFERENCES_KEY);
+  writeStorageJson(TABLE_PREFERENCES_KEY, value);
+  removeStorageKey(LEGACY_TABLE_PREFERENCES_KEY);
 }
 
 export function withoutPriorityActivityStops(preferences: TablePreferences, meridian = true): TablePreferences {

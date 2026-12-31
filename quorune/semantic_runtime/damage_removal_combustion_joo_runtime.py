@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
+from .context import shared_resolve_state_cards
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -76,22 +77,24 @@ P2_B5_45_OPS: frozenset[str] = frozenset(
 # Shared helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 
 
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
+from .state_access import current_turn_sequence as _current_turn_sequence
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
 
 
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
+from .card_lookup import card_by_object_id_or_ref as _card_by_object_id_or_ref
 
 
-from .semantic_runtime_helpers_02 import shared_card_owner_2134a8d8 as _card_owner
+from .state_access import card_owner as _card_owner
 
 
-from .semantic_runtime_helpers_02 import shared_card_controller_62e1619e as _card_controller
+from .state_access import card_controller as _card_controller
+from .effect_source_binding import (
+    resolve_item_controller_source_and_turn as shared_resolve_item_controller_source_and_turn,
+)
 
 
 def _effective_card_data(host_or_query: Any, card: Any) -> dict[str, Any]:
@@ -125,20 +128,21 @@ def _effective_card_data(host_or_query: Any, card: Any) -> dict[str, Any]:
                 "type_line": rec.type_line or "",
                 "power": rec.power,
                 "toughness": rec.toughness,
-                "mana_cost": rec.mana_cost or "",
-                "mana_value": rec.mana_value,
                 "keywords": list(getattr(rec, "keywords", ()) or ()),
                 "colors": list(getattr(rec, "colors", ()) or ()),
+                "mana_cost": rec.mana_cost or "",
+                "mana_value": rec.mana_value,
             }
+    ann_tl = str((annotations if isinstance(annotations, Mapping) else {}).get("type_line") or "")
     return {
         "name": name,
-        "type_line": str(getattr(card, "type_line", "") or ""),
+        "type_line": str(getattr(card, "type_line", "") or ann_tl or ""),
         "power": getattr(card, "printed_power", None),
         "toughness": getattr(card, "printed_toughness", None),
-        "mana_cost": str(getattr(card, "mana_cost", "") or ""),
-        "mana_value": getattr(card, "mana_value", None),
         "keywords": list(getattr(card, "keywords", ()) or ()),
         "colors": list(getattr(card, "colors", ()) or ()),
+        "mana_cost": str(getattr(card, "mana_cost", "") or ""),
+        "mana_value": getattr(card, "mana_value", None),
     }
 
 
@@ -156,7 +160,7 @@ def _card_is_artifact_or_creature(host_or_query: Any, card: Any) -> bool:
     return _card_has_any_type(host_or_query, card, ("artifact", "creature"))
 
 
-from .semantic_runtime_helpers_01 import shared_parse_optional_int_d6d574f3 as _parse_optional_int
+from ..util import parse_optional_int as _parse_optional_int
 
 
 def _numeric_power(host_or_query: Any, card: Any, fallback: int = 0) -> int:
@@ -174,52 +178,41 @@ def _numeric_power(host_or_query: Any, card: Any, fallback: int = 0) -> int:
             return int(eff_fn(card.object_id))
         except Exception:
             pass
-    data = _effective_card_data(host_or_query, card)
-    parsed = _parse_optional_int(data.get("power"))
-    base = fallback if parsed is None else parsed
+    base = _parse_optional_int(_effective_card_data(host_or_query, card).get("power"))
     counters = getattr(card, "counters", None) or {}
-    plus = int(counters.get("+1/+1", 0) or 0)
-    minus = int(counters.get("-1/-1", 0) or 0)
-    return base + plus - minus
+    delta = 0
+    if isinstance(counters, Mapping):
+        plus = counters.get("+1/+1", 0)
+        minus = counters.get("-1/-1", 0)
+        delta = (int(plus or 0) if not isinstance(plus, bool) else 0) - (
+            int(minus or 0) if not isinstance(minus, bool) else 0
+        )
+    return (fallback if base is None else base) + delta
 
 
 
 
-from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
+from .event_logging import log_sink_event as _log_event
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 
 def _move_card_to_graveyard(sink: Any, card: Any) -> bool:
     """Move ``card`` from its current zone to its owner's graveyard (lazily using ``ZoneTransitionOwner``)."""
-    state = _resolve_state(sink)
-    object_id = str(getattr(card, "object_id", "") or "")
-    if not object_id:
+    if card is None:
         return False
-    owner_seat = _card_owner(card)
-    try:
-        from ..zone_transitions import ZoneTransitionOwner
-
-        owner = ZoneTransitionOwner(sink)
-        owner.move_card(object_id, "graveyard", controller=owner_seat)
-        return True
-    except Exception:
-        pass
-    mover = getattr(sink, "move_card", None)
-    if callable(mover):
-        try:
-            mover(object_id, "graveyard", controller=owner_seat)
-            return True
-        except Exception:
-            pass
-    for player in getattr(state, "players", {}).values():
-        for zone_cards in player.zones.values():
-            if object_id in zone_cards:
-                zone_cards.remove(object_id)
-    dest_player = getattr(state, "players", {}).get(owner_seat)
-    if dest_player is not None:
-        dest_player.zones.setdefault("graveyard", []).append(object_id)
-    card.zone = "graveyard"
-    card.controller = owner_seat
-    return True
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return False
+    return dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
+            object_id=oid,
+            destination="graveyard",
+            controller=_card_owner(card) or None,
+            tapped=False,
+        ),
+    ).moved
 
 
 def _destroy_permanent(sink: Any, card: Any) -> bool:
@@ -239,8 +232,7 @@ def _destroy_permanent(sink: Any, card: Any) -> bool:
 
 def legal_battlefield_permanent_refs(host_or_query: Any) -> tuple[str, ...]:
     """Return sorted refs of all permanents currently on the battlefield."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for player in getattr(state, "players", {}).values():
         for oid in player.zones.get("battlefield", ()):
@@ -434,12 +426,9 @@ def bind_p2_b5_45_effect(
     op = str(raw_effect.get("op") or "")
     if op not in P2_B5_45_OPS:
         return None
-    controller = str(getattr(item, "controller", "") or raw_effect.get("player") or "")
-    source_oid = str(getattr(item, "source_object_id", "") or "")
-    state = _resolve_state(host)
-    source_card = (getattr(state, "cards", None) or {}).get(source_oid)
-    source_ref = str(getattr(source_card, "ref", "") or raw_effect.get("source_ref") or source_oid)
-    turn_seq = _current_turn_sequence(host)
+    controller, _source_oid, _source_card, source_ref, turn_seq = shared_resolve_item_controller_source_and_turn(
+        host, item, raw_effect, resolve_state_fn=_resolve_state, turn_seq_fn=_current_turn_sequence
+    )
 
     if op == COMBUSTION_MAN_OP:
         return {

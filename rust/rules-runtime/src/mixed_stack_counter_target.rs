@@ -7,6 +7,7 @@ use pyo3::types::{PyBool, PyDict, PyInt, PyList, PySlice, PyString, PyTuple};
 const INSTANT_SORCERY_OR_TRIGGERED: &str = "instant_sorcery_or_triggered_ability";
 const INSTANT_SORCERY_OR_ABILITY: &str = "instant_sorcery_or_activated_triggered_ability";
 const SPELL_FROM_OUTSIDE_HAND: &str = "spell_from_outside_hand";
+const SPELL_FROM_GRAVEYARD: &str = "spell_from_graveyard";
 const OTHER_ABILITY: &str = "activated or triggered ability you don't control";
 const STACK_CONTROLLER_OR_CREATURE: &str = "stack_targets_controller_or_controlled_creature_v1";
 const STACK_CREATURE: &str = "stack_targets_creature_v1";
@@ -110,6 +111,11 @@ const DOMAINS: &[Domain] = &[
         text: "spell that wasn't cast from its owner's hand",
         categories: Spell,
         filter: Predicate(SPELL_FROM_OUTSIDE_HAND),
+    },
+    Domain {
+        text: "spell cast from a graveyard",
+        categories: Spell,
+        filter: Predicate(SPELL_FROM_GRAVEYARD),
     },
     Domain {
         text: "noncreature spell",
@@ -967,6 +973,7 @@ fn native_mixed_stack_counter_matches<'py>(
                 | "ability_or_legendary_spell"
                 | "blue_instant_spell"
                 | SPELL_FROM_OUTSIDE_HAND
+                | SPELL_FROM_GRAVEYARD
                 | INSTANT_SORCERY_OR_TRIGGERED
         )
     {
@@ -990,6 +997,12 @@ fn native_mixed_stack_counter_matches<'py>(
         SPELL_FROM_OUTSIDE_HAND => {
             let origin = option(&item.getattr("context")?, "cast_origin")?;
             spell && (kind.eq("spell_copy")? || (!origin.is_none() && !origin.eq("hand")?))
+        }
+        // A stack copy was never cast, even when it inherits the original's context.
+        SPELL_FROM_GRAVEYARD => {
+            spell
+                && kind.eq("spell")?
+                && option(&item.getattr("context")?, "cast_origin")?.eq("graveyard")?
         }
         "triggered_ability_or_colorless_spell" => triggered || (spell && !colors.is_truthy()?),
         "ability_or_noncreature_spell" => ability || (spell && !types.contains("creature")?),

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
-from functools import lru_cache
 from typing import Any, Mapping, Protocol
 
 from ..ability_fragments import (
@@ -39,14 +38,13 @@ from ..type_subtype_vocabulary import MOUNT_VEHICLE_SUBTYPES
 from ..replacement.immutable import FrozenMap
 from ..continuous_conditions import FixedPublicStateConditionSnapshot
 from ..defender_permission import DefenderAttackPermission
-from ..counter_snapshot import permanent_counter_total, COUNTER_TOTAL_CAPABILITY
+from ..counter_snapshot import permanent_counter_total
 from ..block_capacity_model import BlockCapacitySpec
 from ..as_unblocked import AsUnblockedAssignmentPermission
 from ..declaration_fragments import (
     DeclarationRequirementTemplate,
     DeclarationRestrictionTemplate,
 )
-from ..rules.capabilities import load_default_capability_registry
 from ..trigger_participation import WardSpec
 from .component_registry import (
     RuntimeComponentRegistry,
@@ -54,7 +52,7 @@ from .component_registry import (
     nonempty_strings,
     validate_handler_envelope,
 )
-from .context import SemanticNodeError
+from .context import SemanticNodeError, shared_validate_descriptor_fields
 
 
 _FIXED_ANTHEM_HANDLER_ID = "continuous.anthem.power_toughness.v1"
@@ -1255,16 +1253,15 @@ class LevelerBandsHandler:
             {"handler_id", "schema_version", "event", "bands"},
             field="Leveler-band handler",
         )
-        if descriptor["handler_id"] != self.handler_id:
-            raise SemanticNodeError("Leveler-band handler identity changed")
-        if descriptor["schema_version"] != self.schema_version:
-            raise SemanticNodeError(
-                "Unsupported Leveler-band handler schema version"
-            )
-        if descriptor["event"] != self.event:
-            raise SemanticNodeError(
-                "Leveler bands must handle characteristic evaluation"
-            )
+        shared_validate_descriptor_fields(
+            descriptor,
+            handler_id=self.handler_id,
+            handler_id_msg="Leveler-band handler identity changed",
+            schema_version=self.schema_version,
+            schema_version_msg="Unsupported Leveler-band handler schema version",
+            event=self.event,
+            event_msg="Leveler bands must handle characteristic evaluation",
+        )
         try:
             return LevelerBandsSpec.from_dict(
                 {

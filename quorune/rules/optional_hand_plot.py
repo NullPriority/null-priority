@@ -1,9 +1,16 @@
 """Optional private nonland hand exile with the shared external Plot lifecycle."""
 from dataclasses import dataclass
-from _quorune_rules_native import native_optional_plot_hand_text,native_plot_hand_eligible
-from _quorune_rules_native import (native_port_c10_plot_effect,native_port_c10_plot_node,native_port_c10_plot_parent,
-    native_port_c10_plot_intent,native_port_c10_plot_live_item,native_port_c10_plot_live_card,native_port_c10_plot_did_exile,
-    native_port_c10_plot_template)
+from ..native_rules import native
+native_optional_plot_hand_text = native.native_optional_plot_hand_text
+native_plot_hand_eligible = native.native_plot_hand_eligible
+native_port_c10_plot_effect = native.native_port_c10_plot_effect
+native_port_c10_plot_node = native.native_port_c10_plot_node
+native_port_c10_plot_parent = native.native_port_c10_plot_parent
+native_port_c10_plot_intent = native.native_port_c10_plot_intent
+native_port_c10_plot_live_item = native.native_port_c10_plot_live_item
+native_port_c10_plot_live_card = native.native_port_c10_plot_live_card
+native_port_c10_plot_did_exile = native.native_port_c10_plot_did_exile
+native_port_c10_plot_template = native.native_port_c10_plot_template
 from ..errors import GameRuleError
 from ..replacement.immutable import freeze_value
 

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { errorMessage } from "./api";
 import { restoreSubtitleUnderlay, validSubtitleArea, type SubtitleProof } from "./subtitleUnderlay";
 
 export function SubtitleUnderlayEditor({ image, initialRow, subtitle }: { image: string; initialRow: number; subtitle: string }) {
@@ -18,7 +19,7 @@ export function SubtitleUnderlayEditor({ image, initialRow, subtitle }: { image:
     try {
       setResult(await restoreSubtitleUnderlay(image, file, { text: subtitle, row: Number(row), width: Number(width), drop: Number(drop) }));
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Couldn’t restore the source artwork.");
+      setError(errorMessage(caught, "Couldn’t restore the source artwork."));
     } finally {
       setBusy(false);
     }
@@ -26,7 +27,7 @@ export function SubtitleUnderlayEditor({ image, initialRow, subtitle }: { image:
 
   return <details className="deck-artwork-earlier">
     <summary>Restore artwork behind the subtitle</summary>
-    <p>Use your matching authorized source image. Quorune restores the artwork and places a transparent subtitle layer over it.</p>
+    <p>Use your matching authorized source image. Null Priority restores the artwork and places a transparent subtitle layer over it.</p>
     <label>Matching source image
       <input type="file" accept="image/png,image/jpeg" disabled={busy}
         onChange={event => { setFile(event.currentTarget.files?.[0]); setResult(undefined); }} />
@@ -50,8 +51,8 @@ export function SubtitleUnderlayEditor({ image, initialRow, subtitle }: { image:
     {error && <p role="alert" className="error-banner">{error}</p>}
     {result && <>
       <img src={result.image} alt="Card with restored source artwork behind the subtitle" />
-      <a href={result.image} download="quorune-restored-subtitle-draft.png">Download restored draft PNG</a>
-      <a href={result.overlay} download="quorune-transparent-subtitle.png">Download transparent subtitle PNG</a>
+      <a href={result.image} download="null-priority-restored-subtitle-draft.png">Download restored draft PNG</a>
+      <a href={result.overlay} download="null-priority-transparent-subtitle.png">Download transparent subtitle PNG</a>
     </>}
   </details>;
 }

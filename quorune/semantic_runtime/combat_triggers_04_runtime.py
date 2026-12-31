@@ -8,11 +8,15 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from ..creature_subtypes import canonical_creature_subtype
-from .context import ReadOnlyHandlerContext, SemanticNodeError
+from .context import ReadOnlyHandlerContext, SemanticNodeError, shared_require_version_flag
 from .intents import IntentPlan
 from ..characteristic_evaluation import type_parts
 from ..rules.p2_common import mana_value_from_cost
-from .context import SemanticNodeError
+from .effect_source_binding import (
+    bind_item_controller_first_actor_source as shared_bind_item_controller_first_actor_source,
+)
+from .card_type_queries import card_type_line_ordered as shared_card_type_line_ordered
+from .op_guarded_effect_binder import make_op_dispatch_binder
 
 
 # === p2_b2_31_runtime ===
@@ -59,20 +63,7 @@ P2_B2_31_OPS: frozenset[str] = frozenset({
 # Shared helpers
 # ---------------------------------------------------------------------------
 
-def _require_resolving_item(sink: Any, stack_ref: str, actor: str, label: str) -> Any:
-    item = next(
-        (
-            entry
-            for entry in reversed(sink.state.stack)
-            if entry.ref == stack_ref
-            and entry.controller == actor
-            and entry.context.get("currently_resolving") is True
-        ),
-        None,
-    )
-    if item is None:
-        raise SemanticNodeError(f"{label} requires its current resolving stack item")
-    return item
+from .stack_item_queries import require_matching_resolving_item as _require_resolving_item
 
 
 def _effective_type_parts_safe(host: Any, card: Any) -> tuple[set[str], set[str], set[str]]:
@@ -526,19 +517,6 @@ def execute_rose_tyler_bad_wolf_intent(
 # Binder & Dispatcher
 # ---------------------------------------------------------------------------
 
-def bind_p2_b2_31_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op == ETCHINGS_OP:
-        return _bind_etchings_effect(host, item, raw_effect)
-    if op == ROSE_TYLER_OP:
-        return _bind_rose_tyler_effect(host, item, raw_effect)
-    return None
-
-
 P2_B2_31_HANDLERS = (
     RoseTylerBadWolfHandler(),
 )
@@ -616,91 +594,67 @@ def _card_by_ref(host_or_sink: Any, ref: str) -> Any | None:
         return None
     state = getattr(host_or_sink, "state", host_or_sink)
     cards = getattr(state, "cards", None)
-    if not isinstance(cards, Mapping):
+    if not isinstance(cards, Mapping) or not cards:
         return None
-    return next((card for card in cards.values() if getattr(card, "ref", None) == ref), None)
+    for card in cards.values():
+        if getattr(card, "ref", None) == ref:
+            return card
+    return None
 
 
 def _card_type_line(host_or_sink: Any, card: Any) -> str:
-    if card is None:
-        return ""
-    eff = getattr(host_or_sink, "_effective_card_data", None)
-    if callable(eff):
-        try:
-            data = eff(card)
-            if isinstance(data, Mapping):
-                tl = data.get("type_line")
-                if isinstance(tl, str) and tl.strip():
-                    return tl
-        except Exception:
-            pass
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        tl = ann.get("type_line")
-        if isinstance(tl, str) and tl.strip():
-            return tl
-    printed_tl = getattr(card, "type_line", None)
-    if isinstance(printed_tl, str) and printed_tl.strip():
-        return printed_tl
-    db = getattr(host_or_sink, "db", None)
-    oracle_id = getattr(card, "oracle_id", None)
-    if db is not None and oracle_id:
-        for lookup_name in ("by_oracle_id", "lookup_by_oracle_id"):
-            fn = getattr(db, lookup_name, None)
-            if callable(fn):
-                try:
-                    rec = fn(oracle_id)
-                    if rec is not None and getattr(rec, "type_line", None):
-                        return str(rec.type_line)
-                except Exception:
-                    pass
-    return ""
+    return shared_card_type_line_ordered(host_or_sink, card, steps=("eff", "ann", "card", "db"), db_attrs=("db",), db_lookups=("by_oracle_id", "lookup_by_oracle_id"), require_card=True)
 
 
 def _card_mana_value(host_or_sink: Any, card: Any) -> int:
     if card is None:
         return 0
     ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping) and "mana_value" in ann:
-        val = ann.get("mana_value")
-        if isinstance(val, (int, float)) and not isinstance(val, bool):
-            return int(val)
-    mv = getattr(card, "mana_value", None)
-    if isinstance(mv, (int, float)) and not isinstance(mv, bool):
-        return int(mv)
-    db = getattr(host_or_sink, "db", None)
-    oracle_id = getattr(card, "oracle_id", None)
-    if db is not None and oracle_id:
-        for lookup_name in ("by_oracle_id", "lookup_by_oracle_id"):
-            fn = getattr(db, lookup_name, None)
-            if callable(fn):
-                try:
-                    rec = fn(oracle_id)
-                    if rec is not None:
-                        rec_mv = getattr(rec, "mana_value", None)
-                        if isinstance(rec_mv, (int, float)) and not isinstance(rec_mv, bool):
-                            return int(rec_mv)
-                        rec_cost = getattr(rec, "mana_cost", None)
-                        if isinstance(rec_cost, str) and rec_cost.strip():
-                            return mana_value_from_cost(rec_cost)
-                except Exception:
-                    pass
-    cost = getattr(card, "mana_cost", None)
-    if isinstance(cost, str) and cost.strip():
-        return mana_value_from_cost(cost)
-    if isinstance(ann, Mapping):
-        ann_cost = ann.get("mana_cost")
-        if isinstance(ann_cost, str) and ann_cost.strip():
-            return mana_value_from_cost(ann_cost)
+    ann_map = ann if isinstance(ann, Mapping) else None
+    if ann_map is not None:
+        raw = ann_map.get("mana_value")
+        if raw is not None and not isinstance(raw, bool) and isinstance(raw, (int, float)):
+            return int(raw)
+    raw = getattr(card, "mana_value", None)
+    if raw is not None and not isinstance(raw, bool) and isinstance(raw, (int, float)):
+        return int(raw)
+    card_db = getattr(host_or_sink, "card_db", None)
+    if card_db is None:
+        card_db = getattr(host_or_sink, "db", None)
+    if card_db is not None:
+        oid = getattr(card, "oracle_id", None)
+        rec = None
+        if oid:
+            for lname in ("by_oracle_id", "lookup_by_oracle_id"):
+                fn = getattr(card_db, lname, None)
+                if callable(fn):
+                    try:
+                        rec = fn(oid)
+                        if rec is not None:
+                            break
+                    except Exception:
+                        pass
+        if rec is not None:
+            raw = getattr(rec, "mana_value", None)
+            if raw is not None and not isinstance(raw, bool) and isinstance(raw, (int, float)):
+                return int(raw)
+            rcost = getattr(rec, "mana_cost", None)
+            if isinstance(rcost, str) and rcost.strip():
+                return int(mana_value_from_cost(rcost))
+    raw_cost = getattr(card, "mana_cost", None)
+    if isinstance(raw_cost, str) and raw_cost.strip():
+        return int(mana_value_from_cost(raw_cost))
+    if ann_map is not None:
+        acost = ann_map.get("mana_cost")
+        if isinstance(acost, str) and acost.strip():
+            return int(mana_value_from_cost(acost))
     return 0
 
 
 def _is_permanent_card(host_or_sink: Any, card: Any) -> bool:
-    tl = _card_type_line(host_or_sink, card)
-    if not tl:
-        return False
-    types, _, _ = type_parts(tl)
-    return any(t in _PERMANENT_TYPES for t in types)
+    from ..effect_runtime.state_and_permissions import is_permanent_card
+
+    return is_permanent_card(host_or_sink, card, _PERMANENT_TYPES, type_line_fn=_card_type_line)
 
 
 def _is_land_card(host_or_sink: Any, card: Any) -> bool:
@@ -709,6 +663,11 @@ def _is_land_card(host_or_sink: Any, card: Any) -> bool:
         return False
     types, _, _ = type_parts(tl)
     return "land" in types
+
+
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
+from .draw_replacements import draw_one_card
+from .event_logging import emit_log_event
 
 
 def _is_creature_card(host_or_sink: Any, card: Any) -> bool:
@@ -764,9 +723,10 @@ def _is_on_battlefield(state: Any, card: Any) -> bool:
         return False
     if getattr(card, "zone", None) == "battlefield":
         return True
-    for player in getattr(state, "players", {}).values():
+    oid = getattr(card, "object_id", None)
+    for player in (getattr(state, "players", None) or {}).values():
         bf = player.zones.get("battlefield")
-        if bf is not None and card.object_id in bf:
+        if bf is not None and oid in bf:
             return True
     return False
 
@@ -779,31 +739,35 @@ def _opponent_ids(state: Any, actor: str) -> tuple[str, ...]:
 def _card_power(host_or_sink: Any, card: Any) -> int:
     if card is None:
         return 0
-    state = getattr(host_or_sink, "state", host_or_sink)
-    eff_fn = getattr(host_or_sink, "effective_power", None)
-    if callable(eff_fn):
+    ep_fn = getattr(host_or_sink, "effective_power", None)
+    if callable(ep_fn):
         try:
-            val = eff_fn(card, _maximum_layer=None)
+            val = ep_fn(card, _maximum_layer=None)
             if isinstance(val, (int, float)) and not isinstance(val, bool):
                 return int(val)
         except Exception:
             pass
-    eff_attr = getattr(card, "effective_power", None)
-    if isinstance(eff_attr, (int, float)) and not isinstance(eff_attr, bool):
-        return int(eff_attr)
-    base = getattr(card, "power", None)
-    if base is None:
-        ann = getattr(card, "annotations", None)
-        if isinstance(ann, Mapping):
-            base = ann.get("power")
-    try:
-        base_int = int(base) if base is not None else 0
-    except (TypeError, ValueError):
-        base_int = 0
-    counters = getattr(card, "counters", None)
+    ea = getattr(card, "effective_power", None)
+    if isinstance(ea, (int, float)) and not isinstance(ea, bool):
+        return int(ea)
+    raw = getattr(card, "power", None)
+    ann = getattr(card, "annotations", None)
+    if raw is None and isinstance(ann, Mapping):
+        raw = ann.get("power")
+    if isinstance(raw, int) and not isinstance(raw, bool):
+        base = raw
+    elif isinstance(raw, str) and raw.strip().lstrip("-").isdigit():
+        base = int(raw.strip())
+    elif isinstance(raw, float):
+        base = int(raw)
+    else:
+        base = 0
+    counters = getattr(card, "counters", None) or {}
     if isinstance(counters, Mapping):
-        base_int += int(counters.get("+1/+1", 0)) - int(counters.get("-1/-1", 0))
-    return base_int
+        plus = counters.get("+1/+1", 0)
+        minus = counters.get("-1/-1", 0)
+        base += (int(plus or 0) if not isinstance(plus, bool) else 0) - (int(minus or 0) if not isinstance(minus, bool) else 0)
+    return base
 
 
 def _is_attacking_card(state: Any, card: Any) -> bool:
@@ -827,76 +791,20 @@ def _is_attacking_card(state: Any, card: Any) -> bool:
 
 
 def _move_card(sink: Any, card: Any, to_zone: str, *, controller: str | None = None) -> None:
-    move_fn = getattr(sink, "move_card", None)
-    if callable(move_fn):
-        try:
-            move_fn(card.object_id, to_zone, controller=controller)
-            return
-        except TypeError:
-            try:
-                move_fn(card.object_id, to_zone)
-                if controller is not None:
-                    card.controller = controller
-                return
-            except Exception:
-                pass
-    # Fallback zone bookkeeping for bare/minimal sink harnesses
-    state = sink.state
-    oid = card.object_id
-    for player in state.players.values():
-        for zone_list in player.zones.values():
-            if isinstance(zone_list, list) and oid in zone_list:
-                zone_list.remove(oid)
-            elif isinstance(zone_list, set) and oid in zone_list:
-                zone_list.discard(oid)
-    target_player_id = controller if controller is not None else getattr(card, "owner", None) or getattr(card, "controller", None)
-    if target_player_id and target_player_id in state.players:
-        dest = state.players[target_player_id].zones.setdefault(to_zone, [])
-        if isinstance(dest, list):
-            if oid not in dest:
-                dest.append(oid)
-        elif isinstance(dest, set):
-            dest.add(oid)
-    card.zone = to_zone
-    if controller is not None:
-        card.controller = controller
+    if card is None:
+        return
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return
+    dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(oid, to_zone, controller=controller or None),
+    )
 
 
 def _draw_one_card(sink: Any, actor: str, reason: str) -> str | None:
-    draw_fn = getattr(sink, "draw_cards", None)
-    if callable(draw_fn):
-        try:
-            drawn = draw_fn(actor, 1, reason=reason)
-            if isinstance(drawn, (list, tuple)) and drawn:
-                return str(drawn[0])
-            return None
-        except TypeError:
-            pass
-    draw_one = getattr(sink, "draw_card", None)
-    if callable(draw_one):
-        try:
-            res = draw_one(actor)
-            return str(res) if res else None
-        except Exception:
-            pass
-    # Minimal fallback for library -> hand
-    state = sink.state
-    player = state.players.get(actor)
-    if player is None:
-        return None
-    lib = player.zones.get("library")
-    if not isinstance(lib, list) or not lib:
-        return None
-    oid = lib.pop()
-    card = state.cards.get(oid)
-    if card is None:
-        return None
-    hand = player.zones.setdefault("hand", [])
-    if isinstance(hand, list):
-        hand.append(oid)
-    card.zone = "hand"
-    card.controller = actor
-    return str(getattr(card, "ref", oid))
+    return draw_one_card(sink, actor, reason=reason)
 
 
 def _emit_event(
@@ -907,9 +815,7 @@ def _emit_event(
     *,
     actor: str,
 ) -> None:
-    log_fn = getattr(sink, "_log", None)
-    if callable(log_fn):
-        log_fn(actor, code, summary, dict(details))
+    emit_log_event(sink, code, summary, details, actor=actor)
 
 
 def _append_state_annotation(sink: Any, payload: dict[str, Any]) -> None:
@@ -1336,17 +1242,10 @@ def bind_p2_b3_47_effect(
     op = raw_effect.get("op")
     if op not in P2_B3_47_OPS:
         return None
-    if raw_effect.get("p2_b3_47_version") != 1:
-        raise SemanticNodeError(f"Invalid p2_b3_47_version for op {op!r}")
+    shared_require_version_flag(raw_effect, "p2_b3_47_version", op, prefix="Invalid", op_label="op ", repr_op=True)
 
     bound = dict(raw_effect)
-    actor = getattr(item, "controller", None) or bound.get("_actor")
-    if isinstance(actor, str) and actor:
-        bound["_actor"] = actor
-
-    source_ref = getattr(item, "source_ref", None) or getattr(item, "ref", None)
-    if isinstance(source_ref, str) and source_ref and not bound.get("_source_ref"):
-        bound["_source_ref"] = source_ref
+    shared_bind_item_controller_first_actor_source(item, bound)
 
     if op in (KAMIZ_ATTACK_OP, KAMIZ_DOUBLE_STRIKE_OP) and getattr(item, "targets", None):
         if (item.kind not in ("triggered_ability", "triggered_ability_copy")
@@ -1410,3 +1309,11 @@ __all__ = [
     "rose_tyler_bad_wolf_breakdown",
     "rose_tyler_bad_wolf_count",
 ]
+
+
+bind_p2_b2_31_effect = make_op_dispatch_binder(
+    {
+        ETCHINGS_OP: _bind_etchings_effect,
+        ROSE_TYLER_OP: _bind_rose_tyler_effect,
+    }
+)

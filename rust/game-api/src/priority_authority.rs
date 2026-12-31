@@ -5,6 +5,9 @@ mod lifecycle;
 pub use lifecycle::AdministrativeTransition;
 
 use crate::browser_view::ObservationEvent;
+use crate::checkpoint_io::{
+    active, invalid, read_draft_optional as draft_member, read_optional_member as member,
+};
 use crate::{
     BrowserCommandIdentity, CheckpointDraft, CommandAdmission, CommandEnvelope, CommandGate,
     CommandReceipt, CommandView, DecisionObservation, GameCommandAuthority, GameLifecycle,
@@ -14,7 +17,7 @@ use crate::{
 };
 use _quorune_rules_native::priority::PriorityFollowup;
 use chrono::{DateTime, SecondsFormat, Utc};
-use serde::{Deserialize, de::DeserializeOwned};
+use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, HashMap},
@@ -631,36 +634,6 @@ impl TurnControls {
             controller: current.filter(|controller| *controller != actor),
         })
     }
-}
-
-fn draft_member<T: DeserializeOwned>(
-    draft: &CheckpointDraft<'_>,
-    key: &str,
-) -> io::Result<Option<T>> {
-    draft
-        .state_member(key)
-        .map(|raw| serde_json::from_str(raw.get()))
-        .transpose()
-        .map_err(io::Error::other)
-}
-
-fn active() -> bool {
-    true
-}
-
-fn member<T: DeserializeOwned>(
-    checkpoint: &VerifiedCheckpoint,
-    key: &str,
-) -> io::Result<Option<T>> {
-    checkpoint
-        .state_member(key)
-        .map(|raw| serde_json::from_str(raw.get()))
-        .transpose()
-        .map_err(io::Error::other)
-}
-
-fn invalid(detail: &'static str) -> io::Error {
-    io::Error::new(io::ErrorKind::InvalidData, detail)
 }
 
 fn unavailable() -> HttpFailure {

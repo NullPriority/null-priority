@@ -4,13 +4,11 @@ from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
-from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
 
-from common import reset_rules_fixture_session_with_empty_triggers
-from common import ROOT, keep_all, make_session, load_fixture_decks
+from common import ROOT, load_fixture_decks
 from quorune.carddb import CardDatabase
 from quorune.damage import damage_proposal, resolve_damage_batch
 from quorune.damage_prevention import (
@@ -32,33 +30,28 @@ from quorune.projection import StateProjector
 from quorune.record import (
     authoritative_state_hash,
     checkpoint_envelope,
-    replay_record,
 )
 from quorune.renown import RenownError, RenownSpec, renown_condition_holds
 from quorune.rules.capabilities import (
     CapabilityRegistry,
     load_default_capability_registry,
 )
-from scripts.build_test_database import build_fixture_database
+from fixture_db_support import build_fixture_card_database
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from stack_item_support import make_rules_fixture_session
+from engine_advance_support import (
+    enter_main_grant_and_reset_checkpoint,
+    reset_session_checkpoint_and_logs,
+    resolve_top_stack_item,
+)
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
 
 
 def focused_card_database(directory: str) -> CardDatabase:
-    database = Path(directory) / "renown.sqlite3"
-    build_fixture_database(
-        [
-            ROOT / "tests" / "fixtures" / "scryfall-exact-lists.json",
-            ROOT / "tests" / "fixtures" / "counter-replacement-cards.json",
-            ROOT / "tests" / "fixtures" / "renown-cards.json",
-            ROOT / "tests" / "fixtures" / "renown-synthetic-cards.json",
-        ],
-        database,
-    )
-    return CardDatabase(database)
+    return build_fixture_card_database(directory, "renown.sqlite3", ('scryfall-exact-lists.json', 'counter-replacement-cards.json', 'renown-cards.json', 'renown-synthetic-cards.json'))
 
 
 class RenownCompilerTests(unittest.TestCase):
@@ -199,16 +192,9 @@ class RenownRuntimeTests(unittest.TestCase):
     tearDownClass = native_database_teardown()
 
     def session(self, seed: int, *, players: int = 2):
-        session = make_session(
-            self.db,
-            self.mishra,
-            self.zimone,
-            players=players,
-            seed=seed,
-            auto_pass_empty=False,
+        return make_rules_fixture_session(
+            self.db, self.mishra, self.zimone, players=players, seed=seed, reset_mode="empty_triggers",
         )
-        keep_all(session)
-        return reset_rules_fixture_session_with_empty_triggers(session)
 
     def add_card(
         self,
@@ -233,9 +219,9 @@ class RenownRuntimeTests(unittest.TestCase):
             known_to=visible,
             revealed_to=visible if zone == "battlefield" else [],
         )
-        engine.state.cards[card.object_id] = card
-        engine.state.players[seat].zones[zone].append(card.object_id)
-        return card
+        from tests.engine_card_fixture_support import place_zone_card
+
+        return place_zone_card(engine.state, card, seat=seat, strict=True)
 
     def register_renown(
         self,
@@ -261,13 +247,6 @@ class RenownRuntimeTests(unittest.TestCase):
         for program in programs:
             engine.semantics.put(program)
         return programs
-
-    @staticmethod
-    def resolve_top(engine):
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine._prepare_stack_resolution()
 
     def deal(
         self,
@@ -307,7 +286,7 @@ class RenownRuntimeTests(unittest.TestCase):
         self.deal(engine, source, "B", combat=True, suffix="player")
 
         self.assertEqual(program.key, engine.state.stack[-1].semantic_key)
-        self.resolve_top(engine)
+        resolve_top_stack_item(engine)
         self.assertEqual(2, source.counters["+1/+1"])
         self.assertTrue(source.renowned)
         self.assertTrue(
@@ -348,7 +327,7 @@ class RenownRuntimeTests(unittest.TestCase):
         self.assertEqual(39, engine.state.players["A"].life)
         self.assertEqual(40, engine.state.players["B"].life)
         self.assertEqual(program.key, engine.state.stack[-1].semantic_key)
-        self.resolve_top(engine)
+        resolve_top_stack_item(engine)
         self.assertEqual(1, source.counters["+1/+1"])
         self.assertTrue(source.renowned)
 
@@ -425,7 +404,7 @@ class RenownRuntimeTests(unittest.TestCase):
                     )
                 else:
                     source.phased_out = True
-                self.resolve_top(engine)
+                resolve_top_stack_item(engine)
                 self.assertEqual({}, source.counters)
 
     def test_trigger_uses_frozen_controller_and_current_source_after_control_change(self):
@@ -443,7 +422,7 @@ class RenownRuntimeTests(unittest.TestCase):
         engine.change_control(source.object_id, "B", reason="Renown fixture")
         self.assertEqual("B", source.controller)
         self.assertEqual(program.key, engine.state.stack[-1].semantic_key)
-        self.resolve_top(engine)
+        resolve_top_stack_item(engine)
 
         self.assertEqual(1, source.counters["+1/+1"])
         self.assertTrue(source.renowned)
@@ -460,9 +439,7 @@ class RenownRuntimeTests(unittest.TestCase):
         self.register_renown(engine, source, expected_instances=2)
         self.deal(engine, source, "B", combat=True, suffix="double")
         self.assertEqual("trigger.order", engine.state.pending_decision.kind)
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         refs = [item.ref for item in engine.state.pending_trigger_batches[0].items]
         result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "order", "triggers": refs})
 
@@ -498,7 +475,7 @@ class RenownRuntimeTests(unittest.TestCase):
         self.register_renown(engine, source)
         self.deal(engine, source, "B", combat=True, suffix="zero")
         with patch.object(engine, "place_counters_intent", return_value=[]):
-            self.resolve_top(engine)
+            resolve_top_stack_item(engine)
         self.assertEqual({}, source.counters)
         self.assertTrue(source.renowned)
 
@@ -602,14 +579,7 @@ class RenownRuntimeTests(unittest.TestCase):
         )
         self.register_renown(engine, source)
         self.deal(engine, source, "B", combat=True, suffix="replay")
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
-        engine._grant_priority("A")
-        engine._issue_priority("A")
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        enter_main_grant_and_reset_checkpoint(session, 'A', checkpoint_fn=checkpoint_envelope)
 
         for seat in engine.seats:
             result = scenario.accepted_action(self, session.act, f"pilot:{seat}", {"action_id": "pass"})

@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import type { Guest } from "../src/api";
+import type { Guest } from "../src/api.ts";
 
 test("guest and Discord onboarding preserve the chosen identity and invite", async ({ page }, info) => {
   const invite = "A".repeat(24);
@@ -59,6 +59,12 @@ test("guest and Discord onboarding preserve the chosen identity and invite", asy
   const discord = page.getByRole("button", { name: "Sign in with Discord", exact: true });
   await expect(guestButton).toBeDisabled();
   await expect(discord).toBeEnabled();
+  await expect(page.getByRole("region", { name: "Sign in" })).toContainText("Sign in with Discord to get started");
+  await page.setViewportSize({ width: 360, height: 740 });
+  await expect(name).toBeVisible();
+  await expect(discord).toBeVisible();
+  expect(await page.locator("body").evaluate(body => body.scrollWidth <= innerWidth)).toBe(true);
+  await page.setViewportSize({ width: 1440, height: 900 });
   await name.fill("Unused on Discord");
   await discord.click();
   await expect(guestButton).toBeDisabled();
@@ -78,7 +84,8 @@ test("guest and Discord onboarding preserve the chosen identity and invite", asy
   await expect(page.getByText(deck.name, { exact: true })).toBeVisible();
 
   nextCallback = "linked";
-  await identity.getByRole("button", { name: "Link Discord account", exact: true }).click();
+  await identity.getByTestId("account-settings").click();
+  await page.getByTestId("account-dialog").getByRole("button", { name: "Link Discord account", exact: true }).click();
   await expect(identity.getByText("Discord linked", { exact: true })).toBeVisible();
   await expect(identity.getByRole("button", { name: "Link Discord account", exact: true })).toHaveCount(0);
   await expect(page.getByText(deck.name, { exact: true })).toBeVisible();

@@ -11,8 +11,15 @@ from collections import Counter
 from datetime import datetime, timezone
 import json
 from pathlib import Path
-import subprocess
 import sys
+
+if __package__:
+    from .tooling_io import run_git as _tooling_run_git
+else:
+    _repo_root = str(Path(__file__).resolve().parents[1])
+    if _repo_root not in sys.path:
+        sys.path.insert(0, _repo_root)
+    from scripts.tooling_io import run_git as _tooling_run_git
 
 
 def _tally(copies):
@@ -106,7 +113,7 @@ def main():
         decks = [deck for deck in decks if deck.precon_id in selected]
     if not decks:
         parser.error("No precons found in the supplied cache")
-    head = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+    head = _tooling_run_git(Path.cwd(), "rev-parse", "HEAD", check=False, text=True, strip=True)
     registry = load_default_capability_registry()
     with CardDatabase(args.db) as db, db.pinned_reads():
         groups = list(scan(db, decks, registry, progress=args.progress))

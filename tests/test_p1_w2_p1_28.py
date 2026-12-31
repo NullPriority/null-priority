@@ -3,10 +3,9 @@
 from __future__ import annotations
 
 import scenario_protocol_fixture as scenario
-import os
-from pathlib import Path
 import unittest
 
+from engine_card_fixture_support import place_zone_card
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.adapters import compile_best_available_card_program
 from quorune.card_programs.binding import bind_card_program_runtime
@@ -47,6 +46,7 @@ from quorune.semantic_runtime.damage_replacements import DamageReplacementSource
 from quorune.semantics import SemanticRegistry
 from quorune.turn_step_owner import TURN_STEPS
 from common import resolve_pinned_card_db
+from engine_advance_support import set_phase_step
 
 
 PINNED_DB = resolve_pinned_card_db()
@@ -84,10 +84,7 @@ class P1Wave28AuditAndE2ETests(InheritedNativeFixture, unittest.TestCase):
             known_to=list(engine.seats) if zone == "battlefield" else [seat],
             revealed_to=list(engine.seats) if zone == "battlefield" else [seat],
         )
-        engine.state.cards[card.object_id] = card
-        if zone in engine.state.players[seat].zones:
-            engine.state.players[seat].zones[zone].append(card.object_id)
-        return card
+        return place_zone_card(engine.state, card, seat=seat, if_present=True)
 
     def _cast_spell(self, game, ref: str, *, x: int | None = None, seat: str = "A"):
         pkt = game.packet(f"pilot:{seat}", full=True)
@@ -213,9 +210,7 @@ class P1Wave28AuditAndE2ETests(InheritedNativeFixture, unittest.TestCase):
     def _run_combat(self, game, engine, attackers: dict[str, str], *, blockers: dict[str, str] | None = None):
         engine.permissions.invalidate_current()
         engine.state.pending_decision = None
-        engine.state.active_player = "A"
-        engine.state.phase = "combat"
-        engine.state.step = "declare_attackers"
+        set_phase_step(engine, 'A', 'combat', 'declare_attackers')
         engine.state.phase_index = TURN_STEPS.index(("combat", "declare_attackers"))
         for ref in attackers:
             card = next(c for c in engine.state.cards.values() if c.ref == ref)

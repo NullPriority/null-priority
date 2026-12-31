@@ -48,7 +48,30 @@ def chosen_counter_placement_activation_result(ability, text):
             chosen_counter_placement_target_schema(), ("cr-122-counters", "cr-115-targets"))
 
 
+def _announced_three_counter_distribution_template(text, *, source_is_permanent):
+    if source_is_permanent is not True:
+        return None
+    if " ".join(text.casefold().split()) != (
+        "distribute three +1/+1 counters among one, two, or three target creatures you control."
+    ):
+        return None
+    from ..announced_counter_allocation import (
+        ANNOUNCED_COUNTER_MECHANIC, announced_counter_effect, announced_counter_target_schema,
+    )
+    from ..rules.counter_target_set_shapes import QUANTIFIED_COUNTER_MECHANIC
+
+    return (
+        "announced-three-counter-targets-v1",
+        (announced_counter_effect(),),
+        announced_counter_target_schema(),
+        ("cr-122-counters", "cr-115-targets", QUANTIFIED_COUNTER_MECHANIC, ANNOUNCED_COUNTER_MECHANIC),
+    )
+
+
 def counter_resolution_effect_template(text, *, card_name, source_is_permanent, source_attachment_relation):
+    announced = _announced_three_counter_distribution_template(text, source_is_permanent=source_is_permanent)
+    if announced is not None:
+        return announced
     paired_spec = None
     if source_is_permanent:
         folded = " ".join(text.casefold().split())

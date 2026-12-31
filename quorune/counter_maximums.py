@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from typing import Any, Iterable, Mapping
 
 from .counter_names import CounterStateError, normalized_counter_name
-import _quorune_rules_native as _native_codecs
+from .native_rules import native as _native_codecs
 
 
 

@@ -1,7 +1,6 @@
 """Explicit dependency on the one optionally announced original target."""
-from collections.abc import Mapping
 from dataclasses import dataclass
-import _quorune_rules_native as _native_codecs
+from .native_rules import native as _native_codecs
 
 
 OPTIONAL_TARGET_RESULT_FIELD = "optional_target_result"

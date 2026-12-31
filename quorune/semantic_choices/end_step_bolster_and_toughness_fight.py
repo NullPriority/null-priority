@@ -24,24 +24,21 @@ from ..semantic_runtime.end_step_bolster_and_toughness_fight import (
     opponent_creature_refs,
     tapped_controlled_creature_count,
 )
-from ..semantic_runtime.semantic_runtime_helpers_01 import (
-    shared_card_controller_0e92d43a as _card_controller,
-)
-from ..semantic_runtime.semantic_runtime_helpers_02 import (
-    shared_card_by_ref_fb1de3e9 as _card_by_ref,
-)
+from ..semantic_runtime.state_access import card_controller as _card_controller
+from ..semantic_runtime.card_lookup import card_by_ref as _card_by_ref
 from .model import (
     ObjectChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    choice_source_binding,
+    intent_completion,
+    requested_preparation,
+    shared_continuation_phase_controller_source,
 )
-from .model import automatic_preparation, intent_completion, requested_preparation
-from .semantic_choice_helpers_01 import (
-    shared_extract_single_ref_da9b516e as _extract_single_ref,
-)
-from .model import choice_source_binding
+from .response_extraction import shared_extract_single_ref_da9b516e as _extract_single_ref
 
 
 # ---------------------------------------------------------------------------
@@ -297,9 +294,7 @@ class GrimContestChoiceHandler:
         continuation_effect: Mapping[str, Any],
         response: Any,
     ) -> SemanticChoiceCompletion:
-        phase = str(continuation_effect.get("phase") or "")
-        controller = str(continuation_effect.get("controller") or "")
-        source_ref = str(continuation_effect.get("source_ref") or "")
+        phase, controller, source_ref = shared_continuation_phase_controller_source(continuation_effect)
 
         if phase == "select_controlled_creature":
             legal = {str(r) for r in (continuation_effect.get("legal_controlled_refs") or ())}

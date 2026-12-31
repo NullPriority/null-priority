@@ -16,7 +16,6 @@ from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition,DeckEntry
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
-from quorune.rules.capabilities import CapabilityRegistry
 from quorune.oracle_ir import compile_oracle_card
 from scripts.build_test_database import build_fixture_database
 
@@ -37,9 +36,9 @@ class MutateCastNativeTests(InheritedNativeFixture,unittest.TestCase):
 
     def test_verified_dependency_withdrawal_rejects_complete_mutate_source_but_retains_unrelated_creature(self):
         from copy import deepcopy
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from scripts.update_capability_evidence import discover_tests
         record=self.db.lookup('Dreamtail Heron');unrelated=self.db.lookup('Grizzly Bears')
         self.assertEqual('exact',compile_oracle_card(record,capability_registry=self.registry).status)
         raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
@@ -51,9 +50,7 @@ class MutateCastNativeTests(InheritedNativeFixture,unittest.TestCase):
                 changed=deepcopy(raw)
                 next(row for row in changed['capabilities'] if row['id']==capability).update(
                     status='blocked',blockers=['Mutate dependency withdrawn'])
-                registry=CapabilityRegistry(changed)
-                index=build_index(registry_value=changed,declaration_source=declarations,discovered_test_ids=known)
-                registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+                registry = build_verified_capability_registry(changed, declaration_source=declarations, discovered_test_ids=known)
                 self.assertNotEqual('exact',compile_oracle_card(record,capability_registry=registry).status)
                 self.assertEqual('exact',compile_oracle_card(unrelated,capability_registry=registry).status)
 

@@ -8,6 +8,26 @@ from ..errors import GameRuleError
 from ..team import TeamLedger
 
 
+def _empty_damage_after_departure(state, active, seats):
+    """CR 800.4j and 508.8 keep the departed player's turn and damage steps."""
+    combat = getattr(state, "combat", None)
+    players = getattr(state, "players", {})
+    order = getattr(state, "turn_order", ())
+    return (
+        (getattr(state, "phase", None), getattr(state, "step", None)) == ("combat", "combat_damage")
+        and getattr(combat, "damage_step_initialized", False) is True
+        and getattr(combat, "had_attacking_creature", False) is True
+        # CR 506.4 leaves historical blocker rows when the attacker leaves combat.
+        and getattr(combat, "attackers", None) == {}
+        and type(active) is str and active.strip() and active in order and active in players
+        and getattr(players[active], "in_game", None) is False
+        and active in getattr(state, "eliminated_players", ())
+        and not getattr(state, "game_over", False)
+        and len(seats) >= 2 and len(players) == len(order) and set(order) == set(players)
+        and seats == tuple(seat for seat in order if getattr(players[seat], "in_game", None) is True)
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class TeamCombat:
     attacking: tuple[str, ...]
@@ -33,14 +53,17 @@ class TeamCombat:
         state = host.state
         active = state.active_player
         seats = tuple(host.active_seats)
-        if active not in seats:
-            raise GameRuleError("Combat requires a live active player")
         try:
             ledger = TeamLedger.read(state)
         except ValueError as exc:
             raise GameRuleError("Invalid combat team assignment") from exc
         # CR 904.2 assigns shared turns even without a shared life pool.
         shared = bool(ledger.pairs or ledger.archenemy is not None)
+        if active not in seats:
+            if (not opening and not shared and not ledger.alliances
+                    and _empty_damage_after_departure(state, active, seats)):
+                return cls((), (), False)
+            raise GameRuleError("Combat requires a live active player")
         if shared and (len(set(seats)) != len(seats) or not set(seats).issubset(state.players)):
             raise GameRuleError("Invalid live combat sides")
         attacking = ledger.your_team(active, seats) if shared else (active,)

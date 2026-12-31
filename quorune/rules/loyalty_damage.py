@@ -11,6 +11,7 @@ from ..target_combat_damage_multiplier_model import (
 )
 from .effect_shape_walkers import contains_nested_key
 from .linked_loyalty_exile_model import LOYALTY_X_CAPABILITY
+from .rdup_5_common import is_closed_native_program
 
 
 LOYALTY_X_DAMAGE_FIELD = "loyalty_x_target_set_version"
@@ -165,11 +166,7 @@ def loyalty_damage_runtime_dependencies(program):
 
 
 def is_closed_loyalty_damage_program(program):
-    try:
-        required = loyalty_damage_runtime_dependencies(program)
-    except (TypeError, ValueError, KeyError):
-        return False
-    return bool(required) and set(required).issubset(program.capability_dependencies)
+    return is_closed_native_program(loyalty_damage_runtime_dependencies, program)
 
 
 def bind_loyalty_x_death_exile_damage(host, effect, item):

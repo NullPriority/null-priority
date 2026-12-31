@@ -5,11 +5,9 @@ from pathlib import Path
 from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from fixture_db_support import attach_fixture_db_deck
 
 
 class DamageSourceIdentityOwnerTests(unittest.TestCase):
@@ -35,7 +33,8 @@ class DamageSourceIdentityOwnerTests(unittest.TestCase):
             with self.subTest(head=head):
                 binding=fixed_counter_trigger_binding('Whenever '+head+', draw a card.',card_name='Generic Source')
                 self.assertIsNotNone(binding)
-                program=SimpleNamespace(event=binding.event.value,active_zone='battlefield',event_condition=binding.event_condition)
+                program=SimpleNamespace(event=binding.event.value,active_zone='battlefield',
+                    event_condition=binding.event_condition,capability_dependencies=binding.public_capabilities)
                 source=SimpleNamespace(ref='source',object_id='source-id',logical_object_id='source@1',controller='A',owner='A',zone='battlefield')
                 context={'card':'source','source':'source','source_logical_object_id':'source@0','target_kind':'player','target':'C','combat':True}
                 self.assertFalse(semantic_event_matches(host,program,source,'damage.dealt',context))
@@ -55,7 +54,8 @@ class DamageSourceIdentityOwnerTests(unittest.TestCase):
                     {'source':'other','card':'provider','source_logical_object_id':'other@7','target':'provider','target_logical_object_id':'provider@1','target_kind':'permanent','amount':1})):
             with self.subTest(event=event):
                 binding=fixed_counter_trigger_binding(text,card_name='Generic Source');self.assertIsNotNone(binding)
-                program=SimpleNamespace(event=binding.event.value,active_zone='battlefield',event_condition=binding.event_condition)
+                program=SimpleNamespace(event=binding.event.value,active_zone='battlefield',
+                    event_condition=binding.event_condition,capability_dependencies=binding.public_capabilities)
                 self.assertTrue(semantic_event_matches(host,program,source,event,context))
 
     def test_event_source_identity_value_requires_a_real_logical_identity(self):
@@ -107,9 +107,13 @@ class DamageSourceIdentityNativeTests(InheritedNativeFixture,unittest.TestCase):
         cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'damage-source-identity.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/damage-source-identity-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Damage source identity',[DeckEntry('Isamaru, Hound of Konda',1,'commander'),
-            DeckEntry('Generic Bound Plains',14)],['Isamaru, Hound of Konda'])
+        attach_fixture_db_deck(
+            cls,
+            path,
+            'Damage source identity',
+            commander='Isamaru, Hound of Konda',
+            land_count=14,
+        )
 
     def test_actual_old_damage_does_not_trigger_a_returned_niv_and_keeps_created_triggers_and_control_changes(self):
         for mode in ('same','blink_before_damage','blink_after_trigger','control_before_damage'):

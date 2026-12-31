@@ -1,23 +1,91 @@
-import { useEffect, useRef, type ReactNode } from "react";
-import { type Guest } from "./api";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { api, type Guest } from "./api";
+import { accountLabel, linkedMethods } from "./account/auth";
+import { usePersonalModel } from "./PersonalModels";
 import { ARTWORK_GALLERY_PATH, isDeckRoute, type LobbyRoute } from "./lobbyRoutes";
 import { InvitationAvailability } from "./RoomSocial";
 import nullMark from "../../docs/design/tabletop-ui-v2/null-mark.svg";
 import "./lobby-navigation.css";
 
+type Membership = Awaited<ReturnType<typeof api.discordMembership>>["status"];
+
+function useDiscordMembership(owner: string, linked: boolean) {
+  const [status, setStatus] = useState<Membership>("unknown");
+  useLayoutEffect(() => {
+    // A guest can always use the invite. Only linked accounts need a membership check.
+    setStatus("unknown");
+    if (!linked) return;
+    let pending: AbortController | undefined;
+    let frame: number | undefined;
+    function refresh() {
+      pending?.abort();
+      if (frame !== undefined) cancelAnimationFrame(frame);
+      if (document.visibilityState !== "visible") return;
+      // A tab returning to the foreground may emit all three events together.
+      frame = requestAnimationFrame(() => {
+        pending = new AbortController();
+        const { signal } = pending;
+        void api.discordMembership(signal).then(result => {
+          if (!signal.aborted) setStatus(result.status);
+        }).catch(() => {
+          if (!signal.aborted) setStatus("unknown");
+        });
+      });
+    }
+    refresh();
+    window.addEventListener("focus", refresh);
+    window.addEventListener("pageshow", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      pending?.abort();
+      if (frame !== undefined) cancelAnimationFrame(frame);
+      window.removeEventListener("focus", refresh);
+      window.removeEventListener("pageshow", refresh);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [owner, linked]);
+  return linked ? status : "unlinked";
+}
+
+// Both public destinations belong to the same Null Priority community. A
+// community visit never initiates sign-in or asks for a player's Discord ID.
+const invite = "https://discord.gg/kScbZdwK99";
+const lookingForGame = "https://discord.com/channels/1583926700952256674/1584998179823161434";
+
+export function DiscordCommunity({ guest, signingOut }: { guest: Guest; signingOut: boolean }) {
+  const status = useDiscordMembership(guest.guest_id, !signingOut && linkedMethods(guest).includes("discord"));
+  const member = status === "member";
+  const title = member ? "Open #looking-for-game in the Null Priority Discord" : "Join the Null Priority Discord";
+  return <a className="lobby-discord" href={member ? lookingForGame : invite}
+    target="_blank" rel="noopener noreferrer" aria-label={member ? "Open Discord" : "Join Discord"}
+    title={title + " (opens in a new tab)"}>
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <path fillRule="evenodd" d="M5 5Q7 4 9 3.6l.7 1.5q2.3-.4 4.6 0l.7-1.5q2 .4 4 1.4 3.8 5.6 3.4 12-2 1.9-5.4 3l-1.2-1.9 2.1-1.1-.6-.5q-5.3 2.3-10.6 0l-.6.5 2.1 1.1L7 20q-3.4-1.1-5.4-3Q1.2 10.6 5 5Zm5.5 7.5a1.8 2.1 0 1 0-3.6 0 1.8 2.1 0 1 0 3.6 0Zm6.6 0a1.8 2.1 0 1 0-3.6 0 1.8 2.1 0 1 0 3.6 0Z" />
+    </svg>
+    Discord
+    <svg className="discord-external" width="13" height="13" viewBox="0 0 16 16" aria-hidden="true">
+      <path d="M3 13 13 3M4 3h9v9" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  </a>;
+}
+
 type Props = {
+  community: ReactNode;
   guest: Guest;
   route: LobbyRoute;
   admin: boolean;
   title: string;
   onWarmDecks: () => void;
+  showCampaign?: boolean;
   children: ReactNode;
 };
 
-export function LobbyNavigation({ guest, route, admin, title, onWarmDecks, children }: Props) {
+export function LobbyNavigation({ community, guest, route, admin, title, onWarmDecks, children, showCampaign }: Props) {
+  const { artwork } = usePersonalModel();
   const header = useRef<HTMLElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
-  const previous = useRef(route.kind);
+  const section = route.kind === "local-ai" && route.duel ? "duel" : route.kind;
+  const previous = useRef(section);
   const account = useRef<HTMLDetailsElement>(null);
   const playing = ["lobby", "invite", "public", "watch"].includes(route.kind);
   const people = ["profiles", "player"].includes(route.kind);
@@ -50,17 +118,17 @@ export function LobbyNavigation({ guest, route, admin, title, onWarmDecks, child
   useEffect(() => {
     header.current?.querySelectorAll("details").forEach(panel => { panel.open = false; });
     if (account.current?.querySelector('[role="alert"]')) account.current.open = true;
-    if (previous.current !== route.kind && !isDeckRoute(route)) {
+    if (previous.current !== section && !isDeckRoute(route)) {
       if (!document.activeElement || document.activeElement === document.body || header.current?.contains(document.activeElement)) {
         heading.current?.focus({ preventScroll: true });
         window.scrollTo(0, 0);
       }
     }
-    previous.current = route.kind;
-  }, [route]);
+    previous.current = section;
+  }, [route, section]);
 
   return <>
-    <header ref={header} className="np-bar">
+    <header ref={header} className="np-bar" data-table-nav={playing || undefined}>
       <a href="#lobby-content" className="np-skip" onClick={event => {
         event.preventDefault();
         heading.current?.focus();
@@ -68,6 +136,7 @@ export function LobbyNavigation({ guest, route, admin, title, onWarmDecks, child
       <a className="lobby-brand" href="#"><img src={nullMark} alt="" /><span>Null Priority</span></a>
       <nav aria-label="Lobby" className="np-links">
         <a href="#" aria-current={playing ? "page" : undefined}>Tables</a>
+        <a href="#/duel" aria-current={route.kind === "local-ai" ? "page" : undefined}>Duel a bot</a>
         <a href="#/decks" onPointerEnter={onWarmDecks} onFocus={onWarmDecks}
           aria-current={isDeckRoute(route) ? "page" : undefined}>Decks</a>
         <a href="#/tutorials" aria-current={learn ? "page" : undefined}>Tutorials</a>
@@ -75,18 +144,21 @@ export function LobbyNavigation({ guest, route, admin, title, onWarmDecks, child
           <summary>More <span aria-hidden="true">▾</span></summary>
           <div className="np-popover">
             <strong>Play</strong>
+            {showCampaign && <a href="#/campaign">Campaign</a>}
             <a href="#/practice" aria-current={route.kind === "practice" ? "page" : undefined}>Practice</a>
+            <a href="#/inbox" aria-current={route.kind === "inbox" ? "page" : undefined}>Inbox</a>
             <a href="#/profiles" aria-current={people ? "page" : undefined}>Find players</a>
-            <a href={ARTWORK_GALLERY_PATH} aria-current={route.kind === "gallery" ? "page" : undefined}>Artwork gallery</a>
+            {artwork && <a href={ARTWORK_GALLERY_PATH} aria-current={route.kind === "gallery" ? "page" : undefined}>Artwork gallery</a>}
             {admin && <><strong>Manage</strong><a href="#/admin">Administration</a></>}
           </div>
         </details>
       </nav>
+      {community}
       <InvitationAvailability />
       <div className="np-account">
         <a href="#/profile" aria-label="Your profile" title={guest.display_name} aria-current={route.kind === "profile" ? "page" : undefined}>
           <strong>{guest.display_name}</strong>
-          <small>{guest.discord_linked ? "Discord linked" : "Guest"}</small>
+          <small>{accountLabel(guest)}</small>
         </a>
         <details ref={account} className="np-menu">
           <summary aria-label="Account and tools" title="Account and tools">

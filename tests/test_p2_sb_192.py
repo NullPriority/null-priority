@@ -12,6 +12,7 @@ from pathlib import Path
 from types import SimpleNamespace
 import unittest
 
+from fake_runtime_support import ConfigurableEventSink
 from quorune.carddb import CardDatabase
 from tests.common import resolve_pinned_card_db
 from quorune.model import CardInstance, Event, PlayerState, StackItem
@@ -54,8 +55,12 @@ WIRE_SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b5_1
 FRAGMENT_PATH = REPO_ROOT / "local" / "cap-fragments" / "p2_sb_192.json"
 
 
-class _TestSink:
+class _TestSink(ConfigurableEventSink):
     """Minimal host/sink matching the engine contract for P2 Stage B tests."""
+
+    _active_player_mode = "first_seat"
+    _phase = "main"
+    _step = "main"
 
     def __init__(
         self,
@@ -74,7 +79,7 @@ class _TestSink:
             p.zones.setdefault("exile", [])
             p.zones.setdefault("hand", [])
             p.zones.setdefault("library", [])
-        self.state = SimpleNamespace(
+        state = SimpleNamespace(
             players=players,
             cards={},
             stack=[],
@@ -84,23 +89,7 @@ class _TestSink:
             turn_sequence=turn_sequence,
             turn_history=SimpleNamespace(schema_version=1, turn_sequence=turn_sequence),
         )
-        self.card_db = card_db
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        self.state.events.append(
-            Event(
-                event_id=len(self.state.events) + 1,
-                revision=len(self.state.events) + 1,
-                turn_sequence=self.state.turn_sequence,
-                active_player=self.state.turn_order[0] if self.state.turn_order else actor,
-                phase="main",
-                step="main",
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
+        super().__init__(state, card_db)
 
     def add_card(
         self,

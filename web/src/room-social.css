@@ -34,6 +34,19 @@
   box-shadow: var(--shadow);
   overflow-wrap: anywhere;
 }
+/* Like the Meridian lobby, keep Classic invitations in flow above the
+   header so players can still reach account settings to switch profiles. */
+#root:has(> .lobby-shell:not([data-meridian-lobby]) ~ .social-invite-toast) {
+  display: flex;
+  flex-direction: column;
+}
+#root > .lobby-shell:not([data-meridian-lobby]) ~ .social-invite-toast {
+  position: static;
+  order: -1;
+  width: min(76rem, calc(100% - 2rem));
+  margin: .9rem auto 0;
+  box-shadow: none;
+}
 .social-invite-toast p { margin: 0; }
 .social-invite-prompt { display: grid; gap: .45rem; }
 .social-invite-prompt + .social-toast-content { margin-top: .6rem; padding-top: .6rem; border-top: 1px solid var(--line); }

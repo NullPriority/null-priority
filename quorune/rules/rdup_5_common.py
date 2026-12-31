@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Callable, Iterable, Mapping, Sequence
 
-from ..fixed_mana_abilities import MANA_COST_KEYS
+from .condition_schema_common import controller_step_condition
 
 _NATIVE_VALUE_ERRORS = (ValueError, TypeError, KeyError)
 
@@ -22,6 +22,57 @@ def is_closed_native_program(runtime_dependencies_fn: Callable[[Any], Any], prog
     except _NATIVE_VALUE_ERRORS:
         return False
     return bool(required) and set(required) <= set(program.capability_dependencies)
+
+
+def is_closed_typed_program(
+    runtime_dependencies_fn: Callable[[Any], Any],
+    program: Any,
+    *,
+    exceptions: tuple[type[BaseException], ...] = (TypeError, ValueError),
+) -> bool:
+    try:
+        required = runtime_dependencies_fn(program)
+    except exceptions:
+        return False
+    return bool(required) and set(required) <= set(program.capability_dependencies)
+
+
+def is_closed_node_capabilities_program(
+    node_capabilities_fn: Callable[..., Any],
+    program: Any,
+) -> bool:
+    required = node_capabilities_fn(
+        effects=program.effects,
+        target_schema=program.target_schema,
+        mechanic_ids=program.coverage,
+    )
+    return bool(required) and set(required) <= set(program.capability_dependencies)
+
+
+def controller_upkeep_condition() -> dict[str, Any]:
+    return controller_step_condition("upkeep")
+
+
+def single_effect_node_capabilities(
+    *,
+    effects: Sequence[Mapping[str, Any]],
+    target_schema: Mapping[str, Any] | None,
+    mechanic_ids: Iterable[str],
+    mechanic: str,
+    payload_dependencies_fn: Callable[[Mapping[str, Any]], Any],
+    capabilities: tuple[str, ...] | None = None,
+    exceptions: tuple[type[BaseException], ...] = (TypeError, ValueError),
+    casefold: bool = False,
+) -> tuple[str, ...]:
+    mechanics = {str(v).casefold() for v in mechanic_ids} if casefold else mechanic_ids
+    key = mechanic.casefold() if casefold else mechanic
+    if target_schema is not None or len(effects) != 1 or key not in mechanics:
+        return ()
+    try:
+        result = payload_dependencies_fn(effects[0])
+    except exceptions:
+        return ()
+    return result if capabilities is None else capabilities
 
 
 def match_single_upkeep_effect(
@@ -49,6 +100,8 @@ def fixed_mana_upkeep_node_capabilities(
     if effect is None:
         return ()
     cost = effect.get(cost_key)
+    from ..fixed_mana_abilities import MANA_COST_KEYS
+
     if (set(effect) != {"op", "player", "source", cost_key} or effect.get("op") != op
             or effect.get("player") != "$controller" or effect.get("source") != "$source"
             or not isinstance(cost, Mapping) or set(cost) != set(MANA_COST_KEYS)
@@ -75,3 +128,14 @@ def intervening_echo_runtime_dependencies(
             or "intervening_condition" not in program.coverage):
         raise ValueError(error_message)
     return required
+
+
+def decode_closed_intent(
+    value: Any,
+    fields: set[str] | frozenset[str],
+    intent_cls: type[Any],
+    error_message: str,
+) -> Any:
+    if not isinstance(value, Mapping) or set(value) != fields:
+        raise ValueError(error_message)
+    return intent_cls(**value).identity()

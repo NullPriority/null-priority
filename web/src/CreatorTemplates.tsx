@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { api, request, type SavedDeck } from "./api";
+import { api, errorMessage, request, type SavedDeck } from "./api";
 import { artworkPath as deckArtworkRoute } from "./lobbyRoutes";
+import { usePersonalModel } from "./PersonalModels";
 import { ArtworkTemplateGrid } from "./ArtworkTemplateGallery";
 import { SaveVisibilityDialog } from "./SaveVisibilityDialog";
 import { CardSearchField } from "./CardSearchFields";
@@ -13,7 +14,7 @@ type Page = { templates: CreatorRecipe[]; has_more: boolean };
 const base = "/api/v1/me/artwork/templates";
 const gallery = "/api/v1/public/artwork/templates";
 const pendingKey = "null-priority:template-selection:";
-const message = (error: unknown) => error instanceof Error ? error.message : "Could not complete the template request.";
+const message = (error: unknown) => errorMessage(error, "Could not complete the template request.");
 
 // Only the selection crosses routes. Recheck visibility before loading the recipe.
 export async function takeTemplate(path: string, signal: AbortSignal) {
@@ -34,6 +35,7 @@ export function CreatorGallery({ mine, onUse, onClose }: {
   mine: boolean; onUse?: (value: CreatorRecipe) => void; onClose?: () => void;
 }) {
   const [search, setSearch] = useState("");
+  const { artwork } = usePersonalModel();
   const [offset, setOffset] = useState(0);
   const [reload, setReload] = useState(0);
   const [data, setData] = useState<Page>();
@@ -59,13 +61,13 @@ export function CreatorGallery({ mine, onUse, onClose }: {
   useEffect(() => {
     if (!active) return;
     dialog.current?.showModal();
-    if (onUse) return;
+    if (onUse || !artwork) return;
     const controller = new AbortController();
     api.savedDecks(controller.signal).then(result => {
       if (!controller.signal.aborted) setDecks(result.decks.filter(row => !row.archived));
     }).catch(() => { if (!controller.signal.aborted) setDecks([]); });
     return () => controller.abort();
-  }, [active, onUse]);
+  }, [active, onUse, artwork]);
   async function change(visibility?: boolean) {
     if (!active || busy) return;
     setConfirm(false); setBusy(true); setError("");
@@ -106,19 +108,19 @@ export function CreatorGallery({ mine, onUse, onClose }: {
           <h2>{active.name}</h2>
           <p>{active.example} · by {active.creator} · {active.public ? "Public" : "Private"}</p>
           <details><summary>View recipe</summary><p className="creator-brief">{active.brief}</p></details>
-          {!onUse && (decks?.length ? <label>Try on a deck<select value={deck} onChange={e => setDeck(e.target.value)}>
+          {artwork && !onUse && (decks?.length ? <label>Try on a deck<select value={deck} onChange={e => setDeck(e.target.value)}>
             <option value="">Choose one of your decks</option>
             {decks.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
           </select></label> : <p>{decks ? "Sign in and save a deck to try this recipe." : "Loading decks…"}</p>)}
           {error && <p role="alert">{error}</p>}
           <div className="workbench-toolbar">
-            <button type="button" disabled={busy || (!onUse && !deck)} onClick={() => {
+            {artwork && <button type="button" disabled={busy || (!onUse && !deck)} onClick={() => {
               if (onUse) { dialog.current?.close(); onUse(active); return; }
               try {
                 sessionStorage.setItem(pendingKey + "/api/v1/me/decks/" + deck + "/artwork", (mine ? "mine/" : "public/") + active.id);
                 window.location.assign("/" + deckArtworkRoute(deck));
               } catch (err) { setError(message(err)); }
-            }}>Use this template</button>
+            }}>Use this template</button>}
             {mine && <button type="button" className="secondary-button" disabled={busy}
               onClick={() => active.public ? void change(false) : setConfirm(true)}>{active.public ? "Make private" : "Make public"}</button>}
             {mine && <button type="button" className="secondary-button" disabled={busy}

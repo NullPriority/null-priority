@@ -13,7 +13,7 @@ from types import SimpleNamespace
 import unittest
 
 from quorune.carddb import CardDatabase
-from quorune.model import CardInstance, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, GameState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
@@ -34,38 +34,20 @@ from quorune.semantic_runtime.static_control_10_runtime import (
     count_controlled_lands,
 )
 from tests.common import resolve_pinned_card_db
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
+from runtime_assertion_support import make_basic_state
+from fake_runtime_support import FakeEventsLoggedSink
 
 FIRES_OID = "27e27681-9221-4e64-8c78-e153a86bc6e0"
 CLOVER_OID = "370d67f6-8d43-46ca-ae6c-00799bb0bd0c"
 SPEC_PATH = Path(__file__).resolve().parents[1] / "quorune" / "compiler" / "p2_wire_specs" / "p2_b7_29.json"
 
 
-class _FakeSink:
-    def __init__(self, state: GameState, card_db: CardDatabase | None = None) -> None:
-        self.state = state
-        self.card_db = card_db
-        self.events_logged: list[tuple[str, str, str, dict]] = []
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        self.events_logged.append((actor, code, summary, dict(details)))
+_FakeSink = FakeEventsLoggedSink
 
 
 def _make_state(*, active_seat: str = "P1") -> GameState:
-    players = {
-        "P1": PlayerState(seat="P1", name="P1", in_game=True),
-        "P2": PlayerState(seat="P2", name="P2", in_game=True),
-    }
-    return GameState(
-        game_id="test-p2-sb-329",
-        config=GameConfig(),
-        players=players,
-        turn_order=["P1", "P2"],
-        cards={},
-        deck_names={"P1": "Deck1", "P2": "Deck2"},
-        commander_oracle_ids={"P1": [], "P2": []},
-        current_turn=SimpleNamespace(active_seat=active_seat),
-        last_normal_turn_player=None,
-    )
+    return make_basic_state('test-p2-sb-329', seats=('P1', 'P2'), active_player=None, seed=None, turn_sequence=None, deck_names={'P1': 'Deck1', 'P2': 'Deck2'}, current_turn=SimpleNamespace(active_seat=active_seat))
 
 
 def _add_card(
@@ -79,20 +61,17 @@ def _add_card(
     zone: str,
     annotations: dict | None = None,
 ) -> CardInstance:
-    card = CardInstance(
+    card = _build_card_instance(
         object_id=object_id,
         ref=ref,
         oracle_id=oracle_id,
         printed_name=printed_name,
-        marked_damage=0,
-        annotations=annotations if annotations is not None else {},
         zone=zone,
         owner=owner,
         controller=owner,
+        annotations=annotations,
     )
-    state.cards[object_id] = card
-    state.players[owner].zones.setdefault(zone, []).append(object_id)
-    return card
+    return place_zone_card(state, card, seat=card.owner)
 
 
 class TestP2SB329(unittest.TestCase):

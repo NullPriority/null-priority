@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from enum import Enum
 import re
 
-from .continuous_effect_model import ContinuousObjectIdentity
+from .continuous_effect_values import ContinuousObjectIdentity
 
 
 class MergePosition(str,Enum):

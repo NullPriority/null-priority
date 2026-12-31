@@ -19,10 +19,18 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any, Mapping
+from .op_guarded_effect_binder import make_op_guarded_host_effect_binder
 
+from .context import (
+    card_has_semantic_capability,
+    shared_player_stats,
+    shared_resolve_state_cards,
+    shared_resolve_state_player,
+)
+from .effect_source_binding import bind_controller_source_fields as _bind_source_fields
 from ..characteristic_evaluation import type_parts
-from .context import card_has_semantic_capability, SemanticNodeError
-from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
+from .card_type_queries import card_record_for as shared_card_record_for
+from .card_type_queries import card_type_line_ordered, card_type_parts_resolved
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -85,104 +93,74 @@ P2_B6_19_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 
 
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
+from .state_access import current_turn_sequence_strict as _current_turn_sequence
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_object_id_or_ref_644054e1 as _card_by_object_id_or_ref
+def _card_by_object_id_or_ref(host_or_query: Any, ident: str) -> Any | None:
+    if not ident:
+        return None
+    state = _resolve_state(host_or_query)
+    cards = getattr(state, "cards", None) or {}
+    if ident in cards:
+        return cards[ident]
+    return next(
+        (card for card in cards.values() if getattr(card, "ref", None) == ident),
+        None,
+    )
 
 
 def _card_record_for(host_or_query: Any, card: Any) -> Any | None:
-    card_db = getattr(host_or_query, "card_db", None)
-    if card_db is None:
-        return None
-    oracle_id = getattr(card, "oracle_id", None)
-    if oracle_id and hasattr(card_db, "by_oracle_id"):
-        by_oid = getattr(card_db, "by_oracle_id")
-        if callable(by_oid):
-            try:
-                rec = by_oid(oracle_id)
-                if rec is not None:
-                    return rec
-            except Exception:
-                pass
-        elif isinstance(by_oid, Mapping) and oracle_id in by_oid:
-            return by_oid[oracle_id]
-    name = getattr(card, "printed_name", None) or getattr(card, "name", None)
-    if not name:
-        return None
-    try:
-        return card_db.lookup(name)
-    except Exception:
-        return None
+    return shared_card_record_for(host_or_query, card, by_oid_mode="callable_or_mapping", lookup_mode="direct")
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    if card is None:
-        return ""
-    tl = getattr(card, "type_line", None)
-    if isinstance(tl, str) and tl:
-        return tl
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        ann_tl = ann.get("type_line")
-        if isinstance(ann_tl, str) and ann_tl:
-            return ann_tl
-    rec = _card_record_for(host_or_query, card)
-    if rec is not None:
-        rec_tl = getattr(rec, "type_line", None)
-        if isinstance(rec_tl, str) and rec_tl:
-            return rec_tl
-    return ""
+    return card_type_line_ordered(host_or_query, card, steps=("card", "ann", "rec"), record_for_fn=_card_record_for, require_card=True, require_str=True, require_strip=False)
 
 
-def _card_type_parts_lower(
-    host_or_query: Any, card: Any
-) -> tuple[frozenset[str], frozenset[str], frozenset[str]]:
-    tl = _card_type_line(host_or_query, card)
-    if not tl:
-        return (frozenset(), frozenset(), frozenset())
-    types, subtypes, supertypes = type_parts(tl)
-    return (
-        frozenset(t.lower() for t in types),
-        frozenset(s.lower() for s in subtypes),
-        frozenset(p.lower() for p in supertypes),
-    )
+def _card_type_parts_lower(host_or_query: Any, card: Any) -> tuple[frozenset[str], frozenset[str], frozenset[str]]:
+    return card_type_parts_resolved(host_or_query, card, steps=("type_line_fn",), type_parts_fn=type_parts, type_line_fn=_card_type_line, container="frozenset", normalize="lower")
 
 
 def _card_colors(host_or_query: Any, card: Any) -> frozenset[str]:
     if card is None:
         return frozenset()
-    raw_colors = getattr(card, "colors", None)
-    if isinstance(raw_colors, (list, tuple, set, frozenset)) and raw_colors:
-        return frozenset(str(c).upper() for c in raw_colors if c)
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        ann_colors = ann.get("colors")
-        if isinstance(ann_colors, (list, tuple, set, frozenset)) and ann_colors:
-            return frozenset(str(c).upper() for c in ann_colors if c)
-        mana_cost = ann.get("mana_cost")
-        if isinstance(mana_cost, str) and mana_cost:
-            found = {
-                ch for ch in ("W", "U", "B", "R", "G") if f"{{{ch}" in mana_cost.upper() or f"{ch}}}" in mana_cost.upper()
-            }
-            if found:
-                return frozenset(found)
-    rec = _card_record_for(host_or_query, card)
-    if rec is not None:
-        rec_colors = getattr(rec, "colors", None)
-        if isinstance(rec_colors, (list, tuple, set, frozenset)) and rec_colors:
-            return frozenset(str(c).upper() for c in rec_colors if c)
-        rec_mc = getattr(rec, "mana_cost", None)
-        if isinstance(rec_mc, str) and rec_mc:
-            found = {
-                ch for ch in ("W", "U", "B", "R", "G") if f"{{{ch}" in rec_mc.upper() or f"{ch}}}" in rec_mc.upper()
-            }
-            if found:
-                return frozenset(found)
-    return frozenset()
+    seen: set[str] = set()
+    def _add(val: Any) -> None:
+        s = str(val).strip().upper()
+        if s:
+            seen.add(s)
+    def _from_mc(mc: Any) -> None:
+        if isinstance(mc, str) and mc:
+            for tok in re.findall(r"\{([^}]+)\}", mc):
+                for ch in tok.upper():
+                    if ch in ("W", "U", "B", "R", "G"):
+                        _add(ch)
+    c_raw = getattr(card, "colors", None)
+    if isinstance(c_raw, (list, tuple, set, frozenset)):
+        for c in c_raw:
+            _add(c)
+    if not seen:
+        anns = getattr(card, "annotations", None)
+        if isinstance(anns, Mapping):
+            raw = anns.get("colors")
+            if isinstance(raw, (list, tuple, set, frozenset)):
+                for c in raw:
+                    _add(c)
+            if not seen:
+                _from_mc(anns.get("mana_cost"))
+    if not seen:
+        rec = _card_record_for(host_or_query, card)
+        if rec is not None:
+            raw = getattr(rec, "colors", None)
+            if isinstance(raw, (list, tuple, set, frozenset)):
+                for c in raw:
+                    _add(c)
+            if not seen:
+                _from_mc(getattr(rec, "mana_cost", None))
+    return frozenset(seen)
 
 
 def is_black_card(host_or_query: Any, card: Any) -> bool:
@@ -196,55 +174,40 @@ def is_permanent_card(host_or_query: Any, card: Any) -> bool:
     return bool(types & PERMANENT_TYPES)
 
 
-from .semantic_runtime_helpers_01 import shared_is_in_game_player_22edccac as _is_in_game_player
+from .state_access import is_in_game_player as _is_in_game_player
 
 
-from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
+from .event_logging import log_sink_event as _log_event
 
 
-from .semantic_runtime_helpers_02 import shared_ensure_stats_list_f601924e as _ensure_stats_list
+from .state_mutators import ensure_stats_list_for_player as _ensure_stats_list
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
+import re
 
 
 def _move_card_to_exile(sink: Any, card: Any, exiling_controller: str) -> None:
+    if card is None:
+        return
     oid = str(getattr(card, "object_id", "") or "")
     if not oid:
         return
-    try:
-        from ..zone_transitions import ZoneTransitionOwner
-
-        if isinstance(sink, ZoneTransitionOwner):
-            sink.move_card(oid, "exile", exiling_controller=exiling_controller)
-            return
-    except Exception:
-        pass
-    move_fn = getattr(sink, "move_card", None)
-    if callable(move_fn):
-        try:
-            move_fn(oid, "exile", controller=exiling_controller)
-            return
-        except TypeError:
-            pass
-    # Lightweight fallback for state-only mocks.
-    state = _resolve_state(sink)
-    old_zone = getattr(card, "zone", None)
-    owner = getattr(card, "owner", None) or exiling_controller
-    players = getattr(state, "players", None) or {}
-    if old_zone and owner in players:
-        zlist = players[owner].zones.get(old_zone)
-        if isinstance(zlist, list) and oid in zlist:
-            zlist.remove(oid)
-    if owner in players:
-        exile_zone = players[owner].zones.setdefault("exile", [])
-        if oid not in exile_zone:
-            exile_zone.append(oid)
-    card.zone = "exile"
+    dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
+            object_id=oid,
+            destination="exile",
+            controller=None,
+            exiling_controller=exiling_controller or None,
+            tapped=False,
+        ),
+    )
 
 
 def _lose_life(sink: Any, seat: str, amount: int) -> None:
     if amount <= 0:
         return
-    state = _resolve_state(sink)
-    pstate = (getattr(state, "players", None) or {}).get(seat)
+    state, pstate = shared_resolve_state_player(sink, seat, _resolve_state)
     if pstate is None:
         return
     current_life = getattr(pstate, "life", 40)
@@ -292,8 +255,7 @@ def legal_graveyard_black_cards(
     host_or_query: Any, controller: str
 ) -> tuple[str, ...]:
     """Return sorted refs of black cards in ``controller``'s graveyard."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if getattr(card, "zone", None) != "graveyard":
@@ -327,8 +289,7 @@ def legal_opponents(host_or_query: Any, controller: str) -> tuple[str, ...]:
 
 def controller_has_jasper_flint(host_or_query: Any, controller: str) -> bool:
     """Return True if ``controller`` controls Laughing Jasper Flint on the battlefield."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     for card in cards.values():
         if getattr(card, "zone", None) != "battlefield":
             continue
@@ -360,8 +321,7 @@ def count_controlled_outlaws(host_or_query: Any, controller: str) -> int:
     """CR 700.12: Count permanents controlled by ``controller`` that are
     Assassins, Mercenaries, Pirates, Rogues, or Warlocks (including stolen
     creatures made Mercenaries by Laughing Jasper Flint)."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     count = 0
     for card in cards.values():
         if getattr(card, "zone", None) != "battlefield":
@@ -383,12 +343,9 @@ def jasper_exiled_card_castable(
 ) -> bool:
     """Return True if ``controller`` currently has permission from Laughing
     Jasper Flint to cast ``card_ref`` from exile."""
-    state = _resolve_state(host_or_query)
-    pstate = (getattr(state, "players", None) or {}).get(controller)
-    if pstate is None:
-        return False
-    stats = getattr(pstate, "stats", None)
-    if not isinstance(stats, Mapping):
+    state, pstate = shared_resolve_state_player(host_or_query, controller, _resolve_state)
+    stats = shared_player_stats(pstate)
+    if stats is None:
         return False
     entries = stats.get(JASPER_PERMISSIONS_STATS_KEY)
     if not isinstance(entries, list):
@@ -414,12 +371,9 @@ def jasper_any_type_mana_allowed(
 ) -> bool:
     """Return True if mana of any type may be spent to cast ``card_ref`` under
     Laughing Jasper Flint's permission."""
-    state = _resolve_state(host_or_query)
-    pstate = (getattr(state, "players", None) or {}).get(controller)
-    if pstate is None:
-        return False
-    stats = getattr(pstate, "stats", None)
-    if not isinstance(stats, Mapping):
+    state, pstate = shared_resolve_state_player(host_or_query, controller, _resolve_state)
+    stats = shared_player_stats(pstate)
+    if stats is None:
         return False
     entries = stats.get(JASPER_PERMISSIONS_STATS_KEY)
     if not isinstance(entries, list):
@@ -677,16 +631,20 @@ def execute_p2_b6_19_intent(sink: Any, intent: Any) -> tuple[str, dict[str, Any]
 # Stack effect binding
 # ---------------------------------------------------------------------------
 
-def bind_p2_b6_19_effect(
+def _bind_p2_b6_19_effect_impl(
     host: Any,
     item: Any,
     raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in P2_B6_19_OPS:
-        return None
+    op: Any,
+) -> dict[str, Any]:
     controller, source_ref, bound = _bind_source_fields(item, raw_effect, op)
     if op == JASPER_OP:
         bound["outlaw_count"] = count_controlled_outlaws(host, controller)
         bound["turn_sequence"] = _current_turn_sequence(host)
     return bound
+
+
+bind_p2_b6_19_effect = make_op_guarded_host_effect_binder(
+    P2_B6_19_OPS,
+    _bind_p2_b6_19_effect_impl,
+)

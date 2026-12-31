@@ -1,16 +1,13 @@
 """Compare native phase and step scheduling with the pinned Python owner."""
 
 import argparse
-import ast
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, replace
 from hashlib import sha256
 import json
 import os
 from pathlib import Path
 import subprocess
 import sys
-from types import MethodType, ModuleType, SimpleNamespace
+from types import MethodType, SimpleNamespace
 
 from verify_record_save import source_at
 
@@ -25,51 +22,27 @@ COMBAT_FIELDS = {"had_attacking_creature": False, "attackers": {}, "first_strike
 
 
 def reference(repo, revision):
-    module = ModuleType("_null_priority_turn_reference")
-    sys.modules[module.__name__] = module
-    scope = vars(module)
-    scope.update(dataclass=dataclass, replace=replace, Mapping=Mapping, Sequence=Sequence,
-                 StateInvariantError=ValueError, _generated_wire=lambda *args: None, StackItem=object)
+    # Use the checked-out scheduling owner, including its native-backed codecs.
+    paths = ("quorune/additional_beginning_model.py", "quorune/additional_end_step_model.py",
+             "quorune/extra_combat_model.py", "quorune/rules/main_phase_combat_model.py",
+             "quorune/turn_step_owner.py", "quorune/model.py", "quorune/native_rules.py")
     digests = {}
+    for path in paths:
+        pinned = source_at(repo, revision, path)
+        if (repo / path).read_bytes().replace(b"\r\n", b"\n") != pinned:
+            raise ValueError(f"Source differs from revision: {path}")
+        digests[path] = sha256(pinned).hexdigest()
+    sys.path.insert(0, str(repo))
+    from quorune.additional_beginning_model import AdditionalBeginningPhases
+    from quorune.additional_end_step_model import AdditionalEndSteps
+    from quorune.extra_combat_model import MainPhaseCombatSchedule as LegacyCombats
+    from quorune.rules.main_phase_combat_model import MainPhaseCombatSchedule
+    from quorune.model import GameState
+    from quorune.turn_step_owner import TURN_STEPS, TurnStepOwner
 
-    def load(path, names, methods=None):
-        source = source_at(repo, revision, path)
-        digests[path] = sha256(source).hexdigest()
-        tree = ast.parse(source)
-        declarations = []
-        for node in tree.body:
-            target = (
-                node.name if isinstance(node, ast.ClassDef) else
-                ast.unparse(node.target) if isinstance(node, ast.AnnAssign) else
-                ast.unparse(node.targets[0]) if isinstance(node, ast.Assign) and len(node.targets) == 1 else None
-            )
-            if isinstance(node, ast.ImportFrom) and node.module == "__future__":
-                declarations.append(node)
-            if target in names:
-                if target == "TurnStepOwner" and methods is not None:
-                    node.body = [item for item in node.body if isinstance(item, ast.FunctionDef) and item.name in methods]
-                    if {item.name for item in node.body} != methods:
-                        raise ValueError("The turn-step owner no longer matches the reference extraction")
-                declarations.append(node)
-        exec(compile(ast.Module(body=declarations, type_ignores=[]), path, "exec"), scope)
-
-    load("quorune/additional_beginning_model.py", {"AdditionalBeginningPhases"})
-    load("quorune/additional_end_step_model.py", {"AdditionalEndSteps", "EndStepInstance", "END_STEP_BOUNDARY"})
-    load("quorune/extra_combat_model.py", {"MainPhaseInsertion", "MainPhaseCombatSchedule",
-                                          "MAIN_PHASES", "MAIN_PHASE_COMBAT_GRANT_FIELD"})
-    scope["LegacyCombats"] = scope["MainPhaseCombatSchedule"]
-    load("quorune/rules/main_phase_combat_model.py", {"MainPhaseCombatSchedule", "MAIN_PHASES", "POSTCOMBAT_MAIN",
-                                                    "_EXTRA_COMBAT", "_INSERTED_PHASES"})
-    load("quorune/turn_step_owner.py", {"TurnStepOwner", "TURN_STEPS", "_END_STEP_INDEX",
-                                       "_COMBAT_START_INDEX", "_COMBAT_END_INDEX"},
-         methods={"advance_step", "_advance_main_phase_combat_schedule", "_next_start_or_end_index",
-                  "_next_main_phase_insertion", "_phase_index_after_combat", "_cancel_main_combat_delays"})
-    model = source_at(repo, revision, "quorune/model.py")
-    digests["quorune/model.py"] = sha256(model).hexdigest()
-    state = next(node for node in ast.parse(model).body if isinstance(node, ast.ClassDef) and node.name == "GameState")
-    complete = next(node for node in state.body if isinstance(node, ast.FunctionDef) and node.name == "complete_upkeep")
-    exec(compile(ast.Module(body=[complete], type_ignores=[]), "quorune/model.py", "exec"), scope)
-    return scope, digests
+    return dict(AdditionalBeginningPhases=AdditionalBeginningPhases, AdditionalEndSteps=AdditionalEndSteps,
+                LegacyCombats=LegacyCombats, MainPhaseCombatSchedule=MainPhaseCombatSchedule,
+                TURN_STEPS=TURN_STEPS, TurnStepOwner=TurnStepOwner, complete_upkeep=GameState.complete_upkeep), digests
 
 
 def decode_wire(scope, key, data):
@@ -96,13 +69,11 @@ def witness(scope, name, data):
     for key in SCHEDULE_FIELDS:
         initial[key] = decode_wire(scope, key, original[key]) if key in original else None
     initial["combat"] = SimpleNamespace(**initial["combat"])
-    state = SimpleNamespace(**initial)
+    state = SimpleNamespace(**initial, annotations=[], continuous_effects=[])
     state.complete_upkeep = MethodType(scope["complete_upkeep"], state)
     legacy = state.main_phase_extra_combats
     state.delayed_triggers = [SimpleNamespace(active=True, condition={"main_phase_combat_grant": legacy.combat_grant})] \
         if legacy and legacy.combat_grant else []
-    owner = scope["TurnStepOwner"]()
-    owner.state = state
     calls = []
     held_triggers = (object(),)
 
@@ -114,10 +85,11 @@ def witness(scope, name, data):
         calls.append("finish_combat")
         state.combat = SimpleNamespace(**COMBAT_FIELDS)
 
-    owner._host = SimpleNamespace(
+    owner = scope["TurnStepOwner"](SimpleNamespace(
+        state=state,
         _clear_mana=lambda *, reason: calls.append(reason),
         _finish_combat_phase=finish_combat,
-    )
+    ))
     owner.enter_step = enter
     owner.finish_cleanup = lambda: calls.append({"kind": "finish_cleanup"})
     owner.advance_step(held_triggers=held_triggers)

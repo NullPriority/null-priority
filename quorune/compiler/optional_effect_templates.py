@@ -33,6 +33,7 @@ def _optional_source_departure_pair_is_closed(effects, target_schema, mechanics)
 
     from ..linked_exile_return_model import LinkedExileReturnSpec
     from ..rules.linked_exile_return_shapes import linked_exile_return_node_capabilities
+    from ..target_numeric import TargetNumericCharacteristic, TargetNumericCharacteristicSpec, TargetNumericComparison
     from .direct_target import DirectPermanentTargetSpec
 
     expected_targets = (
@@ -41,6 +42,12 @@ def _optional_source_departure_pair_is_closed(effects, target_schema, mechanics)
         ).to_target_schema(),
         DirectPermanentTargetSpec(
             types_none=("land",), controller_relation="opponent",
+        ).to_target_schema(),
+        DirectPermanentTargetSpec(
+            types_any=("creature",),
+            numeric_characteristic=TargetNumericCharacteristicSpec(
+                TargetNumericCharacteristic.TOUGHNESS, TargetNumericComparison.AT_LEAST, 3,
+            ),
         ).to_target_schema(),
     )
     expected_spec = LinkedExileReturnSpec(schema_version=2, timing="source_departure").to_dict()

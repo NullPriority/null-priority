@@ -6,7 +6,7 @@ from ..defined_token_faces import single_face_copy_values
 from ..entry_results import record_temporary_copy, temporary_copy_timestamp
 from ..errors import GameRuleError
 from ..library_search_model import DRAGON_GRAVEYARD_COPY_SEARCH_VERSION
-from ..replacement.immutable import FrozenMap, thaw_value
+from ..replacement.immutable import FrozenMap
 from .library_selection import LibrarySelectionObjectIdentity
 
 

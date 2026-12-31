@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
-import type { Decision } from "../src/generated/protocol";
-import { projectedPacket } from "./support/playtest";
-import { publicEvents, recordOffer, submitOnce, withGame } from "./support/liveInteractions";
+import type { Decision } from "../src/generated/protocol.ts";
+import { projectedPacket } from "./support/playtest.ts";
+import { publicEvents, recordOffer, submitOnce, withGame } from "./support/liveInteractions.ts";
 
 const cases = [
   ["manifest-zero", []],

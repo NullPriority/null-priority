@@ -13,7 +13,7 @@ from quorune.continuous_effect_model import ContinuousEffectDuration
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.ring_state import commit_ring_bearer_choice, current_ring_state, prepare_ring_temptation
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.source_subtype_progression import PROGRESSION_CAPABILITY, RING_DAMAGE_OUTCOME_CAPABILITY, uses_ring_damage_outcome
 
 

@@ -2,7 +2,6 @@ from __future__ import annotations
 
 """Follow an enchanted permanent's departing Aura through CR 400.7f."""
 
-from collections.abc import Mapping
 
 from .attachment_source_return_model import (
     AttachmentDepartureSource, OPERATION, SOURCE_FIELD, SOURCE_REFERENCE,

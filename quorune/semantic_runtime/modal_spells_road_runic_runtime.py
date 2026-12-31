@@ -18,8 +18,8 @@ from dataclasses import dataclass
 import re
 from typing import Any, Mapping
 
-from ..characteristic_evaluation import type_parts
-from .context import SemanticNodeError
+from .context import SemanticNodeError, shared_require_version_flag
+from ..characteristic_evaluation import effective_type_line
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -75,7 +75,7 @@ _FLASHBACK_LINE_RE = re.compile(r"^\s*flashback\b", re.IGNORECASE | re.MULTILINE
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 
 
 def _resolve_db(host_or_query: Any) -> Any | None:
@@ -89,10 +89,10 @@ def _resolve_db(host_or_query: Any) -> Any | None:
     return getattr(state, "card_db", None)
 
 
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
+from .state_access import current_turn_sequence as _current_turn_sequence
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_ed11a9b8 as _card_by_ref
+from .card_lookup import card_by_ref_state_strict as _card_by_ref
 
 
 def _card_record(host_or_query: Any, card: Any) -> Any | None:
@@ -101,46 +101,32 @@ def _card_record(host_or_query: Any, card: Any) -> Any | None:
     db = _resolve_db(host_or_query)
     if db is None:
         return None
-    oracle_id = getattr(card, "oracle_id", None)
-    if oracle_id and hasattr(db, "by_oracle_id"):
+    for method_name, arg in (
+        ("by_oracle_id", getattr(card, "oracle_id", None)),
+        ("by_name", getattr(card, "printed_name", None) or ""),
+    ):
+        if not arg:
+            continue
+        fn = getattr(db, method_name, None)
+        if not callable(fn):
+            continue
         try:
-            rec = db.by_oracle_id(oracle_id)
+            rec = fn(arg)
             if rec is not None:
                 return rec
         except Exception:
-            pass
-    name = getattr(card, "printed_name", None)
-    if name and hasattr(db, "by_name"):
-        try:
-            return db.by_name(name)
-        except Exception:
-            return None
+            continue
     return None
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    annotations = getattr(card, "annotations", None) or {}
-    if isinstance(annotations, Mapping):
-        ann_tl = annotations.get("type_line")
-        if isinstance(ann_tl, str) and ann_tl:
-            return ann_tl
-    rec = _card_record(host_or_query, card)
-    if rec is not None:
-        tl = getattr(rec, "type_line", None)
-        if isinstance(tl, str) and tl:
-            return tl
-    tl = getattr(card, "type_line", None)
-    if isinstance(tl, str) and tl:
-        return tl
-    return ""
+    return effective_type_line(host_or_query, card)
 
 
 def _is_permanent_card(host_or_query: Any, card: Any) -> bool:
-    tl = _card_type_line(host_or_query, card)
-    if not tl:
-        return False
-    types, _subtypes, _supertypes = type_parts(tl)
-    return bool(set(types) & _PERMANENT_TYPES)
+    from ..effect_runtime.state_and_permissions import is_permanent_card
+
+    return is_permanent_card(host_or_query, card, _PERMANENT_TYPES, type_line_fn=_card_type_line)
 
 
 def _is_face_down(card: Any) -> bool:
@@ -474,8 +460,7 @@ def bind_p2_b4_34_effect(
     op = raw_effect.get("op")
     if op not in P2_B4_34_OPS:
         return None
-    if raw_effect.get("p2_b4_34_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b4_34_version for {op}")
+    shared_require_version_flag(raw_effect, "p2_b4_34_version", op)
 
     controller = str(getattr(item, "controller", "") or "")
     source_object_id = getattr(item, "source_object_id", None)

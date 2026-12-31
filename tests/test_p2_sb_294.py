@@ -5,13 +5,12 @@
 
 from __future__ import annotations
 
-from fixture_event_log import append_fallback_state_event
 import json
 from pathlib import Path
 import unittest
 
 from quorune.carddb import CardDatabase
-from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, GameState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
@@ -31,6 +30,10 @@ from quorune.semantic_runtime.static_control_01_runtime import (
 )
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from tests.common import resolve_pinned_card_db
+from stack_item_support import make_effect_stack_item
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
+from runtime_assertion_support import make_basic_state
+from fake_runtime_support import FallbackStateEventSink
 
 TRISKAIDEKAPHOBIA_OID = "d5b131c7-29d4-4745-95e3-70bdf9bf54b3"
 TAWNOSS_TINKERING_OID = "bd101a9b-4c1e-44c8-b9ef-cd79c4d28f36"
@@ -38,15 +41,7 @@ TAWNOSS_TINKERING_OID = "bd101a9b-4c1e-44c8-b9ef-cd79c4d28f36"
 SPEC_PATH = Path(__file__).resolve().parents[1] / "quorune" / "compiler" / "p2_wire_specs" / "p2_b6_54.json"
 
 
-class _FakeSink:
-    def __init__(self, state: GameState, card_db: CardDatabase) -> None:
-        self.state = state
-        self.card_db = card_db
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        append_fallback_state_event(
-            self, actor, code, summary, details, lambda: Event,
-        )
+_FakeSink = FallbackStateEventSink
 
 
 def _make_state(
@@ -54,32 +49,7 @@ def _make_state(
     lives: dict[str, int] | None = None,
     active_player: str = "p1",
 ) -> GameState:
-    players = {}
-    for seat in seats:
-        ps = PlayerState(seat=seat, name=seat, in_game=True)
-        ps.zones.setdefault("battlefield", [])
-        ps.zones.setdefault("hand", [])
-        ps.zones.setdefault("graveyard", [])
-        ps.zones.setdefault("exile", [])
-        ps.zones.setdefault("library", [])
-        ps.zones.setdefault("stack", [])
-        if lives and seat in lives:
-            ps.life = lives[seat]
-        players[seat] = ps
-    state = GameState(
-        game_id="test-p2-sb-294",
-        config=GameConfig(seed=294),
-        players=players,
-        turn_order=list(seats),
-        cards={},
-        deck_names={seat: f"deck-{seat}" for seat in seats},
-        commander_oracle_ids={seat: [] for seat in seats},
-        current_turn=None,
-        last_normal_turn_player=None,
-    )
-    state.active_player = active_player
-    state.turn_sequence = 1
-    return state
+    return make_basic_state('test-p2-sb-294', seats=seats, active_player=active_player, seed=294, lives=lives, zones=('stack',))
 
 
 def _add_card(
@@ -96,32 +66,30 @@ def _add_card(
     annotations: dict | None = None,
 ) -> CardInstance:
     ctrl = controller or owner
-    card = CardInstance(
+    card = _build_card_instance(
         object_id=str(object_id),
         ref=ref,
         oracle_id=oracle_id,
         printed_name=printed_name,
-        marked_damage=0,
-        annotations=dict(annotations) if annotations else {},
         zone=zone,
         owner=owner,
         controller=ctrl,
+        annotations=dict(annotations) if annotations else {},
         tapped=tapped,
     )
-    state.cards[str(object_id)] = card
-    state.players[ctrl].zones.setdefault(zone, []).append(str(object_id))
-    return card
+    return place_zone_card(state, card, seat=card.controller)
 
 
 def _make_stack_item(ref: str, op: str, controller: str, source_oid: str, kind: str = "spell") -> StackItem:
-    return StackItem(
+    return make_effect_stack_item(
         ref=ref,
         stack_id=str(ref),
         label=op,
         kind=kind,
         controller=controller,
         source_object_id=source_oid,
-        context={"effects": [{"op": op, "player": "$controller"}]},
+        op=op,
+        effect_fields={"player": "$controller"},
     )
 
 

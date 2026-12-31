@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { request } from "./api";
+import { errorMessage, request } from "./api";
 
 export function SpectatorDelaySettings({ roomId, seconds, disabled, onSaved }: {
   roomId: string; seconds?: number; disabled: boolean; onSaved: (value?: number) => void;
@@ -25,7 +25,7 @@ export function SpectatorDelaySettings({ roomId, seconds, disabled, onSaved }: {
       setDraft(undefined);
       setMessage("Spectator delay saved.");
     } catch (error) {
-      setProblem(error instanceof Error ? error.message : "Couldn’t save the spectator delay.");
+      setProblem(errorMessage(error, "Couldn’t save the spectator delay."));
     } finally {
       setBusy(false);
     }

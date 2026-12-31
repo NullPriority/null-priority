@@ -6,11 +6,15 @@ from collections.abc import Mapping
 from ..graveyard_arrival_order_model import GraveyardArrivalOrders
 from ..public_zone_moves import PublicBattlefieldController
 from ..replacement.immutable import FrozenMap
-from _quorune_rules_native import native_cast_x_nonland_eligible
+from ..native_rules import native
 from ..rules.cast_x_nonland import OPERATION as SINGLE
 from ..semantic_runtime.intents import ShuffleLibraryIntent
 from ..rules.announced_permanent_reveal import (
-    CAPABILITY, DEPENDENCIES, OPERATION, PERMANENT_TYPES, validate_announced_permanent_reveal,
+    ARTIFACT_REVEAL_VERSION,
+    DEPENDENCIES,
+    OPERATION,
+    PERMANENT_TYPES,
+    validate_announced_permanent_reveal,
 )
 from ..rules.library_partition import partition_refs
 from ..rules.library_selection import LibrarySelectionObjectIdentity
@@ -21,8 +25,12 @@ from .revealed_entry_choices import (
 )
 from .intent_replacement import serialized_replacement_selections
 from .model import (
-    AutoContinue, ObjectChoice, OrderingChoice, SemanticChoiceCompletion, SemanticChoiceError,
-    SemanticChoicePreparation, SemanticChoiceRequest,
+    ObjectChoice,
+    OrderingChoice,
+    SemanticChoiceCompletion,
+    SemanticChoiceError,
+    SemanticChoicePreparation,
+    SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
 
@@ -32,8 +40,7 @@ _BASE_FIELDS = {"op", "schema_version", "player", "amount"}
 _VISIBLE_ZONES = ("library", "battlefield", "graveyard", "exile", "command")
 
 
-def _identity(row):
-    return LibrarySelectionObjectIdentity(row.object_id, row.logical_object_id, row.ref)
+from .response_ref_lists import bottom_to_top_cards_ordering_choice, library_selection_identity as _identity
 
 
 def _snapshot(query, actor, count):
@@ -44,16 +51,20 @@ def _snapshot(query, actor, count):
     return rows
 
 
-def _eligible(rows, count, operation=OPERATION):
-    if operation == SINGLE:
+def _eligible(rows, effect):
+    count = effect["amount"]
+    if effect["op"] == SINGLE:
         return tuple(row.ref for row in rows
-                     if native_cast_x_nonland_eligible(list(row.types), row.mana_value, count))
-    return tuple(row.ref for row in rows if PERMANENT_TYPES.intersection(row.types) and row.mana_value <= count)
+                     if native.native_cast_x_nonland_eligible(list(row.types), row.mana_value, count))
+    types = frozenset(("artifact",)) if effect["schema_version"] == ARTIFACT_REVEAL_VERSION else PERMANENT_TYPES
+    return tuple(row.ref for row in rows if types.intersection(row.types) and row.mana_value <= count)
 
 
 def _state(effect, *, actor):
     base = {key: value for key, value in effect.items() if key in _BASE_FIELDS}
     if base.get("op") == SINGLE:
+        if base.get("schema_version") != 1:
+            raise SemanticChoiceError("A single nonland reveal requires its original scope")
         if _ORDER in effect:
             raise SemanticChoiceError("A shuffled remainder cannot have a graveyard order")
         base["op"] = OPERATION
@@ -92,7 +103,7 @@ def _next(effect, phase, looked, selected=()):
 def _validate_entry_selection(effect, query, actor, looked, selected):
     rows = _snapshot(query, actor, effect["amount"])
     if (tuple(_identity(row) for row in rows) != looked or effect["op"] == SINGLE and len(selected) > 1
-            or set(selected) - set(_eligible(rows, effect["amount"], effect["op"]))):
+            or set(selected) - set(_eligible(rows, effect))):
         raise SemanticChoiceError("Selected revealed cards no longer match their locked value or incarnation")
 
 
@@ -137,10 +148,12 @@ def _remainder_intent(query, actor, looked, selected, reason, *, orders=None, re
     ) if refs else None
 
 
-def _choose_entry_request(rows, eligible, context, operation=OPERATION):
+def _choose_entry_request(rows, eligible, context, effect):
+    operation = effect["op"]
+    kind = "artifact" if effect["schema_version"] == ARTIFACT_REVEAL_VERSION else "permanent"
     return SemanticChoiceRequest(
         "Choose up to one revealed nonland permanent card to put onto the battlefield." if operation == SINGLE else
-        "Choose any number of eligible revealed permanent cards to put onto the battlefield.",
+        f"Choose any number of eligible revealed {kind} cards to put onto the battlefield.",
         ObjectChoice(
             field_name="cards",
             legal_refs=eligible,
@@ -155,9 +168,6 @@ def _choose_entry_request(rows, eligible, context, operation=OPERATION):
     )
 
 
-def _order_choice(group):
-    return OrderingChoice("cards", group.refs, visibility="actor_private",
-                          schema_extras=FrozenMap({"order": "bottom_to_top"}))
 
 
 def prepare_revealed_remainder_order(host, continuation, intent, required, *, index, count):
@@ -177,7 +187,7 @@ def prepare_revealed_remainder_order(host, continuation, intent, required, *, in
     }
     return group.owner, requested_preparation(
         prompt="Order the cards entering your graveyard from bottom to top.",
-        choice=_order_choice(group),
+        choice=bottom_to_top_cards_ordering_choice(group, visibility="actor_private"),
         public_context=FrozenMap({"operation": OPERATION, "stack": continuation.stack_ref, "objects": objects}),
         continuation_effect=FrozenMap({**continuation.effect, _ORDER: retained}),
     )
@@ -236,7 +246,7 @@ class AnnouncedPermanentRevealHandler:
         if not rows:
             return automatic_preparation(continuation_effect=FrozenMap(effect), reason="No cards to reveal.")
         looked = tuple(_identity(row) for row in rows)
-        eligible = _eligible(rows, effect["amount"], self.operation)
+        eligible = _eligible(rows, effect)
         reveal = RevealLibraryCardsIntent(
             actor, actor, actor, tuple(row.ref for row in rows), context.stack_label, public=True, announce_public_prefix=True,
         )
@@ -248,7 +258,7 @@ class AnnouncedPermanentRevealHandler:
                 prepend_effects=(_next(effect, "remainder", looked),),
             )
         return SemanticChoicePreparation(
-            _choose_entry_request(rows, eligible, context, self.operation), _next(effect, "select", looked),
+            _choose_entry_request(rows, eligible, context, effect), _next(effect, "select", looked),
             preparation_intents=(reveal,),
         )
 

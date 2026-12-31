@@ -90,8 +90,38 @@ def creatures_in_sector(host, choice: str) -> tuple[str, ...]:
                  if row.creature and _matches_sector(row.sector, sector))
 
 
+class SectorInstruction(StrEnum):
+    """Closed set of untargeted instructions using sector designations."""
+
+    BLOCK = "sector_block_this_turn"
+    COUNTER = "sector_put_plus_one"
+    DESTROY = "sector_destroy_creatures"
+
+    def effect(self) -> dict[str, str]:
+        return {"op": self.value}
+
+
+def sector_choice() -> ScalarChoice:
+    return ScalarChoice("choice", legal_values=tuple(item.value for item in Sector))
+
+
+def sector_members(host, choice: str) -> frozenset[tuple[str, str, str]]:
+    """Snapshot current battlefield identities, never client-supplied recipients."""
+    members = []
+    for key in creatures_in_sector(host, choice):
+        card = host.state.cards.get(key)
+        if (card is None or card.object_id != key or designation(card) != choice
+                or any(type(part) is not str or not part for part in
+                       (key, card.logical_object_id, card.ref))):
+            raise GameRuleError("Stale sector member")
+        members.append((key, card.logical_object_id, card.ref))
+    if any(len({row[i] for row in members}) != len(members) for i in range(3)):
+        raise GameRuleError("Ambiguous sector member")
+    return frozenset(members)
+
+
 SCULPTOR_LKI = "space_sculptor_lki"
-_ABILITY_KINDS = {"activated_ability", "triggered_ability"}
+_ABILITY_KINDS = {"activated_ability", "activated_ability_copy", "triggered_ability", "triggered_ability_copy"}
 
 
 def _ability_source(source_id, context):
@@ -170,7 +200,7 @@ class _Prompt:
 
     def payload(self):
         choices = tuple(item.value for item in Sector)
-        schema = ScalarChoice("choice", legal_values=choices).choice_schema()
+        schema = sector_choice().choice_schema()
         return {self.actor: {
             "prompt": f"Choose a sector for {self.card.ref}.",
             "card": self.card.ref,

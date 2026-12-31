@@ -1,15 +1,22 @@
 import { list, record } from "../../choices.ts";
 import type { JsonValue } from "../../generated/protocol.ts";
+import { changedFaces } from "./outcomeMotion/pileFaces.ts";
 import { departureSet } from "./publicDepartures.ts";
 import { consecutiveMotion, departedRef, recentPublicEvents, type BoardMotion } from "./planCues.ts";
 
 type Change = { name: string; delta: number };
 type Pile = "gy" | "ex" | "cmd";
+type PileZone = Pile | "lib" | "hand";
+type PileFlight = { kind: "pile"; seat: string; from: PileZone; to: PileZone; count: number };
+type Tuck = { kind: "tuck"; seat: string; ref: string; from: "bf"; to: "lib"; count: 1 };
 export type TransferEndpoint = { seat: string; zone: Pile | "bf" };
 type TransferCue = { kind: "transfer"; ref: string; from: TransferEndpoint; to: TransferEndpoint };
 
 export const bottomArrivalMs = 810;
 export const publicTransferMs = 640;
+export function exileStepMs(count: number) {
+  return Math.max(36, Math.round(publicTransferMs / (1 + .29 * (count - 1))));
+}
 export type BottomMove = { kind: "bottom"; ref: string; seat: string; destination: "gy" | "bf" };
 
 // Both moves can be committed in one observation. Use only the public
@@ -47,10 +54,12 @@ export function publicBottomMove(previous: BoardMotion, current: BoardMotion): B
 }
 
 export type OutcomeCue =
+  | PileFlight
+  | Tuck
   | BottomMove
-  | { kind: "return"; ref: string; seat: string; known: boolean }
+  | { kind: "return"; ref: string; seat: string; known: boolean; from?: Pile }
   | { kind: "values"; seat: string; ref?: string; commander?: string; damage?: number; changes: Change[] }
-  | { kind: "leave" | "destroy"; ref: string; seat?: string; pile?: Pile; stateDeath?: boolean }
+  | { kind: "leave" | "destroy"; ref: string; seat?: string; pile?: Pile; stateDeath?: boolean; sacrifice?: boolean }
   | { kind: "mill"; seat: string }
   | TransferCue;
 
@@ -195,7 +204,7 @@ function planPublicTransfers(events: ReadonlyArray<Record<string, JsonValue>>,
       continue;
     }
     if (motion.v !== 1 || motion.kind !== "transfer" || typeof motion.ref !== "string"
-      || (event.c !== "zone.move" && event.c !== "state.commander_zone")) continue;
+      || (event.c !== "zone.move" && event.c !== "state.commander_zone" && event.c !== "control.change")) continue;
     const { ref } = motion;
     if (candidates.has(ref)) {
       candidates.set(ref, null);
@@ -203,13 +212,80 @@ function planPublicTransfers(events: ReadonlyArray<Record<string, JsonValue>>,
     }
     const from = transferEndpoint(motion.from), to = transferEndpoint(motion.to);
     const commanderMove = event.c === "state.commander_zone";
-    if (!from || !to || from.zone === "bf" || from.zone === to.zone
+    if (!from || !to || (event.c === "control.change"
+      ? from.zone !== "bf" || to.zone !== "bf" || from.seat === to.seat
+      : from.zone === "bf" || from.zone === to.zone)
       || (commanderMove && (from.zone === "cmd" || to.zone !== "cmd" || from.seat !== to.seat || event.a !== to.seat))
       || !zoneShowsTransferCard(before, from, ref) || !zoneShowsTransferCard(after, to, ref)
       || zoneShowsTransferCard(before, to, ref) || zoneShowsTransferCard(after, from, ref)) continue;
     candidates.set(ref, { kind: "transfer", ref, from, to });
   }
   return [...candidates.values()].filter((cue): cue is TransferCue => cue !== null);
+}
+
+// A sleeve has no identity, even for the pilot. Counts corroborate public
+// receipts, never infer a path (or a hidden deck order) from deltas alone.
+function pileFlights(events: BoardMotion["view"]["events"], before: Record<string, JsonValue>,
+  after: Record<string, JsonValue>, bottom?: BottomMove): PileFlight[] {
+  const moves = new Map<string, PileFlight>();
+  const add = (seat: string, from: PileZone, to: PileZone, amount: number) => {
+    const key = [seat, from, to].join(":");
+    moves.set(key, { kind: "pile", seat, from, to, count: (moves.get(key)?.count ?? 0) + amount });
+  };
+  for (const event of events) {
+    const m = record(event.motion);
+    if (m.v === 1 && m.kind === "library_exile" && (event.c === "library.opponents_exile_top" || event.c === "library.search")) {
+      for (const [seat, amount] of Object.entries(record(m.counts))) {
+        if (typeof amount === "number" && Number.isSafeInteger(amount) && amount > 0 && amount <= 128) add(seat, "lib", "ex", amount);
+      }
+      continue;
+    }
+    if (m.v !== 1 || typeof m.seat !== "string") continue;
+    const seat = m.seat;
+    let pair: [PileZone, PileZone];
+    let amount = 1;
+    if (event.c === "library.search" && m.kind === "pile_move" && m.from === "lib" && m.to === "hand"
+      && event.a === seat && typeof m.count === "number" && Number.isSafeInteger(m.count) && m.count > 0 && m.count <= 128) {
+      pair = ["lib", "hand"];
+      amount = m.count;
+    } else if (event.c !== "zone.move" && event.c !== "card.discard") continue;
+    else if (m.kind === "library_graveyard" && m.to === "gy" && typeof m.ref === "string" && m.ref !== bottom?.ref
+      && zoneShowsTransferCard(after, { seat, zone: "gy" }, m.ref)
+      && !zoneShowsTransferCard(before, { seat, zone: "gy" }, m.ref)
+      && !events.some(e => e.c === "card.mill" && record(e.motion).seat === seat)) pair = ["lib", "gy"];
+    else if (m.kind !== "pile_move") continue;
+    else if (m.from === "hand" && m.to === "lib") pair = ["hand", "lib"];
+    else if ((m.from === "lib" || m.from === "hand") && (m.to === "gy" || m.to === "ex")) pair = [m.from, m.to];
+    else if ((m.from === "gy" || m.from === "ex" || m.from === "cmd") && (m.to === "hand" || m.to === "lib")) pair = [m.from, m.to];
+    else continue;
+    add(seat, ...pair, amount);
+  }
+  const size = (row: Record<string, JsonValue>, zone: PileZone) =>
+    numberOf(row[zone + "_n"]) ?? (zone === "lib" || zone === "hand" ? NaN : list(row[zone]).length);
+  return [...moves.values()].filter(({ seat, from, to, count }) => {
+    const a = record(before[seat]), b = record(after[seat]);
+    return before[seat] && after[seat] && a.in !== 0 && a.in !== false && b.in !== 0 && b.in !== false
+      && size(a, from) - size(b, from) === count && size(b, to) - size(a, to) === count;
+  });
+}
+
+// The pile receipt deliberately lacks a card id. Only animate the old
+// public face when exactly one card left an otherwise unchanged pile.
+// The recipient alone may match it to a fully projected hand.
+function pileReturn(move: PileFlight, previous: BoardMotion, current: BoardMotion): OutcomeCue | undefined {
+  const { seat, from } = move;
+  if (move.to !== "hand" || move.count !== 1 || from === "hand" || from === "lib") return;
+  const [card] = changedFaces(previous, current, seat, from, 1, false);
+  if (!card || card.tok || (card.owner && card.owner !== seat)) return;
+  const own = current.view.principal === "pilot:" + seat;
+  if (own && changedFaces(previous, current, seat, "hand", 1, true)[0]?.id !== card.id) return;
+  return { kind: "return", seat, from, ref: card.id, known: own };
+}
+
+function handShows(player: Record<string, JsonValue>, ref: string) {
+  const cards = list(player.hand).map(record);
+  return cards.length === player.hand_n && cards.every(c => c.id && !c.fd && c.n && c.n !== "?")
+    && cards.some(c => c.id === ref);
 }
 
 export function planOutcomeCues(previous: BoardMotion, current: BoardMotion): OutcomeCue[] {
@@ -265,8 +341,7 @@ export function planOutcomeCues(previous: BoardMotion, current: BoardMotion): Ou
       if (typeof ref !== "string" || typeof seat !== "string" || !Object.hasOwn(after, seat) || stillOnBoard.has(ref)) continue;
       const player = record(after[seat]), old = oldBoard.get(ref)?.card;
       if (!old || old.tok || player.in === 0 || player.in === false || (old.owner && old.owner !== seat)) continue;
-      const hand = current.view.principal === "pilot:" + seat ? player.hand : player.known_hand;
-      const known = list(hand).map(record).some(card => card.id === ref && !card.fd && card.n && card.n !== "?");
+      const known = current.view.principal === "pilot:" + seat && handShows(player, ref);
       if (departures.has(ref)) reversed.add(ref);
       departures.set(ref, { kind: "return", ref, seat, known });
     }
@@ -275,6 +350,15 @@ export function planOutcomeCues(previous: BoardMotion, current: BoardMotion): Ou
   for (const event of events) {
     const facts = record(event.motion);
     if (facts.v !== 1) continue;
+    if (facts.kind === "tuck" && event.c === "zone.move" && typeof facts.ref === "string" && typeof facts.seat === "string") {
+      const { seat, ref } = facts;
+      const old = oldBoard.get(ref)?.card, owner = record(after[seat]);
+      if (!old || old.tok || (old.owner && old.owner !== seat) || stillOnBoard.has(ref)
+        || !after[seat] || owner.in === 0 || owner.in === false) continue;
+      if (departures.has(ref)) reversed.add(ref);
+      departures.set(ref, { kind: "tuck", ref, seat, from: "bf", to: "lib", count: 1 });
+      continue;
+    }
     if (facts.kind === "mill" && event.c === "card.mill" && typeof facts.seat === "string"
       && typeof facts.count === "number" && Number.isSafeInteger(facts.count) && facts.count > 0) {
       const total = (milled.get(facts.seat) ?? 0) + facts.count;
@@ -311,6 +395,23 @@ export function planOutcomeCues(previous: BoardMotion, current: BoardMotion): Ou
       if (!observed) departures.set(ref, {ref, seat, pile:to, kind:to === "gy" ? "destroy" : "leave"});
     }
   }
+  // A sacrifice can appear alone or alongside a neutral departure.
+  // Never assign it from a graveyard delta or a resolution label.
+  for (const event of events) {
+    if (event.c !== "cost.sacrifice" && event.c !== "choice.sacrifice") continue;
+    for (const fact of list(event.cards).map(record)) {
+      const ref = fact.id;
+      if (typeof ref !== "string" || stillOnBoard.has(ref) || !fact.n || fact.n === "?" || fact.fd) continue;
+      const prior = oldBoard.get(ref)?.card, observed = departures.get(ref);
+      if (!prior || prior.n !== fact.n || (fact.cid && prior.cid !== fact.cid)
+        || (observed && (observed.kind !== "leave" || observed.pile !== "gy"))) continue;
+      const seats = Object.keys(after).filter(seat => zoneShowsTransferCard(after, { seat, zone: "gy" }, ref)
+        && !zoneShowsTransferCard(before, { seat, zone: "gy" }, ref));
+      if (seats.length === 1 && (!prior.owner || prior.owner === seats[0])) {
+        departures.set(ref, { kind: "leave", ref, seat: seats[0], pile: "gy", sacrifice: true });
+      }
+    }
+  }
   // State-based actions batch deaths. Match public receipts to visible
   // destinations, including borrowed creatures returning to their owners.
   for (const event of events) {
@@ -338,6 +439,9 @@ export function planOutcomeCues(previous: BoardMotion, current: BoardMotion): Ou
   for (const [ref, cue] of departures) if (!reversed.has(ref)) cues.push(cue);
   const bottom = publicBottomMove(previous, current);
   if (bottom) cues.push(bottom);
+  for (const move of pileFlights(events, before, after, bottom)) {
+    cues.push(pileReturn(move, previous, current) ?? move);
+  }
   cues.push(...planPublicTransfers(events, before, after));
   for (const [seat, count] of milled) {
     const old = record(before[seat]), live = record(after[seat]);

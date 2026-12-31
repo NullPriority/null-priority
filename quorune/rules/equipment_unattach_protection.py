@@ -2,6 +2,7 @@
 
 from ..replacement.immutable import FrozenMap
 from .effect_shape_walkers import nested_effects
+from .rdup_5_common import is_closed_typed_program
 
 
 OPERATION = "choose_equipment_unattachment_protection"
@@ -55,11 +56,7 @@ def equipment_unattach_protection_runtime_dependencies(program):
 
 
 def is_closed_equipment_unattach_protection_program(program):
-    try:
-        required = equipment_unattach_protection_runtime_dependencies(program)
-    except (TypeError, ValueError):
-        return False
-    return bool(required) and set(required).issubset(program.capability_dependencies)
+    return is_closed_typed_program(equipment_unattach_protection_runtime_dependencies, program)
 
 
 def equipment_unattach_protection_activation(ability, text, *, public_timing):

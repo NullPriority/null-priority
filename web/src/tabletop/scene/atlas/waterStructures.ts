@@ -2,25 +2,18 @@
 import { tideDial } from "./tideDial";
 import {
   Sculpt,
-  enamel,
   gold,
   brass,
-  silver,
   ink,
   metal,
-  shine,
   satin,
   point,
   sides,
   tau,
-  type Paint,
   type V,
-  type Section,
 } from "../characters/sculpt";
-import type { World } from "../worlds";
-import type { TableRelic } from "./relicTypes";
 
-import { sin, cos, PI, teal, amber, aqua, rose, nacre, rounded, seq, finish, bead, band, rail, scute, droplet, plinth } from "./waterRelicCraft";
+import { sin, cos, PI, teal, amber, aqua, nacre, rounded, seq, finish, bead, band, rail, scute, droplet, plinth } from "./waterRelicCraft";
 
 export function pagoda(m: Sculpt) {
   const lacquer = satin("#ac3031"),

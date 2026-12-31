@@ -7,12 +7,12 @@ Covers:
 
 from __future__ import annotations
 
-from fixture_event_log import append_numbered_main_phase_event
 import json
 import unittest
 from pathlib import Path
 
-from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, GameState, StackItem
+from tests.engine_card_fixture_support import build_card_instance
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
@@ -39,6 +39,9 @@ from quorune.semantic_runtime.mana_casting_tenacious_brazen_runtime import (
     count_controlled_artifacts,
 )
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
+from stack_item_support import make_effect_stack_item as _build_effect_stack_item
+from runtime_assertion_support import make_basic_state as _make_basic_state
+from fake_runtime_support import NumberedMainPhaseEventSink
 
 TENACIOUS_UNDERDOG_ORACLE_ID = "598e3ed2-659f-4400-b41d-3aee8068fba6"
 BRAZEN_BLADEMASTER_ORACLE_ID = "43c92618-0aae-41f8-aa39-393e5d6b5ff7"
@@ -47,41 +50,22 @@ LAND_ORACLE_ID = "00000000-0000-0000-0000-000000000202"
 FILLER_ORACLE_ID = "00000000-0000-0000-0000-000000000203"
 
 
-class _FakeSink:
-    def __init__(self, state: GameState) -> None:
-        self.state = state
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        append_numbered_main_phase_event(
-            self, actor, code, summary, details, lambda: Event,
-        )
+_FakeSink = NumberedMainPhaseEventSink
 
 
 def _make_state(cards: list[CardInstance], *, turn_sequence: int = 3) -> GameState:
-    players = {
-        "p1": PlayerState(seat="p1", name="p1", in_game=True),
-        "p2": PlayerState(seat="p2", name="p2", in_game=True),
-    }
-    card_map: dict[str, CardInstance] = {}
-    for c in cards:
-        card_map[c.object_id] = c
-        players[c.owner].zones.setdefault(
-            c.zone, []
-        ).append(c.object_id) if c.zone in ("hand", "graveyard", "library", "exile") else players[
-            c.controller
-        ].zones.setdefault(c.zone, []).append(c.object_id)
-    return GameState(
-        game_id="test_p2_sb_254",
-        config=GameConfig(seed=254),
-        players=players,
-        turn_order=["p1", "p2"],
-        cards=card_map,
-        deck_names={"p1": "d1", "p2": "d2"},
-        commander_oracle_ids={"p1": [], "p2": []},
-        current_turn=None,
-        last_normal_turn_player=None,
+    state = _make_basic_state(
+        "test_p2_sb_254",
+        active_player=None,
+        seed=254,
         turn_sequence=turn_sequence,
+        deck_names={"p1": "d1", "p2": "d2"},
     )
+    for c in cards:
+        state.cards[c.object_id] = c
+        seat = c.owner if c.zone in ("hand", "graveyard", "library", "exile") else c.controller
+        state.players[seat].zones.setdefault(c.zone, []).append(c.object_id)
+    return state
 
 
 def _make_card(
@@ -97,21 +81,9 @@ def _make_card(
     power: int | None = None,
     toughness: int | None = None,
 ) -> CardInstance:
-    ann: dict = {"type_line": type_line}
-    if power is not None:
-        ann["power"] = power
-    if toughness is not None:
-        ann["toughness"] = toughness
-    return CardInstance(
-        object_id=oid,
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=name,
-        marked_damage=0,
-        annotations=ann,
-        zone=zone,
-        owner=owner or controller,
-        controller=controller,
+    return build_card_instance(
+        oid, ref, oracle_id, name, owner or controller,
+        controller=controller, zone=zone, type_line=type_line, power=power, toughness=toughness,
     )
 
 
@@ -125,14 +97,9 @@ def _make_stack_item(
     *,
     kind: str = "ability",
 ) -> StackItem:
-    return StackItem(
-        ref=ref,
-        stack_id=stack_id,
-        label=label,
-        kind=kind,
-        controller=controller,
-        source_object_id=source_oid,
-        context={"effects": [effect]},
+    return _build_effect_stack_item(
+        ref=ref, stack_id=stack_id, label=label, kind=kind, controller=controller,
+        source_object_id=source_oid, effect=effect,
     )
 
 

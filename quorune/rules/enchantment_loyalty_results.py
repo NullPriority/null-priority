@@ -3,6 +3,7 @@
 from collections.abc import Mapping
 
 from ..replacement.immutable import FrozenMap, thaw_value
+from .rdup_5_common import is_closed_native_program
 
 
 MASK_AURA_CAPABILITY = "token.creation.attached_mask_aura"
@@ -142,8 +143,4 @@ def loyalty_result_runtime_dependencies(program):
 
 
 def is_closed_enchantment_loyalty_program(program):
-    try:
-        required = enchantment_loyalty_runtime_dependencies(program)
-    except (TypeError, ValueError, KeyError):
-        return False
-    return bool(required) and set(required).issubset(program.capability_dependencies)
+    return is_closed_native_program(enchantment_loyalty_runtime_dependencies, program)

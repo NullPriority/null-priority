@@ -219,7 +219,6 @@ class ParadigmNativeTests(ParadigmFixture, unittest.TestCase):
 
     def test_actual_paid_dissertation_exiles_and_recurs_after_original_card_leaves_exile(self):
         from quorune.model import TurnEntry
-        from quorune.paradigm_model import PARADIGM_TRIGGER_KEY
         s = self.session(702192210); source = self.add(s.engine, 'Decorum Dissertation', zone='hand')
         s.state.current_turn = TurnEntry('paradigm-original-turn-A', 'A'); s.state.last_normal_turn_player = 'A'
         self.assert_closed(s, source); self.prepare(s, mana={'C': 3, 'B': 2}); self.checkpoint(s)
@@ -560,7 +559,6 @@ class TotalManaExileOwnerTests(unittest.TestCase):
 
 
     def test_compiler_and_raw_dependencies_require_exact_total_value_spell_scope(self):
-        from types import SimpleNamespace
         from quorune.compiler.discover_templates import discover_effect_template
         from quorune.rules.discover_capability_shapes import discover_node_capabilities
         from quorune.discover_model import discover_payload_dependencies
@@ -756,10 +754,9 @@ class ParadigmWithdrawalTests(ParadigmFixture, unittest.TestCase):
         from copy import deepcopy
         from common import ROOT
         from quorune.oracle_ir import compile_oracle_card
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from scripts.update_capability_evidence import discover_tests
         original = read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         declarations = read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         discovered = set(discover_tests(ROOT).values())
@@ -768,9 +765,7 @@ class ParadigmWithdrawalTests(ParadigmFixture, unittest.TestCase):
                     'token.creation.target_player_copy','library.exile_until_total_mana_value.cast_subset'):
             raw = deepcopy(original)
             next(row for row in raw['capabilities'] if row['id']==cap).update(status='blocked',blockers=['Independently withdrawn owner'])
-            registry = CapabilityRegistry(raw)
-            index = build_index(registry_value=raw,declaration_source=declarations,discovered_test_ids=discovered)
-            registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+            registry = build_verified_capability_registry(raw, declaration_source=declarations, discovered_test_ids=discovered)
             expected = ('Echocasting Symposium',) if cap=='token.creation.target_player_copy' else ('Improvisation Capstone',) if cap.startswith('library.exile_until_total') else family
             for name in family:
                 status = compile_oracle_card(self.db.lookup(name),capability_registry=registry,capability_profile='commander_review').status

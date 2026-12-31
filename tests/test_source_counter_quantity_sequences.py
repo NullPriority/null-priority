@@ -85,6 +85,7 @@ import json,tempfile
 from pathlib import Path
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_teardown
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition,DeckEntry
 from quorune.record import authoritative_state_hash
@@ -258,3 +259,392 @@ class SourceCounterQuantityNativeTests(InheritedNativeFixture,unittest.TestCase)
         self.assertEqual({seat: total - 2 for seat, total in life.items()},
                          {seat: session.state.players[seat].life for seat in "ABCD"})
         self.replay(session, load=True)
+
+
+class CounterThresholdTokenTests(InheritedNativeFixture, unittest.TestCase):
+    """A replacement changes only its own instruction, never the predicate's source."""
+
+    oracle_id = "35906166-71d1-4089-bbe4-4055edb81fb0"
+    tearDownClass = native_database_teardown(temporary_attribute=None)
+
+    @classmethod
+    def setUpClass(cls):
+        from common import DB_PATH
+
+        cls.db = CardDatabase(DB_PATH)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Counter threshold", [
+            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
+        ], ["Isamaru, Hound of Konda"])
+
+    def mission(self, game, count=0, *, seat="A", zone="battlefield"):
+        source = self.add(game.engine, "Conquest Mission", seat=seat, zone=zone, ref=f"mission-{seat}")
+        self.assertEqual(self.oracle_id, source.oracle_id)
+        if count:
+            source.counters["quest"] = count
+        return source
+
+    def pending(self, game, source, *strict, mana=None):
+        entrant = self.add(game.engine, "Memnite", zone="hand")
+        scenario.prepare_checkpoint(self, game, source, *strict, mana=mana)
+        self.cast(game, "A", entrant)
+        self.assertEqual(0, self.trigger_count(game, source))
+        self.resolve_top(game)
+        self.assertEqual(1, self.trigger_count(game, source))
+        self.assertEqual(source.object_id, game.state.stack[-1].source_object_id)
+        self.assertEqual("A", game.state.stack[-1].controller)
+
+    def borg(self, game, seat="A"):
+        return [card for card in game.state.cards.values() if card.zone == "battlefield"
+                and card.is_token and card.printed_name == "Borg Token" and card.controller == seat]
+
+    def quantities(self, game):
+        return [(event.details["base_quantity"], len(event.details["objects"]))
+                for event in game.state.events if event.code == "token.create"]
+
+    def result(self, game, source, counters, base, *, created=None):
+        self.assertIsNone(self.resolve(game))
+        self.assertFalse(game.state.stack)
+        self.assertFalse(game.state.pending_trigger_batches)
+        self.assertEqual(counters, game.state.cards[source.object_id].counters.get("quest", 0))
+        actual = base if created is None else created
+        self.assertEqual(actual, len(self.borg(game)))
+        self.assertEqual([(base, actual)] if base else [], self.quantities(game))
+
+    def test_mission_original_and_entry_scope(self):
+        from quorune.rules import source_counter_token_threshold as threshold
+
+        record = self.db.by_oracle_id(self.oracle_id)
+        ir = compile_oracle_card(record, capability_registry=self.registry, capability_profile="commander_review")
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        node, = ir.faces[0].nodes
+        self.assertTrue(node.lowerable and node.exact)
+        self.assertEqual((0, len(record.oracle_text)), (node.span.start, node.span.end))
+        self.assertEqual(("artifact.enter", "battlefield"), (node.event, node.active_zone))
+        self.assertNotIn("one_or_more_event_batch", node.runtime_coverage)
+        self.assertIn("current_ability_fragment_required", node.runtime_coverage)
+        self.assertTrue(set(threshold.DEPENDENCIES) <= set(node.capability_closure))
+        placement, creation = node.effects
+        self.assertEqual(("place_counters", "$source.zone_object", "quest", 1),
+                         tuple(placement[key] for key in ("op", "card", "counter", "amount")))
+        self.assertEqual(("create_token", "$controller"), (creation["op"], creation["controller"]))
+        self.assertEqual((6, 1, 2), tuple(creation["quantity"][key] for key in ("minimum", "below", "at_least")))
+
+        game = self.session(6110901)
+        source = self.mission(game, zone="hand")
+        entrant = self.add(game.engine, "Memnite", zone="hand")
+        copy = self.add(game.engine, "Double Major", zone="hand")
+        ordinary = self.add(game.engine, "Grizzly Bears", zone="hand")
+        scenario.prepare_checkpoint(self, game, source, copy, mana={"W": 1, "C": 3, "G": 2, "U": 1})
+        self.cast_for(game, "A", source, reserve={"C": 1, "G": 2, "U": 1})
+        self.assertIsNone(self.resolve(game))
+        self.cast_for(game, "A", ordinary, reserve={"G": 1, "U": 1})
+        self.result(game, source, 0, 0)
+        self.cast(game, "A", entrant)
+        self.cast(game, "A", copy, [game.state.stack[-1].ref])
+        self.resolve_top(game)
+        spell_copy = game.state.stack[-1]
+        self.assertEqual("spell_copy", spell_copy.kind)
+        self.resolve_top(game)
+        self.assertTrue(game.state.cards[spell_copy.card_object_id].is_token)
+        self.assertEqual(0, self.trigger_count(game, source))
+        self.resolve_top(game)
+        self.assertEqual(1, self.trigger_count(game, source))
+        self.result(game, source, 1, 1)
+        self.replay(game, load=True)
+
+        for steal in (False, True):
+            with self.subTest(take_control_of_spell=steal):
+                game = self.session(6110902 + int(steal))
+                source = self.mission(game, seat="B")
+                ring = self.add(game.engine, "Sol Ring", zone="hand")
+                control = self.add(game.engine, "Aethersnatch", seat="B", zone="hand")
+                game.state.players["B"].mana_pool.update({"C": 4, "U": 2})
+                scenario.prepare_checkpoint(self, game, source, control, mana={"C": 1})
+                self.cast(game, "A", ring)
+                if steal:
+                    self.cast(game, "B", control, [game.state.stack[-1].ref])
+                    self.resolve_top(game)
+                self.resolve_top(game)
+                current = game.state.cards[ring.object_id]
+                self.assertEqual(("A", "B" if steal else "A"), (current.owner, current.controller))
+                self.assertEqual(int(steal), self.trigger_count(game, source))
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(int(steal), len(self.borg(game, "B")))
+                self.assertEqual(int(steal), game.state.cards[source.object_id].counters.get("quest", 0))
+                self.replay(game, load=True)
+
+        game = self.session(6110904)
+        lattice = self.add(game.engine, "Encroaching Mycosynth")
+        source = self.mission(game, zone="hand")
+        scenario.prepare_checkpoint(self, game, source, lattice, mana={"W": 1, "C": 2})
+        self.cast(game, "A", source)
+        self.resolve_top(game)
+        self.assertIn("artifact", game.engine._effective_type_parts(game.state.cards[source.object_id])[0])
+        self.assertEqual(1, self.trigger_count(game, source))
+        self.result(game, source, 1, 1)
+        self.replay(game, load=True)
+
+        game = self.session(6110905)
+        source = self.mission(game)
+        song = self.add(game.engine, "Song of the Dryads", zone="hand")
+        ring = self.add(game.engine, "Sol Ring", zone="hand")
+        scenario.prepare_checkpoint(self, game, source, song, mana={"G": 1, "C": 3})
+        self.cast(game, "A", song, [source.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual({"land"}, game.engine._effective_type_parts(game.state.cards[source.object_id])[0])
+        self.cast(game, "A", ring)
+        self.result(game, source, 0, 0)
+        self.replay(game, load=True)
+
+    def test_mission_postplacement_threshold(self):
+        for start, expected in ((0, 1), (4, 1), (5, 2), (6, 2)):
+            with self.subTest(start=start):
+                game = self.session(6110910 + start)
+                source = self.mission(game, start)
+                source.counters["charge"] = 9
+                self.pending(game, source)
+                self.result(game, source, start + 1, expected)
+                self.assertEqual(9, game.state.cards[source.object_id].counters["charge"])
+                self.replay(game, load=True)
+
+        game = self.session(6110917)
+        source = self.mission(game, 5)
+        counter = self.add(game.engine, "Stifle", seat="B", zone="hand")
+        game.state.players["B"].mana_pool.update({"U": 1})
+        self.pending(game, source, counter)
+        self.cast(game, "B", counter, [game.state.stack[-1].ref])
+        self.result(game, source, 5, 0)
+        self.replay(game, load=True)
+
+    def test_mission_counter_replacements_and_rollback(self):
+        from runtime_assertion_support import assert_rejected_action_preserves_state_hash
+
+        cases = (("Solemnity", 5, 5, 1), ("Solemnity", 6, 6, 2),
+                 ("Vorinclex, Monstrous Raider", 4, 6, 2))
+        for index, (name, start, final, quantity) in enumerate(cases):
+            with self.subTest(replacement=name, start=start):
+                game = self.session(6110920 + index)
+                source = self.mission(game, start)
+                replacement = (self.add(game.engine, "Solemnity") if name == "Solemnity"
+                               else self.add(game.engine, "Vorinclex, Monstrous Raider"))
+                self.pending(game, source, replacement)
+                self.result(game, source, final, quantity)
+                self.replay(game, load=True)
+
+        game = self.session(6110923)
+        source = self.mission(game, 2)
+        first = self.add(game.engine, "Vorinclex, Monstrous Raider")
+        second = self.add(game.engine, "Doubling Season")
+        private = self.add(game.engine, "Disenchant", zone="hand", ref="hidden-counter-response")
+        self.pending(game, source, first, second)
+        self.assertEqual("replacement.order", self.resolve(game).kind)
+        self.assertEqual(2, game.state.cards[source.object_id].counters["quest"])
+        self.assertFalse(self.quantities(game))
+        self.assertIsNone(game.packet("pilot:B", full=True)["decision"])
+        self.assertNotIn(private.ref, json.dumps(game.packet("pilot:C", full=True)))
+        options = game.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
+        self.assertEqual(2, len(options))
+        choose = {"action_id": "choose", "replacement": options[0]["id"]}
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B", choose)
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:A", {**choose, "replacement": "unknown"})
+        game = self.replay(game, load=True)
+        self.assertEqual(options, game.packet("pilot:A", full=True)["decision"]["ctx"]["options"])
+        scenario.accepted_action(self, game.act, "pilot:A", choose)
+        self.result(game, source, 6, 2, created=4)
+        self.replay(game, load=True)
+
+    def test_mission_departure_and_reentry(self):
+        for index, (spell, count, quantity) in enumerate((
+            ("Disenchant", 5, 1), ("Disenchant", 6, 2), ("Flicker of Fate", 6, 2),
+        )):
+            with self.subTest(response=spell, original=count):
+                game = self.session(6110930 + index)
+                source = self.mission(game, count)
+                unrelated = self.mission(game, 0 if count == 6 else 8, seat="C")
+                response = (self.add(game.engine, "Disenchant", seat="B", zone="hand") if spell == "Disenchant"
+                            else self.add(game.engine, "Flicker of Fate", seat="B", zone="hand"))
+                game.state.players["B"].mana_pool.update({"W": 1, "C": 1})
+                self.pending(game, source, response)
+                incarnation = game.state.cards[source.object_id].logical_object_id
+                self.cast(game, "B", response, [source.ref])
+                self.resolve_top(game)
+                current = game.state.cards[source.object_id]
+                self.assertNotEqual(incarnation, current.logical_object_id)
+                self.assertEqual("graveyard" if spell == "Disenchant" else "battlefield", current.zone)
+                game = self.replay(game, load=True)
+                self.result(game, source, 0, quantity)
+                self.assertEqual(0 if count == 6 else 8, game.state.cards[unrelated.object_id].counters.get("quest", 0))
+                self.replay(game, load=True)
+
+        game = self.session(6110933)
+        source = self.mission(game, 5)
+        theft = self.add(game.engine, "Word of Seizing", zone="hand", seat="B")
+        game.state.players["B"].mana_pool.update({"R": 2, "C": 3})
+        self.pending(game, source, theft)
+        self.cast(game, "B", theft, [source.ref])
+        self.resolve_top(game)
+        self.assertEqual("B", game.state.cards[source.object_id].controller)
+        self.assertEqual("A", game.state.stack[-1].controller)
+        self.result(game, source, 6, 2)
+        self.assertFalse(self.borg(game, "B"))
+        self.replay(game, load=True)
+
+        for remove in (False, True):
+            with self.subTest(depart_after_response=remove):
+                game = self.session(6110934 + int(remove))
+                source = self.mission(game, 6)
+                hexmage = self.add(game.engine, "Vampire Hexmage", seat="B")
+                spell = self.add(game.engine, "Disenchant", zone="hand", seat="B")
+                game.state.players["B"].mana_pool.update({"W": 1, "C": 1})
+                self.pending(game, source, hexmage, spell)
+                self.priority(game, "B")
+                actions = game.packet("pilot:B", full=True)["decision"]["ctx"]["legal"]["actions"]
+                ability, = [a for a in actions if a["id"].startswith("activate:" + hexmage.ref + ":")]
+                scenario.accepted_action(self, game.act, "pilot:B",
+                                         {"action_id": ability["id"], "targets": [source.ref], "pay": "auto"})
+                self.resolve_top(game)
+                self.assertFalse(game.state.cards[source.object_id].counters)
+                if remove:
+                    self.cast(game, "B", spell, [source.ref])
+                    self.resolve_top(game)
+                game = self.replay(game, load=True)
+                self.result(game, source, 0 if remove else 1, 1)
+                self.replay(game, load=True)
+
+    def test_mission_simultaneous_entries_and_order(self):
+        from runtime_assertion_support import assert_rejected_action_preserves_state_hash
+
+        game = self.session(6110940)
+        source = self.mission(game, 4)
+        other = self.mission(game, seat="B")
+        self.add(game.engine, "Memnite", zone="graveyard")
+        self.add(game.engine, "Ornithopter", zone="graveyard")
+        self.add(game.engine, "Sol Ring", zone="graveyard", seat="B")
+        hidden = self.add(game.engine, "Disenchant", zone="hand", ref="mission-private-removal")
+        return_all = self.add(game.engine, "Open the Vaults", zone="hand")
+        scenario.prepare_checkpoint(self, game, source, other, return_all, mana={"C": 4, "W": 2})
+        self.cast(game, "A", return_all)
+        self.assertEqual("trigger.order", self.resolve(game).kind)
+        self.assertIsNone(game.packet("pilot:B", full=True)["decision"])
+        for seat in "BCD":
+            self.assertNotIn(hidden.ref, json.dumps(game.packet("pilot:" + seat, full=True)))
+        rows = game.packet("pilot:A", full=True)["decision"]["ctx"]["triggers"]
+        refs = [row["id"] for row in rows]
+        self.assertEqual(2, len(set(refs)))
+        order = {"action_id": "order", "triggers": refs[::-1]}
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B", order)
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:A", {**order, "triggers": [refs[0]] * 2})
+        game = self.replay(game, load=True)
+        scenario.accepted_action(self, game.act, "pilot:A", order)
+        self.assertEqual(["A", "A", "B"], [item.controller for item in game.state.stack])
+        self.assertEqual(2, self.trigger_count(game, source))
+        self.assertEqual(1, self.trigger_count(game, other))
+        self.resolve_top(game)
+        self.assertEqual((0, 1), (len(self.borg(game)), len(self.borg(game, "B"))))
+        for total, count in ((5, 1), (6, 3)):
+            self.resolve_top(game)
+            self.assertEqual(total, game.state.cards[source.object_id].counters["quest"])
+            self.assertEqual(count, len(self.borg(game)))
+        self.assertEqual([(1, 1), (1, 1), (2, 2)], self.quantities(game))
+        self.assertFalse(game.state.stack)
+        self.replay(game, load=True)
+
+    def test_mission_token_replacements_and_no_loop(self):
+        for start, base in ((4, 1), (5, 2)):
+            with self.subTest(start=start):
+                game = self.session(6110950 + start)
+                source = self.mission(game, start)
+                multiplier = self.add(game.engine, "Parallel Lives")
+                anthems = [self.add(game.engine, "Glorious Anthem", ref=f"anthem-{n}") for n in range(2)]
+                self.pending(game, source, multiplier, *anthems)
+                self.result(game, source, start + 1, base, created=base * 2)
+                for token in self.borg(game):
+                    self.assertEqual("A", token.owner)
+                    printed = game.engine._copyable_characteristics(token)
+                    self.assertEqual("Token Artifact Creature — Borg", printed["type_line"])
+                    self.assertFalse(printed.get("colors"))
+                    self.assertFalse(printed.get("keywords"))
+                    self.assertFalse(printed.get("ability_fragments"))
+                    self.assertEqual(("1", "1"), (printed["power"], printed["toughness"]))
+                    self.assertEqual((3, 3), tuple(game.engine._numeric_stat(token.object_id, stat)
+                                                   for stat in ("power", "toughness")))
+                self.replay(game, load=True)
+
+    def test_mission_missing_lki_and_schema_withdrawal(self):
+        from copy import deepcopy
+        from unittest.mock import patch
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.card_programs.descriptor_requirements import typed_result_amount_runtime_dependencies
+        from quorune.rules import source_counter_token_threshold as threshold
+
+        self.assert_shared_capability_required(self.oracle_id, threshold.CAPABILITY)
+        self.assert_shared_capability_required(self.oracle_id, "quantity_expression.scalar_effect_amount")
+        game = self.session(6110960)
+        source = self.mission(game)
+        spell = self.add(game.engine, "Disenchant", zone="hand")
+        self.pending(game, source, spell, mana={"W": 1, "C": 1})
+        self.cast(game, "A", spell, [source.ref])
+        self.resolve_top(game)
+        self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
+        item = game.state.stack[-1]
+        program, = game.engine.semantics.programs_for_oracle(self.oracle_id)
+        placement, token = program.effects
+        quantity = token["quantity"]
+        with self.assertRaises(ValueError):
+            typed_result_amount_runtime_dependencies(quantity, mechanics=())
+        self.assertEqual(1, threshold.resolve(game.engine, quantity, item))
+        incomplete = deepcopy(item)
+        incomplete.context["scalar_reference_snapshots"]["source"].pop("counters")
+        with self.assertRaises(ValueError):
+            threshold.resolve(game.engine, quantity, incomplete)
+        self.result(game, source, 0, 1)
+        self.replay(game, load=True)
+
+        def bind(candidate):
+            return bind_semantic_program_runtime(candidate, capability_registry=self.registry,
+                                                 profile="commander_review")
+
+        self.assertTrue(bind(program)["strict"])
+        keep = tuple(cap for cap in program.capability_dependencies if cap != threshold.CAPABILITY)
+        missing = replace(program, capability_dependencies=keep,
+                          capability_closure=self.registry.closure(keep, profile="commander_review").to_dict())
+        self.assertIn("capability:undeclared_runtime_dependency:" + threshold.CAPABILITY, bind(missing)["blockers"])
+        no_token_check = {"all": [{"field": "controller", "op": "eq", "value": "$source.controller"}]}
+        for changed in (
+            replace(program, event_condition=no_token_check),
+            replace(program, coverage=[key for key in program.coverage if key != threshold.MECHANIC]),
+            replace(program, coverage=[*program.coverage, "one_or_more_event_batch"]),
+            replace(program, coverage=[*program.coverage, "intervening_condition"]),
+            replace(program, effects=[token, placement]),
+            replace(program, effects=[token]),
+            replace(program, effects=[placement, token, token]),
+            replace(program, effects=[{**placement, "counter": "charge"}, token]),
+            replace(program, effects=[{**placement, "card": "$source"}, token]),
+            replace(program, effects=[{**placement, "amount": True}, token]),
+            replace(program, effects=[placement, {**token, "controller": "$source.controller"}]),
+            replace(program, effects=[placement, {**token, "quantity": {**quantity, "minimum": 5}}]),
+            replace(program, effects=[placement, {**token, "quantity": {**quantity, "count": "$context.amount"}}]),
+        ):
+            with self.subTest(program=changed):
+                self.assertFalse(bind(changed)["strict"])
+
+        record = self.db.by_oracle_id(self.oracle_id)
+        for old, new in (("a nontoken", "another nontoken"), ("you control", "an opponent controls"),
+                         ("six or more", "five or more"), ("quest", "charge"),
+                         ("Borg artifact", "Borg"), ("two of those", "three of those")):
+            changed = replace(record, oracle_text=record.oracle_text.replace(old, new))
+            ir = compile_oracle_card(changed, capability_registry=self.registry, capability_profile="commander_review")
+            self.assertNotEqual("exact", ir.status, new)
+
+        def witness():
+            match = self.session(6110961)
+            original = self.mission(match, 5)
+            self.pending(match, original)
+            self.result(match, original, 6, 2)
+
+        witness()
+        with patch.object(threshold, "resolve", return_value=1) as omitted:
+            with self.assertRaises(AssertionError):
+                witness()
+            omitted.assert_called()

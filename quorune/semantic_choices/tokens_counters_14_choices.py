@@ -17,13 +17,24 @@ from ..stack_target_change_model import (
     OPTIONAL_STACK_TARGET_CHANGE_FIELD,
     REPRESENTED_STACK_TARGET_CHANGE_KINDS,
 )
-from .model import prepare_choice_request
 from .model import (
+    ObjectChoice,
     ReferenceSetChoice,
+    ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    capability_choice_context,
+    intent_completion,
+    prepare_choice_request,
+    requested_preparation,
+    require_choice_version,
+    shared_extract_single_candidate_card_ref,
+    shared_require_continuation_player_and_candidates,
+    shared_unpack_continuation_player_candidates,
+    shared_validate_version_and_actor,
 )
 from ..replacement.immutable import FrozenMap, thaw_value
 from ..semantic_runtime.tokens_counters_06_runtime import (
@@ -38,23 +49,12 @@ from ..semantic_runtime.tokens_counters_06_runtime import (
     ELEVENTH_HOUR_NAME,
     EleventhHourCh3Intent,
 )
-from .model import (
-    ObjectChoice,
-    ScalarChoice,
-)
 from ..semantic_runtime.tokens_counters_veronica_rose_runtime import (
     VERONICA_ATTACK_DEPS,
     VERONICA_ATTACK_HANDLER_ID,
     VERONICA_ATTACK_OP,
     VERONICA_NAME,
     VeronicaAttackLootIntent,
-)
-from .model import (
-    ObjectChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
 from ..semantic_runtime.tokens_counters_12_runtime import (
     SENTRY_BOT_COMBAT_DEPS,
@@ -69,13 +69,6 @@ from ..semantic_runtime.tokens_counters_12_runtime import (
     SentryBotCombatEnergyIntent,
     SierraFoodSacrificePumpIntent,
 )
-from .model import (
-    ScalarChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
-)
 from ..semantic_runtime.tokens_counters_01_runtime import (
     PRIEST_OF_THE_BLESSED_GRAF_CAPABILITY,
     PRIEST_OF_THE_BLESSED_GRAF_HANDLER_ID,
@@ -87,10 +80,6 @@ from ..semantic_runtime.tokens_counters_01_runtime import (
     PROMISE_OF_BUNREI_OP,
     PriestOfTheBlessedGrafIntent,
     PromiseOfBunreiIntent,
-)
-from .model import (
-    SemanticChoiceError,
-    SemanticChoicePreparation,
 )
 from ..semantic_runtime.tokens_counters_waterbending_sold_runtime import (
     SOLD_OUT_CAPABILITY,
@@ -110,15 +99,6 @@ from ..semantic_runtime.tokens_counters_waterbending_sold_runtime import (
     legal_sold_out_targets,
     legal_waterbend_candidates,
 )
-from .model import (
-    ObjectChoice,
-    ScalarChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
-)
-from .model import automatic_preparation, intent_completion, requested_preparation
 from ..semantic_runtime.tokens_counters_04_runtime import (
     MASTODON_CAPABILITY,
     MASTODON_ENTER_WITH_COUNTER,
@@ -135,8 +115,6 @@ from ..semantic_runtime.tokens_counters_04_runtime import (
     controller_has_ferocious,
     legal_slagwurm_combat_creatures,
 )
-from .model import capability_choice_context
-from .model import require_choice_version
 
 
 # === p2_b1_18_choices ===
@@ -205,9 +183,7 @@ class BoltbenderRetargetChoiceHandler:
         response: Mapping[str, Any],
         query: Any,
     ) -> SemanticChoiceCompletion:
-        effect = continuation.effect
-        player = effect.get("player")
-        candidates = effect.get("_candidates")
+        effect, player, candidates = shared_unpack_continuation_player_candidates(continuation)
         if (
             type(player) is not str
             or player not in query.active_seats
@@ -430,22 +406,15 @@ class EleventhHourCh3ChoiceHandler:
         response: Mapping[str, Any],
         query: Any,
     ) -> SemanticChoiceCompletion:
-        effect = continuation.effect
-        player = effect.get("player")
-        candidates = effect.get("_candidates")
-        if (
-            type(player) is not str
-            or player not in query.active_seats
-            or not isinstance(candidates, Mapping)
-        ):
-            raise SemanticChoiceError("The Eleventh Hour ch3 continuation is invalid")
-        selected = response.get("cards", ())
-        if not isinstance(selected, (list, tuple)) or len(selected) != 1:
-            raise SemanticChoiceError("Choose exactly one target creature")
-        ref = selected[0]
-        if type(ref) is not str or ref not in candidates:
-            raise SemanticChoiceError(f"Card {ref!r} is not a legal target for {ELEVENTH_HOUR_NAME}")
-        expected_lid = str(candidates[ref])
+        effect, player, candidates = shared_require_continuation_player_and_candidates(
+            continuation, query, error_message="The Eleventh Hour ch3 continuation is invalid",
+        )
+        ref, raw_lid = shared_extract_single_candidate_card_ref(
+            response, candidates,
+            count_message="Choose exactly one target creature",
+            illegal_message_fmt=f"Card {{ref!r}} is not a legal target for {ELEVENTH_HOUR_NAME}",
+        )
+        expected_lid = str(raw_lid)
         intent = EleventhHourCh3Intent(
             actor=player,
             stack_ref=continuation.stack_ref,
@@ -821,11 +790,7 @@ class PromiseOfBunreiChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_124",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b4_04_version") != 1:
-            raise SemanticChoiceError("Promise of Bunrei effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Promise of Bunrei requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b4_04_version", "Promise of Bunrei effect version is invalid", "Promise of Bunrei requires a valid actor")
         source_ref = effect.get("_source_ref")
         if not isinstance(source_ref, str):
             source_ref = ""
@@ -1174,18 +1139,7 @@ P2_B5_43_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 
 # === p2_b6_51_choices ===
-def _extract_single_ref(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, (list, tuple)) and len(response) == 1 and isinstance(response[0], str):
-        return response[0]
-    if isinstance(response, Mapping):
-        for key in (field_name, "selected_refs", "refs", "values", "value", "choice"):
-            if key in response:
-                return _extract_single_ref(response[key], field_name)
-    raise SemanticChoiceError(
-        f"Expected single value for '{field_name}', got {response!r}"
-    )
+from .response_extraction import shared_extract_single_text_value as _extract_single_ref
 
 
 @dataclass(frozen=True)

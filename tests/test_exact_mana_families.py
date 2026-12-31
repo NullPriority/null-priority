@@ -7,6 +7,8 @@ import unittest
 from common import keep_all, load_assets, make_session
 from quorune.rules.activation import activation_condition_status
 from native_database_fixture import native_database_teardown
+from fixture_db_support import attach_fixture_db_deck
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class ExactManaFamilyTests(unittest.TestCase):
@@ -83,9 +85,7 @@ class ExactManaFamilyTests(unittest.TestCase):
                     return session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
 
                 def reject(principal, command):
-                    before = authoritative_state_hash(session.state)
-                    result = scenario.rejected_action(self, session.act, principal, command)
-                    self.assertEqual(before, authoritative_state_hash(session.state))
+                    assert_rejected_action_preserves_state_hash(self, session, principal, command)
 
                 if name == "Spire of Industry":
                     self.assertTrue(any(row["id"] == f"activate:{source.ref}:ab1" for row in actions()))
@@ -330,9 +330,6 @@ class LandManaPotentialTests(unittest.TestCase):
         from tempfile import TemporaryDirectory
 
         from common import ROOT
-        from quorune.carddb import CardDatabase
-        from quorune.deck import DeckDefinition, DeckEntry
-        from quorune.rules.capabilities import load_default_capability_registry
         from scripts.build_test_database import build_fixture_database
 
         cls.temporary = TemporaryDirectory()
@@ -349,13 +346,7 @@ class LandManaPotentialTests(unittest.TestCase):
             fixtures / "public-quantity-mana-cards.json",
             fixtures / "tap-for-mana-production-multipliers-cards.json",
         ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "Land mana potential",
-            [DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30)],
-            ["Generic Bound Commander"],
-        )
+        attach_fixture_db_deck(cls, path, 'Land mana potential')
 
     tearDownClass = native_database_teardown()
 
@@ -712,7 +703,6 @@ class LandManaPotentialTests(unittest.TestCase):
 
     def test_druid_shape_binding_requires_its_exact_source_counter_owner(self):
         from dataclasses import replace
-        import json
 
         from quorune.card_programs import bind_card_program_runtime
         from quorune.card_programs.adapters import compile_best_available_card_program

@@ -1,3 +1,4 @@
+import { dungeonVisit, roomPrint } from "../src/dungeonVisit.ts";
 import { pigment } from "../src/tabletop/scene/baseGrain.ts";
 import { boardPixelRatio } from "../src/tabletop/scene/cardTextures.ts";
 import {castingAge,crucibleCharge} from "../src/tabletop/scene/atlas/foundryCycle.ts";
@@ -20,7 +21,7 @@ import { changedBattlefieldTaps, sampleTapPose, tapDuration } from "../src/table
 import { planStackCues } from "../src/tabletop/motion/planStackMotion.ts";
 import { planZoneCues } from "../src/tabletop/motion/planZoneMotion.ts";
 import {landingFor, landingWeight} from "../src/tabletop/motion/landingWeight.ts";
-import { continuesHandCast, localCastOrigin, spellLanding, spellPrintDestination, tableauSpace, tableauSpells } from "../src/tabletop/motion/cardTravel.ts";
+import { continuesCast, localCastOrigin, spellLanding, spellPrintDestination, tableauSpace, tableauSpells } from "../src/tabletop/motion/cardTravel.ts";
 import { flightFrames } from "../src/tabletop/motion/flightFrames.ts";
 import { resolutionPlan } from "../src/tabletop/motion/resolutionPlan.ts";
 import { styleFor, readEffects } from "../src/tabletop/motion/effectLibrary.ts";
@@ -39,7 +40,7 @@ import { liveBattlefieldGroup, selectBattlefieldGroup } from "../src/tabletop/ba
 import { nextPhase, nextPreviewVisit, openingVisit, togglePreviewStop } from "../src/tabletop/dev/previewPriority.ts";
 import { fanOpening, layoutFan, pickFanSlot, spreadFan, sweepFan } from "../src/tabletop/fanLayout.ts";
 
-import { handZoneOffers } from "../src/handZoneOffers.ts";
+import { handZoneOffers, tabletopHandZones } from "../src/handZoneOffers.ts";
 import type { ProjectedView } from "../src/protocol.ts";
 
 test("the cold table keeps its seeded grain across the full surface", () => {
@@ -562,6 +563,39 @@ test("@T03 combines only issued offers, preserves the physical hand and expires 
   assert.equal(hand.length, 1);
 });
 
+test("@T03 keeps external cards visible only while their current projection allows it", () => {
+  const current = view();
+  const state = {
+    players: {
+      A: { hand: [], cmd: [{id:"a", n:"First", cmd:1}, {id:"b", n:"Partner", cmd:true}, {id:"d", n:"Dungeon"}],
+        ex: [{id:"x", n:"Journey"}, {id:"y", n:"Unrelated"}, {id:"z", n:"?", fd:1}],
+        gy: [{id:"g", n:"Recall"}, {id:"h", n:"Expired"}] },
+      B: { cmd: [{id:"c", n:"Their commander", cmd:1}], ex: [{id:"r", n:"Allowed"}] },
+    },
+    action_explanations: { x:{hand_area:"adventure"}, z:{hand_area:"exile"},
+      g:{hand_area:"graveyard"}, r:{hand_area:"exile"}, h:{reason:"unsupported_face_or_zone_permission"} },
+  };
+  const projected: ProjectedView = { ...current, state, decision: null };
+  const rail = (packet: ProjectedView) => tabletopHandZones(packet, handZoneOffers(packet));
+  const initial = rail(projected);
+  assert.deepEqual([...initial.keys()], ["g", "x", "a", "b", "r"]);
+  const cards = selectHandFan([], initial, [], "A", () => []).cards;
+  assert.equal(cards.find(c => c.id === "x")?.area, "Adventure");
+  assert.equal(cards.find(c => c.id === "a")?.area, "Commander");
+  assert.ok(cards.every(c => !c.playable && !c.castable && !c.offeredCost && !c.dropHint));
+  const offered = rail({...projected, decision: {...current.decision!, legal_actions:[
+    {id:"cast:a", action:"cast", card:"a"}, {id:"activate:b", action:"activate", source:"b"},
+    {id:"cast:g", action:"cast", card:"g"},
+  ]}});
+  assert.equal(offered.get("a")?.actions.length, 1);
+  assert.equal(offered.get("b")?.actions.length, 0);
+  assert.equal(offered.get("g")?.actions.length, 1);
+  assert.equal(rail(projected).get("g")?.actions.length, 0);
+  assert.deepEqual([...rail({...projected, state:{players:state.players}}).keys()], ["a","b"]);
+  assert.equal(rail({...projected, principal:"spectator"}).size, 0);
+  assert.deepEqual([...rail({...projected, principal:"pilot:B", state:{players:state.players}}).keys()], ["c"]);
+});
+
 test("@T05 quotes authorized costs with an empty hand and does not substitute printed mana", () => {
   const current = view();
   const players = current.state.players as Record<string, Record<string, unknown>>;
@@ -673,6 +707,37 @@ test("@T22 a crowded near board borrows land space for a third row without movin
   assert.ok(lands.y > sparse.y);
   assert.ok(cards.every(card => card.y + card.height <= lands.y));
   assert.ok(Math.abs(lands.y + lands.height - sparse.y - sparse.height) < .01);
+});
+
+test("Dungeon visits reserve their own card only while a public room is active", () => {
+  const visit = dungeonVisit({ dungeon_room_v1: { dungeon: "Undercity", room: "Secret Entrance", exits: ["Forge", "Lost Well"] } });
+  assert.ok(visit);
+  assert.equal(roomPrint(visit)?.printing, "2c65185b-6cf0-451d-985e-56aa45d9a57d");
+  assert.notDeepEqual(roomPrint(visit), roomPrint({ ...visit, room: "Lost Well" }));
+  assert.equal(roomPrint({ ...visit, room: "__proto__" }), undefined);
+  assert.equal(dungeonVisit({ dungeon_journey: { completed: 2 } }), undefined);
+  assert.equal(dungeonVisit({ dungeon_room_v1: { room: "Secret Entrance" } }), undefined);
+  const empty = { count: 0 };
+  const players = [..."ABCD"].map((id): SceneSeat => ({
+    id, name: "Seat " + id, life: 40, hand: 7, accent: "#82e5d0", dungeon: id === "A" ? visit : undefined,
+    zones: { ex: empty, cmd: empty, lib: empty, gy: empty },
+    lanes: {
+      creatures: Array.from({ length: 14 }, (_, i) => ({ id: id + i, name: "Creature" })),
+      lands: [{ id: id + "land", name: "Land" }], support: [], planeswalkers: [],
+    },
+  }));
+  for (const [width, height] of [[1126, 717], [2480, 1560]]) for (const perspective of [true, false]) {
+    const board = layoutBoard({ width, height }, players, "A", {}, perspective);
+    const map = board.seats.find(row => row.seat.id === "A")!.dungeonCard;
+    assert.ok(map);
+    for (const seat of board.seats) if (seat.seat.id !== "A") assert.equal(seat.dungeonCard, undefined);
+    for (const lane of board.lanes.filter(row => row.seat === "A")) {
+      assert.ok(lane.x >= map.x + map.width || lane.y >= map.y + map.height);
+    }
+    assert.equal(board.cards.some(row => row.card?.name === "Undercity"), false);
+    const completed = layoutBoard({ width, height }, players.map(row => ({ ...row, dungeon: undefined })), "A", {}, perspective);
+    assert.equal(completed.seats.some(row => row.dungeonCard), false);
+  }
 });
 
 test("@T22 resolves the original group through representative loss and uniform updates", () => {
@@ -854,6 +919,19 @@ test("@T18 compact players retain the same local drop zone and usable lands on r
       }
     }
   }
+});
+
+test("@T03 paired landscape fits the opening hand beside the commander and keeps the fourth card after drawing", () => {
+  // 568px viewport less 182px for actions and 97px for the command rail.
+  const bounds = {width:289, height:229, referenceHeight:320, maximumSlots:7, pageWidth:104, preferredCenter:187};
+  const opening = layoutFan(bounds, 7, 0, 0);
+  assert.equal(opening.capacity, 7);
+  assert.ok(opening.slots.every(slot => slot.hitRight - slot.hitLeft >= 28));
+  const paged = layoutFan({...bounds, leftInset:bounds.pageWidth}, 8, 0, 0);
+  assert.equal(paged.slots[3].index, 3);
+  assert.ok(paged.slots.every(slot => slot.hitLeft >= bounds.pageWidth && slot.hitRight - slot.hitLeft >= 28));
+  const last = layoutFan({...bounds, leftInset:bounds.pageWidth}, 8, 7, paged.capacity);
+  assert.equal(last.slots.at(-1)?.index, 7);
 });
 
 test("@T03 the raised touch card and neighboring hit areas clear the paging controls", () => {
@@ -1496,7 +1574,7 @@ test("permanent arrivals keep the four beats and coalesce real token counts", ()
   };
   const layout = layoutBoard(laptop, [seat], "A", {});
   assert.deepEqual(planPermanentArrivals(before, after, layout).map(({ count, delay, ref }) => [count, delay, ref]),
-    [[36, 0, "T0"], [1, 504, relic.id]]);
+    [[36, 0, "T0"], [1, 504, relic.id], [1, 0, more.id]]);
   assert.deepEqual(planPermanentArrivals(after, after, layout), []);
   assert.deepEqual(planPermanentArrivals(before, { ...after, view: { ...after.view, viewRevision: 7 } }, layout), []);
   assert.deepEqual(planPermanentArrivals(before, { ...after, view: { ...after.view, fullSnapshot: true } }, layout), []);
@@ -1679,10 +1757,10 @@ test("a hand cast remains in the tableau until an exact public permanent arrival
   const held = frame(1, [spell]);
   const [shown] = tableauSpells(held);
   assert.equal(localCastOrigin(before, held, shown), "A58");
-  assert.ok(continuesHandCast(shown, { ...shown, depth: 1 }));
+  assert.ok(continuesCast(shown, { ...shown, depth: 1 }));
   for (const other of [{ ...shown, ref: "S2" }, { ...shown, seat: "B" },
     { ...shown, card: { ...spell, face: 1 } }, { ...shown, card: { ...spell, trace: { origin: "ex" } } }]) {
-    assert.equal(continuesHandCast(shown, other), false);
+    assert.equal(continuesCast(shown, other), false);
   }
   assert.equal(localCastOrigin(frame(0, [], [card, { ...card, id: "A51" }]), held, shown), undefined);
   assert.equal(localCastOrigin(before, { ...held, view: { ...held.view, principal: "spectator" } }, shown), undefined);
@@ -1929,7 +2007,9 @@ test("each cart fills a three-pour crucible, with the belt still running on its 
 test("hardware keeps 4K native and software preserves the scene pixel budget", () => {
   assert.equal(boardPixelRatio(3840, 2160, false), 1);
   assert.equal(boardPixelRatio(3840, 2160, true), .625);
-  assert.equal(boardPixelRatio(1280, 720, false), 1.5);
+  assert.equal(boardPixelRatio(1280, 720, false), 2);
+  assert.equal(boardPixelRatio(1600, 900, false), Math.sqrt(4_000_000 / (1600 * 900)));
+  assert.equal(boardPixelRatio(2000, 2000, false), 1);
   assert.equal(boardPixelRatio(1280, 720, true), Math.sqrt(640_000 / (1280 * 720)));
   assert.equal(boardPixelRatio(360, 560, true), 1.5);
 });

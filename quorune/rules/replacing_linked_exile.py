@@ -14,6 +14,7 @@ from ..linked_exile_return_model import (
 from ..replacement.immutable import FrozenMap, thaw_value
 from ..selection.target_query import target_identity_matches_snapshot
 from ..zone_transitions import ZoneTransitionOwner
+from .rdup_4_common import is_closed_redirection_program
 
 
 CAPABILITY = "zone.exile_until_source_departure.replace_prior_linked_creatures"
@@ -63,11 +64,7 @@ def program_dependencies(program):
 
 
 def is_closed_replacing_exile_program(program):
-    try:
-        required = program_dependencies(program)
-    except ValueError:
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_redirection_program(program, program_dependencies)
 
 
 def belongs_to_replacing_exile(binding):

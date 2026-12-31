@@ -2,7 +2,7 @@
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from .continuous_effect_model import ContinuousEffectDuration
+from .continuous_effect_values import ContinuousEffectDuration
 from .declaration_fragments import DeclarationCostTemplate
 
 

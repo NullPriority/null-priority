@@ -56,3 +56,34 @@ export function revealFromFan(node: HTMLElement, fan: Fan, dest: DOMRect, durati
   void travel.finished.then(settle, settle);
   return travel;
 }
+
+export function handReflowTiming(departures: number) {
+  return { delay: 190 + Math.min(340, (departures - 1) * 85), duration: 335,
+    fill: "backwards", easing: "cubic-bezier(.24,.06,.24,1)" } as const;
+}
+
+export const sleeveCount = (count: number) => Math.min(7, count);
+
+export function sleevePose(slot: number, x = 0) {
+  return { transform: "translate(" + x + "px," + slot * slot * .4 + "px) rotate(" + slot * 7 + "deg)" };
+}
+
+// The anonymous fan is a centred flex row. When the count drops, offset
+// the remaining illustration by half the lost pitch per visible sleeve.
+// No projected hand entries or per-card source mapping are involved.
+export function closeSleeves(row: HTMLElement, previous: number, count: number) {
+  const backs = row.querySelectorAll("img");
+  const lost = sleeveCount(previous) - backs.length;
+  if (!backs.length || lost <= 0 || !backs[0].animate) return [];
+  const style = getComputedStyle(backs[0]);
+  const pitch = parseFloat(style.width) + 2 * parseFloat(style.marginLeft);
+  if (!pitch) return [];
+  const timings = { id: "sleeve-reflow", ...handReflowTiming(previous - count) };
+  return Array.from(backs, (back, i) => {
+    // The newly exposed last child must not replay the draw settle.
+    back.getAnimations().forEach(animation => animation.cancel());
+    const from = i - (backs.length + lost - 1)/2;
+    const to = from + lost/2;
+    return back.animate([sleevePose(from, -pitch * lost / 2), sleevePose(to)], timings);
+  });
+}

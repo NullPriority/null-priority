@@ -11,6 +11,7 @@ from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import finish_bound_native_database
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class LibrarySearchDispatchNativeTests(InheritedNativeFixture,unittest.TestCase):
@@ -665,9 +666,7 @@ class OpponentLandSearchNativeTests(InheritedNativeFixture, unittest.TestCase):
         return {seat: game.state.players[seat].stats.get("shuffle_count", 0) for seat in "ABCD"}
 
     def reject(self, game, seat, **selection):
-        before = authoritative_state_hash(game.state)
-        result = scenario.rejected_action(self, game.act, "pilot:" + seat, {"action_id": "choose", **selection})
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, {"action_id": "choose", **selection})
 
     def test_discovery_committed_searches_and_retained_history(self):
         def waiting_players(game):

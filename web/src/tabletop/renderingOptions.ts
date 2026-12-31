@@ -30,7 +30,7 @@ const defaults: Preferences = {
   hoverPreview: { mode: "card-and-text", scale: 1 },
 };
 
-export function useMeridianDeviceOptions(guestId: string, enabled = true, look?: DeckLook) {
+export function useMeridianDeviceOptions(guestId: string, enabled = true, look?: DeckLook, sharedEnvironment?: Setting) {
   const sleeve = usePlayerSleeve(guestId, enabled);
   const [session, setSession] = useState<Partial<Preferences>>({});
   const key = "np:tabletop:v1:" + guestId;
@@ -59,6 +59,7 @@ export function useMeridianDeviceOptions(guestId: string, enabled = true, look?:
   });
 
   function update<K extends keyof Preferences>(option: K, value: Preferences[K]) {
+    if (option === "environment" && sharedEnvironment) return;
     if ((option === "environment" && look?.environment) || (option === "effects" && look?.effects)) {
       setSession(current => ({ ...current, [option]: value }));
       return;
@@ -75,7 +76,8 @@ export function useMeridianDeviceOptions(guestId: string, enabled = true, look?:
     combatMotion:preferences.combatMotion,
     contactAvailable:combatHitCuesEnabled && combatContactEnabled,
     effects: look?.effects ? session.effects ?? look.effects : preferences.effects,
-    environment: look?.environment ? session.environment ?? look.environment : preferences.environment,
+    sharedMap: sharedEnvironment !== undefined,
+    environment: sharedEnvironment ?? (look?.environment ? session.environment ?? look.environment : preferences.environment),
     scene: sceneAvailable && preferences.scene,
     motion: motionAvailable && preferences.motion,
     globalShortcuts: preferences.globalShortcuts,

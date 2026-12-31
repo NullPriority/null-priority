@@ -27,14 +27,13 @@ CAPABILITY_ULTIMATE_NULLIFICATION = "spell.additional_cost.legendary_sacrifice_e
 CAPABILITY_VISION_SYNTHEZOID_AVENGER = "trigger.spell_cast.off_turn_modal_counter_or_phase_out"
 
 FAMILY_CARDS: tuple[str, ...] = (
-    "The Spear of Bashenga",
     "Tri-Sentinel, Act of Vengeance",
     "Typhoid Mary, Fractured",
     "Ultimate Nullification",
     "Vision, Synthezoid Avenger",
 )
 
-ALREADY_EXACT_CARDS: tuple[str, ...] = ("Villainous Hideout",)
+ALREADY_EXACT_CARDS: tuple[str, ...] = ("The Spear of Bashenga", "Villainous Hideout")
 
 TYPHOID_MARY_MODES: tuple[str, ...] = ("mary", "typhoid_mary", "bloody_mary")
 VISION_MODES: tuple[str, ...] = ("plus_one_counter", "phase_out")

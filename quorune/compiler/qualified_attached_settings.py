@@ -4,6 +4,7 @@ from . import regex_working_set as re
 from ..semantic_runtime.qualified_attached_settings import (
     HANDLER, DEPENDENCIES, CREATURE_QUERY, VEHICLE_QUERY, QualifiedAttachedCharacteristicsHandler,
 )
+from .descriptor_template_common import descriptor_envelope
 
 
 def qualified_attached_characteristics_handler(text, *, source_name='source'):
@@ -21,9 +22,12 @@ def qualified_attached_characteristics_handler(text, *, source_name='source'):
                 or fixed_characteristic_setting_handler(subject+' '+body, source_name=source_name))
     if compiled is None:
         return None
-    descriptor = {'handler_id': HANDLER, 'schema_version': 1, 'event': 'characteristics.evaluate',
-                  'receiver_query': (CREATURE_QUERY if creature else VEHICLE_QUERY).to_dict(),
-                  'modifier': compiled[1]['modifier']}
+    descriptor = descriptor_envelope(
+        HANDLER,
+        'characteristics.evaluate',
+        receiver_query=(CREATURE_QUERY if creature else VEHICLE_QUERY).to_dict(),
+        modifier=compiled[1]['modifier'],
+    )
     try:QualifiedAttachedCharacteristicsHandler().validate(descriptor)
     except (TypeError, ValueError):return None
     return ('continuous-qualified-attached-characteristics-v1', descriptor,

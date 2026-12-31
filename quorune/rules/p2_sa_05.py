@@ -17,6 +17,7 @@ import random
 from typing import Any
 from .p2_common import split_type_line as _split_type_line
 from .p2_common import mana_value_from_cost
+from .p2_sa_col_1_common import has_klingon_or_warrior_subtype
 
 # Canonical card names
 HUGH_NAME = "Hugh, First of Many"
@@ -406,7 +407,7 @@ def ktinga_is_flying_creature(charge_counters: int) -> bool:
 def is_klingon_or_warrior(type_line: str) -> bool:
     """Return True if a permanent has subtype Klingon or Warrior."""
     _, right = _split_type_line(type_line)
-    return "klingon" in right or "warrior" in right
+    return has_klingon_or_warrior_subtype(right)
 
 
 def resolve_ktinga_flying_grant(

@@ -2,7 +2,7 @@ use pyo3::prelude::*;
 use pyo3::types::PyModule;
 
 const EXILE: &str = r"Exile target artifact or creature\. Create X (?P<definition>1/1 colorless [A-Za-z]+ artifact) creature tokens, where X is that permanent['’]s mana value\.";
-const DESTROY: &str = r"Destroy target (?P<kind>artifact|enchantment)\.(?P<regeneration> It can['’]t be regenerated\.)? Create X (?P<definition>[^.,]+) creature tokens, where X is that (?P=kind)['’]s mana value\.";
+const DESTROY: &str = r"Destroy target (?P<nonblack>nonblack )?(?P<kind>artifact|enchantment|creature)\.(?P<regeneration> It can['’]t be regenerated\.)? Create X (?P<definition>[^.,]+) creature tokens, where X is that (?P=kind)['’]s mana value\.";
 
 #[pyfunction]
 fn native_target_mana_value_token_grammar(
@@ -22,9 +22,18 @@ fn native_target_mana_value_token_grammar(
     if destruction.is_none() {
         return Ok(None);
     }
-    let kind = destruction.get_item("kind")?.extract::<String>()?;
-    let mut prefix = format!("Destroy target {}.", kind.to_ascii_lowercase());
-    if !destruction.get_item("regeneration")?.is_none() {
+    let kind = destruction
+        .get_item("kind")?
+        .extract::<String>()?
+        .to_ascii_lowercase();
+    let nonblack = !destruction.get_item("nonblack")?.is_none();
+    let prohibited = !destruction.get_item("regeneration")?.is_none();
+    if nonblack != (kind == "creature") || (nonblack && !prohibited) {
+        return Ok(None);
+    }
+    let qualifier = if nonblack { "nonblack " } else { "" };
+    let mut prefix = format!("Destroy target {qualifier}{kind}.");
+    if prohibited {
         prefix.push_str(" It can't be regenerated.");
     }
     Ok(Some((

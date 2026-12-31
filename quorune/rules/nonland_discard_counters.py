@@ -1,10 +1,10 @@
 """A mandatory discard can create a separate optional artifact counter target."""
 
-from collections.abc import Mapping
 from dataclasses import dataclass
 
 from ..errors import GameRuleError
 from ..replacement.immutable import FrozenMap, freeze_value
+from .rdup_5_common import decode_closed_intent
 
 CAPABILITY = "activated.loot.reflexive_nonland_discard_charge_counters"
 OPERATION = "discard_nonland_reflexive_counters"
@@ -75,9 +75,12 @@ class NonlandDiscardIntent:
 
 
 def decode_intent(value):
-    if not isinstance(value, Mapping) or set(value) != {"actor", "stack_ref", "ref", "logical_object_id"}:
-        raise ValueError("Discard replacement lost its original hand identity")
-    return NonlandDiscardIntent(**value).identity()
+    return decode_closed_intent(
+        value,
+        frozenset({"actor", "stack_ref", "ref", "logical_object_id"}),
+        NonlandDiscardIntent,
+        "Discard replacement lost its original hand identity",
+    )
 
 
 def execute_discard(host, intent):

@@ -13,7 +13,7 @@ from ..stack_spell_name_scan_model import (
 )
 from .discover import DiscoverScanHandler
 from .discover_cast import DiscoverCastChoiceHandler
-from .model import AutoContinue, SemanticChoiceError, SemanticChoicePreparation
+from .model import AutoContinue, SemanticChoiceError
 from .model import automatic_preparation
 
 

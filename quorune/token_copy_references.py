@@ -5,7 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
 
-from _quorune_rules_native import TokenCopyReferences
+from .native_rules import native
+TokenCopyReferences = native.TokenCopyReferences
 
 from .attachment_references import AttachmentObjectIdentity
 from .token_copy_recipes import TokenCopyRecipeError, TokenCopyRecipeSpec, copy_recipes

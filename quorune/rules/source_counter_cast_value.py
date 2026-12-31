@@ -5,19 +5,17 @@ from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..replacement.immutable import freeze_value, thaw_value
 from .effect_shape_walkers import contains_nested_key
 
-from _quorune_rules_native import (
-    SOURCE_COUNTER_CAST_CAPABILITY as CAPABILITY,
-    SOURCE_COUNTER_CAST_EVENT_CAPABILITY,
-    SOURCE_COUNTER_CAST_FIELD as FIELD,
-    decode_source_counter_cast,
-    source_counter_cast_matches,
-    source_counter_cast_runtime_dependencies as _equal_runtime_dependencies,
-    native_source_threshold_cast_matches,
-    native_source_threshold_receipt,
-    native_validate_source_threshold_program,
-    validate_source_counter_cast,
-    wire_source_counter_cast,
-)
+from ..native_rules import native
+CAPABILITY = native.SOURCE_COUNTER_CAST_CAPABILITY
+SOURCE_COUNTER_CAST_EVENT_CAPABILITY = native.SOURCE_COUNTER_CAST_EVENT_CAPABILITY
+decode_source_counter_cast = native.decode_source_counter_cast
+source_counter_cast_matches = native.source_counter_cast_matches
+_equal_runtime_dependencies = native.source_counter_cast_runtime_dependencies
+native_source_threshold_cast_matches = native.native_source_threshold_cast_matches
+native_source_threshold_receipt = native.native_source_threshold_receipt
+native_validate_source_threshold_program = native.native_validate_source_threshold_program
+validate_source_counter_cast = native.validate_source_counter_cast
+wire_source_counter_cast = native.wire_source_counter_cast
 
 
 @dataclass(frozen=True, slots=True)

@@ -25,6 +25,7 @@ from quorune.target_controller_information import (
 )
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 class EventPlayerFixedDamageCompilerTests(unittest.TestCase):
@@ -125,20 +126,17 @@ class EventPlayerFixedDamageCompilerTests(unittest.TestCase):
             self.assertNotEqual('exact',compile_oracle_card(replace(query_record(text),type_line='Enchantment'),capability_registry=registry).status)
 
     def test_verified_damage_withdrawal_keeps_existing_event_player_life_result(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from capability_evidence_support import build_verified_capability_registry
         record=replace(query_record('Whenever an opponent draws a card, this enchantment deals 1 damage to that player.'),type_line='Enchantment')
         self.assertEqual('exact',compile_oracle_card(record,capability_registry=load_default_capability_registry()).status)
         raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json');next(r for r in raw['capabilities'] if r['id']==CAPABILITY).update(status='blocked',blockers=['bound damage result withdrawn'])
-        registry=CapabilityRegistry(raw);index=build_index(registry_value=raw,declaration_source=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json'),discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+        registry = build_verified_capability_registry(raw)
         self.assertNotEqual('exact',compile_oracle_card(record,capability_registry=registry).status)
         control=replace(record,oracle_text='Whenever an opponent draws a card, that player loses 1 life.')
         self.assertEqual('exact',compile_oracle_card(control,capability_registry=registry).status)
 
 
+@bind_witness_methods(InheritedNativeFixture, "resolve_top")
 class EventPlayerFixedDamageNativeTests(unittest.TestCase):
     register_fixture_cards_on_add=True
     session=native.QualifiedSpellOrdinalNativeTests.session
@@ -153,7 +151,6 @@ class EventPlayerFixedDamageNativeTests(unittest.TestCase):
     replay=native.QualifiedSpellOrdinalNativeTests.replay
     assert_closed=native.QualifiedSpellOrdinalNativeTests.assert_closed
     until=native.QualifiedSpellOrdinalNativeTests.until
-    resolve_top=InheritedNativeFixture.resolve_top
 
     @classmethod
     def setUpClass(cls):
@@ -368,3 +365,228 @@ class EventPlayerFixedDamageNativeTests(unittest.TestCase):
             self.assertEqual(life[seat],session.state.players[seat].life)
             for ref in expected:self.assertNotIn(ref,json.dumps(session.packet('pilot:'+seat,full=True)))
         self.replay(session,load=True)
+
+
+class GraveyardEventPlayerTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from fixture_db_support import write_fixture_card_subset
+        from native_database_fixture import finish_bound_native_database
+
+        cls.temporary = tempfile.TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        fixtures = ROOT / "tests/fixtures"
+        legalities = {
+            "alchemy": "not_legal", "brawl": "not_legal", "commander": "legal", "competitivebrawl": "not_legal",
+            "duel": "legal", "future": "not_legal", "gladiator": "not_legal", "historic": "not_legal",
+            "legacy": "legal", "modern": "not_legal", "oathbreaker": "legal", "oldschool": "not_legal",
+            "pauper": "not_legal", "paupercommander": "not_legal", "penny": "not_legal", "pioneer": "not_legal",
+            "predh": "not_legal", "premodern": "not_legal", "standard": "not_legal", "standardbrawl": "not_legal",
+            "timeless": "not_legal", "tlr": "legal", "vintage": "legal",
+        }
+        common = {"loyalty": None, "defense": None, "layout": "normal", "produced_mana": [], "faces": []}
+        cards = [
+            {**common, "name": "Sardian Avenger", "oracle_id": "6db90f86-205a-4e0b-944b-74742bc4e59d",
+             "mana_cost": "{1}{R}", "type_line": "Creature — Goblin Warrior", "power": "1", "toughness": "1",
+             "oracle_text": "First strike, trample\nWhenever this creature attacks, it gets +X/+0 until end of turn, "
+                            "where X is the number of artifacts your opponents control.\nWhenever an artifact an "
+                            "opponent controls is put into a graveyard from the battlefield, this creature deals "
+                            "1 damage to that player.",
+             "released_at": "2022-11-18", "colors": ["R"], "color_identity": ["R"], "keywords": ["First strike", "Trample"],
+             "legalities": legalities, "cmc": 2.0},
+            {**common, "name": "Liability", "oracle_id": "65f1bebb-6441-4189-b6de-993ec9d24a59",
+             "mana_cost": "{1}{B}{B}", "type_line": "Enchantment", "power": None, "toughness": None,
+             "oracle_text": "Whenever a nontoken permanent is put into a player's graveyard from the battlefield, "
+                            "that player loses 1 life.",
+             "released_at": "1999-10-04", "colors": ["B"], "color_identity": ["B"], "keywords": [],
+             "legalities": {**legalities, "predh": "legal", "premodern": "legal"}, "cmc": 3.0},
+        ]
+        support = json.loads((fixtures / "shared-card-records.json").read_bytes())["cards"]
+        fixture = folder / "departures.json"
+        fixture.write_text(json.dumps({
+            "schema_version": 1, "source": "pinned Oracle 0ec26cce4105ca96083453d98cfa50974b149de096aeb276f4844394bfd9a813",
+            "cards": [*cards, *(support[name] for name in ("Act of Treason", "Mountain", "Rest in Peace", "Shatter"))],
+            "rulings": [],
+        }), encoding="utf-8")
+        artifacts = write_fixture_card_subset(fixtures, folder, "event-player-fixed-damage-cards.json",
+                                             {"Shatterstorm", "Memnite", "Voltaic Key"})
+        database = folder / "departures.sqlite3"
+        build_fixture_database([fixtures / "bound-effect-program-cards.json", artifacts, fixture], database)
+        finish_bound_native_database(cls, database, deck_name="Graveyard event players")
+
+    def test_exact_departures_require_distinct_results_and_sealed_player_roles(self):
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.rules.event_player_result_shapes import is_closed_fixed_event_player_result_program
+
+        game = self.session(60877310)
+        binding = {"capability_registry": self.registry, "profile": "commander_review"}
+        for name, event, condition, effect, dependency, old, new in (
+            ("Sardian Avenger", "artifact.graveyard",
+             {"field": "previous_controller", "op": "ne", "value": "$source.controller"},
+             {"op": "damage", "source": "$source", "target": "$context.previous_controller", "amount": 1},
+             CAPABILITY, "an opponent controls", "an opponent owns"),
+            ("Liability", "permanent.graveyard", {"field": "token", "op": "eq", "value": False},
+             {"op": "lose_life", "player": "$context.owner", "amount": 1},
+             "life.change.effect", "a nontoken permanent is", "one or more nontoken permanents are"),
+        ):
+            with self.subTest(name=name):
+                card = self.add(game.engine, name)
+                self.assert_closed(game, card)
+                record = self.db.by_oracle_id(card.oracle_id)
+                ir = compile_oracle_card(record, capability_registry=self.registry, capability_profile="commander_review")
+                self.assertEqual("exact", ir.status, ir.material_residuals)
+                self.assertFalse(ir.material_residuals)
+                node, = (node for node in ir.faces[0].nodes if node.event == event)
+                self.assertEqual(condition, node.event_condition)
+                self.assertEqual((effect,), node.effects)
+                self.assertIsNone(node.target_schema)
+                altered = replace(record, oracle_text=record.oracle_text.replace(old, new))
+                self.assertNotEqual("exact", compile_oracle_card(altered, capability_registry=self.registry).status)
+                program, = (p for p in game.engine.semantics.programs_for_oracle(card.oracle_id) if p.event == event)
+                self.assertTrue(game.engine.semantic_program_is_current_trusted(program))
+                self.assertTrue(is_closed_fixed_event_player_result_program(program))
+                self.assertTrue(bind_semantic_program_runtime(program, **binding)["strict"])
+                for removed in (dependency, "resolution.event_player.fixed_result"):
+                    self.assertIn(removed, program.capability_dependencies)
+                    deps = tuple(cap for cap in program.capability_dependencies if cap != removed)
+                    stripped = replace(program, capability_dependencies=deps,
+                                       capability_closure=self.registry.closure(deps, profile="commander_review").to_dict())
+                    denied = bind_semantic_program_runtime(stripped, **binding)
+                    self.assertFalse(denied["strict"], denied)
+                    self.assertIn("capability:undeclared_runtime_dependency:" + removed, denied["blockers"])
+                wrong = ({"target": "$context.owner"} if event == "artifact.graveyard"
+                         else {"player": "$context.previous_controller"})
+                invalid = [replace(program, effects=({**effect, **wrong},))]
+                if event == "permanent.graveyard":
+                    invalid.extend(replace(program, event_condition={**condition, "value": value}) for value in (True, 0))
+                    invalid.extend((replace(program, event="permanent.leave"), replace(program, effects=(effect, effect)),
+                                    replace(program, effects=({**effect, "amount": 2},)),
+                                    replace(program, provenance={k: v for k, v in program.provenance.items()
+                                                                 if k != "template_id"}),
+                                    replace(program, coverage=(*program.coverage, "one_or_more_event_batch"))))
+                for forged in invalid:
+                    self.assertFalse(is_closed_fixed_event_player_result_program(forged))
+                    self.assertFalse(bind_semantic_program_runtime(forged, **binding)["strict"])
+
+    def departure_scene(self, seed, mountains):
+        game = self.session(seed)
+        game.state.config.semantic_policy = "trusted_only"
+        for index in range(mountains):
+            self.add(game.engine, "Mountain", ref=f"mountain-{index}")
+        hidden = self.add(game.engine, "Generic Bound Growth", seat="D", zone="hand", ref="private-growth")
+        return game, hidden
+
+    def replay_departures(self, game, hidden):
+        game = self.replay(game, load=True)
+        for seat in "ABC":
+            self.assertNotIn(hidden.ref, json.dumps(game.packet("pilot:" + seat, full=True)))
+        return game
+
+    def test_borrowed_artifact_token_and_own_artifact_die_simultaneously(self):
+        from runtime_assertion_support import assert_rejected_action_preserves_state_hash
+
+        game, hidden = self.departure_scene(60877311, 7)
+        avenger = self.add(game.engine, "Sardian Avenger", seat="B")
+        liability = self.add(game.engine, "Liability", seat="C")
+        borrowed = self.add(game.engine, "Memnite", seat="D")
+        own = self.add(game.engine, "Voltaic Key", seat="B")
+        theft = self.add(game.engine, "Act of Treason", zone="hand")
+        storm = self.add(game.engine, "Shatterstorm", zone="hand")
+        token, = game.engine.create_token("C", name="", copy_of=borrowed.ref, reason="Artifact creature token")
+        scenario.prepare_checkpoint(self, game, avenger, liability, theft, storm)
+        offer = self.action(game, "A", theft)
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:A", {
+            "action_id": offer["id"], "targets": [own.ref], "pay": "auto",
+        })
+        self.cast_for(game, "A", theft, [borrowed.ref])
+        self.resolve_top(game)
+        self.assertEqual("A", game.state.cards[borrowed.object_id].controller)
+        self.assertFalse(game.state.stack)
+        self.cast_for(game, "A", storm)
+        self.resolve_top(game)
+        self.until(game, lambda g: g.state.pending_decision.kind == "priority")
+        self.assertIn(borrowed.object_id, game.state.players["D"].zones["graveyard"])
+        self.assertIn(own.object_id, game.state.players["B"].zones["graveyard"])
+        self.assertFalse(any(card.ref == token and card.zone == "battlefield" for card in game.state.cards.values()))
+        # CR 603.3b. The nonactive players order their own simultaneous triggers.
+        self.assertEqual([avenger.object_id] * 2 + [liability.object_id] * 2,
+                         [item.source_object_id for item in game.state.stack])
+        self.assertTrue(all(not item.targets for item in game.state.stack))
+        self.assertEqual([("A", "D", False), ("C", "C", True)], sorted(
+            (i.context["previous_controller"], i.context["owner"], i.context["token"]) for i in game.state.stack[:2]))
+        self.assertEqual(["B", "D"], sorted(i.context["owner"] for i in game.state.stack[2:]))
+        game = self.replay_departures(game, hidden)
+        self.resolve_top(game)
+        self.resolve_top(game)
+        self.assertEqual([40, 39, 40, 39], [game.state.players[s].life for s in "ABCD"])
+        self.assertFalse(any(e.code == "effect.damage" for e in game.state.events))
+        self.settle(game)
+        self.assertEqual([39] * 4, [game.state.players[s].life for s in "ABCD"])
+        self.assertEqual([("A", 1), ("C", 1)], sorted(
+            (e.details["target"], e.details["amount"]) for e in game.state.events if e.code == "effect.damage"))
+        self.replay_departures(game, hidden)
+
+    def test_replaced_death_never_triggers_either_result_and_enchantment_sees_its_own_death(self):
+        for replaced in (False, True):
+            with self.subTest(replaced=replaced):
+                game, hidden = self.departure_scene(60877312 + replaced, 0)
+                avenger = self.add(game.engine, "Sardian Avenger")
+                liability = self.add(game.engine, "Liability", seat="C")
+                self.add(game.engine, "Generic Bound Plains", ref="plains-1")
+                self.add(game.engine, "Generic Bound Plains", ref="plains-2")
+                destroy = self.add(game.engine, "Disenchant", zone="hand")
+                target = liability
+                if replaced:
+                    target = self.add(game.engine, "Voltaic Key", seat="B")
+                    self.add(game.engine, "Rest in Peace", seat="D")
+                scenario.prepare_checkpoint(self, game, avenger, liability, destroy)
+                self.cast_for(game, "A", destroy, [target.ref])
+                self.resolve_top(game)
+                self.assertEqual("exile" if replaced else "graveyard", game.state.cards[target.object_id].zone)
+                self.assertEqual(0, self.trigger_count(game, avenger))
+                self.assertEqual(int(not replaced), self.trigger_count(game, liability))
+                self.settle(game)
+                self.assertEqual([40, 40, 40 if replaced else 39, 40], [game.state.players[s].life for s in "ABCD"])
+                self.replay_departures(game, hidden)
+
+    def test_attack_counts_opposing_artifacts_on_resolution_then_tramples_in_first_strike(self):
+        from runtime_assertion_support import assert_rejected_action_preserves_state_hash
+
+        game, hidden = self.departure_scene(60877314, 4)
+        attacker = self.add(game.engine, "Sardian Avenger")
+        attacker.acquired_control_turn_count = -1
+        blocker = self.add(game.engine, "Grizzly Bears", seat="B")
+        keys = {seat: self.add(game.engine, "Voltaic Key", seat=seat, ref="key-" + seat) for seat in "ABCD"}
+        first, second = [self.add(game.engine, "Shatter", zone="hand", ref="remove-" + seat) for seat in "DC"]
+        scenario.prepare_checkpoint(self, game, attacker, first, second)
+        self.assertTrue({"first strike", "trample"} <= set(game.engine._combat_keywords(attacker)))
+        self.attack(game, [(attacker, "B")])
+        self.assertEqual(1, self.trigger_count(game, attacker))
+        self.cast_for(game, "A", first, [keys["D"].ref])
+        self.resolve_top(game)
+        self.assertEqual(2, self.trigger_count(game, attacker))
+        self.settle(game)
+        self.assertEqual((3, 1), tuple(game.engine._numeric_stat(attacker.object_id, stat) for stat in ("power", "toughness")))
+        self.cast_for(game, "A", second, [keys["C"].ref])
+        self.settle(game)
+        self.assertEqual(3, game.engine._numeric_stat(attacker.object_id, "power"))
+        self.until(game, lambda g: g.state.pending_decision.kind == "combat.blockers")
+        scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "block", "blocks": {blocker.ref: attacker.ref}})
+        self.until(game, lambda g: g.state.pending_decision.kind == "combat.damage")
+        game = self.replay_departures(game, hidden)
+
+        def assign(lethal):
+            return {"a": "dmg", "assignments": [
+                {"source": attacker.ref, "target": blocker.ref, "amount": lethal},
+                {"source": attacker.ref, "target": "B", "amount": 3 - lethal},
+            ]}
+
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:A", assign(1))
+        scenario.accepted_action(self, game.act, "pilot:A", assign(2))
+        self.until(game, lambda g: g.state.cards[blocker.object_id].zone == "graveyard")
+        self.assertEqual("battlefield", game.state.cards[attacker.object_id].zone)
+        self.assertEqual([40, 39, 39, 39], [game.state.players[s].life for s in "ABCD"])
+        turn = game.state.turn_sequence
+        self.until(game, lambda g: g.state.turn_sequence > turn)
+        self.assertEqual(1, game.engine._numeric_stat(attacker.object_id, "power"))
+        self.replay_departures(game, hidden)

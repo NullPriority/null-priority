@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from types import SimpleNamespace
 import unittest
 
 from quorune.combat_damage_assignment import (
@@ -16,7 +17,10 @@ from quorune.combat_damage_snapshot import (
 from quorune.combat_relationship_state import (
     remove_combat_relationships,
 )
-from quorune.model import CombatState
+from quorune.errors import GameRuleError
+from quorune.model import CombatState, PlayerState
+from quorune.rules.team_combat import TeamCombat
+from quorune.rules.variant_spec import Attack, Variant, VariantSpec
 
 
 class _Query:
@@ -270,6 +274,73 @@ class CombatDamageSnapshotTests(unittest.TestCase):
         for malformed in (None, [True], ["second", "first"], ["first", "first"]):
             with self.subTest(value=malformed), self.assertRaises(ValueError):
                 CombatState.from_dict({**payload, "detached_blocker_ids": malformed})
+
+
+class DepartedDamageSnapshotTests(unittest.TestCase):
+    def _host(self, **config):
+        order = tuple("BCDA")
+        combat = CombatState(
+            attackers_declared=True, had_attacking_creature=True, blockers_declared=True,
+            damage_step_initialized=True, blockers={"departed": ["former-blocker"]},
+            detached_blocker_ids=["detached"],
+        )
+        state = SimpleNamespace(
+            active_player="B", turn_order=order, turn_sequence=3, phase="combat", step="combat_damage",
+            players={seat: PlayerState(seat, seat, in_game=seat != "B") for seat in order},
+            eliminated_players=["B"], game_over=False, combat=combat, config=SimpleNamespace(**config),
+        )
+        return SimpleNamespace(state=state, active_seats=tuple("CDA"))
+
+    def test_empty_damage_retains_turn_anchor_and_historical_blockers_in_every_direction(self):
+        from quorune.combat_damage_engine_adapter import EngineCombatDamageQuery
+
+        for mode in (Attack.MULTIPLE, Attack.LEFT, Attack.RIGHT):
+            with self.subTest(mode=mode):
+                spec = VariantSpec.resolve(Variant.FREE_FOR_ALL, tuple("BCDA"), attack=mode)
+                host = self._host(multiplayer=spec)
+                self.assertEqual(TeamCombat((), (), False), TeamCombat.read(host))
+                snapshot = build_combat_damage_snapshot(EngineCombatDamageQuery(host))
+                self.assertEqual(("B", None, (), (), ()), (snapshot.active_player, snapshot.shared_combat,
+                                                            snapshot.attacks, snapshot.blocks, snapshot.participants))
+                self.assertEqual(["former-blocker", "detached"], list(host.state.combat.blocker_object_ids()))
+                with self.assertRaisesRegex(GameRuleError, "live active player"):
+                    TeamCombat.read(host, opening=True)
+
+    def test_missing_live_anchor_requires_a_real_departure_and_empty_damage_step(self):
+        for field, value in (
+            ("active_player", "unknown"), ("active_player", None), ("turn_order", tuple("CDA")),
+            ("eliminated_players", []), ("game_over", True), ("phase", "ending"),
+            ("step", "declare_attackers"), ("step", "declare_blockers"), ("step", "end_combat"),
+        ):
+            with self.subTest(field=field, value=value), self.assertRaisesRegex(GameRuleError, "live active player"):
+                host = self._host()
+                setattr(host.state, field, value)
+                TeamCombat.read(host)
+        for field, value in (("attackers", {"stale": "A"}), ("damage_step_initialized", False),
+                             ("had_attacking_creature", False)):
+            with self.subTest(field=field), self.assertRaisesRegex(GameRuleError, "live active player"):
+                host = self._host()
+                setattr(host.state.combat, field, value)
+                TeamCombat.read(host)
+        host = self._host()
+        host.state.players["B"].in_game = True
+        with self.assertRaisesRegex(GameRuleError, "live active player"):
+            TeamCombat.read(host)
+        host = self._host()
+        host.active_seats = tuple("CDX")
+        with self.assertRaisesRegex(GameRuleError, "live active player"):
+            TeamCombat.read(host)
+
+    def test_empty_damage_preserves_shared_and_malformed_team_guards(self):
+        for config in (
+            {"format_name": "two_headed_giant", "giant_teams": dict(zip("ABCD", "xxyy"))},
+            {"format_name": "archenemy", "archenemy_seat": "A"},
+            {"multiplayer": VariantSpec.resolve(Variant.ALTERNATING_TEAMS, tuple("BCDA"), teams=tuple("xyxy"))},
+        ):
+            with self.subTest(config=config), self.assertRaisesRegex(GameRuleError, "live active player"):
+                TeamCombat.read(self._host(**config))
+        with self.assertRaisesRegex(GameRuleError, "Invalid combat team assignment"):
+            TeamCombat.read(self._host(format_name="two_headed_giant", giant_teams={"B": "only"}))
 
 
 if __name__ == "__main__":

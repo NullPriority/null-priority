@@ -2,13 +2,12 @@ import {discharge} from "./discharge";
 import { Group, Mesh, Vector3 } from "three";
 import { Sculpt, brass, enamel, gold, metal, shine, tau, type V } from "../characters/sculpt";
 import type { LivingSet } from "./livingTypes";
+import { clamp } from "./motionMath.ts";
 
 const flat: V = [Math.PI / 2,0,0];
 const iron = metal("#2b3a50"), copper = metal("#c57753"), patina = metal("#407c81");
 const porcelain = "#afc7d7", pearl = shine("#b4ecff");
 const {sin, cos, PI} = Math;
-const clamp = (v:number) => Math.max(0,Math.min(1,v));
-
 export function enrich(set: LivingSet): void {
   const frame = new Group();
   frame.name = "Stormwatch • induction bridge";

@@ -1,9 +1,17 @@
 """Actual attacker source damage and ordered Cadet then haste activation."""
-from _quorune_rules_native import native_attacker_each_opponent_damage,native_cadet_then_haste
-from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+from ..native_rules import native
+native_attacker_each_opponent_damage = native.native_attacker_each_opponent_damage
+native_cadet_then_haste = native.native_cadet_then_haste
 from ..event_damage_source_model import EventDamageSourceReference
 from ..keyword_capability_model import FIXED_KEYWORD_CAPABILITIES
 from ..replacement.immutable import FrozenMap
+from .dependency_validators import (
+    activation_matches_program,
+    has_prefixed_battlefield_activation,
+    require_exact_trigger_effects,
+    require_original_battlefield_activation,
+)
+from .rdup_5_common import is_closed_native_program
 
 ATTACK_CAPABILITY='damage.result.attacker_each_opponent_fixed'
 ACTIVATION_CAPABILITY='resolution.effect.cadet_then_controlled_haste'
@@ -58,23 +66,20 @@ def runtime_dependencies(program):
     activation=ACTIVATION_CAPABILITY in getattr(program,'capability_dependencies',()) or ACTIVATION_MECHANIC in program.coverage
     if not attack and not activation:return ()
     if attack:
-        if ((program.event,program.active_zone)!=('creature.attacks','battlefield') or not program.ability_id.startswith('trigger:')
-                or FrozenMap(program.event_condition or {})!=FrozenMap(condition())
-                or tuple(FrozenMap(e) for e in program.effects)!=(FrozenMap(attack_effect()),)
-                or program.target_schema is not None or program.cost_schema is not None or program.handlers
-                or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage):
-            raise ValueError('Attacker damage requires its exact original controller attack')
+        require_exact_trigger_effects(
+            program,
+            'creature.attacks',
+            condition(),
+            (attack_effect(),),
+            'Attacker damage requires its exact original controller attack',
+        )
         return ATTACK_DEPENDENCIES
-    if ((program.event,program.active_zone)!=('activate','battlefield') or not program.ability_id.startswith('ability:')
-            or not activation_node_capabilities(program.effects,program.target_schema,program.coverage)
-            or len(program.handlers)!=1 or program.cost_schema is None or program.event_condition is not None):
+    if (not has_prefixed_battlefield_activation(program)
+            or not activation_node_capabilities(program.effects,program.target_schema,program.coverage)):
         raise ValueError('Cadet and haste require their complete original activation')
-    from ..semantic_runtime.activated_abilities import ActivatedAbilityCatalogHandler
-    from ..compiler.activated_costs import activated_ability_cost
-    ability=ActivatedAbilityCatalogHandler().validate(program.handlers[0])
+    ability=require_original_battlefield_activation(program,'Cadet and haste require their complete original activation')
     if (ability.cost_text!='{4}' or not native_cadet_then_haste(' '.join(ability.effect_text.split()))
-            or ability.builtin_semantic_key!=program.key or not ability.compiled_cost
-            or FrozenMap(activated_ability_cost(ability))!=FrozenMap(program.cost_schema)):
+            or not ability.compiled_cost or not activation_matches_program(program,ability)):
         raise ValueError('Cadet activation changed its original fixed cost')
     return ACTIVATION_DEPENDENCIES
 
@@ -82,8 +87,4 @@ def runtime_dependencies(program):
 def is_closed_cadet_activation(program):
     if ACTIVATION_MECHANIC not in program.coverage:
         return False
-    try:
-        required = runtime_dependencies(program)
-    except (TypeError, ValueError, KeyError):
-        return False
-    return bool(required) and set(required).issubset(program.capability_dependencies)
+    return is_closed_native_program(runtime_dependencies, program)

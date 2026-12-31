@@ -12,25 +12,31 @@ from ..convoke import ConvokePaymentPlan
 from ..rules.convoked_connive import RECEIPT as CONVOKE_RECEIPT
 from ..rules.p2_common import normalize_tokens
 from ..zone_object_state import turn_card_face_down
-from .context import ReadOnlyHandlerContext, SemanticNodeError
+from .context import (
+    ReadOnlyHandlerContext,
+    SemanticNodeError,
+    shared_require_version_flag,
+    shared_resolve_state_player,
+)
 from .intents import IntentPlan
 from .zone_move_intent import ZoneMoveIntent
 from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
-from .semantic_runtime_helpers_01 import shared_card_controller_0e92d43a as _card_controller
-from .semantic_runtime_helpers_01 import shared_card_owner_b8fc6491 as _card_owner
-from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_battlefield
-from .semantic_runtime_helpers_02 import shared_in_graveyard_4c762151 as _in_graveyard
-from .semantic_runtime_helpers_02 import shared_in_exile_1ce0ba5a as _in_exile
-from .semantic_runtime_helpers_01 import shared_resolve_card_db_d6935d21 as _resolve_card_db
-from .semantic_runtime_helpers_02 import shared_lookup_card_record_f7917812 as _lookup_card_record
-from .semantic_runtime_helpers_03 import shared_card_type_line_e3629961 as _card_type_line
-from .semantic_runtime_helpers_03 import shared_is_creature_72afb50a as _is_creature
-from .semantic_runtime_helpers_03 import shared_card_keywords_d2a2fa31 as _card_keywords
+from .state_access import resolve_state as _resolve_state
+from .state_access import current_turn_sequence as _current_turn_sequence
+from .zone_target_queries import is_targetable_by_keywords_and_protections as shared_is_targetable_by_keywords_and_protections
+from .card_lookup import card_by_ref as _card_by_ref
+from .card_lookup import card_by_object_id_or_ref as _card_by_object_id_or_ref
+from .state_access import card_controller as _card_controller
+from .state_access import card_owner as _card_owner
+from .state_access import on_battlefield as _on_battlefield
+from .state_access import in_graveyard as _in_graveyard
+from .state_access import in_exile as _in_exile
+from .state_access import resolve_card_db as _resolve_card_db
+from .card_type_queries import lookup_card_record_with_attr as _lookup_card_record
+from .card_type_queries import is_creature_or_token_flag as _is_creature
+from .card_type_queries import card_keywords as _card_keywords
+from .op_guarded_effect_binder import make_op_dispatch_binder
 
 
 # === p2_b2_47_runtime ===
@@ -80,12 +86,14 @@ P2_B2_47_OPS: frozenset[str] = frozenset({
 
 
 def _find_resolving_item(sink: Any, stack_ref: str, actor: str, *, label: str) -> Any:
-    for item in reversed(sink.state.stack):
-        if item.ref == stack_ref:
-            if item.controller != actor or item.context.get("currently_resolving") is not True:
-                raise SemanticNodeError(f"{label} requires its current resolving stack item")
-            return item
-    raise SemanticNodeError(f"{label} requires its current resolving stack item")
+    from ..stack_resolution import shared_find_resolving_item
+    return shared_find_resolving_item(
+        sink,
+        stack_ref,
+        actor,
+        error_cls=SemanticNodeError,
+        error_message=f"{label} requires its current resolving stack item",
+    )
 
 
 def _extract_types_and_subtypes(sink: Any, card: Any) -> tuple[frozenset[str], frozenset[str]]:
@@ -469,15 +477,6 @@ def execute_p2_b2_47_intent(sink: Any, intent: Any) -> tuple[str, Any]:
     raise TypeError(f"Unsupported p2_b2_47 intent {type(intent).__name__}")
 
 
-def bind_p2_b2_47_effect(host: Any, item: Any, raw_effect: Mapping[str, Any]) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op == ASHCLOUD_PHOENIX_OP:
-        return bind_ashcloud_phoenix_return_face_down(host, item, raw_effect)
-    if op == EVERYTHING_COMES_TO_DUST_OP:
-        return bind_everything_comes_to_dust(host, item, raw_effect)
-    return None
-
-
 # === p2_b5_11_runtime ===
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -581,7 +580,9 @@ def _is_player_targetable_by_shadow(
     state = _resolve_state(host_or_query)
     players = getattr(state, "players", None) or {}
     pstate = players.get(seat)
-    if pstate is None or not _player_in_game(pstate):
+    if pstate is None:
+        return False
+    if not (_player_in_game(pstate)):
         return False
     stats = getattr(pstate, "stats", None) or {}
     if isinstance(stats, Mapping):
@@ -592,7 +593,7 @@ def _is_player_targetable_by_shadow(
         prot = stats.get("protection") or ()
         if isinstance(prot, (list, tuple, set, frozenset)):
             prot_lower = {str(p).strip().lower() for p in prot}
-            if prot_lower & {"black", "b", "sorcery", "sorceries", "everything"}:
+            if prot_lower & set(("black", "b", "sorcery", "sorceries", "everything")):
                 return False
     return True
 
@@ -602,37 +603,17 @@ def _is_targetable_by_galion(
     card: Any,
 ) -> bool:
     """Galion targets another creature you control (hexproof doesn't block own ability)."""
-    kws = _card_keywords(host_or_query, card)
-    if "shroud" in kws:
-        return False
-    if (
-        "protection from green" in kws
-        or "protection from creatures" in kws
-        or "protection from everything" in kws
-    ):
-        return False
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        if ann.get("shroud") is True:
-            return False
-        prot = ann.get("protection") or ()
-        if isinstance(prot, (list, tuple, set, frozenset)):
-            prot_lower = {str(p).strip().lower() for p in prot}
-            if prot_lower & {"green", "g", "creature", "creatures", "everything"}:
-                return False
-    return True
+    return shared_is_targetable_by_keywords_and_protections(
+        host_or_query,
+        card,
+        keywords_fn=_card_keywords,
+        blocked_keywords=("protection from green", "protection from creatures", "protection from everything"),
+        blocked_protection_tokens=("green", "g", "creature", "creatures", "everything"),
+        check_hexproof=False,
+    )
 
 
-def _ensure_list_stat(pstate: Any, key: str) -> list[dict[str, Any]]:
-    stats = getattr(pstate, "stats", None)
-    if not isinstance(stats, dict):
-        stats = {}
-        setattr(pstate, "stats", stats)
-    existing = stats.get(key)
-    if not isinstance(existing, list):
-        existing = []
-        stats[key] = existing
-    return existing
+from .state_mutators import ensure_stats_list as _ensure_list_stat
 
 
 def _append_card_annotation(card: Any, key: str, value: Any) -> None:
@@ -644,7 +625,7 @@ def _append_card_annotation(card: Any, key: str, value: Any) -> None:
 
 
 def _parse_int(val: Any) -> int | None:
-    if isinstance(val, bool) or val is None:
+    if val is None or isinstance(val, bool):
         return None
     if isinstance(val, int):
         return val
@@ -767,8 +748,7 @@ def bind_p2_b5_11_effect(
     op = str(raw_effect.get("op") or "")
     if op not in P2_B5_11_OPS:
         return None
-    if raw_effect.get("p2_b5_11_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b5_11_version for {op}")
+    shared_require_version_flag(raw_effect, "p2_b5_11_version", op)
     source_oid = str(getattr(item, "source_object_id", "") or "")
     source_card = _card_by_object_id_or_ref(host, source_oid) if source_oid else None
     source_ref = (
@@ -911,9 +891,7 @@ def shadow_of_the_enemy_castable_cards(
     caster: str,
 ) -> tuple[str, ...]:
     """Return refs of exiled cards ``caster`` may currently cast via Shadow of the Enemy."""
-    state = _resolve_state(host_or_query)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(caster)
+    state, pstate = shared_resolve_state_player(host_or_query, caster, _resolve_state)
     if pstate is None or not _player_in_game(pstate):
         return ()
     stats = getattr(pstate, "stats", None) or {}
@@ -1302,3 +1280,11 @@ __all__ = [
     "execute_everything_comes_to_dust_intent",
     "execute_p2_b2_47_intent",
 ]
+
+
+bind_p2_b2_47_effect = make_op_dispatch_binder(
+    {
+        ASHCLOUD_PHOENIX_OP: bind_ashcloud_phoenix_return_face_down,
+        EVERYTHING_COMES_TO_DUST_OP: bind_everything_comes_to_dust,
+    }
+)

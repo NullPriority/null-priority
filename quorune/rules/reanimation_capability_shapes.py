@@ -447,6 +447,9 @@ def source_power_reanimation_runtime_dependencies(program):
         and any(effect.get("op") == REANIMATE_OPERATION for effect in program.effects)
     ):
         return ()
+    from .backup_attack_triggers import attack_reanimate_nonland_runtime_dependencies
+    if required := attack_reanimate_nonland_runtime_dependencies(program):
+        return required
     from ..reanimation_entry_counters import CONDITIONAL_REANIMATION_COUNTER_VERSION
 
     conditional = (len(program.effects) == 1

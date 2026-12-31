@@ -165,6 +165,11 @@ fn native_external_entry_amount_text(
             .extract::<Option<String>>()?;
         return Ok(subtype.map(|name| (7, "fixed_one".into(), Some(name), None, false)));
     }
+    if material.eq_ignore_ascii_case(
+        "other creatures you control enter with an additional +1/+1 counter on them",
+    ) {
+        return Ok(Some(fixed(1)));
+    }
     if material.eq_ignore_ascii_case("each other creature you control of the chosen type enters with an additional +1/+1 counter on it") {
         return Ok(Some(fixed(2)));
     }

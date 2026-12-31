@@ -3,14 +3,13 @@ and wire specs.
 """
 from __future__ import annotations
 
-from fixture_event_log import append_mapping_fixture_event
 import json
 import unittest
 from pathlib import Path
 from typing import Any
 
 from quorune.carddb import CardDatabase
-from quorune.model import CardInstance, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, GameConfig, GameState, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import (
@@ -44,7 +43,6 @@ from quorune.semantic_runtime.modal_charm_and_graveyard_exile_growth import (
     RAKSHASA_VIZIER_NAME,
     RAKSHASA_VIZIER_OP,
     RAKSHASA_VIZIER_ORACLE_ID,
-    RakshasaVizierIntent,
     bind_modal_charm_and_graveyard_exile_growth_effect,
     execute_modal_charm_and_graveyard_exile_growth_intent,
     exile_cards_from_graveyard_batch,
@@ -52,28 +50,10 @@ from quorune.semantic_runtime.modal_charm_and_graveyard_exile_growth import (
     plus_one_counter_count,
 )
 from tests.common import resolve_pinned_card_db
-
-
-class _FakeHost:
-    def __init__(
-        self,
-        state: GameState,
-        active_seats: tuple[str, ...] | None = None,
-    ) -> None:
-        self.state = state
-        self.active_seats = (
-            active_seats if active_seats is not None else tuple(state.turn_order)
-        )
-        self.events: list[dict[str, Any]] = []
-
-    def _log(
-        self,
-        actor: str,
-        code: str,
-        summary: str,
-        details: dict[str, Any] | None = None,
-    ) -> None:
-        append_mapping_fixture_event(self, actor, code, summary, details)
+from stack_item_support import make_stack_item as _build_stack_item
+from tests.engine_card_fixture_support import _build_card_instance, place_attr_zone_card, place_card_only
+from runtime_assertion_support import make_basic_state as _make_basic_state
+from stub_state_support import MappingFixtureHost as _FakeHost
 
 
 def _make_state(
@@ -82,24 +62,14 @@ def _make_state(
     life: int = 40,
     turn_sequence: int = 1,
 ) -> GameState:
-    players = {
-        seat: PlayerState(seat=seat, name=seat, in_game=True, life=life)
-        for seat in seats
-    }
-    state = GameState(
-        game_id="test-mardu-modal-gy-exile",
+    return _make_basic_state(
+        "test-mardu-modal-gy-exile",
+        seats=seats,
+        active_player=seats[0],
+        turn_sequence=turn_sequence,
+        life=life,
         config=GameConfig(),
-        players=players,
-        turn_order=list(seats),
-        cards={},
-        deck_names={seat: f"deck-{seat}" for seat in seats},
-        commander_oracle_ids={seat: [] for seat in seats},
-        current_turn=None,
-        last_normal_turn_player=None,
     )
-    state.active_player = seats[0]
-    state.turn_sequence = turn_sequence
-    return state
 
 
 def _add_card(
@@ -114,37 +84,26 @@ def _add_card(
     oracle_id: str | None = None,
     annotations: dict[str, Any] | None = None,
 ) -> CardInstance:
-    ctrl = controller if controller is not None else owner
     ann = dict(annotations or {})
     ann.setdefault("type_line", type_line)
-    card = CardInstance(
+    card = _build_card_instance(
         object_id=ref,
         ref=ref,
-        oracle_id=oracle_id or f"oid-{ref}",
+        oracle_id=oracle_id or f'oid-{ref}',
         printed_name=name,
-        marked_damage=0,
-        owner=owner,
-        controller=ctrl,
         zone=zone,
+        owner=owner,
+        controller=controller,
         annotations=ann,
     )
-    state.cards[ref] = card
-    if zone == "hand":
-        hand = getattr(state.players[owner], "hand", None)
-        if isinstance(hand, list):
-            hand.append(ref)
-    elif zone == "graveyard":
-        gy = getattr(state.players[owner], "graveyard", None)
-        if isinstance(gy, list):
-            gy.append(ref)
-    elif zone == "battlefield":
-        bf = getattr(state, "battlefield", None)
-        if isinstance(bf, list):
-            bf.append(ref)
-    elif zone == "exile":
-        exile = getattr(state, "exile", None)
-        if isinstance(exile, list):
-            exile.append(ref)
+    if zone in ('hand', 'graveyard'):
+        card = place_attr_zone_card(state, card, seat=card.owner, key_by='ref')
+    else:
+        card = place_card_only(state, card, key_by='ref')
+    if zone in ("battlefield", "exile"):
+        bucket = getattr(state, zone, None)
+        if isinstance(bucket, list):
+            bucket.append(ref)
     return card
 
 
@@ -157,15 +116,9 @@ def _make_stack_item(
     targets: tuple[str, ...] = (),
     context: dict[str, Any] | None = None,
 ) -> StackItem:
-    return StackItem(
-        stack_id=f"stack-{ref}",
-        ref=ref,
-        kind=kind,
-        controller=controller,
-        label=name,
-        targets=list(targets),
-        mana_spent_counts=None,
-        context=dict(context or {}),
+    return _build_stack_item(
+        stack_id=f"stack-{ref}", ref=ref, kind=kind, controller=controller,
+        label=name, targets=list(targets), mana_spent_counts=None, context=dict(context or {}),
     )
 
 

@@ -2,6 +2,7 @@ import {
   BufferGeometry, CatmullRomCurve3, Color, DoubleSide, Euler, Float32BufferAttribute,
   Group, Mesh, MeshStandardMaterial, Vector3,
 } from "three";
+import { noHit } from "../atlas/motionMath.ts";
 
 export type V = [number, number, number];
 export type Paint = string | [string, number, number, number?];
@@ -16,8 +17,6 @@ export const shine = (color: string, light = .78): Paint => [color, .24, .16, li
 export const metal = (color: string): Paint => [color, .37, .51];
 export const mirror = (s: number, [x, y, z]: V): V => [s*x, y, z];
 export const point = (v: V) => new Vector3(...v);
-
-function noHit() { return undefined; }
 
 export function joint(parent: Group, name: string, position: V = [0, 0, 0]) {
   const bone = new Group();

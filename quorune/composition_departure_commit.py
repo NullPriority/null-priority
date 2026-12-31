@@ -16,7 +16,7 @@ from .zone_trigger_events import ZoneChangeOccurrence,ZoneTransitionKind,validat
 from .zone_trigger_processing import dispatch_zone_change_occurrence,record_zone_change_history
 
 
-def _prepare(owner,object_id,destination,order,chooser,actor,reason,position,selections,kind,prepared_replacement=None):
+def _prepare(owner,object_id,destination,order,chooser,actor,reason,position,selections,kind,prepared_replacement=None, *, command_member=None):
     root=validate_zone_transition_request(owner.state.cards,object_id,destination,kind)
     storage=root.permanent_composition
     if storage is None or len(storage.parts)<2:raise GameRuleError('A split requires a current stored composition')
@@ -27,14 +27,26 @@ def _prepare(owner,object_id,destination,order,chooser,actor,reason,position,sel
         raise GameRuleError('A split requires the exact physical order and a departure destination')
     owner.host._require_seat(actor,in_game=True)
     if chooser is not None:owner.host._require_seat(chooser,in_game=True)
-    if storage.topology.commander_designation_ids and destination not in {'graveyard','exile','hand','library'}:
+    direct = command_member is not None
+    if direct:
+        from .public_zone_moves import PublicZoneMoveObject
+        if (type(command_member) is not PublicZoneMoveObject or not command_member.matches_row(root)
+                or command_member.controller != actor or not storage.topology.commander_designation_ids
+                or destination != "command" or kind is not ZoneTransitionKind.ORDINARY
+                or prepared_replacement is None or prepared_replacement.destination != "command"
+                or prepared_replacement.requested_destination != "command" or selections):
+            raise GameRuleError("A command departure must retain the designated carrier and its direct move")
+    elif storage.topology.commander_designation_ids and destination not in {'graveyard','exile','hand','library'}:
         raise GameRuleError('Composed commander destination choices require their represented group continuation')
     plan=owner._prepare_move(root,destination,controller=None,tapped=None,entry_pay_life=False,enter_face=None,
         battle_protector=None,aura_target_ref=None,resolving_as_aura_spell=False,aura_enchant_spec=None,
         position=position,reason=reason,log=False,replacement_selections=selections,
         prepared_replacement=prepared_replacement,transition_kind=kind)
     if isinstance(plan,CardInstance) or plan.destination=='battlefield':return root,storage,None
-    if storage.topology.commander_designation_ids and plan.destination not in {'graveyard','exile','hand','library'}:
+    if direct:
+        if plan.requested_destination != "command" or plan.destination != "command":
+            raise GameRuleError("A direct commander departure cannot become a replacement return")
+    elif storage.topology.commander_designation_ids and plan.destination not in {'graveyard','exile','hand','library'}:
         raise GameRuleError('Composed commander destination choices require their represented group continuation')
     from .composition_replacements import composition_ordering_principal
     prepared=plan.prepared_replacement

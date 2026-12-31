@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
+from .rdup_5_common import single_effect_node_capabilities
+
 OPERATION = "secret_number_extremes"
 REVEAL_EVENT = "semantic.secret_numbers.revealed"
 MECHANIC = "secret-number-extremes"
@@ -28,13 +30,11 @@ def validate_extreme_number_instruction(effect: Mapping, *, materialized: bool =
 
 
 def secret_number_node_capabilities(*, effects, target_schema, mechanic_ids):
-    if target_schema is not None or len(effects) != 1 or MECHANIC not in mechanic_ids:
-        return ()
-    try:
-        validate_extreme_number_instruction(effects[0])
-    except ValueError:
-        return ()
-    return DEPENDENCIES
+    return single_effect_node_capabilities(
+        effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids,
+        mechanic=MECHANIC, payload_dependencies_fn=validate_extreme_number_instruction,
+        capabilities=DEPENDENCIES, exceptions=(ValueError,),
+    )
 
 
 def secret_number_payload_dependencies(effect):

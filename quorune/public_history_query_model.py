@@ -18,6 +18,7 @@ OTHER_HUMAN_ENTRY_QUERY_VERSION = 13
 CONTROLLED_SUBTYPE_ENTRY_QUERY_VERSION = 14
 CONTROLLED_SUBTYPE_ENTRY_CAPABILITY = "condition.history.controlled_permanent_subtype_entry"
 NONBATTLEFIELD_GRAVEYARD_ARRIVAL_QUERY_VERSION = 15
+CONTROLLER_SPELL_COLOR_QUERY_VERSION = 16
 COUNTER_PLACEMENT_HISTORY_CAPABILITY = "condition.history.plus_one_counter_placement"
 COUNTER_PLACEMENT_HISTORY_QUERY_VERSION = 7
 SOURCE_COUNTER_RECEIPT_CAPABILITY = "condition.history.source_counter_receipt"
@@ -66,6 +67,7 @@ class PublicHistoryQuerySpec:
     excluded_subtype: str | None = None
     source_only: bool = False
     excluded_origin: str | None = None
+    spell_color: str | None = None
 
     def __post_init__(self):
         if type(self.schema_version) is not int or self.schema_version not in {
@@ -75,6 +77,7 @@ class PublicHistoryQuerySpec:
             OWN_GRAVEYARD_CREATURE_DEATH_QUERY_VERSION,
             ARTIFACT_SUBTYPE_ENTRY_QUERY_VERSION, OTHER_HUMAN_ENTRY_QUERY_VERSION,
             CONTROLLED_SUBTYPE_ENTRY_QUERY_VERSION, NONBATTLEFIELD_GRAVEYARD_ARRIVAL_QUERY_VERSION,
+            CONTROLLER_SPELL_COLOR_QUERY_VERSION,
         }:
             raise ValueError("Unsupported public history query version")
         relations = ({"graveyard_owner"} if self.schema_version == OWN_GRAVEYARD_CREATURE_DEATH_QUERY_VERSION
@@ -211,6 +214,10 @@ class PublicHistoryQuerySpec:
         if receipt_query and (self.relation != 'any_player' or not self.source_only
                               or self.types_all or self.types_any or self.excluded_types):
             raise ValueError("A counter receipt query requires only the exact source incarnation")
+        self._validate_nonbattlefield_graveyard_arrival_query()
+        self._validate_spell_color_query()
+
+    def _validate_nonbattlefield_graveyard_arrival_query(self):
         if self.schema_version == NONBATTLEFIELD_GRAVEYARD_ARRIVAL_QUERY_VERSION:
             if (
                 self.event != "card_arrived_graveyard"
@@ -227,10 +234,20 @@ class PublicHistoryQuerySpec:
         elif self.excluded_origin is not None:
             raise ValueError("Excluded origin requires graveyard arrival query version 15")
 
+    def _validate_spell_color_query(self):
+        if self.schema_version == CONTROLLER_SPELL_COLOR_QUERY_VERSION:
+            if (self.event != "spell_cast" or self.relation != "controller" or self.reduction != "count"
+                    or self.types_all or self.types_any or self.excluded_types
+                    or self.spell_color not in ("W", "U", "B", "R", "G")):
+                raise ValueError("Cast color history requires one color and the controller's spell count")
+        elif self.spell_color is not None:
+            raise ValueError("A spell color requires a versioned controller cast query")
+
     def to_dict(self):
         return {'schema_version':self.schema_version,'event':self.event,'relation':self.relation,'types_all':list(self.types_all),
             'types_any':list(self.types_any),'excluded_types':list(self.excluded_types),'reduction':self.reduction,
             **({'origin':self.origin} if self.schema_version==2 else {}),
+            **({"spell_color": self.spell_color} if self.schema_version == CONTROLLER_SPELL_COLOR_QUERY_VERSION else {}),
             **({"excluded_origin": self.excluded_origin} if self.schema_version == NONBATTLEFIELD_GRAVEYARD_ARRIVAL_QUERY_VERSION else {}),
             **({"creature_subtype": self.creature_subtype, "token": self.token} if self.event == "permanent_died" else {}),
             **({"token": self.token} if self.schema_version == NONTOKEN_CREATURE_ENTRY_QUERY_VERSION else {}),
@@ -269,6 +286,8 @@ class PublicHistoryQuerySpec:
             fields.add("artifact_subtype")
         elif version == NONBATTLEFIELD_GRAVEYARD_ARRIVAL_QUERY_VERSION:
             fields.add("excluded_origin")
+        elif version == CONTROLLER_SPELL_COLOR_QUERY_VERSION:
+            fields.add("spell_color")
         if not isinstance(value, Mapping) or set(value) != fields:
             raise ValueError('Public history queries have a closed field set')
         return cls(**dict(value))
@@ -333,6 +352,11 @@ def opponent_event_threshold_query(*, land_entries: bool) -> PublicHistoryQueryS
     )
 
 
+def controller_spell_color_query(color: str) -> PublicHistoryQuerySpec:
+    return PublicHistoryQuerySpec("spell_cast", schema_version=CONTROLLER_SPELL_COLOR_QUERY_VERSION,
+                                  spell_color=color)
+
+
 def controller_food_entry_query() -> PublicHistoryQuerySpec:
     return PublicHistoryQuerySpec(
         ARTIFACT_SUBTYPE_ENTRY_EVENT,
@@ -392,7 +416,8 @@ def _matching_own_graveyard_creature_deaths(history, controller):
 
 
 def _matching_other_human_entries(history, controller, source):
-    from _quorune_rules_native import native_other_human_entry_indices
+    from .native_rules import native
+    native_other_human_entry_indices = native.native_other_human_entry_indices
 
     if history.entry_creature_subtype_history_version != 1 or type(source) is not str or not source:
         return None
@@ -458,6 +483,8 @@ def matching_public_history_events(state,controller,spec,*,source_incarnation=No
     if spec.event=='permanent_left' and history.departure_history_version!=1:return None
     if spec.event=='card_arrived_graveyard' and history.arrival_history_version!=1:return None
     if spec.event=='spell_cast' and spec.origin is not None and history.spell_origin_history_version!=1:return None
+    if spec.spell_color is not None and getattr(history, "spell_color_history_version", None) != 1:
+        return None
     if GRAVEYARD_TYPE_HISTORY_CAPABILITY in spec.capability_dependencies and history.graveyard_type_history_version!=1:return None
     seats = {seat for seat, player in state.players.items()
              if player.in_game or spec.schema_version == 6}
@@ -467,6 +494,11 @@ def matching_public_history_events(state,controller,spec,*,source_incarnation=No
         if event.kind!=spec.event:continue
         seat=event.target if spec.event in {'player_gained_life','player_lost_life','player_damaged'} else event.actor
         if seat not in allowed:continue
+        if spec.spell_color is not None:
+            if event.spell_colors is None:
+                return None
+            if spec.spell_color not in event.spell_colors:
+                continue
         if spec.exclude_source and event.object_incarnation == source_incarnation:
             continue
         if spec.source_only and event.object_incarnation != source_incarnation:

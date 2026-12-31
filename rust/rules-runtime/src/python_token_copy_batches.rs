@@ -1,10 +1,10 @@
 //! Versioned copy cohorts for the established simultaneous token creation owner.
 
 use pyo3::prelude::*;
-use pyo3::types::{PyBool, PyDict, PyInt, PyList, PySet};
+use pyo3::types::{PyBool, PyInt, PyList, PySet};
 
 use crate::python_scalar_bridge::{
-    Value, attr, call, exact_int, fields, get, map, string, truth, tuple, values,
+    Value, attr, call, exact_int, fields, get, map, string, truth, tuple,
 };
 
 pub(super) const MODEL: &str = "quorune.token_copy_recipes";
@@ -257,6 +257,7 @@ impl TokenCopyBatches {
         let version = match kind_value(value)?.as_str() {
             "announced_opponent_creatures" => 2,
             "announced_hasty_copies" => 3,
+            "opposing_permanent_pair" => 10,
             "bounded_opposing_copies" => 9,
             "controller_entered_chosen_tokens" => 4,
             "controller_entered_tokens" => 5,
@@ -278,6 +279,7 @@ impl TokenCopyBatches {
                 value.as_str(),
                 "announced_opponent_creatures"
                     | "announced_hasty_copies"
+                    | "opposing_permanent_pair"
                     | "bounded_opposing_copies"
                     | "announced_permanent_multicopies"
             ),
@@ -290,6 +292,12 @@ impl TokenCopyBatches {
     fn target_schema<'py>(spec: &Value<'py>) -> PyResult<Value<'py>> {
         let py = spec.py();
         let scope = kind_value(spec)?;
+        if scope == "opposing_permanent_pair" {
+            return Ok(fields!(py,"zones"=>PyList::new(py,["battlefield"])?,
+                "categories"=>PyList::new(py,["permanent"])?,"count"=>1,
+                "controller_relation"=>"opposing_controller")
+            .into_any());
+        }
         if scope == "bounded_opposing_copies" {
             return Ok(fields!(py,"zones"=>PyList::new(py,["battlefield"])?,
                 "categories"=>PyList::new(py,["permanent"])?,"up_to"=>2,
@@ -357,7 +365,7 @@ impl TokenCopyBatches {
                 string(py, "trigger.effect.fixed_event"),
                 string(py, "trigger.placement.apnap"),
             ]),
-            "bounded_opposing_copies" => caps.extend(
+            "opposing_permanent_pair" | "bounded_opposing_copies" => caps.extend(
                 [
                     "target.revalidate_resolution",
                     "continuous.resolution.fixed_keyword_zone_object",
@@ -464,6 +472,7 @@ impl TokenCopyBatches {
             }
             "announced_opponent_creatures"
             | "announced_hasty_copies"
+            | "opposing_permanent_pair"
             | "bounded_opposing_copies" => {
                 return Err(error(
                     py,

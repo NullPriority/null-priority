@@ -11,7 +11,7 @@ import unittest
 from common import DB_PATH, ROOT, keep_all, make_session, load_fixture_decks
 from common import minimal_card_record
 from scripts.build_test_database import build_fixture_database
-from quorune.carddb import CardDatabase, CardRecord
+from quorune.carddb import CardDatabase
 from quorune.compiler.counter_replacement_templates import (
     static_counter_quantity_replacement_handler,
 )
@@ -31,7 +31,6 @@ from quorune.projection import StateProjector
 from quorune.record import (
     authoritative_state_hash,
     checkpoint_envelope,
-    replay_record,
 )
 from quorune.replacement.replay import ReplacementContinuation
 from quorune.replacement_effects import ReplacementEffectError
@@ -48,6 +47,11 @@ from quorune.rules.capabilities import (
 )
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from engine_advance_support import (
+    keep_all_and_clear_pending,
+    reset_session_checkpoint_and_logs,
+    set_phase_step,
+)
 
 
 def descriptor(
@@ -476,13 +480,8 @@ class LoyaltyCounterCostReplacementTests(unittest.TestCase):
             seed=seed,
             auto_pass_empty=False,
         )
-        keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        engine = keep_all_and_clear_pending(session, keep_all_fn=keep_all)
+        set_phase_step(engine, 'A')
         engine.state.stack.clear()
         engine.state.priority_player = "A"
         engine.state.priority_passes = []
@@ -633,9 +632,7 @@ class LoyaltyCounterCostReplacementTests(unittest.TestCase):
             promote_exact_runtime_handlers=True,
         )
         self.issue_priority(session)
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         before = daretti.counters["loyalty"]
 
         result = scenario.accepted_action(self, session.act,

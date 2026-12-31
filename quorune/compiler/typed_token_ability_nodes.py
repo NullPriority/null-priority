@@ -292,10 +292,7 @@ def _spell_outer_node(
         effects=effects,
         target_schema=target_schema,
         mechanics=mechanics,
-        capability_dependencies=gate.capabilities,
-        capability_closure=gate.closure.reachable,
-        capability_profile=gate.closure.profile,
-        capability_fingerprint=gate.closure.fingerprint,
+        **gate.node_capabilities(closure_is_not_none=True),
     )
 
 
@@ -731,6 +728,88 @@ def _decorate_nested_token_death(
 
 
 
+def empower_jace_children(
+    *, record, face_id, node_id, span, compile_inner, trigger_node, grant_effect_templates,
+    trusted_mechanics, capability_registry, capability_profile,
+):
+    """Lower both intrinsic loyalty abilities at the source of the keyword action."""
+    from ..rules.token_creation_reflexive import empower_jace_token_characteristics
+
+    if capability_registry is None:
+        return None
+    return _token_fragments_and_children(
+        quoted_abilities=("−1: Surveil 1.", "−3: Draw a card."),
+        characteristics=empower_jace_token_characteristics(),
+        oracle_id=record.oracle_id, face_id=face_id, node_id=node_id, span=span,
+        compile_inner=compile_inner, trigger_node=trigger_node, grant_effect_templates=grant_effect_templates,
+        trusted_mechanics=trusted_mechanics, capability_registry=capability_registry,
+        capability_profile=capability_profile, allow_loyalty=True,
+    )
+
+
+def ordinal_empower_nodes(
+    *, record, face_id, node_id, line, span, residuals, compile_inner, trigger_node,
+    grant_effect_templates, trusted_mechanics, capability_registry, capability_profile,
+):
+    """Compile the exact first-noncreature cast trigger and two token loyalty children."""
+    if not line.startswith("Whenever you cast your first noncreature spell each turn, "):
+        return None
+    from .spell_cast_predicates import fixed_spell_cast_binding_spec
+    from .dependency_gate import explicit_capabilities_gate
+    from .gated_node import build_gated_triggered_node
+    from ..rules.token_creation_reflexive import (
+        EMPOWER_JACE_MECHANIC, empower_jace_effect, ordinal_empower_dependencies, ordinal_empower_subject,
+    )
+
+    text = record.oracle_text or ""
+    lines = text.splitlines()
+    clause, _, reminder = line.partition(" (")
+    binding = fixed_spell_cast_binding_spec(clause)
+    if (face_id != "front" or node_id != f"{face_id}:n2" or record.layout != "normal"
+            or record.mana_cost != "{3}{U}" or record.type_line != "Enchantment"
+            or tuple(record.colors) != ("U",) or len(lines) != 2 or lines[1] != line
+            or (span.start, span.end, span.line) != (len(lines[0]) + 1, len(text), 2)
+            or binding is None or binding.subject != ordinal_empower_subject()
+            or binding.body != "empower Jace 1."
+            or reminder != (
+                "Put a loyalty counter on a Jace token you control. If you don't control one, "
+                'first create a blue Jace planeswalker token with "[−1]: Surveil 1" and "[−3]: Draw a card.")'
+            )):
+        return None
+    required = set(ordinal_empower_dependencies())
+    gate = explicit_capabilities_gate(
+        required, capability_registry=capability_registry, capability_profile=capability_profile,
+    )
+    children = ()
+    effects = ()
+    if not gate.blockers:
+        compiled = empower_jace_children(
+            record=record, face_id=face_id, node_id=node_id, span=span,
+            compile_inner=compile_inner, trigger_node=trigger_node, grant_effect_templates=grant_effect_templates,
+            trusted_mechanics=trusted_mechanics, capability_registry=capability_registry,
+            capability_profile=capability_profile,
+        )
+        if compiled is None:
+            return None
+        fragments, children, _ = compiled
+        if len(children) != 2:
+            return None
+        required.update(cap for child in children for cap in child.capability_dependencies)
+        gate = explicit_capabilities_gate(
+            required, capability_registry=capability_registry, capability_profile=capability_profile,
+        )
+        if not gate.blockers:
+            effects = (empower_jace_effect(fragments, amount=1),)
+    outer = build_gated_triggered_node(
+        node_id=node_id, line=line, span=span, residuals=residuals, gate=gate,
+        lowerable=not gate.blockers, event="spell.cast", event_condition=binding.subject.event_condition,
+        reason="Empower requires qualified cast history, amount one and both loyalty abilities",
+        template_id="first-noncreature-cast-empower-one-v1", effects=effects,
+        mechanics=("cr-603-handling-triggered-abilities", "trigger-event-normalized-spell-cast", EMPOWER_JACE_MECHANIC),
+    )
+    return (outer,) if gate.blockers else (outer, *children)
+
+
 def _empower_jace_token_nodes(
     *, record, face_id, node_id, line, material_line, span, source_name, compile_inner, trigger_node,
     grant_effect_templates, trusted_mechanics, capability_registry, capability_profile,
@@ -738,7 +817,6 @@ def _empower_jace_token_nodes(
     from ..rules.source_references import SourceReferenceSpec
     from ..rules.token_creation_reflexive import (
         EMPOWER_JACE_LEGACY_AMOUNT, EMPOWER_JACE_MECHANIC, empower_jace_dependencies, empower_jace_effect,
-        empower_jace_token_characteristics,
     )
 
     if capability_registry is None:
@@ -748,13 +826,11 @@ def _empower_jace_token_nodes(
     match = re.fullmatch(r"When (?P<source>.+) enters, empower Jace (?P<n>0|[1-9][0-9]*)\.", shell, re.IGNORECASE)
     if match is None or not SourceReferenceSpec(source_name).matches(match["source"]):
         return None
-    compiled = _token_fragments_and_children(
-        quoted_abilities=("−1: Surveil 1.", "−3: Draw a card."),
-        characteristics=empower_jace_token_characteristics(),
-        oracle_id=record.oracle_id, face_id=face_id, node_id=node_id, span=span,
+    compiled = empower_jace_children(
+        record=record, face_id=face_id, node_id=node_id, span=span,
         compile_inner=compile_inner, trigger_node=trigger_node, grant_effect_templates=grant_effect_templates,
         trusted_mechanics=trusted_mechanics, capability_registry=capability_registry,
-        capability_profile=capability_profile, allow_loyalty=True,
+        capability_profile=capability_profile,
     )
     if compiled is None:
         return None
@@ -764,6 +840,9 @@ def _empower_jace_token_nodes(
     except ValueError:
         return None
     dependencies = set(empower_jace_dependencies(amount))
+    # The new ordinal authority cannot authorize arbitrary nonlegacy ETB amounts.
+    if amount != EMPOWER_JACE_LEGACY_AMOUNT:
+        return None
     dependencies.update(cap for child in children for cap in child.capability_dependencies)
     closure = capability_registry.closure(dependencies, profile=capability_profile)
     if not closure.trusted or closure.blockers:
@@ -784,7 +863,8 @@ def _empower_jace_token_nodes(
 def _restore_token_stats(shell, quoted_abilities):
     shell, missing_stats = _CREATURE_TOKEN_WITHOUT_STATS.subn(r"\g<1>0/0 ", shell, count=1)
     if not missing_stats and len(quoted_abilities) == 1:
-        from _quorune_rules_native import native_legendary_live_token_shell
+        from ..native_rules import native
+        native_legendary_live_token_shell = native.native_legendary_live_token_shell
         named_shell = native_legendary_live_token_shell(shell, quoted_abilities[0])
         if named_shell is not None:
             shell, missing_stats = named_shell, 1

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-import _quorune_rules_native as _native
+from .native_rules import native as _native
 
 from .graveyard_cast_reanimation_copy import (
     GRAVEYARD_REANIMATION_COPY_VERSION, validate_graveyard_reanimation_copy_results,
@@ -18,12 +18,14 @@ GRAVEYARD_CAST_REPLACEMENT_VERSION = 23
 EXILE_CAST_REPLACEMENT_VERSION = 24
 GRAVEYARD_CAST_COPY_REPLACEMENT_VERSION = 25
 EXILE_CAST_ADDITIVE_PREVENTION_VERSION = 65
+NONHAND_CAST_SELECTION_VERSION = 83
 CAST_ORIGIN_BY_VERSION = {
     GRAVEYARD_CAST_REPLACEMENT_VERSION: "graveyard",
     EXILE_CAST_REPLACEMENT_VERSION: "exile",
     EXILE_CAST_ADDITIVE_PREVENTION_VERSION: "exile",
     GRAVEYARD_CAST_COPY_REPLACEMENT_VERSION: "graveyard",
     GRAVEYARD_REANIMATION_COPY_VERSION: "graveyard",
+    NONHAND_CAST_SELECTION_VERSION: "nonhand",
 }
 CAST_ORIGIN_REPLACEMENT_VERSIONS = frozenset(CAST_ORIGIN_BY_VERSION)
 CAST_ORIGIN_REFERENCE = "$context.cast_origin"
@@ -55,6 +57,8 @@ CREATURE_TARGET = {
 
 @dataclass(frozen=True, slots=True)
 class CastOriginCondition:
+    nonhand_selection_version = NONHAND_CAST_SELECTION_VERSION
+
     origin: str
     schema_version: int = 1
 
@@ -138,6 +142,25 @@ def was_cast_from_origin(item, version):
 
 def validate_cast_origin_replacement(effect, *, bound=False):
     return _native.validate_origin_cast_wire(effect, bound, globals())
+
+
+def validate_nonhand_selection(normal, alternate, player):
+    """Both procedures look at the same three cards privately for the resolving controller."""
+    common = {
+        "op": "fixed_library_selection", "player": player, "look_count": 3,
+        "public_reveal": False, "selected_reveal": False,
+        "remainder_destination": "library_bottom", "remainder_order": "chosen",
+    }
+    one = dict(common, selection_policy="fixed_any", minimum=1, maximum=1, predicate_groups=[])
+    library = ObjectQuerySpec(zones=("library",))
+    all_cards = dict(common, selection_policy="all_matching", minimum=0, maximum=3,
+                     predicate_groups=[[library.to_dict()]])
+    for actual, expected in ((normal, one), (alternate, all_cards)):
+        if actual != expected or any(type(actual[key]) is not type(value) for key, value in expected.items()):
+            raise ValueError("Nonhand casting requires the exact private one-card and all-card procedures")
+    # Mapping equality alone treats numeric zero as False in the nested query.
+    if ObjectQuerySpec.from_dict(alternate["predicate_groups"][0][0]) != library:
+        raise ValueError("Nonhand selection requires an unrestricted library query")
 
 
 def validate_main_phase_cast_replacement(effect, *, bound=False):

@@ -3,11 +3,10 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from fixture_db_support import assert_original_and_native_mutation_blocks
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import finish_bound_native_database
 
@@ -32,10 +31,12 @@ class MonarchCombatCreaturesTests(InheritedNativeFixture,unittest.TestCase):
         finish_bound_native_database(cls, database, deck_name='Monarch grouped damage')
 
     def test_original_source_and_native_group_grammar(self):
-        record=self.db.lookup('Tamiyo, Upriser Crowned',fuzzy=False);opts={'capability_registry':self.registry,'capability_profile':'commander_review'}
-        ir=compile_oracle_card(record,**opts);self.assertEqual('exact',ir.status,ir.material_residuals)
-        with patch('quorune.compiler.monarch_combat_creatures.native_monarch_combat_creatures_trigger',return_value=False):
-            self.assertNotEqual('exact',compile_oracle_card(record,**opts).status)
+        assert_original_and_native_mutation_blocks(
+            self,
+            self.db.lookup("Tamiyo, Upriser Crowned", fuzzy=False),
+            "quorune.compiler.monarch_combat_creatures.native_monarch_combat_creatures_trigger",
+            compile_fn=compile_oracle_card,
+        )
 
     def test_simultaneous_damage_batches_one_trigger_and_taps_both_originals(self):
         game=self.session(923401);source=self.add(game.engine,'Tamiyo, Upriser Crowned')

@@ -14,8 +14,12 @@ from ..rules.stack_counter_followup import (
 )
 from .context import SemanticChoiceContext, SemanticChoiceQuery
 from .model import (
-    AutoContinue, SemanticChoiceCompletion, SemanticChoiceContinuation,
-    ScalarChoice, SemanticChoiceError, SemanticChoicePreparation, SemanticChoiceRequest,
+    AutoContinue,
+    SemanticChoiceCompletion,
+    SemanticChoiceContinuation,
+    ScalarChoice,
+    SemanticChoiceError,
+    SemanticChoicePreparation,
 )
 from .model import automatic_preparation, requested_preparation
 

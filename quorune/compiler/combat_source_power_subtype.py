@@ -1,5 +1,6 @@
 """Printed source-power combat subtype result ingress."""
-from _quorune_rules_native import native_combat_source_power_subtype_body
+from ..native_rules import native
+native_combat_source_power_subtype_body = native.native_combat_source_power_subtype_body
 from ..replacement.immutable import FrozenMap
 from ..rules.source_references import SourceReferenceSpec
 from ..counter_placement_sets import SOURCE_POWER_COMBAT_COUNTER_CONDITION

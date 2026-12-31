@@ -73,14 +73,46 @@ def temporary_cast_node_capabilities(*,effects,target_schema,mechanic_ids,**kwar
     return (CAPABILITY,) if target_schema is None and effect['player'] is None else ()
 
 
+def _validate_scheduled_grant(program, value):
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from ..replacement.immutable import immutable_fingerprint
+    from .event_subscriptions import FixedEventSubscription, fixed_event_subscription_condition
+
+    condition = fixed_event_subscription_condition((
+        FixedEventSubscription("permanent.enter", {"field": "card", "op": "eq", "value": "$source.ref"}),
+        FixedEventSubscription("step.begin", {"all": [
+            {"field": "player", "op": "eq", "value": "$source.controller"},
+            {"field": "step", "op": "eq", "value": "main"},
+            {"field": "phase", "op": "eq", "value": "precombat_main"},
+        ]}),
+    ))
+    if ((program.event, program.active_zone) != ("permanent.enter", "battlefield")
+            or immutable_fingerprint(program.event_condition) != immutable_fingerprint(condition)
+            or program.target_schema is not None or program.cost_schema is not None or program.handlers
+            or program.trigger_limit is not None or not program.ability_id.startswith("trigger:")
+            or len(program.effects) != 1 or program.effects[0] is not value
+            or not {NEXT_COST_MECHANIC, "fixed_multi_event_subscription",
+                    CURRENT_ABILITY_FRAGMENT_COVERAGE}.issubset(program.coverage)):
+        raise ValueError("Undaunted grants require the original self-entry and controller first main events")
+
+
 def temporary_cast_runtime_dependencies(program):
     from .stack_counter_followup import STACK_COUNTER_FOLLOWUP_OPERATION, stack_counter_followup_runtime_dependencies
+    from ..next_spell_cost_model import UNDAUNTED_GRANT_CAPABILITY, UNDAUNTED_GRANT_VERSION
+
+    if UNDAUNTED_GRANT_CAPABILITY in getattr(program, "capability_dependencies", ()) and (
+        len(program.effects) != 1 or program.effects[0].get("op") != NEXT_COST_OPERATION
+        or program.effects[0].get("schema_version") != UNDAUNTED_GRANT_VERSION
+    ):
+        raise ValueError("The paired grant lost its original Undaunted instruction")
 
     def walk(value):
         if isinstance(value,Mapping):
             if value.get('op') == STACK_COUNTER_FOLLOWUP_OPERATION:
                 return {CAPABILITY} & set(stack_counter_followup_runtime_dependencies(program))
             if value.get('op') == NEXT_COST_OPERATION:
+                if value.get("schema_version") == UNDAUNTED_GRANT_VERSION:
+                    _validate_scheduled_grant(program, value)
                 if value.get('schema_version') == 2 and (
                     (program.event, program.active_zone) != ('creature.attacks', 'battlefield')
                     or program.event_condition != {'field': 'card', 'op': 'eq', 'value': '$source.ref'}

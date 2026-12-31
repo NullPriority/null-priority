@@ -14,9 +14,8 @@ from types import SimpleNamespace
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, StackItem
+from quorune.model import CardInstance, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_choices.static_control_01_choices import (
@@ -55,6 +54,8 @@ from quorune.semantic_runtime.static_control_gwafa_oath_runtime import (
     oath_of_druids_legal_targets,
 )
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
+from session_fixture_support import create_deck_spec_engine
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card, seat_for_zone
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b4_41.json"
@@ -80,21 +81,15 @@ _CARD_IDS = {
 
 def _make_engine(seed: int = 161) -> tuple[CommanderEngine, CardDatabase]:
     db = CardDatabase(PINNED_DB_PATH)
-    deck_a = DeckDefinition(
-        name="DeckA",
-        entries=[DeckEntry(ISLAND_NAME, 99, "mainboard"), DeckEntry(GWAFA_HAZID_NAME, 1, "commander")],
-        commanders=[GWAFA_HAZID_NAME],
-    )
-    deck_b = DeckDefinition(
-        name="DeckB",
-        entries=[DeckEntry(ISLAND_NAME, 99, "mainboard"), DeckEntry(GWAFA_HAZID_NAME, 1, "commander")],
-        commanders=[GWAFA_HAZID_NAME],
-    )
-    engine = CommanderEngine.create(
+    engine = create_deck_spec_engine(
         db,
-        {"p1": deck_a, "p2": deck_b},
+        [
+            ("p1", "DeckA", GWAFA_HAZID_NAME, ((ISLAND_NAME, 99),)),
+            ("p2", "DeckB", GWAFA_HAZID_NAME, ((ISLAND_NAME, 99),)),
+        ],
+        seed=seed,
         first_player="p1",
-        config=GameConfig(seed=seed),
+        commander_first=False,
     )
     return engine, db
 
@@ -111,21 +106,17 @@ def _add_card(
 ) -> CardInstance:
     rec = db.by_oracle_id(_CARD_IDS[name])
     ctrl = controller or owner
-    card = CardInstance(
+    card = _build_card_instance(
         object_id=object_id,
-        ref=f"ref_{object_id}",
+        ref=f'ref_{object_id}',
         oracle_id=rec.oracle_id,
         printed_name=rec.name,
-        marked_damage=0,
-        annotations={"type_line": rec.type_line},
         zone=zone,
         owner=owner,
         controller=ctrl,
+        annotations={'type_line': rec.type_line},
     )
-    engine.state.cards[object_id] = card
-    zmap = engine.state.players[ctrl if zone == "battlefield" else owner].zones
-    zmap.setdefault(zone, []).append(object_id)
-    return card
+    return place_zone_card(engine.state, card, seat=seat_for_zone(card.owner, card.controller, card.zone, 'bf_controller'))
 
 
 def _context(engine: CommanderEngine, actor: str) -> SimpleNamespace:

@@ -8,16 +8,31 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from ..replacement.immutable import FrozenMap, thaw_value
-from .context import ReadOnlyHandlerContext, SemanticNodeError
+from .context import (
+    ReadOnlyHandlerContext,
+    SemanticNodeError,
+    shared_require_version_flag,
+    shared_resolve_state_player,
+)
 from .intents import IntentPlan
-from ..characteristic_evaluation import type_parts
+from ..characteristic_evaluation import effective_type_line, type_parts
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
-from .semantic_runtime_helpers_02 import shared_ensure_card_annotations_dict_ce18c6ba as _ensure_card_annotations_dict
-from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
+from .state_access import resolve_state as _resolve_state
+from .state_access import current_turn_sequence as _current_turn_sequence
+from .card_lookup import card_by_object_id_or_ref as _card_by_object_id_or_ref
+
+
+def _ensure_card_annotations_dict(card: Any) -> dict[str, Any]:
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, dict):
+        return ann
+    new_ann = dict(ann) if isinstance(ann, Mapping) else {}
+    card.annotations = new_ann
+    return new_ann
+
+
+from .stack_item_queries import require_current_resolving_item as _require_current_resolving_item
+from .teamwork_cost import build_teamwork_declaration_explicit as shared_build_teamwork_declaration_explicit
 
 
 # === p2_b2_01_runtime ===
@@ -541,35 +556,15 @@ P2_B5_24_OPS: frozenset[str] = frozenset(
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    if hasattr(host_or_query, "_effective_card_data"):
-        try:
-            data = host_or_query._effective_card_data(card)
-            if isinstance(data, Mapping) and data.get("type_line"):
-                return str(data["type_line"])
-        except Exception:
-            pass
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping) and ann.get("type_line"):
-        return str(ann["type_line"])
-    card_db = getattr(host_or_query, "card_db", None)
-    if card_db is not None:
-        name = getattr(card, "printed_name", None) or ""
-        if name:
-            try:
-                row = card_db.lookup(name)
-                if row is not None and getattr(row, "type_line", None):
-                    return str(row.type_line)
-            except Exception:
-                pass
-    return str(getattr(card, "type_line", "") or "")
+    return effective_type_line(host_or_query, card)
+
+
+from .card_type_queries import is_creature_card_checked
+from .event_logging import log_event_with_id
 
 
 def _is_creature(host_or_query: Any, card: Any) -> bool:
-    tl = _card_type_line(host_or_query, card)
-    if not tl:
-        return False
-    types, _, _ = type_parts(tl)
-    return "creature" in types
+    return is_creature_card_checked(host_or_query, card, type_line_fn=_card_type_line, type_parts_fn=type_parts)
 
 
 def _is_spider(host_or_query: Any, card: Any) -> bool:
@@ -583,37 +578,38 @@ def _is_spider(host_or_query: Any, card: Any) -> bool:
 
 
 def _creature_power(host_or_query: Any, card: Any) -> int:
-    if hasattr(host_or_query, "_numeric_stat"):
+    if card is None:
+        return 0
+    def _parse_int(val: Any) -> int | None:
+        if isinstance(val, bool) or val is None:
+            return None
+        if isinstance(val, int):
+            return val
+        if isinstance(val, str) and (s := val.strip()).lstrip("-").isdigit() and s not in ("", "-"):
+            return int(s)
+        return None
+    oid = getattr(card, "object_id", None)
+    if host_or_query is not None and oid is not None and callable(fn := getattr(host_or_query, "_numeric_stat", None)):
         try:
-            return int(host_or_query._numeric_stat(card.object_id, "power"))
+            if (v := _parse_int(fn(oid, "power"))) is not None:
+                return v
         except Exception:
             pass
     ann = getattr(card, "annotations", None)
-    power_mod = 0
-    if isinstance(ann, Mapping):
-        power_mod = int(ann.get("power_mod", 0) or 0)
-        if "power" in ann and ann["power"] is not None:
-            try:
-                return int(ann["power"]) + power_mod
-            except (TypeError, ValueError):
-                pass
-    raw_power = getattr(card, "power", None)
-    if raw_power is not None:
+    base = _parse_int(ann.get("power")) if isinstance(ann, Mapping) else None
+    if base is None:
+        base = _parse_int(getattr(card, "power", None))
+    if base is None and (db := getattr(host_or_query, "card_db", None)) is not None:
         try:
-            return int(raw_power) + power_mod
-        except (TypeError, ValueError):
+            key = getattr(card, "printed_name", None)
+            row = db.lookup(key) if key else None
+            base = _parse_int(getattr(row, "power", None)) if row is not None else None
+        except Exception:
             pass
-    card_db = getattr(host_or_query, "card_db", None)
-    if card_db is not None:
-        name = getattr(card, "printed_name", None) or ""
-        if name:
-            try:
-                row = card_db.lookup(name)
-                if row is not None and getattr(row, "power", None) is not None:
-                    return int(row.power) + power_mod
-            except Exception:
-                pass
-    return power_mod
+    total = 0 if base is None else base
+    if isinstance(ann, Mapping):
+        total += _parse_int(ann.get("power_mod")) or 0
+    return total
 
 
 def _log_event(
@@ -623,32 +619,19 @@ def _log_event(
     summary: str,
     details: Mapping[str, Any],
 ) -> None:
-    if hasattr(sink, "_log"):
-        sink._log(actor, code, summary, dict(details))
-        return
-    state = _resolve_state(sink)
-    events = getattr(state, "events", None)
-    if isinstance(events, list):
-        from ..entity_models import Event
-
-        events.append(
-            Event(
-                event_id=len(events) + 1,
-                revision=int(getattr(state, "revision", 0) or 0),
-                turn_sequence=_current_turn_sequence(state),
-                active_player=str(
-                    getattr(state, "active_player", "")
-                    or getattr(state, "active_seat", "")
-                    or actor
-                ),
-                phase=str(getattr(state, "phase", "") or ""),
-                step=str(getattr(state, "step", "") or ""),
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
+    log_event_with_id(
+        sink,
+        actor,
+        code,
+        summary,
+        details,
+        event_id_mode="int",
+        turn_sequence_fn=_current_turn_sequence,
+        turn_seq_arg="state",
+        active_player_mode="or_active_seat_or_actor",
+        default_phase="",
+        default_step="",
+    )
 
 
 def _move_card_zone_fallback(
@@ -819,36 +802,16 @@ def build_teamwork_declaration(
     threshold: int = TEAMWORK_THRESHOLD,
 ) -> Any:
     """Build a ``TeamworkDeclaration`` from candidate creature refs."""
-    from ..rules.activation_costs import FixedTapCostCandidate
-    from ..rules.casting.additional_tap_costs import TeamworkDeclaration
-
-    refs = tuple(str(r) for r in teamwork_refs if r)
-    if declared is None:
-        declared = bool(refs)
-    if not declared:
-        return TeamworkDeclaration(threshold=threshold, declared=False, identities=())
-    identities: list[FixedTapCostCandidate] = []
-    seen_ids: set[str] = set()
-    for ref in refs:
-        card = _card_by_object_id_or_ref(host_or_query, ref)
-        if card is None:
-            raise SemanticNodeError(f"Unknown teamwork creature ref: {ref}")
-        oid = str(getattr(card, "object_id", "") or "")
-        if oid in seen_ids:
-            raise SemanticNodeError(f"Duplicate teamwork creature ref: {ref}")
-        seen_ids.add(oid)
-        logical_id = str(getattr(card, "logical_object_id", "") or oid)
-        identities.append(
-            FixedTapCostCandidate(
-                object_id=oid,
-                object_ref=str(getattr(card, "ref", "") or ref),
-                logical_object_id=logical_id,
-            )
-        )
-    return TeamworkDeclaration(
+    return shared_build_teamwork_declaration_explicit(
+        host_or_query,
+        teamwork_refs,
         threshold=threshold,
-        declared=True,
-        identities=tuple(identities),
+        declared=declared,
+        reject_duplicates=True,
+        error_cls=SemanticNodeError,
+        error_message="Unknown teamwork creature ref: {ref}",
+        duplicate_message="Duplicate teamwork creature ref: {ref}",
+        skip_empty=True,
     )
 
 
@@ -866,10 +829,8 @@ def legal_creatures_for_thwip(host_or_query: Any) -> tuple[str, ...]:
 
 
 def legal_hand_cards_for_actor(host_or_query: Any, actor: str) -> tuple[str, ...]:
-    state = _resolve_state(host_or_query)
-    players = getattr(state, "players", None) or {}
+    state, player = shared_resolve_state_player(host_or_query, actor, _resolve_state)
     cards = getattr(state, "cards", None) or {}
-    player = players.get(actor)
     if player is None:
         return ()
     refs: list[str] = []
@@ -881,10 +842,8 @@ def legal_hand_cards_for_actor(host_or_query: Any, actor: str) -> tuple[str, ...
 
 
 def legal_teamwork_creatures(host_or_query: Any, actor: str) -> tuple[str, ...]:
-    state = _resolve_state(host_or_query)
-    players = getattr(state, "players", None) or {}
+    state, player = shared_resolve_state_player(host_or_query, actor, _resolve_state)
     cards = getattr(state, "cards", None) or {}
-    player = players.get(actor)
     if player is None:
         return ()
     refs: list[str] = []
@@ -948,8 +907,7 @@ def bind_p2_b5_24_effect(
     op = str(raw_effect.get("op") or "")
     if op not in P2_B5_24_OPS:
         return None
-    if raw_effect.get("p2_b5_24_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b5_24_version for {op}")
+    shared_require_version_flag(raw_effect, "p2_b5_24_version", op)
 
     bound = dict(raw_effect)
     controller = str(

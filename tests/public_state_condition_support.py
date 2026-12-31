@@ -1,11 +1,10 @@
 from __future__ import annotations
 
-from pathlib import Path
 from common import ROOT
 from quorune.carddb import CardDatabase
 from quorune.continuous_conditions import FixedPublicStateConditionSnapshot
 from quorune.semantic_runtime import ContinuousEffectSourceContext
-from scripts.build_test_database import build_fixture_database
+from fixture_db_support import build_fixture_card_database
 
 
 CAPABILITY_ID = "continuous.characteristics.fixed_public_state"
@@ -22,19 +21,7 @@ FIXTURE = (
 )
 
 def focused_card_database(directory: str) -> CardDatabase:
-    path = Path(directory) / "fixed-public-state-characteristics.sqlite3"
-    build_fixture_database(
-        [
-            ROOT / "tests" / "fixtures" / "scryfall-exact-lists.json",
-            FIXTURE,
-            ROOT
-            / "tests"
-            / "fixtures"
-            / "fixed-public-state-interaction-cards.json",
-        ],
-        path,
-    )
-    return CardDatabase(path)
+    return build_fixture_card_database(directory, "fixed-public-state-characteristics.sqlite3", ('scryfall-exact-lists.json', FIXTURE, 'fixed-public-state-interaction-cards.json'))
 
 def source_context(
     *,

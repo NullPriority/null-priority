@@ -9,9 +9,9 @@ from attachment_damage_fixture import AttachmentDamageFixture
 from quorune.attachments import attach_objects
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
 from quorune.rules.nonmana_activation_copy import ATTACHED_ACTIVATION_COPY_CAPABILITY
 from quorune.rules.nonmana_activation_copy_model import ACTIVATION_COPY_CONTEXT, ActivationCopySource
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class EquippedActivationCopyTests(AttachmentDamageFixture, unittest.TestCase):
@@ -32,9 +32,7 @@ class EquippedActivationCopyTests(AttachmentDamageFixture, unittest.TestCase):
                       and (not modal or (entry.get('target_schema') or {}).get('legal_modes'))), None)
         self.assertIsNotNone(offer, actions)
         command = {'action_id': offer['id'], 'pay': 'auto', **details}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act('pilot:D', command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, 'pilot:D', command)
         result = scenario.accepted_action(self, game.act, f'pilot:{seat}', command)
 
     def copy_occurrences(self, game, bracers):
@@ -44,9 +42,7 @@ class EquippedActivationCopyTests(AttachmentDamageFixture, unittest.TestCase):
     def choose_copy_targets(self, game, seat, targets, invalid):
         pending = self.resolve(game)
         self.assertEqual(('semantic.choice', [seat]), (pending.kind, pending.actors))
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act(f'pilot:{seat}', {'action_id': 'choose', **invalid}).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, f'pilot:{seat}', {'action_id': 'choose', **invalid})
         game = self.replay(game, load=True)
         result = scenario.accepted_action(self, game.act, f'pilot:{seat}', {'action_id': 'choose', 'targets': targets})
         return game

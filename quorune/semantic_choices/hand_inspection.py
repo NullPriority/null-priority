@@ -22,6 +22,7 @@ from ..semantic_runtime.intents import (
     MoveObjectsSimultaneouslyIntent,
 )
 from ..zone_trigger_events import ZoneTransitionKind
+from .choice_row_helpers import card_ref_name_rows
 from .context import SemanticChoiceContext, SemanticChoiceQuery
 from .model import (
     ObjectChoice,
@@ -50,10 +51,6 @@ _CONTINUATION_FIELDS = {
     "_stack_label",
     "_target_player",
 }
-
-
-def _private_cards(rows: tuple[Any, ...]) -> list[dict[str, str]]:
-    return [{"id": row.ref, "name": row.printed_name} for row in rows]
 
 
 def _predicate(effect: Mapping[str, Any]) -> HandCardPredicateSpec | None:
@@ -129,7 +126,7 @@ def _prepare_selected_reveal(effect, context):
         return requested_preparation(
             prompt="Choose one of the revealed cards to discard.",
             choice=ObjectChoice(field_name="card", legal_refs=refs, zones=("hand",), visibility="actor_private"),
-            public_context=FrozenMap({"stack": context.stack_ref, "target": target, "objects": _private_cards(chosen)}),
+            public_context=FrozenMap({"stack": context.stack_ref, "target": target, "objects": card_ref_name_rows(chosen)}),
             continuation_effect=FrozenMap({**dict(effect), "_stack_label": context.stack_label}),
             preparation_intents=(InspectHandIntent(
                 actor=actor, player=target, refs=refs, reason=context.stack_label,
@@ -150,7 +147,7 @@ def _prepare_selected_reveal(effect, context):
     return requested_preparation(
         prompt="Choose exactly three cards from your hand to reveal.",
         choice=ReferenceSetChoice(field_name="cards", legal_refs=tuple(row.ref for row in rows), minimum=3, maximum=3),
-        public_context=FrozenMap({"stack": context.stack_ref, "target": target, "objects": _private_cards(rows)}),
+        public_context=FrozenMap({"stack": context.stack_ref, "target": target, "objects": card_ref_name_rows(rows)}),
         continuation_effect=FrozenMap({**dict(effect), "_reveal_candidates": identities}),
     )
 
@@ -308,7 +305,7 @@ class FixedHandInspectionHandler:
                     "stack": context.stack_ref,
                     "operation": self.operation,
                     "target": target,
-                    "objects": _private_cards(rows),
+                    "objects": card_ref_name_rows(rows),
                 }
             ),
             continuation_effect=continuation,

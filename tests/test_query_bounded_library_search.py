@@ -23,6 +23,8 @@ PREFIX='Search your library for up to X basic land cards, where X is '
 BF=', put those cards onto the battlefield tapped, then shuffle.'
 HAND='. Reveal those cards, put them into your hand, then shuffle.'
 GREATEST_POWER = 'the greatest power among creatures you control'
+DISTINCT_POWERS = 'the number of different powers among creatures you control'
+CELEBRATE = 'Celebrate the Harvest'
 
 def template(quantity='the number of lands you control',hand=False):
     return query_bound_library_search_template(PREFIX+quantity+(HAND if hand else BF))
@@ -30,7 +32,7 @@ def template(quantity='the number of lands you control',hand=False):
 class QueryBoundSearchModelTests(unittest.TestCase):
     def test_exact_supported_quantities_and_placements_keep_unknown_siblings_closed(self):
         for quantity in ('the number of lands you control','the number of tapped creatures you control',
-                'the number of creatures attacking you','the number of Shrines you control',GREATEST_POWER):
+                'the number of creatures attacking you','the number of Shrines you control',GREATEST_POWER,DISTINCT_POWERS):
             spec=template(quantity);self.assertIsInstance(spec,QueryBoundLibrarySearchSpec)
             effect=spec.effect();self.assertEqual(VERSION,effect['schema_version'])
             self.assertEqual({'minimum':0,'maximum':None},effect['count'])
@@ -42,6 +44,9 @@ class QueryBoundSearchModelTests(unittest.TestCase):
                 (PREFIX+'the number of lands you control'+BF).replace('basic land','nonbasic land'),
                 (PREFIX+'the number of lands you control'+BF).replace('basic land','creature'),
                 PREFIX+GREATEST_POWER+HAND,
+                PREFIX+DISTINCT_POWERS+HAND,
+                PREFIX+'the number of different powers among creatures your opponents control'+BF,
+                PREFIX+'the number of different toughnesses among creatures you control'+BF,
                 PREFIX+'the greatest power among creatures your opponents control'+BF,
                 PREFIX+'the greatest toughness among creatures you control'+BF,
                 PREFIX+'the number of cards in your hand'+BF):
@@ -130,12 +135,39 @@ from scripts.build_test_database import build_fixture_database
 import test_bound_effect_programs as compiler_controls
 import test_public_condition_self_replacements as controls
 from native_database_fixture import native_database_teardown, finish_bound_native_database
+from fixture_db_support import verified_original_fixture, assert_selected_card_matches_fixture
 
 CANDIDATES=('Boundless Realms','Harvest Season',"Jaheira's Respite",'Kyoshi Island Plaza','Prismatic Undercurrents')
 
 class QueryBoundSearchCompilerTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):cls.registry=load_default_capability_registry()
+    def test_distinct_power_search_requires_the_aggregate_capability_and_whole_clause(self):
+        from quorune.public_characteristic_aggregate_model import DISTINCT_PUBLIC_CHARACTERISTIC_COUNT_CAPABILITY
+
+        text = PREFIX + DISTINCT_POWERS + '. Put those cards onto the battlefield tapped, then shuffle.'
+        card = compiler_controls.record(text, 'Sorcery')
+        ir = compile_oracle_card(card, capability_registry=self.registry, capability_profile='commander_review')
+        self.assertEqual('exact', ir.status, ir.material_residuals)
+        node, = ir.faces[0].nodes
+        self.assertEqual(text, text[node.span.start:node.span.end])
+        effect, = node.effects
+        self.assertIn(DISTINCT_PUBLIC_CHARACTERISTIC_COUNT_CAPABILITY, counted_search_bound_dependencies(effect))
+        self.assertIn(DISTINCT_PUBLIC_CHARACTERISTIC_COUNT_CAPABILITY, node.capability_dependencies)
+        raw = read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
+        next(c for c in raw['capabilities'] if c['id'] == DISTINCT_PUBLIC_CHARACTERISTIC_COUNT_CAPABILITY).update(
+            status='blocked', blockers=['distinct power count withdrawn'])
+        registry = CapabilityRegistry(raw)
+        registry.mark_evidence_verified(self.registry.evidence_fingerprint)
+        self.assertNotEqual('exact', compile_oracle_card(
+            card, capability_registry=registry, capability_profile='commander_review').status)
+        for bad in (text.replace('basic land', 'nonbasic land'), text.replace('then shuffle', 'then draw a card'),
+                    text.replace('you control', 'an opponent controls')):
+            with self.subTest(text=bad):
+                self.assertNotEqual('exact', compile_oracle_card(
+                    replace(card, oracle_text=bad), capability_registry=self.registry,
+                    capability_profile='commander_review').status)
+
     def test_complete_source_bound_and_sibling_sequence_compile_without_weakening(self):
         for text in (PREFIX+'the number of lands you control'+BF,
                 PREFIX+GREATEST_POWER+BF.replace(',', '.', 1),
@@ -157,13 +189,21 @@ class QueryBoundSearchCompilerTests(unittest.TestCase):
         self.assertNotEqual('exact',compile_oracle_card(compiler_controls.record(text),capability_registry=registry).status)
         self.assertEqual('exact',compile_oracle_card(compiler_controls.record('Search your library for a basic land card, put it onto the battlefield tapped, then shuffle.'),capability_registry=registry).status)
 
+def selected_distinct_search(folder):
+    original, _ = verified_original_fixture(
+        ROOT/'tests/fixtures/p2-support-catalog.json', folder,
+        CELEBRATE, 'de3764b9-9572-4f5c-8c90-82dedec47557')
+    return original
+
+
 class QueryBoundSearchRegistrationTests(unittest.TestCase):
     def test_five_complete_originals_retain_every_sibling_and_unknown_quantity_neighbors(self):
         registry=load_default_capability_registry();semantics=SemanticRegistry()
         with tempfile.TemporaryDirectory() as directory:
-            path=Path(directory)/'complete-query-search.sqlite3';build_fixture_database([FIXTURE],path)
+            path=Path(directory)/'complete-query-search.sqlite3'
+            build_fixture_database([FIXTURE, selected_distinct_search(path.parent)], path)
             with CardDatabase(path) as db:
-                for name in (*CANDIDATES,'Traverse the Outlands',"Surveyor's Scope",'Cultivate',"Kodama's Reach",'Explosive Vegetation','Rampant Growth'):
+                for name in (*CANDIDATES,'Traverse the Outlands',CELEBRATE,"Surveyor's Scope",'Cultivate',"Kodama's Reach",'Explosive Vegetation','Rampant Growth'):
                     with self.subTest(name=name):
                         card=db.lookup(name,fuzzy=False)
                         register_generated_programs(db,semantics,(card,),trust_level='provisional',capability_registry=registry,
@@ -198,8 +238,9 @@ class QueryBoundSearchRuntimeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'query-search.sqlite3'
+        original = selected_distinct_search(path.parent)
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',FIXTURE,
-                                ROOT/'tests/fixtures/precons-wave1-cards.json'],path)
+                                ROOT/'tests/fixtures/precons-wave1-cards.json',original],path)
         finish_bound_native_database(cls, path, deck_name='Bounded basic search')
     tearDownClass = native_database_teardown(temporary_attribute='temp')
     def world(self,name,seed,lands=3,*,controls=()):
@@ -243,19 +284,28 @@ class QueryBoundSearchRuntimeTests(unittest.TestCase):
             return resumed
 
     def test_traverse_reads_live_maximum_and_resumes_private_tapped_arrival(self):
+        self.check_live_power_search('Traverse the Outlands', 927931, mana=5, maximum=4, prefix='')
+
+    def test_distinct_powers_count_at_resolution_and_resume_private_tapped_arrival(self):
+        assert_selected_card_matches_fixture(self, 'Celebrate the Harvest')
+        # Three 2/2 creatures become 4/4, 2/2, 2/2 after the response.
+        self.check_live_power_search(CELEBRATE, 927951, mana=4, maximum=2, prefix='distinct-')
+
+    def check_live_power_search(self, name, seed, *, mana, maximum, prefix):
         from quorune.zone_transitions import ZoneTransitionOwner
 
-        s, spell, _, choices, nonbasic, secret = self.world('Traverse the Outlands', 927931)
+        s, spell, _, choices, nonbasic, secret = self.world(name, seed)
         bears = [self.add(s.engine, 'Grizzly Bears', ref=f'traverse-bear-{i}') for i in range(3)]
         enemy = self.add(s.engine, 'Grizzly Bears', seat='B', ref='traverse-foreign-bear')
         enemy.counters['+1/+1'] = 7
         nonland = self.add(s.engine, 'Grizzly Bears', zone='library', ref='traverse-library-nonland')
+        foreign_land = self.add(s.engine, 'Forest', seat='B', zone='library', ref='foreign-library-basic')
         growth = self.add(s.engine, 'Generic Bound Growth', zone='hand', ref='traverse-growth')
         self.ready(s)
         before_shuffle = s.state.players['A'].stats.get('shuffle_count', 0)
         before_mana = sum(s.state.players['A'].mana_pool.values())
         self.cast(s, spell)
-        self.assertEqual(before_mana - 5, sum(s.state.players['A'].mana_pool.values()))
+        self.assertEqual(before_mana - mana, sum(s.state.players['A'].mana_pool.values()))
         self.assertEqual([], s.state.stack[-1].targets)
         self.cast(s, growth, [bears[0].ref])
         self.assertEqual('semantic.search', self.resolve(s).kind)
@@ -263,18 +313,22 @@ class QueryBoundSearchRuntimeTests(unittest.TestCase):
         foreign = s.state.cards[enemy.object_id]
         self.assertEqual(9, exact_numeric_characteristic(foreign, s.engine._effective_card_data(foreign), 'power'))
         schema = s.packet('pilot:A', full=True)['decision']['ctx']['legal_actions'][0]['choice_schema']
-        self.assertEqual((0, 4), (schema['minimum'], schema['maximum']))
+        self.assertEqual((0, maximum), (schema['minimum'], schema['maximum']))
         self.assertTrue(all(card.ref in schema['legal_refs'] for card in choices))
         self.assertNotIn(nonbasic.ref, schema['legal_refs'])
         self.assertNotIn(nonland.ref, schema['legal_refs'])
+        self.assertNotIn(foreign_land.ref, str(s.packet('pilot:A', full=True)))
         self.assertNotIn(secret.ref, str(s.packet('pilot:A', full=True)))
         for seat in 'BCD':
             packet = str(s.packet('pilot:' + seat, full=True))
             self.assertTrue(all(card.ref not in packet for card in choices))
         self.reject(s, {'action_id': 'choose', 'search_cards': [card.ref for card in choices]}, 'A')
         self.reject(s, {'action_id': 'choose', 'search_cards': [nonbasic.ref]}, 'A')
+        for invalid in ([nonland.ref], [foreign_land.ref], [choices[0].ref] * 2,
+                        [card.ref for card in choices[:maximum + 1]]):
+            self.reject(s, {'action_id': 'choose', 'search_cards': invalid}, 'A')
         self.reject(s, {'action_id': 'choose', 'search_cards': [choices[0].ref]}, 'B')
-        s = self.replay_traverse(s, 'private-window', load=True)
+        s = self.replay_traverse(s, prefix + 'private-window', load=True)
 
         observed = []
         shuffle = ZoneTransitionOwner.shuffle_library
@@ -293,7 +347,30 @@ class QueryBoundSearchRuntimeTests(unittest.TestCase):
             self.assertEqual(('battlefield', 'A', True), (current.zone, current.controller, current.tapped))
         self.assertTrue(all(s.state.cards[card.object_id].zone == 'library' for card in choices[2:]))
         self.assertEqual(before_shuffle + 1, s.state.players['A'].stats['shuffle_count'])
-        self.replay_traverse(s, 'selected-lands')
+        self.replay_traverse(s, prefix + 'selected-lands')
+
+    def test_distinct_powers_include_zero_and_negative_allow_fewer_and_shuffle_even_when_empty(self):
+        for index, (powers, maximum, picks) in enumerate((((), 0, 0), ((-1, 0, 0), 2, 1), ((1, 2), 2, 0))):
+            with self.subTest(powers=powers):
+                s, spell, _, choices, _, _ = self.world(CELEBRATE, 927960 + index)
+                self.add(s.engine, 'Grizzly Bears', seat='B', ref='excluded-creature')
+                for i, power in enumerate(powers):
+                    creature = self.add(s.engine, 'Generic Bound Body', ref=f'power-{i}')
+                    if power < 2:
+                        creature.counters['-1/-1'] = 2 - power
+                    data = s.engine._effective_card_data(creature)
+                    self.assertEqual(power, exact_numeric_characteristic(creature, data, 'power'))
+                before = s.state.players['A'].stats.get('shuffle_count', 0)
+                schema = self.begin(s, spell)['legal_actions'][0]['choice_schema']
+                self.assertEqual((0, maximum), (schema['minimum'], schema['maximum']))
+                self.reject(s, {'action_id': 'choose', 'search_cards': [c.ref for c in choices[:maximum + 1]]}, 'A')
+                self.take(s, choices[:picks])
+                for card in choices[:picks]:
+                    current = s.state.cards[card.object_id]
+                    self.assertEqual(('battlefield', 'A', True), (current.zone, current.controller, current.tapped))
+                self.assertTrue(all(s.state.cards[c.object_id].zone == 'library' for c in choices[picks:]))
+                self.assertEqual(before + 1, s.state.players['A'].stats['shuffle_count'])
+                self.replay_traverse(s, f'distinct-count-{index}')
 
     def test_traverse_shuffles_once_for_no_creatures_and_negative_power(self):
         for case in ('no-creatures', 'negative-power'):

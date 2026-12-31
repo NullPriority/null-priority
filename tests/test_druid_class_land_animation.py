@@ -16,6 +16,7 @@ from quorune.rules.granted_land_animation import (
 from quorune.semantic_runtime.action_permissions import additional_land_play_permission_slots
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import finish_bound_native_database
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class DruidClassLandAnimationTests(InheritedNativeFixture, unittest.TestCase):
@@ -42,9 +43,7 @@ class DruidClassLandAnimationTests(InheritedNativeFixture, unittest.TestCase):
         result = scenario.accepted_action(self, game.act, "pilot:" + actor, command)
 
     def reject(self, game, actor, command):
-        before = authoritative_state_hash(game.state)
-        result = scenario.rejected_action(self, game.act, "pilot:" + actor, command)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + actor, command)
 
     def prepare_levels(self, game, **other_mana):
         self.prepare(game, mana={"C": 24, "G": 6, **other_mana})

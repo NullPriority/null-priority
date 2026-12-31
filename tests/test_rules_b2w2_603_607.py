@@ -16,11 +16,10 @@ from __future__ import annotations
 
 from dataclasses import replace
 import json
-from pathlib import Path
 import unittest
 from unittest.mock import patch
 
-from common import ROOT, find_fixture_card, keep_all, load_assets, make_session, resolve_pinned_card_db
+from common import find_fixture_card, keep_all, load_assets, make_session, resolve_pinned_card_db
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.ability_fragments import GrantedTriggeredAbilitySpec
 from quorune.carddb import CardDatabase
@@ -29,6 +28,8 @@ from quorune.model import CardInstance
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantics import SemanticProgram
 from native_database_fixture import native_database_teardown
+from card_setup_support import make_default_test_session
+from engine_advance_support import keep_all_and_clear_pending
 
 
 class B2w2VisibilityTriggerTests(unittest.TestCase):
@@ -41,11 +42,14 @@ class B2w2VisibilityTriggerTests(unittest.TestCase):
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def make_engine(self, seed: int):
-        session = make_session(self.db, self.mishra, self.zimone, players=2, seed=seed)
-        keep_all(session)
+        session = make_default_test_session(
+            self,
+            make_session_fn=make_session,
+            players=2,
+            seed=seed,
+            keep_all_fn=keep_all,
+        )
         engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
         engine.state.priority_player = "A"
         engine.state.stack.clear()
         return session, engine
@@ -381,10 +385,7 @@ class B2w2CR6072hGuardTests(unittest.TestCase):
 
     def test_b2w2_607_2h_paragraph_guard_fails_closed_on_whitespace_and_non_str(self) -> None:
         session = make_session(self.db, self.mishra, self.zimone, players=2, seed=6072801)
-        keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
+        engine = keep_all_and_clear_pending(session, keep_all_fn=keep_all)
         engine.state.priority_player = "A"
         engine.state.stack.clear()
 

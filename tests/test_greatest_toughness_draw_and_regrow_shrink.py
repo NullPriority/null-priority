@@ -51,6 +51,12 @@ import atexit
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from scripts.build_test_database import build_fixture_database
+from fake_runtime_support import FakeEventSink
+from stub_state_support import (
+    StubCard as _FakeCard,
+    StubExtendedState as _FakeState,
+    StubMinimalStackItem as _FakeStackItem,
+)
 
 _RECOVERY_FIXTURE_PATH = Path(__file__).resolve().parent / "fixtures" / "functional02-recovery-cards.json"
 _RECOVERY_TMPDIR: TemporaryDirectory[str] | None = None
@@ -76,20 +82,6 @@ _CAP_FRAGMENT_PATH = (
     / "cap-fragments"
     / "greatest_toughness_draw_and_regrow_shrink.json"
 )
-
-
-@dataclass
-class _FakeCard:
-    object_id: str
-    ref: str
-    printed_name: str
-    zone: str
-    owner: str
-    controller: str
-    oracle_id: str = ""
-    annotations: dict[str, Any] = field(default_factory=dict)
-    counters: dict[str, int] = field(default_factory=dict)
-    marked_damage: int = 0
 
 
 @dataclass
@@ -127,21 +119,9 @@ class _FakePlayer:
         return self.zones["exile"]
 
 
-@dataclass
-class _FakeState:
-    players: dict[str, _FakePlayer] = field(default_factory=dict)
-    cards: dict[str, _FakeCard] = field(default_factory=dict)
-    battlefield: list[str] = field(default_factory=list)
-    graveyard: list[str] = field(default_factory=list)
-    hand: list[str] = field(default_factory=list)
-    exile: list[str] = field(default_factory=list)
-    turn_sequence: int = 1
-    events: list[dict[str, Any]] = field(default_factory=list)
-
-
-class _FakeSink:
+class _FakeSink(FakeEventSink):
     def __init__(self, state: _FakeState) -> None:
-        self.state = state
+        super().__init__(state)
         self.events: list[dict[str, Any]] = []
 
     def _log(
@@ -151,21 +131,9 @@ class _FakeSink:
         summary: str,
         details: dict[str, Any] | None = None,
     ) -> None:
-        entry = {
-            "actor": actor,
-            "event_type": event_type,
-            "summary": summary,
-            "details": dict(details or {}),
-        }
+        entry = {"actor": actor, "event_type": event_type, "summary": summary, "details": dict(details or {})}
         self.events.append(entry)
         self.state.events.append(entry)
-
-
-@dataclass
-class _FakeStackItem:
-    ref: str
-    controller: str
-    context: dict[str, Any] = field(default_factory=dict)
 
 
 def _add_card(

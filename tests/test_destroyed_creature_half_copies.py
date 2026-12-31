@@ -689,22 +689,15 @@ class VaultbornTyrantNativeTests(InheritedNativeFixture, unittest.TestCase):
     def test_source_death_copy_dependency_and_compiler_omission_fail_closed(self):
         from quorune.compiler import token_copy_templates
         from quorune.oracle_ir import compile_oracle_card
-        from quorune.rules.capabilities import CapabilityRegistry
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.linked_death_token_copy import SOURCE_DEATH_COPY_CAPABILITY
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
 
         record = self.db.lookup('Vaultborn Tyrant')
         self.assertEqual('exact', compile_oracle_card(record, capability_registry=self.registry).status)
         source = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         row = next(cap for cap in source['capabilities'] if cap['id'] == SOURCE_DEATH_COPY_CAPABILITY)
         row.update(status='blocked', blockers=['death-copy authority withdrawn'])
-        registry = CapabilityRegistry(source)
-        declarations = read_evidence_document(ROOT / 'platform/capability-evidence-declarations.json')
-        index = build_index(registry_value=source, declaration_source=declarations,
-                            discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+        registry = build_verified_capability_registry(source)
         withdrawn = compile_oracle_card(record, capability_registry=registry)
         self.assertNotEqual('exact', withdrawn.status)
         self.assertTrue(any(SOURCE_DEATH_COPY_CAPABILITY in blocker

@@ -2,9 +2,7 @@
 
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
 
-from quorune import native_rules
 from quorune.activation_x import bind_activation_target_cardinality
 from quorune.entry_x_amount_model import EntryXAmountSpec, resolve_entry_x_for_occurrence
 from quorune.mana_spending_model import ManaSpendingMode, ManaSpendingPolicy

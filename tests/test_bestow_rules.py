@@ -1,11 +1,10 @@
 from __future__ import annotations
 
-from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
 
-from common import ROOT, keep_all, make_session, load_fixture_decks
+from common import keep_all, make_session, load_fixture_decks
 from quorune.bestow import BestowError, FixedManaBestowSpec, VariableManaBestowSpec
 from quorune.card_programs import compile_card_program
 from quorune.carddb import CardDatabase
@@ -21,23 +20,21 @@ from quorune.model import CardInstance
 from quorune.oracle_ir import compile_oracle_card, register_generated_programs
 from quorune.continuous_effect_model import ContinuousObjectIdentity
 from quorune.phasing import commit_untap_phasing, phase_out_permanent, plan_untap_phasing
-from quorune.record import authoritative_state_hash, checkpoint_envelope, replay_record
+from quorune.record import authoritative_state_hash, checkpoint_envelope
 from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
+from fixture_db_support import build_fixture_card_database
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from card_setup_support import make_default_test_session
+from engine_advance_support import (
+    reset_session_checkpoint_and_logs,
+    resolve_top_stack_item,
+    set_phase_step,
+)
 
 
 def focused_database(directory: str) -> CardDatabase:
-    path = Path(directory) / "bestow.sqlite3"
-    build_fixture_database(
-        [
-            ROOT / "tests" / "fixtures" / "scryfall-exact-lists.json",
-            ROOT / "tests" / "fixtures" / "bestow-cards.json",
-        ],
-        path,
-    )
-    return CardDatabase(path)
+    return build_fixture_card_database(directory, "bestow.sqlite3", ('scryfall-exact-lists.json', 'bestow-cards.json'))
 
 
 class FixedManaBestowCompilerTests(unittest.TestCase):
@@ -214,10 +211,9 @@ class FixedManaBestowRuntimeTests(unittest.TestCase):
     tearDownClass = native_database_teardown()
 
     def session(self, seed: int, *records):
-        session = make_session(
-            self.db,
-            self.mishra,
-            self.zimone,
+        session = make_default_test_session(
+            self,
+            make_session_fn=make_session,
             players=4,
             seed=seed,
             auto_pass_empty=False,
@@ -248,9 +244,9 @@ class FixedManaBestowRuntimeTests(unittest.TestCase):
             zone_timestamp=engine.state.event_sequence + 1,
             known_to=["B"] if zone == "hand" else list(engine.seats),
         )
-        engine.state.cards[card.object_id] = card
-        engine.state.players["B"].zones[zone].append(card.object_id)
-        return card
+        from tests.engine_card_fixture_support import place_zone_card
+
+        return place_zone_card(engine.state, card, seat="B", strict=True)
 
     @staticmethod
     def add_target(engine) -> CardInstance:
@@ -269,18 +265,9 @@ class FixedManaBestowRuntimeTests(unittest.TestCase):
     def prepare_main(engine) -> None:
         engine.permissions.invalidate_current()
         engine.state.pending_decision = None
-        engine.state.active_player = "B"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'B')
         engine.state.stack.clear()
         engine.state.priority_player = "B"
-
-    @staticmethod
-    def resolve_top(engine) -> None:
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine._prepare_stack_resolution()
 
     def cast_bestow(self, engine, card: CardInstance, target: CardInstance) -> None:
         self.prepare_main(engine)
@@ -310,7 +297,7 @@ class FixedManaBestowRuntimeTests(unittest.TestCase):
         dryad = self.add_card(engine, "Leafcrown Dryad")
         target = self.add_target(engine)
         self.cast_bestow(engine, dryad, target)
-        self.resolve_top(engine)
+        resolve_top_stack_item(engine)
         self.assertEqual(target.object_id, dryad.attached_to)
         self.assertEqual(
             {"enchantment"},
@@ -362,7 +349,7 @@ class FixedManaBestowRuntimeTests(unittest.TestCase):
         target = self.add_target(engine)
         self.cast_bestow(engine, dryad, target)
         engine.move_card(target.object_id, "graveyard")
-        self.resolve_top(engine)
+        resolve_top_stack_item(engine)
         self.assertEqual("battlefield", dryad.zone)
         self.assertIsNone(dryad.attached_to)
         self.assertIn(
@@ -376,7 +363,7 @@ class FixedManaBestowRuntimeTests(unittest.TestCase):
         dryad = self.add_card(engine, "Leafcrown Dryad")
         target = self.add_target(engine)
         self.cast_bestow(engine, dryad, target)
-        self.resolve_top(engine)
+        resolve_top_stack_item(engine)
         engine.move_card(target.object_id, "graveyard")
         self.assertIsNone(dryad.attached_to)
         types = engine._type_parts(
@@ -406,7 +393,7 @@ class FixedManaBestowRuntimeTests(unittest.TestCase):
         aura = self.add_card(engine, "Leafcrown Dryad")
         body = self.add_target(engine)
         self.cast_bestow(engine, aura, body)
-        self.resolve_top(engine)
+        resolve_top_stack_item(engine)
         parent = ContinuousObjectIdentity(body.object_id, body.logical_object_id)
         child = ContinuousObjectIdentity(aura.object_id, aura.logical_object_id)
         phase_out_permanent(engine, parent, actor="B", reason="phase out enchanted creature")
@@ -433,7 +420,7 @@ class FixedManaBestowRuntimeTests(unittest.TestCase):
                 aura = self.add_card(engine, "Leafcrown Dryad")
                 body = self.add_target(engine)
                 self.cast_bestow(engine, aura, body)
-                self.resolve_top(engine)
+                resolve_top_stack_item(engine)
                 identity = ContinuousObjectIdentity(aura.object_id, aura.logical_object_id)
                 self.assertEqual(aura.ref, phase_out_permanent(
                     engine, identity, actor="B", reason="direct Aura phase-out"
@@ -494,7 +481,7 @@ class FixedManaBestowRuntimeTests(unittest.TestCase):
         self.assertEqual(original.context["cast_option_effects"], copy.context["cast_option_effects"])
         self.assertIsNot(original.context["cast_option_effects"], copy.context["cast_option_effects"])
         self.assertEqual("bestow_prepare", copy.context["cast_option_effects"][0]["op"])
-        self.resolve_top(engine)
+        resolve_top_stack_item(engine)
         token = engine.state.cards[copy.card_object_id]
         self.assertTrue(token.is_token)
         self.assertEqual(("battlefield", "A", target.object_id),
@@ -507,7 +494,7 @@ class FixedManaBestowRuntimeTests(unittest.TestCase):
         self.assertEqual([target.ref], original.targets)
         self.assertFalse(original.context["targets_revalidated"])
         engine.move_card(target.object_id, "graveyard")
-        self.resolve_top(engine)
+        resolve_top_stack_item(engine)
         for permanent in (spell, token):
             self.assertEqual("battlefield", permanent.zone)
             self.assertIsNone(permanent.attached_to)
@@ -531,13 +518,13 @@ class FixedManaBestowRuntimeTests(unittest.TestCase):
             reason="redirect copied bestowed Aura"
         )
         engine.move_card(redirected.object_id, "graveyard")
-        self.resolve_top(engine)
+        resolve_top_stack_item(engine)
         token = engine.state.cards[copy.card_object_id]
         self.assertEqual(("battlefield", None, True), (token.zone, token.attached_to, token.is_token))
         self.assertNotIn("bestowed", token.annotations)
         self.assertIn("creature", engine._type_parts(engine._effective_card_data(token)["type_line"])[0])
         self.assertEqual([target.ref], original.targets)
-        self.resolve_top(engine)
+        resolve_top_stack_item(engine)
         self.assertEqual(target.object_id, spell.attached_to)
         self.assertIs(True, spell.annotations.get("bestowed"))
         self.assertEqual(3, engine._numeric_stat(target.object_id, "power"))
@@ -571,7 +558,7 @@ class FixedManaBestowRuntimeTests(unittest.TestCase):
             self.assertEqual([], item.targets)
         engine.move_card(body.object_id, "graveyard")
         for item in (copy, original):
-            self.resolve_top(engine)
+            resolve_top_stack_item(engine)
             permanent = engine.state.cards[item.card_object_id]
             self.assertEqual(("battlefield", item is copy), (permanent.zone, permanent.is_token))
             self.assertIsNone(permanent.attached_to)
@@ -606,7 +593,7 @@ class FixedManaBestowRuntimeTests(unittest.TestCase):
         dryad = self.add_card(engine, "Leafcrown Dryad")
         target = self.add_target(engine)
         self.cast_bestow(engine, dryad, target)
-        self.resolve_top(engine)
+        resolve_top_stack_item(engine)
         self.assert_bestow_replay(session, dryad)
 
     def assert_bestow_replay(self, session, dryad):
@@ -619,15 +606,11 @@ class FixedManaBestowRuntimeTests(unittest.TestCase):
         engine.state.pending_decision = None
         engine.state.priority_player = None
         engine.state.priority_passes = []
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
         engine.state.started = True
         engine._grant_priority("D")
         engine.pump()
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         result = session.act(
             "pilot:D",
             {

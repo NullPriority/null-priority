@@ -199,19 +199,12 @@ class ActivationPaidCreatureSubtypeTests(InheritedNativeFixture, unittest.TestCa
                 self.test_actual_frog_payment_uses_last_battlefield_type_before_replay()
 
     def test_verified_withdrawal_retains_independent_paid_statistics(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from capability_evidence_support import build_verified_capability_registry
 
         raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == CAPABILITY).update(
             status="blocked", blockers=["Paid activation subtype authority withdrawn"])
-        registry = CapabilityRegistry(raw)
-        declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
-        evidence = build_index(registry_value=raw, declaration_source=declarations,
-                               discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(evidence, registry=registry))
+        registry = build_verified_capability_registry(raw)
         for name in (*NAMES, "Greater Good", "Elite Vanguard"):
             result, _ = register_card(self.db, registry, name)
             self.assertEqual(name not in NAMES, result["strict_capability_ready"], result["blockers"])

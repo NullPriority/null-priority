@@ -66,9 +66,9 @@ def _token_index(source: str, expected_sha: str):
 
 
 def resolve_saved_deck_card(database: CardDatabase, entry: DeckEntry) -> CardRecord | None:
-    from _quorune_rules_native import resolve_saved_deck_card as resolve_native
+    from quorune.native_rules import native
 
-    return resolve_native(database, entry, normalize_card_name(entry.name))
+    return native.resolve_saved_deck_card(database, entry, normalize_card_name(entry.name))
 
 
 async def bind_saved_artwork_tokens(
@@ -108,17 +108,17 @@ async def bind_saved_artwork_tokens(
 
 
 def saved_deck_artwork_faces(database: CardDatabase, entries: Sequence[DeckEntry]) -> list[dict]:
-    from _quorune_rules_native import saved_deck_artwork_faces as artwork_faces_native
+    from quorune.native_rules import native
 
-    return artwork_faces_native(database, entries, normalize_card_name)
+    return native.saved_deck_artwork_faces(database, entries, normalize_card_name)
 
 
 def project_saved_token_oracles(
     database: CardDatabase, entries: Sequence[DeckEntry], published: list[dict],
 ) -> None:
-    from _quorune_rules_native import project_saved_token_oracles as project_tokens_native
+    from quorune.native_rules import native
 
-    project_tokens_native(database, entries, published, normalize_card_name)
+    native.project_saved_token_oracles(database, entries, published, normalize_card_name)
 
 
 def _deck_token_links(database: CardDatabase, names: tuple[str, ...], bulk_dir: Path | None):

@@ -26,13 +26,12 @@ class StateTriggerCompilerTests(unittest.TestCase):
 
     def test_verified_state_or_sacrifice_owner_withdrawal_keeps_unrelated_draw(self):
         from copy import deepcopy
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from scripts.update_capability_evidence import discover_tests
         raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json');decl=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json');known=set(discover_tests(ROOT).values())
         for cap in ('trigger.state.fixed_public_condition','trigger.source.fixed_maintenance','zone.change.destination_replacement'):
-            changed=deepcopy(raw);next(r for r in changed['capabilities'] if r['id']==cap).update(status='blocked',blockers=['state trigger owner withdrawn']);registry=CapabilityRegistry(changed);index=build_index(registry_value=changed,declaration_source=decl,discovered_test_ids=known);registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+            changed=deepcopy(raw);next(r for r in changed['capabilities'] if r['id']==cap).update(status='blocked',blockers=['state trigger owner withdrawn']);registry = build_verified_capability_registry(changed, declaration_source=decl, discovered_test_ids=known)
             self.assertNotEqual('exact',compile_oracle_card(query_record('When you control no artifacts, sacrifice this creature.'),capability_registry=registry).status)
             self.assertEqual('exact',compile_oracle_card(replace(query_record('Draw a card.'),type_line='Sorcery'),capability_registry=registry).status)
 
@@ -41,6 +40,74 @@ class StateTriggerCompilerTests(unittest.TestCase):
         def witness():self.assertEqual('exact',compile_oracle_card(query_record('When you control no artifacts, sacrifice this creature.'),capability_registry=load_default_capability_registry()).status)
         witness()
         with patch('quorune.compiler.state_trigger_nodes.public_state_trigger_node',return_value=None),self.assertRaises(AssertionError):witness()
+
+    def test_latent_enchantment_state_triggers_compile_with_exact_animation_effect(self):
+        from quorune.resolution_characteristic_model import (
+            INDEFINITE_SOURCE_ANIMATION_CAPABILITY,
+            INDEFINITE_SOURCE_ANIMATION_VERSION,
+        )
+        from quorune.state_trigger_model import (
+            ANY_PLAYER_EMPTY_HAND_VERSION,
+            OPPONENT_CREATURE_POWER_VERSION,
+            PublicStateTriggerSpec,
+        )
+
+        registry = load_default_capability_registry()
+        cases = (
+            (
+                "When an opponent controls a creature with power 4 or greater, "
+                "if this permanent is an enchantment, it becomes a 4/4 Beast creature.",
+                OPPONENT_CREATURE_POWER_VERSION,
+                "opponent-creature-power-state-animation-v1",
+                ("Beast",),
+            ),
+            (
+                "When a player has no cards in hand, "
+                "if this permanent is an enchantment, it becomes a 4/4 Crocodile creature.",
+                ANY_PLAYER_EMPTY_HAND_VERSION,
+                "empty-hand-state-animation-v1",
+                ("Crocodile",),
+            ),
+        )
+        for text, expected_version, expected_template, expected_subtype in cases:
+            with self.subTest(template=expected_template):
+                record = replace(query_record(text), type_line="Enchantment")
+                ir = compile_oracle_card(record, capability_registry=registry)
+                self.assertEqual("exact", ir.status, ir.material_residuals)
+                node = ir.faces[0].nodes[0]
+                self.assertEqual("state.condition", node.event)
+                self.assertEqual(expected_template, node.template_id)
+                self.assertIn("trigger.state.fixed_public_condition", node.capability_dependencies)
+                self.assertIn(INDEFINITE_SOURCE_ANIMATION_CAPABILITY, node.capability_dependencies)
+                spec = PublicStateTriggerSpec.from_condition(node.event_condition)
+                self.assertEqual(expected_version, spec.schema_version)
+                if expected_version == OPPONENT_CREATURE_POWER_VERSION:
+                    self.assertIsNone(spec.condition)
+                    self.assertEqual(4, spec.opponent_power_at_least)
+                else:
+                    self.assertIsNotNone(spec.condition)
+                    self.assertIsNone(spec.opponent_power_at_least)
+                effect, = node.effects
+                self.assertEqual(INDEFINITE_SOURCE_ANIMATION_VERSION, effect["schema_version"])
+                self.assertEqual("$source.zone_object", effect["card"])
+                self.assertEqual(
+                    list(expected_subtype),
+                    effect["characteristics"]["settings"]["creature_subtypes"],
+                )
+
+                # Non-enchantment source must NOT compile this latent enchantment state trigger.
+                wrong_type = replace(record, type_line="Creature — Beast")
+                self.assertNotEqual("exact", compile_oracle_card(wrong_type, capability_registry=registry).status)
+
+        # Negative variants remain residual.
+        for bad_text in (
+            "When you control a creature with power 4 or greater, if this permanent is an enchantment, it becomes a 4/4 Beast creature.",
+            "When an opponent controls a creature with power 4 or greater, it becomes a 4/4 Beast creature.",
+            "When a player has no cards in hand, if this permanent is an enchantment, draw a card.",
+        ):
+            with self.subTest(bad_text=bad_text):
+                bad_record = replace(query_record(bad_text), type_line="Enchantment")
+                self.assertNotEqual("exact", compile_oracle_card(bad_record, capability_registry=registry).status)
 
 class PublicStateTriggerNativeTests(fixtures.StateTriggerFixture,unittest.TestCase):
 
@@ -838,3 +905,580 @@ class OrderedUpkeepPowerResultsTests(actions.InheritedNativeFixture, unittest.Te
                     game.state.cards[card.object_id].counters.get("+1/+1", 0) for card in (member, ally, enemy)
                 ])
                 self.replay(game, load=True)
+
+
+class LatentEnchantmentStateTriggerNativeTests(actions.InheritedNativeFixture, unittest.TestCase):
+    HIDDEN_PREDATORS = {
+        "oracle_id": "3b143227-f373-4403-b246-ee1c9a0dc85a",
+        "name": "Hidden Predators",
+        "mana_cost": "{G}",
+        "cmc": 1.0,
+        "type_line": "Enchantment",
+        "oracle_text": (
+            "When an opponent controls a creature with power 4 or greater, "
+            "if this permanent is an enchantment, it becomes a 4/4 Beast creature."
+        ),
+        "power": None,
+        "toughness": None,
+        "loyalty": None,
+        "defense": None,
+        "colors": ["G"],
+        "color_identity": ["G"],
+        "keywords": [],
+        "produced_mana": [],
+        "layout": "normal",
+        "released_at": "1998-10-12",
+        "faces": [],
+    }
+    VEILED_CROCODILE = {
+        "oracle_id": "bdc3ff35-f8d8-477d-b042-94a9f8ed7243",
+        "name": "Veiled Crocodile",
+        "mana_cost": "{2}{U}",
+        "cmc": 3.0,
+        "type_line": "Enchantment",
+        "oracle_text": (
+            "When a player has no cards in hand, "
+            "if this permanent is an enchantment, it becomes a 4/4 Crocodile creature."
+        ),
+        "power": None,
+        "toughness": None,
+        "loyalty": None,
+        "defense": None,
+        "colors": ["U"],
+        "color_identity": ["U"],
+        "keywords": [],
+        "produced_mana": [],
+        "layout": "normal",
+        "released_at": "1998-10-12",
+        "faces": [],
+    }
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        base = json.loads((ROOT / "tests/fixtures/bound-effect-program-cards.json").read_bytes())
+        commander = "Generic Bound Commander"
+        basics = "Generic Bound Plains"
+        keep = [row for row in base["cards"] if row["name"] in {commander, basics}]
+        legalities = keep[0]["legalities"]
+
+        def creature(index, name, power):
+            return {
+                **keep[0],
+                "oracle_id": f"00000000-0000-4000-8000-{926100 + index:012d}",
+                "name": name,
+                "mana_cost": "{3}{G}",
+                "cmc": 4.0,
+                "type_line": "Creature — Beast",
+                "oracle_text": "",
+                "power": str(power),
+                "toughness": str(power),
+                "colors": ["G"],
+                "color_identity": ["G"],
+                "keywords": [],
+                "faces": [],
+            }
+
+        cards = [
+            *keep,
+            {**cls.HIDDEN_PREDATORS, "legalities": legalities},
+            {**cls.VEILED_CROCODILE, "legalities": legalities},
+            creature(1, "Test Power 3 Creature", 3),
+            creature(2, "Test Power 4 Creature", 4),
+        ]
+        fixture = folder / "latent-enchantment-state-triggers.json"
+        fixture.write_text(json.dumps({**base, "cards": cards, "rulings": []}), encoding="utf-8")
+        path = folder / "latent-enchantment-state-triggers.sqlite3"
+        build_fixture_database([fixture], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Latent state triggers", [
+            DeckEntry(commander, 1, "commander"), DeckEntry(basics, 30),
+        ], [commander])
+
+    def test_hidden_predators_runtime_controls_animation_persistence_and_replay(self):
+        from quorune.rules.state_triggers import state_trigger_available
+
+        game = self.session(926101)
+        engine = game.engine
+        source = self.add(engine, "Hidden Predators")
+        self.assert_closed(game, source)
+        self.prepare(game)
+
+        def check_state():
+            engine.state.pending_decision = None
+            engine.turn_priority.grant_priority("A")
+            engine.pump()
+
+        # Negative: controller's own power-4 creature and opponent's power-3 creature do not trigger.
+        self.add(engine, "Test Power 4 Creature", seat="A", ref="own-power-4")
+        self.add(engine, "Test Power 3 Creature", seat="B", ref="opp-power-3")
+        check_state()
+        self.assertEqual(0, self.trigger_count(game, source))
+
+        # Positive: opponent's power-4 creature triggers Hidden Predators.
+        opp_four = self.add(engine, "Test Power 4 Creature", seat="B", ref="opp-power-4")
+        check_state()
+        self.assertEqual(1, self.trigger_count(game, source))
+        self.checkpoint(game)
+        self.assertIsNone(self.resolve(game))
+
+        animated = game.state.cards[source.object_id]
+        self.assertEqual(({"creature"}, {"beast"}), engine._effective_type_parts(animated)[:2])
+        self.assertEqual((4, 4), (engine._numeric_stat(source.object_id, "power"),
+                                  engine._numeric_stat(source.object_id, "toughness")))
+
+        # No longer an enchantment, so state trigger cannot fire again.
+        program = next(
+            p for p in engine.semantics.programs_for_oracle(source.oracle_id)
+            if p.event == "state.condition"
+        )
+        self.assertFalse(state_trigger_available(engine, animated, program))
+
+        # Animation persists even after the opponent's power-4 creature leaves.
+        engine.move_card(opp_four.object_id, "graveyard", log=False)
+        check_state()
+        self.assertEqual(0, self.trigger_count(game, source))
+        still = game.state.cards[source.object_id]
+        self.assertEqual(({"creature"}, {"beast"}), engine._effective_type_parts(still)[:2])
+        self.assertEqual((4, 4), (engine._numeric_stat(source.object_id, "power"),
+                                  engine._numeric_stat(source.object_id, "toughness")))
+        self.checkpoint(game)
+        before = authoritative_state_hash(game.state)
+        game = self.replay(game, load=True)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        replayed = game.state.cards[source.object_id]
+        self.assertEqual(({"creature"}, {"beast"}), game.engine._effective_type_parts(replayed)[:2])
+
+    def test_veiled_crocodile_runtime_controls_animation_persistence_and_replay(self):
+        from quorune.rules.state_triggers import state_trigger_available
+
+        game = self.session(926102)
+        engine = game.engine
+        source = self.add(engine, "Veiled Crocodile")
+        self.assert_closed(game, source)
+        self.prepare(game)
+
+        def check_state():
+            engine.state.pending_decision = None
+            engine.turn_priority.grant_priority("A")
+            engine.pump()
+
+        # Negative: every player has at least one card in hand.
+        self.assertTrue(all(player.zones["hand"] for player in game.state.players.values()))
+        check_state()
+        self.assertEqual(0, self.trigger_count(game, source))
+
+        # Positive: opponent B's hand becomes empty -> triggers Veiled Crocodile.
+        moved = list(game.state.players["B"].zones["hand"])
+        for oid in moved:
+            engine.move_card(oid, "library", log=False)
+        self.assertEqual([], game.state.players["B"].zones["hand"])
+        check_state()
+        self.assertEqual(1, self.trigger_count(game, source))
+        self.checkpoint(game)
+        self.assertIsNone(self.resolve(game))
+
+        animated = game.state.cards[source.object_id]
+        self.assertEqual(({"creature"}, {"crocodile"}), engine._effective_type_parts(animated)[:2])
+        self.assertEqual((4, 4), (engine._numeric_stat(source.object_id, "power"),
+                                  engine._numeric_stat(source.object_id, "toughness")))
+
+
+        # No longer an enchantment, so state trigger cannot fire again.
+        program = next(
+            p for p in engine.semantics.programs_for_oracle(source.oracle_id)
+            if p.event == "state.condition"
+        )
+        self.assertFalse(state_trigger_available(engine, animated, program))
+
+        # Animation persists even after opponent B has a card in hand again.
+        engine.move_card(moved[0], "hand", log=False)
+        check_state()
+        self.assertEqual(0, self.trigger_count(game, source))
+        still = game.state.cards[source.object_id]
+        self.assertEqual(({"creature"}, {"crocodile"}), engine._effective_type_parts(still)[:2])
+        self.assertEqual((4, 4), (engine._numeric_stat(source.object_id, "power"),
+                                  engine._numeric_stat(source.object_id, "toughness")))
+        self.checkpoint(game)
+        before = authoritative_state_hash(game.state)
+        game = self.replay(game, load=True)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        replayed = game.state.cards[source.object_id]
+        self.assertEqual(({"creature"}, {"crocodile"}), game.engine._effective_type_parts(replayed)[:2])
+
+    @staticmethod
+    def _strip_enchantment(engine, source):
+        from quorune.continuous_effect_model import (
+            ContinuousEffect,
+            ContinuousEffectDuration,
+            ContinuousEffectOrigin,
+            ContinuousObjectIdentity,
+            ContinuousOperation,
+            Layer,
+        )
+        from quorune.object_predicate import ObjectQuerySpec
+
+        card = engine.state.cards[source.object_id]
+        ts = engine._next_zone_timestamp()
+        engine.state.continuous_effects.append(
+            ContinuousEffect(
+                effect_id=f"test:strip-enchantment:{source.object_id}:{ts}",
+                source_id=source.object_id,
+                layer=Layer.TYPE,
+                sublayer="4",
+                timestamp=ts,
+                operations=(ContinuousOperation("set_types", ("Artifact",), field="card_types"),),
+                origin=ContinuousEffectOrigin.RESOLUTION,
+                duration=ContinuousEffectDuration.ZONE_OBJECT,
+                applies=ObjectQuerySpec(zones=("battlefield",)),
+                locked_objects=(ContinuousObjectIdentity(card.object_id, card.logical_object_id),),
+            )
+        )
+
+    def test_hidden_predators_cr6034_rechecks_enchantment_on_resolution(self):
+        # Negative: loses enchantment type while trigger is on the stack -> removed on resolution.
+        game = self.session(926103)
+        engine = game.engine
+        source = self.add(engine, "Hidden Predators")
+        self.assert_closed(game, source)
+        self.prepare(game)
+        self.add(engine, "Test Power 4 Creature", seat="B", ref="opp-power-4-neg")
+        engine.state.pending_decision = None
+        engine.turn_priority.grant_priority("A")
+        engine.pump()
+        self.assertEqual(1, self.trigger_count(game, source))
+        self._strip_enchantment(engine, source)
+        self.assertEqual(({"artifact"}, set()), engine._effective_type_parts(game.state.cards[source.object_id])[:2])
+        self.assertIsNone(self.resolve(game))
+        self.assertTrue(any(
+            event.code == "stack.trigger.removed"
+            and event.details.get("reason") == "intervening_condition_false"
+            for event in game.state.events
+        ))
+        self.assertEqual(({"artifact"}, set()), engine._effective_type_parts(game.state.cards[source.object_id])[:2])
+
+        # Positive: stays an enchantment even after opponent's 4/4 leaves -> still animates on resolution.
+        game = self.session(926104)
+        engine = game.engine
+        source = self.add(engine, "Hidden Predators")
+        self.assert_closed(game, source)
+        self.prepare(game)
+        opp_four = self.add(engine, "Test Power 4 Creature", seat="B", ref="opp-power-4-pos")
+        engine.state.pending_decision = None
+        engine.turn_priority.grant_priority("A")
+        engine.pump()
+        self.assertEqual(1, self.trigger_count(game, source))
+        engine.move_card(opp_four.object_id, "graveyard", log=False)
+        self.assertIsNone(self.resolve(game))
+        animated = game.state.cards[source.object_id]
+        self.assertEqual(({"creature"}, {"beast"}), engine._effective_type_parts(animated)[:2])
+        self.assertEqual((4, 4), (engine._numeric_stat(source.object_id, "power"),
+                                  engine._numeric_stat(source.object_id, "toughness")))
+
+    def test_veiled_crocodile_cr6034_rechecks_enchantment_on_resolution(self):
+        # Negative: loses enchantment type while trigger is on the stack -> removed on resolution.
+        game = self.session(926105)
+        engine = game.engine
+        source = self.add(engine, "Veiled Crocodile")
+        self.assert_closed(game, source)
+        self.prepare(game)
+        for oid in list(game.state.players["B"].zones["hand"]):
+            engine.move_card(oid, "library", log=False)
+        engine.state.pending_decision = None
+        engine.turn_priority.grant_priority("A")
+        engine.pump()
+        self.assertEqual(1, self.trigger_count(game, source))
+        self._strip_enchantment(engine, source)
+        self.assertIsNone(self.resolve(game))
+        self.assertTrue(any(
+            event.code == "stack.trigger.removed"
+            and event.details.get("reason") == "intervening_condition_false"
+            for event in game.state.events
+        ))
+        self.assertEqual(({"artifact"}, set()), engine._effective_type_parts(game.state.cards[source.object_id])[:2])
+
+        # Positive: stays an enchantment even after opponent B gets a card back -> still animates on resolution.
+        game = self.session(926106)
+        engine = game.engine
+        source = self.add(engine, "Veiled Crocodile")
+        self.assert_closed(game, source)
+        self.prepare(game)
+        moved = list(game.state.players["B"].zones["hand"])
+        for oid in moved:
+            engine.move_card(oid, "library", log=False)
+        engine.state.pending_decision = None
+        engine.turn_priority.grant_priority("A")
+        engine.pump()
+        self.assertEqual(1, self.trigger_count(game, source))
+        engine.move_card(moved[0], "hand", log=False)
+        self.assertIsNone(self.resolve(game))
+        animated = game.state.cards[source.object_id]
+        self.assertEqual(({"creature"}, {"crocodile"}), engine._effective_type_parts(animated)[:2])
+        self.assertEqual((4, 4), (engine._numeric_stat(source.object_id, "power"),
+                                  engine._numeric_stat(source.object_id, "toughness")))
+
+
+class LifeLatentEnchantmentStateTriggerNativeTests(actions.InheritedNativeFixture, unittest.TestCase):
+    LURKING_JACKALS = {
+        "oracle_id": "e9e5e17a-95fc-41b7-af4f-aec4802960a0",
+        "name": "Lurking Jackals",
+        "mana_cost": "{B}",
+        "cmc": 1.0,
+        "type_line": "Enchantment",
+        "oracle_text": (
+            "When an opponent has 10 or less life, "
+            "if this permanent is an enchantment, it becomes a 3/2 Jackal creature."
+        ),
+        "power": None,
+        "toughness": None,
+        "loyalty": None,
+        "defense": None,
+        "colors": ["B"],
+        "color_identity": ["B"],
+        "keywords": [],
+        "produced_mana": [],
+        "layout": "normal",
+        "released_at": "1999-06-07",
+        "faces": [],
+    }
+    OPAL_AVENGER = {
+        "oracle_id": "13a85c9f-f653-4d90-bea6-94022ee82527",
+        "name": "Opal Avenger",
+        "mana_cost": "{2}{W}",
+        "cmc": 3.0,
+        "type_line": "Enchantment",
+        "oracle_text": (
+            "When you have 10 or less life, "
+            "if this permanent is an enchantment, it becomes a 3/5 Soldier creature."
+        ),
+        "power": None,
+        "toughness": None,
+        "loyalty": None,
+        "defense": None,
+        "colors": ["W"],
+        "color_identity": ["W"],
+        "keywords": [],
+        "produced_mana": [],
+        "layout": "normal",
+        "released_at": "1999-02-15",
+        "faces": [],
+    }
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        base = json.loads((ROOT / "tests/fixtures/bound-effect-program-cards.json").read_bytes())
+        commander = "Generic Bound Commander"
+        basics = "Generic Bound Plains"
+        keep = [row for row in base["cards"] if row["name"] in {commander, basics}]
+        legalities = keep[0]["legalities"]
+        cards = [
+            *keep,
+            {**cls.LURKING_JACKALS, "legalities": legalities},
+            {**cls.OPAL_AVENGER, "legalities": legalities},
+        ]
+        fixture = folder / "life-latent-enchantment-state-triggers.json"
+        fixture.write_text(json.dumps({**base, "cards": cards, "rulings": []}), encoding="utf-8")
+        path = folder / "life-latent-enchantment-state-triggers.sqlite3"
+        build_fixture_database([fixture], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Life latent state triggers", [
+            DeckEntry(commander, 1, "commander"), DeckEntry(basics, 30),
+        ], [commander])
+
+    @staticmethod
+    def _strip_enchantment(engine, source):
+        from quorune.continuous_effect_model import (
+            ContinuousEffect,
+            ContinuousEffectDuration,
+            ContinuousEffectOrigin,
+            ContinuousObjectIdentity,
+            ContinuousOperation,
+            Layer,
+        )
+        from quorune.object_predicate import ObjectQuerySpec
+
+        card = engine.state.cards[source.object_id]
+        ts = engine._next_zone_timestamp()
+        engine.state.continuous_effects.append(
+            ContinuousEffect(
+                effect_id=f"test:strip-enchantment:{source.object_id}:{ts}",
+                source_id=source.object_id,
+                layer=Layer.TYPE,
+                sublayer="4",
+                timestamp=ts,
+                operations=(ContinuousOperation("set_types", ("Artifact",), field="card_types"),),
+                origin=ContinuousEffectOrigin.RESOLUTION,
+                duration=ContinuousEffectDuration.ZONE_OBJECT,
+                applies=ObjectQuerySpec(zones=("battlefield",)),
+                locked_objects=(ContinuousObjectIdentity(card.object_id, card.logical_object_id),),
+            )
+        )
+
+    @staticmethod
+    def _check_state(engine):
+        engine.state.pending_decision = None
+        engine.turn_priority.grant_priority("A")
+        engine.pump()
+
+    def test_life_latent_enchantment_compiler_contracts(self):
+        from quorune.resolution_characteristic_model import INDEFINITE_SOURCE_ANIMATION_CAPABILITY
+        from quorune.state_trigger_model import (
+            CONTROLLER_LIFE_AT_MOST_VERSION,
+            OPPONENT_LIFE_AT_MOST_VERSION,
+            PublicStateTriggerSpec,
+        )
+
+        cases = (
+            ("Lurking Jackals", OPPONENT_LIFE_AT_MOST_VERSION, "opponent-life-state-animation-v1", "Jackal", (3, 2)),
+            ("Opal Avenger", CONTROLLER_LIFE_AT_MOST_VERSION, "controller-life-state-animation-v1", "Soldier", (3, 5)),
+        )
+        for name, version, template, subtype, pt in cases:
+            with self.subTest(card=name):
+                ir = compile_oracle_card(self.db.lookup(name), capability_registry=self.registry)
+                self.assertEqual("exact", ir.status, ir.material_residuals)
+                node = ir.faces[0].nodes[0]
+                self.assertEqual("state.condition", node.event)
+                self.assertEqual(template, node.template_id)
+                self.assertIn("intervening_condition", node.runtime_coverage)
+                self.assertIn(INDEFINITE_SOURCE_ANIMATION_CAPABILITY, node.capability_dependencies)
+                spec = PublicStateTriggerSpec.from_condition(node.event_condition)
+                self.assertEqual(version, spec.schema_version)
+                self.assertEqual(10, spec.condition.amount)
+                settings = node.effects[0]["characteristics"]["settings"]
+                self.assertEqual([subtype], settings["creature_subtypes"])
+                self.assertEqual(pt, (settings["base_power"], settings["base_toughness"]))
+
+    def test_lurking_jackals_controls_persistence_cr6034_and_replay(self):
+        game = self.session(927101)
+        engine = game.engine
+        source = self.add(engine, "Lurking Jackals")
+        self.assert_closed(game, source)
+        self.prepare(game)
+
+        # Negative: opponent at 11 life and controller at 10 life do not trigger.
+        game.state.players["A"].life = 10
+        game.state.players["B"].life = 11
+        self._check_state(engine)
+        self.assertEqual(0, self.trigger_count(game, source))
+
+        # Positive: opponent B at 10 life triggers and resolves into 3/2 Jackal (not enchantment).
+        game.state.players["B"].life = 10
+        self._check_state(engine)
+        self.assertEqual(1, self.trigger_count(game, source))
+        self.checkpoint(game)
+        self.assertIsNone(self.resolve(game))
+        animated = game.state.cards[source.object_id]
+        self.assertEqual(({"creature"}, {"jackal"}), engine._effective_type_parts(animated)[:2])
+        self.assertEqual((3, 2), (engine._numeric_stat(source.object_id, "power"),
+                                  engine._numeric_stat(source.object_id, "toughness")))
+
+        # Persistence: opponent life going back to 20 does not revert it.
+        game.state.players["B"].life = 20
+        self._check_state(engine)
+        self.assertEqual(0, self.trigger_count(game, source))
+        self.assertEqual(({"creature"}, {"jackal"}), engine._effective_type_parts(game.state.cards[source.object_id])[:2])
+        self.checkpoint(game)
+        before = authoritative_state_hash(game.state)
+        game = self.replay(game, load=True)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+
+        # CR 603.4 negative: strip enchantment while trigger is stacked -> removed on resolution.
+        game = self.session(927102)
+        engine = game.engine
+        source = self.add(engine, "Lurking Jackals")
+        self.assert_closed(game, source)
+        self.prepare(game)
+        game.state.players["B"].life = 10
+        self._check_state(engine)
+        self.assertEqual(1, self.trigger_count(game, source))
+        self._strip_enchantment(engine, source)
+        self.assertIsNone(self.resolve(game))
+        self.assertTrue(any(
+            event.code == "stack.trigger.removed"
+            and event.details.get("reason") == "intervening_condition_false"
+            for event in game.state.events
+        ))
+        self.assertEqual(({"artifact"}, set()), engine._effective_type_parts(game.state.cards[source.object_id])[:2])
+
+        # CR 603.4 positive: opponent heals to 20 while source stays an enchantment -> still animates.
+        game = self.session(927103)
+        engine = game.engine
+        source = self.add(engine, "Lurking Jackals")
+        self.assert_closed(game, source)
+        self.prepare(game)
+        game.state.players["B"].life = 10
+        self._check_state(engine)
+        self.assertEqual(1, self.trigger_count(game, source))
+        game.state.players["B"].life = 20
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(({"creature"}, {"jackal"}), engine._effective_type_parts(game.state.cards[source.object_id])[:2])
+
+    def test_opal_avenger_controls_persistence_cr6034_and_replay(self):
+        game = self.session(927201)
+        engine = game.engine
+        source = self.add(engine, "Opal Avenger")
+        self.assert_closed(game, source)
+        self.prepare(game)
+
+        # Negative: controller at 11 life and opponent at 10 life do not trigger.
+        game.state.players["A"].life = 11
+        game.state.players["B"].life = 10
+        self._check_state(engine)
+        self.assertEqual(0, self.trigger_count(game, source))
+
+        # Positive: controller A at 10 life triggers and resolves into 3/5 Soldier (not enchantment).
+        game.state.players["A"].life = 10
+        self._check_state(engine)
+        self.assertEqual(1, self.trigger_count(game, source))
+        self.checkpoint(game)
+        self.assertIsNone(self.resolve(game))
+        animated = game.state.cards[source.object_id]
+        self.assertEqual(({"creature"}, {"soldier"}), engine._effective_type_parts(animated)[:2])
+        self.assertEqual((3, 5), (engine._numeric_stat(source.object_id, "power"),
+                                  engine._numeric_stat(source.object_id, "toughness")))
+
+        # Persistence: controller life going back to 20 does not revert it.
+        game.state.players["A"].life = 20
+        self._check_state(engine)
+        self.assertEqual(0, self.trigger_count(game, source))
+        self.assertEqual(({"creature"}, {"soldier"}), engine._effective_type_parts(game.state.cards[source.object_id])[:2])
+        self.checkpoint(game)
+        before = authoritative_state_hash(game.state)
+        game = self.replay(game, load=True)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+
+        # CR 603.4 negative: strip enchantment while trigger is stacked -> removed on resolution.
+        game = self.session(927202)
+        engine = game.engine
+        source = self.add(engine, "Opal Avenger")
+        self.assert_closed(game, source)
+        self.prepare(game)
+        game.state.players["A"].life = 10
+        self._check_state(engine)
+        self.assertEqual(1, self.trigger_count(game, source))
+        self._strip_enchantment(engine, source)
+        self.assertIsNone(self.resolve(game))
+        self.assertTrue(any(
+            event.code == "stack.trigger.removed"
+            and event.details.get("reason") == "intervening_condition_false"
+            for event in game.state.events
+        ))
+        self.assertEqual(({"artifact"}, set()), engine._effective_type_parts(game.state.cards[source.object_id])[:2])
+
+        # CR 603.4 positive: controller heals to 20 while source stays an enchantment -> still animates.
+        game = self.session(927203)
+        engine = game.engine
+        source = self.add(engine, "Opal Avenger")
+        self.assert_closed(game, source)
+        self.prepare(game)
+        game.state.players["A"].life = 10
+        self._check_state(engine)
+        self.assertEqual(1, self.trigger_count(game, source))
+        game.state.players["A"].life = 20
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(({"creature"}, {"soldier"}), engine._effective_type_parts(game.state.cards[source.object_id])[:2])

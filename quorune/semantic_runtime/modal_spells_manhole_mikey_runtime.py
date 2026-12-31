@@ -16,6 +16,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
 
+from ..target_predicates import battlefield_creature_refs_from_zone
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 from ..characteristic_evaluation import type_parts
 
 # ---------------------------------------------------------------------------
@@ -84,28 +86,26 @@ P2_B5_40_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 
 
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
+from .state_access import current_turn_sequence as _current_turn_sequence
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
+from .effect_source_binding import resolve_item_controller_source_and_turn as shared_resolve_item_controller_source_and_turn
 
 
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
+from .card_lookup import card_by_object_id_or_ref as _card_by_object_id_or_ref
 
 
-from .semantic_runtime_helpers_01 import shared_effective_card_data_0d486ff2 as _effective_card_data
+from .card_type_queries import effective_card_data as _effective_card_data
 
 
 def _card_types(host_or_query: Any, card: Any) -> set[str]:
     if card is None:
         return set()
-    data = _effective_card_data(host_or_query, card)
-    type_line = str(data.get("type_line") or getattr(card, "type_line", "") or "")
-    types, _subtypes, _supertypes = type_parts(type_line)
-    return set(types)
+    tl = str(_effective_card_data(host_or_query, card).get("type_line") or getattr(card, "type_line", "") or "")
+    return set(type_parts(tl)[0]) if tl else set()
 
 
 def _card_is_creature(host_or_query: Any, card: Any) -> bool:
@@ -117,55 +117,39 @@ def _card_is_creature_or_land(host_or_query: Any, card: Any) -> bool:
     return "creature" in types or "land" in types
 
 
-from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
+from .event_logging import log_sink_event as _log_event
 
 
 def _move_card_to_zone(sink: Any, card: Any, dest_zone: str, controller: str) -> None:
     """Move ``card`` to ``dest_zone`` under ``controller`` using ZoneTransitionOwner when available."""
-    state = _resolve_state(sink)
-    oid = str(getattr(card, "object_id", ""))
-    old_zone = str(getattr(card, "zone", "") or "")
-    old_controller = str(getattr(card, "controller", None) or controller)
-
-    if callable(getattr(sink, "move_card", None)):
-        from ..rules.zone_transitions import ZoneTransitionOwner
-
-        owner_helper = ZoneTransitionOwner(sink)
-        owner_helper.move_card(oid, dest_zone, controller=controller)
+    if card is None:
         return
-
-    players = getattr(state, "players", {}) or {}
-    if old_zone and old_controller in players:
-        src_zone = players[old_controller].zones.get(old_zone, [])
-        if oid in src_zone:
-            src_zone.remove(oid)
-    elif old_zone:
-        for p in players.values():
-            src_zone = p.zones.get(old_zone, [])
-            if oid in src_zone:
-                src_zone.remove(oid)
-                break
-    dest_player = players.get(controller)
-    if dest_player is not None:
-        dest_player.zones.setdefault(dest_zone, []).append(oid)
-    card.zone = dest_zone
-    card.controller = controller
-    if dest_zone != "battlefield":
-        card.tapped = False
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return
+    dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
+            object_id=oid,
+            destination=dest_zone,
+            controller=controller or None,
+            tapped=False if dest_zone != "battlefield" else None,
+        ),
+    )
 
 
 def _draw_one_card(sink: Any, seat: str) -> str | None:
     state = _resolve_state(sink)
-    player = getattr(state, "players", {}).get(seat)
+    player = (getattr(state, "players", None) or {}).get(seat)
     if player is None:
         return None
     library = player.zones.get("library", [])
     if not library:
         return None
     hand = player.zones.setdefault("hand", [])
-    cards = getattr(state, "cards", {}) or {}
     oid = library.pop(0)
-    card = cards.get(oid)
+    card = (getattr(state, "cards", None) or {}).get(oid)
     if card is not None:
         card.zone = "hand"
         card.controller = seat
@@ -182,15 +166,9 @@ def _draw_one_card(sink: Any, seat: str) -> str | None:
 
 def legal_creatures_on_battlefield(host_or_query: Any) -> tuple[str, ...]:
     """Return sorted refs of all creatures currently on any battlefield."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs: list[str] = []
-    for player in getattr(state, "players", {}).values():
-        for oid in player.zones.get("battlefield", ()):
-            card = cards.get(oid)
-            if card is not None and _card_is_creature(host_or_query, card):
-                refs.append(str(card.ref))
-    return tuple(sorted(set(refs)))
+    return battlefield_creature_refs_from_zone(
+        host_or_query, is_creature_fn=_card_is_creature,
+    )
 
 
 def legal_creatures_controlled_by(host_or_query: Any, seat: str) -> tuple[str, ...]:
@@ -222,8 +200,9 @@ def legal_hand_card_refs(host_or_query: Any, seat: str) -> tuple[str, ...]:
     refs: list[str] = []
     for oid in player.zones.get("hand", ()):
         card = cards.get(oid)
-        if card is not None:
-            refs.append(str(card.ref))
+        if card is None:
+            continue
+        refs.append(str(card.ref))
     return tuple(sorted(set(refs)))
 
 
@@ -237,7 +216,9 @@ def legal_graveyard_creature_or_land_refs(host_or_query: Any, seat: str) -> tupl
     refs: list[str] = []
     for oid in player.zones.get("graveyard", ()):
         card = cards.get(oid)
-        if card is not None and _card_is_creature_or_land(host_or_query, card):
+        if card is None:
+            continue
+        if _card_is_creature_or_land(host_or_query, card):
             refs.append(str(card.ref))
     return tuple(sorted(set(refs)))
 
@@ -313,12 +294,9 @@ def bind_p2_b5_40_effect(
     op = str(raw_effect.get("op") or "")
     if op not in P2_B5_40_OPS:
         return None
-    controller = str(getattr(item, "controller", "") or raw_effect.get("player") or "")
-    source_oid = str(getattr(item, "source_object_id", "") or "")
-    state = _resolve_state(host)
-    source_card = (getattr(state, "cards", None) or {}).get(source_oid)
-    source_ref = str(getattr(source_card, "ref", "") or raw_effect.get("source_ref") or source_oid)
-    turn_seq = _current_turn_sequence(host)
+    controller, _source_oid, _source_card, source_ref, turn_seq = shared_resolve_item_controller_source_and_turn(
+        host, item, raw_effect, resolve_state_fn=_resolve_state, turn_seq_fn=_current_turn_sequence
+    )
 
     if op == MANHOLE_MISSILE_OP:
         return {

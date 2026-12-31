@@ -35,6 +35,25 @@ class DocumentationPolicyTests(unittest.TestCase):
         failures = MODULE.validate(ROOT)
         self.assertEqual([], failures, "\n".join(failures))
 
+    def test_only_the_root_ai_declaration_uses_external_metadata(self) -> None:
+        policy = MODULE.load_policy()
+        with tempfile.TemporaryDirectory() as raw:
+            root = Path(raw).resolve()
+            path = root / "AI-DECLARATION.md"
+            valid = '---\nversion: "0.1.2"\nlevel: auto\n---\n\n## Notes\n\nAI writes tests.\n'
+            path.write_text(valid, encoding="utf-8")
+            self.assertIn(path, MODULE.discover_documents(root, policy))
+            self.assertEqual([], MODULE.root_document_failures(root, [path], policy))
+            self.assertEqual([], MODULE.metadata_failures(root, [path], policy))
+            nested = root / "docs" / path.name
+            nested.parent.mkdir()
+            nested.write_text(valid, encoding="utf-8")
+            self.assertIn("missing metadata", MODULE.metadata_failures(root, [nested], policy)[0])
+            for old, new in (("0.1.2", "0.1"), ("auto", "unknown"), ("## Notes", "## Other"), ("AI writes tests.", "")):
+                with self.subTest(old=old):
+                    path.write_text(valid.replace(old, new), encoding="utf-8")
+                    self.assertTrue(MODULE.metadata_failures(root, [path], policy))
+
     def test_missing_metadata_is_rejected(self) -> None:
         policy = MODULE.load_policy()
         with tempfile.TemporaryDirectory() as raw:

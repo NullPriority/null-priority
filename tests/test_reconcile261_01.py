@@ -3,7 +3,6 @@ import json
 import unittest
 from types import SimpleNamespace
 
-from common import ROOT
 from quorune.model import CardInstance, StackItem
 from quorune.selection.target_query import target_snapshot
 from quorune.selection.targeting import TargetSelectionOwnerMixin

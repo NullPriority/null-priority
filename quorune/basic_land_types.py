@@ -2,10 +2,9 @@ from __future__ import annotations
 
 """Shared land subtype vocabulary and the all-nonbasic definition."""
 
-from collections.abc import Mapping
 from dataclasses import dataclass
 
-import _quorune_rules_native as _native_codecs
+from .native_rules import native as _native_codecs
 
 
 BASIC_LAND_MANA=dict(zip('plains island swamp mountain forest'.split(),'WUBRG',strict=True))

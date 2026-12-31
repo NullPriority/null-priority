@@ -19,7 +19,6 @@ from quorune.card_programs.binding import bind_card_program_runtime, bind_semant
 from quorune.compiler.counter_removal_templates import (
     all_counter_removal_effect_template, all_named_source_counter_removal_effect_template,
 )
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card, register_generated_programs
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
@@ -35,6 +34,7 @@ from scripts.build_test_database import build_fixture_database
 import test_attachment_followup_bindings as controls
 import test_bound_effect_programs as compiler_controls
 from native_database_fixture import native_database_teardown
+from fixture_db_support import attach_fixture_db_deck
 
 FIXTURE = ROOT / 'tests/fixtures/target-all-counter-variants-cards.json'
 CANDIDATES = ("Hapatra's Mark", 'Purging Stormbrood // Absorb Essence')
@@ -361,12 +361,7 @@ class HexingSquelcherNativeTests(InheritedNativeFixture, unittest.TestCase):
             fixtures.append(source)
         path = work / "hexing.sqlite3"
         build_fixture_database(fixtures, path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Quoted static life Ward", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+        attach_fixture_db_deck(cls, path, 'Quoted static life Ward')
 
     def act(self, game, seat, command, *, accepted=True):
         before = authoritative_state_hash(game.state)

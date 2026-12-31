@@ -15,6 +15,7 @@ from ..fixed_damage_set_model import (
     PlayerDamageGroup,
     PlayerDamageRelation,
     TargetPlayerDamageGroup,
+    nonwhite_creature_query,
 )
 from ..object_predicate import ObjectQuerySpec, PermanentStatePredicateSpec
 from ..rules.source_references import SourceReferenceSpec
@@ -27,6 +28,7 @@ from .fixed_all_damage_prevention import (
     fixed_all_damage_prevention_specs,
 )
 from .effect_template_result import EffectTemplate
+from .descriptor_template_common import descriptor_envelope
 
 
 def off_turn_cast_damage_node(*, node_id, line, material_line, span, capability_registry, capability_profile, residuals):
@@ -38,20 +40,24 @@ def off_turn_cast_damage_node(*, node_id, line, material_line, span, capability_
     from ..rules.spell_cast_events import (
         OFF_TURN_CAST_DAMAGE_DEPENDENCIES, OFF_TURN_CAST_DAMAGE_TEMPLATE, off_turn_cast_condition, off_turn_cast_damage_effect,
     )
-    from .dependency_gate import explicit_capabilities_gate
-    from .ir_model import OracleNode, append_residual
+    from .gated_node import build_gated_triggered_node
 
-    gate = explicit_capabilities_gate(OFF_TURN_CAST_DAMAGE_DEPENDENCIES, capability_registry=capability_registry,
-                                    capability_profile=capability_profile)
-    blocked = gate.blocked_residuals(residuals, text=line, span=span,
+    return build_gated_triggered_node(
+        node_id=node_id,
+        line=line,
+        span=span,
+        dependencies=OFF_TURN_CAST_DAMAGE_DEPENDENCIES,
+        capability_registry=capability_registry,
+        capability_profile=capability_profile,
+        residuals=residuals,
+        event="spell.cast",
         reason="Off-turn caster damage needs the committed cast and original source damage",
-    )
-    closure = gate.closure
-    return OracleNode(node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
-        event="spell.cast", event_condition=off_turn_cast_condition(), effects=(off_turn_cast_damage_effect(),),
-        lowerable=True, exact=not blocked, residual_ids=blocked, template_id=OFF_TURN_CAST_DAMAGE_TEMPLATE,
+        template_id=OFF_TURN_CAST_DAMAGE_TEMPLATE,
+        event_condition=off_turn_cast_condition(),
+        effects=(off_turn_cast_damage_effect(),),
         mechanics=("cr-120-damage", "cr-603-handling-triggered-abilities", "trigger-event-normalized-spell-cast"),
-        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE, "intervening_condition"), **gate.node_capabilities(),)
+        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE, "intervening_condition"),
+    )
 
 
 def off_turn_cast_draw_node(*, node_id, line, material_line, span, capability_registry, capability_profile, residuals):
@@ -62,26 +68,23 @@ def off_turn_cast_draw_node(*, node_id, line, material_line, span, capability_re
     from ..rules.spell_cast_events import (
         OFF_TURN_CAST_DRAW_DEPENDENCIES, OFF_TURN_CAST_DRAW_TEMPLATE, off_turn_cast_condition, off_turn_cast_draw_effect,
     )
-    from .dependency_gate import explicit_capabilities_gate
-    from .ir_model import OracleNode, append_residual
+    from .gated_node import build_gated_triggered_node
 
-    gate = explicit_capabilities_gate(
-        OFF_TURN_CAST_DRAW_DEPENDENCIES,
+    return build_gated_triggered_node(
+        node_id=node_id,
+        line=line,
+        span=span,
+        dependencies=OFF_TURN_CAST_DRAW_DEPENDENCIES,
         capability_registry=capability_registry,
         capability_profile=capability_profile,
-    )
-    blocked = gate.blocked_residuals(
-        residuals, text=line, span=span,
+        residuals=residuals,
+        event="spell.cast",
         reason="Off-turn caster draw needs the committed cast and intervening-if recheck",
-    )
-    closure = gate.closure
-    return OracleNode(
-        node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
-        event="spell.cast", event_condition=off_turn_cast_condition(), effects=(off_turn_cast_draw_effect(),),
-        lowerable=True, exact=not blocked, residual_ids=blocked, template_id=OFF_TURN_CAST_DRAW_TEMPLATE,
+        template_id=OFF_TURN_CAST_DRAW_TEMPLATE,
+        event_condition=off_turn_cast_condition(),
+        effects=(off_turn_cast_draw_effect(),),
         mechanics=("cr-121-drawing-a-card", "cr-603-handling-triggered-abilities", "trigger-event-normalized-spell-cast"),
         runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE, "intervening_condition"),
-        **gate.node_capabilities(),
     )
 
 
@@ -108,7 +111,8 @@ def fixed_damage_dealt_life_template(text, *, source_name, source_is_permanent):
 
 
 def fixed_excess_permanent_treasure_template(text, *, source_name):
-    from _quorune_rules_native import DamageEventBindings
+    from ..native_rules import native as _native_rules_mod
+    DamageEventBindings = _native_rules_mod.DamageEventBindings
     from ..excess_damage import PERMANENT_EXCESS_TREASURE_FIELD, PERMANENT_EXCESS_TREASURE_TEMPLATE
 
     material = " ".join(text.split())
@@ -240,6 +244,11 @@ _REDIRECT_TO_SOURCE = re.compile(
     r"^All damage that would be dealt to you"
     r"(?P<permanents> and other permanents you control)? is dealt to "
     r"this (?:creature|permanent) instead\.?$",
+    re.IGNORECASE,
+)
+_UNTAPPED_REDIRECT_TO_SOURCE = re.compile(
+    r"As long as this creature is untapped, all damage that would be dealt to you "
+    r"by (?P<source>artifacts|unblocked creatures) is dealt to this creature instead\.",
     re.IGNORECASE,
 )
 
@@ -690,16 +699,8 @@ def _compound_public_mass_damage_spec(
     return FixedDamageSetSpec((group, second)), False, False
 
 
-def _fixed_mass_damage_spec(
-    recipient_text: str,
-) -> tuple[FixedDamageSetSpec, bool, bool] | None:
-    normalized = " ".join(recipient_text.casefold().split())
-    normalized_quote = normalized.replace("’", "'")
-    if normalized_quote == "each creature and planeswalker you don't control":
-        normalized = "each creature and planeswalker your opponents control"
-    elif normalized_quote == "each opponent and each planeswalker you don't control":
-        normalized = "each opponent and each planeswalker they control"
-    exact: dict[str, tuple[object, ...]] = {
+def _exact_mass_damage_groups() -> dict[str, tuple[object, ...]]:
+    return {
         "each creature": (_permanent_group(types_all=("creature",)),),
         "each attacking creature and each blocking creature": (
             _permanent_group(types_all=("creature",), state_predicate=PermanentStatePredicateSpec(attacking=True)),
@@ -733,122 +734,134 @@ def _fixed_mass_damage_spec(
         ),
         "each opponent and each creature they control": (
             PlayerDamageGroup(PlayerDamageRelation.OPPONENTS),
-            _permanent_group(
-                types_all=("creature",),
-                controller_relation=PermanentControllerRelation.OPPONENTS,
-            ),
+            _permanent_group(types_all=("creature",), controller_relation=PermanentControllerRelation.OPPONENTS),
         ),
         "each opponent and each creature your opponents control": (
             PlayerDamageGroup(PlayerDamageRelation.OPPONENTS),
-            _permanent_group(
-                types_all=("creature",),
-                controller_relation=PermanentControllerRelation.OPPONENTS,
-            ),
+            _permanent_group(types_all=("creature",), controller_relation=PermanentControllerRelation.OPPONENTS),
         ),
         "each opponent and each planeswalker they control": (
             PlayerDamageGroup(PlayerDamageRelation.OPPONENTS),
-            _permanent_group(
-                types_all=("planeswalker",),
-                controller_relation=PermanentControllerRelation.OPPONENTS,
-            ),
+            _permanent_group(types_all=("planeswalker",), controller_relation=PermanentControllerRelation.OPPONENTS),
         ),
         "each opponent and each creature and planeswalker they control": (
             PlayerDamageGroup(PlayerDamageRelation.OPPONENTS),
-            _permanent_group(
-                types_any=("creature", "planeswalker"),
-                controller_relation=PermanentControllerRelation.OPPONENTS,
-            ),
+            _permanent_group(types_any=("creature", "planeswalker"),
+                             controller_relation=PermanentControllerRelation.OPPONENTS),
         ),
         "each opponent and each creature and each planeswalker they control": (
             PlayerDamageGroup(PlayerDamageRelation.OPPONENTS),
-            _permanent_group(
-                types_any=("creature", "planeswalker"),
-                controller_relation=PermanentControllerRelation.OPPONENTS,
-            ),
+            _permanent_group(types_any=("creature", "planeswalker"),
+                             controller_relation=PermanentControllerRelation.OPPONENTS),
         ),
         "each creature opponents control": (
-            _permanent_group(
-                types_all=("creature",),
-                controller_relation=PermanentControllerRelation.OPPONENTS,
-            ),
+            _permanent_group(types_all=("creature",), controller_relation=PermanentControllerRelation.OPPONENTS),
         ),
         "each creature your opponents control": (
-            _permanent_group(
-                types_all=("creature",),
-                controller_relation=PermanentControllerRelation.OPPONENTS,
-            ),
+            _permanent_group(types_all=("creature",), controller_relation=PermanentControllerRelation.OPPONENTS),
         ),
         "each creature and planeswalker your opponents control": (
+            _permanent_group(types_any=("creature", "planeswalker"),
+                             controller_relation=PermanentControllerRelation.OPPONENTS),
+        ),
+        "each creature with flying": (_permanent_group(types_all=("creature",), keywords_all=("flying",)),),
+        "each nonartifact creature": (_permanent_group(types_all=("creature",), excluded_types=("artifact",)),),
+        "each nontoken creature": (_permanent_group(types_all=("creature",), token=False),),
+        "each creature with shadow": (_permanent_group(types_all=("creature",), keywords_all=("shadow",)),),
+    }
+
+
+def _target_player_and_controlled_mass_damage_spec(
+    normalized: str,
+) -> tuple[FixedDamageSetSpec, bool, bool] | None:
+    target_and_controlled = re.fullmatch(
+        r"target (?P<who>player|opponent) and each (?P<body>.+?) (?:they control|that player controls)",
+        normalized,
+    )
+    if target_and_controlled is None:
+        return None
+    is_opponent = target_and_controlled.group("who") == "opponent"
+    body = target_and_controlled.group("body")
+    player_group = TargetPlayerDamageGroup(
+        target="$target.0",
+        allow_controller=not is_opponent,
+    )
+    if body in {"creature and planeswalker", "creature and each planeswalker"}:
+        perm_groups = (
             _permanent_group(
                 types_any=("creature", "planeswalker"),
-                controller_relation=PermanentControllerRelation.OPPONENTS,
+                controller_relation=PermanentControllerRelation.TARGET_PLAYER,
+                target_controller="$target.0",
             ),
-        ),
-        "each creature with flying": (
-            _permanent_group(
-                types_all=("creature",), keywords_all=("flying",)
-            ),
-        ),
-        "each nonartifact creature": (
-            _permanent_group(
-                types_all=("creature",), excluded_types=("artifact",)
-            ),
-        ),
-        "each nontoken creature": (
-            _permanent_group(types_all=("creature",), token=False),
-        ),
-        "each creature with shadow": (
-            _permanent_group(
-                types_all=("creature",), keywords_all=("shadow",)
-            ),
-        ),
-    }
+        )
+    else:
+        spec = direct_permanent_target_spec(f"target {body}")
+        perm_groups = (
+            _damage_groups_from_target_spec(
+                spec,
+                controller_relation=PermanentControllerRelation.TARGET_PLAYER,
+                target_controller="$target.0",
+            )
+            if spec is not None
+            else None
+        )
+    if perm_groups is None:
+        return None
+    return FixedDamageSetSpec((player_group, *perm_groups)), is_opponent, not is_opponent
+
+
+def _colored_creature_mass_damage_spec(
+    normalized: str,
+) -> tuple[FixedDamageSetSpec, bool, bool] | None:
+    color_match = re.fullmatch(
+        r"each (?P<colors>white|blue|black|red|green)"
+        r"(?: and/or (?P<second>white|blue|black|red|green))? creature",
+        normalized,
+    )
+    if color_match is None:
+        return None
+    colors = tuple(
+        _COLOR_WORDS[value]
+        for value in (
+            color_match.group("colors"),
+            color_match.group("second"),
+        )
+        if value is not None
+    )
+    if len(colors) != len(set(colors)):
+        return None
+    return (
+        FixedDamageSetSpec((_permanent_group(types_all=("creature",), colors_any=colors),)),
+        False,
+        False,
+    )
+
+
+def _fixed_mass_damage_spec(
+    recipient_text: str,
+) -> tuple[FixedDamageSetSpec, bool, bool] | None:
+    normalized = " ".join(recipient_text.casefold().split())
+    normalized_quote = normalized.replace("’", "'")
+    if normalized_quote == "each creature and planeswalker you don't control":
+        normalized = "each creature and planeswalker your opponents control"
+    elif normalized_quote == "each opponent and each planeswalker you don't control":
+        normalized = "each opponent and each planeswalker they control"
+    exact = _exact_mass_damage_groups()
     if normalized in exact:
         return FixedDamageSetSpec(exact[normalized]), False, False
     compound = _compound_public_mass_damage_spec(normalized)
     if compound is not None:
         return compound
-    target_and_controlled = re.fullmatch(
-        r"target (?P<who>player|opponent) and each (?P<body>.+?) (?:they control|that player controls)",
-        normalized,
-    )
+    target_and_controlled = _target_player_and_controlled_mass_damage_spec(normalized)
     if target_and_controlled is not None:
-        is_opponent = target_and_controlled.group("who") == "opponent"
-        body = target_and_controlled.group("body")
-        player_group = TargetPlayerDamageGroup(
-            target="$target.0",
-            allow_controller=not is_opponent,
-        )
-        if body in {"creature and planeswalker", "creature and each planeswalker"}:
-            perm_groups = (
-                _permanent_group(
-                    types_any=("creature", "planeswalker"),
-                    controller_relation=PermanentControllerRelation.TARGET_PLAYER,
-                    target_controller="$target.0",
-                ),
-            )
-        else:
-            spec = direct_permanent_target_spec(f"target {body}")
-            perm_groups = (
-                _damage_groups_from_target_spec(
-                    spec,
-                    controller_relation=PermanentControllerRelation.TARGET_PLAYER,
-                    target_controller="$target.0",
-                )
-                if spec is not None
-                else None
-            )
-        if perm_groups is not None:
-            return FixedDamageSetSpec((player_group, *perm_groups)), is_opponent, not is_opponent
+        return target_and_controlled
     if normalized == "each creature target opponent controls":
         return (
             FixedDamageSetSpec(
                 (
                     _permanent_group(
                         types_all=("creature",),
-                        controller_relation=(
-                            PermanentControllerRelation.TARGET_PLAYER
-                        ),
+                        controller_relation=PermanentControllerRelation.TARGET_PLAYER,
                         target_controller="$target.0",
                     ),
                 )
@@ -856,33 +869,9 @@ def _fixed_mass_damage_spec(
             True,
             False,
         )
-    color_match = re.fullmatch(
-        r"each (?P<colors>white|blue|black|red|green)"
-        r"(?: and/or (?P<second>white|blue|black|red|green))? creature",
-        normalized,
-    )
-    if color_match is not None:
-        colors = tuple(
-            _COLOR_WORDS[value]
-            for value in (
-                color_match.group("colors"),
-                color_match.group("second"),
-            )
-            if value is not None
-        )
-        if len(colors) != len(set(colors)):
-            return None
-        return (
-            FixedDamageSetSpec(
-                (
-                    _permanent_group(
-                        types_all=("creature",), colors_any=colors
-                    ),
-                )
-            ),
-            False,
-            False,
-        )
+    colored = _colored_creature_mass_damage_spec(normalized)
+    if colored is not None:
+        return colored
     return _public_fixed_mass_damage_spec(normalized)
 
 
@@ -907,6 +896,24 @@ def _fixed_damage_instruction_template(
             recipient=FixedDamageRecipient.OPTIONAL_CREATURE_OR_PLANESWALKER,
             source_kind=source_kind,
         )
+    if recipient_text == "each nonwhite creature":
+        if amount != 3:
+            return None
+        return FixedMassDamageEffectTemplate(
+            amount=amount,
+            spec=FixedDamageSetSpec((PermanentDamageGroup(nonwhite_creature_query()),)),
+            source_kind=source_kind,
+        )
+    if recipient_text == "each nonlegendary creature":
+        creatures = ObjectQuerySpec(
+            zones=("battlefield",), types_all=("creature",), excluded_supertypes=("legendary",),
+        )
+        return FixedMassDamageEffectTemplate(
+            amount=amount, spec=FixedDamageSetSpec((PermanentDamageGroup(creatures),)), source_kind=source_kind,
+        )
+    # One batch has one amount. An unequal second share needs a different contract.
+    if recipient_text == f"each opponent and {amount} damage to each creature your opponents control":
+        recipient_text = "each opponent and each creature your opponents control"
     fixed_set = _fixed_mass_damage_spec(recipient_text)
     if fixed_set is not None:
         spec, target_opponent, target_player = fixed_set
@@ -959,7 +966,8 @@ def fixed_damage_effect_template(
     )
     if source is None:
         return None
-    from _quorune_rules_native import OutcomeTemplates
+    from ..native_rules import native as _native_rules_mod
+    OutcomeTemplates = _native_rules_mod.OutcomeTemplates
     from ..rules.source_references import source_self_permanent_type
 
     source_kind = OutcomeTemplates.fixed_damage_source_kind(source.group("source"))
@@ -1136,7 +1144,8 @@ def _target_condition(
 def _additive_damage_handler(
     text: str,
 ) -> tuple[str, dict[str, Any], str] | None:
-    from _quorune_rules_native import native_source_counter_damage_descriptor
+    from ..native_rules import native as _native_rules_mod
+    native_source_counter_damage_descriptor = _native_rules_mod.native_source_counter_damage_descriptor
     from ..counter_names import normalized_counter_name
 
     if counter := native_source_counter_damage_descriptor(text, re, normalized_counter_name):
@@ -1275,28 +1284,65 @@ def linked_player_damage_quantity_template(text):
 
 def _static_redirect_to_source_handler(normalized):
     redirection = _REDIRECT_TO_SOURCE.fullmatch(normalized)
-    if redirection is not None:
-        target_kinds = ["player"]
-        if redirection.group("permanents"):
-            target_kinds.append("permanent")
-        return (
-            "damage-redirection-static-to-source-v1",
-            {
-                "handler_id": "replacement.damage.redirect-to-source.v1",
-                "schema_version": 1,
-                "event": "damage",
-                "condition": {
-                    "source_controller_relation": "any",
-                    "target_controller_relation": "source_controller",
-                    "target_kinds": target_kinds,
-                    "source_types_all": [],
-                    "target_types_all": [],
-                    "combat": None,
-                },
-                "modification": {"destination": "source"},
+    target_kinds = ["player"]
+    template = "damage-redirection-static-to-source-v1"
+    source_types = []
+    if redirection is None:
+        untapped = _UNTAPPED_REDIRECT_TO_SOURCE.fullmatch(normalized)
+        if untapped is None:
+            return None
+        template = "damage-redirection-static-untapped-source-v1"
+        source_types = ["artifact"] if untapped["source"].casefold() == "artifacts" else ["creature", "unblocked"]
+    elif redirection.group("permanents"):
+        target_kinds.append("permanent")
+    return (
+        template,
+        descriptor_envelope(
+            "replacement.damage.redirect-to-source.v1",
+            "damage",
+            condition={
+                "source_controller_relation": "any",
+                "target_controller_relation": "source_controller",
+                "target_kinds": target_kinds,
+                "source_types_all": source_types,
+                "target_types_all": [],
+                "combat": None,
+                **({"redirector_untapped": True} if source_types else {}),
             },
-            "damage.redirection.static_to_source",
-        )
+            modification={"destination": "source"},
+        ),
+        "damage.redirection.static_to_source",
+    )
+
+
+def fixed_recipient_prevention_template(text, *, card_types, subtypes):
+    """Bind equipped and self prevention only to the corresponding printed permanent."""
+    if (not text.casefold().startswith("if a source would deal ") or "class" in subtypes
+            or "instant" in card_types or "sorcery" in card_types):
+        return None
+    recipient = re.fullmatch(
+        r"If a source would deal (?:damage to equipped creature, prevent (?P<fixed>[1-9][0-9]*) of that damage|"
+        r"(?P<threshold>[1-9][0-9]*) or less damage to this creature, prevent that damage)\.",
+        text, re.I,
+    )
+    if recipient is None:
+        return None
+    from ..semantic_runtime.damage_replacements import (
+        EQUIPPED_PREVENTION_DEPENDENCIES, EQUIPPED_PREVENTION_HANDLER, SELF_THRESHOLD_PREVENTION_HANDLER,
+        fixed_recipient_prevention_descriptor,
+    )
+
+    if recipient["fixed"]:
+        if "artifact" not in card_types or "equipment" not in subtypes:
+            return None
+        return ("fixed-prevention-equipped-creature-v4",
+                fixed_recipient_prevention_descriptor(EQUIPPED_PREVENTION_HANDLER, int(recipient["fixed"])),
+                EQUIPPED_PREVENTION_DEPENDENCIES)
+    if "creature" not in card_types:
+        return None
+    return ("fixed-prevention-self-threshold-v4",
+            fixed_recipient_prevention_descriptor(SELF_THRESHOLD_PREVENTION_HANDLER, int(recipient["threshold"])),
+            "damage.prevention.static_fixed")
 
 
 def _special_static_prevention_handler(normalized):
@@ -1367,7 +1413,8 @@ def static_damage_handler(
 
     if qualified := _red_power_floor(normalized, card_name) or source_qualified_double_template(normalized):
         return qualified
-    from _quorune_rules_native import SourceQualifiedDamageDouble
+    from ..native_rules import native as _native_rules_mod
+    SourceQualifiedDamageDouble = _native_rules_mod.SourceQualifiedDamageDouble
 
     if SourceQualifiedDamageDouble.attached_combat_match(normalized):
         from ..semantic_runtime.damage_replacements import (
@@ -1422,11 +1469,10 @@ def static_damage_handler(
     ):
         return (
             "damage-prevention-fixed-all-scopes-static-v1",
-            {
-                "handler_id": "prevention.damage.all.v1",
-                "schema_version": 1,
-                "event": "damage",
-                "condition": {
+            descriptor_envelope(
+                "prevention.damage.all.v1",
+                "damage",
+                condition={
                     "scopes": [
                         {
                             "damage_kind": spec.damage_kind,
@@ -1447,8 +1493,8 @@ def static_damage_handler(
                         for spec in all_prevention
                     ]
                 },
-                "modification": {"amount": "all"},
-            },
+                modification={"amount": "all"},
+            ),
             "damage.prevention.persistent_amount",
         )
     match = _DAMAGE_QUANTITY_REPLACEMENT.fullmatch(normalized)
@@ -1486,11 +1532,10 @@ def static_damage_handler(
     damage_kind = match.group("damage_kind")
     return (
         template_id,
-        {
-            "handler_id": handler_id,
-            "schema_version": 1,
-            "event": "damage",
-            "condition": {
+        descriptor_envelope(
+            handler_id,
+            "damage",
+            condition={
                 "source_controller_relation": source_relation,
                 "target_controller_relation": target_relation,
                 "target_kinds": target_kinds,
@@ -1504,7 +1549,7 @@ def static_damage_handler(
                     else None
                 ),
             },
-            "modification": modification,
-        },
+            modification=modification,
+        ),
         capability,
     )

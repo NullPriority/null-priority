@@ -114,6 +114,7 @@
     "RECIPIENT_COUNTER_PLACED": null,
     "CREATURE_EXPLOITS": "creature.exploits",
     "SOURCE_EXPLOITS": "creature.exploits.self",
+    "CONTROLLER_WINS_CLASH": "clash.won",
     "PLAYER_SCRIED": "player.scried",
     "PLAYER_SURVEILLED": "player.surveilled",
     "PLAYER_WATERBENT": "player.waterbent",

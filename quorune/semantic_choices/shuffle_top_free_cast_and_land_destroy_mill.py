@@ -9,9 +9,7 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from ..replacement.immutable import FrozenMap
-from ..semantic_runtime.semantic_runtime_helpers_02 import (
-    shared_card_by_ref_fb1de3e9 as _card_by_ref,
-)
+from ..semantic_runtime.card_lookup import card_by_ref as _card_by_ref
 from ..semantic_runtime.shuffle_top_free_cast_and_land_destroy_mill import (
     DESTROY_THE_EVIDENCE_CAPABILITY,
     DESTROY_THE_EVIDENCE_HANDLER_ID,
@@ -36,13 +34,14 @@ from .model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    choice_source_binding,
+    intent_completion,
 )
-from .model import automatic_preparation, intent_completion
-from .semantic_choice_helpers_01 import (
+from .response_extraction import (
     shared_extract_single_ref_da9b516e as _extract_single_ref,
     shared_extract_str_01e289f5 as _extract_str,
 )
-from .model import choice_source_binding
 
 
 # ---------------------------------------------------------------------------
@@ -84,125 +83,40 @@ class UnexpectedResultsChoiceHandler:
     )
     capability_dependencies: tuple[str, ...] = (UNEXPECTED_RESULTS_CAPABILITY,)
 
-    def prepare(
-        self,
-        host_or_query: Any,
-        item: Any,
-        effect: Mapping[str, Any],
+    @staticmethod
+    def _build_auto_preparation(
+        reason: str,
+        *,
+        revealed_card_ref: str,
+        decision: str,
+        params: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller, source_ref = choice_source_binding(effect, item)
-        already_shuffled = bool(effect.get("already_shuffled", False))
-        shuffle_seed = str(effect.get("shuffle_seed") or "")
-        timing_ok = bool(effect.get("timing_ok", True))
-        has_legal_targets = bool(effect.get("has_legal_targets", True))
-        mandatory_additional_costs_paid = bool(
-            effect.get("mandatory_additional_costs_paid", True)
-        )
-        additional_costs = _parse_additional_costs(effect.get("additional_costs"))
-        alternative_cost = str(effect.get("alternative_cost") or "")
-        chosen_x = _parse_optional_int(effect.get("chosen_x"))
-        turn_seq = _parse_optional_int(effect.get("turn_sequence"))
-
-        if alternative_cost:
-            raise SemanticChoiceError(
-                f"{UNEXPECTED_RESULTS_NAME}: alternative costs such as "
-                f"{alternative_cost!r} cannot be paid when casting without paying mana cost"
-            )
-
-        revealed_ref = str(effect.get("revealed_card_ref") or "")
-        revealed_card = _card_by_ref(host_or_query, revealed_ref) if revealed_ref else None
-        if revealed_card is None:
-            revealed_card = top_library_card_for(host_or_query, controller)
-            if revealed_card is not None:
-                revealed_ref = str(getattr(revealed_card, "ref", "") or "")
-
-        if revealed_card is None:
-            return automatic_preparation(
-                reason="unexpected_results_empty_library",
-                intent=UnexpectedResultsIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    revealed_card_ref="",
-                    decision="empty_library",
-                    already_shuffled=already_shuffled,
-                    shuffle_seed=shuffle_seed,
-                    timing_ok=timing_ok,
-                    has_legal_targets=has_legal_targets,
-                    mandatory_additional_costs_paid=mandatory_additional_costs_paid,
-                    additional_costs=additional_costs,
-                    chosen_x=chosen_x,
-                    turn_sequence=turn_seq,
-                ),
-            )
-
-        revealed_is_land = is_land_card(host_or_query, revealed_card)
-        has_x = (not revealed_is_land) and card_has_x_in_mana_cost(
-            host_or_query, revealed_card
-        )
-        if has_x and chosen_x is not None and chosen_x != 0:
-            raise SemanticChoiceError(
-                f"{UNEXPECTED_RESULTS_NAME}: must choose 0 for {{X}} when casting "
-                "without paying its mana cost"
-            )
-
-        castable = (
-            (not revealed_is_land)
-            and timing_ok
-            and has_legal_targets
-            and mandatory_additional_costs_paid
+        return automatic_preparation(
+            reason=reason,
+            intent=UnexpectedResultsIntent(
+                controller=params["controller"],
+                source_ref=params["source_ref"],
+                revealed_card_ref=revealed_card_ref,
+                decision=decision,
+                already_shuffled=params["already_shuffled"],
+                shuffle_seed=params["shuffle_seed"],
+                timing_ok=params["timing_ok"],
+                has_legal_targets=params["has_legal_targets"],
+                mandatory_additional_costs_paid=params["mandatory_additional_costs_paid"],
+                additional_costs=params["additional_costs"],
+                chosen_x=params["chosen_x"],
+                turn_sequence=params["turn_sequence"],
+            ),
         )
 
-        # Explicit decision supplied.
-        if "decision" in effect and effect.get("decision") is not None:
-            decision = str(effect.get("decision") or "")
-            if revealed_is_land:
-                legal_values = ("put_onto_battlefield", "decline")
-            else:
-                legal_values = ("cast", "leave_on_top") if castable else ("leave_on_top",)
-            if decision not in legal_values:
-                raise SemanticChoiceError(
-                    f"{UNEXPECTED_RESULTS_NAME}: illegal decision {decision!r} "
-                    f"(expected one of {legal_values})"
-                )
-            return automatic_preparation(
-                reason="unexpected_results_explicit_decision",
-                intent=UnexpectedResultsIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    revealed_card_ref=revealed_ref,
-                    decision=decision,
-                    already_shuffled=already_shuffled,
-                    shuffle_seed=shuffle_seed,
-                    timing_ok=timing_ok,
-                    has_legal_targets=has_legal_targets,
-                    mandatory_additional_costs_paid=mandatory_additional_costs_paid,
-                    additional_costs=additional_costs,
-                    chosen_x=0 if has_x else chosen_x,
-                    turn_sequence=turn_seq,
-                ),
-            )
-
-        # Nonland that cannot be cast (no legal targets, timing restriction, or
-        # unpaid mandatory additional cost) remains on top of library.
-        if not revealed_is_land and not castable:
-            return automatic_preparation(
-                reason="unexpected_results_cannot_cast_revealed_card",
-                intent=UnexpectedResultsIntent(
-                    controller=controller,
-                    source_ref=source_ref,
-                    revealed_card_ref=revealed_ref,
-                    decision="leave_on_top",
-                    already_shuffled=already_shuffled,
-                    shuffle_seed=shuffle_seed,
-                    timing_ok=timing_ok,
-                    has_legal_targets=has_legal_targets,
-                    mandatory_additional_costs_paid=mandatory_additional_costs_paid,
-                    additional_costs=additional_costs,
-                    chosen_x=0 if has_x else chosen_x,
-                    turn_sequence=turn_seq,
-                ),
-            )
-
+    @staticmethod
+    def _build_decision_request(
+        *,
+        revealed_ref: str,
+        revealed_is_land: bool,
+        has_x: bool,
+        params: Mapping[str, Any],
+    ) -> SemanticChoicePreparation:
         if revealed_is_land:
             legal_values = ("put_onto_battlefield", "decline")
             phase = "land_decision"
@@ -221,20 +135,11 @@ class UnexpectedResultsChoiceHandler:
         continuation = {
             "op": UNEXPECTED_RESULTS_OP,
             "phase": phase,
-            "controller": controller,
-            "source_ref": source_ref,
             "revealed_card_ref": revealed_ref,
             "revealed_is_land": revealed_is_land,
             "legal_values": legal_values,
-            "already_shuffled": already_shuffled,
-            "shuffle_seed": shuffle_seed,
-            "timing_ok": timing_ok,
-            "has_legal_targets": has_legal_targets,
-            "mandatory_additional_costs_paid": mandatory_additional_costs_paid,
-            "additional_costs": additional_costs,
             "has_x": has_x,
-            "chosen_x": 0 if has_x else chosen_x,
-            "turn_sequence": turn_seq,
+            **params,
         }
         request = SemanticChoiceRequest(
             prompt=prompt,
@@ -245,7 +150,7 @@ class UnexpectedResultsChoiceHandler:
             ),
             public_context=FrozenMap(
                 {
-                    "controller": controller,
+                    "controller": params["controller"],
                     "revealed_card_ref": revealed_ref,
                     "revealed_is_land": revealed_is_land,
                     "phase": phase,
@@ -258,6 +163,102 @@ class UnexpectedResultsChoiceHandler:
         return SemanticChoicePreparation(
             request=request,
             continuation_effect=FrozenMap(continuation),
+        )
+
+    def prepare(
+        self,
+        host_or_query: Any,
+        item: Any,
+        effect: Mapping[str, Any],
+    ) -> SemanticChoicePreparation:
+        controller, source_ref = choice_source_binding(effect, item)
+        alternative_cost = str(effect.get("alternative_cost") or "")
+        if alternative_cost:
+            raise SemanticChoiceError(
+                f"{UNEXPECTED_RESULTS_NAME}: alternative costs such as "
+                f"{alternative_cost!r} cannot be paid when casting without paying mana cost"
+            )
+
+        params: dict[str, Any] = {
+            "controller": controller,
+            "source_ref": source_ref,
+            "already_shuffled": bool(effect.get("already_shuffled", False)),
+            "shuffle_seed": str(effect.get("shuffle_seed") or ""),
+            "timing_ok": bool(effect.get("timing_ok", True)),
+            "has_legal_targets": bool(effect.get("has_legal_targets", True)),
+            "mandatory_additional_costs_paid": bool(
+                effect.get("mandatory_additional_costs_paid", True)
+            ),
+            "additional_costs": _parse_additional_costs(effect.get("additional_costs")),
+            "chosen_x": _parse_optional_int(effect.get("chosen_x")),
+            "turn_sequence": _parse_optional_int(effect.get("turn_sequence")),
+        }
+
+        revealed_ref = str(effect.get("revealed_card_ref") or "")
+        revealed_card = _card_by_ref(host_or_query, revealed_ref) if revealed_ref else None
+        if revealed_card is None:
+            revealed_card = top_library_card_for(host_or_query, controller)
+            if revealed_card is not None:
+                revealed_ref = str(getattr(revealed_card, "ref", "") or "")
+
+        if revealed_card is None:
+            return self._build_auto_preparation(
+                "unexpected_results_empty_library",
+                revealed_card_ref="",
+                decision="empty_library",
+                params=params,
+            )
+
+        revealed_is_land = is_land_card(host_or_query, revealed_card)
+        has_x = (not revealed_is_land) and card_has_x_in_mana_cost(
+            host_or_query, revealed_card
+        )
+        if has_x and params["chosen_x"] is not None and params["chosen_x"] != 0:
+            raise SemanticChoiceError(
+                f"{UNEXPECTED_RESULTS_NAME}: must choose 0 for {{X}} when casting "
+                "without paying its mana cost"
+            )
+        if has_x:
+            params["chosen_x"] = 0
+
+        castable = (
+            (not revealed_is_land)
+            and params["timing_ok"]
+            and params["has_legal_targets"]
+            and params["mandatory_additional_costs_paid"]
+        )
+
+        if "decision" in effect and effect.get("decision") is not None:
+            decision = str(effect.get("decision") or "")
+            if revealed_is_land:
+                legal_values = ("put_onto_battlefield", "decline")
+            else:
+                legal_values = ("cast", "leave_on_top") if castable else ("leave_on_top",)
+            if decision not in legal_values:
+                raise SemanticChoiceError(
+                    f"{UNEXPECTED_RESULTS_NAME}: illegal decision {decision!r} "
+                    f"(expected one of {legal_values})"
+                )
+            return self._build_auto_preparation(
+                "unexpected_results_explicit_decision",
+                revealed_card_ref=revealed_ref,
+                decision=decision,
+                params=params,
+            )
+
+        if not revealed_is_land and not castable:
+            return self._build_auto_preparation(
+                "unexpected_results_cannot_cast_revealed_card",
+                revealed_card_ref=revealed_ref,
+                decision="leave_on_top",
+                params=params,
+            )
+
+        return self._build_decision_request(
+            revealed_ref=revealed_ref,
+            revealed_is_land=revealed_is_land,
+            has_x=has_x,
+            params=params,
         )
 
     def complete(

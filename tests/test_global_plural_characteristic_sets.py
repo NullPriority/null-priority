@@ -13,6 +13,7 @@ from test_qualified_zone_event_queries import query_record
 import test_bound_effect_programs as witnesses
 import test_fixed_evasion_grants as evasion
 from native_database_fixture import native_database_teardown, finish_bound_native_database
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 class GlobalPluralCharacteristicCompilerTests(unittest.TestCase):
@@ -64,6 +65,7 @@ class GlobalPluralCharacteristicCompilerTests(unittest.TestCase):
         self.assertNotEqual('exact',compile_oracle_card(card,capability_registry=load_default_capability_registry()).status)
 
 
+@bind_witness_methods(witnesses.BoundEffectProgramRuntimeTests, "session", "add", "ready", "checkpoint", "resolve", "replay")
 class GlobalPluralCharacteristicRuntimeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -71,12 +73,6 @@ class GlobalPluralCharacteristicRuntimeTests(unittest.TestCase):
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/global-plural-characteristic-sets.json'],path)
         finish_bound_native_database(cls, path, deck_name='Global plurals')
     tearDownClass = native_database_teardown()
-    session=witnesses.BoundEffectProgramRuntimeTests.session
-    add=witnesses.BoundEffectProgramRuntimeTests.add
-    ready=witnesses.BoundEffectProgramRuntimeTests.ready
-    checkpoint=witnesses.BoundEffectProgramRuntimeTests.checkpoint
-    resolve=witnesses.BoundEffectProgramRuntimeTests.resolve
-    replay=witnesses.BoundEffectProgramRuntimeTests.replay
     blocks=evasion.FixedEvasionGrantRuntimeTests.blocks
 
     def test_actual_atlantis_cast_grants_foreign_merfolk_and_source_exclusion_with_replay(self):

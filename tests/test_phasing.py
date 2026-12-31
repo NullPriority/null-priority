@@ -11,11 +11,9 @@ from unittest.mock import patch
 
 from common import ROOT
 from quorune.attachments import attach_objects
-from quorune.carddb import CardDatabase
 from quorune.continuous_effect_model import ContinuousEffectDuration
 from quorune.continuous_effect_state import ResolutionEffectSource
 from quorune.control_effects import gain_control_of_refs, source_continuity_snapshot
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import TURN_STEPS
 from quorune.oracle_ir import compile_oracle_card
 from quorune.phasing_model import PHASING_CAPABILITY, PhasingRecord
@@ -24,6 +22,7 @@ from quorune.rules.capabilities import CapabilityRegistry, load_default_capabili
 from scripts.build_test_database import build_fixture_database
 import test_assist_payment
 from native_database_fixture import native_database_teardown, finish_bound_native_database
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class PhasingRuntimeTests(unittest.TestCase):
@@ -717,15 +716,15 @@ class FixedPhaseOutInstructionTests(unittest.TestCase):
         self.assertIn("target.revalidate_resolution", phase_out_runtime_dependencies(
             SimpleNamespace(**{**closed, "effects": (target,), "target_schema": schema}),
         ))
-        for invalid in (
+        for invalid_index, invalid in enumerate((
             {"active_zone": "stack"},
             {"effects": ({**source, "card": "$target.0"},)},
             {"effects": ({**source, "schema_version": True},)},
             {"effects": ({**target, "card": "$target.1"},), "target_schema": schema},
             {"effects": (target,), "target_schema": {**schema, "count": 2}},
             {"effects": ({"op": "offer_optional_effect", "effects": [source]},)},
-        ):
-            with self.subTest(invalid=invalid), self.assertRaisesRegex(ValueError, "one complete"):
+        )):
+            with self.subTest(invalid_index=invalid_index), self.assertRaisesRegex(ValueError, "one complete"):
                 phase_out_runtime_dependencies(SimpleNamespace(**{**closed, **invalid}))
 
 
@@ -763,8 +762,8 @@ class FixedDirectPhaseOutNativeTests(InheritedNativeFixture, unittest.TestCase):
         SourceUnattachmentSacrificeTests.seed_relation(self, game, equipment, first)
         self.prepare(game)
         timestamp = equipment.zone_timestamp
-        for subject in (equipment, first):
-            with self.subTest(direct=subject.ref):
+        for subject_index, subject in enumerate((equipment, first)):
+            with self.subTest(subject_index=subject_index):
                 identity = ContinuousObjectIdentity(subject.object_id, subject.logical_object_id)
                 self.assertEqual(subject.ref, phase_out_permanent(engine, identity, actor="A", reason="status"))
                 self.assertTrue(equipment.phased_out)
@@ -893,9 +892,7 @@ class FixedDirectPhaseOutNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.checkpoint(session)
         offer = self.activation_offer(session, "A", haystack)
         command = {"action_id": offer["id"], "targets": [rival.ref], "pay": "auto"}
-        before = authoritative_state_hash(session.state)
-        self.assertFalse(session.act("pilot:A", command).ok)
-        self.assertEqual(before, authoritative_state_hash(session.state))
+        assert_rejected_action_preserves_state_hash(self, session, "pilot:A", command)
         self.activate(session, "A", haystack, owned)
         self.assertIsNone(self.resolve(session))
         self.assert_phased(session, owned, return_seat="A")

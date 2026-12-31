@@ -215,10 +215,55 @@ def _named_legendary_return_copy_nodes(
             replace(inner, node_id=child_id, kind=plan.node_kind))
 
 
+def _distinct_land_definition_copy(*, node_id, line, material_line, span, source_name,
+                                   capability_registry, capability_profile):
+    """CR 707.9a. The copied values gain a definition, never a snapshot of the land count."""
+    from .oracle_source_text import without_ability_word_label
+    from .query_characteristic_templates import query_power_toughness_definition_handler
+    from ..entry_copy import DISTINCT_LAND_COPY_DEPENDENCIES
+
+    text = without_ability_word_label(" ".join(material_line.replace("’", "'").split()))
+    match = re.fullmatch(
+        r'(?P<shell>You may have .+? enter as a copy of any creature on the battlefield, '
+        r"except it isn't legendary) and it has \"(?P<definition>This creature's power and toughness "
+        r'are each equal to the number of differently named lands you control\.)"\.?',
+        text or "", re.I,
+    )
+    if not match:
+        return None
+    spec = entry_copy_spec(match["shell"], source_name=source_name)
+    definition = query_power_toughness_definition_handler(match["definition"], source_name=source_name)
+    if spec is None or definition is None:
+        return None
+    _, descriptor, required = definition
+    spec = replace(spec, exception=replace(spec.exception, add_ability_fragments=(descriptor["fragment"],)))
+    residuals = []
+    node = entry_copy_node(
+        node_id=node_id, line=line, material_line=match["shell"], span=span, source_name=source_name,
+        capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals, spec=spec,
+    )
+    if node is None or not node.exact or residuals:
+        return None
+    dependencies = tuple(sorted({*node.capability_dependencies, *required, *DISTINCT_LAND_COPY_DEPENDENCIES}))
+    closure = capability_registry.closure(dependencies, profile=capability_profile)
+    if not closure.trusted or closure.blockers:
+        return None
+    return (replace(node, template_id="entry-copy-nonlegendary-distinct-land-definition-v1",
+                    capability_dependencies=dependencies, capability_closure=closure.reachable,
+                    capability_profile=closure.profile, capability_fingerprint=closure.fingerprint),)
+
+
 def entry_copy_ability_nodes(*,record,face_id,node_id,line,material_line,span,
         source_name,trusted_mechanics,capability_registry,capability_profile,
         compile_inner,effect_template,trigger_effect_template,material_line_for,keyword_node_compiler):
     if capability_registry is None:return None
+    if "differently named lands" in material_line.casefold():
+        copied_definition = _distinct_land_definition_copy(
+            node_id=node_id, line=line, material_line=material_line, span=span, source_name=source_name,
+            capability_registry=capability_registry, capability_profile=capability_profile,
+        )
+        if copied_definition is not None:
+            return copied_definition
     if "legendary in addition to its other types" in material_line.casefold():
         named = _named_legendary_return_copy_nodes(
             record=record, face_id=face_id, node_id=node_id, line=line, material_line=material_line, span=span,

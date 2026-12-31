@@ -6,6 +6,7 @@ from ..all_player_turn_rule_model import (
     ALL_PLAYER_TURN_RULE_KIND, TURN_LAND_MANA_TRIGGER_CAPABILITY, AllPlayerTurnRule, TurnLandManaTriggerSpec,
 )
 from .effect_shape_walkers import nested_effects
+from .rdup_5_common import is_closed_typed_program
 
 
 CONTROLLER_TURN_HEXPROOF_CAPABILITY = "rule.player.turn_controller_hexproof"
@@ -146,8 +147,4 @@ def all_player_turn_rule_runtime_dependencies(program) -> tuple[str, ...]:
 def is_closed_turn_land_mana_trigger_program(program):
     if not any(uses_turn_land_mana_trigger(effect) for effect in program.effects):
         return False
-    try:
-        required = all_player_turn_rule_runtime_dependencies(program)
-    except (TypeError, ValueError):
-        return False
-    return bool(required) and set(required).issubset(program.capability_dependencies)
+    return is_closed_typed_program(all_player_turn_rule_runtime_dependencies, program)

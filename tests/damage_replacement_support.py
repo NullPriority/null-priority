@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-import random
 import tempfile
 import unittest
 
@@ -11,41 +10,21 @@ from common import ROOT, keep_all, make_session
 from scripts.build_test_database import build_fixture_database
 from quorune.carddb import CardDatabase
 from quorune.damage import (
-    commit_prepared_damage_batch,
     damage_proposal,
-    DamageEvent,
-    DamageError,
-    DamageRecipientSnapshot,
-    prepare_damage_batch,
 )
 from quorune.deck import DeckLoader
-from quorune.engine import GameRuleError
-from quorune.model import CardInstance, StackItem
+from quorune.model import CardInstance
 from quorune.oracle_ir import register_generated_programs
-from quorune.projection import StateProjector
-from quorune.record import (
-    authoritative_state_hash,
-    checkpoint_envelope,
-    replay_record,
-)
 from quorune.rules.capabilities import (
     load_default_capability_registry,
 )
-from quorune.replacement_effects import (
-    ReplacementChoiceRequired,
-    resolve_replacements,
-)
-from quorune.semantic_runtime import (
-    DamageQuantityReplacementHandler,
-    DamageReplacementSourceContext,
-    FixedDamagePreventionHandler,
-    SemanticNodeError,
-    default_damage_replacement_registry,
-)
-from quorune.semantics import SemanticProgram
 
 
 import atexit
+from card_setup_support import (
+    make_battlefield_card_instance,
+    make_default_test_session,
+)
 
 def damage_condition(
     *,
@@ -198,10 +177,9 @@ class DamageReplacementPipelineBase(unittest.TestCase):
         pass
 
     def session(self, seed: int, *, players: int = 2):
-        session = make_session(
-            self.db,
-            self.mishra,
-            self.zimone,
+        session = make_default_test_session(
+            self,
+            make_session_fn=make_session,
             players=players,
             seed=seed,
             auto_pass_empty=False,
@@ -233,17 +211,8 @@ class DamageReplacementPipelineBase(unittest.TestCase):
             promote_exact_trigger_programs=True,
             promote_exact_capability_declarations=True,
         )
-        card = CardInstance(
-            object_id=f"fixture:{ref}",
-            ref=ref,
-            oracle_id=record.oracle_id,
-            printed_name=record.name,
-            owner=seat,
-            controller=seat,
-            zone="battlefield",
-            zone_timestamp=engine.state.event_sequence + 1,
-            known_to=list(engine.seats),
-            revealed_to=list(engine.seats),
+        card = make_battlefield_card_instance(
+            engine, record, seat, ref, card_cls=CardInstance
         )
         engine.state.cards[card.object_id] = card
         engine.state.players[seat].zones["battlefield"].append(card.object_id)

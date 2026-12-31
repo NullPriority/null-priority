@@ -17,6 +17,7 @@ from ..replacement.face_status_copy import current_copy_history
 from ..replacement.immutable import thaw_value
 from .activation.query import bind_creature_donor_activations
 from .effect_shape_walkers import nested_effects
+from .rdup_5_common import is_closed_typed_program
 
 
 LINKED_ACTIVATION_TRIGGER_DEPENDENCIES = (
@@ -116,11 +117,7 @@ def linked_exile_activation_runtime_dependencies(program):
 
 
 def is_closed_linked_exile_activation_program(program):
-    try:
-        required = linked_exile_activation_runtime_dependencies(program)
-    except (TypeError, ValueError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_typed_program(linked_exile_activation_runtime_dependencies, program)
 
 
 def linked_exile_activated_abilities(host, recipient, fragments):

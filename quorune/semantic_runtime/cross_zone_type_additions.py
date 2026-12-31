@@ -156,8 +156,13 @@ class CrossZoneChosenCreatureTypeHandler:
     capability_dependencies: tuple[str, ...] = (CROSS_ZONE_CHOSEN_CREATURE_TYPE_CAPABILITY,)
 
     def validate(self, descriptor: Mapping[str, Any]) -> None:
-        exact_fields(descriptor, {"handler_id", "schema_version", "event", "requires_complete_card_program"},
-                     field="cross-zone chosen creature type component")
+        fields = {"handler_id", "schema_version", "event", "requires_complete_card_program"}
+        if self.handler_id == CROSS_ZONE_CHOSEN_CREATURE_TYPE_HANDLER and "subtype_or_nontoken_creature" in descriptor:
+            fields.add("subtype_or_nontoken_creature")
+            subtype = descriptor["subtype_or_nontoken_creature"]
+            if type(subtype) is not str or subtype not in CREATURE_SUBTYPES:
+                raise SemanticNodeError("A battlefield subtype restriction requires one canonical creature type")
+        exact_fields(descriptor, fields, field="cross-zone chosen creature type component")
         if (descriptor["handler_id"] != self.handler_id or type(descriptor["schema_version"]) is not int
                 or descriptor["schema_version"] != self.schema_version or descriptor["event"] != self.event
                 or descriptor["requires_complete_card_program"] is not True):
@@ -176,7 +181,19 @@ class CrossZoneChosenCreatureTypeHandler:
         except ValueError as exc:
             raise SemanticNodeError(str(exc)) from exc
         operation = ContinuousOperation("add_types", (subtype.title(),), field="subtypes")
-        return _type_addition_effects(context, operation, self._recipients(context))
+        recipients = self._recipients(context)
+        if restricted := descriptor.get("subtype_or_nontoken_creature"):
+            # Only the battlefield clause is qualified. A nontoken permanent
+            # matching both scopes still gains just one instance of the subtype.
+            _, spells, owned = recipients
+            recipients = (
+                ObjectQuerySpec(zones=("battlefield",), controller=context.source_controller,
+                                subtypes_all=(restricted,)),
+                ObjectQuerySpec(zones=("battlefield",), controller=context.source_controller,
+                                types_all=("creature",), token=False),
+                spells, owned,
+            )
+        return _type_addition_effects(context, operation, recipients)
 
     def _recipients(self, context):
         return _cross_zone_recipients("creatures", context.source_controller, includes_owned_cards=True)

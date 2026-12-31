@@ -5,7 +5,6 @@ use crate::python_scalar_bridge::{
 };
 use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::{PyBool, PyDict, PyList};
 
 const RULES: &str = "quorune.rules.announced_mana_value_target";
 const ANIMATION: &str = "quorune.rules.announced_graveyard_animation";
@@ -483,33 +482,34 @@ fn activated<'py>(ability: &Value<'py>, text: &Value<'py>) -> PyResult<Value<'py
     }
     let destroy_match = match_full(
         &trimmed,
-        r"Destroy target (?P<domain>noncreature artifact|artifact or creature) with mana value X[.]?",
+        r"Destroy target (?P<domain>noncreature artifact|artifact or creature|nonblack creature) with mana value X[.]?",
     )?;
-    if !ordinary_ability(ability, false)?
-        || destroy_match.is_none()
-        || !truth(&call_rules(
-            py,
-            "exact_artifact_destruction_price",
-            (activation_cost(ability)?,),
-        )?)?
-    {
+    if !ordinary_ability(ability, false)? || destroy_match.is_none() {
         return Ok(none(py));
     }
     let domain = destroy_match
         .get_item("domain")?
         .extract::<String>()?
         .to_ascii_lowercase();
-    let (sample, declarer) = if domain == "artifact or creature" {
-        (
-            "Destroy target artifact or creature with mana value 0.",
+    let (price, declarer) = match domain.as_str() {
+        "nonblack creature" => (
+            "exact_nonblack_creature_destruction_price",
+            "declare_activation_nonblack_creature_mana_value_equality",
+        ),
+        "artifact or creature" => (
+            "exact_artifact_destruction_price",
             "declare_activation_artifact_or_creature_mana_value_equality",
-        )
-    } else {
-        (
-            "Destroy target noncreature artifact with mana value 0.",
+        ),
+        "noncreature artifact" => (
+            "exact_artifact_destruction_price",
             "declare_activation_mana_value_equality",
-        )
+        ),
+        _ => return Ok(none(py)),
     };
+    if !truth(&call_rules(py, price, (activation_cost(ability)?,))?)? {
+        return Ok(none(py));
+    }
+    let sample = format!("Destroy target {domain} with mana value 0.");
     let instance = call(
         py,
         "quorune.compiler.destruction_templates",

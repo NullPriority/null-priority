@@ -110,7 +110,7 @@ def _fragment_requires_read(fragment):
 @lru_cache(maxsize=512)
 def _effect_requires_read(effect):
     for operation in effect.operations:
-        if operation.op in {"copy_values", "face_down"}:
+        if operation.op in {"copy_values", "face_down", "set_captured_text_box"}:
             return True
         if operation.op == "add_ability_fragment" and _fragment_requires_read(ability_fragment_from_dict(operation.value)):
             return True

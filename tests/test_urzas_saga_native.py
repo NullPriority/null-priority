@@ -15,7 +15,7 @@ from quorune.engine import TURN_STEPS
 from quorune.library_search_model import PRINTED_MANA_COST_ARTIFACT_SEARCH_CAPABILITY_ID
 from quorune.model import CardInstance, GameConfig
 from quorune.oracle_ir import compile_oracle_card, register_generated_programs
-from quorune.record import authoritative_state_hash, checkpoint_envelope, replay_record
+from quorune.record import authoritative_state_hash, checkpoint_envelope
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.saga_chapter_grants import SAGA_CHAPTER_GRANT_CAPABILITY
 from quorune.saga_progression import advance_active_player_sagas
@@ -23,6 +23,11 @@ from quorune.session import CommanderSession
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from engine_advance_support import (
+    clear_engine_priority,
+    reset_session_checkpoint_and_logs,
+    set_phase_step,
+)
 
 
 PINNED_CARDS = ROOT / "tests" / "fixtures" / "urza-saga-pinned-cards.json"
@@ -91,10 +96,7 @@ class UrzasSagaNativeWitnessTests(unittest.TestCase):
         )
         keep_all(session)
         engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
+        clear_engine_priority(engine, clear_passes=True)
         return session
 
     def add(self, session: CommanderSession, name: str, *, zone: str, ref: str) -> CardInstance:
@@ -142,18 +144,14 @@ class UrzasSagaNativeWitnessTests(unittest.TestCase):
     def prepare_main(self, session: CommanderSession) -> None:
         engine = session.engine
         engine.state.started = True
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
         engine.state.phase_index = TURN_STEPS.index(("precombat_main", "main"))
         engine.state.turn_sequence = max(1, engine.state.turn_sequence)
         engine._grant_priority("A")
         engine.pump()
 
     def checkpoint(self, session: CommanderSession) -> None:
-        session.initial_checkpoint = checkpoint_envelope(session.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, session.state, checkpoint_envelope)
 
     def resolve_stack(self, session: CommanderSession):
         for _ in range(48):
@@ -186,10 +184,7 @@ class UrzasSagaNativeWitnessTests(unittest.TestCase):
 
     def refresh_priority(self, session: CommanderSession, seat: str = "A") -> None:
         engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
+        clear_engine_priority(engine, clear_passes=True)
         engine._grant_priority(seat)
         engine.pump()
 

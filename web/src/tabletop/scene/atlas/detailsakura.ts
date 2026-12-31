@@ -1,13 +1,9 @@
 import {CatmullRomCurve3, Vector3, Group, InstancedMesh, Mesh, Object3D} from "three";
 import {Sculpt, enamel, gold, shine, tau} from "../characters/sculpt";
 import type {LivingSet} from "./livingTypes";
+import {ease} from "./ease.ts";
 
 const {sin, cos, PI} = Math;
-function ease(x:number) {
-  const t=Math.max(0,Math.min(1,x));
-  return t*t*(3-2*t);
-}
-
 export function enrich(set:LivingSet):void {
   const lamp=new Group();
   lamp.name="Fivefold cherry lantern";

@@ -5,6 +5,7 @@ from types import SimpleNamespace
 from quorune.oracle_ir import compile_oracle_card,generated_programs
 from quorune.rules.capabilities import load_default_capability_registry
 from test_granted_skulk import record
+from fixture_db_support import attach_fixture_db_deck
 
 
 _DRAW_AND_COUNTER_BODY = (
@@ -14,6 +15,22 @@ _DRAW_AND_COUNTER_BODY = (
 
 
 class IndependentTargetClauseCompilerTests(unittest.TestCase):
+    def test_opposing_creature_or_planeswalker_with_optional_counter_stays_unresolved(self):
+        from dataclasses import replace
+
+        # CR 102.4. A teammate can control the first permanent without being an opponent.
+        source = record("", "Sorcery")
+        text = (
+            f"{source.name} deals 3 damage to target creature or planeswalker an opponent controls. "
+            "Put a +1/+1 counter on up to one target creature you control."
+        )
+        result = compile_oracle_card(
+            replace(source, oracle_text=text), capability_registry=load_default_capability_registry(),
+            capability_profile="commander_review",
+        )
+        self.assertNotEqual("exact", result.status)
+        self.assertTrue(result.material_residuals)
+
     def test_draw_and_optional_counter_keep_their_own_source_spans_and_target_groups(self):
         registry = load_default_capability_registry()
         source = record(_DRAW_AND_COUNTER_BODY, 'Sorcery')
@@ -159,8 +176,6 @@ import json,tempfile
 from pathlib import Path
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.record import authoritative_state_hash
 from scripts.build_test_database import build_fixture_database
 
@@ -170,8 +185,13 @@ class IndependentTargetClauseNativeTests(InheritedNativeFixture,unittest.TestCas
     def setUpClass(cls):
         cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'independent-targets.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/independent-target-clause-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Independent target clauses',[DeckEntry('Isamaru, Hound of Konda',1,'commander'),DeckEntry('Generic Bound Plains',14)],['Isamaru, Hound of Konda'])
+        attach_fixture_db_deck(
+            cls,
+            path,
+            'Independent target clauses',
+            commander='Isamaru, Hound of Konda',
+            land_count=14,
+        )
 
     def reject(self,s,seat,command):
         before=authoritative_state_hash(s.state);result=s.act('pilot:'+seat,command)
@@ -361,12 +381,7 @@ class IndependentDrawCounterNativeTests(InheritedNativeFixture, unittest.TestCas
         fixture.write_text(json.dumps({**template, 'cards': rows, 'rulings': []}), encoding='utf-8')
         database = folder / 'original-draw-counter.sqlite3'
         build_fixture_database([fixture], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = 'Generic Bound Commander'
-        cls.deck = DeckDefinition('Original independent targets', [
-            DeckEntry(commander, 1, 'commander'), DeckEntry('Generic Bound Plains', 30),
-        ], [commander])
+        attach_fixture_db_deck(cls, database, 'Original independent targets')
 
     def test_independent_draw_counter_orders_effects_and_revalidates_only_the_illegal_target(self):
         for index, mode in enumerate(('declined', 'selected', 'departed')):

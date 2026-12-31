@@ -5,6 +5,7 @@ from collections.abc import Mapping
 from ..replacement.immutable import FrozenMap, thaw_value
 from ..util import stable_json
 from .effect_shape_walkers import nested_effects
+from .rdup_5_common import is_closed_native_program
 
 
 CHOSEN_COUNTER_PLACEMENT_OPERATION = "place_chosen_counter"
@@ -146,8 +147,4 @@ def chosen_counter_placement_program_dependencies(program):
 
 
 def is_closed_chosen_counter_placement_program(program):
-    try:
-        required = chosen_counter_placement_program_dependencies(program)
-    except (KeyError, TypeError, ValueError):
-        return False
-    return bool(required) and set(required).issubset(program.capability_dependencies)
+    return is_closed_native_program(chosen_counter_placement_program_dependencies, program)

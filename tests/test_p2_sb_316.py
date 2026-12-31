@@ -13,7 +13,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from quorune.carddb import CardDatabase
-from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
@@ -34,6 +34,7 @@ from quorune.semantic_runtime.reanimate_graveyard_03_runtime import (
 )
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from tests.common import resolve_pinned_card_db
+from tests.engine_card_fixture_support import build_card_instance, make_gamestate_card_sink
 
 WIZARDS_SPELLBOOK_OID = "740fe41a-16bb-4c97-a03c-f678f15a0a0c"
 OBLIVIONS_HUNGER_OID = "517be4da-9aa0-4a83-a559-962df0450f2c"
@@ -55,23 +56,10 @@ def _make_card(
     type_line: str = "",
     counters: dict[str, int] | None = None,
 ) -> CardInstance:
-    ann: dict[str, object] = {}
-    if type_line:
-        ann["type_line"] = type_line
-    card = CardInstance(
-        object_id=str(object_id),
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=printed_name,
-        marked_damage=0,
-        annotations=ann,
-        zone=zone,
-        owner=owner,
-        controller=controller or owner,
+    return build_card_instance(
+        str(object_id), ref, oracle_id, printed_name, owner,
+        controller=controller, zone=zone, type_line=type_line or None, counters=counters or None,
     )
-    if counters:
-        card.counters.update(counters)
-    return card
 
 
 def _make_sink(
@@ -80,51 +68,12 @@ def _make_sink(
     card_db: CardDatabase | None = None,
     mana_pool_p1: dict[str, int] | None = None,
 ) -> SimpleNamespace:
-    p1 = PlayerState(seat="p1", name="p1", in_game=True)
-    p2 = PlayerState(seat="p2", name="p2", in_game=True)
-    for p in (p1, p2):
-        for z in ("library", "hand", "battlefield", "graveyard", "exile", "stack"):
-            p.zones.setdefault(z, [])
-    if mana_pool_p1 is not None:
-        p1.mana_pool = dict(mana_pool_p1)
-
-    players = {"p1": p1, "p2": p2}
-    card_map: dict[str, CardInstance] = {}
-    for card in cards:
-        card_map[card.object_id] = card
-        owner = players[card.owner]
-        owner.zones.setdefault(card.zone, []).append(card.object_id)
-
-    state = GameState(
+    return make_gamestate_card_sink(
+        cards,
         game_id="test-p2-sb-316",
-        config=GameConfig(),
-        players=players,
-        turn_order=["p1", "p2"],
-        cards=card_map,
-        deck_names={"p1": "d1", "p2": "d2"},
-        commander_oracle_ids={"p1": (), "p2": ()},
-        current_turn=None,
-        last_normal_turn_player=None,
+        card_db=card_db,
+        mana_pool_p1=mana_pool_p1,
     )
-    state.turn_sequence = 1
-
-    def _log(actor: str, code: str, summary: str, details: dict[str, object]) -> None:
-        state.events.append(
-            Event(
-                event_id=len(state.events) + 1,
-                revision=0,
-                turn_sequence=state.turn_sequence,
-                active_player="p1",
-                phase="main1",
-                step="main1",
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
-
-    return SimpleNamespace(state=state, card_db=card_db, _log=_log)
 
 
 class TestP2Sb316(unittest.TestCase):

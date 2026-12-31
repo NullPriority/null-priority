@@ -1,7 +1,7 @@
 """Authorize only explicitly requested trigger-caused creature-token movement."""
 
 from dataclasses import dataclass, replace
-from _quorune_rules_native import native_triggered_creature_token_move_subject, native_triggered_token_move_cause_kind
+from ..native_rules import native
 
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..continuous_effect_state import ResolutionEffectSource
@@ -31,7 +31,7 @@ class TriggeredTokenMovementAbilityHandler:
 
 def capture_triggered_token_move_cause(host, item, actor):
     if (item is None or actor not in host.active_seats or item.controller not in host.active_seats
-            or not native_triggered_token_move_cause_kind(item.kind, item.context.get("currently_resolving"))
+            or not native.native_triggered_token_move_cause_kind(item.kind, item.context.get("currently_resolving"))
             or not any(entry is item for entry in host.state.stack)):
         return None
     return TriggeredTokenMovementCause(item.ref, item.stack_id, item.controller, actor)
@@ -79,7 +79,7 @@ def _requires_guard(host, card, destination, transition_kind, cause, *, types=No
         raise SemanticNodeError("Requested token movement lost its original triggered authority")
     if types is None:
         types, _, _ = host._type_parts(str(host._effective_card_data(card).get("type_line") or ""))
-    return native_triggered_creature_token_move_subject(
+    return native.native_triggered_creature_token_move_subject(
         cause.controller, cause.actor, card.controller, card.zone, card.is_token, card.phased_out,
         destination, transition_kind is ZoneTransitionKind.SACRIFICE, types,
     )

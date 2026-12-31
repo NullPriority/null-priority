@@ -19,6 +19,7 @@ from ..rules.p2_b1_w02 import (
 )
 from ..semantic_runtime.intents import PayManaCostIntent
 from ..semantic_runtime.combat_triggers_14_runtime import HavocEaterEtbIntent
+from .choice_row_helpers import is_creature_choice_row
 from .model import (
     ObjectChoice,
     ScalarChoice,
@@ -26,8 +27,20 @@ from .model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    intent_completion,
+    legal_refs_choice_context,
+    requested_preparation,
+    shared_actor_source_turn_seq,
+    shared_require_continuation_player_and_candidates,
+    shared_selected_max_one,
 )
-from .semantic_choice_helpers_01 import shared_is_targetable_by_9f2f4d26 as _is_targetable_by
+from .context import (
+    shared_is_targetable_by_9f2f4d26 as _is_targetable_by,
+    shared_row_mana_value_01e1a63a as _row_mana_value,
+)
+from .response_extraction import shared_extract_optional_ref_for_keys
+from .response_ref_lists import shared_extract_validated_ref_list
 from ..rules.p2_b1_w06 import (
     MIRKO_END_STEP_HANDLER_ID,
     MIRKO_END_STEP_OP,
@@ -37,15 +50,6 @@ from ..rules.p2_b1_w06 import (
     YAO_GUAI_RUNTIME_DEPS,
 )
 from ..semantic_runtime.combat_triggers_01_runtime import MirkoEndStepReanimateIntent
-from .model import (
-    ObjectChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
-)
-from .model import automatic_preparation, intent_completion, requested_preparation
-from .semantic_choice_helpers_01 import shared_row_mana_value_01e1a63a as _row_mana_value
 from ..semantic_runtime.combat_triggers_revival_ruxa_runtime import (
     PERMANENT_TYPE_ORDER,
     REVIVAL_EXPERIMENT_HANDLER_ID,
@@ -77,14 +81,9 @@ from ..semantic_runtime.combat_triggers_11_runtime import (
     legal_creatures_for_thwip,
     legal_hand_cards_for_actor,
 )
-from .model import legal_refs_choice_context
 
 
 # === p2_b1_w02_choices ===
-def _is_creature_row(row: Any) -> bool:
-    return "creature" in {str(t).casefold() for t in row.types}
-
-
 def _is_pirate_row(row: Any) -> bool:
     return "pirate" in {str(s).casefold() for s in row.subtypes}
 
@@ -101,7 +100,7 @@ def _eligible_havoc_eater_targets(
     candidates: dict[str, tuple[str, str]] = {}
     by_opponent: dict[str, list[str]] = {opp: [] for opp in opponents}
     for row in query.objects(zones=("battlefield",)):
-        if row.phased_out or not _is_creature_row(row):
+        if row.phased_out or not is_creature_choice_row(row):
             continue
         if row.controller not in opp_set:
             continue
@@ -189,11 +188,9 @@ class HavocEaterEtbChoiceHandler:
         response: Mapping[str, Any],
         query: Any,
     ) -> SemanticChoiceCompletion:
-        effect = continuation.effect
-        player = effect.get("player")
-        candidates = effect.get("_candidates")
-        if type(player) is not str or player not in query.active_seats or not isinstance(candidates, Mapping):
-            raise SemanticChoiceError("Havoc Eater ETB continuation is invalid")
+        effect, player, candidates = shared_require_continuation_player_and_candidates(
+            continuation, query, error_message="Havoc Eater ETB continuation is invalid",
+        )
         selected = response.get("cards", ())
         if not isinstance(selected, (list, tuple)):
             raise SemanticChoiceError("Selected Havoc Eater targets must be a sequence of card refs")
@@ -218,7 +215,7 @@ class HavocEaterEtbChoiceHandler:
                 or row.phased_out
                 or row.controller != opp
                 or row.logical_object_id != expected_logical
-                or not _is_creature_row(row)
+                or not is_creature_choice_row(row)
                 or not _is_targetable_by(row, player)
             ):
                 continue
@@ -561,9 +558,7 @@ class MirkoEndStepReanimateChoiceHandler:
             or not isinstance(candidates, Mapping)
         ):
             raise SemanticChoiceError("Mirko end-step continuation is invalid")
-        selected = response.get("cards", ())
-        if not isinstance(selected, (list, tuple)) or len(selected) > 1:
-            raise SemanticChoiceError("Choose at most one creature card from your graveyard")
+        selected = shared_selected_max_one(response, "Choose at most one creature card from your graveyard")
         if not selected:
             return SemanticChoiceCompletion()
         ref = selected[0]
@@ -634,14 +629,9 @@ def _has_future_type_candidates(
 
 
 def _extract_selected_refs(response: Mapping[str, Any], field_name: str) -> tuple[str, ...]:
-    raw = response.get(field_name)
-    if raw is None:
-        return ()
-    if isinstance(raw, str):
-        return (raw,) if raw else ()
-    if isinstance(raw, (list, tuple)):
-        return tuple(str(r) for r in raw if isinstance(r, str) and r)
-    raise SemanticChoiceError(f"Invalid selection payload for {field_name}")
+    return shared_extract_validated_ref_list(
+        response, field_name, seq_mode="str_only", bad_payload_error="Invalid selection payload for {field}"
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -885,32 +875,11 @@ P2_B4_22_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 # === p2_b5_24_choices ===
 def _extract_optional_ref(response: Any, field_name: str) -> str | None:
-    if response is None:
-        return None
-    if isinstance(response, str):
-        return response or None
-    if isinstance(response, (list, tuple)):
-        for item in response:
-            if item is not None and str(item):
-                return str(item)
-        return None
-    if isinstance(response, Mapping):
-        for key in (
-            field_name,
-            "selected_refs",
-            "target_refs",
-            "refs",
-            "target_ref",
-            "discard_ref",
-            "card_ref",
-            "chosen_ref",
-            "object_ref",
-            "selected_ref",
-        ):
-            if key in response:
-                return _extract_optional_ref(response[key], field_name)
-        return None
-    raise SemanticChoiceError(f"Unsupported choice response: {type(response).__name__}")
+    return shared_extract_optional_ref_for_keys(
+        response,
+        field_name,
+        ("selected_refs", "target_refs", "refs", "target_ref", "discard_ref", "card_ref", "chosen_ref", "object_ref", "selected_ref"),
+    )
 
 
 def _extract_teamwork_refs(raw: Any) -> tuple[str, ...]:
@@ -1010,9 +979,7 @@ class ThwipChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_24_version for {THWIP_NAME}"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         target_ref = effect.get("target_ref")
         if target_ref is None and response is not None:
             target_ref = _extract_optional_ref(response, "target_ref")
@@ -1097,9 +1064,7 @@ class TimelineInquiryChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_24_version for {TIMELINE_INQUIRY_NAME}"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         used_teamwork = bool(effect.get("used_teamwork", False))
         teamwork_refs = _extract_teamwork_refs(effect.get("teamwork_refs"))
         tap_teamwork = bool(effect.get("tap_teamwork_creatures", True))
@@ -1221,9 +1186,7 @@ class TimelineInquiryDiscardChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_24_version for {TIMELINE_INQUIRY_NAME}"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         discard_ref = effect.get("discard_ref")
         if discard_ref is None and response is not None:
             discard_ref = _extract_optional_ref(response, "discard_ref")

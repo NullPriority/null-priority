@@ -35,7 +35,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from ..characteristic_evaluation import type_parts
+from ..characteristic_evaluation import effective_type_line, type_parts
 from ..continuous_effect_model import (
     ContinuousEffectDuration,
     ContinuousOperation,
@@ -46,7 +46,7 @@ from ..continuous_effect_state import (
     create_resolution_continuous_effect,
 )
 from ..rules.p2_common import apnap_order, mana_value_from_cost
-from .context import SemanticNodeError
+from .context import SemanticNodeError, shared_require_version_flag, shared_resolve_state_player
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -86,48 +86,47 @@ P2_B4_09_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_ed11a9b8 as _card_by_ref
+from .card_lookup import card_by_ref_state_strict as _card_by_ref
 
 
-from .semantic_runtime_helpers_01 import shared_card_record_9acac491 as _card_record
+def _card_record(host_or_query: Any, card: Any) -> Any | None:
+    getter = getattr(host_or_query, "card_record", None)
+    if callable(getter):
+        rec = getter(card)
+        if rec is not None:
+            return rec
+    card_db = getattr(host_or_query, "card_db", None)
+    if card_db is None:
+        card_db = getattr(host_or_query, "db", None)
+    if card_db is not None:
+        lookup = getattr(card_db, "lookup", None)
+        if callable(lookup):
+            try:
+                return lookup(card.printed_name)
+            except Exception:
+                return None
+    return None
+
+
+from .card_type_queries import is_creature_card_checked
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    eff = getattr(host_or_query, "_effective_card_data", None)
-    if callable(eff):
-        data = eff(card)
-        if isinstance(data, Mapping):
-            tl = data.get("type_line")
-            if isinstance(tl, str) and tl.strip():
-                return tl
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        tl = ann.get("type_line")
-        if isinstance(tl, str) and tl.strip():
-            return tl
-    rec = _card_record(host_or_query, card)
-    if rec is not None:
-        tl = getattr(rec, "type_line", None)
-        if isinstance(tl, str) and tl.strip():
-            return tl
-    return ""
+    return effective_type_line(host_or_query, card)
+
+
 
 
 def is_creature_card(host_or_query: Any, card: Any) -> bool:
-    tl = _card_type_line(host_or_query, card)
-    if not tl:
-        return False
-    types, _, _ = type_parts(tl)
-    return "creature" in types
+    return is_creature_card_checked(host_or_query, card, type_line_fn=_card_type_line, type_parts_fn=type_parts)
 
 
 def graveyard_creature_refs(host_or_query: Any, seat: str) -> tuple[str, ...]:
     """Return refs of all creature cards currently in ``seat``'s graveyard."""
-    state = _resolve_state(host_or_query)
-    player = state.players.get(seat)
+    state, player = shared_resolve_state_player(host_or_query, seat, _resolve_state)
     if player is None:
         return ()
     gy = player.zones.get("graveyard")
@@ -160,7 +159,7 @@ def active_players_apnap(host_or_query: Any, caster: str) -> tuple[str, ...]:
     )
 
 
-from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
+from .event_logging import log_sink_event as _log_event
 
 
 def _hour_of_eternity_copy_characteristics(sink: Any, card: Any) -> dict[str, Any]:
@@ -264,8 +263,7 @@ def bind_p2_b4_09_effect(
     op = raw_effect.get("op")
     if op not in P2_B4_09_OPS:
         return None
-    if raw_effect.get("p2_b4_09_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b4_09_version for op={op!r}")
+    shared_require_version_flag(raw_effect, "p2_b4_09_version", op, op_label="op=", repr_op=True)
     controller = getattr(item, "controller", None) or raw_effect.get("_actor")
     if type(controller) is not str or not controller:
         raise SemanticNodeError(f"Missing controller when binding op={op!r}")

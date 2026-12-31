@@ -24,6 +24,7 @@ from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 WHIP = "Bladehold War-Whip"
@@ -79,9 +80,7 @@ class OtherEquipmentEquipReductionTests(InheritedNativeFixture, unittest.TestCas
         return row
 
     def _reject(self, game, seat, command):
-        before = authoritative_state_hash(game.state)
-        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, command)
 
     def _submit(self, game, seat, command):
         result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
@@ -225,10 +224,9 @@ class OtherEquipmentEquipReductionTests(InheritedNativeFixture, unittest.TestCas
             self.assertTrue(control["strict_capability_ready"], control["blockers"])
 
     def test_genuine_static_equip_price_withdrawal_denies_the_complete_original(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from scripts.update_capability_evidence import discover_tests
 
         raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
@@ -236,9 +234,7 @@ class OtherEquipmentEquipReductionTests(InheritedNativeFixture, unittest.TestCas
         value = deepcopy(raw)
         next(row for row in value["capabilities"] if row["id"] == ACTIVATION_GENERIC_COST_CAPABILITY).update(
             status="blocked", blockers=["Scoped static equip price authority withdrawal"])
-        registry = CapabilityRegistry(value)
-        index = build_index(registry_value=value, declaration_source=declarations, discovered_test_ids=known)
-        registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+        registry = build_verified_capability_registry(value, declaration_source=declarations, discovered_test_ids=known)
         closure = registry.closure((ACTIVATION_GENERIC_COST_CAPABILITY,), profile=PROFILE)
         self.assertIn("status:" + ACTIVATION_GENERIC_COST_CAPABILITY + ":blocked", closure.blockers)
         self.assertFalse(any("unverified" in blocker for blocker in closure.blockers))

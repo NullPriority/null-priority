@@ -23,6 +23,7 @@ DISCOVER_OPERATION='discover'
 DISCOVER_TREASURE_DIFFERENCE_VERSION = 2
 DISCOVER_RECORDED_RESULT_PROGRESS_VERSION = 8
 DISCOVER_EXHAUSTED_PROGRESS_VERSION = 11
+FIXED_PREFIX_CLEANUP_VERSION = 13
 DISCOVER_TREASURE_DIFFERENCE_CAPABILITY = 'library.discover.tapped_treasure_difference'
 DISCOVER_STEP_OPERATION='discover_step'
 DISCOVER_CAST_OPERATION='discover_cast_choice'
@@ -115,8 +116,17 @@ class ExileCastProgress:
     # Ordinary Discover only. recorded_card independently binds Treasure authority.
     exhausted_value: int | float | None = None
     bottom_random: bool = False
+    fixed_prefix_cleanup: bool = False
 
     def __post_init__(self):
+        if type(self.fixed_prefix_cleanup) is not bool or self.fixed_prefix_cleanup and (
+            not self.supplier or self.bottom_random or any(value is not None for value in (
+                self.amount, self.candidate_ref, self.fixed_top_payment, self.copy_parent_ref,
+                self.private_search_parent, self.name_scan, self.recorded_card, self.exclusive_mana_value,
+                self.nonland_cast_limit, self.exhausted_value,
+            ))
+        ):
+            raise ValueError("Fixed prefix cleanup retains only its supplier and original bounded batch")
         if type(self.bottom_random) is not bool:
             raise ValueError("Exile scan bottom_random flag must be a boolean")
         if self.bottom_random and self.nonland_cast_limit is None:
@@ -207,6 +217,8 @@ class ExileCastProgress:
 
     @property
     def step_operation(self):
+        if self.fixed_prefix_cleanup:
+            return None
         if self.exhausted_value is not None:
             return None
         if self.name_scan is not None:
@@ -219,6 +231,8 @@ class ExileCastProgress:
 
     @property
     def cast_operation(self):
+        if self.fixed_prefix_cleanup:
+            return None
         if self.exclusive_mana_value is not None:
             return None
         if self.name_scan is not None:
@@ -277,6 +291,8 @@ class ExileCastProgress:
         if self.exhausted_value is not None:
             search = {'schema_version': DISCOVER_EXHAUSTED_PROGRESS_VERSION, 'amount': self.amount,
                       'exhausted_value': self.exhausted_value}
+        if self.fixed_prefix_cleanup:
+            search = {"schema_version": FIXED_PREFIX_CLEANUP_VERSION, "supplier": self.supplier}
         return {**search, 'exiled': [card.to_dict() for card in self.exiled], 'candidate_ref': self.candidate_ref}
 
     @classmethod
@@ -294,9 +310,12 @@ class ExileCastProgress:
         exclusive_mana_value = None
         nonland_cast_limit = None
         bottom_random = False
+        fixed_prefix_cleanup = False
         if value['schema_version'] == 1 and set(value) == common | {'amount'}:
             amount = value['amount']
             ManaValueLimitSpec(amount)
+        elif value["schema_version"] == FIXED_PREFIX_CLEANUP_VERSION and set(value) == common | {"supplier"}:
+            amount, supplier, fixed_prefix_cleanup = None, value["supplier"], True
         elif (value['schema_version'] == 2 and set(value) == common | {'scan'}
               and value['scan'] == 'first_nonland'):
             amount = None
@@ -349,13 +368,20 @@ class ExileCastProgress:
             raise ValueError('Exile scan progress requires an ordered history')
         return cls(amount, tuple(LibrarySelectionObjectIdentity.from_dict(card) for card in value['exiled']),
                    value['candidate_ref'], supplier, payment, copy_parent_ref, private_search_parent, name_scan,
-                   recorded_card, exclusive_mana_value, nonland_cast_limit, exhausted_value, bottom_random)
+                   recorded_card, exclusive_mana_value, nonland_cast_limit, exhausted_value, bottom_random,
+                   fixed_prefix_cleanup)
 
 
 DiscoverProgress = ExileCastProgress
 
 
 def require_current_discover_cards(progress,query,*,actor,include_candidate=True):
+    if progress.fixed_prefix_cleanup:
+        if include_candidate or actor == progress.supplier:
+            raise ValueError("The fixed opponent batch is only available to its cleanup")
+        # A replacement can divert a member. The destination owner checks the whole
+        # captured batch against the resolving receipt before selecting live arrivals.
+        return
     owner = progress.supplier or actor
     for card in progress.exiled if include_candidate else progress.cleanup_cards:
         row=query.object(card.ref,zones=('exile',))

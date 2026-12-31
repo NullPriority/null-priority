@@ -21,6 +21,7 @@ from scripts.build_test_database import build_fixture_database
 from test_bound_effect_programs import record
 import test_public_history_queries as history_controls
 from native_database_fixture import finish_bound_native_database
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 _COVEN = "you control three or more creatures with different powers"
@@ -221,9 +222,7 @@ class PublicPowerThresholdNativeTests(InheritedNativeFixture, unittest.TestCase)
                 self.assertEqual(not weakened, bool(offers))
                 if not weakened:
                     command = {"action_id": offers[0]["id"], "pay": "auto"}
-                    before = authoritative_state_hash(session.state)
-                    self.assertFalse(session.act("pilot:C", command).ok)
-                    self.assertEqual(before, authoritative_state_hash(session.state))
+                    assert_rejected_action_preserves_state_hash(self, session, "pilot:C", command)
                     accepted = scenario.accepted_action(self, session.act, "pilot:A", command)
                     self.cast_for(session, "B", weaken, [wall.ref])
                     self.resolve_top(session)

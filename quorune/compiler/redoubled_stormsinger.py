@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..rules.redoubled_stormsinger import (
     DEPENDENCIES,
     MECHANIC,
@@ -11,8 +10,8 @@ from ..rules.redoubled_stormsinger import (
     event_condition,
 )
 from . import regex_working_set as re
-from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleFaceIR, OracleNode, append_residual
+from .gated_node import build_gated_triggered_node
+from .ir_model import OracleFaceIR
 
 
 _PATTERN = re.compile(
@@ -41,34 +40,19 @@ def compile_redoubled_stormsinger_faces(
             updated.append(face)
             continue
         residuals = [r for r in face.residuals if r.residual_id in nodes[0].residual_ids]
-        gate = explicit_capabilities_gate(
-            DEPENDENCIES,
+        trigger = build_gated_triggered_node(
+            node_id=nodes[1].node_id,
+            line=nodes[1].text,
+            span=nodes[1].span,
+            dependencies=DEPENDENCIES,
             capability_registry=capability_registry,
             capability_profile=capability_profile,
-        )
-        blocked = (
-            append_residual(
-                residuals,
-                kind="dependency_contract",
-                text=nodes[1].text,
-                span=nodes[1].span,
-                reason="Redoubled Stormsinger requires batch attacking token copies and delayed sacrifice authority.",
-                blockers=gate.blockers,
-            ),
-        ) if gate.blockers else ()
-        closure = gate.closure
-        trigger = OracleNode(
-            node_id=nodes[1].node_id,
-            kind="triggered_ability",
-            text=nodes[1].text,
-            span=nodes[1].span,
-            active_zone="battlefield",
+            residuals=residuals,
             event="creature.attacks",
-            event_condition=event_condition(),
-            effects=(effect_spec(),),
-            lowerable=True,
-            exact=not blocked,
+            reason="Redoubled Stormsinger requires batch attacking token copies and delayed sacrifice authority.",
             template_id=TEMPLATE,
+            effects=(effect_spec(),),
+            event_condition=event_condition(),
             mechanics=(
                 MECHANIC,
                 "cr-111-tokens",
@@ -76,9 +60,6 @@ def compile_redoubled_stormsinger_faces(
                 "cr-603-handling-triggered-abilities",
                 "cr-707-copying-objects",
             ),
-            runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
-            residual_ids=blocked,
-            **gate.node_capabilities(),
         )
         updated.append(OracleFaceIR(
             face_id=face.face_id,

@@ -7,8 +7,8 @@ from ..rules.gift_extra_turn_spells import (
     flying_bird_creation_effect, gift_extra_turn_protection_effects,
 )
 from ..rules.spell_self_exile import SELF_EXILE
-from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleFaceIR, OracleNode, SourceSpan, append_residual
+from .gated_node import build_gated_spell_node
+from .ir_model import OracleFaceIR, SourceSpan
 from .spell_self_exile import terminal_self_exile_body
 from .token_templates import fixed_token_creation_effect_template
 
@@ -40,21 +40,15 @@ def compile_gift_extra_turn_face(*, record, face_id, face_name, oracle_text, mat
         return None
     if len(material_rows) != 3 or not _matches_gift_protection_text(material_rows, face_name):
         return None
-    gate = explicit_capabilities_gate(
-        DEPENDENCIES, capability_registry=capability_registry, capability_profile=capability_profile,
-    )
     first, _, last = material_rows
     span = SourceSpan(first[2].start, last[2].end, first[2].line)
-    blocked = (gate.blocked_residuals(
-        residuals, text=oracle_text, span=span,
+    node = build_gated_spell_node(
+        node_id=f"{face_id}:n1", line=oracle_text, span=span,
+        dependencies=DEPENDENCIES, capability_registry=capability_registry,
+        capability_profile=capability_profile, residuals=residuals,
         reason="Gift an extra turn requires trusted casting, turn, token and protection owners",
-    ))
-    node = OracleNode(
-        node_id=f"{face_id}:n1", kind="spell_ability", text=oracle_text, span=span,
-        active_zone="stack", event="resolve", lowerable=True, exact=not blocked,
         template_id=GIFT_EXTRA_TURN_TEMPLATE, effects=gift_extra_turn_protection_effects(),
         mechanics=(SELF_EXILE.mechanic,),
         cost={GIFT_EXTRA_TURN_COST_FIELD: dict(GIFT_EXTRA_TURN_PRICE)},
-        residual_ids=blocked, **gate.node_capabilities(),
     )
     return OracleFaceIR(face_id=face_id, face_name=face_name, oracle_text=oracle_text, nodes=(node,), residuals=tuple(residuals))

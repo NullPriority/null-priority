@@ -1,8 +1,10 @@
 import { useLayoutEffect, useRef } from "react";
 import { consecutiveMotion, type BoardMotion } from "./planCues";
 import { planStackCues, type StackCue } from "./planStackMotion";
+import { activationPath } from "./stackRelease";
 import { zoneShowsTransferCard } from "./planOutcomeMotion";
 import styles from "./stackMotion.module.css";
+import { prefersReducedMotion, reducedMotionQuery } from "../../reducedMotion";
 
 type Box = { x: number; y: number; width: number; height: number };
 type StackSlot = { box: Box; artwork?: Box };
@@ -10,6 +12,7 @@ type Presented = { motion: BoardMotion; slots: Map<string, StackSlot> };
 type Landing = { anchor: HTMLElement; box: Box };
 type Mounted = {
   cue: StackCue; slot?: StackSlot; landing?: Landing; node: HTMLElement; timer: number; flight?: Animation;
+  from?: ReturnType<typeof point>;
 };
 const stackList = "[data-meridian-activity-slot] .stack-items";
 
@@ -54,6 +57,24 @@ function point(box: Box) {
   return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
 }
 
+function energy(node: HTMLElement, from: ReturnType<typeof point>, to: ReturnType<typeof point>) {
+  const arc = activationPath(from, to);
+  if (!arc) return;
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = node.ownerDocument.createElementNS(ns, "svg");
+  svg.classList.add(styles.energy);
+  svg.dataset.stackEnergy = "";
+  Object.assign(svg.style, {
+    left: from.x + "px", top: from.y - arc.center + "px",
+    width: arc.length + "px", height: arc.center * 2 + "px",
+    transform: "rotate(" + arc.angle + "rad)",
+  });
+  const path = node.ownerDocument.createElementNS(ns, "path");
+  path.setAttribute("d", arc.d);
+  svg.append(path);
+  node.append(svg);
+}
+
 function sourcePoint(root: HTMLElement, origin: DOMRect, ref: string) {
   const field = root.querySelector<HTMLElement>("#meridian-battlefield");
   const node = field?.querySelector<HTMLElement>(
@@ -70,9 +91,9 @@ function position(box: Box) {
 function landingBox(root: HTMLElement, origin: DOMRect, arrival: NonNullable<StackCue["arrival"]>): Landing | undefined {
   const field = root.querySelector<HTMLElement>("#meridian-battlefield");
   const seat = field?.querySelector("[data-seat='" + CSS.escape(arrival.seat) + "']");
-  const anchor = seat?.querySelector<HTMLElement>(arrival.zone === "bf"
-    ? "[data-scene-key][data-card-ref='" + CSS.escape(arrival.ref) + "']:not([data-zone-well]):not([data-outcome-grouped])"
-    : "[data-zone-well='" + arrival.zone + "']");
+  const anchor = arrival.zone === "bf"
+    ? field?.querySelector<HTMLElement>("[data-scene-key][data-card-ref='" + CSS.escape(arrival.ref) + "']:not([data-zone-well]):not([data-outcome-grouped])")
+    : seat?.querySelector<HTMLElement>("[data-zone-well='" + arrival.zone + "']");
   const box = anchor && field && localBox(anchor.getBoundingClientRect(), origin, field.getBoundingClientRect());
   return box && anchor ? { anchor, box } : undefined;
 }
@@ -87,6 +108,13 @@ function sameBox(a: Box, b: Box | undefined) {
   return b && a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
 }
 
+function stillAligned(item: Mounted, root: HTMLElement, origin: DOMRect, slot?: StackSlot) {
+  if (!item.from) return true;
+  const live = item.cue.source && sourcePoint(root, origin, item.cue.source);
+  return live && slot && item.slot && Math.hypot(live.x - item.from.x, live.y - item.from.y) < 1
+    && sameBox(item.slot.artwork ?? item.slot.box, slot.artwork ?? slot.box);
+}
+
 function remove(owner: Window, item: Mounted) {
   owner.clearTimeout(item.timer);
   item.flight?.cancel();
@@ -99,19 +127,10 @@ function mount(layer: HTMLElement, owner: Window, root: HTMLElement, origin: DOM
   node.className = styles.effect;
   node.dataset.stackCue = cue.kind;
   node.dataset.stackCueRef = cue.ref;
-  if (slot && cue.source && !reduced) {
-    const from = sourcePoint(root, origin, cue.source);
-    if (from) {
-      const to = point(slot.box);
-      const marker = owner.document.createElement("span");
-      marker.className = styles.medallion;
-      marker.style.left = to.x + "px";
-      marker.style.top = to.y + "px";
-      marker.style.setProperty("--stack-from-x", from.x - to.x + "px");
-      marker.style.setProperty("--stack-from-y", from.y - to.y + "px");
-      node.dataset.stackCueOrigin = cue.source;
-      node.append(marker);
-    }
+  const from = slot && cue.source && !reduced ? sourcePoint(root, origin, cue.source) : undefined;
+  if (slot && from) {
+    node.dataset.stackCueOrigin = cue.source;
+    energy(node, from, point(slot.artwork ?? slot.box));
   }
   if (slot) {
     const frame = owner.document.createElement("span");
@@ -123,8 +142,12 @@ function mount(layer: HTMLElement, owner: Window, root: HTMLElement, origin: DOM
   }
   layer.append(node);
   let flight: Animation | undefined;
-  const slammed = cue.arrival?.zone === "bf" && root.querySelector('[data-slam-ref="' + CSS.escape(cue.ref) + '"]');
-  if (landing && cue.arrival && !slammed) {
+  // A suspended tableau print already has a continuous scene flight.
+  // Keep the rail outline only as a fallback when there is no pickup.
+  const inFlight = !reduced && cue.arrival && root.querySelector(cue.arrival.zone === "bf"
+    ? '[data-slam-ref="' + CSS.escape(cue.ref) + '"]'
+    : '[data-spell-pickup$="/' + CSS.escape(cue.ref) + '"]');
+  if (landing && cue.arrival && !inFlight) {
     const from = reduced ? undefined : slot?.artwork;
     const end = position(landing.box);
     const outline = owner.document.createElement("span");
@@ -139,9 +162,9 @@ function mount(layer: HTMLElement, owner: Window, root: HTMLElement, origin: DOM
       { ...end, opacity: .2 },
     ], { duration: 200, fill: "both", easing: "ease-out" });
   }
-  const duration = reduced ? 320 : cue.kind === "enter" ? 245 : landing ? 200 : 140;
+  const duration = reduced ? 320 : node.dataset.stackCueOrigin ? 785 : cue.kind === "enter" ? 245 : landing ? 200 : 140;
   const timer = owner.setTimeout(() => { flight?.cancel(); node.remove(); done(); }, duration);
-  return { cue, slot, landing, node, timer, flight };
+  return { cue, slot, landing, node, timer, flight, from };
 }
 
 export function StackMotionLayer({ motion, renderer, motionEnabled }: {
@@ -157,21 +180,37 @@ export function StackMotionLayer({ motion, renderer, motionEnabled }: {
     const root = layer?.parentElement;
     const owner = layer?.ownerDocument.defaultView;
     if (!root || !owner) return;
-    const media = owner.matchMedia("(prefers-reduced-motion: reduce)");
+    const media = reducedMotionQuery(owner);
     function clear() {
       presented.current = undefined;
       for (const item of active.current.values()) remove(owner!, item);
       active.current.clear();
       if (announcement.current) announcement.current.textContent = "";
     }
-    function remeasure() {
+    function remeasure(event?: Event) {
       const prior = presented.current;
-      if (prior) presented.current = { ...prior, slots: stackSlots(root!, root!.getBoundingClientRect()) };
-      for (const item of active.current.values()) remove(owner!, item);
-      active.current.clear();
+      const origin = root!.getBoundingClientRect();
+      if (prior) presented.current = { ...prior, slots: stackSlots(root!, origin) };
+      for (const [ref, item] of active.current) {
+        // Opening the rail can resize the panel on the first frame. Keep
+        // a just-measured activation when its endpoint is already correct.
+        const slot = presented.current?.slots.get(ref);
+        if (!event && item.from && item.slot && sameBox(item.slot.box, slot?.box)
+          && stillAligned(item, root!, origin, slot)) continue;
+        remove(owner!, item);
+        active.current.delete(ref);
+      }
     }
-    const observer = new ResizeObserver(remeasure);
+    const observer = new ResizeObserver(() => remeasure());
     observer.observe(root);
+    const field = root.querySelector("#meridian-battlefield");
+    const camera = new MutationObserver(() => {
+      for (const [ref, item] of active.current) if (item.from) {
+        remove(owner, item);
+        active.current.delete(ref);
+      }
+    });
+    if (field) camera.observe(field, { attributeFilter: ["data-field-camera"] });
     const panel = root.querySelector("[data-meridian-activity-slot]");
     if (panel) observer.observe(panel);
     root.addEventListener("scroll", remeasure, true);
@@ -181,6 +220,7 @@ export function StackMotionLayer({ motion, renderer, motionEnabled }: {
     media.addEventListener("change", remeasure);
     return () => {
       observer.disconnect();
+      camera.disconnect();
       root.removeEventListener("scroll", remeasure, true);
       owner.document.removeEventListener("visibilitychange", clear);
       media.removeEventListener("change", remeasure);
@@ -220,7 +260,6 @@ export function StackMotionLayer({ motion, renderer, motionEnabled }: {
     }
 
     for (const [ref, item] of active.current) {
-      const source = item.node.dataset.stackCueOrigin;
       const slot = slots.get(ref);
       const anchored = item.cue.kind === "enter" ? item.slot && sameBox(item.slot.box, slot?.box) : !slot;
       const arrival = item.cue.arrival;
@@ -228,13 +267,13 @@ export function StackMotionLayer({ motion, renderer, motionEnabled }: {
       const target = arrival && landing && landingBox(root, origin, arrival);
       const arrived = !landing || (arrival && target?.anchor === landing.anchor && sameBox(landing.box, target.box)
         && zoneShowsTransferCard(motion.view.state.players, arrival, arrival.ref));
-      if (anchored && arrived && (!source || sourcePoint(root, origin, source))) continue;
+      if (anchored && arrived && stillAligned(item, root, origin, slot)) continue;
       remove(owner, item);
       active.current.delete(ref);
     }
     if (!advance || (motion.view.receivedAt !== undefined && owner.performance.now() - motion.view.receivedAt > 400)) return;
 
-    const reduced = !motionEnabled || owner.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const reduced = !motionEnabled || prefersReducedMotion(owner);
     const announced: string[] = [];
     for (const cue of planStackCues(previous.motion, motion)) {
       const slot = (cue.kind === "enter" ? slots : previous.slots).get(cue.ref);

@@ -10,6 +10,9 @@ import logging
 from pathlib import Path
 import sqlite3
 
+from .codex_seat_config import LOCAL_AI_MODEL, local_ai_difficulty
+from .personal_seats import PERSONAL_MODEL
+
 ONLINE_SECONDS = 90
 PILOT_CONTEXT_LIMIT = 64_000
 BENCHMARK = (
@@ -22,9 +25,27 @@ BENCHMARK = (
 
 
 def initialize_dashboard(db):
+    from .admin_animations import initialize as initialize_animations
+    initialize_animations(db)
     db.execute("""CREATE TABLE IF NOT EXISTS dashboard_activity (
         guest_id TEXT PRIMARY KEY REFERENCES guest_sessions(guest_id) ON DELETE CASCADE,
         last_login TEXT, last_seen TEXT NOT NULL)""")
+    # Missing row = pre-tracking account. Never infer its first session from later activity.
+    # Verified sign-ups start with an expired placeholder until issue_linked_session succeeds.
+    db.execute("""CREATE TABLE IF NOT EXISTS dashboard_first_session (
+        guest_id TEXT PRIMARY KEY REFERENCES guest_sessions(guest_id) ON DELETE CASCADE,
+        first_login TEXT)""")
+    db.execute("""CREATE TRIGGER IF NOT EXISTS dashboard_first_guest AFTER INSERT ON guest_sessions
+        WHEN NEW.is_system_account = 0 AND NEW.revoked_at IS NULL BEGIN
+        INSERT INTO dashboard_first_session(guest_id, first_login)
+        VALUES (NEW.guest_id, CASE WHEN NEW.expires_at > NEW.created_at
+            AND julianday(NEW.expires_at) > julianday('now') THEN NEW.created_at END);
+        END""")
+    db.execute("""CREATE TRIGGER IF NOT EXISTS dashboard_first_linked AFTER INSERT ON guest_extra_sessions
+        WHEN julianday(NEW.expires_at) > julianday('now') BEGIN
+        UPDATE dashboard_first_session SET first_login=strftime('%Y-%m-%dT%H:%M:%f+00:00','now')
+        WHERE guest_id=NEW.guest_id AND first_login IS NULL;
+        END""")
     db.execute("""CREATE TABLE IF NOT EXISTS pilot_context (
         thread_key TEXT PRIMARY KEY, context_tokens INTEGER NOT NULL)""")
     db.execute("""CREATE TABLE IF NOT EXISTS pilot_usage (
@@ -170,7 +191,7 @@ def _summary(path: Path, revision: int):
 def usage_rows(db, root):
     records = db.execute("""WITH recent AS (
         SELECT g.game_id,g.room_id,g.updated_at,g.state_revision FROM games g
-        WHERE g.status='complete' AND EXISTS (SELECT 1 FROM room_codex_seats s WHERE s.room_id=g.room_id)
+        WHERE g.status='complete' AND EXISTS (SELECT 1 FROM room_codex_seats s WHERE s.room_id=g.room_id AND s.model NOT IN (?,?))
         AND NOT EXISTS (SELECT 1 FROM practice_rooms p WHERE p.room_id=g.room_id)
         ORDER BY g.updated_at DESC LIMIT 100)
         SELECT g.*,s.seat,s.model,s.reasoning_effort,s.ultrafast,s.calls_used,COUNT(DISTINCT u.thread_key) AS threads,
@@ -180,7 +201,8 @@ def usage_rows(db, root):
                SUM(u.reports) AS reports,SUM(u.estimate) AS estimate
         FROM recent g JOIN room_codex_seats s USING(room_id)
         LEFT JOIN pilot_usage u ON u.game_id=g.game_id AND u.seat=s.seat
-        GROUP BY g.game_id,s.seat ORDER BY g.updated_at DESC,s.seat""").fetchall()
+        WHERE s.model NOT IN (?,?)
+        GROUP BY g.game_id,s.seat ORDER BY g.updated_at DESC,s.seat""", (LOCAL_AI_MODEL, PERSONAL_MODEL) * 2).fetchall()
     games = {}
     for row in records:
         gid = row["game_id"]
@@ -215,12 +237,13 @@ def dashboard(db, game_root):
     now = datetime.now(timezone.utc)
     threshold = (now - timedelta(seconds=ONLINE_SECONDS)).isoformat()
     users = [dict(row) for row in db.execute("""
-        SELECT g.guest_id, p.public_id AS profile, g.display_name AS name, a.last_login, a.last_seen,
+        SELECT g.guest_id, p.public_id AS profile, g.display_name AS name, f.first_login, a.last_login, a.last_seen,
                EXISTS(SELECT 1 FROM guest_discord_identities d WHERE d.guest_id=g.guest_id) AS discord_linked,
                COALESCE(a.last_seen >= ? AND (g.expires_at > ? OR EXISTS (
                    SELECT 1 FROM guest_extra_sessions e WHERE e.guest_id=g.guest_id AND e.expires_at > ?
                )),0) AS online
         FROM guest_sessions g LEFT JOIN dashboard_activity a USING(guest_id) LEFT JOIN profile_social p USING(guest_id)
+        LEFT JOIN dashboard_first_session f USING(guest_id)
         WHERE g.is_system_account=0 AND g.revoked_at IS NULL
         ORDER BY online DESC,last_seen DESC,name""", (threshold, now.isoformat(), now.isoformat()))]
     stats = player_statistics(db)
@@ -231,11 +254,18 @@ def dashboard(db, game_root):
     games = [dict(row) for row in db.execute("""
         SELECT g.game_id AS id, g.status,r.format_profile AS format,r.seat_count AS seats,
             g.updated_at,g.state_revision AS revision,
-            (SELECT COUNT(*) FROM room_codex_seats c WHERE c.room_id=r.room_id) AS ai_seats
+            (SELECT COUNT(*) FROM room_codex_seats c WHERE c.room_id=r.room_id) AS ai_seats,
+            (SELECT COUNT(*) FROM room_codex_seats c WHERE c.room_id=r.room_id AND c.model=?) AS personal_seats,
+            (SELECT json_group_object(c.seat,c.reasoning_effort) FROM room_codex_seats c
+             WHERE c.room_id=r.room_id AND c.model=?) AS local_ai_seats
         FROM games g JOIN rooms r USING(room_id)
         WHERE g.status IN ('active','paused')
         AND NOT EXISTS (SELECT 1 FROM practice_rooms p WHERE p.room_id=g.room_id)
-        ORDER BY g.updated_at DESC""")]
+        ORDER BY g.updated_at DESC""", (PERSONAL_MODEL, LOCAL_AI_MODEL))]
+    for game in games:
+        game["local_ai_seats"] = {
+            seat: local_ai_difficulty(profile) for seat, profile in json.loads(game["local_ai_seats"]).items()
+        }
     lobbies = [dict(row) for row in db.execute("""
         SELECT r.room_id AS id,CASE WHEN g.is_system_account = 0 THEN g.display_name ELSE '—' END AS host,r.format_profile AS format,r.visibility,
             r.seat_count AS seats,r.created_at,

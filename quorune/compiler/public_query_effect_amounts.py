@@ -16,7 +16,6 @@ from ..query_effect_amount_model import (
 from ..live_battlefield_quantity_model import LiveBattlefieldQuantitySpec
 from ..characteristic_fragments import CharacteristicQuantitySpec
 from ..rules.source_references import SourceReferenceSpec
-from .query_characteristic_templates import query_characteristic_quantity, query_characteristic_value
 from .live_battlefield_quantities import resolution_quantity
 from .fixed_target_effect_sequences import FixedSourceCharacteristicsTemplate
 from .declared_effect_amounts import (
@@ -85,7 +84,8 @@ _LIFE_PATTERNS = (
 )
 _DRAW_PATTERNS = (
     re.compile(
-        r"^Draw a card for each (?P<quantity>.+?)\.?$",
+        r"^Draw (?P<coefficient>a|one|two|three|four|five|[1-9]\d*) "
+        r"card(?P<plural>s)? for each (?P<quantity>.+?)\.?$",
         re.IGNORECASE,
     ),
     re.compile(
@@ -270,7 +270,10 @@ def _parsed_candidate(
     for index, pattern in enumerate(_DRAW_PATTERNS):
         match = pattern.fullmatch(text)
         if match is not None:
-            return "draw", match.group("quantity"), 1, "Draw two cards.", index == 1
+            coefficient = _coefficient(match.groupdict().get("coefficient"))
+            if index == 0 and (coefficient == 1) == bool(match.group("plural")):
+                return None
+            return "draw", match.group("quantity"), coefficient, "Draw two cards.", index == 1
     mill = _MILL_FOR_EACH.fullmatch(text)
     if mill is not None:
         return (
@@ -739,6 +742,23 @@ def _fixed_shape_effects(
     return ({**wrapper, "effects": projected},) if wrapper is not None else tuple(projected)
 
 
+def project_public_query_token_quantity(
+    effect: Mapping[str, Any], mechanics: Sequence[str],
+) -> Mapping[str, Any]:
+    """Project a validated public token quantity for fixed definition checks."""
+    quantity = effect.get("quantity")
+    if (
+        effect.get("op") == "create_token"
+        and PUBLIC_QUERY_EFFECT_AMOUNT_MECHANIC in mechanics
+        and isinstance(quantity, Mapping)
+        and quantity.get("kind") == PUBLIC_QUERY_AMOUNT_KIND
+    ):
+        projected = _fixed_shape_effects((effect,))
+        if projected is not None:
+            return projected[0]
+    return effect
+
+
 def _composed_query_shape_context(effects, mechanics):
     if not {'closed-effect-program', 'bound-effect-program'}.intersection(mechanics):
         return None
@@ -1011,6 +1031,7 @@ __all__ = [
     "PUBLIC_QUERY_AMOUNT_CAPABILITY",
     "contains_public_query_characteristic_amount",
     "contains_public_query_effect_amount",
+    "project_public_query_token_quantity",
     "public_query_amount_shape_context",
     "public_query_effect_amount_template",
 ]

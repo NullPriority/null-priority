@@ -6,25 +6,59 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
+from .op_guarded_effect_binder import make_op_guarded_host_effect_binder
 
-from ..characteristic_evaluation import type_parts
-from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import (
-    shared_card_controller_0e92d43a as _card_controller,
-    shared_card_owner_b8fc6491 as _card_owner,
-    shared_card_record_for_1d70c5ca as _card_record_for,
-    shared_ensure_stats_list_789c30e6 as _ensure_stats_list,
-    shared_remove_from_all_zones_d4d1c28f as _remove_from_all_zones,
-    shared_resolve_state_87928090 as _resolve_state,
+from .card_type_queries import card_record_for_oid_hasattr as _card_record_for
+from .state_access import (
+    card_controller as _card_controller,
+    card_owner as _card_owner,
+    resolve_state as _resolve_state,
 )
-from .semantic_runtime_helpers_02 import (
-    shared_card_by_ref_fb1de3e9 as _card_by_ref,
-    shared_draw_one_card_7018ca30 as _draw_one_card,
-)
-from .semantic_runtime_helpers_03 import (
-    shared_log_event_1bf4bccd as _log_event,
-)
-from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
+from .state_mutators import ensure_stats_list as _ensure_stats_list
+from .zone_move_intent import remove_from_all_player_zones as _remove_from_all_zones
+from .card_lookup import card_by_ref as _card_by_ref
+from .state_access import resolve_state as _draw_resolve_state
+
+
+def _draw_one_card(sink: Any, actor: str) -> tuple[bool, str | None]:
+    """Draw a single card for ``actor`` using engine API when available."""
+    state = _draw_resolve_state(sink)
+    players = getattr(state, "players", None) or {}
+    pstate = players.get(actor)
+    if pstate is None:
+        return False, None
+    zones = getattr(pstate, "zones", None)
+    if not isinstance(zones, dict):
+        return False, None
+    library = zones.get("library")
+    if not isinstance(library, list) or not library:
+        return False, None
+
+    top_id = str(library[-1])
+    draw_fn = getattr(sink, "draw_cards", None)
+    if callable(draw_fn):
+        try:
+            draw_fn(actor, 1)
+            return True, top_id
+        except Exception:
+            pass
+
+    library.pop()
+    hand = zones.get("hand")
+    if not isinstance(hand, list):
+        hand = []
+        zones["hand"] = hand
+    hand.append(top_id)
+    cards = getattr(state, "cards", None) or {}
+    card = cards.get(top_id)
+    if card is not None:
+        card.zone = "hand"
+        card.controller = actor
+    return True, top_id
+from .event_logging import log_event_main1_strict as _log_event
+from .effect_source_binding import bind_controller_source_fields as _bind_source_fields
+from .zone_target_queries import iter_card_refs_for_seat_sorted as shared_iter_card_refs_for_seat_sorted
+from ..object_query import is_battlefield_creature
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -100,10 +134,10 @@ GREATEST_TOUGHNESS_DRAW_AND_REGROW_SHRINK_INTENT_TYPES: tuple[type[Any], ...] = 
 # ---------------------------------------------------------------------------
 
 
-from .semantic_runtime_helpers_01 import shared_state_cards_list_tuple as _iter_state_cards
+from .state_access import state_cards_list as _iter_state_cards
 
 
-from .semantic_runtime_helpers_03 import shared_card_supertypes_types_subtypes as _card_type_line_and_parts
+from .card_type_queries import card_supertypes_types_subtypes as _card_type_line_and_parts
 
 
 def is_creature_card(host_or_query: Any, card: Any) -> bool:
@@ -114,9 +148,7 @@ def is_creature_card(host_or_query: Any, card: Any) -> bool:
 
 
 def is_creature_on_battlefield(host_or_query: Any, card: Any) -> bool:
-    if card is None or str(getattr(card, "zone", "") or "") != "battlefield":
-        return False
-    return is_creature_card(host_or_query, card)
+    return is_battlefield_creature(host_or_query, card, is_creature_fn=is_creature_card)
 
 
 def is_graveyard_creature_owned_by(
@@ -131,8 +163,9 @@ def is_graveyard_creature_owned_by(
     return is_creature_card(host_or_query, card)
 
 
+
+
 def legal_battlefield_creature_refs(host_or_query: Any) -> tuple[str, ...]:
-    """Return sorted refs of all creatures currently on the battlefield."""
     refs: list[str] = []
     seen: set[str] = set()
     for card in _iter_state_cards(host_or_query):
@@ -148,17 +181,12 @@ def legal_battlefield_creature_refs(host_or_query: Any) -> tuple[str, ...]:
 
 def legal_graveyard_creature_refs(host_or_query: Any, owner: str) -> tuple[str, ...]:
     """Return sorted refs of creature cards in ``owner``'s graveyard."""
-    refs: list[str] = []
-    seen: set[str] = set()
-    for card in _iter_state_cards(host_or_query):
-        ref = str(getattr(card, "ref", "") or "")
-        if not ref or ref in seen:
-            continue
-        if is_graveyard_creature_owned_by(host_or_query, card, owner):
-            seen.add(ref)
-            refs.append(ref)
-    refs.sort()
-    return tuple(refs)
+    return shared_iter_card_refs_for_seat_sorted(
+        host_or_query,
+        owner,
+        iter_state_cards_fn=_iter_state_cards,
+        predicate_fn=is_graveyard_creature_owned_by,
+    )
 
 
 def _parse_int_or_none(raw: Any) -> int | None:
@@ -204,9 +232,7 @@ def _counter_toughness_delta(card: Any) -> int:
 
 
 def creature_toughness(host_or_query: Any, card: Any) -> int:
-    """Compute effective toughness for a creature on the battlefield or the
-    printed/annotated toughness for a creature card in another zone.
-    """
+    """Compute effective toughness for a creature on the battlefield."""
     if card is None:
         return 0
     on_battlefield = str(getattr(card, "zone", "") or "") == "battlefield"
@@ -520,14 +546,12 @@ def execute_greatest_toughness_draw_and_regrow_shrink_intent(
 # ---------------------------------------------------------------------------
 
 
-def bind_greatest_toughness_draw_and_regrow_shrink_effect(
+def _bind_greatest_toughness_draw_and_regrow_shrink_effect_impl(
     host: Any,
     item: Any,
     raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in GREATEST_TOUGHNESS_DRAW_AND_REGROW_SHRINK_OPS:
-        return None
+    op: Any,
+) -> dict[str, Any]:
     controller, source_ref, bound = _bind_source_fields(item, raw_effect, op)
 
     item_ctx = getattr(item, "context", None)
@@ -541,6 +565,12 @@ def bind_greatest_toughness_draw_and_regrow_shrink_effect(
             if key not in bound and key in item_ctx:
                 bound[key] = item_ctx[key]
     return bound
+
+
+bind_greatest_toughness_draw_and_regrow_shrink_effect = make_op_guarded_host_effect_binder(
+    GREATEST_TOUGHNESS_DRAW_AND_REGROW_SHRINK_OPS,
+    _bind_greatest_toughness_draw_and_regrow_shrink_effect_impl,
+)
 
 
 __all__: Sequence[str] = (

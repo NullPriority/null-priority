@@ -6,7 +6,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from typing import Any
 
-import _quorune_rules_native as _native_codecs
+from .native_rules import native as _native_codecs
 
 from .replacement.immutable import FrozenMap, thaw_value
 

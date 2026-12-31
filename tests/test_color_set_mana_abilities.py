@@ -29,7 +29,7 @@ from quorune.oracle_ir import (
     register_generated_programs,
 )
 from quorune.mana import extract_mana_modes
-from quorune.record import checkpoint_envelope, replay_record
+from quorune.record import authoritative_state_hash, checkpoint_envelope
 from quorune.rules.capabilities import (
     load_default_capability_registry,
 )
@@ -38,6 +38,7 @@ from quorune.semantic_runtime.color_set_mana_abilities import (
 )
 from scripts.build_test_database import build_fixture_database
 from common import assert_saved_fixture_replay
+from session_fixture_support import teardown_prepared_rules_cls
 
 
 MOX_TEXT = (
@@ -283,9 +284,7 @@ class ColorSetManaRuntimeTests(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
-        cls.prepared_rules_by_players.clear()
-        cls.db.close()
-        cls.temporary.cleanup()
+        teardown_prepared_rules_cls(cls, rules_attr="prepared_rules_by_players", cleanup_temporary=True)
 
     def session(self, seed: int, *, players: int = 2):
         session = make_session(
@@ -861,6 +860,210 @@ class ColorSetManaRuntimeTests(unittest.TestCase):
 
 
 
+class PublicColorChoiceManaTests(InheritedNativeFixture, unittest.TestCase):
+    """CR 106.1, 605.2 and 605.3b. Choose one present color, resolve immediately."""
+
+    @classmethod
+    def setUpClass(cls):
+        from native_database_fixture import finish_bound_native_database
+
+        cls.temporary = tempfile.TemporaryDirectory()
+        root = Path(cls.temporary.name)
+        path = root / "public-colors.sqlite3"
+        fixture = root / "public-colors.json"
+        crater_id = "ebddf68c-1b22-4313-83e1-13a5c1aec19e"
+        stone_id = "4c702b96-3288-435d-9154-5b7454419896"
+        shared = {
+            "colors": [], "color_identity": [], "keywords": [], "produced_mana": ["B", "G", "R", "U", "W"],
+            "layout": "normal", "power": None, "toughness": None, "loyalty": None, "defense": None, "faces": [],
+        }
+        legalities = {
+            "alchemy": "not_legal", "commander": "legal", "duel": "legal", "future": "not_legal",
+            "legacy": "legal", "oathbreaker": "legal", "oldschool": "not_legal", "pauper": "not_legal",
+            "paupercommander": "not_legal", "penny": "legal", "standard": "not_legal",
+            "standardbrawl": "not_legal", "tlr": "legal", "vintage": "legal",
+        }
+        payload = {
+            "schema_version": 1,
+            "source": "pinned Oracle 0ec26cce4105ca96083453d98cfa50974b149de096aeb276f4844394bfd9a813",
+            "cards": [
+                {
+                    **shared, "oracle_id": crater_id, "name": "Meteor Crater", "type_line": "Land",
+                    "mana_cost": "", "cmc": 0.0, "released_at": "2001-02-05",
+                    "oracle_text": "{T}: Choose a color of a permanent you control. Add one mana of that color.",
+                    "legalities": {
+                        **legalities, "brawl": "legal", "competitivebrawl": "legal", "gladiator": "legal",
+                        "historic": "legal", "modern": "not_legal", "pioneer": "not_legal",
+                        "predh": "legal", "premodern": "legal", "timeless": "legal",
+                    },
+                },
+                {
+                    **shared, "oracle_id": stone_id, "name": "Corrupted Grafstone", "type_line": "Artifact",
+                    "mana_cost": "{2}", "cmc": 2.0, "released_at": "2016-04-08",
+                    "oracle_text": "This artifact enters tapped.\n"
+                                   "{T}: Choose a color of a card in your graveyard. Add one mana of that color.",
+                    "legalities": {
+                        **legalities, "brawl": "not_legal", "competitivebrawl": "not_legal", "gladiator": "not_legal",
+                        "historic": "not_legal", "modern": "legal", "pioneer": "legal",
+                        "predh": "not_legal", "premodern": "not_legal", "timeless": "not_legal",
+                    },
+                },
+            ],
+            "rulings": [
+                {
+                    "oracle_id": crater_id, "published_at": "2004-10-04", "source": "wotc",
+                    "comment": "You can’t choose “colorless”. You have to choose one of the five colors.",
+                },
+                {
+                    "oracle_id": stone_id, "published_at": "2016-04-08", "source": "wotc",
+                    "comment": "Colorless cards have no color, so you can't add {C} this way.",
+                },
+                {
+                    "oracle_id": stone_id, "published_at": "2016-04-08", "source": "wotc",
+                    "comment": "Players can't respond to mana abilities, so no player can take any action to stop you "
+                               "from getting the color of mana you expect to produce once you announce the ability.",
+                },
+            ],
+        }
+        fixture.write_text(json.dumps(payload), encoding="utf-8")
+        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", fixture], path)
+        finish_bound_native_database(cls, path, deck_name="Public color choices")
+
+    def test_public_color_query_templates_require_trusted_color_set_mana(self):
+        from quorune.deck import DeckDefinition, DeckEntry
+        from quorune.object_predicate import ObjectQuerySpec
+        from quorune.preflight import semantic_preflight
+
+        for name, relation, zone, line in (
+            ("Meteor Crater", ColorSetRelation.CONTROLLER, "battlefield", 1),
+            ("Corrupted Grafstone", ColorSetRelation.OWNER, "graveyard", 2),
+        ):
+            with self.subTest(name=name):
+                card = self.db.lookup(name, fuzzy=False)
+                ir = self.assert_shared_capability_required(card.oracle_id, "mana.activated.color_set")
+                self.assertEqual((), ir.material_residuals)
+                node, = (n for n in ir.faces[0].nodes if n.template_id == "activated-mana-color-set-v1")
+                self.assertEqual((line, card.oracle_text.index("{T}"), len(card.oracle_text)),
+                                 (node.span.line, node.span.start, node.span.end))
+                spec, = color_set_mana_specs_from_descriptors(node.handlers)
+                self.assertIs(relation, spec.relation)
+                self.assertIs(ColorSetSelection.CHOOSE_ONE, spec.selection)
+                self.assertEqual(ObjectQuerySpec(zones=(zone,), known_to_actor=True), spec.query)
+                with self.assertRaises(ColorSetManaAbilityError):
+                    replace(spec, query=replace(spec.query, commander=True))
+                row, = semantic_preflight(self.db, DeckDefinition(name, [DeckEntry(name)], []))["cards"]
+                self.assertEqual("fully_playable", row["status"], row["unresolved"])
+                self.assertTrue(row["card_program_strict_capability_ready"])
+
+    def test_unrepresented_color_sources_and_amounts_stay_residual(self):
+        for text in (
+            "{T}: Choose a color of a permanent an opponent controls. Add one mana of that color.",
+            "{T}: Choose a color of a card in your hand. Add one mana of that color.",
+            "{T}: Choose a color of a card in your graveyard. Add two mana of that color.",
+        ):
+            with self.subTest(text=text):
+                ir = compile_oracle_card(record(text), capability_registry=self.registry)
+                self.assertNotEqual("exact", ir.status)
+                self.assertTrue(ir.material_residuals)
+                self.assertFalse(any(node.handlers for node in ir.faces[0].nodes))
+
+    def _activate(self, game, source_id, colors, chosen):
+        source = game.state.cards[source_id]
+        ability, = (a for a in game.engine._activated_abilities(source) if a.color_set_mana_output is not None)
+        actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        offer, = (row for row in actions if row.get("source") == source.ref and row.get("ability") == ability.ability_id)
+        expected = [{color: 1} for color in colors]
+        if colors:
+            options = offer["choice_schema"]["mana_output"]["options"]
+            self.assertEqual(expected, [option["value"] for option in options])
+        else:
+            self.assertNotIn("choice_schema", offer)
+        self.assertCountEqual(expected, [
+            {color: amount for color, amount in mode.bundle.items() if amount}
+            for mana_source in game.engine.available_mana_sources("A") if mana_source.ref == source.ref
+            for mode in mana_source.modes
+        ])
+        command = {"a": "activate", "source": source.ref, "ability": ability.ability_id}
+        before = authoritative_state_hash(game.state)
+        illegal = [{color: 1} for color in "WUBRGC" if color not in colors]
+        if colors:
+            illegal.append(dict.fromkeys(colors, 1))
+            command["mana_output"] = {chosen: 1}
+        for output in illegal:
+            scenario.rejected_action(self, game.act, "pilot:A", {**command, "mana_output": output})
+            self.assertEqual(before, authoritative_state_hash(game.state))
+        scenario.rejected_action(self, game.act, "pilot:B", command)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        pool = dict(game.state.players["A"].mana_pool)
+        if chosen:
+            pool[chosen] += 1
+        scenario.accepted_action(self, game.act, "pilot:A", command)
+        self.assertTrue(game.state.cards[source_id].tapped)
+        self.assertEqual(pool, game.state.players["A"].mana_pool)
+        self.assertFalse(game.state.stack)
+        self.assertEqual("A", game.state.priority_player)
+
+    def test_current_control_and_effective_colors_are_distinct_from_graveyard_colors(self):
+        from quorune.continuous_effect_model import ContinuousOperation, Layer
+        from quorune.continuous_effect_state import ResolutionEffectSource, create_resolution_continuous_effect
+
+        game = self.session(6053101)
+        crater = self.add(game.engine, "Meteor Crater", zone="hand")
+        stone = self.add(game.engine, "Corrupted Grafstone")
+        hidden = self.add(game.engine, "Unsummon", zone="hand", ref="private-color-card")
+        borrowed = self.add(game.engine, "Grizzly Bears", seat="B", zone="hand")
+        game.engine.move_card(borrowed.object_id, "battlefield", controller="A", log=False)
+        create_resolution_continuous_effect(
+            game.engine, source=ResolutionEffectSource("paint"), targets=(game.state.cards[borrowed.object_id],),
+            layer=Layer.COLOR, sublayer="5", operations=(ContinuousOperation("set_colors", ("U", "R")),),
+        )
+        self.add(game.engine, "Generic Bound Body", seat="C")
+        self.add(game.engine, "Generic Bound Growth", seat="D", zone="graveyard")
+        self.add(game.engine, "Murder", zone="graveyard")
+        self.add(game.engine, "Disenchant", zone="graveyard")
+        scenario.prepare_checkpoint(self, game, crater, stone)
+        scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "play-land:" + crater.ref})
+        self._activate(game, crater.object_id, "UR", "R")
+        self._activate(game, stone.object_id, "WB", "B")
+        loaded = self.replay(game, load=True)
+        for seat in "BCD":
+            self.assertNotIn(hidden.ref, json.dumps(loaded.packet("pilot:" + seat, full=True)))
+
+    def test_colorless_objects_allow_tapping_but_supply_no_mana(self):
+        game = self.session(6053102)
+        crater = self.add(game.engine, "Meteor Crater")
+        stone = self.add(game.engine, "Corrupted Grafstone")
+        self.add(game.engine, "Generic Bound Mentor", zone="graveyard")
+        self.add(game.engine, "Grizzly Bears", seat="B")
+        self.add(game.engine, "Murder", seat="B", zone="graveyard")
+        self.add(game.engine, "Unsummon", zone="hand")
+        scenario.prepare_checkpoint(self, game, crater, stone)
+        for source in (crater, stone):
+            self._activate(game, source.object_id, "", None)
+        self.replay(game, load=True)
+
+    def test_cast_artifact_enters_tapped_even_with_a_color_available(self):
+        game = self.session(6053103)
+        stone = self.add(game.engine, "Corrupted Grafstone", zone="hand")
+        lands = [self.add(game.engine, name) for name in ("Forest", "Generic Bound Plains")]
+        self.add(game.engine, "Murder", zone="graveyard")
+        scenario.prepare_checkpoint(self, game, stone)
+        self.cast(game, "A", stone)
+        self.assertIsNone(self.resolve(game))
+        self.priority(game, "A")
+        self.assertTrue(all(game.state.cards[land.object_id].tapped for land in lands))
+        source = game.state.cards[stone.object_id]
+        self.assertEqual("battlefield", source.zone)
+        self.assertTrue(source.tapped)
+        ability, = game.engine._activated_abilities(source)
+        before = authoritative_state_hash(game.state)
+        scenario.rejected_action(self, game.act, "pilot:A", {
+            "a": "activate", "source": source.ref, "ability": ability.ability_id, "mana_output": {"B": 1},
+        })
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        self.replay(game, load=True)
+
+
 class CommanderIdentityManaTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -1107,10 +1310,7 @@ class CommanderIdentityManaTests(InheritedNativeFixture, unittest.TestCase):
 
     def test_commander_spend_scry_withdrawal(self):
         from quorune.mana_spend_rules import COMMANDER_SPEND_SCRY_CAPABILITY
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from capability_evidence_support import build_verified_capability_registry
 
         original = self.db.lookup("Study Hall", fuzzy=False)
         profile = {"capability_registry": self.registry, "capability_profile": "commander_review"}
@@ -1122,11 +1322,7 @@ class CommanderIdentityManaTests(InheritedNativeFixture, unittest.TestCase):
         raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == COMMANDER_SPEND_SCRY_CAPABILITY).update(
             status="blocked", blockers=["Commander spend Scry withdrawal"])
-        withdrawn = CapabilityRegistry(raw)
-        declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
-        index = build_index(registry_value=raw, declaration_source=declarations,
-                            discovered_test_ids=set(discover_tests(ROOT).values()))
-        withdrawn.mark_evidence_verified(validate_capability_evidence_index(index, registry=withdrawn))
+        withdrawn = build_verified_capability_registry(raw)
         result = compile_oracle_card(original, capability_registry=withdrawn, capability_profile="commander_review")
         self.assertTrue(result.faces[0].nodes[0].exact)
         self.assertTrue(any(f"status:{COMMANDER_SPEND_SCRY_CAPABILITY}:blocked" in blocker

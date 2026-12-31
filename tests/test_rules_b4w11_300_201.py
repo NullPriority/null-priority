@@ -40,6 +40,7 @@ from quorune.aura.runtime import (
     simple_aura_attachment_is_legal,
 )
 from quorune.model import CardInstance, PlayerState
+from tests.engine_card_fixture_support import build_card_instance
 from quorune.oracle_ir import compile_oracle_card, register_generated_programs
 from quorune.rules.source_references import (
     PUBLIC_ZONES,
@@ -100,14 +101,8 @@ def _make_card(
     zone: str = "battlefield",
     oracle_id: str | None = None,
 ) -> CardInstance:
-    return CardInstance(
-        object_id,
-        ref,
-        oracle_id or f"oracle-{object_id}",
-        object_id,
-        owner,
-        controller or owner,
-        zone,
+    return build_card_instance(
+        object_id, ref, oracle_id or f"oracle-{object_id}", object_id, owner, controller=controller, zone=zone,
     )
 
 

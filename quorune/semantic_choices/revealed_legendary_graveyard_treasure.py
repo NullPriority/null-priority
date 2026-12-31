@@ -14,8 +14,11 @@ from ..rules.revealed_legendary_graveyard_treasure import (
 from ..semantic_runtime.library_selection_intent import LibrarySelectionIntent
 from .intent_replacement import serialized_replacement_selections
 from .model import (
-    AutoContinue, OrderingChoice, SemanticChoiceCompletion, SemanticChoiceError,
-    SemanticChoicePreparation, SemanticChoiceRequest,
+    OrderingChoice,
+    SemanticChoiceCompletion,
+    SemanticChoiceError,
+    SemanticChoicePreparation,
+    SemanticChoiceRequest,
 )
 from .model import automatic_preparation
 
@@ -94,9 +97,7 @@ def _order_group(orders, intent, *, complete=False):
     return group
 
 
-def _ordering_choice(group):
-    return OrderingChoice("cards", group.refs, visibility="public",
-                          schema_extras=FrozenMap({"order": "bottom_to_top"}))
+from .response_ref_lists import bottom_to_top_cards_ordering_choice
 
 
 def _decode_saved_order(value):
@@ -129,7 +130,7 @@ def prepare_legendary_treasure_graveyard_order(host, continuation, intent, requi
     }})
     request = SemanticChoiceRequest(
         prompt="Order the cards entering your graveyard from bottom to top.",
-        choice=_ordering_choice(group),
+        choice=bottom_to_top_cards_ordering_choice(group, visibility="public"),
         public_context=FrozenMap({"operation": effect["op"], "stack": continuation.stack_ref, "objects": objects}),
     )
     return group.owner, SemanticChoicePreparation(request=request, continuation_effect=saved)
@@ -144,7 +145,7 @@ def complete_legendary_treasure_graveyard_order(continuation, response, query):
         orders, selections = _decode_saved_order(effect[TREASURE_ORDER])
         group = _order_group(orders, intent)
         if (set(response) - {"cards", "action", "action_id", "choice_schema"} or "cards" not in response
-                or "choice_schema" in response and FrozenMap(response["choice_schema"]) != FrozenMap(_ordering_choice(group).choice_schema())):
+                or "choice_schema" in response and FrozenMap(response["choice_schema"]) != FrozenMap(bottom_to_top_cards_ordering_choice(group, visibility="public").choice_schema())):
             raise ValueError("Submit the ordered cards using the issued graveyard choice")
         orders = orders.submit(group.owner, response["cards"])
     except (TypeError, ValueError, KeyError) as exc:

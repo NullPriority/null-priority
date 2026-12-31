@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
-import { publicEvents, submitOnce, withGame } from "./support/liveInteractions";
-import { projectedPacket } from "./support/playtest";
+import { publicEvents, submitOnce, withGame } from "./support/liveInteractions.ts";
+import { projectedPacket } from "./support/playtest.ts";
 
 test.describe("@interaction-live temporary play permission", () => {
   test.skip(process.env.MTG_E2E_INTERACTIONS !== "1", "Requires isolated native interaction games");

@@ -9,16 +9,34 @@ from ..characteristic_fragments import (CharacteristicQuantitySpec,Characteristi
 from ..object_predicate import ObjectQuerySpec
 from ..rules.source_references import SourceReferenceSpec, source_self_permanent_type
 from .collection_quantity_templates import recipient_attachment_quantity
+from .descriptor_template_common import descriptor_envelope
+
+
+_OPPONENT_POISON_SINGULAR = re.compile(r'poison counter your opponents have', re.I)
+_OPPONENT_POISON_ANY_NUMBER = re.compile(r'poison counters? your opponents have', re.I)
+
+
+def opponent_poison_counter_quantity(text, *, singular=False):
+    normalized = ' '.join(text.strip().rstrip('.').split())
+    pattern = _OPPONENT_POISON_SINGULAR if singular else _OPPONENT_POISON_ANY_NUMBER
+    if pattern.fullmatch(normalized) is None:
+        return None
+    return CharacteristicQuantitySpec(Scope.OPPONENT_POISON_COUNTERS, schema_version=4)
 
 
 def source_modifier_quantity(text):
     text=' '.join(text.strip().rstrip('.').split())
+    if text.casefold() == "creature and planeswalker card in your graveyard":
+        return CharacteristicQuantitySpec(
+            Scope.CONTROLLER_ZONE, schema_version=2,
+            query=ObjectQuerySpec(zones=("graveyard",), types_any=("creature", "planeswalker"), token=False),
+        )
     if text.casefold()=='your life total':
         return CharacteristicQuantitySpec(Scope.CONTROLLER_LIFE_TOTAL,schema_version=4)
     if text.casefold() == "opponent whose life total is less than half their starting life total":
         return CharacteristicQuantitySpec(Scope.OPPONENTS_BELOW_HALF_STARTING_LIFE, schema_version=4)
-    if re.fullmatch(r'poison counters? your opponents have',text,re.I):
-        return CharacteristicQuantitySpec(Scope.OPPONENT_POISON_COUNTERS,schema_version=4)
+    if (poison := opponent_poison_counter_quantity(text)) is not None:
+        return poison
     if re.fullmatch(r'Auras? and Equipment attached to (?:it|this creature)',text,re.I):
         return CharacteristicQuantitySpec(Scope.ATTACHED_TO_SOURCE,
             query=ObjectQuerySpec(zones=('battlefield',),types_any=('artifact','enchantment'),
@@ -52,7 +70,7 @@ def quantified_public_modifier_handler(text, *, source_name: str | None = None):
     from ..semantic_runtime.quantified_anthems import (
         QuantifiedAnthemHandler, QUANTIFIED_ANTHEM_HANDLER, QUANTIFIED_ANTHEM_CAPABILITY,
         RECIPIENT_ATTACK_ANTHEM_CAPABILITY, recipient_attack_anthem_descriptor,
-        controlled_dual_zone_subtype_quantity, dual_zone_subtype_anthem_dependencies,
+        controlled_artifact_token_quantity, controlled_dual_zone_subtype_quantity, dual_zone_subtype_anthem_dependencies,
     )
     if " ".join(text.split()).casefold() == "each creature you control gets +1/+0 for each time it has attacked this turn.":
         return ("continuous-recipient-attack-anthem-v1", (recipient_attack_anthem_descriptor(),),
@@ -77,7 +95,11 @@ def quantified_public_modifier_handler(text, *, source_name: str | None = None):
         r"(?P<controlled>[a-z]+) you control and each (?P<buried>[a-z]+) card in your graveyard",
         phrase, re.I,
     )
-    if dual is not None:
+    if fixed is not None and not predicate.types_all and phrase.casefold() == "artifact token you control":
+        if fixed["abilities"] is not None:
+            return None
+        quantity = controlled_artifact_token_quantity()
+    elif dual is not None:
         subtype = canonical_creature_subtype_surface(dual["controlled"])
         if subtype is None or subtype != canonical_creature_subtype_surface(dual["buried"]):
             return None
@@ -98,9 +120,12 @@ def quantified_public_modifier_handler(text, *, source_name: str | None = None):
     coefficient=lambda value:0 if value.endswith('0') else -1 if value.startswith('-') else 1
     power=coefficient(match['power']) if variable is not None else int(match['power'])
     toughness=coefficient(match['toughness']) if variable is not None else int(match['toughness'])
-    descriptor={'handler_id':QUANTIFIED_ANTHEM_HANDLER,'schema_version':1,'event':'characteristics.evaluate',
-        'condition':{'target_controller':relation,'predicate':predicate.to_dict(),'exclude_source':exclude_source},
-        'modifier':{'power':power,'toughness':toughness,'quantity':quantity.to_dict(),'exclude_recipient':exclude_recipient}}
+    descriptor=descriptor_envelope(
+        QUANTIFIED_ANTHEM_HANDLER,
+        'characteristics.evaluate',
+        condition={'target_controller':relation,'predicate':predicate.to_dict(),'exclude_source':exclude_source},
+        modifier={'power':power,'toughness':toughness,'quantity':quantity.to_dict(),'exclude_recipient':exclude_recipient},
+    )
     try:QuantifiedAnthemHandler().validate(descriptor)
     except (TypeError,ValueError):return None
     descriptors=[descriptor]

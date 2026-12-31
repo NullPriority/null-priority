@@ -1,9 +1,12 @@
-"""Reuse the exact target-set and life leaves inside one announced-X mode choice."""
+"""Compose modal spell results and target counts with the spell's announced X."""
 
+from ..query_effect_amount_model import CastXAmountSpec
 from ..rules.announced_x_modal import (
     ANNOUNCED_X_MODAL_MECHANIC, DESTROY_MODE, LIFE_MODE, validate_announced_x_modal_schema,
 )
-from ..util import parse_mana_symbols
+from ..rules.source_references import SourceReferenceSpec
+from ..util import ORDINARY_VARIABLE_MANA_PATTERN, parse_mana_symbols
+from . import regex_working_set as re
 from .announced_target_sets import announced_target_set_effect_template
 from .declared_effect_amounts import declared_effect_amount_template
 from .life_templates import fixed_life_effect_template
@@ -15,11 +18,133 @@ from .modal_templates import (
 _HEADER = "Choose one —"
 _DESTRUCTION = "destroy x target artifacts and/or enchantments."
 _LIFE_GAIN = "target player gains twice x life."
+_X_AMOUNT_RESULTS = {
+    "draw x cards.": ("draw", "count"),
+    "each player draws x cards.": ("draw_each_player", "count"),
+    "each player mills x cards.": ("mill", "count"),
+    "target player gains x life.": ("life", "delta"),
+}
+_X_DAMAGE = re.compile(r"(?P<source>.+?) deals X damage to (?:any target|target player or planeswalker)\.", re.I)
+_TWICE_X_DAMAGE = re.compile(r"(?P<source>.+?) deals twice X damage to target creature or planeswalker\.", re.I)
+_TEMPORARY_X_TOKEN = (
+    "create an x/1 red elemental creature token with trample and haste. "
+    "sacrifice it at the beginning of the next end step."
+)
 
 
 def _compile_fixed_life(text):
     leaf = fixed_life_effect_template(text)
     return leaf.compiled() if leaf is not None else (None, (), None, ())
+
+
+def _ordinary_x_result(line, *, source_name):
+    """Only a single, unscaled stack-X result may occupy this mode."""
+    if not line.startswith("• "):
+        return None
+    body = line[2:]
+    expected = _X_AMOUNT_RESULTS.get(body.casefold())
+    if expected is None:
+        damage = _X_DAMAGE.fullmatch(body)
+        if damage is None:
+            return None
+        source = damage["source"]
+        if source.casefold() != "this spell" and not SourceReferenceSpec(source_name).matches(source):
+            return None
+        expected = ("damage", "amount")
+
+    from .damage_templates import fixed_damage_effect_template
+    from .draw_templates import fixed_draw_effect_template
+    from .mill_templates import fixed_mill_effect_template
+
+    def compile_fixed(text):
+        draw = fixed_draw_effect_template(text)
+        if draw is not None:
+            return draw
+        leaf = fixed_mill_effect_template(text) or fixed_damage_effect_template(text, card_name=source_name)
+        return leaf.compiled() if leaf is not None else _compile_fixed_life(text)
+
+    branch = declared_effect_amount_template(
+        body, source_name=source_name, compile_fixed=compile_fixed,
+        cast_x_available=True, forbid_public_x=True,
+    )
+    if branch is None or len(branch[1]) != 1:
+        return None
+    effect, = branch[1]
+    op, field = expected
+    if effect.get("op") != op:
+        return None
+    try:
+        amount = CastXAmountSpec.from_dict(effect.get(field))
+    except (TypeError, ValueError):
+        return None
+    return branch if amount == CastXAmountSpec() else None
+
+
+def _scaled_x_mode_pair(first, second, *, source_name):
+    """Pair one ordinary X result with its independently closed doubled result."""
+    if not first.startswith("• ") or not second.startswith("• "):
+        return None
+    ordinary, doubled = first[2:], second[2:]
+    if doubled.casefold() == "counter target spell unless its controller pays twice {x}.":
+        from .variable_library_selection_templates import variable_up_to_two_hand_selection_template
+        from .counter_templates import CounterTarget, TargetedControllerPaymentTemplate, TargetedCounterEffectTemplate
+        from ..rules.stack_controller_payment_cost import StackControllerPaymentCost, TWICE_CAST_X_PAYMENT
+
+        selection = variable_up_to_two_hand_selection_template(
+            ordinary, source_name=source_name, cast_x_available=True, forbid_public_x=True,
+        )
+        if selection is None:
+            return None
+        payment = TargetedControllerPaymentTemplate(
+            TargetedCounterEffectTemplate(CounterTarget.SPELL), StackControllerPaymentCost(TWICE_CAST_X_PAYMENT),
+        )
+        return selection, payment.compiled()
+
+    damage = _TWICE_X_DAMAGE.fullmatch(doubled)
+    if (ordinary.casefold() != _TEMPORARY_X_TOKEN or damage is None
+            or not SourceReferenceSpec(source_name).matches(damage["source"])):
+        return None
+    from .damage_templates import fixed_damage_effect_template
+    from .token_templates import fixed_token_creation_effect_template
+
+    def compile_fixed(text):
+        leaf = fixed_token_creation_effect_template(text) or fixed_damage_effect_template(text, card_name=source_name)
+        return leaf.compiled() if leaf is not None else (None, (), None, ())
+
+    return tuple(declared_effect_amount_template(
+        body, source_name=source_name, compile_fixed=compile_fixed, cast_x_available=True, forbid_public_x=True,
+    ) for body in (ordinary, doubled))
+
+
+def _ordinary_x_amount_modes(record, first, second):
+    """Each mode reads the same stack X. Neither mode varies its target count."""
+    if not re.fullmatch(ORDINARY_VARIABLE_MANA_PATTERN, record.mana_cost):
+        return None
+    modes = {}
+    components = []
+    mechanics = [FIXED_CHOOSE_ONE_MODAL_MECHANIC]
+    from .adjust_time_counters_templates import time_counter_x_mode_pair
+
+    branches = (
+        _scaled_x_mode_pair(first, second, source_name=record.name)
+        or time_counter_x_mode_pair(first, second)
+        or (_ordinary_x_result(first, source_name=record.name), _ordinary_x_result(second, source_name=record.name))
+    )
+    for index, branch in enumerate(branches, 1):
+        if branch is None:
+            return None
+        template, effects, target, child_mechanics = branch
+        modes[f"mode_{index}"] = {
+            **(target if target is not None else {"groups": []}),
+            "effects": list(effects),
+            "mechanics": list(child_mechanics),
+        }
+        components.append(template)
+        mechanics.extend(child_mechanics)
+    return FixedChooseOneModalSpellTemplate(
+        component_template_ids=tuple(components), _target_schema={"mode_count": 1, "modes": modes},
+        mechanic_ids=tuple(dict.fromkeys(mechanics)),
+    )
 
 
 def _ordered_x_modal_template(material_rows):
@@ -66,7 +191,9 @@ def announced_x_modal_template(record, material_rows):
         return FixedNonrepeatingModalTemplate(component_template_ids=("x-ground-damage", "up-to-x-destroy"),
             minimum_modes=1, maximum_modes=2, context_prefix="", _target_schema=schema, mechanic_ids=mechanics)
     if len(material_rows) == 5:
-        return _ordered_x_modal_template(material_rows)
+        from .modal_command_leaves_templates import shared_x_command_modal_template
+
+        return _ordered_x_modal_template(material_rows) or shared_x_command_modal_template(record, material_rows)
     if len(material_rows) != 3 or material_rows[0][1] != _HEADER:
         return None
     first, second = (row[1] for row in material_rows[1:])
@@ -97,7 +224,7 @@ def announced_x_modal_template(record, material_rows):
             mechanic_ids=mechanics,
         )
     if first.casefold() != "• " + _DESTRUCTION or second.casefold() != "• " + _LIFE_GAIN:
-        return None
+        return _ordinary_x_amount_modes(record, first, second)
     destroy = announced_target_set_effect_template(first[2:])
     life = declared_effect_amount_template(second[2:], source_name=record.name,
                                           compile_fixed=_compile_fixed_life, cast_x_available=True)

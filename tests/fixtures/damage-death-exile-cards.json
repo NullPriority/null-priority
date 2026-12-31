@@ -936,6 +936,53 @@
       "released_at": "2024-04-19",
       "toughness": null,
       "type_line": "Sorcery"
+    },
+    {
+      "oracle_id": "9629e6b7-75e1-4447-bf20-4d4a43d6f60a",
+      "name": "In the Web of War",
+      "mana_cost": "{3}{R}{R}",
+      "type_line": "Enchantment",
+      "oracle_text": "Whenever a creature you control enters, it gets +2/+0 and gains haste until end of turn.",
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "defense": null,
+      "layout": "normal",
+      "released_at": "2022-11-18",
+      "colors": [
+        "R"
+      ],
+      "color_identity": [
+        "R"
+      ],
+      "keywords": [],
+      "produced_mana": [],
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "not_legal",
+        "commander": "legal",
+        "competitivebrawl": "not_legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "not_legal",
+        "historic": "not_legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "legal",
+        "pioneer": "not_legal",
+        "predh": "legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "not_legal",
+        "tlr": "not_legal",
+        "vintage": "legal"
+      },
+      "cmc": 5.0
     }
   ],
   "rulings": [
@@ -1052,6 +1099,12 @@
       "oracle_id": "7dc7d90d-5979-4c4a-9183-392e0e0b878a",
       "published_at": "2024-04-12",
       "source": "wotc"
+    },
+    {
+      "oracle_id": "9629e6b7-75e1-4447-bf20-4d4a43d6f60a",
+      "published_at": "2005-02-01",
+      "source": "wotc",
+      "comment": "In the Web of War doesn’t affect creatures you take control of which are already on the battlefield."
     }
   ],
   "schema_version": 1,

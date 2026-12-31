@@ -30,6 +30,7 @@ from ..rules.attached_greatest_power_condition import (
 from ..scheduled_player import UPKEEP_HAND_COUNT_CAPABILITY, UpkeepParticipantHandCondition
 from .fixed_public_event_trigger_bindings import creature_graveyard_owner_spec
 from .fixed_numbers import FIXED_COUNT_PATTERN, fixed_number
+from .descriptor_template_common import public_fact_condition
 from .public_state_queries import fixed_public_state_condition
 from .public_state_fact_queries import greatest_creature_power_control_condition
 from .trigger_event_vocabulary import FixedCounterTriggerEvent
@@ -242,7 +243,8 @@ def _combat_damage_entry_binding(match, *, card_name, compile_binding):
 def _second_main_tapped_hand_entry_binding(match, *, card_name, compile_binding):
     if match["prefix"].casefold() != "at the beginning of your second main phase":
         return None
-    from _quorune_rules_native import native_survival_hand_entry_body
+    from ..native_rules import native
+    native_survival_hand_entry_body = native.native_survival_hand_entry_body
     from ..rules.second_main_tapped_hand_entry import CAPABILITY, TEMPLATE
     from ..rules.source_references import SourceReferenceSpec, source_self_permanent_type
     from ..rules.trigger_source_information import tapped_draw_source_condition
@@ -374,7 +376,8 @@ def _opponent_death_toughness_binding(match, *, card_name, compile_binding):
 
 
 def _departure_fact_binding(match, *, card_name, compile_binding):
-    from _quorune_rules_native import native_departure_predicate
+    from ..native_rules import native
+    native_departure_predicate = native.native_departure_predicate
     from .fixed_counter_trigger_nodes import FixedCounterTriggerBinding, FixedCounterTriggerEvent
     from .fixed_public_event_trigger_bindings import FixedPublicEventBindingSpec
     from .qualified_zone_event_bindings import public_binding_from_spec
@@ -527,10 +530,7 @@ def opponent_creature_threshold_condition(text):
     count = fixed_number(match["count"])
     if not 1 <= count <= 10:
         return None
-    return FixedPublicStateConditionSpec(
-        FixedPublicStateConditionKind.PUBLIC_FACT_AT_LEAST, amount=count, schema_version=4,
-        fact=FixedPublicStateFact.OPPONENT_CREATURE_COUNT_MAXIMUM,
-    )
+    return public_fact_condition(FixedPublicStateFact.OPPONENT_CREATURE_COUNT_MAXIMUM, amount=count)
 
 
 def _unpaid_creature_entry_binding(match, *, card_name):
@@ -622,6 +622,27 @@ def _defended_attack_draw_binding(match):
         condition=defended_attack_draw_condition(), capabilities=(DEFENDED_ATTACK_DRAW_CAPABILITY,),
     )
     return public_binding_from_spec(spec, binding_type=FixedCounterTriggerBinding, event_type=FixedCounterTriggerEvent)
+
+
+def _controller_monarch_upkeep_binding(match, *, card_name, compile_binding):
+    from .fixed_token_production_templates import oracle_reference_token_template
+    from ..rules.monarch_capability_shapes import (
+        CONTROLLER_MONARCH_UPKEEP_DEPENDENCIES, controller_monarch_upkeep_condition,
+    )
+
+    if (match["prefix"].casefold() != "at the beginning of each upkeep"
+            or match["condition"].casefold() != "you're the monarch"
+            or oracle_reference_token_template(match["body"]) is None):
+        return None
+    base = compile_binding(f"{match['prefix']}, {match['body']}", card_name=card_name)
+    if base is None or (base.event.value, base.active_zone, base.variant) != ("step.begin", "battlefield", "each upkeep"):
+        return None
+    return replace(
+        base, public_condition=controller_monarch_upkeep_condition(),
+        public_mechanic="trigger-event-normalized-public-action",
+        public_template_id="fixed-controller-monarch-upkeep-oracle-token-v1",
+        public_capabilities=(*base.public_capabilities, *CONTROLLER_MONARCH_UPKEEP_DEPENDENCIES),
+    )
 
 
 def _opponent_monarch_upkeep_binding(match, *, card_name, compile_binding):
@@ -939,6 +960,13 @@ def _controller_step_hand_refill_binding(match, *, card_name, compile_binding):
 def bind_public_intervening_trigger(match, *, card_name, compile_binding, compile_source_binding):
     from .attack_event_results import equipped_first_combat_intervening_binding
 
+    if match["prefix"].casefold() == "whenever a creature an opponent controls dies":
+        from .fixed_counter_trigger_nodes import _public_binding
+        from .source_damage_death_bindings import source_damage_death_binding
+
+        if death := source_damage_death_binding(match.string, card_name=card_name):
+            return _public_binding(death)
+
     if equipped := equipped_first_combat_intervening_binding(match, card_name=card_name, compile_binding=compile_binding):
         return equipped
     if refill := _controller_step_hand_refill_binding(match, card_name=card_name, compile_binding=compile_binding):
@@ -955,6 +983,8 @@ def bind_public_intervening_trigger(match, *, card_name, compile_binding, compil
         return bearer
     if off_turn := _opponent_off_turn_draw_binding(match, card_name=card_name, compile_binding=compile_binding):
         return off_turn
+    if monarch := _controller_monarch_upkeep_binding(match, card_name=card_name, compile_binding=compile_binding):
+        return monarch
     if opposing_monarch := _opponent_monarch_upkeep_binding(match, card_name=card_name, compile_binding=compile_binding):
         return opposing_monarch
     if entry_combat := _main_phase_source_entry_attack_binding(

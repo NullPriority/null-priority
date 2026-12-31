@@ -50,9 +50,12 @@ class RestartControl:
         app.add_api_route(RESTART_PATH, self.restart, methods=["POST"], status_code=202)
 
     def _response(self, status: int = 200) -> JSONResponse:
+        # Only a serving worker needs the store-backed request helpers.
+        from .request_auth import NO_STORE
+
         return JSONResponse(
             {"generation": self.generation, "status": "restarting" if self.draining else "running"},
-            status_code=status, headers={"ETag": f'"{self.generation}"', "Cache-Control": "no-store"},
+            status_code=status, headers={"ETag": f'"{self.generation}"', "Cache-Control": NO_STORE},
         )
 
     async def status(self, request: Request) -> JSONResponse:

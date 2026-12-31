@@ -5,8 +5,10 @@ from dataclasses import dataclass
 from ..replacement.immutable import FrozenMap
 from ..rules.nonland_discard_counters import CAPABILITY, OPERATION, NonlandDiscardIntent
 from .model import (
-    AutoContinue, ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError,
-    SemanticChoicePreparation, SemanticChoiceRequest,
+    ObjectChoice,
+    SemanticChoiceError,
+    SemanticChoicePreparation,
+    SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion
 

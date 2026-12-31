@@ -8,6 +8,7 @@ from ..object_predicate import ObjectQuerySpec
 from ..replacement.immutable import FrozenMap, thaw_value
 from ..selection.target_query import target_identity_matches_snapshot
 from ..zone_transitions import ZoneTransitionOwner
+from .rdup_4_common import is_closed_redirection_program
 
 
 FIELD = "linked_power_toughness_exile"
@@ -69,11 +70,7 @@ def program_dependencies(program):
 
 
 def is_closed_program(program):
-    try:
-        dependencies = program_dependencies(program)
-    except ValueError:
-        return False
-    return bool(dependencies) and set(dependencies) <= set(program.capability_dependencies)
+    return is_closed_redirection_program(program, program_dependencies)
 
 
 def _trusted_spell(host, key):

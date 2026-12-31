@@ -48,6 +48,12 @@ from .model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    choice_source_binding,
+    intent_completion,
+    legal_refs_choice_context,
+    shared_actor_source_turn_seq,
+    shared_bind_continuation_source,
 )
 from ..semantic_runtime.damage_removal_10_runtime import (
     BURNING_TREE_SHAMAN_CAPABILITY,
@@ -69,34 +75,21 @@ from ..semantic_runtime.damage_removal_10_runtime import (
     is_non_mana_ability_activation,
     player_hand_refs,
 )
-from .model import (
-    ObjectChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
-)
-from .model import automatic_preparation, intent_completion
 
 
 # === p2_b5_42_choices ===
-from .semantic_choice_helpers_01 import shared_extract_str_tuple_recursive as _extract_str_tuple
-from .model import legal_refs_choice_context
-from .model import choice_source_binding
+from .response_extraction import shared_extract_optional_str_recursive_tm
+from .response_ref_lists import shared_extract_str_tuple_recursive as _extract_str_tuple, shared_extract_strict_ref_tuple_for_keys
 
 
 def _extract_optional_str(response: Any, *field_names: str) -> str | None:
-    if response is None:
-        return None
-    if isinstance(response, str):
-        return response or None
     if isinstance(response, Mapping):
         for key in field_names:
             if key in response:
                 val = response[key]
                 return str(val) if val else None
         return None
-    raise SemanticChoiceError(f"Unsupported choice response: {type(response).__name__}")
+    return shared_extract_optional_str_recursive_tm(response, field_names, allow_list=False)
 
 
 def _extract_counters_mapping(response: Any) -> dict[str, int] | None:
@@ -192,9 +185,7 @@ class TurtleTracksChoiceHandler:
     ) -> SemanticChoicePreparation:
         if effect.get("p2_b5_42_version") != 1:
             raise SemanticChoiceError(f"Unsupported p2_b5_42_version for {TURTLE_TRACKS_NAME}")
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         legal = legal_players_in_apnap_order(context)
 
         if "target_players" in effect or "player_seats" in effect:
@@ -270,9 +261,7 @@ class TurtleTracksChoiceHandler:
     ) -> SemanticChoiceCompletion:
         if effect.get("p2_b5_42_version") != 1:
             raise SemanticChoiceError(f"Unsupported p2_b5_42_version for {TURTLE_TRACKS_NAME}")
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         legal = legal_players_in_apnap_order(context)
         seats = _extract_str_tuple(response, "target_players", "player_seats", "players")
         self._validate_players(seats, legal)
@@ -546,9 +535,7 @@ class HeartlessActChoiceHandler:
     ) -> SemanticChoicePreparation:
         if effect.get("p2_b5_42_version") != 1:
             raise SemanticChoiceError(f"Unsupported p2_b5_42_version for {HEARTLESS_ACT_NAME}")
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
 
         if "mode" in effect:
             mode = _extract_optional_str(effect.get("mode"), "mode") or ""
@@ -621,9 +608,7 @@ class HeartlessActChoiceHandler:
     ) -> SemanticChoiceCompletion:
         if effect.get("p2_b5_42_version") != 1:
             raise SemanticChoiceError(f"Unsupported p2_b5_42_version for {HEARTLESS_ACT_NAME}")
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
 
         mode = _extract_optional_str(response, "mode") or ""
         self._validate_mode(mode)
@@ -690,9 +675,7 @@ class HeartlessActDestroyChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_42_version for {HEARTLESS_ACT_NAME} (destroy)"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         legal = legal_creatures_no_counters(context)
 
         if "target_ref" in effect:
@@ -775,9 +758,7 @@ class HeartlessActDestroyChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_42_version for {HEARTLESS_ACT_NAME} (destroy)"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         legal = legal_creatures_no_counters(context)
 
         target_ref = _extract_optional_str(response, "target_ref", "selected_ref", "ref")
@@ -834,9 +815,7 @@ class HeartlessActRemoveCountersChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_42_version for {HEARTLESS_ACT_NAME} (remove)"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         legal = legal_creatures_any(context)
 
         if "target_ref" in effect:
@@ -942,9 +921,7 @@ class HeartlessActRemoveCountersChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_42_version for {HEARTLESS_ACT_NAME} (remove)"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         legal = legal_creatures_any(context)
 
         target_ref = _extract_optional_str(response, "target_ref", "selected_ref", "ref")
@@ -982,23 +959,14 @@ P2_B5_42_CHOICE_HANDLERS = (
 
 # === p2_b7_36_choices ===
 def _extract_discard_refs(response: Any) -> tuple[str, ...]:
-    if isinstance(response, str):
-        return (response,) if response else ()
-    if isinstance(response, (list, tuple)):
-        out: list[str] = []
-        for entry in response:
-            if not isinstance(entry, str) or not entry:
-                raise SemanticChoiceError(
-                    f"Expected card ref string in discard selection for '{JAGGED_POPPET_NAME}', got {entry!r}"
-                )
-            out.append(entry)
-        return tuple(out)
-    if isinstance(response, Mapping):
-        for key in ("discard_refs", "refs", "selected_refs", "value", "choice"):
-            if key in response:
-                return _extract_discard_refs(response[key])
-    raise SemanticChoiceError(
-        f"Expected discard refs for '{JAGGED_POPPET_NAME}', got {response!r}"
+    return shared_extract_strict_ref_tuple_for_keys(
+        response,
+        "discard_refs",
+        ("refs", "selected_refs", "value", "choice"),
+        allow_none=False,
+        reject_empty=True,
+        entry_error=f"Expected card ref string in discard selection for '{JAGGED_POPPET_NAME}', got {{entry!r}}",
+        error_template=f"Expected discard refs for '{JAGGED_POPPET_NAME}', got {{response!r}}",
     )
 
 
@@ -1135,9 +1103,7 @@ class JaggedPoppetDealtDamageChoiceHandler:
             )
 
         required = min(damage_amount, len(hand_refs))
-        continuation = dict(effect)
-        continuation["controller"] = controller
-        continuation["source_ref"] = source_ref
+        continuation = shared_bind_continuation_source(effect, controller, source_ref)
         continuation["damage_amount"] = damage_amount
         continuation["legal_refs"] = hand_refs
         continuation["required_count"] = required
@@ -1282,9 +1248,7 @@ class JaggedPoppetHellbentChoiceHandler:
             )
 
         required = min(damage_amount, len(target_hand_refs))
-        continuation = dict(effect)
-        continuation["controller"] = controller
-        continuation["source_ref"] = source_ref
+        continuation = shared_bind_continuation_source(effect, controller, source_ref)
         continuation["damaged_player"] = damaged_player
         continuation["damage_amount"] = damage_amount
         continuation["is_combat_damage"] = is_combat_damage

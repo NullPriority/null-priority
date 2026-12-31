@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from .counter_program_closure import _node_capabilities_close_program
+
 from ..rules.artifact_sacrifice_return import is_closed_artifact_sacrifice_return_program
 from ..rules.airbend import is_closed_airbend_creature_set_program
 from ..rules.excess_damage_treasure import is_closed_excess_treasure_program
@@ -64,7 +66,10 @@ from ..rules.monarch_capability_shapes import is_closed_fixed_monarch_program
 from ..rules.library_result_capability_shapes import is_closed_mana_contribution_draw_program
 from ..rules.secret_number_choices import is_closed_secret_number_program
 from ..rules.announced_permanent_reveal import is_closed_announced_permanent_reveal_program
-from ..rules.owner_library_position_shapes import is_closed_draw_source_owner_top_program
+from ..rules.owner_library_position_shapes import (
+    is_closed_draw_source_owner_top_program,
+    is_closed_owner_library_position_entry_program,
+)
 from ..rules.loot_transform_graveyard import is_closed_loot_transform_or_graveyard_cast_program
 from ..rules.controller_private_top_exile_model import is_closed_controller_private_top_exile_program
 from ..rules.controller_top_exile_activation import is_closed_controller_top_exile_program
@@ -88,16 +93,20 @@ if TYPE_CHECKING:
 def is_closed_fixed_next_turn_draw_program(program: SemanticProgram) -> bool:
     """Recognize only the canonical single-use delayed controller draw."""
 
-    required = set(fixed_next_turn_draw_node_capabilities(
-        effects=program.effects,
-        target_schema=program.target_schema,
-        mechanic_ids=program.coverage,
-    ))
-    return bool(required) and required.issubset(program.capability_dependencies)
+    return _node_capabilities_close_program(
+        program,
+        fixed_next_turn_draw_node_capabilities,
+    )
 
 
 def is_closed_fixed_instruction_program(program):
     from ..delayed_object_model import is_closed_paid_source_owner_hand_program
+
+    from ..rules.delayed_counter_shapes import MONARCH_ATTACK_CAPABILITY, monarch_attack_dependencies
+    from ..rules.rdup_5_common import is_closed_typed_program
+
+    if MONARCH_ATTACK_CAPABILITY in program.capability_dependencies:
+        return is_closed_typed_program(monarch_attack_dependencies, program)
 
     if is_closed_paid_source_owner_hand_program(program):
         return True
@@ -161,6 +170,16 @@ def is_closed_fixed_instruction_program(program):
 
 
 def _declared_instruction_closure(program) -> bool | None:
+    from ..rules.crew_capability_shapes import CONTRIBUTOR_BONUS_CAPABILITY, contributor_bonus_runtime_dependencies
+
+    if CONTRIBUTOR_BONUS_CAPABILITY in program.capability_dependencies:
+        try:
+            required = contributor_bonus_runtime_dependencies(program)
+        except (TypeError, ValueError, KeyError):
+            return False
+        return bool(required) and set(required).issubset(program.capability_dependencies)
+
+    from ..rules.random_hand_exile_cast import CAPABILITY as RANDOM_HAND_EXILE, runtime_dependencies as random_hand_exile_dependencies
     from ..rules.sacrifice_lesser_return import CAPABILITY as SACRIFICE_RETURN, original_sacrifice_return_program
     from ..rules.opponent_land_prefix import CAPABILITY as OPPONENT_PREFIX, opponent_land_prefix_dependencies
     from ..rules.convoked_connive import CAPABILITY as CONVOKED_CONNIVE, program_dependencies as convoked_connive_dependencies
@@ -179,6 +198,7 @@ def _declared_instruction_closure(program) -> bool | None:
             (DEPARTING_TOKEN, departing_attacking_token_dependencies), (FIRST_TAP_UNTAP, first_tap_untap_dependencies),
             (POSSIBILITY_STORM_CAPABILITY, storm_dependencies),
             (LEGENDARY_HAND_REVEAL, legendary_hand_reveal_dependencies), (OPPOSING_TOKEN_COPY, opposing_token_copy_dependencies),
+            (RANDOM_HAND_EXILE, random_hand_exile_dependencies),
             (SACRIFICE_RETURN, original_sacrifice_return_program),
             (OPPONENT_PREFIX, opponent_land_prefix_dependencies), (CONVOKED_CONNIVE, convoked_connive_dependencies)):
         if capability in program.capability_dependencies:
@@ -206,6 +226,8 @@ def _is_closed_typed_instruction_family(program):
     from ..rules.transform_capability_shapes import is_closed_counter_end_step_flip_program
     from ..rules.target_land_type import is_closed_target_land_type_program
     from ..rules.graveyard_recycling import is_closed_graveyard_recycling_program
+    from ..rules.graveyard_return_subtype_draw import is_closed_graveyard_return_subtype_draw_program
+    from ..rules.subtype_gy_return_power_life import is_closed_subtype_gy_return_power_life_program
     from ..rules.target_library_inspection import is_closed_target_library_inspection_program
     from ..semantic_runtime.random_hand_look import is_closed_random_hand_look_program
     from ..semantic_runtime.announced_unblockable_power import is_closed_announced_unblockable_power2_program
@@ -239,6 +261,7 @@ def _is_closed_typed_instruction_family(program):
         is_closed_secret_number_program,
         is_closed_announced_permanent_reveal_program,
         is_closed_draw_source_owner_top_program,
+        is_closed_owner_library_position_entry_program,
         is_closed_controller_top_exile_program,
         is_closed_controller_private_top_exile_program,
         is_closed_loot_transform_or_graveyard_cast_program,
@@ -254,6 +277,8 @@ def _is_closed_typed_instruction_family(program):
         is_closed_counter_end_step_flip_program,
         is_closed_target_land_type_program,
         is_closed_graveyard_recycling_program,
+        is_closed_graveyard_return_subtype_draw_program,
+        is_closed_subtype_gy_return_power_life_program,
         is_closed_target_library_inspection_program,
         is_closed_random_hand_look_program,
         is_closed_announced_unblockable_power2_program,

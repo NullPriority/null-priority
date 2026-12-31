@@ -17,19 +17,25 @@ from ..semantic_runtime.draw_library_03_runtime import (
     IMPOSING_GRANDEUR_HANDLER_ID,
     IMPOSING_GRANDEUR_NAME,
     IMPOSING_GRANDEUR_OP,
-    HauntingImitationIntent,
     ImposingGrandeurIntent,
     _active_seats_in_apnap_order,
     greatest_owned_commander_mv,
 )
-from .model import prepare_choice_request
 from .model import (
     AutoContinue,
+    ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    intent_completion,
+    prepare_choice_request,
+    reject_auto_continue_response,
+    requested_preparation,
+    shared_bind_continuation_source,
+    shared_validate_version_and_actor,
 )
 from ..semantic_runtime.draw_library_play_stolen_runtime import (
     PLAY_WITH_FIRE_CAPABILITY,
@@ -55,9 +61,6 @@ from ..semantic_runtime.draw_library_play_stolen_runtime import (
     library_top_ref,
     parse_any_target,
 )
-from .model import (
-    ObjectChoice,
-)
 from ..semantic_runtime.draw_library_09_runtime import (
     CASE_THE_JOINT_CAPABILITY,
     CASE_THE_JOINT_DRAW_COUNT,
@@ -77,15 +80,6 @@ from ..semantic_runtime.draw_library_09_runtime import (
     DeathbonnetSproutUpkeepIntent,
     _graveyard_refs,
 )
-from .model import (
-    AutoContinue,
-    ObjectChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
-)
-from .model import automatic_preparation, intent_completion, requested_preparation
 from ..semantic_runtime.draw_library_02_runtime import (
     AEGAR_CAPABILITY,
     AEGAR_HANDLER_ID,
@@ -124,6 +118,8 @@ from ..semantic_runtime.draw_library_10_runtime import (
     legal_creature_target_refs,
     legal_invent_library_refs,
 )
+from .response_extraction import shared_extract_optional_ref_strict_for_keys, shared_extract_single_for_keys
+from .response_ref_lists import shared_extract_strict_ref_tuple_for_keys
 
 
 # === p2_b4_03_choices ===
@@ -155,11 +151,7 @@ class HauntingImitationChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_123",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation | AutoContinue:
-        if effect.get("p2_b4_03_version") != 1:
-            raise SemanticChoiceError("Haunting Imitation effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Haunting Imitation requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b4_03_version", "Haunting Imitation effect version is invalid", "Haunting Imitation requires a valid actor")
         stack_ref = effect.get("_stack_ref")
         if type(stack_ref) is not str or not stack_ref:
             raise SemanticChoiceError("Haunting Imitation requires a valid stack_ref")
@@ -179,13 +171,8 @@ class HauntingImitationChoiceHandler:
             ),
         )
 
-    def complete(
-        self,
-        continuation: Any,
-        response: Mapping[str, Any],
-        query: Any,
-    ) -> SemanticChoiceCompletion:
-        raise SemanticChoiceError("Haunting Imitation does not accept interactive choice responses")
+    def complete(self, continuation: Any, response: Mapping[str, Any], query: Any) -> SemanticChoiceCompletion:
+        reject_auto_continue_response("Haunting Imitation does not accept interactive choice responses")
 
 
 # ---------------------------------------------------------------------------
@@ -223,11 +210,7 @@ class ImposingGrandeurChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_123",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation | AutoContinue:
-        if effect.get("p2_b4_03_version") != 1:
-            raise SemanticChoiceError("Imposing Grandeur effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Imposing Grandeur requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b4_03_version", "Imposing Grandeur effect version is invalid", "Imposing Grandeur requires a valid actor")
         stack_ref = effect.get("_stack_ref")
         if type(stack_ref) is not str or not stack_ref:
             raise SemanticChoiceError("Imposing Grandeur requires a valid stack_ref")
@@ -349,27 +332,12 @@ P2_B4_03_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 # === p2_b6_05_choices ===
 def _extract_single_value(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, (list, tuple)) and len(response) == 1 and isinstance(response[0], str):
-        return response[0]
-    if isinstance(response, Mapping):
-        for key in (
-            field_name,
-            "target_ref",
-            "target",
-            "object_ref",
-            "selected_ref",
-            "selected_refs",
-            "target_refs",
-            "refs",
-            "position",
-            "value",
-            "choice",
-        ):
-            if key in response:
-                return _extract_single_value(response[key], field_name)
-    raise SemanticChoiceError(f"Unsupported single-value response: {type(response).__name__}")
+    return shared_extract_single_for_keys(
+        response,
+        field_name,
+        ("target_ref", "target", "object_ref", "selected_ref", "selected_refs", "target_refs", "refs", "position", "value", "choice"),
+        kind_label="single-value",
+    )
 
 
 @dataclass(frozen=True)
@@ -572,27 +540,11 @@ P2_B6_05_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 # === p2_b6_58_choices ===
 def _extract_optional_ref(response: Any, field_name: str) -> str:
-    if response is None:
-        return ""
-    if isinstance(response, str):
-        if response.lower() in ("", "none", "decline"):
-            return ""
-        return response
-    if isinstance(response, (list, tuple)):
-        if not response:
-            return ""
-        if len(response) > 1 or not isinstance(response[0], str):
-            raise SemanticChoiceError(
-                f"Expected at most one ref string for '{field_name}'"
-            )
-        return response[0]
-    if isinstance(response, Mapping):
-        for key in (field_name, "selected_refs", "refs", "values", "value", "choice"):
-            if key in response:
-                return _extract_optional_ref(response[key], field_name)
-        return ""
-    raise SemanticChoiceError(
-        f"Expected optional ref response for '{field_name}', got {type(response).__name__}"
+    return shared_extract_optional_ref_strict_for_keys(
+        response, field_name, ('selected_refs', 'refs', 'values', 'value', 'choice'), empty_value='',
+        decline_tokens=('', 'none', 'decline'), return_empty_on_miss=True, raise_on_bad_list=True,
+        list_error="Expected at most one ref string for '{field}'",
+        error_template="Expected optional ref response for '{field}', got {type}",
     )
 
 
@@ -818,17 +770,14 @@ P2_B6_58_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 
 # === p2_b7_06_choices ===
-from .semantic_choice_helpers_01 import shared_extract_single_ref_values as _extract_single_ref
+from .response_extraction import shared_extract_single_ref_values as _extract_single_ref
+from .response_ref_lists import shared_extract_mapping_str_tuple
 from .model import capability_choice_context
 from .model import choice_source_binding
 
 
 def _extract_bottom_order(response: Any, fallback: tuple[str, ...]) -> tuple[str, ...]:
-    if isinstance(response, Mapping):
-        raw = response.get("bottom_order")
-        if isinstance(raw, (list, tuple)) and all(isinstance(r, str) for r in raw):
-            return tuple(raw)
-    return fallback
+    return shared_extract_mapping_str_tuple(response, "bottom_order", fallback=fallback, require_all_str=True)
 
 
 @dataclass(frozen=True)
@@ -976,9 +925,7 @@ class ArcaneInvestigatorChoiceHandler:
                 intent=intent,
             )
 
-        continuation = dict(effect)
-        continuation["controller"] = controller
-        continuation["source_ref"] = source_ref
+        continuation = shared_bind_continuation_source(effect, controller, source_ref)
         continuation["_d20_roll"] = roll
         continuation["_looked_refs"] = top_refs
 
@@ -1047,17 +994,11 @@ P2_B7_06_CHOICE_HANDLERS = (
 
 # === p2_b7_34_choices ===
 def _extract_selected_refs(response: Any, field_name: str, label: str) -> tuple[str, ...]:
-    if isinstance(response, (list, tuple)):
-        if not all(isinstance(r, str) for r in response):
-            raise SemanticChoiceError(f"Expected list of refs for '{label}', got {response!r}")
-        return tuple(response)
-    if isinstance(response, str):
-        return (response,) if response else ()
-    if isinstance(response, Mapping):
-        for key in (field_name, "selected_refs", "refs", "value", "choice"):
-            if key in response:
-                return _extract_selected_refs(response[key], field_name, label)
-    raise SemanticChoiceError(f"Expected ref selection for '{label}', got {response!r}")
+    return shared_extract_strict_ref_tuple_for_keys(
+        response, field_name, ('selected_refs', 'refs', 'value', 'choice'), allow_none=False, label=label,
+        entry_error="Expected list of refs for '{label}', got {response!r}",
+        error_template="Expected ref selection for '{label}', got {response!r}",
+    )
 
 
 @dataclass(frozen=True)
@@ -1107,9 +1048,7 @@ class InvertChoiceHandler:
                 ),
             )
 
-        continuation = dict(effect)
-        continuation["controller"] = controller
-        continuation["source_ref"] = source_ref
+        continuation = shared_bind_continuation_source(effect, controller, source_ref)
         continuation["legal_refs"] = legal_refs
 
         request = SemanticChoiceRequest(
@@ -1190,9 +1129,7 @@ class InventChoiceHandler:
                 ),
             )
 
-        continuation = dict(effect)
-        continuation["controller"] = controller
-        continuation["source_ref"] = source_ref
+        continuation = shared_bind_continuation_source(effect, controller, source_ref)
         continuation["legal_refs"] = legal_refs
 
         request = SemanticChoiceRequest(

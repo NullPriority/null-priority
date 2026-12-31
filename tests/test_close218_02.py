@@ -4,6 +4,7 @@ from common import find_fixture_card, keep_all, load_assets, make_session
 from quorune.abilities import ActivatedAbility
 from quorune.activation_cost_modifiers import ActivationManaReduction, activation_cost_prices
 from quorune.replacement.immutable import FrozenMap
+from engine_advance_support import keep_all_and_clear_pending
 
 
 class Close218CostTests(unittest.TestCase):
@@ -11,10 +12,7 @@ class Close218CostTests(unittest.TestCase):
         db, first, second = load_assets()
         self.addCleanup(db.close)
         game = make_session(db, first, second, players=2, seed=2180201)
-        keep_all(game)
-        engine = game.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
+        engine = keep_all_and_clear_pending(game, keep_all_fn=keep_all)
         engine.state.priority_player = "A"
         engine.state.priority_passes = []
         engine.state.stack.clear()

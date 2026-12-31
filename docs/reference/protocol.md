@@ -59,16 +59,212 @@ across frames. A new connection still starts with a full baseline. Frames
 without the capability, HTTP projections, and replay keep ordinary text
 and the same packet format and checks.
 
+`POST /api/v1/guests` issues a 365-day guest session with a valid
+`X-Commander-Tab` selector and a seven-day session without one.
+A cookie-authenticated `GET /api/v1/me` with a valid tab selector,
+`Sec-Fetch-Site: same-origin` and a matching origin if supplied renews an
+active unlinked guest to 365 days when at most 364 days remain.
+`guest.expires_at` reflects the resulting deadline.
+
 `GET /api/v1/me` reports whether the authenticated player has linked Discord.
+Only the configured Discord-linked site owner receives `guest.can_use_keeper`
+set to `true`. Role grants alone do not enable the Null Keeper.
+The top-level flag `restored_guest: true` appears only on explicit restoration
+of an unlinked guest into a new tab. Refreshes and linked sign-ins omit it.
+The flag grants no authority and does not indicate renewal.
+
+When a Discord notice opens in a new tab, the same-origin request to
+`GET /api/v1/me` can send `X-Commander-Restore` with `invitation:<id>` or
+`friend-request:<id>`. The server validates the remembered Discord-linked
+session and checks the recipient's pending inbox before issuing a tab cookie.
+The ID is a locator. It grants no access and does not accept the item.
+Sign-out, session expiry and the current tab's identity take precedence.
+
+`GET /api/v1/me/discord-membership` returns only the authenticated player's
+`status`. The value is `unlinked`, `member`, `not_member` or `unknown`. The
+server resolves the linked identity and configured guild itself and sends
+`Cache-Control: private, no-store`. Only `not_member` confirms absence from
+the guild. A client must discard responses when the active account changes.
+
+`GET /api/v1/me/discord-invites` returns this player's `available` and `enabled`
+flags. Same-origin `PUT` accepts only a boolean `enabled` and uses the normal
+CSRF check. Enabling requires a linked Discord identity and configured bot.
+Disabling removes queued notifications. Neither endpoint exposes the Discord ID.
+The `#/invitations/<id>` fragment selects an existing private inbox entry.
+The optional `target_invite_id` field on `POST /api/v1/me/presence` places that
+entry first within the 20-item response when it belongs to the caller and
+remains eligible. A foreign or expired ID leaves the normal inbox unchanged.
+Only its authenticated recipient may accept with `POST /api/v1/me/invites/{id}/accept`
+or decline with `DELETE /api/v1/me/invites/{id}`. Missing, expired, consumed and
+other players' IDs return 404. Room admission checks still apply.
+
 `POST /api/v1/auth/logout` revokes the credential presented by the request and
 clears its matching browser cookies. Cookie-authenticated callers submit the
 normal CSRF header. Logout preserves the player's identity and owned records.
+
+### Local AI seats
+
+`GET /duel` and `GET /duel/` redirect to `/tabletop#/duel`.
+`GET /api/v1/local-ai/decks` returns the public featured lists, commander art
+references and strategy notes. It requires no guest. Starting a game still
+requires the normal authenticated guest, private room, seat submissions and
+start operation. A direct import uses `import_visibility: session`.
+`GET /api/v1/system` exposes `browser.show_campaign` for home and navigation.
+The flag does not change access to `/campaign` or anyone's save.
+
+The host can change `table_map` in an open room using
+`PUT /api/v1/rooms/{room_id}/table-map`. A null selection restores the shared
+random map. A live game returns either its selected map or `random`, derived
+on the client from the public room identifier independently of game randomness.
+
+The authenticated room and game `/artwork/preload` endpoints return private,
+noncacheable manifests. They can include originals for the caller's own
+submitted deck and the local seats explicitly supplied by that caller while
+still hosting. Shared sources require current publication. Original URLs
+are sorted and deduplicated without a library order or hand breakdown.
+No client obtains other players' private lists through preload.
+
+An authenticated seated browser can send `X-Commander-Preload: sealed-v1`
+on the same GET to request opaque `sealed` handles. Fetching that endpoint
+with the header and `?bundle=<handle>` returns a private, noncacheable binary
+pack. It contains no plaintext manifest or opening keys. It can reveal a
+coarse aggregate size. Each key is scoped to one independently encrypted
+print in one submission. A changed roster or unavailable pack falls back to
+ordinary visible-face delivery.
+
+A live pilot's projection frame can carry `sealed_prints` alongside the
+hashed packet. Each visible reference maps to a pack handle, byte offset,
+encrypted record length and base64 AES-GCM key. The field replaces the
+previous grants for this connection. Omission retains them, an empty map
+clears them and a new stream starts empty. Apply only after accepting that
+exact projection. A revealed print can be remembered. A grant never names a
+concealed draw or discloses a physical copy's library position. Keep keys,
+frames containing grants and opened bytes out of logs and saved games.
+
+The authenticated host can `PUT /api/v1/rooms/{room_id}/local-ai-seats/{seat}`
+in an open room using a normal deck submission and, when handing over the
+host seat, `replace_own_seat: true`. The ordinary fingerprint, source
+ownership, legality confirmation and card review checks apply. System
+participants retain the existing roster flag `codex` for compatibility.
+`local_ai: true` distinguishes this controller. The optional submission
+field `difficulty` is an integer from 1 to 5. The default remains Strategist (4).
+Choose Navigator (5) for bounded forecasts with locally fitted coefficients. The seat
+projects the stored value as `local_ai_difficulty`, including after a
+reload. The local controller has no model controls
+or pairing requirement. The owner can watch through the spectator view.
+
+### Personal model access
+
+The authenticated browser uses `/api/v1/me/personal-models`. Cookie writes
+require the normal CSRF header. `GET` lists the account's devices, current
+task and reconnectable personal seats. Only the current sign-in can use
+its paired device. `POST` accepts a device name and returns a private
+bearer credential once. The server keeps a hash in memory. To finish,
+the client calls `connect` and the browser posts the returned six-digit
+code to `/{device_id}/confirm` within five minutes. Five failed attempts
+invalidate setup. `DELETE /{device_id}` revokes an owned device from
+any active sign-in. Signing out or losing the original session, Discord
+link or account eligibility ends access. A restart clears all grants.
+The configured Discord-linked bootstrap administrator uses local Codex.
+
+The client sends authenticated JSON-RPC 2.0 requests to `POST /api/v1/mcp`
+using Streamable HTTP and its private `Authorization: Bearer` credential.
+Supported versions are `2025-03-26`, `2025-06-18` and `2025-11-25`.
+There is no event stream. Browser cookies, player credentials and task
+IDs cannot authenticate MCP calls. The tools are `connect`, `next_task`,
+`play` and `return_work`. No tool selects a deck or seat.
+
+The browser posts `room_id`, `seat`, an owned `deck_id` and optional
+`replace_own_seat` to `/seats`. A seated player can delegate only their
+own occupied seat. Only the host can fill an empty seat. Each player
+can assign one personal pilot per room and each device handles one task
+at a time. The server verifies each assignment against the saved source
+owner, current system participant, frozen deck and room membership.
+Host changes never transfer the assignment. A delegated player watches
+as a spectator. `POST /reclaim` takes `room_id`, `seat` and `submitted`
+(the current table deck ID) and restores the original player before start.
+`/reconnect` accepts a room and seat for the assigning player’s pilot.
+The room marks these seats with `personal_pilot`, a replacement with
+`personal_delegated`, and only the assigning player’s view with
+`personal_mine`. The room reads membership, seats and assignments in a
+single snapshot. If an assignment cannot be verified, the seat remains
+occupied with no deck details or personal controls. Their local speed
+controls are absent. The client passes the browser's task ticket to
+`next_task`. For a pending decision, `play` accepts its opaque `turn`,
+zero-based `action_index` and `choices_json`. The actor validates the
+current seat, decision and capability. Local Codex receives no calls for
+these seats, including after restore.
+
+`POST /tasks` accepts an owned saved `deck_id`, `kind` (`review`, `primer`
+or `artwork`), optional `brief` and, for an illustration, `oracle` and
+`face`. The client returns text or a bounded base64 PNG with `return_work`.
+`GET /tasks/{ticket}` returns a private result to the browser. Deck tasks
+expire after 30 minutes. `DELETE /tasks/{ticket}` clears a task or
+disconnects a pilot without deleting the seat. Saving and publishing
+still require the ordinary player actions.
+
+### Account and room access
 
 `GET /api/v1/me/permissions` describes the caller's effective permissions.
 An optional match ID adds the relevant match-scoped grants to the result.
 Administrative role writes and account actions recheck the current credential
 and permission. Scoped match operations can return status to a moderator
 without granting any seat, spectator membership, or projected data.
+
+`GET /api/v1/admin/dashboard` includes `match_limit`, `slots_used` and
+`can_edit_match_limit` in `controls`. Slots include all active and paused
+games, including practice games omitted from the activity listing.
+`PUT /api/v1/admin/match-limit` accepts and returns `{"match_limit": 20}`
+with an integer from 1 through 2,147,483,647. It requires global
+`admin.manage_roles`, `account.read`, `match.pause` and `match.resume`.
+The limit defaults to 20 and persists across restarts. A change serializes
+with lobby creation and game admission. It leaves ongoing games, pauses and
+the site-wide start restriction unchanged.
+On a managed server with the earlier database schema, admission keeps the
+20-game default. Eligible administrators see `match_limit_upgrade_required`
+and a limit update returns HTTP 409 until the
+[offline upgrade](../operations/local-app.md#one-time-offline-migration-from-a-legacy-installation).
+
+The same four global permissions are required for both
+`GET /api/v1/admin/configuration` and `PUT /api/v1/admin/configuration`.
+Both return `lobby_idle_minutes`, `game_idle_minutes` and `revision`.
+PUT requires all three integer fields and normal write authentication.
+Each timer defaults to 60 minutes and accepts 1 through 10,080. Pass the
+last observed revision. A successful save increments it atomically.
+A stale edit or a managed store awaiting migration returns HTTP 409.
+Times apply to existing tables on the next server check.
+
+Dashboard games retain the total `ai_seats` and distinguish a count of
+`personal_seats` and a map of `local_ai_seats` from seat to difficulty.
+The account directory and Codex token usage omit local bots. Local
+participants on detailed match rows include their `local_ai_difficulty`
+and a non-login `system_account` label. Private guest identifiers and pilot
+settings stay out of the response.
+
+`GET /api/v1/admin/matches` returns up to 60 recent active and paused games.
+`GET /api/v1/admin/matches/{game_id}` looks up one game and its effective
+moderation controls. Global `admin.manage_roles` and `account.read` together
+add timestamps, revision, format, visibility, match kind, lesson topic,
+recorded seats, host, departure and recent site presence. Scoped moderators
+retain the status-only response for their own matches.
+
+The same global pair permits `GET /api/v1/admin/matches/{game_id}/spectate`.
+The response includes `game`, `snapshot_id` and a reduced public spectator
+`packet`. With an authorized matching `?since=<snapshot_id>` the response
+returns `unchanged: true` in place of the packet. Only public battlefield
+and command-zone data, bounded stack labels, turn information, player totals
+and zone counts are included. No admission, player actions or spectator
+shares are created. The server rechecks authorization and revision after
+capture. A delayed or unavailable board returns 409. Concurrent captures
+for the same game or more than two per process return 429. Responses
+disable storage.
+
+The optional [Windows match operator](../operations/local-app.md#local-match-operator)
+uses the separate loopback prefix `/api/v1/operator/matches` for equivalent
+list, detail and public board reads without online or linked-account information.
+The corresponding `/{game_id}/stop`, `/resume` and `/abandon` operations take
+POST with the literal JSON object `{}`. Normal session cookies cannot
+authorize these operations. They confer no application login.
 
 Matches that require a different saved rules build return HTTP `409` with
 `game_rules_build_required`. The stream sends the same code in a terminal
@@ -89,7 +285,12 @@ room resets readiness for every seat and keeps each player's selected saved
 deck when it is still available. Its lookup is limited to eligible seated
 players. Leaving through the game room route removes a spectator's membership.
 A departing player keeps access to their original seat and record and is
-excluded from automatic entry into the next room.
+excluded from automatic entry into the next room. For a guided tutorial only,
+an authenticated owner's explicit `DELETE /api/v1/games/{game_id}/room-membership`
+closes the active or paused attempt before recording departure. The server
+checks the saved lesson recipe and owner seat at admission. Concurrent exits
+preserve an existing terminal result. A spectator leaving, reconnecting or
+closing a socket does not end the lesson.
 
 A lobby host can use `PUT /api/v1/rooms/{room_id}/rule-zero` with the normal
 same-origin and CSRF checks. Acceptable fields are `bracket` from 1 to 5,
@@ -266,6 +467,10 @@ newest first for ties. A room submission accepts exactly one source. Either
 `followed_deck_id` or `liked_deck_id` pins the current public revision and
 rechecks the relationship, visibility and revision in the room write.
 
+The administration dashboard reports nullable `first_login` for each player.
+It records the first usable server-issued session since tracking began for
+new accounts. Pre-existing accounts have no inferred timestamp.
+
 The administration dashboard links each human player to the account directory
 by public profile ID. `GET /api/v1/admin/analytics` requires both
 `admin.manage_roles` and `account.read`. It returns 90 UTC days of aggregate
@@ -280,8 +485,12 @@ boundaries, propose a target against a specific current revision, and vote on th
 proposal. The live game projection includes the proposal and a timeline ID
 after a successful rewind. Every human player still in the match must approve.
 An approved rewind preserves the original record and restores an exact verified
-command prefix. The game remains paused at the restored boundary, with the seats
-that were active at that point eligible to play again when it resumes.
+command prefix. Seats active at that point are eligible to play again. A vote
+that paused active play can resume it automatically through the ordinary actor
+handoff. Existing pauses, a site hold, a reconnect in progress, server recovery,
+or missing proposer authority require manual resume. The optional lifecycle
+flag `can_rewind` controls new proposals. Eligible human voters retain their
+right to approve or decline independently of that flag.
 
 Add `workspace=true` to public deck detail for card catalog summaries and, for
 a current follower, published revision references. The `/api/v1/me/deck-follows/{lineage_id}/revisions/{revision_id}` resource reads a revision, and its `copy`
@@ -323,7 +532,13 @@ requested Oracle ID, face and copy. The server uses each candidate’s stored
 destination when applying `PUT /selection/ready-drafts` and rejects duplicate
 destinations atomically. The Design cards bulk confirmation sends
 `override_manual_review: true`. Revision, attempt, ownership and face digest
-checks still apply.
+checks still apply. The private workspace includes `image_sha256` on complete,
+unapproved drafts outside the selection. After the owner confirms the listed
+images and warnings, send that exact hash as `reviewed_image_sha256` on every
+listed candidate alongside its ID and attempt. Strict typography warnings
+stay pending without these hashes. A mixed list, stale image or changed
+typography profile rejects the confirmed batch. Drafts marked
+`typography_outdated` remain available for individual review.
 
 For duplicate cards, an optional one-based `copy_number` on `PUT /selection/face`
 assigns a reviewed candidate to one copy. A null candidate removes that override.
@@ -350,7 +565,15 @@ sends the saved theme and the illustration direction to that adapter.
 The owner can preview a recipe with `POST /artwork/recipes/queue` and
 `preview_only: true` without starting generation. Optional `faces` restricts
 the run to distinct oracle and face pairs in the deck. Submission rechecks
-the recipe and source printings to skip existing work. Passing a nonempty
+the recipe and source printings to skip existing work. For missing artwork, send
+`missing_only: true`, an explicit `selected_recipe` and distinct `faces` in the
+preview and the confirmed request. Submit only the waiting destinations the
+owner confirmed. Use either one shared face or numbered copies for that face.
+The server checks again when reserving each render. Current art, approved
+images, finished card drafts, editable failed proofs and pending renders
+protect their destinations even if the recipe or printing differs. A discarded
+draft alone leaves the destination eligible. The ordinary queue remains
+available for intentional restyling. Passing a nonempty
 `candidates` list to `POST /artwork/candidates/discard-drafts` limits discard
 to those draft IDs. Omitting it retains the deck-wide operation.
 
@@ -382,7 +605,10 @@ one immutable artwork revision from the finished batch and retains existing
 approved faces. All write routes require the current saved deck digest and
 normal request authorization. Generation sends the theme and original art
 direction based on the printed card name, type, and role to the configured
-provider. Codex generation also checks the caller's live artwork permission.
+provider. Server generation and editing require a live `deck.codex_artwork`
+grant for both Codex and the separately configured OpenAI provider. The
+bootstrap administrator can generate only through local Codex. Pairing a
+personal model never grants access to either server provider.
 Complete-card recipe runs use each card's saved printing, including at New
 scene and Interpretive distances. Explicit per-face printings override the
 saved printings. At higher distances the reference supplies subject cues and
@@ -523,6 +749,43 @@ Only the owner receives the additional practice field `lesson` with value
 `duel` or `table`. The opening narrows the normal legal offers in the
 owner’s projection and at command submission. Other seats make their own
 decisions using the existing practice runner. No Codex grant is needed.
+
+### Commander Campaign
+
+`GET /campaign` redirects to `/#/campaign`. `GET /api/v1/campaign/catalog`
+returns the public starter gallery, scouting information, authorized
+card pool and preset. It does not create a guest. The campaign API has
+no parameter for another owner. `GET /api/v1/campaign` returns only
+the authenticated guest's current chapter with private no-store headers.
+
+`POST /api/v1/campaign` uses the existing browser session and CSRF guard.
+Send `{campaign_id, revision, action}` with the exact values from the last
+read. A new guest begins with a null ID and revision zero. The server
+returns the same envelope as a read, including the updated revision,
+`state`, `game_id`, `status` and any recovery `issue`. On a conflict, read
+the current chapter before making another decision. Do not replay a purchase
+against a different revision.
+
+| Action op | Fields | Effect |
+| --- | --- | --- |
+| `new` | `starter`, optional `confirm` | Create an adventure. A confirmed restart archives the prior save outside an encounter. |
+| `focus`, `buy` | `focus` or stock `id` | Set the preference for future packs or spend gold on a current offer. |
+| `save_loadout` | `name`, `deck`, `flex` | Validate ownership, quantities, commander identity and engine support, then select this configuration. |
+| `select_loadout`, `restore_starter` | `name` for selection only | Select a saved deck or restore the active slot. |
+| `recruit` | `starter`, optional `loadout` | Recruit one eligible ally with Field (default) or Siege. If the requested adaptation fails review, the choice remains unspent. |
+| `lead` | `starter` | Switch between unlocked commanders and their saved decks. |
+| `commit` | `choice_id`, optional `assisted` | Lock one announced encounter. Only the final siege accepts assistance. |
+| `sync` | None | Reconcile the existing match. No client result is accepted. |
+| `resume` | Optional `restart` | Recover the committed encounter or explicitly recheck the installed catalog. |
+| `present` | pack `id` | Record that the player has seen the already granted pack. |
+| `claim` | offer `id`, `cards` | Select the required number of distinct eligible cards from the pending offer. |
+
+Deck card keys are canonical Oracle IDs. A collection is local to its
+campaign. Public scenario links contain neither save credentials nor
+future seeds. The actor receives the ordinary engine command envelope.
+A campaign game carries `campaign: true` on the owner's lifecycle view.
+A true terminal result, an administrative pause and an interrupted
+launch have distinct recovery paths. See [the settlement decision](../adr/0183-commander-campaign.md).
 
 ## Command envelope
 
@@ -758,12 +1021,13 @@ endpoint, recorded event and state hashes keep their existing contracts.
 Clients ignore unknown motion versions and treat a full projection as a new
 presentation baseline.
 
-A public live `effect.damage` row may carry `v: 1`, `kind: "effect_damage"`
-and a bounded `hits` array with the same recipient and amount shape.
-The projection accepts only committed noncombat damage, omits zero amounts
-and includes no effect source. Meridian can show the dealt amount even when
-other changes cancel the final life difference. The label stays at the authorized
-recipient without travel or contact.
+A public live `effect.damage` or `effect.damage.fixed_set` row can carry
+`v: 1`, `kind: "effect_damage"` and up to 32 `hits` in the same recipient
+and amount format. These amounts are actual noncombat damage after prevention.
+A creature that died can still receive a hit if the same public object moved
+directly to a verified public destination. The hit omits source information.
+Depending on the available evidence, a client can show the amount alone or
+follow the public resolution link below.
 
 ### Public zone transfers
 
@@ -780,21 +1044,37 @@ moves leave the card in its final position.
 ### Stack arrivals
 
 A live `stack.resolve` or `stack.counter` row with `motion.kind: "stack"`
-may include `arrival` with the physical card`s public `ref`, destination
-`seat` and public `zone`. This requires the same delivered face-up physical
-spell and its confirmed move into the observed destination. The engine
-preserves the spell's incarnation on battlefield entry and increments it
-once for a pile. Coalesced visits, copies and concealed cards settle
-without a transfer. The field remains absent from history and full views.
-If all targets became illegal, the terminal stack row sets
-`did_not_resolve: true`, including when the arrival itself is unavailable.
+can include `arrival` with the physical card’s public `ref`, destination `seat`
+and public `zone`. It requires a previously delivered face-up physical spell
+and a verified direct move. Extra priority passes can share that delivery.
+A copy, concealed card or entire stack visit between deliveries has no
+arrival. A failed resolution due to illegal targets sets
+`did_not_resolve: true` even if no arrival is visible.
+
+A `stack.resolve` row can also link effects to a visible source. Its optional
+`motion.source` has `kind` (`spell` or `ability`), `ref`, `seat` and `zone`
+(`bf`, `gy`, `ex` or `cmd`) for the currently public face. Even if an entire
+stack visit fits in one delta, the client can show that face when both public
+receipts and the current object establish its identity. An ability requires
+the same face-up battlefield incarnation across both views.
+
+`motion.damage_events` and `motion.departure_events` are optional lists of
+public event IDs in that packet. Match each list to its own resolution before
+summing hits or grouping removals. Two triggers from one permanent can hit
+the same player. A damage death alone supplies no destruction credit. A copy
+can link confirmed damage without supplying a visible source card.
+
+These cues are presentation metadata. Full views and public event history
+omit resolution links. Internal object IDs and incarnation counters stay on
+the server. The cues do not change the projected-state hash, authoritative
+state hash, permissions, or Game Record v3 journals.
 
 ### Permanent entry cues
 
-A consecutive live delta may include `entry_cues` on an existing public
+A live delta may include `entry_cues` on an existing public
 move, token, land or resolution row. Version 1 carries `cards`, a list of
 at most 64 currently visible face-up battlefield entries with a public
-`ref` and `seat`. The projector compares the current turn`s committed
+`ref` and `seat`. The projector compares the current turn’s committed
 entry history to the earlier delivery boundary. The row hosts presentation
 evidence for the update. Its activity source keeps its original meaning.
 Hidden cards, already observed entries and full snapshots omit the cue.
@@ -815,6 +1095,75 @@ form. The same adapter that projects a form defines the accepted choice-field
 names. Forms cover scalar, object, ordering, mode, target, grouped, assignment,
 payment, private search, and delegated rules choices. Unknown fields and
 unknown form versions fail closed.
+
+### Local AI decisions
+
+Visible face-up battlefield tokens carry their current `colors` on the
+projected object. An empty array indicates colorless. The shared token
+identifier alone cannot determine a token’s color. A visible face-up
+permanent with a publicly announced color also carries `chosen_color`
+as one of `W`, `U`, `B`, `R` or `G`. This describes the current choice,
+independent of the permanent's own colors. The field is absent on
+face-down and non-battlefield objects.
+
+For a fixed library selection the chooser's detached form puts the
+constrained destination first. Eligibility and the selection budget
+apply to that destination. The rest of the references go to the other
+group. Navigator recovers these roles by destination even when a JSON
+transport sorts the keys.
+
+The pilot uses the same v1 action forms and issued identifiers as the table.
+Local deck summaries, estimated continuations, scores and retries do not add
+wire fields or delegate new choices. For Navigator only, the trusted runner
+may use the authenticated seat’s own unordered starting list to prepare
+numeric role counts. This is separate from the projected state and does not
+expose deck contents to another player or spectator.
+These are the families from the engine's completion dispatch and direct
+completion owners. The last column describes recovery within a decision.
+
+| Decision kinds | Legal input and selection | Conservative completion |
+| --- | --- | --- |
+| `mulligan.declare`, `mulligan.bottom`, `opening.hand` | Opening signals, offered actions, hand references and counts | Keep if offered and return exactly the requested cards |
+| `priority`, `cast.assist` | Lands, spells, activations, variants, mana, additional costs, X, modes and target groups | Engine auto-payment, another complete quote or an offered pass. Finish assistance without volunteering opposing mana |
+| `combat.attackers`, `combat.blockers`, `combat.block_entry`, `combat.block_payment`, `combat.damage` | Defender and blocker domains, restrictions, maximum requirements, payment and damage rows | Repair declarations or use a permitted empty set. Use projected damage defaults |
+| `cleanup.discard`, `choice.apnap`, `untap.optional_source` | Eligible lists, cardinalities, cost selectors and object maps | Least valued legal payment or optional decline |
+| `state.legend`, `state.commander_zone`, `state.sector`, `state.battle_protector`, `battle.enter_protector`, `battle.siege_defeated` | Scalar choice, offered player or distinct action ID | An offered reference, command zone or permitted decline |
+| `trigger.order`, `trigger.nominate`, `permanent.timestamp_order`, `permanent.composition_order`, `permanent.transform_opponent`, `graveyard.order`, `scheme.bottom` | Ordered references or nominations | Full stable legal order or offered action |
+| `replacement.order`, `aura.entry`, `exile.pile_choice` | Event-specific effects, conditional fields, shields, attachment or pile reference | Eligible branch and exact required allocation |
+| `search.fetch`, `search.exile_replacement`, `semantic.search` | Actor-only search candidates, color demand, exact count and selectable price | Eligible source or an allowed fail-to-find |
+| `semantic.target`, `semantic.storm` | Modal groups, distinctness, target-specific prices, X constraints, allocations and copies | Another feasible assignment or retain issued copy slots |
+| `semantic.choice` | Scalar, numeric, vote, name, optional effect, payment, object list, partition, quantity and dependent selectors | Advertised defaults and complete minimums, or an explicit decline |
+| `selection.exile_cast`, `selection.cascade_action`, `selection.splice_cast` | Issued cast and alternative actions with the same form controls | Complete offered alternative |
+| `draw.replacement`, `draw.reveal`, `draw.miracle_reveal`, `draw.discard`, `draw.library_kind`, `draw.library_bottom`, `draw.team_order` | Issued actions, choices or full order | Stable available option or order |
+
+The table describes dispatch coverage. It does not certify every operation
+inside a family. Unrepresented joint constraints can still cause a rejection.
+The executor retries only a current grant, then pauses visibly. It never
+concedes, fabricates an arbiter resolution, or submits a pass when none was
+offered. Eliminated seats stop receiving ordinary decisions. The engine
+alone declares a winner or draw.
+
+For `fixed_library_selection`, the chooser's detached form can include
+`eligible_refs` or `eligible_slots`, with references restricted to the
+offered options. Bounds apply to the selected destination. Every remaining
+card still belongs in the ordered remainder. These annotations do not change
+the stored request or expose any additional library positions.
+
+For an ordinary hand cast, a form can include `payment_refs` on its
+reference selectors. This is one joint allocation from the current
+engine price, restricted to the selector's issued references. For an X cost, use the companion
+`payment_x` on the X field with that allocation. A minimum
+of zero on a selector does not guarantee an affordable spell with no
+objects selected. The game owner validates the current cast again on
+submission. The recommendation is never an extra writable field.
+
+### Reference and target constraints
+
+An issued `refs` field may include `mana_value_budget`. Its `maximum` is the
+combined ceiling and `values` maps eligible references to mana values.
+For an optional graveyard return, submit `cards` as a list of distinct
+references or an empty list. The server rechecks the selected cards and
+their total against the current graveyard.
 
 A cast target form may include `schema.damage_allocation` with `schema_version`
 set to `1` and a positive integer `total`. Submit `choices.damage_allocation`
@@ -1050,6 +1399,32 @@ The profile community response lists the caller's friends and pending
 requests. Public profile detail includes a relationship only for its viewer.
 An invite candidate can carry a `friend` marker for an accepted friendship.
 That marker affects ordering only after admission and availability checks.
+The optional `include_friends: true` on `POST /api/v1/me/presence` includes
+the caller's `friends` list, with `expires_at` on pending requests. The optional
+`target_friend_id` prioritizes only an incoming request for this account.
+The fragment `#/friend-requests/<id>` selects it without taking action.
+A request expires after seven days. A replacement receives a new ID.
+`DELETE /api/v1/me/profile/friends/{id}` accepts an optional `expected`
+state of `received`, `sent` or `accepted`. A stale state returns 404.
+
+`GET /api/v1/me/discord-social` returns the linked player's `offline_invites`
+and `friend_requests` preferences, plus `notifications_enabled` for the global
+Discord mute, `available` for the Discord presence integration and `private_notices` for
+the private thread configuration. Same-origin, CSRF-checked `PUT` takes
+both preferences as strict booleans and optionally `notifications_enabled`.
+Omitting the latter preserves the existing mute. Eligible friend and online
+game notices default on. The existing `offline_invites` field now means
+permission to be invited while away from the app and **online on Discord**.
+It defaults to true for new links. Stored false values are preserved.
+Muting all notices cancels queued deliveries without changing game access.
+
+An eligible Discord-only friend has `offline: true` (away from this app),
+`discord_online: true`, `friend: true` and an opaque picker ID. An app-active
+candidate uses just its current presence ID. The server rechecks current
+availability while admitting an invitation, including after guild lookups.
+Missing, stale or unknown Discord presence fails closed. Friend-only admission,
+authorization, expiration and intended-account checks remain in force.
+No raw Discord user ID, activities or last-seen history is exposed.
 
 ## Lifecycle and public history
 

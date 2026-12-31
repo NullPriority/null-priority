@@ -20,7 +20,6 @@ from quorune.intrinsic_basic_land_mana import (
     IntrinsicBasicLandManaError,
     IntrinsicBasicLandManaSpec,
     expected_intrinsic_basic_land_mana_reminder,
-    intrinsic_basic_land_mana_specs,
 )
 from quorune.model import CardInstance
 from quorune.oracle_ir import compile_oracle_card

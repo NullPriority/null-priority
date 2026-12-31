@@ -6,7 +6,6 @@ use pyo3::types::{PyBool, PyDict, PyList};
 
 use crate::python_scalar_bridge::{
     Optional, Value, attr, call, dict_copy, exact_int, fields, get, map, string, truth, tuple,
-    values,
 };
 
 const MODEL: &str = "quorune.rules.target_artifact_animation";

@@ -24,7 +24,6 @@ from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
 from quorune.model import CardInstance, GameConfig, StackItem
 from quorune.oracle_ir import compile_oracle_card
@@ -52,18 +51,13 @@ from quorune.semantic_runtime.static_control_03_runtime import (
     execute_p2_b3_29_intent,
     resolve_unbreathing_horde_damage_prevention,
 )
+from session_fixture_support import make_filler_deck as _make_deck
+from stack_item_support import make_stack_item
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
 
 _ROOT = Path(__file__).resolve().parents[1]
 _SPEC_PATH = _ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b3_29.json"
 _FRAGMENT_PATH = _ROOT / "local" / "cap-fragments" / "p2_sb_89.json"
-
-
-def _make_deck(name: str, commander_name: str, fill_name: str) -> DeckDefinition:
-    return DeckDefinition(
-        name,
-        [DeckEntry(commander_name, 1, "commander"), DeckEntry(fill_name, 40)],
-        [commander_name],
-    )
 
 
 def _make_2p_engine(card_db: CardDatabase) -> CommanderEngine:
@@ -89,22 +83,19 @@ def _place_card(
     counters: dict[str, int] | None = None,
 ) -> CardInstance:
     rec = card_db.lookup(name)
-    inst = CardInstance(
+    card = _build_card_instance(
+        object_id=ref,
         ref=ref,
         oracle_id=rec.oracle_id,
         printed_name=rec.name,
+        zone=zone,
         owner=owner,
         controller=controller,
-        zone=zone,
-        object_id=ref,
         is_token=is_token,
         phased_out=phased_out,
-        counters=dict(counters or {}),
+        counters=counters or {},
     )
-    engine.state.cards[ref] = inst
-    if zone in engine.state.players[owner].zones and ref not in engine.state.players[owner].zones[zone]:
-        engine.state.players[owner].zones[zone].append(ref)
-    return inst
+    return place_zone_card(engine.state, card, seat=card.owner, if_present=True, dedup=True)
 
 
 def _make_stack_item(
@@ -115,12 +106,11 @@ def _make_stack_item(
     targets: tuple[str, ...] = (),
     source_object_id: str | None = None,
 ) -> StackItem:
-    return StackItem(
+    return make_stack_item(
         ref=ref,
         stack_id=ref,
         label=label,
         controller=controller,
-        kind="spell",
         targets=targets,
         source_object_id=source_object_id,
     )

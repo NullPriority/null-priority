@@ -15,7 +15,6 @@ from scripts.build_test_database import build_fixture_database
 from test_qualified_zone_event_queries import query_record
 import test_land_search_view_equivalence as controls
 import test_ability_label_composition as journeys
-from quorune.rules.evidence_storage import read_evidence_document
 from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
@@ -141,15 +140,11 @@ class ScheduledHalfLifeTests(unittest.TestCase):
         self.private_replay(s,private)
 
     def test_verified_each_owner_withdrawal_blocks_composition(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from capability_evidence_support import build_verified_capability_registry
         raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         for cap in (SCHEDULED_CAP,HALF_LIFE_CAPABILITY):
             changed=deepcopy(raw);next(r for r in changed['capabilities'] if r['id']==cap).update(status='blocked',blockers=['withdrawn scheduled fractional owner'],dependency_fail_closed_status='not_run')
-            registry=CapabilityRegistry(changed)
-            index=build_index(registry_value=changed,declaration_source=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json'),discovered_test_ids=set(discover_tests(ROOT).values()))
-            registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+            registry = build_verified_capability_registry(changed)
             ir=compile_oracle_card(self.db.lookup(NAME),capability_registry=registry,capability_profile='commander_review')
             blockers=[b for r in ir.material_residuals for b in r.blockers]
             self.assertTrue(any('status:'+cap+':blocked' in b for b in blockers),blockers)

@@ -1,18 +1,18 @@
 """Compiler wiring, fail-closed gating, and Scryfall ruling tests for Stage A wave sa-52."""
 
 from __future__ import annotations
+from capability_registry_support import registry_with_fragment_caps_from_path, registry_without_caps
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
-import os
 from pathlib import Path
-import sqlite3
 import unittest
 
 from quorune.carddb import CardDatabase
 # Constants migrated from retired quorune.compiler.p2_wire_sa_52 to p2_wire_specs/sa_43_56.json.
 import json as _sa_json
 from pathlib import Path as _sa_Path
+from wire_assertion_support import assert_card_exact_and_fail_closed
 
 _SA_SPEC_HANDLERS = {h["handler_id"]: h for h in _sa_json.loads((_sa_Path(__file__).resolve().parent.parent / "quorune" / "compiler" / "p2_wire_specs" / "sa_43_56.json").read_text(encoding="utf-8"))["handlers"]}
 CAP_GATE_TO_THE_AFTERLIFE = 'activation.search_multi_zone.named_god_pharaohs_gift_six_creatures'
@@ -45,6 +45,7 @@ from quorune.rules.p2_sa_52 import (
 )
 from common import resolve_pinned_card_db
 from native_database_fixture import native_database_teardown
+from session_fixture_support import all_blockers as _all_blockers, fetch_rulings
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 REGISTRY_PATH = REPO_ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -53,78 +54,12 @@ FRAGMENT_PATH = (Path(__file__).resolve().parent / "fixtures" / "cap-fragments" 
 PROFILE = "commander_review"
 
 
-def _load_raw_registry() -> dict:
-    return read_capability_registry_document(REGISTRY_PATH)
-
-
 def _registry_with_fragment_caps(base: CapabilityRegistry) -> CapabilityRegistry:
-    raw = _load_raw_registry()
-    frag = json.loads(FRAGMENT_PATH.read_text(encoding="utf-8"))
-    caps = raw["capabilities"]
-    template = next(c for c in caps if c.get("status") == "trusted")
-    existing_ids = {entry["id"] for entry in caps}
-    for entry in frag["capabilities"]:
-        promoted = dict(template)
-        promoted["id"] = entry["id"]
-        promoted["version"] = entry["version"]
-        promoted["status"] = "trusted"
-        promoted["official_rules"] = list(entry["official_rules"])
-        promoted["supported_profiles"] = list(entry["supported_profiles"])
-        promoted["dependencies"] = list(entry["dependencies"])
-        promoted["implementation_components"] = list(entry["implementation_components"])
-        promoted["blockers"] = []
-        tests = list(entry["tests"])
-        for field in (
-            "positive_tests",
-            "negative_tests",
-            "interaction_tests",
-            "multiplayer_tests",
-            "privacy_tests",
-            "replay_tests",
-        ):
-            promoted[field] = tests
-        if promoted["id"] in existing_ids:
-            caps[:] = [promoted if c["id"] == promoted["id"] else c for c in caps]
-        else:
-            caps.append(promoted)
-            existing_ids.add(promoted["id"])
-    reg = CapabilityRegistry(raw)
-    reg.mark_evidence_verified(base.evidence_fingerprint)
-    return reg
-
-
-def _registry_without(base: CapabilityRegistry, *cap_ids: str) -> CapabilityRegistry:
-    removed = set(cap_ids)
-    raw = _load_raw_registry()
-    raw["capabilities"] = [entry for entry in raw["capabilities"] if entry.get("id") not in removed]
-    for entry in raw["capabilities"]:
-        deps = entry.get("dependencies")
-        if deps:
-            entry["dependencies"] = [dep for dep in deps if dep not in removed]
-    stripped = CapabilityRegistry(raw)
-    stripped.mark_evidence_verified(base.evidence_fingerprint)
-    return stripped
-
-
-def _all_blockers(ir) -> set[str]:
-    return {
-        blocker
-        for residual in ir.material_residuals
-        for blocker in residual.blockers
-    }
+    return registry_with_fragment_caps_from_path(base, read_capability_registry_document(REGISTRY_PATH), FRAGMENT_PATH)
 
 
 def _fetch_rulings(oracle_id: str) -> list[dict[str, object]]:
-    conn = sqlite3.connect(PINNED_DB)
-    conn.row_factory = sqlite3.Row
-    try:
-        rows = conn.execute(
-            "SELECT id, published_at, source, comment FROM rulings WHERE oracle_id = ? ORDER BY id",
-            (oracle_id,),
-        ).fetchall()
-        return [dict(row) for row in rows]
-    finally:
-        conn.close()
+    return fetch_rulings(PINNED_DB, oracle_id)
 
 
 class P2WireSa52Tests(unittest.TestCase):
@@ -150,60 +85,24 @@ class P2WireSa52Tests(unittest.TestCase):
     ) -> None:
         rec = self.db.lookup(name, fuzzy=False)
         self.assertIsNotNone(rec, name)
-
-        # Positive: all fragment capabilities promoted & trusted.
-        ir = compile_oracle_card(
-            rec,
-            capability_registry=self.reg_with_caps,
-            capability_profile=PROFILE,
-        )
-        self.assertEqual("exact", ir.status, f"{name} residuals={ir.material_residuals!r}")
-        self.assertEqual((), ir.material_residuals)
-        self.assertTrue(ir.faces[0].exact)
-        self.assertEqual(expected_node_count, len(ir.faces[0].nodes))
-
-        for idx, template_id in kept_exact_indices:
-            self.assertTrue(ir.faces[0].nodes[idx].exact)
-            self.assertEqual(template_id, ir.faces[0].nodes[idx].template_id)
-
-        for idx in wired_indices:
-            node = ir.faces[0].nodes[idx]
-            self.assertTrue(node.exact)
-            self.assertFalse(node.lowerable)
-            self.assertEqual(tuple(sorted(deps)), node.capability_dependencies)
-            self.assertEqual(PROFILE, node.capability_profile)
-            self.assertTrue(node.capability_closure)
-
-        programs = generated_programs(
+        ir_none = assert_card_exact_and_fail_closed(
+            self,
             self.db,
-            rec,
-            capability_registry=self.reg_with_caps,
-            capability_profile=PROFILE,
+            rec=rec,
+            cap_id=cap_id,
+            deps=deps,
+            expected_node_count=expected_node_count,
+            kept_exact_indices=kept_exact_indices,
+            wired_indices=wired_indices,
+            expected_program_count=expected_program_count,
+            reg_with_caps=self.reg_with_caps,
+            base_registry=self.base_registry,
+            compile_fn=compile_oracle_card,
+            generated_programs_fn=generated_programs,
+            registry_without_fn=registry_without_caps,
+            all_blockers_fn=_all_blockers,
+            profile=PROFILE,
         )
-        self.assertEqual(expected_program_count, len(programs))
-        for prog in programs:
-            self.assertEqual(rec.oracle_id, prog.oracle_id)
-            self.assertTrue(prog.key)
-
-        # Negative: missing required capability fails closed with capability:missing:<id>.
-        reg_without = _registry_without(self.base_registry, cap_id)
-        ir_stripped = compile_oracle_card(
-            rec,
-            capability_registry=reg_without,
-            capability_profile=PROFILE,
-        )
-        self.assertNotEqual("exact", ir_stripped.status)
-        self.assertTrue(ir_stripped.material_residuals)
-        self.assertIn(f"capability:missing:{cap_id}", _all_blockers(ir_stripped))
-
-        # Negative: capability_registry=None fails closed with capability:<id>.
-        ir_none = compile_oracle_card(
-            rec,
-            capability_registry=None,
-            capability_profile=PROFILE,
-        )
-        self.assertNotEqual("exact", ir_none.status)
-        self.assertTrue(ir_none.material_residuals)
         self.assertIn(f"capability:{cap_id}", _all_blockers(ir_none))
 
     def test_p2_wire_sa_52_gate_to_the_afterlife_exact_and_fail_closed(self) -> None:

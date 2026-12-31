@@ -26,6 +26,7 @@ from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
+from capability_registry_support import extend_registry_with_templates
 
 
 CARD = "Ao, the Dawn Sky"
@@ -34,13 +35,11 @@ MODE_2_TEXT = "Put two +1/+1 counters on each permanent you control that's a cre
 
 
 def _extended_registry(base_registry: CapabilityRegistry) -> CapabilityRegistry:
-    raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
-    template = next(e for e in raw["capabilities"] if e["id"] == "library.select.creature_up_to_controlled_lands")
-    raw["capabilities"] = [e for e in raw["capabilities"] if e["id"] != BUDGETED_NONLAND_ENTRY_CAPABILITY]
-    raw["capabilities"].append(dict(template, id=BUDGETED_NONLAND_ENTRY_CAPABILITY, status="trusted"))
-    extended = CapabilityRegistry(raw)
-    extended.mark_evidence_verified(base_registry.evidence_fingerprint)
-    return extended
+    return extend_registry_with_templates(
+        ROOT / "quorune/rules/capability-registry.json",
+        [(BUDGETED_NONLAND_ENTRY_CAPABILITY, "library.select.creature_up_to_controlled_lands", {"status": "trusted"})],
+        evidence_fingerprint=base_registry.evidence_fingerprint,
+    )
 
 
 class AoCreatureOrVehicleCounterTests(InheritedNativeFixture, unittest.TestCase):

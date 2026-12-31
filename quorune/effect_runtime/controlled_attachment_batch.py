@@ -6,13 +6,15 @@ from dataclasses import dataclass
 from ..attachments import renew_attachment_stickers, validate_attachment_sources, attach_objects, attach_to_player, player_attachment_target_id
 from ..rules.reconfigure import source_has_reconfigure, commit_reconfigure_attachment_effect
 from ..errors import GameRuleError
-from ..rules.controlled_attachment_batch import CAPABILITY, COMMIT_FIELD, VERSION, controlled_attachment_set_runtime_dependencies
+from ..rules.controlled_attachment_batch import (
+    CAPABILITY, COMMIT_FIELD, SELF_VERSION, VERSION, controlled_attachment_set_runtime_dependencies,
+)
 from ..unattachment_triggers import dispatch_unattachment, prepare_equipment_unattachment
 
 
-def _retained_target(host, item, actor):
+def _retained_target(host, item, actor, *, expected_version=None):
     if (item is None or item.controller != actor or actor not in host.active_seats or item.kind != "triggered_ability"
-            or not item.context.get("currently_resolving") or len(item.targets) != 1):
+            or not item.context.get("currently_resolving")):
         raise GameRuleError("The attachment set requires its original resolving triggered ability")
     program = host.semantics.get(item.semantic_key)
     if program is None or not host.semantic_program_is_current_trusted(program):
@@ -22,6 +24,22 @@ def _retained_target(host, item, actor):
             raise ValueError("The triggered ability has no controlled attachment-set instruction")
     except (TypeError, ValueError, KeyError) as exc:
         raise GameRuleError(str(exc)) from exc
+    effect_version = program.effects[0]["schema_version"]
+    if expected_version is not None and effect_version != expected_version:
+        raise GameRuleError("The attachment set commit version does not match its triggered ability")
+    if effect_version == SELF_VERSION:
+        if item.targets:
+            raise GameRuleError("The self-entry attachment set must not announce targets")
+        object_id = str(getattr(item, "source_object_id", None) or "")
+        logical_id = str(item.context.get("source_logical_object_id") or "")
+        source = host.state.cards.get(object_id)
+        if (source is None or source.zone != "battlefield" or source.phased_out
+                or not logical_id or source.logical_object_id != logical_id
+                or source.ref in host.active_seats):
+            return None
+        return source.ref
+    if len(item.targets) != 1:
+        raise GameRuleError("The attachment set requires its original resolving triggered ability")
     from ..selection.target_query import target_identity_matches_snapshot
 
     ref = item.targets[0]
@@ -72,6 +90,8 @@ def _eligible_attachments(host, actor, target_ref):
 
 def attachment_set_candidate_refs(host, item, *, actor):
     target_ref = _retained_target(host, item, actor)
+    if target_ref is None:
+        return ()
     _target, candidates = _eligible_attachments(host, actor, target_ref)
     return tuple(sorted(candidates))
 
@@ -173,16 +193,20 @@ class AttachmentTimestampOrder:
 
 def apply_attachment_set(host, effect, *, actor, reason):
     if (set(effect) - {"_runtime_source"} != {"op", COMMIT_FIELD, "stack", "target", "selected"}
-            or effect["op"] != "attach" or type(effect[COMMIT_FIELD]) is not int or effect[COMMIT_FIELD] != VERSION):
+            or effect["op"] != "attach" or type(effect[COMMIT_FIELD]) is not int
+            or effect[COMMIT_FIELD] not in (VERSION, SELF_VERSION)):
         raise GameRuleError("The attachment set commit requires its exact accepted choice")
     matches = [entry for entry in host.state.stack if entry.ref == effect["stack"]]
     if len(matches) != 1 or matches[0] is not host.state.stack[-1]:
         raise GameRuleError("Attachment order requires one current resolving stack object")
     item, = matches
-    target_ref = _retained_target(host, item, actor)
+    version = effect[COMMIT_FIELD]
+    target_ref = _retained_target(host, item, actor, expected_version=version)
     if target_ref is None or target_ref != effect["target"]:
         raise GameRuleError("The attachment set lost its announced target")
     target, available = _eligible_attachments(host, actor, target_ref)
+    if version == SELF_VERSION and target is None:
+        raise GameRuleError("The self-entry attachment set requires its original permanent")
     order = AttachmentTimestampOrder.from_selection(actor, effect["selected"])
     moves = order.resolve(available)
     if target is None:

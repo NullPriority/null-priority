@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
-import { submitOnce, withGame } from "./support/liveInteractions";
-import { projectedPacket } from "./support/playtest";
+import { submitOnce, withGame } from "./support/liveInteractions.ts";
+import { projectedPacket } from "./support/playtest.ts";
 
 async function declare(page: Page, action: "keep" | "mulligan", label?: string) {
   const button = page.getByTestId(`action-${action}`);

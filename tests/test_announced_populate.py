@@ -17,6 +17,31 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
+
+
+class PopulateCapabilityTests(unittest.TestCase):
+    def test_populate_variants_keep_distinct_requirements(self):
+        from quorune.fixed_token_production import announced_populate_effect, source_bound_populate_effect
+        from quorune.rules.token_creation_capability_shapes import fixed_token_creation_node_capabilities
+
+        required = {"cr-111-tokens", "fixed-token-production", "fixed-token-copy", "cr-707-copying-objects"}
+        attacking = {"op": "populate", "attacking": True}
+
+        def caps(effect, mechanics=required, target=None):
+            return fixed_token_creation_node_capabilities(effects=(effect,), target_schema=target, mechanic_ids=mechanics)
+
+        self.assertEqual(("token.creation.fixed_copy",), caps({"op": "populate"}))
+        self.assertFalse(caps(attacking))
+        full = required | {"fixed-attacking-token-result"}
+        self.assertIn("token.creation.fixed_attacking_definition", caps(attacking, full))
+        self.assertFalse(caps({**attacking, "attacking": 1}, full))
+        for effect in (announced_populate_effect(), source_bound_populate_effect()):
+            with self.subTest(effect=effect):
+                self.assertIn("token.creation.fixed_copy", caps(effect))
+                self.assertFalse(caps(effect, target={}))
+                self.assertFalse(caps(effect, required - {"fixed-token-copy"}))
+                self.assertFalse(caps({**effect, "attacking": True}, full))
 
 
 class AnnouncedPopulateTests(InheritedNativeFixture, unittest.TestCase):
@@ -204,9 +229,7 @@ class SourceBoundPopulateTests(InheritedNativeFixture, unittest.TestCase):
         outcome = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
 
     def reject(self, game, seat, command):
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:" + seat, command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, command)
 
     def options(self, game):
         pending = self.resolve(game)

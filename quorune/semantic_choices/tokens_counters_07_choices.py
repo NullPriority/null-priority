@@ -25,10 +25,15 @@ from ..semantic_runtime.tokens_counters_17_runtime import (
 )
 from .model import (
     ObjectChoice,
+    ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    intent_completion,
+    requested_preparation,
+    shared_actor_source_turn_seq,
 )
 from ..semantic_runtime.tokens_counters_06_runtime import (
     RIDE_THE_AVALANCHE_HANDLER_ID,
@@ -46,9 +51,7 @@ from ..semantic_runtime.tokens_counters_06_runtime import (
     deterministic_d20_roll,
     graveyard_permanent_refs,
 )
-from .model import (
-    ScalarChoice,
-)
+from .resolution_mana import shared_row_mana_value_with_cmc
 from ..semantic_runtime.tokens_counters_08_runtime import (
     ANIMAL_ATTENDANT_CAPABILITY,
     ANIMAL_ATTENDANT_HANDLER_ID,
@@ -76,15 +79,7 @@ from ..semantic_runtime.tokens_counters_08_runtime import (
     is_combat_phase,
     is_nontoken_creature,
 )
-from .model import (
-    ScalarChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
-)
-from .model import automatic_preparation, intent_completion, requested_preparation
-from .semantic_choice_helpers_01 import shared_extract_str_01e289f5 as _extract_str
+from .response_extraction import shared_extract_str_01e289f5 as _extract_str
 
 
 # === p2_b3_06_choices ===
@@ -122,14 +117,7 @@ def _row_type_line(row: Any) -> str:
 
 
 def _row_mana_value(row: Any) -> int | None:
-    raw = getattr(row, "mana_value", None)
-    if raw is None:
-        raw = getattr(row, "cmc", None)
-    if isinstance(raw, bool):
-        return None
-    if isinstance(raw, (int, float)):
-        return int(raw)
-    return None
+    return shared_row_mana_value_with_cmc(row)
 
 
 # ---------------------------------------------------------------------------
@@ -249,7 +237,7 @@ class WilfredMottUpkeepChoiceHandler:
                 ),
             )
 
-        # Top of library is the end of the library list in Quorune.
+        # Top of library is the end of the library list in Null Priority.
         top_rows = list(reversed(lib_rows[-x_val:]))
         looked_refs = tuple(r.ref for r in top_rows)
         cand_refs = sorted(
@@ -978,9 +966,7 @@ class TheBlueSpiritFlashChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_52_version for {THE_BLUE_SPIRIT_NAME} (flash)"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         if "creature_spells_cast" in effect:
             cast_count = int(effect["creature_spells_cast"])
         else:
@@ -1023,9 +1009,7 @@ class TheBlueSpiritFlashChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_52_version for {THE_BLUE_SPIRIT_NAME} (flash)"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         cast_count = int(
             effect.get(
                 "creature_spells_cast",
@@ -1217,9 +1201,7 @@ class AnimalAttendantChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_52_version for {ANIMAL_ATTENDANT_NAME}"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
 
         if "color" in effect:
             color = _validate_color(_extract_str(effect, "color"))
@@ -1280,9 +1262,7 @@ class AnimalAttendantChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_52_version for {ANIMAL_ATTENDANT_NAME}"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         color = _validate_color(_extract_str(response, "color", "value"))
         intent = AnimalAttendantManaIntent(
             actor=actor,

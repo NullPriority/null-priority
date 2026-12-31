@@ -46,26 +46,23 @@ from quorune.rules.activation.model import (
 )
 from quorune.rules.activation.proposal import build_activation_proposal
 from quorune.rules.capabilities import CapabilityRegistry
-from scripts.build_test_database import build_fixture_database
+from fixture_db_support import build_fixture_card_database
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from capability_registry_support import load_trusted_registry
+from engine_advance_support import reset_session_checkpoint_and_logs, start_precombat_main
+from stub_state_support import NoRulingsDatabase
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
 FIXTURE_PATH = ROOT / "tests" / "fixtures" / "complex-activation-mana-cards.json"
 
 
-class _NoRulingsDatabase:
-    @staticmethod
-    def rulings(record):
-        del record
-        return ()
+_NoRulingsDatabase = NoRulingsDatabase
 
 
 def trusted_registry() -> CapabilityRegistry:
-    registry = CapabilityRegistry.from_path(REGISTRY_PATH)
-    registry.mark_evidence_verified("0" * 64)
-    return registry
+    return load_trusted_registry(registry_path=REGISTRY_PATH, owns_document=True)
 
 
 def mana_record(text: str, *, suffix: int) -> CardRecord:
@@ -81,15 +78,7 @@ def mana_record(text: str, *, suffix: int) -> CardRecord:
 
 
 def focused_database(directory: str) -> CardDatabase:
-    database = Path(directory) / "complex-activation-mana.sqlite3"
-    build_fixture_database(
-        [
-            ROOT / "tests" / "fixtures" / "scryfall-exact-lists.json",
-            FIXTURE_PATH,
-        ],
-        database,
-    )
-    return CardDatabase(database)
+    return build_fixture_card_database(directory, "complex-activation-mana.sqlite3", ('scryfall-exact-lists.json', FIXTURE_PATH))
 
 
 class ComplexActivationManaCompilerTests(unittest.TestCase):
@@ -324,10 +313,7 @@ class ComplexActivationManaRuntimeTests(unittest.TestCase):
     def set_priority(engine) -> None:
         engine.permissions.invalidate_current()
         engine.state.pending_decision = None
-        engine.state.active_player = "A"
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        start_precombat_main(engine)
         engine._grant_priority("A")
         engine._issue_priority("A")
 
@@ -687,9 +673,7 @@ class ComplexActivationManaRuntimeTests(unittest.TestCase):
         snow = self.permanent(engine, "Snow Grove")
         self.set_priority(engine)
         offer = self.offer(session, source, ability)
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         life_before = engine.state.players["A"].life
         accepted = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": offer["id"]})
         self.assertTrue(source.tapped)
@@ -714,9 +698,7 @@ class ComplexActivationManaRuntimeTests(unittest.TestCase):
         self.set_priority(engine)
         ability = engine._activated_abilities(source)[0]
         offer = self.offer(session, source, ability)
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         before = authoritative_state_hash(engine.state)
         denied = scenario.rejected_action_without_message(self, session.act, "pilot:A", {"action_id": offer["id"],
             MANA_POOL_PAYMENT_FIELD: {PoolManaUnit("U").key: 1}})

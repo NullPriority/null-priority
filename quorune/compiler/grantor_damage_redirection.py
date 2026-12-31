@@ -9,7 +9,7 @@ from ..rules.temporary_ability_grant import TEMPORARY_QUOTED_GRANT_MECHANIC
 from .activated_costs import activated_ability_cost, parse_compiled_activation_line
 from .attached_granted_ability_nodes import GRANTED_ACTIVATED_ABILITY_KIND, attached_granted_program_ability_id
 from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleNode, SourceSpan, append_residual
+from .ir_model import OracleNode, SourceSpan
 from .temporary_quoted_ability_nodes import _temporary_grant_outer_node
 
 _ORACLE = f'Until end of turn, target creature you control gains "{QUOTED}" Only you may activate this ability.'

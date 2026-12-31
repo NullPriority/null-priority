@@ -98,7 +98,7 @@ def self_graveyard_card_type_multiplier(host, seat, source):
         raise SelfCastReductionError("Current graveyard card types are unavailable") from exc
 
 
-def current_creature_attacking_controller(host, seat: str) -> bool:
+def current_creature_attacking_controller(host, seat: str, *, exclude_logical_object_id: str | None = None) -> bool:
     from ...continuous_effects import Layer
 
     for object_id, defender in host.state.combat.attackers.items():
@@ -106,6 +106,8 @@ def current_creature_attacking_controller(host, seat: str) -> bool:
             continue
         card = host.state.cards.get(object_id)
         if card is None or card.zone != "battlefield" or card.phased_out:
+            continue
+        if exclude_logical_object_id is not None and card.logical_object_id == exclude_logical_object_id:
             continue
         effective = host._effective_card_data(card, maximum_layer=Layer.TYPE)
         card_types, _, _ = host._type_parts(effective["type_line"])

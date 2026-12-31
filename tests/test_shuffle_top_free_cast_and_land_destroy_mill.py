@@ -9,6 +9,9 @@ from dataclasses import dataclass, field
 from typing import Any
 import unittest
 
+from fake_query_host_support import RecordingCardHost
+from engine_card_fixture_support import make_namespace_card
+
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_choices.registry import SemanticChoiceRegistry
 from quorune.semantic_choices.shuffle_top_free_cast_and_land_destroy_mill import (
@@ -28,6 +31,10 @@ from quorune.semantic_runtime.shuffle_top_free_cast_and_land_destroy_mill import
     UnexpectedResultsIntent,
     bind_shuffle_top_free_cast_and_land_destroy_mill_effect,
     execute_shuffle_top_free_cast_and_land_destroy_mill_intent,
+)
+from stub_state_support import (
+    StubPlayer as _StubPlayer,
+    StubTurnState as _StubState,
 )
 
 
@@ -57,21 +64,6 @@ class _StubCard:
 
 
 @dataclass
-class _StubPlayer:
-    seat: str
-    zones: dict[str, list[str]] = field(
-        default_factory=lambda: {
-            "library": [],
-            "hand": [],
-            "graveyard": [],
-            "exile": [],
-        }
-    )
-    stats: dict[str, Any] = field(default_factory=dict)
-    life: int = 20
-
-
-@dataclass
 class _StubStackItem:
     stack_id: str
     ref: str
@@ -85,15 +77,6 @@ class _StubStackItem:
     mana_spent_counts: Any = None
 
 
-@dataclass
-class _StubState:
-    players: dict[str, _StubPlayer]
-    cards: dict[str, _StubCard]
-    stack: list[_StubStackItem] = field(default_factory=list)
-    annotations: list[dict[str, Any]] = field(default_factory=list)
-    turn_sequence: int = 1
-
-
 class _StubCardDb:
     def __init__(self, state: _StubState) -> None:
         self._state = state
@@ -105,28 +88,12 @@ class _StubCardDb:
         return None
 
 
-class _StubHost:
+class _StubHost(RecordingCardHost):
     def __init__(self, state: _StubState) -> None:
-        self.state = state
-        self.card_db = _StubCardDb(state)
-        self.log: list[tuple[str, str, str, dict[str, Any]]] = []
+        super().__init__(state, card_db=_StubCardDb(state), log_attr="log", copy_details=False)
 
     def _effective_card_data(self, card: _StubCard) -> _StubRecord:
         return card.record
-
-    def _type_parts(self, type_line: str) -> tuple[frozenset[str], frozenset[str], frozenset[str]]:
-        from quorune.characteristic_evaluation import type_parts
-
-        return type_parts(type_line)
-
-    def _log(
-        self,
-        actor: str,
-        code: str,
-        summary: str,
-        details: dict[str, Any],
-    ) -> None:
-        self.log.append((actor, code, summary, details))
 
 
 def _make_card(
@@ -138,23 +105,27 @@ def _make_card(
     mana_cost: str = "",
     keywords: tuple[str, ...] = (),
     annotations: dict[str, Any] | None = None,
-) -> _StubCard:
-    return _StubCard(
-        object_id=oid,
+) -> Any:
+    card = make_namespace_card(
+        oid,
         ref=f"ref:{oid}",
+        name=name,
+        type_line=type_line,
+        zone=zone,
         owner=owner,
         controller=owner,
-        zone=zone,
-        printed_name=name,
-        record=_StubRecord(
-            name=name,
-            type_line=type_line,
-            mana_cost=mana_cost,
-            keywords=keywords,
-        ),
-        keywords=keywords,
-        annotations=dict(annotations or {}),
+        mana_cost=mana_cost,
+        include_annotations=True,
     )
+    card.printed_name = name
+    card.record = _StubRecord(name=name, type_line=type_line, mana_cost=mana_cost, keywords=keywords)
+    card.marked_damage = 0
+    card.tapped = False
+    card.phased_out = False
+    card.entered_battlefield_turn_sequence = 1
+    card.keywords = keywords
+    card.annotations = dict(annotations or {})
+    return card
 
 
 class UnexpectedResultsAndDestroyTheEvidenceTests(unittest.TestCase):

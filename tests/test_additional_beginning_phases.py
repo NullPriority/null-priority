@@ -15,11 +15,11 @@ from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.rules.additional_beginning import additional_beginning_runtime_dependencies
 from quorune.turn_step_owner import TurnStepOwner
 from quorune.drawing.step_exemption import is_first_draw_in_own_draw_step
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
+@bind_witness_methods(OptionalResultFollowupFixture, "finish_turn", "step")
 class AdditionalBeginningPhasesTests(InheritedNativeFixture, unittest.TestCase):
-    finish_turn = OptionalResultFollowupFixture.finish_turn
-    step = OptionalResultFollowupFixture.step
 
     setUpClass = native_database_setup(
         filename="extra-beginning.sqlite3",

@@ -321,7 +321,7 @@ pub(crate) fn characteristic_quantity<E>(
             branches.push((plan, None));
         } else {
             all_types = false;
-            if matches!(word, "equipment" | "vehicle" | "vehicles") {
+            if matches!(word, "equipment" | "vehicle" | "vehicles" | "spacecraft") {
                 plan.1.0 = vec!["artifact".into()];
                 plan.2.0 = vec![if word == "vehicles" { "vehicle" } else { word }.into()];
                 branches.push((plan, None));
@@ -441,6 +441,34 @@ mod tests {
         );
         assert!(
             fixed_receiver("lands and lands you control", &[], subtype)
+                .unwrap()
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn spacecraft_quantity_requires_the_artifact_subtype_on_the_battlefield() {
+        let result = characteristic_quantity("creatures and/or spacecraft", "battlefield", subtype)
+            .unwrap()
+            .unwrap();
+        assert_eq!(result.receiver_union.len(), 2);
+        assert_eq!(result.receiver_union[0].0.1.0, ["creature"]);
+        let branch = &result.receiver_union[1].0;
+        assert_eq!(branch.1.0, ["artifact"]);
+        assert_eq!(branch.2.0, ["spacecraft"]);
+        for (kind, expected) in [("artifact", true), ("plane", false)] {
+            let row = (
+                "battlefield".into(),
+                vec![kind.into()],
+                vec!["spacecraft".into()],
+                Vec::new(),
+                Vec::new(),
+                false,
+            );
+            assert_eq!(matches(&row, branch), expected);
+        }
+        assert!(
+            characteristic_quantity("creatures and/or spacecraft", "hand", subtype)
                 .unwrap()
                 .is_none()
         );

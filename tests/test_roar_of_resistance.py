@@ -3,21 +3,18 @@ declarative wire spec, and cap fragment.
 """
 from __future__ import annotations
 
-from fixture_event_log import append_mapping_fixture_event
 import json
 import unittest
 from pathlib import Path
 from typing import Any
 
 from quorune.carddb import CardDatabase
-from quorune.model import CardInstance, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, GameState, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import (
     DEFAULT_CAPABILITY_REGISTRY,
     CapabilityRegistry,
-    load_default_capability_registry,
-    read_capability_registry_document,
 )
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_choices.registry import SemanticChoiceRegistry
@@ -45,6 +42,15 @@ from quorune.semantic_runtime.roar_of_resistance import (
     roar_of_resistance_should_trigger,
 )
 from tests.common import resolve_pinned_card_db
+from stack_item_support import make_stack_item
+from capability_registry_support import (
+    build_cap_entry,
+    promote_fragment_entries_registry,
+    registry_excluding_caps,
+)
+from tests.engine_card_fixture_support import _build_card_instance, place_card_only
+from runtime_assertion_support import make_basic_state
+from stub_state_support import MappingFixtureHost as _FakeHost
 
 ROAR_OF_RESISTANCE_ORACLE_ID = "a0753b28-e693-4f5b-a4e4-846e933058d3"
 
@@ -55,28 +61,6 @@ _WIRE_SPEC_PATH = (
 _FRAGMENT_PATH = _ROOT / "tests" / "fixtures" / "cap-fragments" / "roar_of_resistance.json"
 
 
-class _FakeHost:
-    def __init__(
-        self,
-        state: GameState,
-        active_seats: tuple[str, ...] | None = None,
-    ) -> None:
-        self.state = state
-        self.active_seats = (
-            active_seats if active_seats is not None else tuple(state.turn_order)
-        )
-        self.events: list[dict[str, Any]] = []
-
-    def _log(
-        self,
-        actor: str,
-        code: str,
-        summary: str,
-        details: dict[str, Any] | None = None,
-    ) -> None:
-        append_mapping_fixture_event(self, actor, code, summary, details)
-
-
 def _make_state(
     seats: tuple[str, ...] = ("p1", "p2", "p3"),
     *,
@@ -85,26 +69,7 @@ def _make_state(
     phase: str = "combat",
     step: str = "declare_attackers",
 ) -> GameState:
-    players = {
-        seat: PlayerState(seat=seat, name=seat, in_game=True, life=life)
-        for seat in seats
-    }
-    state = GameState(
-        game_id="test-roar-of-resistance",
-        config=GameConfig(),
-        players=players,
-        turn_order=list(seats),
-        cards={},
-        deck_names={seat: f"deck-{seat}" for seat in seats},
-        commander_oracle_ids={seat: [] for seat in seats},
-        current_turn=None,
-        last_normal_turn_player=None,
-    )
-    state.active_player = seats[0]
-    state.turn_sequence = turn_sequence
-    state.phase = phase
-    state.step = step
-    return state
+    return make_basic_state('test-roar-of-resistance', seats=seats, active_player=seats[0], seed=None, turn_sequence=turn_sequence, life=life, phase=phase, step=step)
 
 
 def _add_card(
@@ -122,19 +87,18 @@ def _add_card(
     ctrl = controller if controller is not None else owner
     ann = dict(annotations or {})
     ann.setdefault("type_line", type_line)
-    card = CardInstance(
+    card = _build_card_instance(
         object_id=ref,
         ref=ref,
-        oracle_id=f"oid-{ref}",
+        oracle_id=f'oid-{ref}',
         printed_name=name,
+        zone=zone,
         owner=owner,
         controller=ctrl,
-        zone=zone,
-        phased_out=phased_out,
         annotations=ann,
+        phased_out=phased_out,
     )
-    state.cards[ref] = card
-    return card
+    return place_card_only(state, card, key_by='ref')
 
 
 def _make_stack_item(
@@ -144,7 +108,7 @@ def _make_stack_item(
     ref: str = "roar_src",
     context: dict[str, Any] | None = None,
 ) -> StackItem:
-    return StackItem(
+    return make_stack_item(
         stack_id=item_id,
         ref=ref,
         kind="triggered_ability",
@@ -159,96 +123,45 @@ def _make_stack_item(
 
 
 def _registry_with_fragment() -> CapabilityRegistry:
-    default_reg = load_default_capability_registry()
-    raw = read_capability_registry_document(DEFAULT_CAPABILITY_REGISTRY)
-    frag = json.loads(_FRAGMENT_PATH.read_text(encoding="utf-8"))
-    existing = {c["id"] for c in raw["capabilities"]}
-    for entry in frag["capabilities"]:
-        if entry["id"] not in existing:
-            promoted = {
-                "applicability": {
-                    "summary": (
-                        "Triggered ability on any player declaring one or more "
-                        "attackers: optional {1}{R} payment on resolution gives "
-                        "creatures attacking opponents and/or planeswalkers they "
-                        "control +2/+0 until end of turn."
-                    ),
-                    "inputs": [
-                        "declare-attackers event, controller mana pool, attacking creatures and their defenders"
-                    ],
-                    "outputs": [
-                        "optional {1}{R} spent, +2/+0 until end of turn applied to qualifying attacking creatures"
-                    ],
-                    "exclusions": [
-                        "creatures attacking the controller, creatures attacking planeswalkers the controller controls, non-attacking creatures"
-                    ],
-                },
-                "blockers": list(entry.get("blockers") or []),
-                "dependencies": list(entry.get("dependencies") or []),
-                "dependency_fail_closed_rationale": (
-                    "Rejects invalid pay_cost submissions, paying without {1}{R}, "
-                    "and excludes creatures attacking the controller, own planeswalkers, "
-                    "ambiguous defenders, phased-out, or off-battlefield creatures."
-                ),
-                "dependency_fail_closed_status": "passed",
-                "id": entry["id"],
-                "implementation_components": list(
-                    entry.get("implementation_components") or []
-                ),
-                "implementation_mutation_rationale": (
-                    "Verified by tests.test_roar_of_resistance."
-                ),
-                "implementation_mutation_status": "killed",
-                "interaction_tests": [
-                    "test_roar_of_resistance_compile_oracle_card_exact_under_fragment_cap"
-                ],
-                "multiplayer_tests": [
-                    "test_pay_pumps_only_creatures_attacking_opponents_and_their_planeswalkers"
-                ],
-                "negative_tests": [
-                    "test_excludes_creatures_attacking_controller_or_own_planeswalker"
-                ],
-                "official_rules": list(entry.get("official_rules") or []),
-                "positive_tests": [
-                    "test_trigger_fires_for_any_player_attacking_and_once_per_step"
-                ],
-                "privacy_tests": [
-                    "test_decline_and_insufficient_mana_spend_nothing_and_pump_nothing"
-                ],
-                "replay_tests": [
-                    "test_stacking_eot_expiry_and_deterministic_hash"
-                ],
-                "required_evidence": [
-                    "positive",
-                    "negative",
-                    "interaction",
-                    "multiplayer",
-                    "privacy",
-                    "replay",
-                ],
-                "status": "trusted",
-                "supported_profiles": list(
-                    entry.get("supported_profiles")
-                    or ["traditional", "commander_duel", "commander_review"]
-                ),
-                "version": int(entry.get("version", 1)),
-            }
-            raw["capabilities"].append(promoted)
-            existing.add(promoted["id"])
-    reg = CapabilityRegistry(raw)
-    reg.mark_evidence_verified(default_reg.evidence_fingerprint)
-    return reg
+    def _entry(entry: dict) -> dict:
+        row = build_cap_entry(
+            cap_id=entry["id"],
+            version=int(entry.get("version", 1)),
+            official_rules=entry.get("official_rules") or [],
+            dependencies=entry.get("dependencies") or [],
+            implementation_components=entry.get("implementation_components") or [],
+            summary=(
+                "Triggered ability on any player declaring one or more "
+                "attackers: optional {1}{R} payment on resolution gives "
+                "creatures attacking opponents and/or planeswalkers they "
+                "control +2/+0 until end of turn."
+            ),
+            inputs=["declare-attackers event, controller mana pool, attacking creatures and their defenders"],
+            outputs=["optional {1}{R} spent, +2/+0 until end of turn applied to qualifying attacking creatures"],
+            exclusions=["creatures attacking the controller, creatures attacking planeswalkers the controller controls, non-attacking creatures"],
+            positive_tests=["test_trigger_fires_for_any_player_attacking_and_once_per_step"],
+            negative_tests=["test_excludes_creatures_attacking_controller_or_own_planeswalker"],
+            interaction_tests=["test_roar_of_resistance_compile_oracle_card_exact_under_fragment_cap"],
+            multiplayer_tests=["test_pay_pumps_only_creatures_attacking_opponents_and_their_planeswalkers"],
+            privacy_tests=["test_decline_and_insufficient_mana_spend_nothing_and_pump_nothing"],
+            replay_tests=["test_stacking_eot_expiry_and_deterministic_hash"],
+            dependency_fail_closed_rationale=(
+                "Rejects invalid pay_cost submissions, paying without {1}{R}, "
+                "and excludes creatures attacking the controller, own planeswalkers, "
+                "ambiguous defenders, phased-out, or off-battlefield creatures."
+            ),
+            implementation_mutation_rationale="Verified by tests.test_roar_of_resistance.",
+            supported_profiles=entry.get("supported_profiles") or ["traditional", "commander_duel", "commander_review"],
+            required_evidence=["positive", "negative", "interaction", "multiplayer", "privacy", "replay"],
+        )
+        row["blockers"] = list(entry.get("blockers") or [])
+        return row
+
+    return promote_fragment_entries_registry(_FRAGMENT_PATH, _entry, registry_path=DEFAULT_CAPABILITY_REGISTRY, replace_existing=False)
 
 
 def _registry_without_fragment() -> CapabilityRegistry:
-    default_reg = load_default_capability_registry()
-    raw = read_capability_registry_document(DEFAULT_CAPABILITY_REGISTRY)
-    raw["capabilities"] = [
-        c for c in raw["capabilities"] if c["id"] != ROAR_OF_RESISTANCE_CAPABILITY
-    ]
-    reg = CapabilityRegistry(raw)
-    reg.mark_evidence_verified(default_reg.evidence_fingerprint)
-    return reg
+    return registry_excluding_caps(ROAR_OF_RESISTANCE_CAPABILITY, registry_path=DEFAULT_CAPABILITY_REGISTRY, use_default_fingerprint=True)
 
 
 class RoarOfResistanceTests(unittest.TestCase):

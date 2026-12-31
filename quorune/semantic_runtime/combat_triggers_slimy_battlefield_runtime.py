@@ -18,8 +18,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from ..characteristic_evaluation import type_parts
-from .context import SemanticNodeError
+from ..characteristic_evaluation import effective_type_line, type_parts
+from .context import SemanticNodeError, shared_require_version_flag
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -67,58 +67,51 @@ P2_B6_01_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
+from .state_access import current_turn_sequence as _current_turn_sequence
 
 
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
+from .card_lookup import card_by_ref as _card_by_ref
 
 
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
+from .card_lookup import card_by_object_id_or_ref as _card_by_object_id_or_ref
 
 
-from .semantic_runtime_helpers_01 import shared_card_controller_0e92d43a as _card_controller
+from .state_access import card_controller as _card_controller
 
 
-from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_battlefield
+from .state_access import on_battlefield as _on_battlefield
 
 
-from .semantic_runtime_helpers_01 import shared_resolve_card_db_d6935d21 as _resolve_card_db
 
 
-from .semantic_runtime_helpers_02 import shared_lookup_card_record_f7917812 as _lookup_card_record
+
+
+from .card_type_queries import is_creature_card_checked
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    annotations = getattr(card, "annotations", None)
-    if isinstance(annotations, Mapping):
-        ann_tl = annotations.get("type_line")
-        if isinstance(ann_tl, str) and ann_tl:
-            return ann_tl
-        copied = annotations.get("copied_characteristics")
-        if isinstance(copied, Mapping):
-            c_tl = copied.get("type_line")
-            if isinstance(c_tl, str) and c_tl:
-                return c_tl
-    rec = _lookup_card_record(host_or_query, card)
-    if rec is not None:
-        rec_tl = getattr(rec, "type_line", None)
-        if isinstance(rec_tl, str) and rec_tl:
-            return rec_tl
-    return ""
+    return effective_type_line(host_or_query, card)
+
+
 
 
 def _is_creature(host_or_query: Any, card: Any) -> bool:
-    tl = _card_type_line(host_or_query, card)
-    if not tl:
-        return False
-    types, _subtypes, _supertypes = type_parts(tl)
-    return "creature" in types
+    return is_creature_card_checked(host_or_query, card, type_line_fn=_card_type_line, type_parts_fn=type_parts)
 
 
-from .semantic_runtime_helpers_01 import shared_log_event_45ea2672 as _log_event
+def _log_event(
+    sink: Any,
+    actor: str,
+    code: str,
+    summary: str,
+    details: Mapping[str, Any],
+) -> None:
+    if hasattr(sink, "_log"):
+        sink._log(actor, code, summary, dict(details))
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 
 def _move_card_zone(
@@ -129,23 +122,17 @@ def _move_card_zone(
     owner_seat: str,
     from_zone: str,
 ) -> None:
-    oid = str(getattr(card, "object_id", "") or "")
-    if hasattr(sink, "move_card"):
-        sink.move_card(oid, destination, controller=owner_seat)
+    del from_zone
+    if card is None:
         return
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    player = players.get(owner_seat)
-    if player is not None:
-        zones = getattr(player, "zones", None)
-        if isinstance(zones, dict):
-            src_list = zones.get(from_zone)
-            if isinstance(src_list, list) and oid in src_list:
-                src_list.remove(oid)
-            dst_list = zones.setdefault(destination, [])
-            if isinstance(dst_list, list) and oid not in dst_list:
-                dst_list.append(oid)
-    card.zone = destination
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return
+    dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(oid, destination, controller=owner_seat or None),
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -211,8 +198,7 @@ def bind_p2_b6_01_effect(
     op = raw_effect.get("op")
     if op not in P2_B6_01_OPS:
         return None
-    if raw_effect.get("p2_b6_01_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b6_01_version for op {op!r}")
+    shared_require_version_flag(raw_effect, "p2_b6_01_version", op, op_label="op ", repr_op=True)
 
     bound = dict(raw_effect)
     controller = str(getattr(item, "controller", "") or bound.get("player") or "")

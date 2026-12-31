@@ -2,7 +2,7 @@
 
 from collections.abc import Mapping
 
-from ..continuous_effect_state import ResolutionEffectSource
+from .scope_store_common import resolving_stack_item
 from ..delayed_object_model import (
     OBJECT_TIMINGS, RESOLVE_OBJECT_ACTION, SCHEDULE_OBJECT_ACTION, SOURCE_DEATH_HAND_CAPABILITY,
     SOURCE_DEATH_HAND_DEPENDENCIES,
@@ -100,8 +100,7 @@ def bind_source_death_hand_return(effect, item):
 
 
 def _resolving_item(host, effect, actor):
-    source = ResolutionEffectSource.from_effect(effect)
-    item = next((row for row in host.state.stack if row.ref == source.stack_ref), None)
+    source, item = resolving_stack_item(host, effect)
     if (item is None or (item.kind != "triggered_ability" and not native.delayed_other_multicolor_copy_matches(item))
             or item.controller != actor
             or item.context.get("currently_resolving") is not True):

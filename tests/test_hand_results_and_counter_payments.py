@@ -8,11 +8,9 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from fixture_db_support import attach_fixture_db_deck
 
 
 class AdditionalCompositionNativeTests(InheritedNativeFixture, unittest.TestCase):
@@ -26,10 +24,7 @@ class AdditionalCompositionNativeTests(InheritedNativeFixture, unittest.TestCase
         basic.write_text(json.dumps(base),encoding='utf-8')
         path = Path(cls.temporary.name)/'additional-compositions.sqlite3'
         build_fixture_database([basic,ROOT/'tests/fixtures/hand-result-counter-payment-cards.json'],path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Additional compositions',[
-            DeckEntry('Sliver Hivelord',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Sliver Hivelord'])
+        attach_fixture_db_deck(cls, path, 'Additional compositions', commander='Sliver Hivelord')
 
     def assert_private(self, session, private):
         for seat in 'ACD':

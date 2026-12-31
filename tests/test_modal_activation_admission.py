@@ -10,11 +10,8 @@ from unittest.mock import patch
 
 from common import ROOT
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
 from quorune.counter_state import player_counter_snapshot
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.oracle_ir import compile_oracle_card,generated_programs
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.all_kind_counter_shapes import PLAYER_ALL_KIND_COUNTER_CAPABILITY
 from quorune.rules.closed_effect_program_shapes import closed_effect_program_runtime_dependencies,CLOSED_EFFECT_PROGRAM_CAPABILITY as CLOSED
 from quorune.card_programs.modal_catalog_equivalence import shadowed_reviewed_modal_catalog_keys
@@ -284,16 +281,14 @@ class ModalActivationAdmissionTests(unittest.TestCase):
         self.private_replay(game, private)
 
     def test_verified_ordered_and_mode_dependency_withdrawal_rejects_source(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from capability_evidence_support import build_verified_capability_registry
+        from scripts.update_capability_evidence import discover_tests
         declaration=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         known=set(discover_tests(ROOT).values())
         for cap,name in ((CLOSED,'Insidious Fungus'),(MODAL,'Cankerbloom')):
             raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
             next(c for c in raw['capabilities'] if c['id']==cap).update(status='blocked',blockers=['withdrawn modal scope authority'],dependency_fail_closed_status='not_run')
-            registry=CapabilityRegistry(raw);index=build_index(registry_value=raw,declaration_source=declaration,discovered_test_ids=known)
-            registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+            registry = build_verified_capability_registry(raw, declaration_source=declaration, discovered_test_ids=known)
             ir=compile_oracle_card(self.db.lookup(name),capability_registry=registry,capability_profile='commander_review')
             blockers=[b for r in ir.material_residuals for b in r.blockers]
             self.assertTrue(any('status:'+cap+':blocked' in b for b in blockers),blockers)

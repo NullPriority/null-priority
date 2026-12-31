@@ -30,6 +30,7 @@ from ..target_protection import TargetProtectionVerdict
 from ..target_protection_engine_adapter import target_protection_verdict_for_row
 from ..targets import (
     DEFENDING_CONTROLLER_RELATION,
+    OPPOSING_CONTROLLER_RELATION,
     TargetGroup,
     TargetPlan,
     available_modes,
@@ -49,9 +50,10 @@ from .target_query import (
     target_snapshot,
 )
 from .target_validation import (
+    normalize_target_submission,
     CopyTargetValidation, graveyard_target_mana_value, target_choice_requirement, shared_permanent_type_pair_matches, shared_type_pair_candidates,
     optional_player_controlled_target_groups, shared_type_pair_resolution_rejections,
-    single_choice_required_target_candidates,
+    public_modal_target_schema, single_choice_required_target_candidates,
     target_assignment_meets_requirement, target_mana_value_matches_snapshot, validate_grouped_target_assignment,
 )
 
@@ -339,7 +341,7 @@ def _target_group_object_facts_match(
     return bool(
         history_matches
         and (not group.graveyard_from_battlefield_this_turn or target_graveyard_battlefield_arrival_matches(
-            history=history, turn_sequence=turn_sequence, actor=actor, card=card,
+            history=history, turn_sequence=turn_sequence, actor=actor, card=card, owner_seat=group.owner_seat,
         ))
         and (
             group.commander is None
@@ -460,6 +462,13 @@ class TargetSelectionOwnerMixin:
         if relation == "you":
             return value == controller
         return value is not None and value != controller
+
+    def _player_relation_matches(self, seat, controller, relation):
+        if relation == "opponent":
+            from ..team import TeamLedger
+
+            return TeamLedger.read(self.state).are_opponents(controller, seat)
+        return self._relation_matches(seat, controller, relation)
 
     @characteristic_read_method
     def _stack_ability_source_predicate_fields(self, item, predicate):
@@ -646,13 +655,22 @@ class TargetSelectionOwnerMixin:
             if (self.state.phase != "combat" or target_controller == self.state.active_player
                     or target_controller not in self.active_seats):
                 return False
+        elif group.controller_relation == OPPOSING_CONTROLLER_RELATION:
+            if (target_controller not in self.active_seats
+                    or not self._player_relation_matches(target_controller, controller, "opponent")):
+                return False
         elif not self._relation_matches(target_controller, controller, group.controller_relation):
             return False
         if group.controller_seat is not None and str(row.get("controller")) != group.controller_seat:
             return False
         if group.owner_seat is not None and row.get("owner") != group.owner_seat:
             return False
-        if group.owner_relation == "spell_owner":
+        if group.graveyard_from_battlefield_this_turn and group.owner_relation == "opponent":
+            if group.owner_seat not in self.active_seats or not self._player_relation_matches(
+                group.owner_seat, controller, "opponent",
+            ):
+                return False
+        elif group.owner_relation == "spell_owner":
             from ..rules.spell_owner_targets import target_has_spell_owner
             if not target_has_spell_owner(acting_source, row.get("owner"), row.get("category")):
                 return False
@@ -665,7 +683,7 @@ class TargetSelectionOwnerMixin:
                 raise GameRuleError("The original caster seat for this target is unavailable")
             if str(row["ref"]) == group.excluded_player_seat:
                 return False
-        return self._relation_matches(str(row["ref"]), controller, group.player_relation)
+        return self._player_relation_matches(str(row["ref"]), controller, group.player_relation)
 
     def _target_row_matches(
         self,
@@ -1149,12 +1167,6 @@ class TargetSelectionOwnerMixin:
                     controller, "actions_removed_for_mode_target_failure"
                 )
                 return None
-            legal_refs = unique_preserving_order(
-                ref
-                for mode in legal_modes
-                for group in mode_schemas[mode]["groups"]
-                for ref in group["legal_refs"]
-            )
             combined_requirements = []
             if flagbearers and maximum_modes > 1:
                 from itertools import combinations
@@ -1171,17 +1183,9 @@ class TargetSelectionOwnerMixin:
                         requirement = target_choice_requirement(self, plan, candidates, flagbearers)
                         if requirement is not None:
                             combined_requirements.append({"modes": list(selected_modes), **requirement})
-            public_schema = {
-                "mode_count": int(schema.get("mode_count", 1)),
-                "min_modes": minimum_modes,
-                "max_modes": maximum_modes,
-                "legal_modes": legal_modes,
-                "mode_schemas": mode_schemas,
-                "legal_refs": legal_refs,
-            }
-            if combined_requirements:
-                public_schema["combined_target_choice_requirements"] = combined_requirements
-            return public_schema
+            return public_modal_target_schema(
+                schema, legal_modes, mode_schemas, minimum_modes, maximum_modes, combined_requirements, host=self,
+            )
         try:
             plan = target_plan(schema)
         except ValueError:
@@ -1192,6 +1196,10 @@ class TargetSelectionOwnerMixin:
             source_ref=source_ref,
             acting_source=acting_source,
         )
+        if announcing_targets and "activation_opponent_comparison" in schema:
+            from ..rules.target_player_sequences import filter_compared_opponents
+
+            filter_compared_opponents(self, controller, schema, candidates)
         if plan.shared_permanent_type_pair is not None:
             candidates = shared_type_pair_candidates(self, plan.shared_permanent_type_pair, candidates)
         if not self._target_plan_feasible(plan, candidates):
@@ -1224,45 +1232,7 @@ class TargetSelectionOwnerMixin:
     @staticmethod
     def _normalize_target_submission(targets: Any) -> list[Any]:
         """Normalize flat refs or a typed group map for target validation."""
-
-        if targets is None:
-            return []
-        if isinstance(targets, Mapping):
-            normalized: list[dict[str, str]] = []
-            for group_id, raw_refs in targets.items():
-                if type(group_id) is not str or not group_id:
-                    raise GameRuleError("Target group identifiers must be nonempty strings")
-                if isinstance(raw_refs, str):
-                    refs: Sequence[Any] = [raw_refs]
-                elif isinstance(raw_refs, Sequence) and not isinstance(
-                    raw_refs,
-                    (str, bytes, bytearray),
-                ):
-                    refs = raw_refs
-                else:
-                    raise GameRuleError(
-                        "Target group values must be a ref or an array of refs"
-                    )
-                for ref in refs:
-                    if type(ref) is not str or not ref:
-                        raise GameRuleError(
-                            "Target group values must contain only refs"
-                        )
-                    normalized.append(
-                        {
-                            "group": group_id,
-                            "ref": ref,
-                        }
-                    )
-            return normalized
-        if isinstance(targets, Sequence) and not isinstance(
-            targets,
-            (str, bytes, bytearray),
-        ):
-            return list(targets)
-        raise GameRuleError(
-            "Targets must be an array of refs or a group-to-refs object"
-        )
+        return normalize_target_submission(targets)
 
     @staticmethod
     def _group_target_submission(
@@ -1369,6 +1339,10 @@ class TargetSelectionOwnerMixin:
                 acting_source=acting_source,
                 record_optimization=record_optimization,
             )
+            if announcing_targets and "activation_opponent_comparison" in schema:
+                from ..rules.target_player_sequences import filter_compared_opponents
+
+                filter_compared_opponents(self, controller, schema, candidates)
             if lookup is not plan:
                 for group in plan.groups:
                     if group not in lookup.groups:
@@ -1399,10 +1373,24 @@ class TargetSelectionOwnerMixin:
             override = item.context["target_schema_override"]
             if not isinstance(override, Mapping):
                 raise GameRuleError("Stack target schema override must be a mapping")
-            schema = dict(override)
+            from ..rules.reflexive_triggers import recheck_reflexive_defender
+
+            schema = recheck_reflexive_defender(self, item, dict(override))
         else:
             from ..rules.event_player_targets import bound_event_player_controller_schema
             schema=bound_event_player_controller_schema(program.target_schema,item.context) if program is not None else None
+        from ..rules.monarch_capability_shapes import EQUIPPED_MONARCH_TEMPLATE, retained_monarch_target
+        if program is not None and getattr(program, "provenance", {}).get("template_id") == EQUIPPED_MONARCH_TEMPLATE:
+            try:
+                schema = retained_monarch_target(item, schema)
+            except (KeyError, TypeError, ValueError) as exc:
+                raise GameRuleError(str(exc)) from exc
+        from ..rules.paid_attack_counter_results import SOURCE_TAP, current_defender_schema
+        if program is not None and SOURCE_TAP in program.capability_dependencies:
+            try:
+                schema = current_defender_schema(self, item, schema)
+            except (KeyError, TypeError, ValueError) as exc:
+                raise GameRuleError(str(exc)) from exc
         from ..rules.entry_control_exchange import bind_entry_exchange_target_schema
         from ..rules.controlled_destruction_source_counters import bound_creature_role_schema
         from ..rules.announced_x_modal import bind_announced_x_modal_stack_schema
@@ -1422,12 +1410,23 @@ class TargetSelectionOwnerMixin:
         schema = bind_attached_graveyard_target_schema(self, schema, item, program)
         schema = bound_creature_role_schema(schema, item.context, self.seats)
         schema = bind_entry_exchange_target_schema(self, item, program, schema)
-        from ..rules.opponent_graveyard_trigger_return import bind_opponent_graveyard_target_schema
+        from ..rules.corrupted_opponent_check import validate_corrupted_opponent_stack_schema
+        from ..rules.opponent_graveyard_trigger_return import (
+            bind_opponent_graveyard_target_schema, validate_opponent_arrival_stack_schema,
+        )
 
+        try:
+            validate_corrupted_opponent_stack_schema(program, item, schema, self.seats)
+            validate_opponent_arrival_stack_schema(program, item, schema, self.seats)
+        except (TypeError, ValueError, KeyError) as exc:
+            raise GameRuleError(str(exc)) from exc
         schema = bind_opponent_graveyard_target_schema(schema, item.context, self.seats)
         if schema is None:return None
         from ..rules.modal_selection import bind_distinct_turn_trigger_modes
         from ..target_cardinality import bind_any_number_target_schema
+        from .target_validation import bind_announcement_counter_targets
+
+        schema = bind_announcement_counter_targets(self, item, program, schema)
         schema = bind_distinct_turn_trigger_modes(self.state, item, schema)
         return bind_any_number_target_schema(schema,
             len(self.state.cards)+len(self.state.players)+len(self.state.stack))
@@ -1490,6 +1489,11 @@ class TargetSelectionOwnerMixin:
             raise GameRuleError("The targeted semantic object is no longer on the stack")
         program = self.semantics.get(item.semantic_key)
         target_schema = self._stack_target_schema(item, program)
+        from ..rules.entry_return_capability_shapes import ARTIFACT_RETURN_VERSION_FIELD
+
+        if (program is not None and any(ARTIFACT_RETURN_VERSION_FIELD in effect for effect in program.effects)
+                and set(response) - {"action", "target_schema", "targets", "modes"}):
+            raise GameRuleError("The optional return accepts only its announced target selection")
         # A semantic selection is an initial announcement. Explicit changes
         # have separate copy_targets continuations and retained-slot checks.
         if item.targets or item.context.get("targets_chosen_at_creation") or item.context.get("targets_revalidated"):
@@ -1532,7 +1536,12 @@ class TargetSelectionOwnerMixin:
         targets = self._normalize_target_submission(
             response.get("targets")
         )
-        modes = [str(value) for value in response.get("modes") or []]
+        raw_modes = response.get("modes", [])
+        if target_schema and "legal_mode_counts" in target_schema and (
+            not isinstance(raw_modes, (list, tuple)) or any(type(mode) is not str for mode in raw_modes)
+        ):
+            raise GameRuleError("Choose modes using an array of issued mode identifiers")
+        modes = [str(value) for value in raw_modes or []]
         validated, grouped = self._validate_semantic_targets(
             legality_controller,
             program,
@@ -1572,7 +1581,9 @@ class TargetSelectionOwnerMixin:
                 self._grant_priority(self.state.active_player)
                 return
             from ..rules.target_announcements import dispatch_target_announcements
-            dispatch_target_announcements(self, item)
+            # This is the initial trigger announcement, with no cast or
+            # activation payment phase to collect Ward later (CR 702.21).
+            dispatch_target_announcements(self, item, collect_ward=True)
             from ..rules.crime import record_crime_for_stack_placement
             record_crime_for_stack_placement(self,item)
             item.context.pop("trigger_target_selection_pending", None)
@@ -1623,7 +1634,7 @@ class TargetSelectionOwnerMixin:
                 eligible = [seat for seat in self.active_seats
                             if (reached is None or seat in reached)
                             and group.controller_seat in (None, seat)
-                            and self._relation_matches(seat, controller, group.player_relation)]
+                            and self._player_relation_matches(seat, controller, group.player_relation)]
                 if len(eligible) <= 1:
                     from ..target_restrictions import current_target_prohibitions
 

@@ -2,6 +2,7 @@ import type { JsonValue, LegalAction } from "../../generated/protocol";
 import { list, record } from "../../choices";
 import { LoyaltyIcon, loyaltyRule, ManaText } from "../../ManaText";
 import { activationCostLabel, activationText } from "../../tablePresentation";
+import { equipActivationCost } from "../../tablePresentation/actions";
 import type { RuleLine } from "./ruleChanges";
 import "./inline-activation.css";
 
@@ -71,6 +72,7 @@ export function InlineActivation({ row, controls, added }: {
     const queue = !offer && row.queueable && row.ref && controls.queue;
     const selected = !!offer && controls.selected === offer.id;
     const detail = offer ? activationCostLabel(offer) : row.cost;
+    const liveEquip = offer && equipActivationCost(offer);
     const state = selected ? "selected" : controls.disabled ? "blocked" : offer ? "ready" : queue ? "queue" : "blocked";
     const reason = controls.disabled ? "Finish the current choice first." : row.reason ?? "Wait for a legal activation window.";
     const label = row.text || [row.cost, row.effect].filter(Boolean).join(": ");
@@ -84,7 +86,9 @@ export function InlineActivation({ row, controls, added }: {
         else if (queue) queue(row.ref, label);
       }}>
       {loyalty && <LoyaltyIcon value={loyalty.cost} />}
-      <span><ManaText text={loyalty ? loyalty.text : label} />
+      <span>
+        {liveEquip && <span className="activation-effective"><ManaText text={detail} /></span>}
+        <ManaText text={liveEquip ? row.effect : loyalty ? loyalty.text : label} />
         <small>
           <svg aria-hidden="true" viewBox="0 0 16 16" width="13" height="13" fill="none"
             stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
@@ -95,7 +99,7 @@ export function InlineActivation({ row, controls, added }: {
           {state==="selected" ? "Selected" : state==="ready" ? "Activate" : state==="queue" ? "Queue" : "Unavailable"}
           {state==="blocked" && <span className="ability-disabled-reason">{reason}</span>}
           {offer && row.offers.length>1 && <span> · {offer.label}</span>}
-          {state==="ready" && detail && <span className="activation-preview"> · <ManaText text={detail} /></span>}
+          {state==="ready" && detail && !liveEquip && <span className="activation-preview"> · <ManaText text={detail} /></span>}
         </small>
       </span>
     </button>;

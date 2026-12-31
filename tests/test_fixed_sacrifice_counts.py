@@ -1,6 +1,5 @@
 """Printed sacrifice counts use existing APNAP choices and ordered results."""
 import scenario_protocol_fixture as scenario
-from copy import deepcopy
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -12,8 +11,6 @@ from common import ROOT, packet_without_decision_capability
 from inherited_composition_fixture import InheritedNativeFixture
 import test_target_recipient_results as recipients
 from test_bound_effect_programs import record
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
@@ -23,6 +20,7 @@ from quorune.compiler.affected_player_sacrifice_templates import (
 )
 from quorune.rules.affected_player_sacrifice_capability_shapes import fixed_affected_player_sacrifice_node_capabilities
 from scripts.build_test_database import build_fixture_database
+from fixture_db_support import attach_fixture_db_deck
 
 
 class FixedSacrificeCountCompilerTests(unittest.TestCase):
@@ -107,10 +105,7 @@ class FixedSacrificeCountNativeTests(InheritedNativeFixture, unittest.TestCase):
             ROOT / "tests/fixtures/fixed-sacrifice-count-cards.json",
             ROOT / "tests/fixtures/battlefield-creature-price-cards.json",
         ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Fixed sacrifice counts', [DeckEntry('Sliver Hivelord', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30)], ['Sliver Hivelord'])
+        attach_fixture_db_deck(cls, path, 'Fixed sacrifice counts', commander='Sliver Hivelord')
 
     def start(self, name, *, before=None):
         s = self.session(7011008+len(name))

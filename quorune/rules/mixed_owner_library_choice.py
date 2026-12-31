@@ -1,10 +1,11 @@
 """One revalidated spell, nonland permanent, or graveyard card moves by its owner's choice."""
-from collections.abc import Mapping
-from _quorune_rules_native import (
-    native_closed_turn_result, native_owner_library_mixed_text, native_owner_library_mixed_target,
-    native_turn_result_fields,
-)
+from ..native_rules import native
+native_closed_turn_result = native.native_closed_turn_result
+native_owner_library_mixed_text = native.native_owner_library_mixed_text
+native_owner_library_mixed_target = native.native_owner_library_mixed_target
+native_turn_result_fields = native.native_turn_result_fields
 from ..replacement.immutable import FrozenMap
+from .rdup_5_common import is_closed_native_program
 CAPABILITY='zone.move.mixed_public_owner_library_position'
 MECHANIC='mixed-owner-library-position'
 PREDICATE='spell_nonland_permanent_or_graveyard_card'
@@ -34,7 +35,8 @@ def node_dependencies(effects,schema,mechanics):
 
 def entry_trigger_node(*, node_id, line, material_line, span, card_name, capability_registry,
                        capability_profile, residuals):
-    from _quorune_rules_native import native_entry_spell_owner_library_text
+    from ..native_rules import native
+    native_entry_spell_owner_library_text = native.native_entry_spell_owner_library_text
 
     if not native_entry_spell_owner_library_text(" ".join(material_line.split())):
         return None
@@ -106,6 +108,4 @@ def bind(host,item,raw):
         'logical_object_id':card.logical_object_id,'zone':zone,'stack_ref':stack.ref if stack is not None else None,'controller':item.controller}
 
 def is_closed(program):
-    try:required=runtime_dependencies(program)
-    except (TypeError,ValueError,KeyError):return False
-    return bool(required) and set(required)<=set(program.capability_dependencies)
+    return is_closed_native_program(runtime_dependencies, program)

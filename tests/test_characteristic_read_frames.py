@@ -591,6 +591,58 @@ class CharacteristicReadFrameTests(unittest.TestCase):
             self.assertIsNone(capture_counter_removal_events(host, (transition,)))
         self.assertEqual([1, 0], reads)
 
+    def test_spec_capabilities_pin_only_default_discovery_and_follow_refresh(self):
+        from pathlib import Path
+        from quorune.characteristic_read_frames import pinned_oracle_program_reads
+        from quorune.compiler import p2_face_registry as registry
+
+        engine_programs = object()
+        calls = []
+
+        def discover(search_dir=None, *, refresh=False):
+            calls.append(search_dir)
+            index = {"Face": frozenset({str(len(calls))})}
+            if search_dir is None:
+                registry._DISCOVERED_CACHE[registry._COMPILER_DIR] = (None, (), {}, index)
+            return (), {}, index
+
+        read = registry.lookup_spec_capabilities
+        with patch.object(registry, "_DISCOVERED_CACHE", {}), patch.object(
+            registry, "_discover_with_index", discover,
+        ):
+            with pinned_oracle_program_reads(engine_programs):
+                self.assertEqual({"1"}, read("Face"))
+                with pinned_oracle_program_reads(engine_programs):
+                    self.assertEqual({"1"}, read("Front // Face"))
+                    self.assertEqual(set(), read("Missing"))
+                self.assertEqual({"2"}, read("Face", search_dir=Path("custom")))
+                self.assertEqual({"3"}, read("Face", search_dir=Path("custom")))
+                self.assertEqual({"1"}, read("Face"))
+                registry.discover_face_handlers(refresh=True)
+                self.assertEqual({"5"}, read("Face"))
+                registry.reset_face_registry_cache()
+                self.assertEqual({"6"}, read("Face"))
+                with pinned_oracle_program_reads(object()):
+                    self.assertEqual({"7"}, read("Face"))
+                self.assertEqual({"8"}, read("Face"))
+            with pinned_oracle_program_reads(engine_programs):
+                self.assertEqual({"9"}, read("Face"))
+            self.assertEqual({"10"}, read("Face"))
+            self.assertEqual({"11"}, read("Face"))
+
+    def test_unverifiable_spec_index_and_failed_discovery_never_hit_a_pinned_value(self):
+        from quorune.characteristic_read_frames import pinned_oracle_program_reads
+        from quorune.compiler import p2_face_registry as registry
+
+        index = {"Face": frozenset({"first"})}
+        with pinned_oracle_program_reads(object()), patch.object(registry, "_DISCOVERED_CACHE", {}), patch.object(
+            registry, "_discover_with_index", side_effect=[((), {}, index), OSError("unreadable"), ((), {}, {})],
+        ):
+            self.assertEqual({"first"}, registry.lookup_spec_capabilities("Face"))
+            with self.assertRaisesRegex(OSError, "unreadable"):
+                registry.lookup_spec_capabilities("Face")
+            self.assertFalse(registry.lookup_spec_capabilities("Face"))
+
     def test_oracle_program_reads_keep_order_and_observe_registry_changes(self):
         import json
         import tempfile

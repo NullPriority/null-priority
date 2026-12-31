@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..bounded_hand_cast_model import (
+    HIDDEN_HAND_GUESS_OPERATION, HIDDEN_HAND_GUESS_VERSION,
     BOUNDED_HAND_CAST_MECHANIC, NONHAND_PERMANENT_VERSION, BoundedHandCastSpec, LEGENDARY_WIZARD_HAND_CAST_CONDITION,
     LEGENDARY_WIZARD_HAND_CAST_VERSION, bounded_hand_cast_payload_dependencies, is_legendary_wizard_hand_cast_effect,
     DAMAGED_PLAYER_HAND_CAST_VERSION, SOURCE_COMBAT_DAMAGE_PLAYER_CONDITION, is_damaged_player_hand_cast_effect,
@@ -313,10 +314,45 @@ def _require_counter_artifact_hand_cast(host, item, spec):
         raise GameRuleError(str(exc)) from exc
 
 
+def _require_clash_permission(host, item, spec):
+    from .clash import ClashOutcome, clash_runtime_dependencies
+
+    program = host.semantics.get(item.semantic_key)
+    context = item.context
+    event_id = context.get("clash_event_id")
+    try:
+        required = clash_runtime_dependencies(program) if program is not None else ()
+        if (not required or program.event != "clash.won" or context.get("event") != "clash.won"
+                or not set(required) <= set(program.capability_dependencies)
+                or not host.semantic_program_is_current_trusted(program)
+                or BoundedHandCastSpec.from_effect(program.effects[1]) != spec
+                or type(event_id) is not int or item.targets):
+            raise ValueError("The clash permission lost its original win trigger")
+        event = next((e for e in reversed(host.state.events) if e.event_id == event_id), None)
+        if event is None or event.code != "clash.result":
+            raise ValueError("The clash permission requires a committed clash")
+        result = ClashOutcome.restore(event.to_dict()["details"]["replay"])
+        if (result.winner is None or context.get("player") != result.winner
+                or event.actor != result.actor or event.details.get("winner") != result.winner
+                or not any(row.get("kind") == "clash.win_discovery"
+                           and row.get("player") == result.winner and row.get("clash_event_id") == event_id
+                           for row in host.state.annotations)
+                or item.controller != result.winner and not context.get("copied_from_stack")):
+            raise ValueError("The clash permission lost its original winner")
+    except (TypeError, ValueError, KeyError) as exc:
+        raise GameRuleError(str(exc)) from exc
+
+
 def _option_pairs(host, actor, spec, *, item=None):
+    if (spec.schema_version == HIDDEN_HAND_GUESS_VERSION
+            or item is not None and "private_hand_guess_commitment" in item.context):
+        raise GameRuleError("A private choice may never enumerate the whole hand for casting")
     pairs = []
     owner = actor
     trigger_value = None
+    if item is not None and (item.context.get("event") == "clash.won"
+                             or "clash_event_id" in item.context):
+        _require_clash_permission(host, item, spec)
     if spec.schema_version == NONHAND_PERMANENT_VERSION:
         from .kellan_the_kid import is_nonhand_origin, kellan_runtime_dependencies
 
@@ -363,6 +399,10 @@ def _option_pairs(host, actor, spec, *, item=None):
 
 
 def bounded_hand_cast_options(host, *, item, actor, effect):
+    if effect.get("op") == HIDDEN_HAND_GUESS_OPERATION:
+        from .hidden_hand_guess import hand_guess_options
+
+        return hand_guess_options(host, item, actor, effect)
     if item is None:
         raise GameRuleError('A hand free cast requires its resolving stack item')
     _live_item(host, actor, item.ref)
@@ -375,13 +415,24 @@ def bounded_hand_cast_options(host, *, item, actor, effect):
 
 def execute_bounded_hand_cast(host, intent):
     item = _live_item(host, intent.actor, intent.stack_ref)
-    pairs = _option_pairs(host, intent.actor, intent.spec, item=item)
+    if intent.spec.schema_version == HIDDEN_HAND_GUESS_VERSION:
+        from .hidden_hand_guess import commit_hand_guess
+
+        pairs = commit_hand_guess(host, item, intent)
+        if pairs is None:
+            return
+    else:
+        pairs = _option_pairs(host, intent.actor, intent.spec, item=item)
     if discover_options_fingerprint(tuple(public for public, _, _ in pairs)) != intent.options_fingerprint:
         raise GameRuleError('The hand free cast choices changed before completion')
     if intent.response is None:
         return
     response = thaw_value(intent.response)
     option_id = response.get('cost_option')
+    if item.context.get("event") == "clash.won" and (
+            type(option_id) is not str or not option_id or type(response.get("card")) is not str
+            or any(field in response for field in ("free", "payment_id", "resolving_payment", "mana_cost"))):
+        raise GameRuleError("Select an issued clash spell and price")
     matches = [(option, card) for public, option, card in pairs
                if option_id in (None, public['id']) and response.get('card', card.ref) == card.ref
                and response.get('face') in (None, option['face'])

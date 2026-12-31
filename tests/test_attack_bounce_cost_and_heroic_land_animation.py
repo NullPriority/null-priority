@@ -37,6 +37,10 @@ from quorune.semantic_runtime.attack_bounce_cost_and_heroic_land_animation impor
     legal_anthousa_land_refs_for,
 )
 from quorune.semantic_runtime.context import SemanticNodeError
+from stub_state_support import (
+    StubCard as _StubCard,
+    StubMinimalStackItem as _StubStackItem,
+)
 
 
 @dataclass
@@ -47,32 +51,10 @@ class _StubCardData:
 
 
 @dataclass
-class _StubCard:
-    ref: str
-    name: str
-    type_line: str
-    owner: str
-    controller: str
-    zone: str = "battlefield"
-    tapped: bool = False
-    phased_out: bool = False
-    summoning_sick: bool = False
-    keywords: tuple[str, ...] = ()
-    annotations: dict[str, Any] = field(default_factory=dict)
-
-
-@dataclass
 class _StubPlayer:
     seat: str
     hand: list[str] = field(default_factory=list)
     battlefield: list[str] = field(default_factory=list)
-
-
-@dataclass
-class _StubStackItem:
-    ref: str
-    controller: str
-    mana_spent_counts: Any = None
 
 
 @dataclass

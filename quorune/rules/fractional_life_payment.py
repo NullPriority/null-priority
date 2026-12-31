@@ -105,8 +105,16 @@ def _contains_fractional_price(value, *, resolved=False):
 def fractional_life_payment_program_dependencies(program):
     values = (program.effects, getattr(program, 'handlers', ()), program.target_schema, getattr(program, 'cost_schema', None))
     if not _contains_fractional_price(values):return ()
-    if _contains_fractional_price(values, resolved=True) or getattr(program, 'handlers', ()):
+    if _contains_fractional_price(values, resolved=True):
         raise ValueError('Bound fractional amounts are server-created cost facts, not declared program prices')
+    if getattr(program, 'handlers', ()):
+        if _contains_fractional_price((program.effects, program.target_schema)):
+            raise ValueError('Bound fractional amounts are server-created cost facts, not declared program prices')
+        from .activation.fractional_life_cost import activation_fractional_life_runtime_dependencies
+        required = activation_fractional_life_runtime_dependencies(program)
+        if not required:
+            raise ValueError('Bound fractional amounts are server-created cost facts, not declared program prices')
+        return required
     from .cast_trigger_life_payment import cast_trigger_life_payment_runtime_dependencies
     cast_payment = cast_trigger_life_payment_runtime_dependencies(program)
     if cast_payment:

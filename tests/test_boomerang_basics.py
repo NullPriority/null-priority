@@ -1,13 +1,13 @@
 """Boomerang Basics draws from the committed original controller of its return."""
 
 import native_database_fixture as native_fixture
-import json
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from common import ROOT
+from fixture_db_support import write_fixture_card_subset
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.return_controlled_draw import return_controlled_draw_node_dependencies
@@ -29,19 +29,10 @@ class BoomerangBasicsTests(InheritedNativeFixture, unittest.TestCase):
             "shared-card-records.json": {"Unsummon"},
         }
         files = [ROOT / "tests/fixtures/boomerang-basics-cards.json"]
-        for basename, names in support.items():
-            data = json.loads((ROOT / "tests/fixtures" / basename).read_bytes())
-            rows = data["cards"]
-            if isinstance(rows, dict):
-                rows = [rows[name] for name in sorted(names)]
-            cards = [row for row in rows if row.get("name") in names]
-            assert names == {row["name"] for row in cards}
-            ids = {row["oracle_id"] for row in cards}
-            data["cards"] = cards
-            data["rulings"] = [row for row in data.get("rulings", ()) if row["oracle_id"] in ids]
-            path = folder / basename
-            path.write_text(json.dumps(data), encoding="utf-8")
-            files.append(path)
+        files.extend(
+            write_fixture_card_subset(ROOT / "tests/fixtures", folder, basename, names, by_sorted_key=True)
+            for basename, names in support.items()
+        )
         db = folder / "boomerang-basics.sqlite3"
         build_fixture_database(files, db)
         native_fixture.finish_native_database(cls, db, deck_name='Boomerang Basics', land='Generic Bound Plains')

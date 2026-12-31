@@ -9,13 +9,40 @@ from typing import Any, Mapping, Sequence
 import hashlib
 from typing import Any, Mapping
 
-from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_02 import shared_card_by_ref_ed11a9b8 as _card_by_ref
-from .semantic_runtime_helpers_01 import shared_log_event_4de3b2dd as _log_event
-from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_9b07a60a as _ensure_annotations_list
-from .semantic_runtime_helpers_01 import shared_turn_seed_e8fc1f29 as _turn_seed
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_fc903167 as _current_turn_sequence
+from ..characteristic_evaluation import type_parts
+from .context import (
+    SemanticNodeError,
+    shared_bind_versioned_actor_source,
+    shared_player_stats,
+    shared_resolve_state_player,
+)
+from .effect_source_binding import (
+    bind_item_card_actor_source_ref as shared_bind_item_card_actor_source_ref,
+)
+from .zone_target_queries import top_n_library_cards as shared_top_n_library_cards
+from .state_access import resolve_state as _resolve_state
+from .card_lookup import card_by_ref_state_strict as _card_by_ref
+from .event_logging import log_sink_event_no_copy as _log_event
+from .state_mutators import ensure_annotations_list_copy as _ensure_annotations_list
+def _turn_seed(state: Any) -> Any:
+    config = getattr(state, "config", None)
+    if config is not None and getattr(config, "seed", None) is not None:
+        return config.seed
+    return getattr(state, "seed", 0)
+from .state_access import state_turn_sequence as _current_turn_sequence
+def _validate_intent_actor_source_target(
+    intent: Any,
+    intent_name: str,
+    *,
+    error_cls: type[Exception],
+) -> None:
+    if type(intent.actor) is not str or not intent.actor:
+        raise error_cls(f"{intent_name} requires a valid actor")
+    if type(intent.source_ref) is not str or not intent.source_ref:
+        raise error_cls(f"{intent_name} requires a valid source_ref")
+    if type(intent.target_ref) is not str or not intent.target_ref:
+        raise error_cls(f"{intent_name} requires a valid target_ref")
+from ..rules.p2_host_helpers import lookup_card_by_ref
 
 
 # === p2_b3_17_runtime ===
@@ -83,88 +110,69 @@ P2_B3_17_OPS: frozenset[str] = frozenset({
 
 
 def _lookup_card_record(host: Any, card: Any) -> Any | None:
-    if getattr(card, "is_token", False):
+    if card is None or getattr(card, "is_token", False):
         return None
-    card_db = getattr(host, "card_db", None)
-    if card_db is None:
+    db = getattr(host, "card_db", None)
+    if db is None:
         return None
-    oid = getattr(card, "oracle_id", None)
-    if oid and hasattr(card_db, "lookup_by_oracle_id"):
+    oracle_id = getattr(card, "oracle_id", None)
+    name = getattr(card, "printed_name", None) or getattr(card, "name", None)
+    for method_name, arg in (
+        ("lookup_by_oracle_id", str(oracle_id) if oracle_id else ""),
+        ("lookup", str(name) if name else ""),
+    ):
+        if not arg:
+            continue
+        fn = getattr(db, method_name, None)
+        if not callable(fn):
+            continue
         try:
-            rec = card_db.lookup_by_oracle_id(str(oid))
+            rec = fn(arg)
             if rec is not None:
                 return rec
         except Exception:
-            pass
-    name = getattr(card, "printed_name", None) or getattr(card, "name", None)
-    if name and hasattr(card_db, "lookup"):
-        try:
-            return card_db.lookup(str(name))
-        except Exception:
-            return None
+            continue
     return None
 
 
 def _card_types(host: Any, card: Any) -> set[str]:
     """Return casefolded card types for a card/permanent."""
-    from ..characteristic_evaluation import type_parts
-
     public_query = getattr(host, "_public_object_query_result", None)
     if callable(public_query) and getattr(card, "zone", None) == "battlefield":
-        try:
-            result = public_query(card)
-            types = getattr(result, "types", None)
-            if types is not None:
-                return {str(t).casefold() for t in types if t}
-        except Exception:
-            pass
+        vals = getattr(public_query(card), "types", None)
+        if vals is not None:
+            return {str(v).casefold() for v in vals if v}
     chars = getattr(card, "characteristics", None)
     if isinstance(chars, Mapping):
-        raw_types = chars.get("types")
-        if raw_types:
-            return {str(t).casefold() for t in raw_types if t}
+        raw = chars.get("types")
+        if raw:
+            return {str(v).casefold() for v in raw if v}
         tl = str(chars.get("type_line") or "")
         if tl:
-            types, _, _ = type_parts(tl)
-            return {str(t).casefold() for t in types if t}
+            return {str(v).casefold() for v in type_parts(tl)[0] if v}
     rec = _lookup_card_record(host, card)
-    if rec is not None:
-        tl = str(getattr(rec, "type_line", "") or "")
-        if tl:
-            types, _, _ = type_parts(tl)
-            return {str(t).casefold() for t in types if t}
-    return set()
+    tl = str(getattr(rec, "type_line", "") or "") if rec is not None else ""
+    return {str(v).casefold() for v in type_parts(tl)[0] if v} if tl else set()
 
 
 def _card_subtypes(host: Any, card: Any) -> set[str]:
     """Return casefolded subtypes for a card/permanent."""
-    from ..characteristic_evaluation import type_parts
-
     public_query = getattr(host, "_public_object_query_result", None)
     if callable(public_query) and getattr(card, "zone", None) == "battlefield":
-        try:
-            result = public_query(card)
-            subtypes = getattr(result, "subtypes", None)
-            if subtypes is not None:
-                return {str(s).casefold() for s in subtypes if s}
-        except Exception:
-            pass
+        vals = getattr(public_query(card), "subtypes", None)
+        if vals is not None:
+            return {str(v).casefold() for v in vals if v}
     chars = getattr(card, "characteristics", None)
     if isinstance(chars, Mapping):
-        raw_subtypes = chars.get("subtypes")
-        if raw_subtypes:
-            return {str(s).casefold() for s in raw_subtypes if s}
+        raw = chars.get("subtypes")
+        if raw:
+            return {str(v).casefold() for v in raw if v}
         tl = str(chars.get("type_line") or "")
         if tl:
-            _, subs, _ = type_parts(tl)
-            return {str(s).casefold() for s in subs if s}
+            return {str(v).casefold() for v in type_parts(tl)[1] if v}
     rec = _lookup_card_record(host, card)
-    if rec is not None:
-        tl = str(getattr(rec, "type_line", "") or "")
-        if tl:
-            _, subs, _ = type_parts(tl)
-            return {str(s).casefold() for s in subs if s}
-    return set()
+    tl = str(getattr(rec, "type_line", "") or "") if rec is not None else ""
+    return {str(v).casefold() for v in type_parts(tl)[1] if v} if tl else set()
 
 
 def _card_is_creature(host: Any, card: Any) -> bool:
@@ -178,45 +186,52 @@ def _card_is_instant_or_sorcery(host: Any, card: Any) -> bool:
 
 def _card_mana_value(host: Any, card: Any) -> int:
     """Return integer mana value for a card/permanent (CR 202.3)."""
-    public_query = getattr(host, "_public_object_query_result", None)
-    if callable(public_query) and getattr(card, "zone", None) == "battlefield":
+    if card is None:
+        return 0
+    if getattr(card, "zone", None) == "battlefield" and callable(fn := getattr(host, "_public_object_query_result", None)):
         try:
-            result = public_query(card)
-            mv = getattr(result, "mana_value", None)
-            if mv is not None and not isinstance(mv, bool):
-                return int(mv)
+            val = getattr(fn(card), "mana_value", None)
+            if not isinstance(val, bool) and isinstance(val, (int, float)):
+                return int(val)
         except Exception:
             pass
-    chars = getattr(card, "characteristics", None)
-    if isinstance(chars, Mapping) and chars.get("mana_value") is not None:
-        mv = chars["mana_value"]
-        if not isinstance(mv, bool):
-            return int(mv)
+    ch = getattr(card, "characteristics", None)
+    if isinstance(ch, Mapping):
+        val = ch.get("mana_value")
+        if not isinstance(val, bool) and isinstance(val, (int, float)):
+            return int(val)
     rec = _lookup_card_record(host, card)
     if rec is not None:
-        mv = getattr(rec, "mana_value", None)
-        if mv is not None and not isinstance(mv, bool):
-            return int(mv)
+        val = rec.get("mana_value") if isinstance(rec, Mapping) else getattr(rec, "mana_value", None)
+        if not isinstance(val, bool) and isinstance(val, (int, float)):
+            return int(val)
     return 0
 
 
 def _extract_x_value(item: Any, raw_effect: Mapping[str, Any]) -> int:
     """Extract nonnegative integer X from a resolving StackItem or effect."""
+    found = False
+    raw: Any = None
     ctx = getattr(item, "context", None)
-    candidates: list[Any] = []
     if isinstance(ctx, Mapping):
         for key in ("x_value", "chosen_x", "x", "X"):
-            if key in ctx and ctx[key] is not None:
-                candidates.append(ctx[key])
-    for attr in ("x_value", "chosen_x"):
-        val = getattr(item, attr, None)
-        if val is not None:
-            candidates.append(val)
-    if "x_value" in raw_effect and raw_effect["x_value"] is not None:
-        candidates.append(raw_effect["x_value"])
-    if not candidates:
+            if key in ctx and ctx.get(key) is not None:
+                raw = ctx.get(key)
+                found = True
+                break
+    if not found:
+        for attr in ("x_value", "chosen_x"):
+            val = getattr(item, attr, None)
+            if val is not None:
+                raw = val
+                found = True
+                break
+    if not found and isinstance(raw_effect, Mapping):
+        if "x_value" in raw_effect and raw_effect.get("x_value") is not None:
+            raw = raw_effect.get("x_value")
+            found = True
+    if not found:
         return 0
-    raw = candidates[0]
     if isinstance(raw, bool) or not isinstance(raw, int):
         raise ValueError(f"{SUMMONS_NAME} requires an integer X value, got {raw!r}")
     if raw < 0:
@@ -255,10 +270,7 @@ def _eligible_milled_spell_refs(host: Any, milled_cards: Sequence[Any], x_value:
 
 
 def _find_card_by_ref(host: Any, ref: str) -> Any | None:
-    for card in host.state.cards.values():
-        if card.ref == ref:
-            return card
-    return None
+    return lookup_card_by_ref(host, ref, unwrap_state=True, guard_empty_ref=False)
 
 
 def can_cast_summons_from_graveyard_with_flashback(
@@ -810,17 +822,7 @@ def top_n_library_cards(
     count: int,
 ) -> tuple[Any, ...]:
     """Return up to ``count`` cards from the top of ``player``'s library, top-first."""
-    if count <= 0:
-        return ()
-    state = _resolve_state(host_or_query)
-    player_state = state.players.get(player)
-    if player_state is None:
-        return ()
-    library = tuple(player_state.zones.get("library", ()))
-    if not library:
-        return ()
-    top_oids = list(reversed(library[-count:]))
-    return tuple(card for oid in top_oids if (card := state.cards.get(oid)) is not None)
+    return shared_top_n_library_cards(host_or_query, player, count)
 
 
 def _card_effective_data(host_or_query: Any, card: Any) -> Mapping[str, Any]:
@@ -913,8 +915,7 @@ def legal_graveyard_foretell_cards(
     owner_seat: str,
 ) -> tuple[str, ...]:
     """Return sorted refs of cards with foretell in ``owner_seat``'s graveyard."""
-    state = _resolve_state(host_or_query)
-    player_state = state.players.get(owner_seat)
+    state, player_state = shared_resolve_state_player(host_or_query, owner_seat, _resolve_state)
     if player_state is None:
         return ()
     graveyard = player_state.zones.get("graveyard", ())
@@ -935,12 +936,9 @@ def niko_restricted_mana_entries(
     actor: str,
 ) -> tuple[dict[str, Any], ...]:
     """Return recorded Niko Defies Destiny chapter II restricted mana entries."""
-    state = _resolve_state(state_or_host)
-    player_state = state.players.get(actor)
-    if player_state is None:
-        return ()
-    stats = getattr(player_state, "stats", None)
-    if not isinstance(stats, Mapping):
+    state, player_state = shared_resolve_state_player(state_or_host, actor, _resolve_state)
+    stats = shared_player_stats(player_state)
+    if stats is None:
         return ()
     entries = stats.get(NIKO_RESTRICTED_MANA_STATS_KEY, ())
     if not isinstance(entries, (list, tuple)):
@@ -1061,12 +1059,9 @@ class NikoChapter3Intent:
     target_ref: str
 
     def __post_init__(self) -> None:
-        if type(self.actor) is not str or not self.actor:
-            raise SemanticNodeError("NikoChapter3Intent requires a valid actor")
-        if type(self.source_ref) is not str or not self.source_ref:
-            raise SemanticNodeError("NikoChapter3Intent requires a valid source_ref")
-        if type(self.target_ref) is not str or not self.target_ref:
-            raise SemanticNodeError("NikoChapter3Intent requires a valid target_ref")
+        _validate_intent_actor_source_target(
+            self, "NikoChapter3Intent", error_cls=SemanticNodeError
+        )
 
 
 P2_B4_24_INTENT_TYPES: tuple[type, ...] = (
@@ -1089,24 +1084,7 @@ def bind_p2_b4_24_effect(
     op = raw_effect.get("op")
     if op not in P2_B4_24_OPS:
         return None
-    if raw_effect.get("p2_b4_24_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b4_24_version for {op}")
-
-    actor = str(item.controller)
-    source_ref = ""
-    card_oid = getattr(item, "card_object_id", None)
-    if card_oid:
-        source_card = host.state.cards.get(card_oid)
-        if source_card is not None:
-            source_ref = source_card.ref
-    if not source_ref:
-        source_ref = str(
-            getattr(item, "source_ref", None) or getattr(item, "ref", "") or ""
-        )
-
-    bound = dict(raw_effect)
-    bound["_actor"] = actor
-    bound["_source_ref"] = source_ref
+    bound = shared_bind_versioned_actor_source(host, item, raw_effect, version_key="p2_b4_24_version", op=op, bind_fn=shared_bind_item_card_actor_source_ref)
     if op == ZAFFAI_OP:
         bound["_spell_mana_value"] = _resolve_spell_mana_value(host, item, raw_effect)
         context = getattr(item, "context", None)

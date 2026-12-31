@@ -10,7 +10,13 @@ import tempfile
 import unittest
 from unittest import mock
 
-from common import ROOT, keep_all, make_session, load_fixture_decks
+from common import (
+    ROOT,
+    keep_all,
+    load_fixture_decks,
+    make_session,
+    reset_rules_fixture_session,
+)
 from common import minimal_card_record
 from quorune.ability_fragments import (
     CURRENT_ABILITY_FRAGMENT_COVERAGE,
@@ -68,6 +74,7 @@ from quorune.semantic_runtime.continuous_components import (
 from quorune.session import CommanderSession
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
+from engine_advance_support import reset_session_checkpoint_and_logs
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -625,12 +632,7 @@ class LevelerBandRuntimeTests(unittest.TestCase):
             auto_pass_empty=False,
         )
         keep_all(session)
-        session.engine.permissions.invalidate_current()
-        session.engine.state.pending_decision = None
-        session.engine.state.priority_player = None
-        session.engine.state.priority_passes = []
-        session.commands.clear()
-        session.decisions.clear()
+        reset_rules_fixture_session(session)
         return session
 
     def add_card(
@@ -795,9 +797,7 @@ class LevelerBandRuntimeTests(unittest.TestCase):
             ability for ability in engine._activated_abilities(mage)
             if "level counter" in ability.effect_text
         )
-        session.initial_checkpoint = checkpoint_envelope(session.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, session.state, checkpoint_envelope)
         mana = sum(session.state.players["A"].mana_pool.values())
         result = scenario.accepted_action(self, session.act, "pilot:A", {
             "action_id": f"activate:{mage.ref}:{level_up.ability_id}",
@@ -1352,9 +1352,7 @@ class LevelerBandRuntimeTests(unittest.TestCase):
             for ability in engine._activated_abilities(leveler)
             if "level counter" in ability.effect_text
         )
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": f"activate:{leveler.ref}:{level_up.ability_id}"},

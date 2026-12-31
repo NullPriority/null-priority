@@ -15,7 +15,8 @@ from ..crew import (
 )
 from ..rules.capabilities import CapabilityRegistry
 from .activated_costs import activated_ability_cost
-from .dependency_gate import explicit_capability_gate
+from .dependency_gate import explicit_capabilities_gate, explicit_capability_gate
+from .descriptor_template_common import descriptor_envelope
 from .ir_model import append_residual, OracleNode, OracleResidual, SourceSpan
 
 
@@ -25,12 +26,11 @@ def crew_prohibition_handler(text: str):
         return None
     from ..crew import CREW_PROHIBITION_HANDLER, CREW_PROHIBITION_CAPABILITY, CrewProhibitionSpec
 
-    return "cant-crew-vehicles-v1", {
-        "handler_id": CREW_PROHIBITION_HANDLER,
-        "schema_version": 1,
-        "event": "characteristics.evaluate",
-        "fragment": ability_fragment_to_dict(CrewProhibitionSpec()),
-    }, CREW_PROHIBITION_CAPABILITY
+    return "cant-crew-vehicles-v1", descriptor_envelope(
+        CREW_PROHIBITION_HANDLER,
+        "characteristics.evaluate",
+        fragment=ability_fragment_to_dict(CrewProhibitionSpec()),
+    ), CREW_PROHIBITION_CAPABILITY
 
 
 def crew_power_bonus_handler(text: str):
@@ -45,12 +45,11 @@ def crew_power_bonus_handler(text: str):
     saddle = match["saddle"] is not None
     spec = CrewPowerBonusSpec(int(match["amount"]), schema_version=2 if saddle else 1, saddle_mounts=saddle)
     template = "crew-and-saddle-power-bonus-v1" if saddle else "crew-power-bonus-v1"
-    return template, {
-        "handler_id": CREW_SADDLE_POWER_BONUS_HANDLER_ID if saddle else CREW_POWER_BONUS_HANDLER_ID,
-        "schema_version": 1,
-        "event": "characteristics.evaluate",
-        "fragment": ability_fragment_to_dict(spec),
-    }, spec.capability_id
+    return template, descriptor_envelope(
+        CREW_SADDLE_POWER_BONUS_HANDLER_ID if saddle else CREW_POWER_BONUS_HANDLER_ID,
+        "characteristics.evaluate",
+        fragment=ability_fragment_to_dict(spec),
+    ), spec.capability_id
 
 
 def crew_toughness_handler(text: str):
@@ -66,12 +65,11 @@ def crew_toughness_handler(text: str):
     spec = CrewToughnessSpec(saddle_mounts=saddle)
     return (
         "crew-and-saddle-toughness-contribution-v1" if saddle else "crew-toughness-contribution-v1",
-        {
-            "handler_id": CREW_SADDLE_TOUGHNESS_HANDLER if saddle else CREW_TOUGHNESS_HANDLER,
-            "schema_version": 1,
-            "event": "characteristics.evaluate",
-            "fragment": ability_fragment_to_dict(spec),
-        },
+        descriptor_envelope(
+            CREW_SADDLE_TOUGHNESS_HANDLER if saddle else CREW_TOUGHNESS_HANDLER,
+            "characteristics.evaluate",
+            fragment=ability_fragment_to_dict(spec),
+        ),
         spec.capability_id,
     )
 
@@ -111,6 +109,51 @@ def targeted_vehicle_animation_template(text):
         schema["up_to"] = 1
     return ("targeted-vehicle-animation-v1", (vehicle_animation_effect(),), schema,
             (VEHICLE_ANIMATION_MECHANIC, "cr-115-targets", "cr-611-continuous-effects"))
+
+
+def contributor_bonus_node(*, node_id, line, material_line, span,
+                           capability_registry, capability_profile, residuals):
+    """Crew and saddle refer to the cost contributor, before the ability resolves."""
+    crew = "Whenever this creature crews a Vehicle, that Vehicle "
+    both = ("Whenever this creature saddles a Mount or crews a Vehicle during your main phase, "
+            "that Mount or Vehicle ")
+    include_saddle = material_line.startswith(both)
+    if not include_saddle and not material_line.startswith(crew):
+        return None
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from ..rules import crew_capability_shapes as rules
+    from .fixed_target_effect_sequences import fixed_source_characteristics_effect_template
+    from .gated_node import build_gated_triggered_node
+
+    result = material_line.removeprefix(both if include_saddle else crew)
+    if not result.startswith(("gets ", "gains ")) or not result.endswith(" until end of turn."):
+        return None
+    # Parse only the characteristic change. Its subject comes from the paid event.
+    bonus = fixed_source_characteristics_effect_template(
+        "this creature " + result, source_is_permanent=True, source_card_types=("creature",),
+    )
+    if bonus is None or len(bonus.keywords) > 1:
+        return None
+    condition = rules.contributor_bonus_condition(include_saddle=include_saddle)
+    try:
+        effect = rules.contributor_bonus_effect(
+            power=bonus.power, toughness=bonus.toughness,
+            keywords=tuple(keyword.casefold() for keyword in bonus.keywords),
+        )
+        dependencies = rules.contributor_bonus_dependencies(condition=condition, effects=(effect,))
+    except ValueError:
+        return None
+    if not dependencies:
+        return None
+    return build_gated_triggered_node(
+        node_id=node_id, line=line, span=span, residuals=residuals,
+        capability_registry=capability_registry, capability_profile=capability_profile,
+        dependencies=dependencies, template_id=rules.CONTRIBUTOR_BONUS_TEMPLATE,
+        event=rules.CONTRIBUTOR_BONUS_EVENT, event_condition=condition, effects=(effect,),
+        mechanics=("cr-603-handling-triggered-abilities", "cr-611-continuous-effects"),
+        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE, rules.CONTRIBUTOR_BONUS_MECHANIC),
+        reason="This contribution needs the actual crew or saddle payment and the original paid permanent",
+    )
 
 
 _FIRST_CREW_COPY = re.compile(
@@ -210,8 +253,12 @@ def ordinary_crew_keyword_node(
             mechanics=mechanics,
             residual_ids=(residual_id,),
         )
-    gate = explicit_capability_gate(
-        CREW_CAPABILITY_ID,
+    req_caps = (CREW_CAPABILITY_ID,)
+    if spec.once_each_turn:
+        from ..activation_usage import ACTIVATION_ONCE_PER_TURN_CAPABILITY
+        req_caps = (CREW_CAPABILITY_ID, ACTIVATION_ONCE_PER_TURN_CAPABILITY)
+    gate = explicit_capabilities_gate(
+        req_caps,
         capability_registry=capability_registry,
         capability_profile=capability_profile,
     )
@@ -255,7 +302,6 @@ def first_crew_combat_draw_nodes(*, record, face_id, node_id, line, material_lin
     material_line_for = scope["material_line_for"]
     from .attached_granted_ability_nodes import attached_granted_ability_plan
     from .fixed_numbers import FIXED_COUNT_PATTERN, fixed_number
-    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
     from ..crew import RESOLVED_CREW_EVENT
     from ..rules.crew_capability_shapes import (
         FIRST_CREW_DRAW_CAPABILITIES, FIRST_CREW_DRAW_TEMPLATE, first_crew_draw_condition,
@@ -296,21 +342,24 @@ def first_crew_combat_draw_nodes(*, record, face_id, node_id, line, material_lin
         card_name="Granted creature", keywords=())
     if plan is None or plan.node_kind != "granted_triggered_ability":
         return None
-    from .dependency_gate import explicit_capabilities_gate
+    from .gated_node import build_gated_triggered_node
     from dataclasses import replace
 
-    gate = explicit_capabilities_gate((*FIRST_CREW_DRAW_CAPABILITIES, *child.capability_dependencies),
-                                      capability_registry=capability_registry, capability_profile=capability_profile)
-    missing = gate.blocked_residuals(residuals, text=line, span=span,
-                  reason="The first Crew result requires its actual payment history and complete temporary granted ability",)
-    closure = gate.closure
-    outer = OracleNode(node_id=node_id, kind="triggered_ability", text=line, span=span,
-        active_zone="battlefield", event=RESOLVED_CREW_EVENT, lowerable=True, exact=not missing,
-        template_id=FIRST_CREW_DRAW_TEMPLATE, event_condition=first_crew_draw_condition(count),
+    outer = build_gated_triggered_node(
+        node_id=node_id,
+        line=line,
+        span=span,
+        dependencies=(*FIRST_CREW_DRAW_CAPABILITIES, *child.capability_dependencies),
+        capability_registry=capability_registry,
+        capability_profile=capability_profile,
+        residuals=residuals,
+        event=RESOLVED_CREW_EVENT,
+        reason="The first Crew result requires its actual payment history and complete temporary granted ability",
+        template_id=FIRST_CREW_DRAW_TEMPLATE,
+        event_condition=first_crew_draw_condition(count),
         effects=(first_crew_draw_grant(plan.fragment),),
         mechanics=("cr-603-handling-triggered-abilities", "cr-611-continuous-effects"),
-        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,), residual_ids=missing,
-        **gate.node_capabilities(),)
+    )
     return outer, replace(child, kind=plan.node_kind, text=quoted, span=child_span)
 
 

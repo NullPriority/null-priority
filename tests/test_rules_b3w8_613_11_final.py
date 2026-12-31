@@ -16,7 +16,7 @@ from quorune.block_capacity_model import BlockCapacitySpec
 from quorune.block_capacity_rule_model import ResolvedBlockCapacityRule
 from quorune.chosen_attack_turn_model import ChosenAttackTurn, ResolvedChosenAttackTurn
 from quorune.continuous_effect_model import ContinuousEffectDuration, ContinuousObjectIdentity
-from quorune.declaration_fragments import DeclarationRequirementTemplate, DeclarationRestrictionTemplate
+from quorune.declaration_fragments import DeclarationRequirementTemplate
 from quorune.declaration_requirement_runtime import typed_attacker_requirements
 from quorune.declaration_rule_effects import (
     ResolutionDeclarationRuleEffect,

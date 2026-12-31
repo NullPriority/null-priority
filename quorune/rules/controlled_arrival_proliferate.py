@@ -4,6 +4,7 @@ from collections.abc import Mapping
 
 from ..replacement.immutable import FrozenMap
 from .effect_shape_walkers import nested_effects
+from .rdup_5_common import is_closed_native_program
 
 
 CONTROLLED_ARRIVAL_PROLIFERATE_OPERATION = "proliferate_for_controlled_nontoken_arrivals"
@@ -82,8 +83,4 @@ def controlled_arrival_proliferate_program_dependencies(program):
 
 
 def is_closed_controlled_arrival_proliferate_program(program):
-    try:
-        required = controlled_arrival_proliferate_program_dependencies(program)
-    except (KeyError, TypeError, ValueError):
-        return False
-    return bool(required) and set(required).issubset(program.capability_dependencies)
+    return is_closed_native_program(controlled_arrival_proliferate_program_dependencies, program)

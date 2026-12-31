@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Mapping
 from ..counter_names import normalized_counter_name
+from .rdup_5_common import is_closed_node_capabilities_program
 from ..replacement.immutable import FrozenMap, thaw_value
 from ..public_quantity_mana_model import PUBLIC_QUANTITY_MANA_CAPABILITY
 from ..query_effect_amount_model import PublicQueryAmountSpec, PUBLIC_QUERY_AMOUNT_KIND
@@ -211,6 +212,4 @@ def fixed_then_named_graveyard_mana_capabilities(*, effects, target_schema, mech
 
 
 def is_closed_public_quantity_mana_program(program):
-    required = public_quantity_mana_node_capabilities(effects=program.effects,
-        target_schema=program.target_schema, mechanic_ids=program.coverage)
-    return bool(required) and set(required).issubset(program.capability_dependencies)
+    return is_closed_node_capabilities_program(public_quantity_mana_node_capabilities, program)

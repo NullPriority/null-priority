@@ -19,6 +19,7 @@ from ..semantic_runtime.intents import (
 )
 from ..zone_trigger_events import ZoneTransitionKind
 from ..semantic_runtime.explore import explored_object_types
+from .choice_row_helpers import card_ref_name_rows as _private_cards
 from .context import ChoiceObjectView, SemanticChoiceContext, SemanticChoiceQuery
 from .model import (
     LibraryPartitionChoice,
@@ -31,10 +32,6 @@ from .model import (
     SemanticChoicePreparation,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
-
-
-def _private_cards(rows: Iterable[ChoiceObjectView]) -> list[dict[str, str]]:
-    return [{"id": row.ref, "name": row.printed_name} for row in rows]
 
 
 def looked_library_card(context: SemanticChoiceContext, ref: str) -> ChoiceObjectView:

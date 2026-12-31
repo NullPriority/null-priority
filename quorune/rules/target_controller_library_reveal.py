@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from ..replacement.immutable import FrozenMap, thaw_value
 from .committed_quantity_followups import CommittedQuantityFollowup
 from .effect_shape_walkers import nested_effects
+from .spell_closure_common import is_unconditional_direct_spell_program
 
 
 TARGET_CONTROLLER_REVEAL_CAPABILITY = "library.reveal_until.destroy_target_controller_type"
@@ -72,10 +73,8 @@ def target_controller_library_program_dependencies(program):
                    or effect.get("op") in (REVEAL_OPERATION, PARTITION_OPERATION))
     if not marked and TARGET_CONTROLLER_REVEAL_CAPABILITY not in program.capability_dependencies:
         return ()
-    if (len(marked) != 1 or tuple(program.effects) != marked or program.handlers
-            or program.cost_schema is not None or program.event_condition is not None
-            or (program.event, program.active_zone) != ("resolve", "stack")
-            or not program.ability_id.startswith("spell:")):
+    if (len(marked) != 1 or tuple(program.effects) != marked
+            or not is_unconditional_direct_spell_program(program)):
         raise ValueError("The library result requires its original direct spell instruction")
     return target_controller_library_dependencies(marked[0], program.target_schema)
 

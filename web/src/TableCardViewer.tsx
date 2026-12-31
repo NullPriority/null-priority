@@ -84,8 +84,8 @@ function ViewerSizeMenu({ size, onChange, onReset }: {
   </details>;
 }
 
-export function useViewerSizing(meridian: boolean) {
-  const [size, setSize] = useState(storedViewerSize);
+export function useViewerSizing(meridian: boolean, sessionOnly = false) {
+  const [size, setSize] = useState(() => sessionOnly ? defaultViewerSize : storedViewerSize());
   const changeSize = useCallback((option: ViewerSizeOption, value: number, adjust = false) => {
     const { min, max } = viewerSizeOptions[option];
     setSize(previous => {
@@ -94,11 +94,11 @@ export function useViewerSizing(meridian: boolean) {
     });
   }, []);
   useEffect(() => {
-    if (!meridian) return;
+    if (!meridian || sessionOnly) return;
     try { window.localStorage.setItem(viewerSizeKey, JSON.stringify(size)); }
     catch { /* Keep the selected size for this session. */ }
-  }, [meridian, size]);
-  return { size, changeSize, setSize };
+  }, [meridian, sessionOnly, size]);
+  return { size, changeSize, setSize, sessionOnly };
 }
 
 export function ViewerSizingSettings({sizing}: {sizing: ReturnType<typeof useViewerSizing>}) {
@@ -130,6 +130,7 @@ export function TableCardViewer({ controlsFor, sizing, value, view, collapsed, o
     ? new Set(Object.values(asRecord(players)).flatMap(player => asList(asRecord(player).bf))) : undefined, [meridian, players]);
   const boardPrint = value !== null && Boolean(battlefield?.has(value));
   const [savedContents, setSavedContents] = useState<CardViewerContents>(() => {
+    if (sizing.sessionOnly) return "text";
     try { return parseViewerContents(window.localStorage.getItem(viewerContentsKey)); }
     catch { return "text"; }
   });
@@ -145,6 +146,7 @@ export function TableCardViewer({ controlsFor, sizing, value, view, collapsed, o
   function selectContents(next: CardViewerContents) {
     if (host) { setWindowContents(next); return; }
     setSavedContents(next);
+    if (sizing.sessionOnly) return;
     try { window.localStorage.setItem(viewerContentsKey, next); }
     catch { /* Keep the selected mode for this session. */ }
   }

@@ -152,7 +152,8 @@ def _spell_cast_count_life_result(binding, body):
 
 
 def attacking_death_binding(material_line, *, spec, card_name):
-    from _quorune_rules_native import native_attacking_death_binding
+    from ..native_rules import native as _native_rules_mod
+    native_attacking_death_binding = _native_rules_mod.native_attacking_death_binding
     from ..permanent_event_state_model import STATE_QUALIFIED_ZONE_CAPABILITY
     from ..rules.death_controller_opponents import attacking_death_condition
     from .fixed_numbers import fixed_number
@@ -169,7 +170,8 @@ def attacking_death_binding(material_line, *, spec, card_name):
 
 
 def _bound_attacking_death_result(binding, body, *, card_name):
-    from _quorune_rules_native import native_attacking_death_result
+    from ..native_rules import native as _native_rules_mod
+    native_attacking_death_result = _native_rules_mod.native_attacking_death_result
     from ..rules.death_controller_opponents import ATTACKING_DEATH_BRANCH_TEMPLATE, attacking_death_condition
     from .fixed_numbers import fixed_number
     from .public_event_binding_spec import public_event_source_subject
@@ -186,7 +188,8 @@ def _bound_attacking_death_result(binding, body, *, card_name):
 
 
 def _death_controller_opponents_result(binding, body):
-    from _quorune_rules_native import native_death_opponents_amounts
+    from ..native_rules import native as _native_rules_mod
+    native_death_opponents_amounts = _native_rules_mod.native_death_opponents_amounts
     from ..rules.death_controller_opponents import death_opponent_effects, death_opponents_condition_is_closed
     from .fixed_numbers import fixed_number
 
@@ -504,6 +507,14 @@ def fixed_event_player_damage_result(binding,body,*,effect_template,card_name):
         return hand_count
     if creatures := defending_creature_damage_result(binding, body):
         return creatures
+    if binding.event.value == "damage.dealt.self" and binding.active_zone == "battlefield" and body == binding.body:
+        from ..rules.event_player_targets import is_source_combat_damage_player_binding
+        from ..rules.combat_player_creature_damage import combat_player_creature_damage_effect
+
+        fixed = re.fullmatch(r"It deals ([1-9][0-9]*) damage to each creature that player controls\.", body.strip(), re.I)
+        if fixed and is_source_combat_damage_player_binding(binding.event.value, binding.event_condition):
+            return ("fixed-combat-player-creature-damage-v1",
+                    (combat_player_creature_damage_effect(int(fixed[1])),), None, ("cr-120-damage",)), False
     match=re.fullmatch(r"(?P<prefix>.+? deals .+? to )(?P<subject>that player|them|defending player|that "
                        r"(?P<kind>artifact|creature|enchantment|land|permanent)['’]s controller)\.?",body,re.I)
     if match is None:return None

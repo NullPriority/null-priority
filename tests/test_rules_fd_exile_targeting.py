@@ -11,6 +11,7 @@ from quorune.entry_designations import (
     CHOSEN_CREATURE_TYPE_TARGET_PREDICATE,
 )
 from quorune.model import CardInstance
+from tests.engine_card_fixture_support import build_card_instance
 from quorune.selection.targeting import TargetSelectionOwnerMixin
 from quorune.target_forms import TargetCharacteristicForm
 from quorune.target_numeric import (
@@ -76,19 +77,10 @@ def _make_card(
     known_to: list[str] | None = None,
     annotations: dict | None = None,
 ) -> CardInstance:
-    return CardInstance(
-        object_id=object_id,
-        ref=object_id,
-        oracle_id=f"oracle-{object_id}",
-        printed_name=f"Card {object_id}",
-        owner=owner,
-        controller=owner if controller is None else controller,
-        zone=zone,
-        object_kind="card",
-        face_down=face_down,
-        known_to=list(known_to or []),
-        revealed_to=[],
-        annotations=dict(annotations or {}),
+    return build_card_instance(
+        object_id, object_id, f"oracle-{object_id}", f"Card {object_id}", owner,
+        controller=controller, zone=zone, object_kind="card",
+        face_down=face_down, known_to=known_to or [], revealed_to=[], annotations=annotations,
     )
 
 

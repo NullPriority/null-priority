@@ -8,7 +8,7 @@ import unittest
 from unittest import mock
 
 from common import keep_all, load_assets, make_session
-from quorune import CommanderEngine, CommanderSession, GameConfig
+from quorune import CommanderEngine, CommanderSession
 from quorune.drawing.miracle_model import MIRACLE_TRIGGER_EVENT
 from quorune.model import GameState
 from quorune.morph import FixedManaMorphSpec, MORPH_CAST_METHOD
@@ -18,7 +18,6 @@ from quorune.rules.action_proposals import freeze_json, thaw_json
 from quorune.rules.casting.commit import (
     FACE_DOWN_EXILE_QUALITY_CONSTRAINT_FIELD,
     PROCESS_DRAW_HOLD_ANNOTATION,
-    _revalidate_cast_contracts,
     _revalidate_face_down_exile_quality,
     commit_cast,
     hold_drawn_card_for_active_process,
@@ -34,24 +33,12 @@ from quorune.rules.casting_additional_costs import (
 from quorune.rules.symbol_mana_value import mana_value_of_cost
 from quorune.zone_object_state import mark_library_card_exiled_face_down
 from native_database_fixture import native_database_teardown
+from runtime_assertion_support import make_duel_session as _make_duel_session
+from engine_advance_support import keep_all_and_clear_pending
 
 
 def _make_duel(db, mishra, zimone, seed: int) -> CommanderSession:
-    session = CommanderSession.create(
-        db,
-        {"A": zimone, "B": mishra},
-        first_player="A",
-        seed=seed,
-        config=GameConfig(
-            seed=seed,
-            profile="commander_duel",
-            auto_pass_empty_priority=False,
-        ),
-    )
-    keep_all(session)
-    session.engine.permissions.invalidate_current()
-    session.engine.state.pending_decision = None
-    return session
+    return _make_duel_session(db, {"A": zimone, "B": mishra}, seed)
 
 
 def _fund_mana_cost(pool: dict[str, int], mana_cost: str) -> None:
@@ -496,10 +483,7 @@ class RulesB8W7Tests(unittest.TestCase):
         session = make_session(
             self.db, self.mishra, self.zimone, players=4, seed=870204, auto_pass_empty=False
         )
-        keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
+        engine = keep_all_and_clear_pending(session, keep_all_fn=keep_all)
         card, _rec = _prepare_main_phase_creature_cast(engine, "A", origin="exile")
         mark_library_card_exiled_face_down(card, viewer="A")
 

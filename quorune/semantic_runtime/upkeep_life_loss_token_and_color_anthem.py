@@ -6,21 +6,18 @@ and white creatures you control also gain first strike until end of turn).
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Mapping, Sequence
+from typing import Any, Mapping
 
-from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import (
-    shared_card_controller_0e92d43a as _card_controller,
-    shared_card_record_for_1d70c5ca as _card_record_for,
-    shared_ensure_stats_list_789c30e6 as _ensure_stats_list,
-    shared_log_event_94dfe0c7 as _log_event,
-    shared_resolve_state_87928090 as _resolve_state,
+from .state_access import card_controller as _card_controller, resolve_state as _resolve_state
+from .state_mutators import ensure_stats_list as _ensure_stats_list
+from .card_type_queries import (
+    card_record_for_oid_hasattr as _card_record_for,
+    card_type_line_card_ann_rec_oid_hasattr as _card_type_line,
+    card_type_parts_resolved as _card_type_parts_resolved,
 )
-from .semantic_runtime_helpers_02 import (
-    shared_card_by_ref_fb1de3e9 as _card_by_ref,
-    shared_card_type_line_e0a3a392 as _card_type_line,
-)
+from .event_logging import log_sink_event as _log_event
+from ..characteristic_evaluation import type_parts
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -104,58 +101,52 @@ UPKEEP_LIFE_LOSS_TOKEN_AND_COLOR_ANTHEM_INTENT_TYPES: tuple[type[Any], ...] = (
 # ---------------------------------------------------------------------------
 
 
-from .semantic_runtime_helpers_01 import shared_state_cards_list_tuple as _iter_state_cards
+from .state_access import state_cards_list as _iter_state_cards
 
 
-from .semantic_runtime_helpers_01 import shared_current_turn_sequence_with_default as _current_turn_sequence
+from .state_access import current_turn_sequence_with_default as _current_turn_sequence
 
 
-from .semantic_runtime_helpers_01 import shared_player_state as _player_state
+from .state_access import player_state as _player_state
 
 
 def _card_type_parts(
     host_or_query: Any,
     card: Any,
 ) -> tuple[frozenset[str], frozenset[str], frozenset[str]]:
-    if card is None:
-        return frozenset(), frozenset(), frozenset()
-    type_line = _card_type_line(host_or_query, card)
-    if not type_line:
-        rec = _card_record_for(host_or_query, card)
-        type_line = str(getattr(rec, "type_line", "") or "") if rec is not None else ""
-    if not type_line:
-        ann = getattr(card, "annotations", None)
-        if isinstance(ann, Mapping):
-            type_line = str(ann.get("type_line") or "")
-    if type_line:
-        types, subtypes, supertypes = type_parts(type_line)
-        return (
-            frozenset(str(t).casefold() for t in types),
-            frozenset(str(s).casefold() for s in subtypes),
-            frozenset(str(s).casefold() for s in supertypes),
-        )
-    return frozenset(), frozenset(), frozenset()
+    return _card_type_parts_resolved(
+        host_or_query,
+        card,
+        steps=("type_line_fn", "rec", "ann"),
+        type_parts_fn=type_parts,
+        type_line_fn=_card_type_line,
+        record_for_fn=_card_record_for,
+        require_card=True,
+        ann_parts_fallback=False,
+        container="frozenset",
+        normalize="casefold",
+        ann_mapping_cls=Mapping,
+    )
 
 
 def _is_on_battlefield(card: Any) -> bool:
-    if card is None:
-        return False
-    if bool(getattr(card, "phased_out", False)):
-        return False
-    zone = str(getattr(card, "zone", "") or "").casefold()
-    return zone == "battlefield"
+    return (
+        card is not None
+        and not bool(getattr(card, "phased_out", False))
+        and str(getattr(card, "zone", "") or "").casefold() == "battlefield"
+    )
 
 
 def _is_creature(host_or_query: Any, card: Any) -> bool:
-    types, _subtypes, _supertypes = _card_type_parts(host_or_query, card)
-    if "creature" in types:
+    if card is None:
+        return False
+    if "creature" in _card_type_parts(host_or_query, card)[0]:
         return True
     ann = getattr(card, "annotations", None)
     if isinstance(ann, Mapping):
-        extra = ann.get("added_types")
-        if isinstance(extra, (list, tuple, set, frozenset)):
-            if any(str(t).casefold() == "creature" for t in extra):
-                return True
+        added = ann.get("added_types")
+        if isinstance(added, (list, tuple, set, frozenset)) and any(str(t).strip().lower() == "creature" for t in added):
+            return True
     return False
 
 
@@ -163,33 +154,23 @@ def _card_colors(host_or_query: Any, card: Any) -> frozenset[str]:
     """Return uppercase MTG color letters for ``card`` at the current moment."""
     if card is None:
         return frozenset()
-    found: set[str] = set()
-    raw_colors = getattr(card, "colors", None)
-    if isinstance(raw_colors, (list, tuple, set, frozenset)):
-        for c in raw_colors:
-            s = str(c).strip().upper()
-            if s:
-                found.add(s)
     ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        override = ann.get("color_override")
-        if isinstance(override, (list, tuple, set, frozenset)):
-            return frozenset(str(c).strip().upper() for c in override if str(c).strip())
-        ann_colors = ann.get("colors")
-        if isinstance(ann_colors, (list, tuple, set, frozenset)):
-            for c in ann_colors:
-                s = str(c).strip().upper()
-                if s:
-                    found.add(s)
-    if not found:
-        rec = _card_record_for(host_or_query, card)
-        rec_colors = getattr(rec, "colors", None) if rec is not None else None
-        if isinstance(rec_colors, (list, tuple, set, frozenset)):
-            for c in rec_colors:
-                s = str(c).strip().upper()
-                if s:
-                    found.add(s)
-    return frozenset(found)
+    if isinstance(ann, Mapping) and isinstance((ov := ann.get("color_override")), (list, tuple, set, frozenset)):
+        found = frozenset(n for item in ov if (n := str(item).strip().upper()))
+    else:
+        collected: list[Any] = []
+        cc = getattr(card, "colors", None)
+        if isinstance(cc, (list, tuple, set, frozenset)):
+            collected.extend(cc)
+        if isinstance(ann, Mapping) and isinstance((ac := ann.get("colors")), (list, tuple, set, frozenset)):
+            collected.extend(ac)
+        found = frozenset(n for item in collected if (n := str(item).strip().upper())) if collected else frozenset()
+    if found:
+        return found
+    rec = _card_record_for(host_or_query, card)
+    if rec is not None and isinstance((rc := getattr(rec, "colors", None)), (list, tuple, set, frozenset)):
+        return frozenset(n for item in rc if (n := str(item).strip().upper()))
+    return frozenset()
 
 
 def _is_white_creature(host_or_query: Any, card: Any) -> bool:

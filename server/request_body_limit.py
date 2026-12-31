@@ -30,7 +30,11 @@ class RequestBodyLimit:
             declared_bytes = int(content_length)
         except ValueError:
             declared_bytes = 0
-        if declared_bytes > self.max_bytes:
+        limit = self.max_bytes
+        path = scope["path"]
+        if path == "/api/v1/me/personal-models" or path.startswith("/api/v1/me/personal-models/"):
+            limit = min(limit, 32 * 1024)
+        if declared_bytes > limit:
             response = JSONResponse({"detail": _TOO_LARGE}, status_code=413)
             await response(scope, receive, send)
             return
@@ -42,7 +46,7 @@ class RequestBodyLimit:
             message = await receive()
             if message["type"] == "http.request":
                 read_bytes += len(message.get("body", b""))
-                if read_bytes > self.max_bytes:
+                if read_bytes > limit:
                     raise HTTPException(status_code=413, detail=_TOO_LARGE)
             return message
 

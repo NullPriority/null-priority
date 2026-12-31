@@ -3,7 +3,6 @@ handlers, and wire specs.
 """
 from __future__ import annotations
 
-from fixture_event_log import append_mapping_fixture_event
 import json
 import unittest
 from pathlib import Path
@@ -11,7 +10,7 @@ from typing import Any
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
-from quorune.model import CardInstance, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, GameConfig, GameState, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import (
@@ -51,22 +50,10 @@ from quorune.semantic_runtime.entwine_land_animation_and_goblin_death_flip impor
     is_land_animated_by_rude_awakening,
 )
 from tests.common import resolve_pinned_card_db
-
-
-class _FakeHost:
-    def __init__(self, state: GameState) -> None:
-        self.state = state
-        self.active_seats = tuple(state.turn_order)
-        self.events: list[dict[str, Any]] = []
-
-    def _log(
-        self,
-        actor: str,
-        code: str,
-        summary: str,
-        details: dict[str, Any] | None = None,
-    ) -> None:
-        append_mapping_fixture_event(self, actor, code, summary, details)
+from tests.engine_card_fixture_support import _build_card_instance, place_attr_zone_card, place_card_only, seat_for_zone
+from runtime_assertion_support import make_basic_state as _make_basic_state
+from stack_item_support import make_stack_item as _build_stack_item
+from stub_state_support import MappingFixtureHost as _FakeHost
 
 
 def _make_state(
@@ -74,24 +61,14 @@ def _make_state(
     *,
     turn_number: int = 2,
 ) -> GameState:
-    players = {
-        seat: PlayerState(seat=seat, name=seat, in_game=True, life=40)
-        for seat in seats
-    }
-    state = GameState(
-        game_id="test-entwine-lands-goblin-death",
+    return _make_basic_state(
+        "test-entwine-lands-goblin-death",
+        seats=seats,
+        active_player=seats[0],
+        turn_sequence=turn_number,
+        life=40,
         config=GameConfig(),
-        players=players,
-        turn_order=list(seats),
-        cards={},
-        deck_names={seat: f"deck-{seat}" for seat in seats},
-        commander_oracle_ids={seat: [] for seat in seats},
-        current_turn=None,
-        last_normal_turn_player=None,
     )
-    state.active_player = seats[0]
-    state.turn_sequence = turn_number
-    return state
 
 
 def _add_card(
@@ -106,44 +83,30 @@ def _add_card(
     tapped: bool = False,
     annotations: dict[str, Any] | None = None,
 ) -> CardInstance:
-    ctrl = controller if controller is not None else owner
     ann = dict(annotations or {})
     ann.setdefault("type_line", type_line)
-    card = CardInstance(
+    card = _build_card_instance(
         object_id=ref,
         ref=ref,
-        oracle_id=f"oid-{ref}",
+        oracle_id=f'oid-{ref}',
         printed_name=name,
-        marked_damage=0,
-        owner=owner,
-        controller=ctrl,
         zone=zone,
-        tapped=tapped,
+        owner=owner,
+        controller=controller,
         annotations=ann,
+        tapped=tapped,
     )
-    state.cards[ref] = card
-    pstate = state.players[owner]
-    if zone == "library" and hasattr(pstate, "library") and isinstance(pstate.library, list):
-        pstate.library.append(ref)
-    elif zone == "graveyard" and hasattr(pstate, "graveyard") and isinstance(pstate.graveyard, list):
-        pstate.graveyard.append(ref)
-    elif zone == "battlefield" and hasattr(state.players[ctrl], "battlefield") and isinstance(state.players[ctrl].battlefield, list):
-        state.players[ctrl].battlefield.append(ref)
-    return card
+    if zone in ('library', 'graveyard', 'battlefield'):
+        return place_attr_zone_card(state, card, seat=seat_for_zone(card.owner, card.controller, card.zone, 'bf_controller'), key_by='ref')
+    else:
+        return place_card_only(state, card, key_by='ref')
 
 
 def _stack_item(ref: str, name: str, controller: str, context: dict[str, Any] | None = None) -> StackItem:
-    return StackItem(
-        stack_id=f"stack-{ref}",
-        ref=ref,
-        kind="spell",
-        controller=controller,
-        label=name,
-        card_object_id=ref,
-        source_object_id=ref,
-        targets=(),
-        context=dict(context or {}),
-        mana_spent_counts=None,
+    return _build_stack_item(
+        stack_id=f"stack-{ref}", ref=ref, kind="spell", controller=controller,
+        label=name, card_object_id=ref, source_object_id=ref,
+        targets=(), context=dict(context or {}), mana_spent_counts=None,
     )
 
 

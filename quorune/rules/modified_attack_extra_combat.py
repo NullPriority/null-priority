@@ -2,9 +2,13 @@
 
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..extra_combat_model import (
-    ExtraCombatUntap, MODIFIED_ATTACK_EXTRA_COMBAT_CAPABILITY, MODIFIED_ATTACK_EXTRA_COMBAT_VERSION,
-    _uses_combat_untap_result, decode_extra_combat_effect, extra_combat_effect,
-    extra_combat_effect_capabilities, modified_attack_extra_combat_condition,
+    ExtraCombatUntap,
+    MODIFIED_ATTACK_EXTRA_COMBAT_CAPABILITY,
+    MODIFIED_ATTACK_EXTRA_COMBAT_VERSION,
+    _uses_combat_untap_result,
+    decode_extra_combat_effect,
+    extra_combat_effect_capabilities,
+    modified_attack_extra_combat_condition,
 )
 from ..replacement.immutable import FrozenMap
 from .trigger_limits import TriggerLimitSpec

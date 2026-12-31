@@ -22,9 +22,8 @@ from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, StackItem
+from quorune.model import CardInstance, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.projection import ProjectionCursor, StateProjector
 from quorune.semantics import SemanticRegistry
@@ -45,9 +44,7 @@ from quorune.semantic_runtime.draw_library_05_runtime import (
     GaladrielDominionCompleteIntent,
     GaladrielDrawIntent,
     GandalfRevealCopyIntent,
-    GandalfWestwardVoyagerHandler,
     P2_B3_14_INTENT_TYPES,
-    P2_B3_14_OPS,
     apnap_order,
     bind_p2_b3_14_effect,
     galadriel_outcome,
@@ -56,6 +53,8 @@ from quorune.semantic_runtime.draw_library_05_runtime import (
     queue_gandalf_cast_trigger,
     tally_galadriel_votes,
 )
+from session_fixture_support import create_uniform_commander_engine
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
 
 _ROOT = Path(__file__).resolve().parents[1]
 _SPEC_PATH = _ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b3_14.json"
@@ -64,18 +63,12 @@ _FRAGMENT_PATH = _ROOT / "tests" / "fixtures" / "cap-fragments" / "p2_sb_74.json
 
 def _make_engine(seats: tuple[str, ...] = ("A", "B", "C", "D"), seed: int = 74) -> tuple[CommanderEngine, CardDatabase]:
     db = CardDatabase(resolve_pinned_card_db())
-    deck = DeckDefinition(
-        "P2 SB74 Test",
-        [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Forest", 40)],
-        ["Isamaru, Hound of Konda"],
-    )
-    decks = {s: deck for s in seats}
-    cfg = GameConfig(seed=seed)
-    engine = CommanderEngine.create(
+    engine = create_uniform_commander_engine(
         db,
-        decks,
-        first_player=seats[0],
-        config=cfg,
+        deck_name="P2 SB74 Test",
+        fillers=[("Forest", 40)],
+        seats=seats,
+        seed=seed,
         semantics=SemanticRegistry(),
     )
     return engine, db
@@ -96,33 +89,23 @@ def _add_card(
     position: str = "append",
 ) -> CardInstance:
     global _CARD_SEQ
-    state = engine.state
     _CARD_SEQ += 1
-    oid = f"obj_sb74_{_CARD_SEQ}"
-    ref = f"c:sb74:{_CARD_SEQ}"
     ann: dict[str, object] = {"type_line": type_line}
     if entered_turn is not None:
         ann["entered_turn"] = entered_turn
-    card = CardInstance(
-        object_id=oid,
-        ref=ref,
+    card = _build_card_instance(
+        object_id=f"obj_sb74_{_CARD_SEQ}",
+        ref=f"c:sb74:{_CARD_SEQ}",
         oracle_id=oracle_id,
         printed_name=name,
+        zone=zone,
         owner=seat,
         controller=seat,
-        zone=zone,
         known_to=[seat] if zone == "hand" else [],
         revealed_to=[],
         annotations=ann,
     )
-    state.cards[oid] = card
-    if zone in state.players[seat].zones:
-        target_zone = state.players[seat].zones[zone]
-        if position == "top":
-            target_zone.insert(0, oid)
-        else:
-            target_zone.append(oid)
-    return card
+    return place_zone_card(engine.state, card, seat=card.owner, if_present=True, insert_front=position == "top")
 
 
 def _fake_query(engine: CommanderEngine, active_seats: tuple[str, ...]):
@@ -265,8 +248,15 @@ class TestGaladrielElvenQueen(unittest.TestCase):
         self.assertIn("A", pkt["state"]["players"])
 
     def test_tie_vote_draws_card_no_ring(self) -> None:
+        from quorune.turn_history import roll_turn_history
+
         engine, _db = _make_engine(seats=("A", "B"))
         engine.state.turn_sequence = 2
+        engine.state.turn_history = roll_turn_history(
+            engine.state.turn_history,
+            next_turn_sequence=2,
+            previous_active_player=engine.state.active_player,
+        )
         gal = _add_card(
             engine,
             seat="A",

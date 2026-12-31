@@ -26,6 +26,8 @@ from .crew_capability_shapes import (
     SELF_VEHICLE_ANIMATION_MECHANIC,
     self_vehicle_animation_effect,
 )
+from .dependency_validators import require_int
+from .p2_common import require_nonneg_int, token_spec
 
 FAMILY_ID = "p2-b29-counter-eng"
 
@@ -35,16 +37,9 @@ MANA_ORDER = ("W", "U", "B", "R", "G", "C")
 GAVEL_DOUBLE_STRIKE_THRESHOLD = 4
 GAVEL_DOUBLE_STRIKE_CONDITION_KIND = "source_total_counters_at_least"
 
-FRACTAL_TOKEN_DEFINITION: dict[str, Any] = {
-    "name": "Fractal",
-    "characteristics": {
-        "type_line": "Token Creature — Fractal",
-        "power": "0",
-        "toughness": "0",
-        "colors": ["G", "U"],
-        "keywords": [],
-    },
-}
+FRACTAL_TOKEN_DEFINITION: dict[str, Any] = token_spec(
+    "Fractal", "Token Creature — Fractal", "0", "0", ["G", "U"], []
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -129,15 +124,11 @@ P2_B29_COUNTER_ENG_CARDS: dict[str, CounterEngineCardSpec] = {
 
 
 def _require_nonneg_int(value: object, label: str) -> int:
-    if type(value) is not int or value < 0:
-        raise GameRuleError(f"{label} must be a nonnegative integer")
-    return value
+    return require_nonneg_int(value, label, error_cls=GameRuleError, noun="a nonnegative integer")
 
 
 def _require_int(value: object, label: str) -> int:
-    if type(value) is not int:
-        raise GameRuleError(f"{label} must be an integer")
-    return value
+    return require_int(value, label, error_cls=GameRuleError)
 
 
 def _empty_pool() -> dict[str, int]:

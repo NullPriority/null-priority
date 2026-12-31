@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from typing import Mapping
 
 from .block_capacity_model import BlockCapacitySpec
-from .continuous_effect_model import (
+from .continuous_effect_values import (
     ContinuousEffectDuration, ContinuousEffectError, ContinuousObjectIdentity,
 )
 from .replacement.immutable import immutable_fingerprint

@@ -7,6 +7,7 @@ import unittest
 from unittest.mock import patch
 
 from common import find_fixture_card, keep_all, load_assets, make_session
+from fake_query_host_support import RowsQueryStub
 from quorune.ability_fragments import ability_fragment_to_dict
 from quorune.activation_cost_modifiers import (
     FixedActivationCostModifierSpec,
@@ -36,7 +37,7 @@ from quorune.continuous_effect_model import (
 from quorune.continuous_effect_state import expire_end_of_turn_continuous_effects
 from quorune.continuous_effects import CharacteristicState, evaluate_continuous_effects
 from quorune.errors import GameRuleError
-from quorune.model import CardInstance, StackItem
+from quorune.model import CardInstance
 from quorune.morph import MORPH_FACE_DOWN_ANNOTATION
 from quorune.object_predicate import ObjectQuerySpec
 from quorune.object_query import ObjectDescription, ObjectQueryResult, object_matches_query
@@ -44,7 +45,7 @@ from quorune.public_characteristic_aggregates import (
     current_creature_power_control,
     greatest_power_creatures,
 )
-from quorune.record import authoritative_state_hash, checkpoint_envelope, replay_record
+from quorune.record import authoritative_state_hash, checkpoint_envelope
 from quorune.rules.activation.query import activation_actor_allowed
 from quorune.rules.casting.blitz import GrantedBlitzPrice, grant_paid_battlefield_blitz
 from quorune.rules.entry_enchantment_setting import (
@@ -79,6 +80,8 @@ from quorune.semantic_runtime.battlefield_blitz import (
 )
 from quorune.zone_transitions import ZoneTransitionOwner
 from common import assert_saved_fixture_replay
+from engine_advance_support import keep_all_and_clear_pending, set_phase_step
+from session_fixture_support import teardown_prepared_rules_cls
 
 
 ALL_IN_GAME_ZONES = (
@@ -92,18 +95,9 @@ ALL_IN_GAME_ZONES = (
 )
 
 
-class _StubChoiceQuery:
+class _StubChoiceQuery(RowsQueryStub):
     def __init__(self, rows: tuple[ObjectQueryResult, ...], active_seats: tuple[str, ...] = ("A", "B", "C", "D")):
-        self._rows = rows
-        self.active_seats = active_seats
-
-    def objects(self, *, zones=(), controller=None):
-        return tuple(
-            row
-            for row in self._rows
-            if (not zones or row.zone in zones)
-            and (controller is None or row.controller == controller)
-        )
+        super().__init__(rows, active_seats=active_seats, return_tuple=True)
 
 
 def _creature_row(
@@ -139,8 +133,7 @@ class RulesB13w2Cr601To611Tests(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
-        cls._prepared_rules_by_players.clear()
-        cls.db.close()
+        teardown_prepared_rules_cls(cls)
 
     def _make_session(self, seed: int, *, players: int = 4):
         session = make_session(
@@ -151,13 +144,8 @@ class RulesB13w2Cr601To611Tests(unittest.TestCase):
             seed=seed,
             prepared_rules_by_players=self._prepared_rules_by_players,
         )
-        keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        engine = keep_all_and_clear_pending(session, keep_all_fn=keep_all)
+        set_phase_step(engine, 'A')
         engine.state.stack.clear()
         engine.state.priority_player = "A"
         engine.state.priority_passes = []

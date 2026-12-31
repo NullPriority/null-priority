@@ -14,13 +14,22 @@ from ..semantic_runtime.draw_library_01_runtime import (
     CLAVILENO_RUNTIME_DEPS,
     ClavilenoGrantIntent,
 )
-from .model import prepare_choice_request
 from .model import (
+    CastOrDeclineChoice,
     ObjectChoice,
+    ReferenceSetChoice,
+    ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    build_auto_prepare_with_source,
+    intent_completion,
+    prepare_choice_request,
+    requested_preparation,
+    shared_bind_continuation_source,
+    shared_unpack_continuation_player_candidates,
 )
 from ..semantic_runtime.draw_library_reverse_river_runtime import (
     DIARY_MINIMUM_EXILED,
@@ -34,10 +43,6 @@ from ..semantic_runtime.draw_library_reverse_river_runtime import (
     DiaryUpkeepCastIntent,
     ReverseThePolarityIntent,
 )
-from .model import (
-    CastOrDeclineChoice,
-    ScalarChoice,
-)
 from ..semantic_runtime.draw_library_03_runtime import (
     NYSSA_CHOOSE_TARGETS_HANDLER_ID,
     NYSSA_CHOOSE_TARGETS_OP,
@@ -48,9 +53,6 @@ from ..semantic_runtime.draw_library_03_runtime import (
     NyssaEnqueueReflexiveIntent,
     NyssaSacrificeArtifactsIntent,
 )
-from .model import (
-    ReferenceSetChoice,
-)
 from ..semantic_runtime.draw_library_05_runtime import (
     MidnightCrusaderShuttleIntent,
     OPTION_GAIN_CONTROL,
@@ -60,15 +62,6 @@ from ..semantic_runtime.draw_library_05_runtime import (
     SHUTTLE_HANDLER_ID,
     SHUTTLE_NAME,
 )
-from .model import (
-    ObjectChoice,
-    ScalarChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
-)
-from .model import automatic_preparation, intent_completion, requested_preparation
 from ..semantic_runtime.draw_library_emergent_exponential_runtime import (
     EMERGENT_SEQUENCE_CAPABILITY,
     EMERGENT_SEQUENCE_HANDLER_ID,
@@ -83,7 +76,10 @@ from ..semantic_runtime.draw_library_emergent_exponential_runtime import (
     _legal_basic_land_library_refs,
     _legal_creature_battlefield_refs,
 )
-from .semantic_choice_helpers_01 import shared_extract_single_ref_da9b516e as _extract_single_ref
+from .response_extraction import (
+    shared_extract_flat_single_ref_or_empty,
+    shared_extract_single_ref_da9b516e as _extract_single_ref,
+)
 from ..semantic_runtime.draw_library_graven_karfell_runtime import (
     GRAVEN_LORE_CAPABILITY,
     GRAVEN_LORE_HANDLER_ID,
@@ -91,7 +87,6 @@ from ..semantic_runtime.draw_library_graven_karfell_runtime import (
     GRAVEN_LORE_OP,
     KARFELL_HARBINGER_CAPABILITY,
     KARFELL_HARBINGER_HANDLER_ID,
-    KARFELL_HARBINGER_NAME,
     KARFELL_HARBINGER_OP,
     GravenLoreResolveIntent,
     KarfellHarbingerManaIntent,
@@ -200,9 +195,7 @@ class ClavilenoAttackChoiceHandler:
         response: Mapping[str, Any],
         query: Any,
     ) -> SemanticChoiceCompletion:
-        effect = continuation.effect
-        player = effect.get("player")
-        candidates = effect.get("_candidates")
+        effect, player, candidates = shared_unpack_continuation_player_candidates(continuation)
         if (
             type(player) is not str
             or player not in query.active_seats
@@ -815,20 +808,10 @@ P2_B2_37_CHOICE_HANDLERS = (
 
 # === p2_b7_10_choices ===
 def _extract_optional_single_ref(response: Any, field_name: str) -> str | None:
-    if response is None or response == "" or response == [] or response == ():
-        return None
-    if isinstance(response, Mapping):
-        for key in (field_name, "selected_ref", "target_ref", "ref", "value", "choice"):
-            if key in response:
-                val = response[key]
-                if val is None or val == "" or val == [] or val == ():
-                    return None
-                if isinstance(val, str):
-                    return val
-                if isinstance(val, (list, tuple)) and len(val) == 1 and isinstance(val[0], str):
-                    return val[0]
-        return None
-    return _extract_single_ref(response, field_name)
+    return shared_extract_flat_single_ref_or_empty(
+        response, field_name, ("selected_ref", "target_ref", "ref", "value", "choice"),
+        allow_empty=True, empty_value=None, return_empty_on_miss=True,
+    )
 
 
 def _resolve_x_value(item: Any, effect: Mapping[str, Any]) -> int:
@@ -996,7 +979,7 @@ P2_B7_10_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 
 # === p2_b7_12_choices ===
-from .semantic_choice_helpers_01 import shared_extract_string_ref_tuple as _extract_ref_tuple
+from .response_ref_lists import shared_extract_string_ref_tuple as _extract_ref_tuple
 from .model import capability_choice_context
 from .model import choice_source_binding
 
@@ -1019,9 +1002,7 @@ class GravenLoreChoiceHandler:
         scry_count = _resolve_snow_mana_spent(effect, item)
         legal_refs = _top_library_refs(host_or_query, controller, scry_count)
         if not legal_refs:
-            cont = dict(effect)
-            cont["controller"] = controller
-            cont["source_ref"] = source_ref
+            cont = shared_bind_continuation_source(effect, controller, source_ref)
             cont["snow_mana_spent"] = scry_count
             return automatic_preparation(
                 reason="no_cards_to_scry",
@@ -1049,9 +1030,7 @@ class GravenLoreChoiceHandler:
                 }
             ),
         )
-        cont = dict(effect)
-        cont["controller"] = controller
-        cont["source_ref"] = source_ref
+        cont = shared_bind_continuation_source(effect, controller, source_ref)
         cont["snow_mana_spent"] = scry_count
         return SemanticChoicePreparation(
             request=request,
@@ -1110,27 +1089,8 @@ class KarfellHarbingerChoiceHandler:
     rule_references: tuple[str, ...] = ("CR 106.6", "CR 602.2", "CR 605.1", "CR 702.143")
     capability_dependencies: tuple[str, ...] = (KARFELL_HARBINGER_CAPABILITY,)
 
-    def prepare(
-        self,
-        host_or_query: Any,
-        item: Any,
-        effect: Mapping[str, Any],
-    ) -> SemanticChoicePreparation:
-        controller, source_ref = choice_source_binding(effect, item)
-        source_object_id = str(
-            effect.get("source_object_id")
-            or getattr(item, "source_object_id", "")
-            or ""
-        )
-        cont = dict(effect)
-        cont["controller"] = controller
-        cont["source_ref"] = source_ref
-        if source_object_id:
-            cont["source_object_id"] = source_object_id
-        return automatic_preparation(
-            reason="mana_ability_auto_resolve",
-            continuation_effect=FrozenMap(cont),
-        )
+    def prepare(self, host_or_query: Any, item: Any, effect: Mapping[str, Any]) -> SemanticChoicePreparation:
+        return build_auto_prepare_with_source(effect, item, reason="mana_ability_auto_resolve")
 
     def complete(
         self,

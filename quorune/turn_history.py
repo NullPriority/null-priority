@@ -48,6 +48,7 @@ def reset_turn_history(history: TurnHistory, turn_sequence: int) -> TurnHistory:
         exert_occurrence_history_version=history.exert_occurrence_history_version,
         equip_activation_history_version=history.equip_activation_history_version,
         crew_history_version=history.crew_history_version,
+        cycling_history_version=history.cycling_history_version,
         loyalty_permission_history_version=history.loyalty_permission_history_version,
     )
 
@@ -56,7 +57,8 @@ def record_begun_combat_phase(state) -> None:
     history = state.turn_history
     if history is None or history.combat_phase_history_version is None:
         return
-    from _quorune_rules_native import native_next_combat_phase_count
+    from .native_rules import native
+    native_next_combat_phase_count = native.native_next_combat_phase_count
 
     if history.turn_sequence != state.turn_sequence:
         raise ValueError("Combat phase history does not match the active turn")

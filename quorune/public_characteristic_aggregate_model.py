@@ -48,6 +48,13 @@ class PublicCharacteristicAggregateSpec:
             return
         if self.minimum_value is not None:
             raise ValueError("This public stat aggregate does not support a minimum value")
+        if type(self.schema_version) is int and self.schema_version == 7:
+            if (self.characteristic not in ("power", "power_or_toughness")
+                    or (self.reduction, self.controller_relation, self.query) != (
+                        "maximum", "source_controller", CONTROLLED_CREATURES_POWER_QUERY,
+                    )):
+                raise ValueError("Other creature growth requires the exact controlled battlefield maximum")
+            return
         if type(self.schema_version) is int and self.schema_version == 6:
             from .creature_subtypes import canonical_creature_subtype
 
@@ -94,7 +101,7 @@ class PublicCharacteristicAggregateSpec:
 
     @property
     def excludes_source(self) -> bool:
-        return self.schema_version in (3, 5)
+        return self.schema_version in (3, 5, 7)
 
     @property
     def capability_dependencies(self) -> tuple[str, ...]:

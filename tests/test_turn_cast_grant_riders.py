@@ -249,9 +249,7 @@ class TurnCastRiderTests(unittest.TestCase):
             self.private_replay(s,private)
 
     def test_verified_rider_withdrawal_and_fresh_marking_omissions_reject(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from capability_evidence_support import build_verified_capability_registry
         baseline=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         decl=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         from quorune import zone_object_state as owner
@@ -259,8 +257,7 @@ class TurnCastRiderTests(unittest.TestCase):
                 (NAMES[1],TAPPED,'test_edgar_normal_hand_and_granted_casts_have_distinct_entry_states')):
             raw=deepcopy(baseline);next(c for c in raw['capabilities'] if c['id']==capability).update(status='blocked',
                 blockers=['withdrawn conditional casting consequence'],dependency_fail_closed_status='not_run')
-            registry=CapabilityRegistry(raw);index=build_index(registry_value=raw,declaration_source=decl,discovered_test_ids=set(discover_tests(ROOT).values()))
-            registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+            registry = build_verified_capability_registry(raw, declaration_source=decl)
             ir=compile_oracle_card(self.db.lookup(name),capability_registry=registry,capability_profile='commander_review')
             blockers=[b for r in ir.material_residuals for b in r.blockers]
             self.assertTrue(any('status:'+capability+':blocked' in b for b in blockers),blockers)

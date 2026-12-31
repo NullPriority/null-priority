@@ -21,6 +21,9 @@ from typing import Any
 
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
 from quorune.model import CardInstance, StackItem
+from tests.engine_card_fixture_support import build_card_instance
+from fake_query_host_support import RecordingCardHost
+from stub_state_support import StubTurnState as FakeGameState
 from quorune.semantic_choices.empires_scaled_burn_and_soldier_token_swarm import (
     EMPIRES_SCALED_BURN_AND_SOLDIER_TOKEN_SWARM_CHOICE_HANDLERS,
     ScepterOfEmpiresBurnChoiceHandler,
@@ -56,6 +59,7 @@ from quorune.semantic_runtime.empires_scaled_burn_and_soldier_token_swarm import
     execute_empires_scaled_burn_and_soldier_token_swarm_intent,
     legal_scepter_targets,
 )
+from stack_item_support import make_stack_item
 
 
 @dataclass
@@ -96,16 +100,7 @@ class FakePlayerState:
     stats: dict[str, Any] = field(default_factory=dict)
 
 
-@dataclass
-class FakeGameState:
-    players: dict[str, FakePlayerState]
-    cards: dict[str, CardInstance] = field(default_factory=dict)
-    annotations: list[dict[str, Any]] = field(default_factory=list)
-    turn_order: tuple[str, ...] = ("p1", "p2")
-    turn_sequence: int = 1
-
-
-class FakeHost:
+class FakeHost(RecordingCardHost):
     def __init__(
         self,
         state: FakeGameState,
@@ -113,12 +108,14 @@ class FakeHost:
         type_overrides: dict[str, str] | None = None,
         name_overrides: dict[str, str] | None = None,
     ) -> None:
-        self.state = state
-        self.card_db = card_db or FakeCardDB()
+        super().__init__(
+            state,
+            card_db=card_db or FakeCardDB(),
+            active_seats=state.turn_order,
+            log_mode="dict",
+        )
         self.type_overrides: dict[str, str] = dict(type_overrides or {})
         self.name_overrides: dict[str, str] = dict(name_overrides or {})
-        self.logs: list[dict[str, Any]] = []
-        self.active_seats = tuple(state.turn_order)
 
     def _effective_card_data(self, card: CardInstance) -> dict[str, Any]:
         rec = self.card_db.lookup(card.printed_name)
@@ -135,16 +132,6 @@ class FakeHost:
             "colors": rec.colors if rec else (),
         }
 
-    def _log(self, actor: str, code: str, summary: str, details: dict[str, Any]) -> None:
-        self.logs.append(
-            {
-                "actor": actor,
-                "code": code,
-                "summary": summary,
-                "details": dict(details),
-            }
-        )
-
 
 def _make_card(
     ref: str,
@@ -157,16 +144,9 @@ def _make_card(
     phased_out: bool = False,
     counters: dict[str, int] | None = None,
 ) -> CardInstance:
-    return CardInstance(
-        object_id=ref,
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=name,
-        owner=owner,
-        controller=controller or owner,
-        zone=zone,
-        phased_out=phased_out,
-        counters=dict(counters or {}),
+    return build_card_instance(
+        ref, ref, oracle_id, name, owner,
+        controller=controller, zone=zone, phased_out=phased_out, counters=counters or {},
     )
 
 
@@ -176,7 +156,7 @@ def _make_stack_item(
     source_ref: str,
     targets: tuple[str, ...] = (),
 ) -> StackItem:
-    return StackItem(
+    return make_stack_item(
         stack_id=stack_id,
         ref=stack_id,
         kind="ability",
@@ -231,7 +211,7 @@ def _build_env(
         }
     )
     players = {seat: FakePlayerState(seat=seat, life=20) for seat in seats}
-    state = FakeGameState(players=players, turn_order=seats, turn_sequence=3)
+    state = FakeGameState(players=players, cards={}, turn_order=seats, turn_sequence=3)
     host = FakeHost(state, card_db=db)
     return host, state, db
 

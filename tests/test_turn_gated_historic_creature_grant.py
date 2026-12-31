@@ -6,7 +6,6 @@ import json
 import unittest
 from unittest.mock import patch
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
@@ -14,8 +13,8 @@ from quorune.object_predicate import ObjectQueryError, ObjectQuerySpec
 from quorune.object_query import ObjectQueryResult, object_matches_query
 from quorune.object_query_union import RECEIVER_UNION_CAPABILITY, historic_creature_receiver_query
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
 from test_controller_creature_keyword_absence import register_card
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 NAME = "Bayek of Siwa"
@@ -111,9 +110,7 @@ class TurnGatedHistoricCreatureGrantTests(InheritedNativeFixture, unittest.TestC
         turn_up = f"turn-face-up:{current.ref}"
         self.assertIn(turn_up, {row["id"] for row in rows})
         command = {"action_id": turn_up, "pay": "auto"}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:B", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
         result = scenario.accepted_action(self, game.act, "pilot:A", command)
         current = game.state.cards[bayek.object_id]
         self.assertEqual((False, incarnation), (current.face_down, current.logical_object_id))

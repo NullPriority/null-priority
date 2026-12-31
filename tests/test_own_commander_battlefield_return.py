@@ -20,6 +20,7 @@ from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.owned_commander_battlefield_return import CAPABILITY
 from quorune.rules.commander_return_choice import COMMANDER_BATTLEFIELD_ENTRY_CAPABILITY, COMMANDER_RETURN_FIELD
 from scripts.build_test_database import build_fixture_database
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 CARD = "Sanctum of Eternity"
@@ -247,9 +248,7 @@ class OwnCommanderBattlefieldReturnTests(InheritedNativeFixture, unittest.TestCa
                 options = game.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
                 chosen = next(option for option in options if bool(option.get("decline")) is decline)
                 command = {"action_id": "choose", "replacement": chosen["id"]}
-                before = authoritative_state_hash(game.state)
-                self.assertFalse(game.act("pilot:B", command).ok)
-                self.assertEqual(before, authoritative_state_hash(game.state))
+                assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
                 accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
                 self.assertIsNone(self.resolve(game))
                 arrived = game.state.cards[owned.object_id]

@@ -83,6 +83,9 @@ class ExtinguisherBattleshipTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual("exact", ir.status)
         trigger, = (node for node in ir.faces[0].nodes if node.kind == "triggered_ability")
         self.assertEqual(("destroy", "damage_fixed_set"), tuple(effect["op"] for effect in trigger.effects))
+        self.assertIn("resolution.effect_sequence.fixed_clauses", trigger.capability_dependencies)
+        self.assertIn("permanent.destroy.effect", trigger.capability_dependencies)
+        self.assertIn("damage.batch.fixed_set", trigger.capability_dependencies)
         self.assertEqual(("$source", 4, ("creature",)),
                          (trigger.effects[1]["source"], trigger.effects[1]["amount"],
                           tuple(trigger.effects[1]["groups"][0]["query"]["types_all"])))

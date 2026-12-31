@@ -7,12 +7,14 @@ import uuid
 from pathlib import Path
 
 from common import keep_all, load_assets, make_session
+from quorune.combat_relationship_state import AttackDeclarationAssignment, commit_attack_declaration, current_attacker
 from quorune.engine import CommanderEngine
-from quorune.model import DelayedTrigger, StackItem
+from quorune.model import CombatState, DelayedTrigger, StackItem
 from quorune.record import checkpoint_envelope, replay_record
 from quorune.semantics import SemanticProgram
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from card_setup_support import find_owned_printed_card
 
 
 class SemanticChoiceCharacterizationTests(unittest.TestCase):
@@ -39,11 +41,7 @@ class SemanticChoiceCharacterizationTests(unittest.TestCase):
 
     @staticmethod
     def _card(engine, seat: str, name: str):
-        return next(
-            card
-            for card in engine.state.cards.values()
-            if card.owner == seat and card.printed_name == name
-        )
+        return find_owned_printed_card(engine, seat, name)
 
     def _begin_choice(
         self,
@@ -101,6 +99,139 @@ class SemanticChoiceCharacterizationTests(unittest.TestCase):
         session.decisions.clear()
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         return card, item
+
+    def _automatic_attack_trigger(self):
+        from quorune.semantic_runtime.combat_triggers_vigor_agrus_runtime import AGRUS_KOS_OP
+        from quorune.semantic_runtime.executor import prepare_stack_resolution_effect
+        from quorune.semantic_choices.defaults import default_semantic_choice_registry
+        from quorune.turn_step_owner import TURN_STEPS
+
+        session = self._session(68030)
+        engine = session.engine
+        state = session.state
+        state.active_player = "A"
+        state.phase, state.step = "combat", "declare_attackers"
+        state.phase_index = TURN_STEPS.index((state.phase, state.step))
+        state.combat = CombatState(attackers_declared=True, had_attacking_creature=True, defending_players=["B"])
+        cards = []
+        for name, colors in (("Soldier", "RW"), ("Goblin", "R"), ("Cat", "W"), ("Elf", "G"), ("Fox", "R")):
+            ref, = engine.create_token("A", name=name, characteristics={
+                "type_line": "Token Creature — " + name, "colors": list(colors), "power": "3", "toughness": "3",
+            })
+            card = engine._resolve_object("A", ref)
+            card.acquired_control_turn_count = -1
+            cards.append(card)
+        assignments = tuple(AttackDeclarationAssignment(card.object_id, "B", "player", "B") for card in cards[:-1])
+        self.assertEqual(assignments, commit_attack_declaration(
+            state.combat, state.cards, controller="A", assignments=assignments, capture_declared_players=True,
+        ))
+        self.assertEqual([True] * 4 + [False], [current_attacker(state.combat, card) for card in cards])
+        source = cards[0]
+        program = SemanticProgram(
+            key="test:automatic-attack-trigger", label="Automatic attacker bonus", event="creature.attacks",
+            active_zone="battlefield", ability_id="trigger:front:n1",
+            effects=[{"op": AGRUS_KOS_OP, "p2_b7_39_version": 1, "player": "$controller"}],
+        )
+        engine.semantics.put(program)
+        item = StackItem(
+            stack_id="attack-trigger", ref="S-attack-trigger", kind="triggered_ability",
+            controller="A", label=program.label, source_object_id=source.object_id, semantic_key=program.key,
+            visibility=list(engine.seats), context={"event": program.event, "source_logical_object_id": source.logical_object_id},
+        )
+        session.state.stack.append(item)
+        effect = prepare_stack_resolution_effect(engine, item, program.effects[0])
+        context = engine._semantic_choice_context(item, "A", effect)
+        handler = default_semantic_choice_registry().handler_for_operation(AGRUS_KOS_OP)
+        return session, cards, program, item, effect, context, handler
+
+    def test_automatic_attack_trigger_prepares_one_typed_intent_and_never_prompts(self):
+        from quorune.record import authoritative_state_hash
+        from quorune.semantic_choices.model import SemanticChoiceError
+        from quorune.semantic_runtime.combat_triggers_vigor_agrus_runtime import AgrusKosAttackPumpIntent
+
+        session, cards, _, item, effect, context, handler = self._automatic_attack_trigger()
+        source = cards[0]
+        self.assertEqual((item.ref, source.ref), (effect["source_ref"], context.source_ref))
+        before = authoritative_state_hash(session.state)
+        for ref in (item.ref, source.ref):
+            with self.subTest(source_ref=ref):
+                bound = {**effect, "source_ref": ref}
+                prepared = handler.prepare(bound, context)
+                self.assertIsNone(prepared.request)
+                self.assertIsNotNone(prepared.auto_continue)
+                self.assertFalse(prepared.auto_continue.prepend_effects)
+                self.assertEqual(bound, dict(prepared.continuation_effect))
+                intent, = prepared.preparation_intents
+                self.assertIsInstance(intent, AgrusKosAttackPumpIntent)
+                self.assertEqual(("A", item.ref, source.ref, source.object_id, source.logical_object_id),
+                                 (intent.controller, intent.stack_ref, intent.source_ref,
+                                  intent.source_object_id, intent.source_logical_object_id))
+        for response in ({}, {"choice": "accept"}, None):
+            with self.subTest(response=response), self.assertRaises(SemanticChoiceError):
+                handler.complete(object(), response, context.query)
+        self.assertEqual(before, authoritative_state_hash(session.state))
+
+    def test_automatic_attack_trigger_rejects_wrong_descriptor_controller_and_source(self):
+        from dataclasses import replace
+        from quorune.record import authoritative_state_hash
+        from quorune.semantic_choices.model import SemanticChoiceError
+
+        session, _, _, _, effect, context, handler = self._automatic_attack_trigger()
+        before = authoritative_state_hash(session.state)
+        for changes in ({"op": "draw"}, {"p2_b7_39_version": True}, {"p2_b7_39_version": 2},
+                        {"p2_b7_39_version": "1"}, {"player": "B"}, {"controller": "B"},
+                        {"source_ref": "different"}, {"source_object_id": "different"}, {"power": 5}):
+            with self.subTest(effect=changes), self.assertRaises(SemanticChoiceError):
+                handler.prepare({**effect, **changes}, context)
+        for missing in effect:
+            with self.subTest(missing=missing), self.assertRaises(SemanticChoiceError):
+                handler.prepare({key: value for key, value in effect.items() if key != missing}, context)
+        query = context.query
+        stack, = query.stack_rows
+        for changes in (
+            {"actor": "B"}, {"stack_controller": "B"}, {"stack_ref": "different"},
+            {"source_ref": "different"}, {"source_object_id": "different"},
+            {"source_logical_object_id": "different"}, {"semantic_program_id": "other"},
+            {"query": replace(query, active_order=("B",), target_chooser="B")},
+            {"query": replace(query, resolution_source=None)},
+            {"query": replace(query, stack_rows=())}, {"query": replace(query, stack_rows=(stack, stack))},
+            {"query": replace(query, stack_rows=(replace(stack, kind="spell"),))},
+            {"query": replace(query, stack_rows=(replace(stack, controller="B"),))},
+        ):
+            with self.subTest(field=next(iter(changes))), self.assertRaises(SemanticChoiceError):
+                handler.prepare(effect, replace(context, **changes))
+        self.assertEqual(before, authoritative_state_hash(session.state))
+
+    def test_automatic_attack_trigger_applies_both_color_sets_once_and_locks_until_cleanup(self):
+        from quorune.continuous_effect_state import expire_end_of_turn_continuous_effects
+
+        session, cards, program, item, _, _, _ = self._automatic_attack_trigger()
+        engine = session.engine
+
+        def stats():
+            return [tuple(engine._numeric_stat(card.object_id, stat) for stat in ("power", "toughness"))
+                    for card in cards]
+
+        self.assertEqual([(3, 3)] * 5, stats())
+        engine._begin_resolve_item(item, program.effects, program.destination, note="automatic attack trigger")
+        self.assertFalse(session.state.stack)
+        self.assertIsNone(session.state.pending_decision)
+        expected = [(5, 5), (5, 3), (3, 5), (3, 3), (3, 3)]
+        self.assertEqual(expected, stats())
+        combat = session.state.combat
+        self.assertEqual([True] * 4 + [False], [current_attacker(combat, card) for card in cards])
+        source, *_, late = cards
+        self.assertTrue(engine._remove_object_from_combat(source, reason="lost attacker role"))
+        joining = AttackDeclarationAssignment(late.object_id, "B", "player", "B")
+        self.assertEqual((joining,), commit_attack_declaration(
+            combat, session.state.cards, controller="A", assignments=(joining,), preserve_bands=True,
+        ))
+        self.assertEqual([False] + [True] * 4, [current_attacker(combat, card) for card in cards])
+        self.assertEqual(expected, stats())
+        expire_end_of_turn_continuous_effects(session.state)
+        self.assertEqual([(3, 3)] * 5, stats())
+        for card in cards:
+            self.assertFalse({"power_mod", "toughness_mod", "temporary_modifiers"}.intersection(card.annotations))
 
     def test_scalar_mana_choice_preserves_action_shape_and_replays(self):
         session = self._session()

@@ -13,9 +13,8 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, StackItem
+from quorune.model import CardInstance, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import AutoContinue, SemanticChoiceError
@@ -38,6 +37,8 @@ from quorune.semantic_runtime.reanimate_graveyard_01_runtime import (
     trap_trespassers_recorded_ballots,
 )
 from tests.common import resolve_pinned_card_db
+from session_fixture_support import create_uniform_commander_engine
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card, seat_for_zone
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b3_18.json"
@@ -51,18 +52,15 @@ def _make_engine(
     seed: int = 7801,
 ) -> CommanderEngine:
     db = CardDatabase(resolve_pinned_card_db())
-    deck = DeckDefinition(
-        "P2 SB78 Test",
-        [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Swamp", 40)],
-        ["Isamaru, Hound of Konda"],
+    return create_uniform_commander_engine(
+        db,
+        deck_name="P2 SB78 Test",
+        fillers=[("Swamp", 40)],
+        seats=seats,
+        seed=seed,
+        game_id=game_id,
+        starting_life=40,
     )
-    decks = {seat: deck for seat in seats}
-    engine = CommanderEngine.create(db, decks, first_player=seats[0], config=GameConfig(seed=seed))
-    engine.state.game_id = game_id
-    for seat in seats:
-        player = engine.state.players[seat]
-        player.life = 40
-    return engine
 
 
 def _spawn_card(
@@ -75,23 +73,17 @@ def _spawn_card(
     ref: str,
 ) -> CardInstance:
     record = engine.card_db.lookup(name)
-    ctrl = controller or owner
-    oid = f"obj-{ref}"
-    card = CardInstance(
-        object_id=oid,
+    target = getattr(engine, "state", engine)
+    card = _build_card_instance(
+        object_id=f"obj-{ref}",
         ref=ref,
         oracle_id=record.oracle_id,
         printed_name=record.name,
         owner=owner,
-        controller=ctrl,
+        controller=controller,
         zone=zone,
     )
-    engine.state.cards[oid] = card
-    if zone == "battlefield":
-        engine.state.players[ctrl].zones["battlefield"].append(oid)
-    else:
-        engine.state.players[owner].zones[zone].append(oid)
-    return card
+    return place_zone_card(target, card, seat=seat_for_zone(card.owner, card.controller, card.zone, "bf_controller"), strict=True)
 
 
 def _make_fake_query(engine: CommanderEngine, seats: tuple[str, ...]):

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
-from ..continuous_effect_state import ResolutionEffectSource
+from .scope_store_common import resolving_stack_item
 from ..counter_snapshot import permanent_counter_snapshot
 from ..entry_counter_model import EffectEntryCounter
 from ..errors import GameRuleError
@@ -150,8 +150,7 @@ def _return_arrivals(host, item, source, effect, count, arrivals, reason):
 def apply_revival_return(host, effect, *, actor, reason):
     try:
         count, arrivals = validate_resolved_revival_return(effect)
-        source = ResolutionEffectSource.from_effect(effect)
-        item = next((row for row in host.state.stack if row.ref == source.stack_ref), None)
+        source, item = resolving_stack_item(host, effect)
         if (item is None or item.kind != "triggered_ability" or item.controller != actor
                 or item.context.get("currently_resolving") is not True
                 or not item.source_object_id or not item.context.get("source_logical_object_id")):

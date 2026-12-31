@@ -18,6 +18,7 @@ from scripts.shard_result_validation import (
     validate_result_document,
 )
 from scripts.test_shards import load_manifest, validate_partition
+from scripts.verify_ci_needs import validate_expected_dependency_results
 
 
 class WindowsCertificationError(ValueError):
@@ -40,20 +41,11 @@ def validate_dependencies(needs: Mapping, *, full: bool, package_required: bool 
     }
     if full or "windows_full" in needs:
         expected["windows_full"] = "success" if full else "skipped"
-    failures = {}
-    for name, result in expected.items():
-        details = needs.get(name)
-        actual = details.get("result") if isinstance(details, Mapping) else None
-        if actual != result:
-            failures[name] = {"expected": result, "actual": actual}
-    unexpected = sorted(set(needs) - set(expected))
-    if failures or unexpected:
-        raise WindowsCertificationError(
-            json.dumps(
-                {"dependency_failures": failures, "unexpected": unexpected},
-                sort_keys=True,
-            )
-        )
+    validate_expected_dependency_results(
+        needs,
+        expected,
+        error_type=WindowsCertificationError,
+    )
 
 
 def validate_results(directory: Path, *, full: bool) -> dict:

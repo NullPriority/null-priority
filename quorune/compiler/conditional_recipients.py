@@ -10,6 +10,7 @@ from ..conditional_recipient_model import ConditionalRecipientSpec, CONDITIONAL_
 from .continuous_templates import _conditional_target
 from .public_state_queries import fixed_public_state_parts
 from .static_runtime_nodes import runtime_handler_node
+from .descriptor_template_common import descriptor_envelope
 
 
 def conditional_recipient_template(text: str, *, source_name: str):
@@ -45,9 +46,7 @@ def conditional_recipient_template(text: str, *, source_name: str):
     compiled = [_conditional_target(part, source_name=source_name) for part in parts]
     if any(value is None for value in compiled):
         return None
-    handlers = tuple({'handler_id': 'continuous.characteristics.fixed-public-state.v1', 'schema_version': 1,
-        'event': 'characteristics.evaluate', 'source_condition': condition.to_dict(),
-        'target': dict(target), 'modifier': dict(modifier), 'recipient': ConditionalRecipientSpec(role).to_dict()}
+    handlers = tuple(descriptor_envelope('continuous.characteristics.fixed-public-state.v1', 'characteristics.evaluate', source_condition=condition.to_dict(), target=dict(target), modifier=dict(modifier), recipient=ConditionalRecipientSpec(role).to_dict())
         for (target, modifier, _caps), role in zip(compiled, roles))
     caps = {CONDITIONAL_RECIPIENT_CAPABILITY, 'continuous.characteristics.fixed_public_state',
         *(cap for _target, _modifier, dependencies in compiled for cap in dependencies)}

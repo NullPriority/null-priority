@@ -17,6 +17,7 @@ from ..rules.hand_inspection import (
     selected_hand_reveal_discard_effect,
 )
 from ..object_predicate import ObjectQuerySpec
+from .direct_target import _split_direct_or_terms as _terms
 from .life_templates import fixed_life_effect_template
 from .scry_templates import fixed_scry_effect_template
 
@@ -49,14 +50,6 @@ _COLORS = {
     "red": "R",
     "green": "G",
 }
-
-
-def _terms(value: str) -> tuple[str, ...]:
-    return tuple(
-        term.strip()
-        for term in re.split(r",\s*(?:or\s+)?|\s+or\s+", value)
-        if term.strip()
-    )
 
 
 def _quality_predicate(value: str) -> HandCardPredicateSpec | None:

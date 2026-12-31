@@ -2,7 +2,7 @@ from __future__ import annotations
 
 """Adapt native terrain-animation grammar to existing query and effect owners."""
 
-import _quorune_rules_native as _native
+from ..native_rules import native as _native
 
 from ..earthbend_model import EARTHBEND_MECHANIC
 from ..query_effect_amount_model import PublicQueryAmountSpec
@@ -10,17 +10,13 @@ from . import regex_working_set as re
 from .direct_target import direct_permanent_target_spec
 from .fixed_numbers import FIXED_COUNT_PATTERN, fixed_number
 from .live_battlefield_quantities import resolution_quantity
+from .procedure_variants import _regex_compile
 
 
 EARTHBEND_GROUP_TARGETS = _native.EARTHBEND_GROUP_TARGETS
 
 
-def _regex_compile(pattern, flags):
-    return re.compile(pattern, flags)
-
-
-def _regex_escape(text):
-    return re.escape(text)
+from .regex_working_set import escape as _regex_escape
 
 
 def _fixed_library_search_effect_template(text):

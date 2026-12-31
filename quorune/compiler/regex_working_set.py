@@ -8,7 +8,7 @@ from re import (
     split, sub, subn,
 )
 
-import _quorune_rules_native as _native
+from ..native_rules import native as _native
 
 _ActiveRefPrefilter = _native.ActiveRefPrefilter
 _RegexPrefilter = _native.RegexPrefilter

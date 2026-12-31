@@ -4,13 +4,12 @@ from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
-from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
 
-from common import reset_rules_fixture_session_with_empty_stack
-from common import ROOT, keep_all, make_session, load_fixture_decks
+from engine_card_fixture_support import place_zone_card
+from common import ROOT, load_fixture_decks
 from quorune.carddb import CardDatabase
 from quorune.model import CardInstance, StackItem
 from quorune.oracle_ir import compile_oracle_card, generated_programs
@@ -18,7 +17,6 @@ from quorune.projection import StateProjector
 from quorune.record import (
     authoritative_state_hash,
     checkpoint_envelope,
-    replay_record,
 )
 from quorune.rules.capabilities import (
     CapabilityRegistry,
@@ -46,27 +44,23 @@ from quorune.semantic_runtime.zone_replacements import (
     capture_zone_change_replacement_snapshot,
     prepare_zone_change_replacement_snapshot,
 )
-from scripts.build_test_database import build_fixture_database
+from fixture_db_support import build_fixture_card_database
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from stack_item_support import make_rules_fixture_session
+from engine_advance_support import (
+    enter_main_grant_and_reset_checkpoint,
+    enter_precombat_main_priority,
+    reset_session_checkpoint_and_logs,
+    set_phase_step,
+)
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
 
 
 def focused_database(directory: str) -> CardDatabase:
-    database = Path(directory) / "sunburst.sqlite3"
-    build_fixture_database(
-        [
-            ROOT / "tests" / "fixtures" / "scryfall-exact-lists.json",
-            ROOT / "tests" / "fixtures" / "counter-replacement-cards.json",
-            ROOT / "tests" / "fixtures" / "sunburst-cards.json",
-            ROOT / "tests" / "fixtures" / "casting-payment-keywords-cards.json",
-            ROOT / "tests" / "fixtures" / "kicker-rules-cards.json",
-        ],
-        database,
-    )
-    return CardDatabase(database)
+    return build_fixture_card_database(directory, "sunburst.sqlite3", ('scryfall-exact-lists.json', 'counter-replacement-cards.json', 'sunburst-cards.json', 'casting-payment-keywords-cards.json', 'kicker-rules-cards.json'))
 
 
 class SunburstCompilerAndModelTests(unittest.TestCase):
@@ -529,16 +523,9 @@ class SunburstRuntimeTests(unittest.TestCase):
     tearDownClass = native_database_teardown()
 
     def session(self, seed: int, *, players: int = 2):
-        session = make_session(
-            self.db,
-            self.mishra,
-            self.zimone,
-            players=players,
-            seed=seed,
-            auto_pass_empty=False,
+        return make_rules_fixture_session(
+            self.db, self.mishra, self.zimone, players=players, seed=seed, reset_mode="empty_stack",
         )
-        keep_all(session)
-        return reset_rules_fixture_session_with_empty_stack(session)
 
     def add_card(
         self,
@@ -566,10 +553,7 @@ class SunburstRuntimeTests(unittest.TestCase):
             known_to=list(engine.seats),
             revealed_to=list(engine.seats),
         )
-        engine.state.cards[card.object_id] = card
-        if zone in engine.state.players[seat].zones:
-            engine.state.players[seat].zones[zone].append(card.object_id)
-        return card
+        return place_zone_card(engine.state, card, seat=seat, if_present=True)
 
     def register_sunburst(self, engine, card: CardInstance):
         programs = [
@@ -602,9 +586,7 @@ class SunburstRuntimeTests(unittest.TestCase):
             pool[color] = 0
         for color, amount in mana.items():
             pool[color] = amount
-        engine.state.active_player = seat
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, seat)
         engine.state.priority_player = seat
         engine.state.priority_passes = []
         command = {"card": card.ref, "pay": "auto"}
@@ -758,14 +740,7 @@ class SunburstRuntimeTests(unittest.TestCase):
             default_destination="battlefield", visibility=list(engine.seats),
             mana_colors_spent=("W", "U"),
         ))
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
-        engine._grant_priority("A")
-        engine._issue_priority("A")
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        enter_main_grant_and_reset_checkpoint(session, 'A', checkpoint_fn=checkpoint_envelope)
         with self.provisional_modular_entry(card):
             for _ in range(8):
                 if engine.state.cards[card.object_id].zone != "stack":
@@ -1008,11 +983,7 @@ class SunburstRuntimeTests(unittest.TestCase):
         )
         self.assertEqual("C", sunburst_effect.operations[0].placing_player)
 
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
-        engine._grant_priority("A")
-        engine._issue_priority("A")
+        enter_precombat_main_priority(engine, 'A')
         projected = {
             seat: json.dumps(
                 StateProjector(self.db, engine.state)._snapshot(f"pilot:{seat}"),
@@ -1027,9 +998,7 @@ class SunburstRuntimeTests(unittest.TestCase):
                     all(object_id not in projected[other] for object_id in hidden_ids)
                 )
 
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         for _ in range(8):
             if card.zone != "stack":
                 break

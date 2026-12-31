@@ -46,25 +46,16 @@ from quorune.semantic_runtime.fixed_target_set_handlers import (
 )
 from quorune.targets import TargetGroup
 from scripts.build_test_database import build_fixture_database
+from fixture_db_support import build_fixture_card_database, attach_fixture_db_deck
 from native_database_fixture import native_database_teardown
+from engine_advance_support import start_precombat_main
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
 
 
 def focused_card_database(directory: str) -> CardDatabase:
-    database = Path(directory) / "fixed-homogeneous-target-sets.sqlite3"
-    build_fixture_database(
-        [
-            ROOT / "tests" / "fixtures" / "scryfall-exact-lists.json",
-            ROOT
-            / "tests"
-            / "fixtures"
-            / "fixed-homogeneous-target-set-cards.json",
-        ],
-        database,
-    )
-    return CardDatabase(database)
+    return build_fixture_card_database(directory, "fixed-homogeneous-target-sets.sqlite3", ('scryfall-exact-lists.json', 'fixed-homogeneous-target-set-cards.json'))
 
 
 class FixedHomogeneousTargetSetCompilerTests(unittest.TestCase):
@@ -489,10 +480,7 @@ class FixedHomogeneousTargetSetRuntimeTests(unittest.TestCase):
         source = self.card(engine, "A", name=name)
         engine.move_card(source.object_id, "hand", log=False)
         engine.state.players["A"].mana_pool.update(mana)
-        engine.state.active_player = "A"
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        start_precombat_main(engine)
         engine.state.priority_player = "A"
         hints = engine._priority_action_hints("A")
         action = next(
@@ -752,10 +740,7 @@ class FixedHomogeneousTargetSetRuntimeTests(unittest.TestCase):
         self.assertTrue(source.tapped)
         source.tapped = False
         engine.state.players["A"].mana_pool["C"] = 2
-        engine.state.active_player = "A"
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        start_precombat_main(engine)
         engine._grant_priority("A")
         engine._issue_priority("A")
 
@@ -1120,15 +1105,11 @@ class EmptyFixedTargetBatchRuntimeTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        from quorune.deck import DeckDefinition, DeckEntry
         cls.temporary = tempfile.TemporaryDirectory()
         path = Path(cls.temporary.name) / 'empty-targets.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/empty-fixed-target-batch-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Empty target witnesses', [DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)], ['Generic Bound Commander'])
+        attach_fixture_db_deck(cls, path, 'Empty target witnesses')
 
     tearDownClass = native_database_teardown()
 

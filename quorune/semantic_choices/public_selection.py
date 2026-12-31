@@ -211,6 +211,9 @@ class PublicObjectChoiceHandler:
         "demonstrate_state",
         "gravestorm",
         "_gravestorm_copies",
+        "counter_kinds_cast_copy",
+        "_counter_kinds_cast_copy_count",
+        "free_hand_spell_attack",
         "copy_source",
         "player",
         "creature_damage_table_spare_choice",
@@ -247,88 +250,9 @@ class PublicObjectChoiceHandler:
         effect: Mapping[str, Any],
         context: SemanticChoiceContext,
     ) -> SemanticChoicePreparation:
-        from ..meld_model import uses_meld_pair
-        if LINKED_CREATURE_FIELD in effect:
-            from .chosen_creature_departure import prepare_chosen_creature_departure
-
-            return prepare_chosen_creature_departure(effect, context)
-
-        if uses_meld_pair(effect):
-            from .meld_partner import prepare_meld_partner
-
-            return prepare_meld_partner(effect, context)
-        if "linked_exile_reanimate_choice" in effect:
-            from .linked_exile_counter_reanimate import prepare_linked_exile_reanimate
-
-            return prepare_linked_exile_reanimate(effect, context)
-        if "_committed_token_sweep" in effect:
-            from .token_sweep import prepare_token_sweep
-
-            return prepare_token_sweep(effect, context)
-        if "linked_landfall_settlement" in effect:
-            from .linked_landfall_settlement import prepare_linked_settlement
-            return prepare_linked_settlement(effect,context)
-        if any(field in effect for field in (
-            LINKED_LOYALTY_EXILE_FIELD, LINKED_CREATURE_SETTLEMENT, LINKED_DEATH_UPKEEP,
-            NONLAND_DISCARD_CAST_FIELD,
-        )):
-            return prepare_linked_loyalty_exile(effect, context)
-        if is_selected_conditional_exile(effect):
-            from ..conditional_exile_return import prepare_selected_conditional_exile
-
-            return prepare_selected_conditional_exile(effect, context)
-        if "gravestorm" in effect or "prior_qualified_cast_copy" in effect:
-            from .gravestorm import prepare_gravestorm, prepare_prior_cast_copy
-
-            prepare = prepare_gravestorm if "gravestorm" in effect else prepare_prior_cast_copy
-            return prepare(effect, context)
-        if COPY_OFFER_FIELD in effect or LAND_PAYMENT_FIELD in effect:
-            return prepare_targeted_discard_copy(effect, context)
-        if 'demonstrate' in effect:
-            from .demonstrate import prepare_demonstrate
-            return prepare_demonstrate(effect,context)
-        if uses_revealed_library_cast(effect):
-            from .ripple import prepare_ripple
-            return prepare_ripple(effect,context)
-        if BOUNDED_HAND_CAST_FIELD in effect:
-            from .bounded_hand_cast import prepare_bounded_hand_cast
-            return prepare_bounded_hand_cast(effect, context)
-        if CAPTURED_DRAW_CAST_FIELD in effect:
-            from .captured_draw_cast import prepare_captured_draw_cast
-            return prepare_captured_draw_cast(effect, context)
-        if GREATEST_POWER_EXILE_FIELD in effect:
-            return prepare_greatest_power_exile(effect, context)
-        if GREATEST_POWER_DESTRUCTION_FIELD in effect:
-            from .opponent_greatest_power_destruction import prepare_greatest_power_destruction
-            return prepare_greatest_power_destruction(effect, context)
-        if DISTINCT_SACRIFICE_FIELD in effect:
-            from .distinct_sacrifices import prepare_distinct_sacrifices
-            return prepare_distinct_sacrifices(effect, context)
-        if SAGA_LORE_REWARD_FIELD in effect:
-            from .saga_lore_reward import prepare_saga_lore_reward
-
-            return prepare_saga_lore_reward(effect, context)
-        if LOYALTY_IMPULSE_CHOICE_FIELD in effect:
-            return prepare_loyalty_impulse_choice(effect, context)
-        if EMPOWER_JACE_FIELD in effect:
-            return prepare_empower_jace(effect, context)
-        if SILVER_EXILE_RETURN_FIELD in effect or ARTIFACT_EXILE_RETURN_FIELD in effect:
-            return prepare_silver_exile_return(effect, context)
-        if CHOICE_FIELD in effect:
-            return prepare_void_counter_play(effect, context)
-        if COMMANDER_RETURN_FIELD in effect:
-            from .commander_return import prepare_commander_return
-
-            return prepare_commander_return(effect, context)
-        if OWNED_COMMANDER_AMOUNT_FIELD in effect:
-            return prepare_owned_commander_amount(effect, context)
-        if CONTROLLED_RETURN_FIELD in effect:
-            from .controlled_return import prepare_controlled_return
-            return prepare_controlled_return(effect, context)
-        if SPARE_PERMANENT_FIELD in effect:
-            return _prepare_spared_permanent(effect, context)
-        if uses_announced_linked_exile_copy(effect):
-            return _prepare_announced_linked_copy(effect, context)
+        special = _prepare_special_public_choice(effect, context)
+        if special is not None:
+            return special
         refs, redirection_incarnations, resolved_player = _eligible_public_choice_refs(effect, context)
         if not refs:
             _controlled_creature_choice_snapshot(effect, (), resolved_player=resolved_player)
@@ -431,7 +355,7 @@ class PublicObjectChoiceHandler:
             from ..conditional_exile_return import complete_selected_conditional_exile
 
             return complete_selected_conditional_exile(continuation, response, query)
-        if "gravestorm" in effect or "prior_qualified_cast_copy" in effect:
+        if "gravestorm" in effect or "prior_qualified_cast_copy" in effect or "counter_kinds_cast_copy" in effect:
             raise SemanticChoiceError("Cast-occurrence copies delegate choices to their canonical copy instructions")
         if COPY_OFFER_FIELD in effect or LAND_PAYMENT_FIELD in effect:
             return complete_targeted_discard_copy(continuation, response, query)
@@ -476,11 +400,148 @@ class PublicObjectChoiceHandler:
         if CONTROLLED_RETURN_FIELD in effect:
             from .controlled_return import complete_controlled_return
             return complete_controlled_return(continuation, response, query)
+        from ..rules.bounce_power_counters import FIELD as BOUNCE_POWER_COUNTERS_FIELD
+        if BOUNCE_POWER_COUNTERS_FIELD in effect:
+            from ..rules.bounce_power_counters import complete_bounce_power_counters
+            return complete_bounce_power_counters(continuation, response, query)
+        from ..rules.exile_donate_source import FIELD as EXILE_DONATE_SOURCE_FIELD
+        if EXILE_DONATE_SOURCE_FIELD in effect:
+            from ..rules.exile_donate_source import complete_exile_donate_source
+            return complete_exile_donate_source(continuation, response, query)
+        from ..rules.free_hand_spell_attack import FIELD as FREE_HAND_SPELL_ATTACK_FIELD
+        if FREE_HAND_SPELL_ATTACK_FIELD in effect:
+            from ..rules.free_hand_spell_attack import complete_free_hand_spell_attack
+            return complete_free_hand_spell_attack(continuation, response, query)
         if SPARE_PERMANENT_FIELD in effect:
             return _complete_spared_permanent(continuation, response, query)
         if uses_announced_linked_exile_copy(effect):
             return _complete_announced_linked_copy(continuation, response, query)
         return _complete_selected_public_objects(query, continuation, response, effect)
+
+
+def _prepare_special_public_choice(
+    effect: Mapping[str, Any],
+    context: SemanticChoiceContext,
+) -> SemanticChoicePreparation | None:
+    """Dispatch specialized public-object choice workflows before generic selection."""
+    from ..meld_model import uses_meld_pair
+
+    if LINKED_CREATURE_FIELD in effect:
+        from .chosen_creature_departure import prepare_chosen_creature_departure
+
+        return prepare_chosen_creature_departure(effect, context)
+    if uses_meld_pair(effect):
+        from .meld_partner import prepare_meld_partner
+
+        return prepare_meld_partner(effect, context)
+    if "linked_exile_reanimate_choice" in effect:
+        from .linked_exile_counter_reanimate import prepare_linked_exile_reanimate
+
+        return prepare_linked_exile_reanimate(effect, context)
+    if "_committed_token_sweep" in effect:
+        from .token_sweep import prepare_token_sweep
+
+        return prepare_token_sweep(effect, context)
+    if "linked_landfall_settlement" in effect:
+        from .linked_landfall_settlement import prepare_linked_settlement
+
+        return prepare_linked_settlement(effect, context)
+    if any(
+        field in effect
+        for field in (
+            LINKED_LOYALTY_EXILE_FIELD,
+            LINKED_CREATURE_SETTLEMENT,
+            LINKED_DEATH_UPKEEP,
+            NONLAND_DISCARD_CAST_FIELD,
+        )
+    ):
+        return prepare_linked_loyalty_exile(effect, context)
+    if is_selected_conditional_exile(effect):
+        from ..conditional_exile_return import prepare_selected_conditional_exile
+
+        return prepare_selected_conditional_exile(effect, context)
+    if "gravestorm" in effect or "prior_qualified_cast_copy" in effect:
+        from .gravestorm import prepare_gravestorm, prepare_prior_cast_copy
+
+        prepare = prepare_gravestorm if "gravestorm" in effect else prepare_prior_cast_copy
+        return prepare(effect, context)
+    if "counter_kinds_cast_copy" in effect:
+        from .gravestorm import prepare_counter_kinds_cast_copy
+
+        return prepare_counter_kinds_cast_copy(effect, context)
+    if COPY_OFFER_FIELD in effect or LAND_PAYMENT_FIELD in effect:
+        return prepare_targeted_discard_copy(effect, context)
+    if "demonstrate" in effect:
+        from .demonstrate import prepare_demonstrate
+
+        return prepare_demonstrate(effect, context)
+    if uses_revealed_library_cast(effect):
+        from .ripple import prepare_ripple
+
+        return prepare_ripple(effect, context)
+    if BOUNDED_HAND_CAST_FIELD in effect:
+        from .bounded_hand_cast import prepare_bounded_hand_cast
+
+        return prepare_bounded_hand_cast(effect, context)
+    if CAPTURED_DRAW_CAST_FIELD in effect:
+        from .captured_draw_cast import prepare_captured_draw_cast
+
+        return prepare_captured_draw_cast(effect, context)
+    if GREATEST_POWER_EXILE_FIELD in effect:
+        return prepare_greatest_power_exile(effect, context)
+    if GREATEST_POWER_DESTRUCTION_FIELD in effect:
+        from .opponent_greatest_power_destruction import prepare_greatest_power_destruction
+
+        return prepare_greatest_power_destruction(effect, context)
+    if DISTINCT_SACRIFICE_FIELD in effect:
+        from .distinct_sacrifices import prepare_distinct_sacrifices
+
+        return prepare_distinct_sacrifices(effect, context)
+    if SAGA_LORE_REWARD_FIELD in effect:
+        from .saga_lore_reward import prepare_saga_lore_reward
+
+        return prepare_saga_lore_reward(effect, context)
+    if LOYALTY_IMPULSE_CHOICE_FIELD in effect:
+        return prepare_loyalty_impulse_choice(effect, context)
+    if EMPOWER_JACE_FIELD in effect:
+        return prepare_empower_jace(effect, context)
+    if SILVER_EXILE_RETURN_FIELD in effect or ARTIFACT_EXILE_RETURN_FIELD in effect:
+        return prepare_silver_exile_return(effect, context)
+    if CHOICE_FIELD in effect:
+        return prepare_void_counter_play(effect, context)
+    if COMMANDER_RETURN_FIELD in effect:
+        from .commander_return import prepare_commander_return
+
+        return prepare_commander_return(effect, context)
+    if OWNED_COMMANDER_AMOUNT_FIELD in effect:
+        return prepare_owned_commander_amount(effect, context)
+    if CONTROLLED_RETURN_FIELD in effect:
+        from .controlled_return import prepare_controlled_return
+
+        return prepare_controlled_return(effect, context)
+    from ..rules.bounce_power_counters import FIELD as BOUNCE_POWER_COUNTERS_FIELD
+
+    if BOUNCE_POWER_COUNTERS_FIELD in effect:
+        from ..rules.bounce_power_counters import prepare_bounce_power_counters
+
+        return prepare_bounce_power_counters(effect, context)
+    from ..rules.exile_donate_source import FIELD as EXILE_DONATE_SOURCE_FIELD
+
+    if EXILE_DONATE_SOURCE_FIELD in effect:
+        from ..rules.exile_donate_source import prepare_exile_donate_source
+
+        return prepare_exile_donate_source(effect, context)
+    from ..rules.free_hand_spell_attack import FIELD as FREE_HAND_SPELL_ATTACK_FIELD
+
+    if FREE_HAND_SPELL_ATTACK_FIELD in effect:
+        from ..rules.free_hand_spell_attack import prepare_free_hand_spell_attack
+
+        return prepare_free_hand_spell_attack(effect, context)
+    if SPARE_PERMANENT_FIELD in effect:
+        return _prepare_spared_permanent(effect, context)
+    if uses_announced_linked_exile_copy(effect):
+        return _prepare_announced_linked_copy(effect, context)
+    return None
 
 
 def _eligible_public_choice_refs(effect, context):
@@ -723,28 +784,6 @@ def _complete_selected_public_objects(query, continuation, response, effect) -> 
     return SemanticChoiceCompletion(intents=tuple(intents), prepend_effects=followup)
 
 
-def _validated_public_selection(effect, response, query):
-    selected = tuple(
-        str(value)
-        for value in response.get("objects", response.get("cards", ()))
-    )
-    legal = {str(value) for value in effect.get("_legal_refs", ())}
-    minimum = int(effect.get("_minimum", 0))
-    maximum = int(effect.get("_maximum", len(legal)))
-    if (
-        len(selected) != len(set(selected))
-        or not minimum <= len(selected) <= maximum
-        or any(ref not in legal for ref in selected)
-    ):
-        raise SemanticChoiceError(
-            "Object choices do not satisfy the authoritative constraints"
-        )
-    rows = tuple(query.object(ref) for ref in selected)
-    if any(row is None for row in rows):
-        raise SemanticChoiceError("A selected public object is unavailable")
-    return selected, rows
-
-
 def _valid_damage_redirection_choice_row(row, actor):
     return (
         row is not None and row.zone == "battlefield" and not row.phased_out
@@ -786,9 +825,9 @@ def _controlled_creature_fixed_counter(version):
     if version not in (OPTIONAL_TWO_COUNTERS_VERSION, CONTROLLED_CREATURE_VIGILANCE_COUNTER_CHOICE_VERSION,
                        CONTROLLED_CREATURE_TWO_COUNTERS_CHOICE_VERSION, CONTROLLED_CREATURE_SHIELD_COUNTER_CHOICE_VERSION):
         return None
-    from _quorune_rules_native import native_controlled_creature_fixed_counter
+    from ..native_rules import native
 
-    return native_controlled_creature_fixed_counter(version)
+    return native.native_controlled_creature_fixed_counter(version)
 
 
 def _owned_public_object_followup(continuation, query, actor, selected, rows):
@@ -1213,3 +1252,45 @@ PUBLIC_SELECTION_CHOICE_HANDLERS = (
     SpringheartLandfallChoiceHandler(),
     ProliferateChoiceHandler(),
 )
+
+
+def shared_controlled_creature_rows(
+    query: Any,
+    controller: str,
+    *,
+    case_insensitive: bool = False,
+    exclude_phased_out: bool = False,
+    sort: bool = True,
+) -> tuple[Any, ...]:
+    rows = [
+        row
+        for row in query.objects(zones=("battlefield",), controller=controller)
+        if (not exclude_phased_out or not row.phased_out)
+        and (
+            "creature" in {str(t).casefold() for t in row.types}
+            if case_insensitive
+            else "creature" in row.types
+        )
+    ]
+    if sort:
+        rows.sort(key=lambda row: row.ref)
+    return tuple(rows)
+
+
+def shared_eligible_creature_logical_mv_map(
+    query: Any,
+    player: str,
+    *,
+    exclude_object_id: str | None = None,
+) -> Any:
+    rows = {}
+    for row in query.objects(zones=("battlefield",)):
+        if (
+            row.phased_out
+            or row.controller != player
+            or "creature" not in row.types
+            or (exclude_object_id is not None and row.object_id == exclude_object_id)
+        ):
+            continue
+        rows[row.ref] = (row.logical_object_id, row.mana_value if type(row.mana_value) is int else 0)
+    return FrozenMap(rows)

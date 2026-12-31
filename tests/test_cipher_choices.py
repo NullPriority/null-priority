@@ -1,5 +1,4 @@
 """Pinned CR702.99 identity, physical-card and nontargeted choice boundaries."""
-from copy import deepcopy
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch

@@ -6,9 +6,18 @@ import json
 from pathlib import Path
 import sqlite3
 import subprocess
+import sys
 from typing import Mapping, Sequence
 
 from scripts.source_tree_fingerprint import canonical_tracked_blob_oids
+
+if __package__:
+    from .tooling_io import read_json
+else:
+    _SCRIPTS_DIR = str(Path(__file__).resolve().parent)
+    if _SCRIPTS_DIR not in sys.path:
+        sys.path.insert(0, _SCRIPTS_DIR)
+    from tooling_io import read_json
 
 
 DATABASE_IDENTITY_ALGORITHM = "pinned-card-database-provenance-sha256-v2"
@@ -59,7 +68,7 @@ def pinned_database_identity(database: Path, *, root: Path) -> str:
     from quorune.bulk import ScryfallBulkDataError, _pinned_bulk_snapshot
 
     try:
-        manifest = json.loads((root / "rules" / "manifest.json").read_text(encoding="utf-8"))
+        manifest = read_json(root / "rules" / "manifest.json")
     except (OSError, json.JSONDecodeError) as exc:
         raise GeneratedOwnerCacheError("pinned rules manifest is unavailable") from exc
     snapshot = manifest.get("card_data_snapshot") if isinstance(manifest, Mapping) else None

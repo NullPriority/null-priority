@@ -2,7 +2,7 @@
 title: "Test instructions"
 status: "current"
 authoritative_source: "scoped test contribution and verification policy"
-verified: "2026-12-01"
+verified: "2026-12-25"
 audience: "coding agents"
 maintenance: "hand-maintained"
 ---
@@ -57,3 +57,7 @@ class once alongside the focused regression. Check earlier material/residual
 expectations as well as the new positive case, and retain a true unsupported
 neighbor when a former negative becomes supported. Record the command and
 numeric result so those checks can be reused while their source inputs match.
+For multi-worker or campaign runs, follow hub-centralized deduplicated
+verification in
+[verification.md](../.agents/skills/null-priority-card-family-consolidation/references/verification.md):
+hand off affected selectors instead of running overlapping suites per worker.

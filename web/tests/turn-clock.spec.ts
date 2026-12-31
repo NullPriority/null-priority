@@ -2,41 +2,20 @@ import { execFile } from "node:child_process";
 import path from "node:path";
 import { promisify } from "node:util";
 import { expect, test, type Page } from "@playwright/test";
-import { clickMove, projectedPacket } from "./support/playtest";
-import { driveUntil } from "./support/progress";
-import { openGameMenu, startRoomGame } from "./support/startup";
+import { clickMove, projectedPacket } from "./support/playtest.ts";
+import { driveUntil } from "./support/progress.ts";
+import { openGameMenu, startRoomGame } from "./support/startup.ts";
+import { createRoomAndJoinSeatB, disableAutoPass, enter as enterGuest, practiceGame as game, submitPrivateDeck } from "./support/tableAuth.ts";
 
 const execFileAsync = promisify(execFile);
 
 async function enter(page: Page, name: string, route = "/") {
-  await page.goto(route);
-  await page.getByTestId("display-name").fill(name);
-  await page.getByTestId("create-guest").click();
-  await expect(page.getByRole("heading", { name: "Find your table", exact: true })).toBeVisible();
-  await page.evaluate(async () => {
-    const module = "/src/api.ts";
-    const { api } = await import(module);
-    const { guest_id: guest } = await api.tableSettings();
-    await api.updateTableSettings(guest, { preferences: { autoPass: false } });
-  });
+  await enterGuest(page, name, { route, exact: true });
+  await disableAutoPass(page);
 }
 
 async function deck(page: Page, commander: string, land: string) {
-  await page.getByTestId("deck-paste-toggle").click();
-  await page.getByTestId("deck-name").fill("Clock test deck");
-  await page.getByTestId("commander-name").fill(commander);
-  await page.getByTestId("deck-list").fill("Commander:\n1 " + commander + "\n\nMainboard:\n99 " + land);
-  await page.getByTestId("submit-deck").click();
-  await page.getByRole("button", { name: "Save as private", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Change deck", exact: true })).toBeVisible();
-}
-
-async function game(page: Page, gameId: string) {
-  return page.evaluate(async (id) => {
-    const module = "/src/api.ts";
-    const { api } = await import(module);
-    return (await api.game(id)).game;
-  }, gameId);
+  await submitPrivateDeck(page, "Clock test deck", commander, land);
 }
 
 async function clockControl(page: Page, button: string, operation: string) {
@@ -56,14 +35,7 @@ test("@browser-lifecycle informational turn clock follows actual turns and prese
     for (const context of contexts) await context.route("**/api/v1/cards/*/image?*", (route) => route.abort());
     const [host, pilot, viewer] = await Promise.all(contexts.map((context) => context.newPage()));
     await Promise.all([enter(host, "Clock host"), enter(pilot, "Clock pilot")]);
-    await host.getByTestId("room-size").selectOption("2");
-    await host.getByLabel("Table visibility").selectOption("public");
-    await host.getByTestId("create-room").click();
-    const invite = await host.getByTestId("room-invite").textContent();
-    expect(invite).toBeTruthy();
-    await pilot.getByTestId("invite-code").fill(invite!);
-    await pilot.getByTestId("seat-select").selectOption("B");
-    await pilot.getByTestId("join-room").click();
+    await createRoomAndJoinSeatB(host, pilot, { publicTable: true });
     await Promise.all([deck(host, "Yargle and Multani", "Swamp"), deck(pilot, "Adeline, Resplendent Cathar", "Plains")]);
     await startRoomGame(host);
     await expect(host.getByTestId("connection-label")).toHaveText("Connected");

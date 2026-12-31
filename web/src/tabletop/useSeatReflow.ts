@@ -1,6 +1,7 @@
 import {useLayoutEffect,useMemo,useRef,useState} from "react";
 import type {BoardLayout,Rect,Size} from "./scene/boardLayout";
 import type {BoardMotion} from "./motion/planCues";
+import { prefersReducedMotion } from "../reducedMotion";
 
 // Animate only the exposed rectangles of remaining players. Never keep an
 // old card or old event handler alive as part of a departing opponent.
@@ -13,7 +14,7 @@ export function useSeatReflow(layout:BoardLayout,motion:BoardMotion|undefined,si
   useLayoutEffect(()=>{
     const previous=prior.current;
     prior.current=undefined;
-    if(!enabled||!motion||document.hidden||matchMedia("(prefers-reduced-motion: reduce)").matches)return;
+    if(!enabled||!motion||document.hidden||prefersReducedMotion(window))return;
     if(layout.seats.some(s=>s.seat.retiring)){
       prior.current={
         seats:new Map(layout.seats.map(s=>[s.seat.id,box(s)])),

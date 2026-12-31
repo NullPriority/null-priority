@@ -12,13 +12,30 @@ from typing import Any, Callable, Mapping
 from ..characteristic_evaluation import type_parts
 from ..compiler.token_templates import PREDEFINED_TOKENS
 from ..entity_models import CardInstance, StackItem
-from .semantic_runtime_helpers_01 import shared_find_card_ac293d47 as _find_card
+from ..rules.p2_host_helpers import lookup_card_by_ref
+
+
+def _find_card(host: Any, ref: str | None) -> Any | None:
+    return lookup_card_by_ref(host, ref, unwrap_state=True, direct_lookup=True)
 from ..rules.random_selection import flip_fixed_coin
-from .context import card_has_semantic_capability, SemanticNodeError
-from .semantic_runtime_helpers_01 import shared_card_by_ref_974c62ad as _card_by_ref
-from .semantic_runtime_helpers_02 import shared_is_token_a892f160 as _is_token
-from .semantic_runtime_helpers_01 import shared_card_type_line_80ceb73c as _card_type_line
-from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_4cc3399d as _ensure_annotations_list
+from .context import (
+    card_has_semantic_capability,
+    SemanticNodeError,
+    shared_bind_actor_source,
+    shared_require_version_flag,
+)
+from .card_lookup import card_by_ref_strict as _card_by_ref
+def _is_token(card: Any) -> bool:
+    if bool(getattr(card, "is_token", False)):
+        return True
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping) and bool(ann.get("is_token")):
+        return True
+    return False
+from .card_type_queries import card_type_line_eff_ann_card_db as _card_type_line
+from .state_mutators import ensure_annotations_list as _ensure_annotations_list
+from .card_type_queries import card_type_parts_merged as shared_card_type_parts_merged
+from .event_logging import emit_log_event
 
 
 # === p2_b3_31_runtime ===
@@ -58,73 +75,7 @@ P2_B3_31_OPS: frozenset[str] = frozenset({
 
 def _card_type_parts(host: Any, card: Any) -> tuple[set[str], set[str], set[str]]:
     """Return casefolded ``(types, subtypes, supertypes)`` for ``card``."""
-    eff_fn = getattr(host, "_effective_card_data", None)
-    if callable(eff_fn):
-        try:
-            eff = eff_fn(card)
-            if isinstance(eff, Mapping):
-                raw_tl = str(eff.get("type_line") or "")
-                types, subtypes, supertypes = type_parts(raw_tl)
-                t_set = {str(t).casefold() for t in types if t}
-                s_set = {str(s).casefold() for s in subtypes if s}
-                sup_set = {str(p).casefold() for p in supertypes if p}
-                if eff.get("types"):
-                    t_set |= {str(t).casefold() for t in eff["types"] if t}
-                if eff.get("subtypes"):
-                    s_set |= {str(s).casefold() for s in eff["subtypes"] if s}
-                if eff.get("supertypes"):
-                    sup_set |= {str(p).casefold() for p in eff["supertypes"] if p}
-                if t_set or s_set:
-                    return t_set, s_set, sup_set
-        except Exception:
-            pass
-
-    anns = getattr(card, "annotations", None)
-    if isinstance(anns, Mapping):
-        t_set = {str(t).casefold() for t in (anns.get("types") or ()) if t}
-        s_set = {str(s).casefold() for s in (anns.get("subtypes") or ()) if s}
-        sup_set = {str(p).casefold() for p in (anns.get("supertypes") or ()) if p}
-        tl = str(anns.get("type_line") or "")
-        if tl:
-            types, subtypes, supertypes = type_parts(tl)
-            t_set |= {str(t).casefold() for t in types if t}
-            s_set |= {str(s).casefold() for s in subtypes if s}
-            sup_set |= {str(p).casefold() for p in supertypes if p}
-        if t_set or s_set:
-            return t_set, s_set, sup_set
-
-    chars = getattr(card, "characteristics", None)
-    if isinstance(chars, Mapping):
-        t_set = {str(t).casefold() for t in (chars.get("types") or ()) if t}
-        s_set = {str(s).casefold() for s in (chars.get("subtypes") or ()) if s}
-        sup_set = {str(p).casefold() for p in (chars.get("supertypes") or ()) if p}
-        tl = str(chars.get("type_line") or "")
-        if tl:
-            types, subtypes, supertypes = type_parts(tl)
-            t_set |= {str(t).casefold() for t in types if t}
-            s_set |= {str(s).casefold() for s in subtypes if s}
-            sup_set |= {str(p).casefold() for p in supertypes if p}
-        if t_set or s_set:
-            return t_set, s_set, sup_set
-
-    card_db = getattr(host, "card_db", None)
-    if card_db is not None and not getattr(card, "is_token", False):
-        name = getattr(card, "printed_name", None) or getattr(card, "name", None)
-        if name and hasattr(card_db, "lookup"):
-            try:
-                rec = card_db.lookup(str(name))
-                if rec is not None:
-                    tl = str(getattr(rec, "type_line", "") or "")
-                    if tl:
-                        types, subtypes, supertypes = type_parts(tl)
-                        return (
-                            {str(t).casefold() for t in types if t},
-                            {str(s).casefold() for s in subtypes if s},
-                            {str(p).casefold() for p in supertypes if p},
-                        )
-            except Exception:
-                pass
-    return set(), set(), set()
+    return shared_card_type_parts_merged(host, card, sources=("eff", "ann", "chars"), type_parts_fn=type_parts, require_supertypes_for_return=False, fallback_mode="card_db_lookup")
 
 
 def _is_artifact(host: Any, card: Any) -> bool:
@@ -756,23 +707,26 @@ def _card_on_battlefield(state: Any, card: Any) -> bool:
 
 
 def _card_record(host: Any, card: Any) -> Any | None:
+    if card is None:
+        return None
     db = getattr(host, "db", None)
     if db is None:
         return None
-    oid = getattr(card, "oracle_id", None)
-    if oid:
+    for method_name, arg in (
+        ("by_oracle_id", getattr(card, "oracle_id", None)),
+        ("lookup", getattr(card, "printed_name", None) or ""),
+    ):
+        if not arg:
+            continue
+        fn = getattr(db, method_name, None)
+        if not callable(fn):
+            continue
         try:
-            rec = db.by_oracle_id(oid)
+            rec = fn(arg)
             if rec is not None:
                 return rec
         except Exception:
-            pass
-    name = getattr(card, "printed_name", None)
-    if name:
-        try:
-            return db.lookup(name)
-        except Exception:
-            pass
+            continue
     return None
 
 
@@ -791,9 +745,7 @@ def _emit_event(
     actor: str,
     importance: int = 2,
 ) -> None:
-    log_fn = getattr(sink, "_log", None)
-    if callable(log_fn):
-        log_fn(actor, event_code, summary, dict(details), importance=importance)
+    emit_log_event(sink, event_code, summary, details, actor=actor, importance=importance)
 
 
 
@@ -1327,8 +1279,7 @@ def bind_p2_b3_56_effect(
     op = raw_effect.get("op")
     if op not in P2_B3_56_OPS:
         return None
-    if raw_effect.get("p2_b3_56_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b3_56 effect version for {op!r}")
+    shared_require_version_flag(raw_effect, "p2_b3_56_version", op, repr_op=True, version_label="p2_b3_56 effect version")
 
     actor = getattr(item, "controller", None)
     if type(actor) is not str or not actor:
@@ -1338,9 +1289,7 @@ def bind_p2_b3_56_effect(
     if type(source_ref) is not str or not source_ref:
         raise SemanticNodeError(f"{op} requires a valid source_ref")
 
-    bound = dict(raw_effect)
-    bound["_actor"] = actor
-    bound["_source_ref"] = source_ref
+    bound = shared_bind_actor_source(raw_effect, actor, source_ref)
     bound["_stack_ref"] = getattr(item, "ref", None)
 
     ctx = getattr(item, "context", None)

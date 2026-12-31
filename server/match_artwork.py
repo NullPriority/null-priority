@@ -13,6 +13,7 @@ from .artwork_frames import ArtworkCrop, ArtworkFrame
 from .deck_artwork import ArtworkDeck, ArtworkPresentation, ArtworkStore
 from .deck_artwork_media import portrait_cache_key
 from .deck_primers import active_revision_id
+from .personal_seats import PERSONAL_MODEL, personal_seats
 
 if TYPE_CHECKING:
     from .store import ServerStore
@@ -54,6 +55,13 @@ def room_artwork_decks(store: ServerStore, room: str) -> dict[str, ArtworkDeck]:
 
 def _artwork_decks(store: ServerStore, *, game: str | None = None, room: str | None = None) -> dict[str, ArtworkDeck]:
     with store._connection() as db:
+        db.execute("BEGIN")
+        if room is None:
+            saved = db.execute("SELECT room_id FROM games WHERE game_id=?", (game,)).fetchone()
+            if not saved:
+                return {}
+            room = saved["room_id"]
+        players = {p.seat: p.owner for p in personal_seats(db, room=room, include_closed=True)}
         rows = db.execute("""
             SELECT seat.seat, source.library_removed_at AS archived,
                    COALESCE(source.owner_guest_id, submitted.owner_guest_id) AS owner,
@@ -71,12 +79,13 @@ def _artwork_decks(store: ServerStore, *, game: str | None = None, room: str | N
             LEFT JOIN decks source ON source.deck_id = COALESCE(
                 codex.source_deck_id, setup.source_deck_id,
                 json_extract(submitted.preflight_json, '$.primer_source_deck_id')
-            ) AND source.owner_guest_id = CASE WHEN codex.source_deck_id IS NOT NULL
-                THEN room.owner_guest_id ELSE seat.guest_id END
+            ) AND source.owner_guest_id = CASE
+                WHEN codex.model = ? THEN json_extract(?, '$.' || seat.seat)
+                WHEN codex.source_deck_id IS NOT NULL THEN room.owner_guest_id ELSE seat.guest_id END
                 AND source.deck_list_fingerprint = submitted.deck_list_fingerprint
-            WHERE room.room_id = COALESCE(?, (SELECT room_id FROM games WHERE game_id = ?))
+            WHERE room.room_id = ?
             ORDER BY seat.seat
-        """, (room, game)).fetchall()
+        """, (PERSONAL_MODEL, json.dumps(players), room)).fetchall()
         # A revision archives its predecessor. The match keeps its submitted
         # face selections, never the contents of a later, potentially different
         # deck. Deleting the whole lineage still withdraws the saved source.
@@ -105,6 +114,9 @@ def _appearance(row):
 class MatchArtworkStore(ArtworkStore):
     def __init__(self, path: Path):
         super().__init__(path)
+        from .release_runtime import managed
+        if managed(path) is not None:
+            return
         with self.connection() as db:
             db.executescript(_SCHEMA)
 

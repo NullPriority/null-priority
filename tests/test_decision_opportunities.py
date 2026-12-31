@@ -7,9 +7,11 @@ from pathlib import Path
 
 from common import keep_all, load_assets, make_session
 from quorune import CommanderSession, GameConfig
-from quorune.model import YieldPolicy
 from quorune.pilot import PilotResponse
 from quorune.report import derive_review
+from card_setup_support import find_owned_printed_card
+from engine_advance_support import set_phase_step
+from session_fixture_support import teardown_prepared_rules_cls
 
 
 class DecisionOpportunityTests(unittest.TestCase):
@@ -20,16 +22,11 @@ class DecisionOpportunityTests(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
-        cls._prepared_rules_by_players.clear()
-        cls.db.close()
+        teardown_prepared_rules_cls(cls)
 
     @staticmethod
     def _card(engine, seat: str, name: str):
-        return next(
-            card
-            for card in engine.state.cards.values()
-            if card.owner == seat and card.printed_name == name
-        )
+        return find_owned_printed_card(engine, seat, name)
 
     @staticmethod
     def _reset_priority(engine, seat: str) -> None:
@@ -60,9 +57,7 @@ class DecisionOpportunityTests(unittest.TestCase):
             engine.move_card(land.object_id, "hand", log=False)
         engine.permissions.invalidate_current()
         engine.state.turn_sequence = 3
-        engine.state.active_player = "A"
-        engine.state.phase = "beginning"
-        engine.state.step = "draw"
+        set_phase_step(engine, 'A', 'beginning', 'draw')
         engine.state.phase_index = 2
         engine.state.priority_player = "A"
         engine.state.priority_epoch += 1
@@ -98,9 +93,7 @@ class DecisionOpportunityTests(unittest.TestCase):
         keep_all(session)
         engine = session.engine
         engine.permissions.invalidate_current()
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
         self._reset_priority(engine, "B")
         engine._set_yield("B", "until_public_change")
 
@@ -137,9 +130,7 @@ class DecisionOpportunityTests(unittest.TestCase):
             top.object_id, "battlefield", controller="A", log=False
         )
         engine.permissions.invalidate_current()
-        engine.state.active_player = "B"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'B')
         self._reset_priority(engine, "A")
         engine._set_yield("A", "until_public_change")
         before = engine.state.players["A"].yield_policy.action_signature
@@ -174,9 +165,7 @@ class DecisionOpportunityTests(unittest.TestCase):
         )
         engine.state.players["A"].mana_pool["U"] = 1
         engine.permissions.invalidate_current()
-        engine.state.active_player = "B"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'B')
         self._reset_priority(engine, "A")
         engine._set_yield("A", "until_public_change")
         hints = engine._priority_action_hints("A")
@@ -211,9 +200,7 @@ class DecisionOpportunityTests(unittest.TestCase):
         )
         engine.state.players["A"].mana_pool["U"] = 1
         engine.permissions.invalidate_current()
-        engine.state.active_player = "B"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'B')
         self._reset_priority(engine, "A")
         engine._set_yield("A", "until_public_change")
         before = engine.state.players["A"].yield_policy.action_signature
@@ -251,9 +238,7 @@ class DecisionOpportunityTests(unittest.TestCase):
         )
         engine.state.players["A"].mana_pool["U"] = 1
         engine.permissions.invalidate_current()
-        engine.state.active_player = "B"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'B')
         self._reset_priority(engine, "A")
         engine._set_yield("A", "until_public_change")
         engine._log(
@@ -451,9 +436,7 @@ class DecisionOpportunityTests(unittest.TestCase):
         engine.permissions.invalidate_current()
         engine.state.started = True
         engine.state.turn_sequence = 1
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
         engine.state.phase_index = 3
         engine.state.players["A"].land_plays_remaining = 1
         engine.state.stack = []

@@ -10,9 +10,9 @@ import unittest
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.record import authoritative_state_hash
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import finish_bound_native_database
+from runtime_assertion_support import assert_pilot_action_result
 
 
 class AffectedSacrificeAlternativeWitnesses(InheritedNativeFixture, unittest.TestCase):
@@ -42,11 +42,7 @@ class AffectedSacrificeAlternativeWitnesses(InheritedNativeFixture, unittest.Tes
         finish_bound_native_database(cls, database, deck_name="Floodgate Workbench")
 
     def act(self, game, seat, action, expect=True):
-        before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + seat, action)
-        self.assertEqual(expect, result.ok, result.summary)
-        if not expect:
-            self.assertEqual(before, authoritative_state_hash(game.state))
+        return assert_pilot_action_result(self, game, seat, action, expected_ok=expect)
 
     def _upkeep(self, seed, eligible):
         game = self.session(seed)

@@ -9,26 +9,55 @@ from typing import Any, Mapping, Sequence
 from typing import Any, Mapping
 
 from ..replacement.immutable import FrozenMap, thaw_value
-from .context import ReadOnlyHandlerContext, SemanticNodeError
+from .context import (
+    ReadOnlyHandlerContext,
+    SemanticNodeError,
+    shared_bind_item_controller,
+    shared_bind_versioned_actor_source,
+    shared_resolve_state_cards,
+    shared_resolve_state_player,
+)
 from .intents import IntentPlan
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
-from .semantic_runtime_helpers_01 import shared_card_controller_0e92d43a as _card_controller
-from .semantic_runtime_helpers_01 import shared_card_owner_b8fc6491 as _card_owner
-from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_battlefield
-from .semantic_runtime_helpers_03 import shared_player_in_game_cf070c8a as _player_in_game
-from .semantic_runtime_helpers_01 import shared_resolve_card_db_d6935d21 as _resolve_card_db
-from .semantic_runtime_helpers_02 import shared_lookup_card_record_f7917812 as _lookup_card_record
-from .semantic_runtime_helpers_03 import shared_card_type_line_53d94f30 as _card_type_line
-from .semantic_runtime_helpers_03 import shared_is_creature_card_ae813483 as _is_creature_card
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_e1f1ea9e as _ensure_stats_list
-from .semantic_runtime_helpers_03 import shared_log_event_70ad093b as _log_event
-from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
-from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
+from .state_access import resolve_state as _resolve_state
+from .state_access import current_turn_sequence as _current_turn_sequence
+from .card_lookup import card_by_ref as _card_by_ref
+from .card_lookup import card_by_object_id_or_ref as _card_by_object_id_or_ref
+from .state_access import on_battlefield as _on_battlefield
+from .card_value_helpers import graveyard_to_battlefield_zone_move_intent as _graveyard_to_battlefield_zone_move_intent_helper
+
+def _player_in_game(host_or_query: Any, seat: str) -> bool:
+    from .state_access import resolve_state as shared_resolve_state_87928090
+
+    state = shared_resolve_state_87928090(host_or_query)
+    players = getattr(state, "players", None) or {}
+    pstate = players.get(seat)
+    if pstate is None:
+        return False
+    return bool(getattr(pstate, "in_game", True))
+
+from .card_type_queries import lookup_card_record_with_attr as _lookup_card_record
+def _graveyard_to_battlefield_zone_move_intent(
+    intent: Any,
+    card: Any,
+    *,
+    zone_move_cls: type[Any],
+    entry_counter_cls: type[Any],
+) -> Any:
+    return _graveyard_to_battlefield_zone_move_intent_helper(
+        intent,
+        card,
+        zone_move_cls=zone_move_cls,
+        entry_counter_cls=entry_counter_cls,
+    )
+from .card_type_queries import card_type_line_card_ann_copied_attr as _card_type_line
+from .card_type_queries import is_creature_card_or_flag as _is_creature_card
+from .state_mutators import ensure_stats_list as _ensure_stats_list
+from .event_logging import log_event_main1 as _log_event
+from .stack_item_queries import require_current_resolving_item as _require_current_resolving_item
+from .effect_source_binding import shared_bind_actor_source_fields
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 
 # === p2_b2_23_runtime ===
@@ -158,19 +187,8 @@ def execute_charnel_serenade_reanimate_intent(
     card = sink._resolve_object(intent.actor, intent.card_ref, zones={"graveyard"})
     if card is None or card.owner != intent.actor or card.logical_object_id != intent.expected_logical_object_id:
         return None
-    zone_intent = ZoneMoveIntent(
-        actor=intent.actor,
-        object_ref=intent.card_ref,
-        expected_zones=("graveyard",),
-        destination="battlefield",
-        reason=intent.reason,
-        new_controller=intent.actor,
-        tapped_policy="untapped",
-        optional_if_missing=True,
-        expected_zone_change_counter=card.zone_change_counter,
-        effect_entry_counters=(
-            EffectEntryCounter(intent.counter, 1, intent.actor, intent.stack_ref, "122.6a"),
-        ),
+    zone_intent = _graveyard_to_battlefield_zone_move_intent(
+        intent, card, zone_move_cls=ZoneMoveIntent, entry_counter_cls=EffectEntryCounter
     )
     sink.move_object_intent(zone_intent)
     return intent.card_ref
@@ -317,9 +335,7 @@ def bind_dinosaurs_token(host: Any, item: Any, raw_effect: Mapping[str, Any]) ->
         raise ValueError("Dinosaurs on a Spaceship trigger requires a resolving triggered ability")
     if item.context.get("event") != "counter.removed" or item.context.get("counter") != "time":
         raise ValueError("Dinosaurs on a Spaceship trigger requires a time counter.removed occurrence")
-    bound = dict(raw_effect)
-    bound["_controller"] = item.controller
-    return bound
+    return shared_bind_item_controller(raw_effect, item)
 
 
 @dataclass(frozen=True, slots=True)
@@ -505,15 +521,20 @@ def execute_p2_b2_23_intent(sink: Any, intent: Any) -> tuple[str, Any]:
     raise TypeError(f"Unsupported p2_b2_23 intent {type(intent).__name__}")
 
 
-def bind_p2_b2_23_effect(host: Any, item: Any, raw_effect: Mapping[str, Any]) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op == CHARNEL_REANIMATE_OP:
-        return bind_charnel_serenade_reanimate(host, item, raw_effect)
-    if op == CHARNEL_EXILE_SELF_OP:
-        return bind_charnel_serenade_exile_self(host, item, raw_effect)
-    if op == DINOSAURS_TOKEN_OP:
-        return bind_dinosaurs_token(host, item, raw_effect)
-    return None
+from .op_guarded_effect_binder import (
+    ContextField,
+    OpBindRule,
+    TargetFallback,
+    from_versioned_actor_source,
+    make_declarative_op_effect_binder,
+    make_op_dispatch_binder,
+)
+
+bind_p2_b2_23_effect = make_op_dispatch_binder({
+    CHARNEL_REANIMATE_OP: bind_charnel_serenade_reanimate,
+    CHARNEL_EXILE_SELF_OP: bind_charnel_serenade_exile_self,
+    DINOSAURS_TOKEN_OP: bind_dinosaurs_token,
+})
 
 
 # === p2_b4_52_runtime ===
@@ -651,42 +672,22 @@ def _move_card_safe(
     controller: str | None = None,
 ) -> bool:
     """Move ``card`` to ``destination`` via ZoneTransitionOwner with fallback."""
-    state = _resolve_state(sink)
-    object_id = str(getattr(card, "object_id", "") or "")
-    if not object_id:
+    if card is None:
         return False
-    try:
-        from ..zone_transitions import ZoneTransitionOwner
-
-        owner = ZoneTransitionOwner(sink)
-        if controller is not None and destination == "battlefield":
-            owner.move_card(object_id, destination, controller=controller)
-        else:
-            owner.move_card(object_id, destination)
-        return True
-    except Exception:
-        pass
-    old_zone = str(getattr(card, "zone", "") or "").lower()
-    card_owner = _card_owner(card)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(card_owner)
-    if pstate is not None:
-        zones = getattr(pstate, "zones", None)
-        if isinstance(zones, dict):
-            src_zone = zones.get(old_zone)
-            if isinstance(src_zone, list):
-                src_zone[:] = [
-                    x for x in src_zone if x != object_id and x != getattr(card, "ref", None)
-                ]
-            dst_zone = zones.get(destination)
-            if isinstance(dst_zone, list) and object_id not in dst_zone:
-                dst_zone.append(object_id)
-    card.zone = destination
-    if controller is not None and destination == "battlefield":
-        card.controller = controller
-    if destination != "battlefield":
-        card.tapped = False
-    return True
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return False
+    bf_controller = controller if destination == "battlefield" else None
+    return dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
+            object_id=oid,
+            destination=destination,
+            controller=bf_controller or None,
+            tapped=False if destination != "battlefield" else None,
+        ),
+    ).moved
 
 
 def _next_token_ids(state: Any) -> tuple[str, str]:
@@ -753,8 +754,7 @@ def can_pay_generic(host_or_query: Any, seat: str, amount: int) -> bool:
     """Return True if ``seat``'s mana pool has at least ``amount`` total mana."""
     if amount <= 0:
         return True
-    state = _resolve_state(host_or_query)
-    pstate = (getattr(state, "players", None) or {}).get(seat)
+    state, pstate = shared_resolve_state_player(host_or_query, seat, _resolve_state)
     if pstate is None:
         return False
     pool = getattr(pstate, "mana_pool", None)
@@ -797,8 +797,7 @@ def _pay_generic(host_or_query: Any, seat: str, amount: int) -> bool:
 
 def can_pay_3rgw(host_or_query: Any, seat: str) -> bool:
     """Return True if ``seat``'s mana pool can pay ``{3}{R}{G}{W}``."""
-    state = _resolve_state(host_or_query)
-    pstate = (getattr(state, "players", None) or {}).get(seat)
+    state, pstate = shared_resolve_state_player(host_or_query, seat, _resolve_state)
     if pstate is None:
         return False
     pool = getattr(pstate, "mana_pool", None)
@@ -840,8 +839,7 @@ def _marath_plus_counters(card: Any) -> int:
 
 def legal_creatures_for_marath(host_or_query: Any) -> tuple[str, ...]:
     """Return refs of all creatures on the battlefield."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if not _on_battlefield(card):
@@ -880,8 +878,7 @@ def mayael_top_five_and_eligible(
     """Return ``(top_five_refs, eligible_creature_power5_refs)`` from top of
     ``actor``'s library (top card is ``library[-1]``, ordered top-to-bottom).
     """
-    state = _resolve_state(host_or_query)
-    pstate = (getattr(state, "players", None) or {}).get(actor)
+    state, pstate = shared_resolve_state_player(host_or_query, actor, _resolve_state)
     if pstate is None:
         return ((), ())
     zones = getattr(pstate, "zones", None) or {}
@@ -948,40 +945,23 @@ P2_B4_52_INTENT_TYPES = (
 # Stack effect binder
 # ---------------------------------------------------------------------------
 
-def bind_p2_b4_52_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = str(raw_effect.get("op") or "")
-    if op not in P2_B4_52_OPS:
-        return None
-    if raw_effect.get("p2_b4_52_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b4_52_version for {op}")
-
-    bound, controller, source_ref = shared_bind_actor_source_fields(host, item, raw_effect)
-
-    item_ctx = getattr(item, "context", None)
-    if isinstance(item_ctx, Mapping):
-        if op == MARATH_ETB_OP:
-            if "mana_spent" not in bound and "mana_spent" in item_ctx:
-                bound["mana_spent"] = int(item_ctx["mana_spent"])
-        elif op == MARATH_ACT_OP:
-            for key in ("mode", "x_value", "target_ref", "cost_already_paid", "pay_mana_from_pool"):
-                if key not in bound and key in item_ctx:
-                    bound[key] = item_ctx[key]
-        elif op == MAYAEL_OP:
-            for key in ("chosen_ref", "bottom_order", "cost_already_paid", "pay_mana_from_pool"):
-                if key not in bound and key in item_ctx:
-                    bound[key] = item_ctx[key]
-
-    targets = getattr(item, "targets", None)
-    if targets and op == MARATH_ACT_OP and "target_ref" not in bound:
-        first_target = targets[0]
-        if isinstance(first_target, str):
-            bound["target_ref"] = first_target
-
-    return bound
+bind_p2_b4_52_effect = make_declarative_op_effect_binder(
+    P2_B4_52_OPS,
+    from_versioned_actor_source("p2_b4_52_version", shared_bind_actor_source_fields),
+    rules={
+        MARATH_ETB_OP: OpBindRule(
+            context_fields=(ContextField("mana_spent", coerce=int),),
+        ),
+        MARATH_ACT_OP: OpBindRule(
+            copy_context_keys=("mode", "x_value", "target_ref", "cost_already_paid", "pay_mana_from_pool"),
+            target_fallback=TargetFallback("target_ref", accept="str_only", guard="missing"),
+        ),
+        MAYAEL_OP: OpBindRule(
+            copy_context_keys=("chosen_ref", "bottom_order", "cost_already_paid", "pay_mana_from_pool"),
+        ),
+    },
+    coerce_op_str=True,
+)
 
 
 # ---------------------------------------------------------------------------

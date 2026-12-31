@@ -9,6 +9,7 @@ from .flashback import (
     FixedSacrificeFlashbackSpec, SACRIFICE_FLASHBACK_HANDLER_ID,
     FixedTapFlashbackSpec, TAP_FLASHBACK_HANDLER_ID,
     FLASHBACK_HANDLER_ID, FLASHBACK_MECHANIC_ID,
+    COMMANDER_FLASHBACK_CAPABILITY_ID, COMMANDER_FLASHBACK_HANDLER_ID, COMMANDER_FLASHBACK_TEMPLATE_ID,
     FLASHBACK_RUNTIME_EVENT,
 )
 from .harmonize import (
@@ -82,7 +83,8 @@ def compiled_fixed_mana_flashback_spec(
         host,
         card,
         keyword=FLASHBACK_MECHANIC_ID,
-        handler_ids=(FLASHBACK_HANDLER_ID, SACRIFICE_FLASHBACK_HANDLER_ID, TAP_FLASHBACK_HANDLER_ID),
+        handler_ids=(FLASHBACK_HANDLER_ID, COMMANDER_FLASHBACK_HANDLER_ID,
+                     SACRIFICE_FLASHBACK_HANDLER_ID, TAP_FLASHBACK_HANDLER_ID),
     )
 
 
@@ -114,7 +116,19 @@ def _compiled_graveyard_alternative(host, card, *, keyword, handler_ids):
         ):
             continue
         for descriptor in program.handlers:
-            if descriptor.get("handler_id") in handler_ids:
+            handler_id = descriptor.get("handler_id")
+            if handler_id in handler_ids:
+                if handler_id == COMMANDER_FLASHBACK_HANDLER_ID:
+                    closure = program.capability_closure or {}
+                    required = {COMMANDER_FLASHBACK_CAPABILITY_ID, "trigger.event.normalized_zone_change",
+                                "zone.change.destination_replacement"}
+                    if (COMMANDER_FLASHBACK_CAPABILITY_ID not in program.capability_dependencies
+                            or COMMANDER_FLASHBACK_CAPABILITY_ID not in closure.get("requested", ())
+                            or not required.issubset(closure.get("reachable", ()))
+                            or closure.get("trusted") is not True
+                            or closure.get("profile") not in {"commander_review", "commander_duel"}
+                            or program.provenance.get("template_id") != COMMANDER_FLASHBACK_TEMPLATE_ID):
+                        return None
                 result.extend(registry.lower(descriptor, None))
     return result[0] if len(result) == 1 else None
 

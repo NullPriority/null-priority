@@ -1,7 +1,6 @@
 """Compiler wiring and Scryfall rulings tests for ``quorune/compiler/p2_wire_b34_saboteur_util.py``."""
 
 from __future__ import annotations
-from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -10,6 +9,7 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
+from capability_registry_support import build_registry_with_caps, build_cap_entry
 # Constants migrated from retired quorune.compiler.p2_wire_b34_saboteur_util handlers to p2_wire_specs/sb_2.json.
 DEEKAH_CAPABILITY = 'trigger.magecraft.deekah_fractal_token_mv_counters'
 DEEKAH_NAME = 'Deekah, Fractal Theorist'
@@ -29,7 +29,6 @@ HUNTERS_PROWESS_TEMPLATE_ID = 'hunters-prowess-pump-trample-combat-draw-v1'
 P2_B34_SABOTEUR_UTIL_CAPABILITIES = {'Deekah, Fractal Theorist': 'trigger.magecraft.deekah_fractal_token_mv_counters', 'Fandaniel, Telophoroi Ascian': 'trigger.end_step.fandaniel_nontoken_sacrifice_or_life_loss', 'Guiltfeeder': 'trigger.unblocked.guiltfeeder_graveyard_life_loss', 'Heidegger, Shinra Executive': 'trigger.end_step.heidegger_soldier_tokens_opponent_creatures', "Hunter's Prowess": 'spell.pump.hunters_prowess_trample_combat_draw'}
 P2_B34_SABOTEUR_UTIL_ORACLE_IDS = {'Deekah, Fractal Theorist': '6b071146-2f83-4fda-a55a-46fcb74e6f28', 'Fandaniel, Telophoroi Ascian': '3909ff79-2103-407c-a812-a5a5a996fce2', 'Guiltfeeder': '0285bd20-f49e-48f7-8c8c-960f9fbe4d34', 'Heidegger, Shinra Executive': '215024ba-811e-4011-bbc8-8dd14a34f973', "Hunter's Prowess": 'e1a776d2-fb3a-4215-a14e-4b6e9bda95df'}
 from quorune.oracle_ir import compile_oracle_card, generated_programs
-from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.p2_b34_saboteur_util import (
     can_block_fear,
     deekah_magecraft_batch,
@@ -69,55 +68,23 @@ _CAP_DEPS: dict[str, list[str]] = {
 
 
 def _cap_entry(cap_id: str) -> dict[str, Any]:
-    return {
-        "id": cap_id,
-        "version": 1,
-        "status": "trusted",
-        "supported_profiles": list(_PROFILES),
-        "official_rules": ["509.1h", "603.2", "608.2b", "702.19", "707.10"],
-        "dependencies": list(_CAP_DEPS.get(cap_id, [])),
-        "implementation_components": ["quorune.rules.p2_b34_saboteur_util"],
-        "applicability": {
-            "summary": f"Bounded contract for {cap_id}.",
-            "inputs": ["card state"],
-            "outputs": ["updated state"],
-            "exclusions": ["unsupported variants"],
-        },
-        "required_evidence": [
-            "positive",
-            "negative",
-            "interaction",
-            "multiplayer",
-            "privacy",
-            "replay",
-        ],
-        "positive_tests": ["test_p2_wire_b34_saboteur_util_all_cards_compile_exact"],
-        "negative_tests": ["test_p2_wire_b34_saboteur_util_fail_closed_missing_capability"],
-        "interaction_tests": ["test_p2_wire_b34_saboteur_util_preserved_exact_nodes"],
-        "multiplayer_tests": ["test_p2_wire_b34_saboteur_util_fandaniel_and_heidegger_rulings"],
-        "privacy_tests": ["test_p2_wire_b34_saboteur_util_all_cards_compile_exact"],
-        "replay_tests": ["test_p2_wire_b34_saboteur_util_replay_determinism"],
-        "implementation_mutation_status": "killed",
-        "implementation_mutation_rationale": "Fail-closed capability gate verified by negative tests.",
-        "dependency_fail_closed_status": "passed",
-        "dependency_fail_closed_rationale": "Missing capabilities emit capability:missing blockers.",
-        "blockers": [],
-    }
-
-
-def _build_registry(*, include_caps: tuple[str, ...] = _ALL_CAPS) -> CapabilityRegistry:
-    raw = read_capability_registry_document(_REGISTRY_PATH)
-    keep = set(include_caps)
-    existing = [c for c in raw["capabilities"] if c["id"] not in set(_ALL_CAPS)]
-    added = [_cap_entry(cid) for cid in _ALL_CAPS if cid in keep]
-    raw["capabilities"] = existing + added
-    reg = CapabilityRegistry(raw)
-    reg.mark_evidence_verified("0" * 64)
-    return reg
-
-
-def _registry_without_cap(cap_id: str) -> CapabilityRegistry:
-    return _build_registry(include_caps=tuple(c for c in _ALL_CAPS if c != cap_id))
+    return build_cap_entry(
+        cap_id=cap_id,
+        official_rules=["509.1h", "603.2", "608.2b", "702.19", "707.10"],
+        dependencies=list(_CAP_DEPS.get(cap_id, [])),
+        implementation_components=["quorune.rules.p2_b34_saboteur_util"],
+        summary=f"Bounded contract for {cap_id}.",
+        inputs=["card state"],
+        positive_tests=["test_p2_wire_b34_saboteur_util_all_cards_compile_exact"],
+        negative_tests=["test_p2_wire_b34_saboteur_util_fail_closed_missing_capability"],
+        interaction_tests=["test_p2_wire_b34_saboteur_util_preserved_exact_nodes"],
+        multiplayer_tests=["test_p2_wire_b34_saboteur_util_fandaniel_and_heidegger_rulings"],
+        privacy_tests=["test_p2_wire_b34_saboteur_util_all_cards_compile_exact"],
+        replay_tests=["test_p2_wire_b34_saboteur_util_replay_determinism"],
+        dependency_fail_closed_rationale="Missing capabilities emit capability:missing blockers.",
+        supported_profiles=list(_PROFILES),
+        required_evidence=[ "positive", "negative", "interaction", "multiplayer", "privacy", "replay", ],
+    )
 
 
 class TestP2WireB34SaboteurUtilCompiler(unittest.TestCase):
@@ -126,7 +93,7 @@ class TestP2WireB34SaboteurUtilCompiler(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls.catalog = CardDatabase(_DB_PATH)
-        cls.reg_with_caps = _build_registry()
+        cls.reg_with_caps = build_registry_with_caps(_REGISTRY_PATH, _ALL_CAPS, _cap_entry)
 
     @classmethod
     def tearDownClass(cls) -> None:
@@ -211,7 +178,7 @@ class TestP2WireB34SaboteurUtilCompiler(unittest.TestCase):
             record = self.catalog.by_oracle_id(P2_B34_SABOTEUR_UTIL_ORACLE_IDS[name])
             ir_missing = compile_oracle_card(
                 record,
-                capability_registry=_registry_without_cap(cap_id),
+                capability_registry=build_registry_with_caps(_REGISTRY_PATH, _ALL_CAPS, _cap_entry, include_caps=tuple(c for c in _ALL_CAPS if c != cap_id)),
                 capability_profile="commander_review",
             )
             self.assertNotEqual(ir_missing.status, "exact", msg=name)

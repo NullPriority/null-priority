@@ -1,5 +1,4 @@
 from __future__ import annotations
-from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -28,7 +27,7 @@ WIZENED_MENTOR_TRIGGER_CAPS: tuple[str, ...] = tuple(_SA_SPEC_HANDLERS["sa-54-wi
 WIZENED_MENTOR_TRIGGER_DEPS = ('token.creation.fixed_definition', 'trigger.event.normalized_public_action', 'trigger.placement.apnap', 'trigger.usage.once_per_turn')
 from quorune.errors import GameRuleError
 from quorune.oracle_ir import compile_oracle_card, generated_programs
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.p2_sa_54 import (
     CAPABILITY_BIOVISIONARY_WIN,
     CAPABILITY_GOND_GATE_MANA,
@@ -46,8 +45,8 @@ from quorune.rules.p2_sa_54 import (
     resolve_saheeli_combat_copy,
     should_gate_enter_untapped,
 )
-from capability_registry_fixture import wire_capability_entry
 from common import resolve_pinned_card_db
+from capability_registry_support import build_wired_capability_registry
 
 _PINNED_DB = resolve_pinned_card_db()
 _DEFAULT_REGISTRY_PATH = (
@@ -101,69 +100,38 @@ _NEW_CAPS: tuple[tuple[str, str, tuple[str, ...], tuple[str, ...]], ...] = (
 
 
 def _registry_with_fragment_caps() -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    caps = list(raw["capabilities"])
-    existing_ids = {entry["id"] for entry in caps}
-    for card_name, cap_id, deps, rules in _NEW_CAPS:
-        if cap_id in existing_ids:
-            continue
-        caps.append(
-            wire_capability_entry(
-                cap_id=cap_id,
-                official_rules=list(rules),
-                dependencies=list(deps),
-                implementation_components=[
-                    "quorune.compiler.p2_wire_sa_54",
-                    "quorune.rules.p2_sa_54",
-                ],
-                summary=f"Dedicated p2-sa-54 lowering for {card_name}.",
-                inputs=["oracle text matching canonical p2-sa-54 clause"],
-                positive_tests=["test_p2_wire_sa_54_all_cards_exact_with_caps"],
-                negative_tests=["test_p2_wire_sa_54_fail_closed_without_caps_or_none"],
-                interaction_tests=["test_p2_wire_sa_54_preserves_already_exact_nodes"],
-                multiplayer_tests=["test_p2_wire_sa_54_rulings_wizened_mentor"],
-                privacy_tests=["test_p2_wire_sa_54_rulings_mazes_end"],
-                replay_tests=["test_p2_wire_sa_54_generated_programs_contract"],
-                dependency_fail_closed_rationale="Verified by explicit_capabilities_gate in p2_wire_sa_54.",
-            )
-        )
-    raw["capabilities"] = caps
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
+    return build_wired_capability_registry(
+        _DEFAULT_REGISTRY_PATH,
+        _NEW_CAPS,
+        implementation_components=['quorune.compiler.p2_wire_sa_54', 'quorune.rules.p2_sa_54'],
+        summary_template='Dedicated p2-sa-54 lowering for {card_name}.',
+        inputs=['oracle text matching canonical p2-sa-54 clause'],
+        positive_tests=['test_p2_wire_sa_54_all_cards_exact_with_caps'],
+        negative_tests=['test_p2_wire_sa_54_fail_closed_without_caps_or_none'],
+        interaction_tests=['test_p2_wire_sa_54_preserves_already_exact_nodes'],
+        multiplayer_tests=['test_p2_wire_sa_54_rulings_wizened_mentor'],
+        privacy_tests=['test_p2_wire_sa_54_rulings_mazes_end'],
+        replay_tests=['test_p2_wire_sa_54_generated_programs_contract'],
+        dependency_fail_closed_rationale='Verified by explicit_capabilities_gate in p2_wire_sa_54.',
+    )
 
 
 def _registry_without_cap(missing_cap: str) -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    caps = [entry for entry in raw["capabilities"] if entry["id"] != missing_cap]
-    existing_ids = {entry["id"] for entry in caps}
-    for card_name, cap_id, deps, rules in _NEW_CAPS:
-        if cap_id == missing_cap or cap_id in existing_ids:
-            continue
-        caps.append(
-            wire_capability_entry(
-                cap_id=cap_id,
-                official_rules=list(rules),
-                dependencies=list(deps),
-                implementation_components=[
-                    "quorune.compiler.p2_wire_sa_54",
-                    "quorune.rules.p2_sa_54",
-                ],
-                summary=f"Dedicated p2-sa-54 lowering for {card_name}.",
-                inputs=["oracle text matching canonical p2-sa-54 clause"],
-                positive_tests=["test_p2_wire_sa_54_all_cards_exact_with_caps"],
-                negative_tests=["test_p2_wire_sa_54_fail_closed_without_caps_or_none"],
-                interaction_tests=["test_p2_wire_sa_54_preserves_already_exact_nodes"],
-                multiplayer_tests=["test_p2_wire_sa_54_rulings_wizened_mentor"],
-                privacy_tests=["test_p2_wire_sa_54_rulings_mazes_end"],
-                replay_tests=["test_p2_wire_sa_54_generated_programs_contract"],
-                dependency_fail_closed_rationale="Verified by explicit_capabilities_gate in p2_wire_sa_54.",
-            )
-        )
-    raw["capabilities"] = caps
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
+    return build_wired_capability_registry(
+        _DEFAULT_REGISTRY_PATH,
+        _NEW_CAPS,
+        implementation_components=['quorune.compiler.p2_wire_sa_54', 'quorune.rules.p2_sa_54'],
+        summary_template='Dedicated p2-sa-54 lowering for {card_name}.',
+        inputs=['oracle text matching canonical p2-sa-54 clause'],
+        positive_tests=['test_p2_wire_sa_54_all_cards_exact_with_caps'],
+        negative_tests=['test_p2_wire_sa_54_fail_closed_without_caps_or_none'],
+        interaction_tests=['test_p2_wire_sa_54_preserves_already_exact_nodes'],
+        multiplayer_tests=['test_p2_wire_sa_54_rulings_wizened_mentor'],
+        privacy_tests=['test_p2_wire_sa_54_rulings_mazes_end'],
+        replay_tests=['test_p2_wire_sa_54_generated_programs_contract'],
+        dependency_fail_closed_rationale='Verified by explicit_capabilities_gate in p2_wire_sa_54.',
+        exclude=missing_cap,
+    )
 
 
 class P2WireSA54Tests(unittest.TestCase):

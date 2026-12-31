@@ -20,6 +20,7 @@ from test_qualified_zone_event_queries import query_record
 import test_bound_effect_programs as witnesses
 import test_counter_placement_events as counter_witnesses
 from native_database_fixture import native_database_teardown, finish_bound_native_database
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 class SplitSecondCompilerTests(unittest.TestCase):
@@ -51,6 +52,7 @@ class SplitSecondCompilerTests(unittest.TestCase):
         self.assertEqual('split second',text[node.span.start:node.span.end].lower());self.assertEqual('stack',node.active_zone)
 
 
+@bind_witness_methods(witnesses.BoundEffectProgramRuntimeTests, "session", "add", "ready", "checkpoint", "replay")
 class SplitSecondRuntimeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -58,11 +60,6 @@ class SplitSecondRuntimeTests(unittest.TestCase):
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/split-second-cards.json'],path)
         finish_bound_native_database(cls, path, deck_name='Split second')
     tearDownClass = native_database_teardown()
-    session=witnesses.BoundEffectProgramRuntimeTests.session
-    add=witnesses.BoundEffectProgramRuntimeTests.add
-    ready=witnesses.BoundEffectProgramRuntimeTests.ready
-    checkpoint=witnesses.BoundEffectProgramRuntimeTests.checkpoint
-    replay=witnesses.BoundEffectProgramRuntimeTests.replay
     resolve=counter_witnesses.CounterPlacementEventRuntimeTests.resolve
     order_triggers=counter_witnesses.CounterPlacementEventRuntimeTests.order_triggers
 

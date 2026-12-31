@@ -14,7 +14,6 @@ from unittest.mock import patch
 
 from verify_checkpoint_reader import python_reader
 from verify_record_save import source_at
-from verify_step_mana import pinned_reference
 
 
 def witness(scope, state, name, static, selected=None, forecast=False):
@@ -46,7 +45,7 @@ def witness(scope, state, name, static, selected=None, forecast=False):
     data["stack"] = [SimpleNamespace(ref=item["ref"]) for item in data.get("stack", ())]
     data["delayed_triggers"] = [SimpleNamespace(**row) for row in data.get("delayed_triggers", ())]
 
-    current = SimpleNamespace(**data)
+    current = SimpleNamespace(**data, config=SimpleNamespace(), turn_history=None, continuous_effects=[])
     choices = []
     active_seats = [seat for seat in current.turn_order if current.players[seat].in_game]
     host = SimpleNamespace(state=current, seats=current.turn_order, active_seats=active_seats,
@@ -54,6 +53,7 @@ def witness(scope, state, name, static, selected=None, forecast=False):
                            permissions=SimpleNamespace(issue=lambda **kwargs: choices.append(kwargs)),
                            _enter_step=lambda **kwargs: None)
     host.turn_steps = turn_step_owner.TurnStepOwner(host)
+    host._combat_sides = MethodType(scope["_combat_sides"], host)
     host._log = MethodType(scope["_log"], host)
     host._all_visibility = MethodType(scope["_all_visibility"], host)
     host._update_yield_change_epochs = lambda event: None
@@ -92,6 +92,7 @@ def witness(scope, state, name, static, selected=None, forecast=False):
     keys = ("phase", "step", "phase_index", "event_sequence", "ref_counters", "active_player",
             "priority_player", "priority_passes")
     expected = {key: getattr(current, key) for key in keys}
+    expected["annotations"] = current.annotations
     expected["combat"] = current.combat.to_dict()
     expected["scheduled_turn_skips"] = [grant.to_dict() for grant in current.scheduled_turn_skips]
     expected["inserted_main_phase_count"] = current.inserted_main_phase_count
@@ -121,7 +122,22 @@ def grants(*rows):
 def controlled():
     scoped = {"upkeep": [{"logical_object_id":"p17.1","reference":"p17","program_key":"static_test","handler_index":1}]}
     skip_upkeep = state(1, phase="beginning", step="untap", scheduled_turn_skips=grants(("s2","upkeep","next")))
+    repeating = "all_of_this_turn"
+    draw = state(2, phase="beginning", step="upkeep", scheduled_turn_skips=grants(("s2", "draw", repeating)))
+    repeated_draw = {**draw, "annotations": [{"kind": "turn.insert_steps", "turn": 12,
+                                              "anchor": "upkeep", "entered": True, "pending": []}]}
+    draw_sources = {"draw": scoped["upkeep"]}
     return [
+        ("current-turn-draw", draw, {}, None, False),
+        ("current-turn-precombat-main", state(3, phase="beginning", step="draw",
+            scheduled_turn_skips=grants(("s3", "main", repeating))), {}, None, False),
+        ("current-turn-postcombat-main", state(9, phase="combat", step="end_combat",
+            scheduled_turn_skips=grants(("s3", "main", repeating))), {}, None, False),
+        ("current-turn-extra-combat", state(4, extra_combat_phases=1,
+            scheduled_turn_skips=grants(("s3", "combat", repeating))), {}, None, False),
+        ("current-turn-first-draw-offer", repeated_draw, draw_sources, None, False),
+        ("current-turn-second-draw-offer", repeated_draw, draw_sources, "s2", False),
+        ("current-turn-static-then-repeat", repeated_draw, draw_sources, "static-skip:p17.1:static_test:1", False),
         ("legacy-combat-entry", state(4), {}, None, False),
         ("modern-combat-entry-with-forecast-event", state(4, combat={"detached_blocker_ids":[]}), {}, None, True),
         ("additional-end-step-instance", state(10, phase="ending", step="end_step",
@@ -152,13 +168,15 @@ def main():
     sys.path.insert(0, str(args.repo))
     owners = {}
     for path in ("quorune/turn_step_owner.py","quorune/turn_skip_replacements.py","quorune/turn_skip_model.py",
+                 "quorune/engine.py","quorune/team.py","quorune/rules/team_combat.py",
+                 "quorune/rules/combat_window.py","quorune/turn_history.py","quorune/native_rules.py",
                  "quorune/replacement/model.py","quorune/replacement/ordering.py","quorune/model.py","quorune/record.py"):
         source = source_at(args.repo, args.revision, path)
         if (args.repo / path).read_bytes().replace(b"\r\n", b"\n") != source.replace(b"\r\n", b"\n"):
             raise ValueError(f"Source owner differs from the pinned reference: {path}")
         owners[path] = sha256(source).hexdigest()
-    scope, log_owners = pinned_reference(args.repo, args.revision)
-    owners.update(log_owners)
+    from quorune.engine import CommanderEngine
+    scope = {key: getattr(CommanderEngine, key) for key in ("_log", "_all_visibility", "_combat_sides")}
     _, state_hash, hash_owners = python_reader(args.repo, args.revision)
     owners.update(hash_owners)
     cases = []
@@ -167,6 +185,11 @@ def main():
         observed["state_hash"] = state_hash(observed["input"])
         cases.append(observed)
     controlled_count = len(cases)
+    offers = {case["name"]: case["choice"] for case in cases}
+    for name, cursor in (("current-turn-first-draw-offer", 0), ("current-turn-second-draw-offer", 612),
+                         ("current-turn-static-then-repeat", 612)):
+        assert offers[name]["event_id"] == f"turn-boundary:12:2:after:{cursor}"
+    assert offers["scheduled-versus-static-choice"]["event_id"] == "turn-boundary:12:1"
     if args.checkpoints:
         for index, record in enumerate(json.loads(args.checkpoints.read_bytes())):
             contents = (Path(record["path"]) / "checkpoint.json").read_bytes()

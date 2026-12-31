@@ -41,6 +41,44 @@ class ZoneReplacementCompilerTests(unittest.TestCase):
 
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
+    def test_direct_exile_result_snapshots_its_source_and_uses_current_coverage(self):
+        from types import SimpleNamespace
+        from quorune.compiler.runtime_templates import CURRENT_ABILITY_FRAGMENT_COVERAGE, _zone_destination_template
+        from quorune.continuous_effect_model import ContinuousObjectIdentity
+        from quorune.graveyard_exile_model import DIRECT_TOKEN_DEPENDENCIES, direct_token_descriptor
+        from quorune.semantic_runtime.zone_replacement_inputs import source_zone_replacement_context
+
+        descriptor = direct_token_descriptor()
+        compiled = ("qualified-graveyard-exile-create-token-v1", descriptor, DIRECT_TOKEN_DEPENDENCIES)
+        self.assertEqual((CURRENT_ABILITY_FRAGMENT_COVERAGE,), _zone_destination_template(compiled).runtime_coverage)
+        source = SimpleNamespace(object_id="source", logical_object_id="source@2")
+        original = source_zone_replacement_context(None, source, descriptor)
+        source.logical_object_id = "source@3"
+        self.assertEqual(ContinuousObjectIdentity("source", "source@2"), original)
+        self.assertNotEqual(original, source_zone_replacement_context(None, source, descriptor))
+
+    def test_replacement_token_payment_preserves_nested_event_and_rejects_cross_object_replay(self):
+        from quorune.replacement.model import ReplacementEffectError
+        from quorune.replacement.replay import _decode_typed_selection, _validate_replacement_journal
+        from quorune.semantic_runtime.graveyard_exile import split_direct_token_selections
+        from quorune.semantic_runtime.zone_life_followup import zone_result_cost_selections
+
+        parent = "token.create.zone:" + "3" * 24 + ":paid-card"
+        row = {"effect_id": "choice", "event_id": parent, "token_event_id": "zone.change:1:3:token"}
+        journal = {parent: [row]}
+        self.assertEqual(row, dict(_decode_typed_selection(row)))
+        self.assertEqual((), zone_result_cost_selections(journal, "another-card"))
+        choices = zone_result_cost_selections(journal, "paid-card")
+        self.assertEqual((("original",), ((parent, row),)), split_direct_token_selections(("original", *choices)))
+        for identity in ("zone.change:1:3:paid-card", "token.create.zone:forged:paid-card", None):
+            with self.subTest(identity=identity), self.assertRaises(ReplacementEffectError):
+                _decode_typed_selection({**row, "event_id": identity})
+        with self.assertRaises(ReplacementEffectError):
+            _validate_replacement_journal(
+                {"_mana_replacement_selections": {parent: [{**row, "event_id": parent + "X"}]}},
+                event_ids={parent}, typed_event_ids={parent},
+            )
+
     def test_closed_family_lowers_to_capability_closed_card_program(self):
         compiled = static_zone_destination_replacement_handler(ORACLE_TEXT)
         self.assertEqual(

@@ -7,8 +7,6 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-FIGHT_FOR_THE_THRONE_CAPABILITY = 'spell.fight.counter_target_delayed_dies_monarch'
-FIGHT_FOR_THE_THRONE_CAPS: tuple[str, ...] = ('counter.producer.fixed_effect', 'monarch.become_controller', 'spell.fight.counter_target_delayed_dies_monarch', 'trigger.placement.apnap')
 FIRST_FAMILY_CAPABILITY = 'spell.draw_gain_life.colors_among_permanents_and_cast_spells'
 FIRST_FAMILY_CAPS: tuple[str, ...] = ('life.gain.fixed_public_scope', 'spell.draw_gain_life.colors_among_permanents_and_cast_spells', 'zone.draw.library_to_hand')
 FLAME_ON_CAPABILITY = 'spell.counters_and_flying.noncreature_nonland_graveyard_count'
@@ -36,6 +34,7 @@ from quorune.rules.p2_sa_21 import (
     state_replay_hash,
 )
 from capability_registry_fixture import wire_capability_entry
+from capability_registry_support import build_wired_capability_registry
 from common import resolve_pinned_card_db
 from native_database_fixture import native_database_teardown
 
@@ -45,26 +44,6 @@ _DEFAULT_REGISTRY_PATH = (
 )
 
 _WIRED_CAP_SPECS: tuple[tuple[str, str, tuple[str, ...], tuple[str, ...]], ...] = (
-    (
-        "Fight for the Throne",
-        FIGHT_FOR_THE_THRONE_CAPABILITY,
-        tuple(c for c in FIGHT_FOR_THE_THRONE_CAPS if c != FIGHT_FOR_THE_THRONE_CAPABILITY),
-        (
-            "119.3",
-            "603.4",
-            "603.7",
-            "608.2",
-            "608.2b",
-            "701.12a",
-            "701.12b",
-            "701.12c",
-            "701.12d",
-            "724.1",
-            "724.2",
-            "903.3",
-            "903.8",
-        ),
-    ),
     (
         "First Family",
         FIRST_FAMILY_CAPABILITY,
@@ -104,43 +83,23 @@ def _strip_cap_and_dependents(caps: list[dict], cap_id: str) -> list[dict]:
     return [entry for entry in caps if entry["id"] not in removed]
 
 
-def _registry_with_fragment_caps(*, exclude: str | None = None) -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    caps = list(raw["capabilities"])
-    existing_ids = {entry["id"] for entry in caps}
-    for _card_name, cap_id, deps, official_rules in _WIRED_CAP_SPECS:
-        if cap_id == exclude or cap_id in existing_ids:
-            continue
-        caps.append(
-            wire_capability_entry(
-                cap_id=cap_id,
-                official_rules=list(official_rules),
-                dependencies=list(deps),
-                implementation_components=[
-                    "quorune.compiler.p2_wire_sa_21",
-                    "quorune.rules.p2_sa_21",
-                ],
-                summary=f"Dedicated sa-21 lowering for {_card_name}.",
-                inputs=["oracle text matching canonical sa-21 clause"],
-                positive_tests=["test_p2_wire_sa_21_all_cards_exact_with_caps"],
-                negative_tests=["test_p2_wire_sa_21_fail_closed_missing_cap_and_none_registry"],
-                interaction_tests=["test_p2_wire_sa_21_preserves_already_exact_cards_and_nodes"],
-                multiplayer_tests=[
-                    "test_p2_wire_sa_21_galactus_most_life_ties_and_silver_surfer_suppression"
-                ],
-                privacy_tests=[
-                    "test_p2_wire_sa_21_genesis_ultimatum_rulings_aura_privacy_and_deferred_etb"
-                ],
-                replay_tests=["test_p2_wire_sa_21_all_cards_exact_with_caps"],
-                dependency_fail_closed_rationale="Verified by explicit_capabilities_gate in p2_wire_sa_21.",
-            )
-        )
-    if exclude is not None:
-        caps = _strip_cap_and_dependents(caps, exclude)
-    raw["capabilities"] = caps
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
+def _registry_with_fragment_caps(*, exclude: str | None=None) -> CapabilityRegistry:
+    return build_wired_capability_registry(
+        _DEFAULT_REGISTRY_PATH,
+        _WIRED_CAP_SPECS,
+        implementation_components=['quorune.compiler.p2_wire_sa_21', 'quorune.rules.p2_sa_21'],
+        summary_template='Dedicated sa-21 lowering for {card_name}.',
+        inputs=['oracle text matching canonical sa-21 clause'],
+        positive_tests=['test_p2_wire_sa_21_all_cards_exact_with_caps'],
+        negative_tests=['test_p2_wire_sa_21_fail_closed_missing_cap_and_none_registry'],
+        interaction_tests=['test_p2_wire_sa_21_preserves_already_exact_cards_and_nodes'],
+        multiplayer_tests=['test_p2_wire_sa_21_galactus_most_life_ties_and_silver_surfer_suppression'],
+        privacy_tests=['test_p2_wire_sa_21_genesis_ultimatum_rulings_aura_privacy_and_deferred_etb'],
+        replay_tests=['test_p2_wire_sa_21_all_cards_exact_with_caps'],
+        dependency_fail_closed_rationale='Verified by explicit_capabilities_gate in p2_wire_sa_21.',
+        exclude=exclude,
+        strip_dependents=True,
+    )
 
 
 def _registry_with_untrusted_cap(target_cap_id: str) -> CapabilityRegistry:
@@ -202,11 +161,38 @@ class P2WireSa21Tests(unittest.TestCase):
             self.assertNotIn(card_name, covered)
         self.assertEqual(len(FAMILY_CARDS), 6)
 
+    def test_p2_wire_sa_21_fight_for_the_throne_profile_boundary(self) -> None:
+        card = self.db.lookup("Fight for the Throne", fuzzy=False)
+        self.assertEqual("53129de9-4809-4c8c-9d11-37369899e70a", card.oracle_id)
+        for registry in (self.default_reg, self.reg_with_caps):
+            denied = compile_oracle_card(
+                card, capability_registry=registry, capability_profile="traditional",
+            )
+            self.assertEqual("partial", denied.status)
+            issue, = denied.material_residuals
+            self.assertEqual("dependency_contract", issue.kind)
+            self.assertEqual(
+                ("capability:profile:state_query.commander.designation:traditional",),
+                issue.blockers,
+            )
+        options = dict(capability_registry=self.default_reg, capability_profile="commander_review")
+        ir = compile_oracle_card(card, **options)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        self.assertEqual((), ir.material_residuals)
+        self.assertTrue(all(face.exact and not face.residuals for face in ir.faces))
+        spell, = generated_programs(self.db, card, **options)
+        self.assertEqual((card.oracle_id, "spell:front"), (spell.oracle_id, spell.ability_id))
+        self.assertIn("state_query.commander.designation", spell.capability_dependencies)
+
     def test_p2_wire_sa_21_all_cards_exact_with_caps(self) -> None:
         for card_name in FAMILY_CARDS:
             card = self.db.lookup(card_name)
-            ir = compile_oracle_card(card, capability_registry=self.reg_with_caps)
-            self.assertEqual(ir.status, "exact", f"{card_name} should be exact with caps")
+            # The delayed death watch queries whether you control your commander.
+            profile = "commander_review" if card_name == "Fight for the Throne" else "traditional"
+            ir = compile_oracle_card(
+                card, capability_registry=self.reg_with_caps, capability_profile=profile,
+            )
+            self.assertEqual(ir.status, "exact", (card_name, profile, ir.material_residuals))
             self.assertTrue(all(face.exact for face in ir.faces), card_name)
             self.assertTrue(all(not face.residuals for face in ir.faces), card_name)
 
@@ -278,7 +264,7 @@ class P2WireSa21Tests(unittest.TestCase):
     def test_p2_wire_sa_21_generated_programs_counts(self) -> None:
         expected = {
             "Falcon and Redwing": 2,
-            "Fight for the Throne": 0,
+            "Fight for the Throne": 1,
             "First Family": 0,
             "Flame On!": 1,
             "Galactus, Devourer of Worlds": 2,

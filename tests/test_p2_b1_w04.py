@@ -12,7 +12,7 @@ from quorune.carddb import CardDatabase
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import load_default_capability_registry
-from quorune.rules.p2_b1_w04 import (
+from quorune.rules.p2_rad_sagas_counters import (
     FAMILY_CARDS,
     create_showdown_delayed_trigger,
     danny_pink_grants_ability,
@@ -124,6 +124,20 @@ def _case_test_compile_wire_spec_preserves_exact_siblings_and_fails_closed(
         assert nodes[idx]["lowerable"] is True
         assert nodes[idx]["template_id"] == tpl
         assert nodes[idx]["residual_ids"] == []
+
+    if card_name == "Showdown of the Skalds":
+        from wire_assertion_support import dispatch_unclaimed_nodes
+
+        assert ir.status == "exact", ir.material_residuals
+        for idx in drafted_nodes:
+            assert nodes[idx]["template_id"] == f"ordinary-saga-chapter-{idx + 1}-v1"
+            assert nodes[idx]["exact"] and nodes[idx]["lowerable"]
+            assert "saga.chapter.multi_delayed_cast_plus1_counter_target" in nodes[idx]["capability_dependencies"]
+        fallback = dispatch_unclaimed_nodes(
+            ir.faces[0], drafted_nodes, registry=capability_registry, profile="commander_review",
+        )
+        assert fallback.nodes[0] == ir.faces[0].nodes[0]
+        nodes = fallback.to_dict()["nodes"]
 
     for idx, spec in drafted_nodes.items():
         if isinstance(spec, tuple):

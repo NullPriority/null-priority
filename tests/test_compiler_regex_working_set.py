@@ -257,7 +257,6 @@ class CompilerRegexWorkingSetTests(unittest.TestCase):
                     )
 
         # Self-contained regression test for all 6 previously crashing P2 cards.
-        from quorune.carddb import CardRecord
         from quorune.oracle_ir import compile_oracle_card
 
         cards = (

@@ -1,12 +1,11 @@
 //! Closed static quantity modifier predicates drawn from one committed damage source.
 
 use crate::python_scalar_bridge::{
-    Value, attr, call, dict_copy, exact_fields, exact_int, fields, get, map, string, truth, tuple,
-    values,
+    Value, attr, call, exact_fields, exact_int, fields, get, map, string, truth, tuple, values,
 };
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
-use pyo3::types::{PyDict, PyInt, PyList, PySet, PyString};
+use pyo3::types::{PyInt, PyList, PySet, PyString};
 
 const HANDLER: &str = "replacement.damage.source_qualified_double.v1";
 const CAP: &str = "damage.replacement.source_qualified_double";

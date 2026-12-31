@@ -17,8 +17,8 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
-from .context import SemanticNodeError
-from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
+from .context import SemanticNodeError, shared_resolve_state_cards, shared_resolve_state_player
+from .effect_source_binding import bind_controller_source_object_fields as _bind_source_object_fields
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -54,30 +54,30 @@ P2_B7_28_OPS: frozenset[str] = frozenset(
 # Generic helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .state_access import resolve_state as _resolve_state
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_f4d5c2a5 as _ensure_stats_list
+from .state_mutators import ensure_stats_list as _ensure_stats_list
 
 
-from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
+from .event_logging import log_sink_event as _log_event
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_cbfd3851 as _card_by_ref
+from .card_lookup import card_by_ref_str as _card_by_ref
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_oid_687b2761 as _card_by_oid
+from .card_lookup import card_by_oid as _card_by_oid
 
 
-from .semantic_runtime_helpers_01 import shared_card_type_line_09ca151d as _card_type_line
+from .card_type_queries import card_type_line_ann_db_oid as _card_type_line
 
 
 def _card_types(host_or_query: Any, card: Any) -> frozenset[str]:
     tl = _card_type_line(host_or_query, card)
     if not tl:
         return frozenset()
-    types, _subtypes, _supertypes = type_parts(tl)
-    return frozenset(types)
+    types, _, _ = type_parts(tl)
+    return frozenset(t.lower() for t in types)
 
 
 def _is_creature_or_planeswalker(host_or_query: Any, card: Any) -> bool:
@@ -88,14 +88,19 @@ def _is_creature_or_planeswalker(host_or_query: Any, card: Any) -> bool:
 
 
 def _has_keyword(card: Any, keyword: str) -> bool:
-    annotations = getattr(card, "annotations", None) or {}
-    if not isinstance(annotations, Mapping):
+    if card is None:
         return False
-    target = keyword.lower()
-    if annotations.get(f"has_{target}") is True:
-        return True
-    keywords = annotations.get("keywords") or ()
-    return any(str(kw).lower() == target for kw in keywords)
+    target = str(keyword).strip().lower()
+    if not target:
+        return False
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        if ann.get(f"has_{target}") is True:
+            return True
+        vals = ann.get("keywords")
+        if isinstance(vals, (list, tuple, set, frozenset)) and any(str(k).strip().lower() == target for k in vals):
+            return True
+    return False
 
 
 def _is_targetable_by(card: Any, controller: str) -> bool:
@@ -124,8 +129,7 @@ def _legal_mass_manipulation_refs(
     host_or_query: Any,
     controller: str,
 ) -> tuple[str, ...]:
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if not _is_creature_or_planeswalker(host_or_query, card):
@@ -137,47 +141,52 @@ def _legal_mass_manipulation_refs(
 
 
 def _card_power(host_or_query: Any, card: Any, effect: Mapping[str, Any], item: Any) -> int | None:
-    for key in ("attacker_power", "power_override", "power"):
-        raw = effect.get(key)
-        if isinstance(raw, int) and not isinstance(raw, bool):
-            return raw
-    context = getattr(item, "context", None)
-    if isinstance(context, Mapping):
+    if effect is not None:
         for key in ("attacker_power", "power_override", "power"):
-            raw = context.get(key)
+            raw = effect.get(key)
             if isinstance(raw, int) and not isinstance(raw, bool):
                 return raw
+    if item is not None:
+        context = getattr(item, "context", None)
+        if isinstance(context, Mapping):
+            for key in ("attacker_power", "power_override", "power"):
+                raw = context.get(key)
+                if isinstance(raw, int) and not isinstance(raw, bool):
+                    return raw
     if card is None:
         return None
-    annotations = getattr(card, "annotations", None) or {}
+    base: int | None = None
+    annotations = getattr(card, "annotations", None)
     if isinstance(annotations, Mapping):
-        ann_power = annotations.get("power")
-        if isinstance(ann_power, int) and not isinstance(ann_power, bool):
-            return ann_power
-        if isinstance(ann_power, str):
-            try:
-                return int(ann_power)
-            except ValueError:
-                pass
-        base_p = annotations.get("base_power")
-        mod_p = annotations.get("power_mod", 0)
-        if isinstance(base_p, int) and not isinstance(base_p, bool):
-            return base_p + (mod_p if isinstance(mod_p, int) and not isinstance(mod_p, bool) else 0)
-    oracle_id = getattr(card, "oracle_id", None)
-    card_db = getattr(host_or_query, "card_db", None)
-    if oracle_id and card_db is not None:
-        by_oid = getattr(card_db, "by_oracle_id", None)
-        if callable(by_oid):
+        raw = annotations.get("power")
+        if isinstance(raw, int) and not isinstance(raw, bool):
+            base = raw
+        elif isinstance(raw, str) and raw.lstrip("-").isdigit():
+            base = int(raw)
+        if base is None:
+            base_p = annotations.get("base_power")
+            mod_p = annotations.get("power_mod", 0)
+            if isinstance(base_p, int) and not isinstance(base_p, bool):
+                base = base_p + (
+                    mod_p if isinstance(mod_p, int) and not isinstance(mod_p, bool) else 0
+                )
+    if base is None:
+        entry: Any = None
+        oracle_id = getattr(card, "oracle_id", None)
+        card_db = getattr(host_or_query, "card_db", None)
+        by_oid = getattr(card_db, "by_oracle_id", None) if card_db is not None else None
+        if oracle_id and callable(by_oid):
             try:
                 entry = by_oid(oracle_id)
-                raw_p = getattr(entry, "power", None)
-                if isinstance(raw_p, int) and not isinstance(raw_p, bool):
-                    return raw_p
-                if isinstance(raw_p, str):
-                    return int(raw_p)
             except Exception:
-                pass
-    return None
+                entry = None
+        if entry is not None:
+            raw = getattr(entry, "power", None)
+            if isinstance(raw, int) and not isinstance(raw, bool):
+                base = raw
+            elif isinstance(raw, str) and raw.lstrip("-").isdigit():
+                base = int(raw)
+    return base
 
 
 def _resolve_attacker_card(
@@ -275,9 +284,8 @@ def _execute_mass_manipulation_resolve(
     sink: Any,
     intent: MassManipulationResolveIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
+    state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
     players = getattr(state, "players", None) or {}
-    pstate = players.get(intent.controller)
     if pstate is None:
         raise SemanticNodeError(
             f"Unknown controller for {MASS_MANIPULATION_NAME}: {intent.controller!r}"
@@ -338,9 +346,8 @@ def _execute_cavalcade_of_calamity_damage(
     sink: Any,
     intent: CavalcadeOfCalamityDamageIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
+    state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
     players = getattr(state, "players", None) or {}
-    pstate = players.get(intent.controller)
     if pstate is None:
         raise SemanticNodeError(
             f"Unknown controller for {CAVALCADE_OF_CALAMITY_NAME}: {intent.controller!r}"

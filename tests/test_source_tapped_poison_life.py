@@ -16,14 +16,58 @@ from quorune.per_player_query_life_model import (
     OPPONENT_POISON_THRESHOLD_LIFE_VERSION,
     PerPlayerQueryLifeLossSpec,
 )
-from quorune.record import authoritative_state_hash
 from quorune.rules.per_player_query_life import POISON_THRESHOLD_CAPABILITY
 from quorune.semantic_runtime.per_player_query_life import resolve_per_player_query_life
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 FIXTURES = ROOT / "tests" / "fixtures"
 ORIGINAL = "Phyrexian Atlas"
 PROFILE = "commander_review"
+
+
+class PoisonThresholdIngressTests(unittest.TestCase):
+    def test_shared_result_keeps_literal_payload_and_ingress_label_boundary(self):
+        from quorune.compiler.per_player_query_life import (
+            corrupted_opponent_poison_threshold_life_template,
+            source_tap_opponent_poison_threshold_life_result,
+        )
+
+        binding = SimpleNamespace(
+            variant="source_public_tap_state_transition", event="permanent.tap",
+            event_condition={"field": "card", "op": "eq", "value": "$source.ref"},
+        )
+        text = "Each opponent who has three or more poison counters loses 2 life."
+        expected = (
+            "per-opponent-poison-threshold-life-loss-v1",
+            ({"op": "lose_life_each_opponent", "amount": {
+                "kind": "per_player_public_query_life_loss_amount", "schema_version": 3,
+                "relation": "controller_opponents", "amount": {"minimum_counters": 3, "life_loss": 2},
+            }},), None,
+            ("per-player-public-query-life-loss", "cr-119-life", "cr-101-the-magic-golden-rules"),
+        )
+        self.assertEqual(expected, source_tap_opponent_poison_threshold_life_result(binding, "  " + text + "  "))
+        self.assertEqual(expected, corrupted_opponent_poison_threshold_life_template(text))
+        for label in ("Corrupted — ", "cOrRuPtEd - "):
+            self.assertEqual(expected, corrupted_opponent_poison_threshold_life_template(label + text))
+            self.assertIsNone(source_tap_opponent_poison_threshold_life_result(binding, label + text))
+        for changed in (text.replace("three", "0"), text.replace("three", "zero"), text.replace("2 life", "0 life"),
+                        text.replace("three", "X"), text + " Draw a card."):
+            with self.subTest(text=changed):
+                self.assertIsNone(source_tap_opponent_poison_threshold_life_result(binding, changed))
+                self.assertIsNone(corrupted_opponent_poison_threshold_life_template("Corrupted — " + changed))
+
+    def test_invalid_tap_binding_rejects_before_reading_the_body(self):
+        from quorune.compiler.per_player_query_life import source_tap_opponent_poison_threshold_life_result
+
+        for binding in (
+            SimpleNamespace(variant="different"),
+            SimpleNamespace(variant="source_public_tap_state_transition", event="permanent.untap"),
+            SimpleNamespace(variant="source_public_tap_state_transition", event="permanent.tap",
+                            event_condition={"field": "card", "op": "eq", "value": "$target.0"}),
+        ):
+            with self.subTest(binding=binding):
+                self.assertIsNone(source_tap_opponent_poison_threshold_life_result(binding, object()))
 
 
 class SourceTappedPoisonLifeTests(InheritedNativeFixture, unittest.TestCase):
@@ -121,9 +165,7 @@ class SourceTappedPoisonLifeTests(InheritedNativeFixture, unittest.TestCase):
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         (offered,) = (row for row in actions if row.get("source") == atlas.ref and row.get("mana_ability"))
         command = {"action_id": offered["id"], "mana_output": {"G": 1}}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:D", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:D", command)
         activated = scenario.accepted_action(self, game.act, "pilot:A", command)
 
         self.assertTrue(game.state.cards[atlas.object_id].tapped)

@@ -19,7 +19,7 @@ def _cost_metric_runtime_requirements(program):
     from ..rules.paid_sacrifice_copy import paid_sacrifice_copy_runtime_dependencies
     from ..semantic_runtime.mana_abilities import (
         exert_mana_runtime_dependencies, fixed_mana_life_runtime_dependencies,
-        next_cast_library_mana_runtime_dependencies,
+        charge_mana_runtime_dependencies, next_cast_library_mana_runtime_dependencies,
     )
 
     from ..rules.announced_subtype_sacrifice import announced_subtype_activation_runtime_dependencies
@@ -29,6 +29,7 @@ def _cost_metric_runtime_requirements(program):
         (graveyard_batch_dependencies, "runtime_graveyard_exile_counter_batch"),
         (announced_subtype_activation_runtime_dependencies, "runtime_announced_subtype_sacrifice"),
         (announced_hand_discard_activation_dependencies, "runtime_announced_hand_discard"),
+        (charge_mana_runtime_dependencies, "runtime_charge_mana"),
         (fixed_mana_life_runtime_dependencies, "runtime_fixed_mana_life"),
         (next_cast_library_mana_runtime_dependencies, "runtime_next_cast_library_mana"),
         (exert_mana_runtime_dependencies, "runtime_exert_mana"),
@@ -72,4 +73,19 @@ def _cost_metric_runtime_requirements(program):
         required.update(paid_revealed_creature_runtime_dependencies(program))
     except (TypeError, ValueError) as exc:
         blockers.add(f"runtime_paid_revealed_creature:invalid:{exc}")
+    from ..rules.activation.fractional_life_cost import activation_fractional_life_runtime_dependencies
+    try:
+        required.update(activation_fractional_life_runtime_dependencies(program))
+    except (TypeError, ValueError) as exc:
+        blockers.add(f"runtime_fractional_life_cost:invalid:{exc}")
+    from ..rules.creature_type_cost_reduction import creature_type_cost_reduction_runtime_dependencies
+    from ..rules.first_face_down_cast_discount import first_face_down_cast_discount_runtime_dependencies
+    for resolver, label in (
+        (first_face_down_cast_discount_runtime_dependencies, "runtime_first_face_down_cast_discount"),
+        (creature_type_cost_reduction_runtime_dependencies, "runtime_creature_type_cost_reduction"),
+    ):
+        try:
+            required.update(resolver(program))
+        except (TypeError, ValueError) as exc:
+            blockers.add(f"{label}:invalid:{exc}")
     return required, blockers

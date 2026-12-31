@@ -8,8 +8,15 @@ from ..event_spell_copy_model import (
     event_spell_copy_effect,
 )
 from ..replacement.immutable import thaw_value
-from .effect_shape_walkers import nested_effects
-import _quorune_rules_native as _native_codecs
+from .condition_schema_common import controller_spell_number_condition
+from .effect_shape_walkers import contains_nested_key, nested_effects
+from .spell_closure_common import is_unconditional_direct_spell_program
+from ..native_rules import native as _native_codecs
+from .rdup_5_common import is_closed_native_program
+from .reveal_until_library_selection_shapes import (
+    REVEAL_SUSPEND_CAPABILITY, REVEAL_SUSPEND_MECHANICS, REVEAL_SUSPEND_VERSION,
+    require_reveal_suspension_program, reveal_suspension_capabilities, reveal_suspension_effect,
+)
 
 
 
@@ -41,10 +48,7 @@ REQUIRED = (
 
 
 def second_controller_cast_condition():
-    return {"all": [
-        {"field": "controller", "op": "eq", "value": "$source.controller"},
-        {"field": "caster_spell_number", "op": "eq", "value": 2},
-    ]}
+    return controller_spell_number_condition(2)
 
 
 def cast_copy_then_suspend_effects():
@@ -113,7 +117,116 @@ def hand_mana_suspend_shape():
 
 
 
+# Distinct external producers. Cast-copy and self-exile remain v1/v2.
+ATTACK_EXILE_VERSION = 3
+LIBRARY_EXILE_VERSION = 4
+CONTROLLER_LIBRARY_EXILE_VERSION = 5
+EXTERNAL_VERSIONS = (
+    ATTACK_EXILE_VERSION, LIBRARY_EXILE_VERSION, CONTROLLER_LIBRARY_EXILE_VERSION, REVEAL_SUSPEND_VERSION,
+)
+CONTROLLER_LIBRARY_EXILE_CAPABILITY = "trigger.attack.exile_until_nonland_suspend_three"
+ATTACK_EXILE_CAPABILITY = "trigger.attack.graveyard_nonland_exile_two_time_suspend"
+LIBRARY_EXILE_CAPABILITY = "trigger.enter_or_attack.exile_until_nonland_suspend_two"
+_EXTERNAL_DEPENDENCIES = (
+    "trigger.effect.fixed_event", "trigger.placement.apnap", "trigger.event.normalized_public_action",
+    "zone.change.destination_replacement", "counter.placement.quantity_replacement",
+    "casting.lifecycle.fixed_zone_cast", "casting.permission.one_shot_exile_without_mana",
+)
+ATTACK_EXILE_DEPENDENCIES = (
+    ATTACK_EXILE_CAPABILITY, "target.revalidate_resolution", *_EXTERNAL_DEPENDENCIES,
+)
+LIBRARY_EXILE_DEPENDENCIES = (
+    LIBRARY_EXILE_CAPABILITY, "trigger.subscription.fixed_multi_event",
+    "trigger.event.normalized_zone_change", *_EXTERNAL_DEPENDENCIES,
+)
+CONTROLLER_LIBRARY_EXILE_DEPENDENCIES = (CONTROLLER_LIBRARY_EXILE_CAPABILITY, *_EXTERNAL_DEPENDENCIES)
+_CONTROLLER_SCAN_COVERAGE = frozenset({
+    "cr-603-handling-triggered-abilities", "fixed-typed-event-effect-trigger",
+    "trigger-event-normalized-public-action", "generated_oracle_ir", "triggered_ability",
+    "current_ability_fragment_required", "one_or_more_event_batch",
+})
+
+
+def suspension_result(version):
+    from .graveyard_card_targets import PublicGraveyardCardTargetKind, PublicGraveyardCardTargetSpec
+
+    if type(version) is int and version == ATTACK_EXILE_VERSION:
+        target = PublicGraveyardCardTargetSpec(PublicGraveyardCardTargetKind.NONLAND_CARD, owner_relation="you")
+        return ({"op": "exile", FIELD: version, "card": "$target.0", "with_time_counters": 2},
+                target.to_target_schema())
+    if type(version) is int and version == LIBRARY_EXILE_VERSION:
+        return ({"op": "exile", FIELD: version, "until": "nonland", "then_time_counters": 2}, None)
+    if type(version) is int and version == CONTROLLER_LIBRARY_EXILE_VERSION:
+        return ({"op": "exile", FIELD: version, "until": "nonland", "then_time_counters": 3}, None)
+    if type(version) is int and version == REVEAL_SUSPEND_VERSION:
+        return reveal_suspension_effect(), None
+    raise ValueError("Unknown external suspension instruction")
+
+
+def suspension_trigger(version):
+    if type(version) is int and version == REVEAL_SUSPEND_VERSION:
+        return "permanent.enter.self", None
+    if type(version) is not int or version not in EXTERNAL_VERSIONS:
+        raise ValueError("Unknown external suspension trigger")
+    if version in (ATTACK_EXILE_VERSION, CONTROLLER_LIBRARY_EXILE_VERSION):
+        return "creature.attacks", {"field": "controller", "op": "eq", "value": "$source.controller"}
+    from .event_subscriptions import FixedEventSubscription, fixed_event_subscription_condition
+
+    source = {"field": "card", "op": "eq", "value": "$source.ref"}
+    return "permanent.enter", fixed_event_subscription_condition((
+        FixedEventSubscription("permanent.enter", source),
+        FixedEventSubscription("creature.attacks", source),
+    ))
+
+
+def _external_capabilities(effects, target_schema):
+    if len(effects) != 1:
+        return ()
+    effect, = effects
+    version = effect.get(FIELD)
+    if type(version) is not int or version not in EXTERNAL_VERSIONS:
+        return ()
+    expected, target = suspension_result(version)
+    placing = "with_time_counters" if target else "then_time_counters"
+    if (thaw_value(effect) != expected or type(effect.get(placing)) is not int
+            or thaw_value(target_schema) != target
+            or target is not None and type(target_schema["count"]) is not int):
+        return ()
+    if version == CONTROLLER_LIBRARY_EXILE_VERSION:
+        return CONTROLLER_LIBRARY_EXILE_DEPENDENCIES
+    return ATTACK_EXILE_DEPENDENCIES if target else LIBRARY_EXILE_DEPENDENCIES
+
+
+def _external_program_requirements(program, required):
+    version = program.effects[0][FIELD]
+    event, condition = suspension_trigger(version)
+    coverage = set(program.coverage)
+    if version == CONTROLLER_LIBRARY_EXILE_VERSION and coverage != _CONTROLLER_SCAN_COVERAGE:
+        raise ValueError("The controller library scan requires its exact trigger coverage")
+    if (program.event != event or program.active_zone != "battlefield"
+            or thaw_value(program.event_condition) != condition or program.handlers
+            or program.cost_schema is not None or program.trigger_limit is not None
+            or "intervening_condition" in coverage or program.provenance.get("granted_only")
+            or "current_ability_fragment_required" not in coverage
+            or ("one_or_more_event_batch" in coverage) != (version != LIBRARY_EXILE_VERSION)
+            or ("fixed_multi_event_subscription" in coverage) != (version == LIBRARY_EXILE_VERSION)):
+        raise ValueError("A suspension trigger lost its exact attack or enter subscription")
+    return required
+
+
 def cast_spell_suspend_node_capabilities(*, effects, target_schema, mechanics):
+    if (REVEAL_SUSPEND_MECHANICS[-1] in mechanics or any(
+            row.get(FIELD) == REVEAL_SUSPEND_VERSION or "reveal_until" in row and FIELD in row
+            for row in nested_effects(effects))):
+        return reveal_suspension_capabilities(effects, target_schema, mechanics)
+    if (contains_nested_key(effects, "then_time_counters")
+            or any(row.get(FIELD) in EXTERNAL_VERSIONS for row in nested_effects(effects))):
+        if (len(effects) == 1 and effects[0].get(FIELD) == CONTROLLER_LIBRARY_EXILE_VERSION
+                and set(mechanics) - _CONTROLLER_SCAN_COVERAGE):
+            return ()
+        if set(mechanics).intersection({MECHANIC, SELF_SUSPEND_MECHANIC, HAND_MANA_SUSPEND, PROTECTED_SELF_SUSPEND}):
+            return ()
+        return _external_capabilities(effects, target_schema)
     if PROTECTED_SELF_SUSPEND in mechanics:
         from ..next_turn_attack_restriction_model import UNTIL_PROTECTED_TURN_CAPABILITY
 
@@ -142,7 +255,7 @@ def cast_spell_suspend_node_capabilities(*, effects, target_schema, mechanics):
                 or thaw_value(tuple(effects)) != list(draw_then_self_suspend_effects())):
             return ()
         return SELF_SUSPEND_DEPENDENCIES
-    if MECHANIC not in mechanics and not any(FIELD in effect for effect in nested_effects(effects)):
+    if MECHANIC not in mechanics and not contains_nested_key(effects, FIELD):
         return None
     if (not {MECHANIC, EVENT_SPELL_COPY_MECHANIC} <= set(mechanics) or target_schema is not None
             or len(effects) != 2 or type(effects[1].get(FIELD)) is not int
@@ -156,12 +269,24 @@ def cast_spell_suspend_runtime_dependencies(program):
         effects=(*program.effects, *program.handlers), target_schema=program.target_schema,
         mechanics=program.coverage,
     )
+    external = {ATTACK_EXILE_CAPABILITY, LIBRARY_EXILE_CAPABILITY, CONTROLLER_LIBRARY_EXILE_CAPABILITY}
+    declared = external.intersection(getattr(program, "capability_dependencies", ()))
+    if (REVEAL_SUSPEND_CAPABILITY in getattr(program, "capability_dependencies", ())
+            or required and REVEAL_SUSPEND_CAPABILITY in required):
+        if declared:
+            raise ValueError("The reveal and attack grants require different movements")
+        return require_reveal_suspension_program(program, required)
+    if required and external.intersection(required):
+        if declared - set(required):
+            raise ValueError("External suspension authorities cannot be substituted")
+        return _external_program_requirements(program, required)
+    if declared:
+        raise ValueError("External suspension requires its exact movement and grant")
     if required is None:
         return None
     condition = thaw_value(program.event_condition)
     if required and SELF_SUSPEND_CAPABILITY in required:
-        if ((program.event, program.active_zone) != ("resolve", "stack") or not program.ability_id.startswith("spell:")
-                or condition is not None or program.cost_schema is not None or program.handlers):
+        if not is_unconditional_direct_spell_program(program):
             raise ValueError("Self-suspension requires one original spell resolution")
         return required
     if (not required or program.event != "spell.cast" or program.active_zone != "battlefield"
@@ -172,11 +297,7 @@ def cast_spell_suspend_runtime_dependencies(program):
 
 
 def is_closed_cast_spell_suspend_program(program):
-    try:
-        required = cast_spell_suspend_runtime_dependencies(program)
-    except (TypeError, ValueError, KeyError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_native_program(cast_spell_suspend_runtime_dependencies, program)
 
 
 @dataclass(frozen=True, slots=True)
