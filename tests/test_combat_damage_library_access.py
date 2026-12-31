@@ -50,7 +50,8 @@ class CombatDamageLibraryAccessTests(InheritedNativeFixture, unittest.TestCase):
         for seat in "ABCD":
             packet = json.dumps(game.packet("pilot:" + seat, full=True))
             for card in cards:
-                self.assertEqual(visible, card.ref in packet, f"unexpected visibility for {seat}")
+                # A shorter reference can prefix a different public reference.
+                self.assertEqual(visible, json.dumps(card.ref) in packet, f"unexpected visibility for {seat}")
 
     def damage_setup(self, seed, spell_name, *, lands=3, bounce=False, short=False):
         game = self.session(seed)

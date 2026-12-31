@@ -110,8 +110,13 @@ test("@browser-lifecycle Animations isolate the review, preserve drafts and reso
   expect(fixture.live).toEqual([]);
 });
 
-test("@browser-rules engine captures show the physical source and each impact from either side", async ({ page }) => {
-  test.setTimeout(240_000);
+for (const { id: scene, seat, family, hits, source } of [
+  { id: "beast-within", seat: "B", family: "destroy", hits: 1, source: "S1" },
+  { id: "beast-within", seat: "A", family: "destroy", hits: 1, source: "S1" },
+  { id: "end-the-festivities", seat: "B", family: "blast", hits: 5, source: "S1" },
+  { id: "raid-bombardment", seat: "B", family: "damage", hits: 2, source: "A899" },
+]) test(`@browser-rules engine capture shows the source and each impact · ${scene} · Seat ${seat}`, async ({ page }) => {
+  test.setTimeout(150_000);
   const data = JSON.parse(readFileSync(new URL("../../server/animation_cases.json", import.meta.url), "utf8"));
   const fixture = await setup(page, admin, { ...data, cards: {} });
   const evidence = process.env.MTG_TABLETOP_EVIDENCE_DIR;
@@ -139,32 +144,25 @@ test("@browser-rules engine captures show the physical source and each impact fr
   const start = lab.getByRole("button", { name: "Play", exact: true });
   const sounds = lab.getByRole("status").filter({hasText:"Sound cues"});
   const observed = () => page.evaluate(() => (window as unknown as { seen: Record<string,string>[] }).seen);
-  await expect(lab.locator("[data-animation-case='engine/beast-within']")).toBeVisible();
-  const play = async (id: string, seat: string, family: string, hits: number, source: string) => {
-    await camera.selectOption(seat);
-    await lab.locator("[data-animation-case='engine/" + id + "']").click();
-    await reset.click();
-    await expect(start).toBeEnabled();
-    await page.evaluate(() => { (window as unknown as {seen:unknown[]}).seen.length = 0; });
-    await start.click();
-    // Capture the fields together while the scene owns the canvas marker.
-    await expect.poll(observed).toContainEqual(expect.objectContaining({
-      event: "impact",
-      resolution: family,
-      resolutionTargets: String(hits),
-      [id === "raid-bombardment" ? "resolutionEmitter" : "resolutionSpell"]: source,
-      ...(id === "end-the-festivities" ? { blastHits: "2" } : {}),
-    }));
-    if (evidence) await page.screenshot({ path: evidence + "/" + id + "-" + seat + ".png" });
-    await expect(sounds).toContainText(/damage|destroy|blast/i);
-    if (id === "raid-bombardment") {
-      await expect.poll(async () => (await observed()).filter(x => x.event === "hit" && x.seat === "B").length).toBe(2);
-    }
-  };
-  await play("beast-within", "B", "destroy", 1, "S1");
-  await play("beast-within", "A", "destroy", 1, "S1");
-  await play("end-the-festivities", "B", "blast", 5, "S1");
-  await play("raid-bombardment", "B", "damage", 2, "A899");
+  await camera.selectOption(seat);
+  await lab.locator("[data-animation-case='engine/" + scene + "']").click();
+  await reset.click();
+  await expect(start).toBeEnabled();
+  await page.evaluate(() => { (window as unknown as {seen:unknown[]}).seen.length = 0; });
+  await start.click();
+  // Capture the fields together while the scene owns the canvas marker.
+  await expect.poll(observed).toContainEqual(expect.objectContaining({
+    event: "impact",
+    resolution: family,
+    resolutionTargets: String(hits),
+    [scene === "raid-bombardment" ? "resolutionEmitter" : "resolutionSpell"]: source,
+    ...(scene === "end-the-festivities" ? { blastHits: "2" } : {}),
+  }));
+  if (evidence) await page.screenshot({ path: evidence + "/" + scene + "-" + seat + ".png" });
+  await expect(sounds).toContainText(/damage|destroy|blast/i);
+  if (scene === "raid-bombardment") {
+    await expect.poll(async () => (await observed()).filter(x => x.event === "hit" && x.seat === "B").length).toBe(2);
+  }
   expect(errors).toEqual([]);
   expect(fixture.live).toEqual([]);
 });

@@ -2137,6 +2137,7 @@ function cuePriority(id: string): Decision {
 }
 
 test("@browser-rules @T29 plays confirmed steps after combat while the next decision is actionable", async ({ page }, info) => {
+  await quietTable(page);
   const fixture = await table(page, { autoPass: false }, "A", "/tabletop");
   fixture.showTurn("A", "combat", "declare_attackers");
   await fixture.publish(cuePriority("during-attacks"), "active", [], [cueAttacker], []);
@@ -2149,7 +2150,8 @@ test("@browser-rules @T29 plays confirmed steps after combat while the next deci
   await expect(cues).toHaveCount(0);
 
   // Finish the initial WebGL setup before starting the live receipt-to-paint measurement.
-  await expect(page.getByTestId("meridian-field").locator("canvas").first()).toHaveAttribute("data-environment", /.+/);
+  const renderer = page.getByTestId("meridian-field").locator("[data-field-paint] canvas:not([data-terrain-bridge])");
+  await expect(renderer).toHaveAttribute("data-motion-programs", /^(ready|fallback)$/);
   await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
   fixture.showTurn("A", "postcombat_main", "main");
   const first = combatHit(22);
@@ -2184,7 +2186,9 @@ test("@browser-rules @T29 plays confirmed steps after combat while the next deci
         if (actionable && sample.isConnected) active.click();
       });
     });
-    observer.observe(document.body, { childList: true, subtree: true, attributeFilter: ["data-decision-id"] });
+    observer.observe(document.body, {
+      childList: true, subtree: true, attributeFilter: ["data-decision-id", "disabled", "inert"],
+    });
   });
   fixture.showMotionEvents([first, second]);
   // Receive the browser's frame sample without trace snapshots during the measured paint.

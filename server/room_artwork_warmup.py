@@ -61,6 +61,13 @@ class RoomArtworkWarmup:
     async def warm(self, room: str) -> None:
         await asyncio.gather(self._warm_originals(room), self._warm_revisions(room))
 
+    @staticmethod
+    def _originals(catalog_path: Path, deck: DeckDefinition):
+        # The executor can outlive a cancelled await during shutdown. Keep its
+        # SQLite connections under the worker's ownership until the scan ends.
+        with CardDatabase(catalog_path) as reader:
+            return deck_images(reader, deck)
+
     async def warm_prints(self, room: str, deck: DeckDefinition, *, wait: bool = False) -> dict[OriginalImage, Path]:
         if self.images is None or self.catalog is None:
             return {}
@@ -76,11 +83,11 @@ class RoomArtworkWarmup:
             return self._warmed.get(key, {})
         self._preparing[key] = asyncio.Event()
         try:
-            lookup = asyncio.create_task(asyncio.to_thread(deck_images, self.catalog, deck))
+            lookup = asyncio.create_task(asyncio.to_thread(self._originals, self.catalog.path, deck))
             try:
                 cards = await asyncio.shield(lookup)
             except asyncio.CancelledError:
-                # Finish using the catalog before the runtime closes it.
+                # A normal cancellation still waits for the worker to finish.
                 await asyncio.gather(lookup, return_exceptions=True)
                 raise
             # Share the completed renderer paths with the encryption worker.
