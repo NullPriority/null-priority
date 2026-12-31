@@ -1003,6 +1003,9 @@ mod tests {
             costs: None,
             modes: Vec::new(),
             mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
             target_groups: Vec::new(),
         };
         let expected: BTreeSet<String> = ["heroic", "rally", "lieutenant", "amass", "populate"]
@@ -1034,6 +1037,9 @@ mod tests {
             costs: None,
             modes: Vec::new(),
             mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
             target_groups: Vec::new(),
         };
         let mut actual_pop = BTreeSet::new();
@@ -1089,6 +1095,9 @@ mod tests {
             costs: None,
             modes: Vec::new(),
             mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
             target_groups: Vec::new(),
         };
         let exp_fab: BTreeSet<String> = ["fabricate".to_string()].into_iter().collect();
@@ -1139,6 +1148,9 @@ mod tests {
             costs: None,
             modes: Vec::new(),
             mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
             target_groups: Vec::new(),
         };
         let exp_out: BTreeSet<String> = ["outlast".to_string()].into_iter().collect();
@@ -1189,6 +1201,9 @@ mod tests {
             costs: None,
             modes: Vec::new(),
             mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
             target_groups: Vec::new(),
         };
         let exp_tc: BTreeSet<String> = ["basic landcycling", "landcycling", "typecycling"]
@@ -1251,6 +1266,9 @@ mod tests {
             costs: None,
             modes: Vec::new(),
             mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
             target_groups: Vec::new(),
         };
         let exp_endure: BTreeSet<String> = ["endure".to_string()].into_iter().collect();
@@ -1292,6 +1310,9 @@ mod tests {
             costs: None,
             modes: Vec::new(),
             mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
             target_groups: Vec::new(),
         };
         let exp_paradigm: BTreeSet<String> = ["paradigm".to_string()].into_iter().collect();
@@ -1322,6 +1343,9 @@ mod tests {
             costs: None,
             modes: Vec::new(),
             mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
             target_groups: Vec::new(),
         };
 

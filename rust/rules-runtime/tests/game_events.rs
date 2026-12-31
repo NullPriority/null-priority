@@ -1818,6 +1818,12 @@ mod v6_event_witnesses {
             costs: None,
             modes: Vec::new(),
             mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
             target_groups: Vec::new(),
         }
     }
@@ -1833,6 +1839,12 @@ mod v6_event_witnesses {
             costs: None,
             modes: Vec::new(),
             mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
             target_groups: Vec::new(),
         }
     }
@@ -2056,6 +2068,9 @@ mod v6_event_witnesses {
                 costs: None,
                 modes: Vec::new(),
                 mode_count: None,
+                min_modes: None,
+                max_modes: None,
+                allow_repeat_modes: false,
                 target_groups: Vec::new(),
             }],
             source: card_provenance(),
@@ -3270,6 +3285,9 @@ mod v6_event_witnesses {
             costs: None,
             modes: Vec::new(),
             mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
             target_groups: Vec::new(),
         };
         let adder = creature_def(

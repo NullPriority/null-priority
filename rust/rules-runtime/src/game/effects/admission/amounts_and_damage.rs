@@ -139,6 +139,18 @@ pub(super) fn validate_amounts(
                 ));
             }
         }
+        if let AmountExpr::Captured(BoundAmountRef::TargetPlayerHandCount { slot }) = amount {
+            if catalog.schema_version() < 6 {
+                return Err(invalid_artifact(
+                    "target_player_hand_count requires artifact schema 6",
+                ));
+            }
+            if usize::from(*slot) >= ability.targets.len() {
+                return Err(invalid_artifact(
+                    "target_player_hand_count slot exceeds declared target count",
+                ));
+            }
+        }
         if let AmountExpr::Captured(BoundAmountRef::PaidObject { slot, .. }) = amount {
             if !ability
                 .costs

@@ -11,6 +11,7 @@ use super::declaration_rules::{
     defender_land_subtypes, evaluate_block_pair, flanking_trigger_count,
     forbids_attacking_source_controller, menace_satisfied, minimum_blockers,
     must_be_blocked_by_all, must_be_blocked_by_all_requirements, requires_another_attacker,
+    requires_another_blocker,
 };
 use super::restrictions::{AttackTaxSource, attack_tax_per_attacker, unrestricted_mana_total};
 use super::stabilization::live_battlefield_creature;
@@ -769,6 +770,7 @@ fn has_static_blocking_requirement(
             creature
                 .declaration_rules
                 .contains(&DeclarationRestriction::BlockEachCombatIfAble)
+                || requires_another_blocker(&creature)
         }) {
             return Ok(true);
         }
@@ -844,6 +846,11 @@ pub(super) fn blocking_problem_with_costs(
             let cap = blocker_capacity(&creature).unwrap_or(u16::MAX);
             if cap != 1 {
                 capacities.insert(option.blocker, cap);
+            }
+            if requires_another_blocker(&creature) {
+                restrictions.push(Restriction::RequiresAnother {
+                    source: option.blocker,
+                });
             }
             if creature
                 .declaration_rules
@@ -2225,5 +2232,125 @@ mod tests {
         assert_eq!(offers.len(), 1);
         assert_eq!(offers[0].attacker, attacker);
         assert_eq!(offers[0].aims, vec![AttackRecipient::Player(C), battle_aim]);
+    }
+
+    #[test]
+    fn requires_another_blocker_rejects_solo_and_allows_paired_and_unrelated() {
+        // Solo blocker with RequiresAnotherBlocker is pruned from offers and rejected.
+        let (catalog, mut state, attackers, blockers) =
+            setup_block_step(&[("a1", 2, 2)], &[("lonely", 2, 2, false)]);
+        let a1 = attackers[0];
+        let lonely = blockers[0];
+        add_declaration_restriction_until_end_of_turn(
+            &mut state,
+            &catalog,
+            lonely,
+            DeclarationRestriction::RequiresAnotherBlocker,
+        )
+        .unwrap();
+
+        let offers = blocker_offers(&catalog, &state, B).unwrap();
+        assert!(offers.is_empty());
+        assert!(
+            declare_blockers(
+                &catalog,
+                &mut state,
+                B,
+                &[BlockAssignment {
+                    blocker: lonely,
+                    attacker: a1,
+                }],
+            )
+            .is_err()
+        );
+        assert!(declare_blockers(&catalog, &mut state, B, &[]).is_ok());
+
+        // Paired block with another creature is allowed; solo block by lonely is still rejected;
+        // solo block by the unrelated creature is unaffected.
+        let (catalog, mut state, attackers, blockers) = setup_block_step(
+            &[("a1", 2, 2), ("a2", 2, 2)],
+            &[("lonely", 2, 2, false), ("partner", 2, 2, false)],
+        );
+        let (a1, a2) = (attackers[0], attackers[1]);
+        let (lonely, partner) = (blockers[0], blockers[1]);
+        add_declaration_restriction_until_end_of_turn(
+            &mut state,
+            &catalog,
+            lonely,
+            DeclarationRestriction::RequiresAnotherBlocker,
+        )
+        .unwrap();
+
+        let offers = blocker_offers(&catalog, &state, B).unwrap();
+        assert_eq!(offers.len(), 2);
+        let problem =
+            blocking_problem_with_costs(&catalog, &state, &offers, BTreeSet::new()).unwrap();
+        assert!(
+            problem
+                .restrictions
+                .contains(&Restriction::RequiresAnother { source: lonely })
+        );
+        assert!(
+            !problem
+                .restrictions
+                .contains(&Restriction::RequiresAnother { source: partner })
+        );
+
+        assert!(
+            declare_blockers(
+                &catalog,
+                &mut state,
+                B,
+                &[BlockAssignment {
+                    blocker: lonely,
+                    attacker: a1,
+                }],
+            )
+            .is_err()
+        );
+        assert!(
+            declare_blockers(
+                &catalog,
+                &mut state,
+                B,
+                &[BlockAssignment {
+                    blocker: partner,
+                    attacker: a1,
+                }],
+            )
+            .is_ok()
+        );
+
+        let (catalog, mut state, attackers, blockers) = setup_block_step(
+            &[("a1", 2, 2), ("a2", 2, 2)],
+            &[("lonely", 2, 2, false), ("partner", 2, 2, false)],
+        );
+        let (a1, a2) = (attackers[0], attackers[1]);
+        let (lonely, partner) = (blockers[0], blockers[1]);
+        add_declaration_restriction_until_end_of_turn(
+            &mut state,
+            &catalog,
+            lonely,
+            DeclarationRestriction::RequiresAnotherBlocker,
+        )
+        .unwrap();
+        assert!(
+            declare_blockers(
+                &catalog,
+                &mut state,
+                B,
+                &[
+                    BlockAssignment {
+                        blocker: lonely,
+                        attacker: a1,
+                    },
+                    BlockAssignment {
+                        blocker: partner,
+                        attacker: a2,
+                    },
+                ],
+            )
+            .is_ok()
+        );
     }
 }

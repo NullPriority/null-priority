@@ -178,6 +178,9 @@ fn mountain_def() -> CardDefinition {
         costs: None,
         modes: Vec::new(),
         mode_count: None,
+        min_modes: None,
+        max_modes: None,
+        allow_repeat_modes: false,
         target_groups: Vec::new(),
     });
     c
@@ -202,6 +205,9 @@ fn bolt_def() -> CardDefinition {
         costs: None,
         modes: Vec::new(),
         mode_count: None,
+        min_modes: None,
+        max_modes: None,
+        allow_repeat_modes: false,
         target_groups: Vec::new(),
     });
     c
@@ -225,6 +231,9 @@ fn bear_def() -> CardDefinition {
         costs: None,
         modes: Vec::new(),
         mode_count: None,
+        min_modes: None,
+        max_modes: None,
+        allow_repeat_modes: false,
         target_groups: Vec::new(),
     });
     c

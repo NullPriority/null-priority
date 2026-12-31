@@ -82,11 +82,8 @@ pub(super) struct ModeBounds {
 }
 
 pub(super) fn mode_bounds(ability: &AbilityDefinition) -> ModeBounds {
-    let exact = count(ability);
-    ModeBounds {
-        min: exact,
-        max: exact,
-    }
+    let (min, max) = ability.effective_mode_bounds().unwrap_or((1, 1));
+    ModeBounds { min, max }
 }
 
 /// Complete modal selection rule covering variable `min_modes..=max_modes`,
@@ -102,7 +99,7 @@ impl ModeRule {
     pub(super) fn from_ability(ability: &AbilityDefinition) -> Self {
         Self {
             bounds: mode_bounds(ability),
-            allow_repeat: false,
+            allow_repeat: ability.allow_repeat_modes,
             require_all: false,
         }
     }
@@ -547,10 +544,6 @@ pub(super) fn declare_ability_targets(
     }
 }
 
-fn count(ability: &AbilityDefinition) -> u16 {
-    ability.mode_count.unwrap_or(1)
-}
-
 pub(super) fn offer(
     frame: &CharacteristicRead<'_>,
     context: TargetContext,
@@ -933,8 +926,12 @@ pub(super) fn record_modes(
     ability: &AbilityDefinition,
     modes: Vec<ModeId>,
 ) {
-    debug_assert!(ability.mode_count.is_some() || modes.len() <= 1);
-    if ability.mode_count.is_none() && modes.len() <= 1 {
+    let multi_or_variable = ability.mode_count.is_some()
+        || ability.min_modes.is_some()
+        || ability.max_modes.is_some()
+        || ability.allow_repeat_modes;
+    debug_assert!(multi_or_variable || modes.len() <= 1);
+    if !multi_or_variable && modes.len() <= 1 {
         declaration.mode = modes.first().copied();
     } else {
         declaration.declared_modes = modes;
@@ -1086,7 +1083,7 @@ pub(super) fn bound_mode_parts_with_rule<'a>(
     rule: ModeRule,
 ) -> Result<Vec<BoundAbilityBody<'a>>, Error> {
     if ability.modes.is_empty() {
-        if ability.mode_count.is_some() || !modes.is_empty() {
+        if ability.has_mode_shape() || !modes.is_empty() {
             return Err(saved(
                 "Saved modal declaration changed the exact mode count",
             ));
@@ -1335,6 +1332,9 @@ mod tests {
                 })
                 .collect(),
             mode_count,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
             target_groups: Vec::new(),
         }
     }
@@ -1669,5 +1669,46 @@ mod tests {
             bound_mode_parts_with_rule(&entwined, &[ModeId(0), ModeId(1), ModeId(2)], paid).is_ok()
         );
         assert!(bound_mode_parts_with_rule(&entwined, &[ModeId(0), ModeId(1)], paid).is_err());
+    }
+
+    #[test]
+    fn from_ability_threads_variable_bounds_and_allow_repeat_modes() {
+        // Black Market Connections (1..=3 of 3).
+        let mut bmc = modal_ability(None, &[0, 1, 2]);
+        bmc.min_modes = Some(1);
+        bmc.max_modes = Some(3);
+        let bmc_rule = ModeRule::from_ability(&bmc);
+        assert_eq!(bmc_rule.bounds, ModeBounds { min: 1, max: 3 });
+        assert!(!bmc_rule.allow_repeat);
+        assert!(bound_mode_parts(&bmc, &[ModeId(1)]).is_ok());
+        assert!(bound_mode_parts(&bmc, &[ModeId(0), ModeId(2)]).is_ok());
+        assert!(bound_mode_parts(&bmc, &[ModeId(0), ModeId(1), ModeId(2)]).is_ok());
+        assert!(bound_mode_parts(&bmc, &[]).is_err());
+        assert!(bound_mode_parts(&bmc, &[ModeId(0), ModeId(0)]).is_err());
+        let mut bmc_decl = CostDeclaration::default();
+        record_modes(&mut bmc_decl, &bmc, vec![ModeId(2)]);
+        assert_eq!(bmc_decl.mode, None);
+        assert_eq!(bmc_decl.declared_modes, vec![ModeId(2)]);
+
+        // Flash Thompson (1..=2 of 2).
+        let mut flash = modal_ability(None, &[0, 1]);
+        flash.min_modes = Some(1);
+        flash.max_modes = Some(2);
+        assert_eq!(mode_bounds(&flash), ModeBounds { min: 1, max: 2 });
+        assert!(bound_mode_parts(&flash, &[ModeId(0)]).is_ok());
+        assert!(bound_mode_parts(&flash, &[ModeId(0), ModeId(1)]).is_ok());
+        assert!(bound_mode_parts(&flash, &[ModeId(1), ModeId(0)]).is_err());
+
+        // Repeatable modes driven directly by AbilityDefinition fields.
+        let mut repeat = modal_ability(Some(3), &[0, 1]);
+        repeat.allow_repeat_modes = true;
+        let rep_rule = ModeRule::from_ability(&repeat);
+        assert_eq!(rep_rule.bounds, ModeBounds { min: 3, max: 3 });
+        assert!(rep_rule.allow_repeat);
+        let bound = bound_mode_parts(&repeat, &[ModeId(1), ModeId(0), ModeId(1)]).unwrap();
+        assert_eq!(
+            bound.iter().map(|b| b.mode).collect::<Vec<_>>(),
+            vec![Some(ModeId(1)), Some(ModeId(0)), Some(ModeId(1))]
+        );
     }
 }

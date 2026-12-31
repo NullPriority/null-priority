@@ -70,6 +70,48 @@ def strip_inline_reminder_and_granted_text(line: str) -> str:
     return "".join(result).strip()
 
 
+def extract_quoted_spans(line: str) -> tuple[tuple[int, int, str], ...]:
+    """Return ordered top-level double-quoted spans outside reminders.
+
+    Each entry is (start, end, inner_text) indexed into `line`, covering the
+    opening through closing quote inclusive. Nested single-quoted clauses
+    (such as granted tap activations inside an emblem quote) remain intact
+    inside `inner_text`.
+    """
+
+    spans: list[tuple[int, int, str]] = []
+    parenthetical_depth = 0
+    quote_start: int | None = None
+    for index, character in enumerate(line):
+        if character in {'"', "“", "”"} and parenthetical_depth == 0:
+            if quote_start is None:
+                quote_start = index
+            else:
+                spans.append((quote_start, index + 1, line[quote_start + 1 : index]))
+                quote_start = None
+            continue
+        if quote_start is not None:
+            continue
+        if character == "(":
+            parenthetical_depth += 1
+            continue
+        if character == ")" and parenthetical_depth:
+            parenthetical_depth -= 1
+    return tuple(spans)
+
+
+def normalize_ability_line_lossless(
+    line: str,
+) -> tuple[str, str, tuple[tuple[int, int, str], ...]]:
+    """Return (normalized_line, original_line, ordered_quote_spans).
+
+    Preserves quote and reminder shielding in `normalized_line` for outer cost
+    parsing and pinned catalog identities while exposing the unmodified line
+    and ordered quoted child spans for lossless residual/evidence consumers.
+    """
+
+    return strip_inline_reminder_and_granted_text(line), line, extract_quoted_spans(line)
+
 
 def normalized_ability_line(raw_line: str) -> tuple[str, str | None]:
     line = raw_line.strip()

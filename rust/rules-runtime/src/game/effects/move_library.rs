@@ -230,6 +230,9 @@ mod tests {
                 costs: None,
                 modes: Vec::new(),
                 mode_count: None,
+                min_modes: None,
+                max_modes: None,
+                allow_repeat_modes: false,
                 target_groups: Vec::new(),
             }],
             source: CardProvenance {
@@ -479,6 +482,81 @@ mod tests {
         assert!(!moved.tapped);
         assert_eq!(moved.reference().incarnation, before_ref.incarnation + 1);
         assert!(state.object(before_ref).is_err());
+    }
+
+    #[test]
+    fn move_to_owner_library_bottom_routes_to_owner_not_controller_and_rejects_player_target() {
+        let catalog = build_catalog(vec![Operation::MoveToOwnerLibrary {
+            target: 0,
+            position: LibraryPosition::Bottom,
+        }]);
+        let mut state = build_state(
+            &catalog,
+            vec![
+                fixture_card(CREATURE_B, OWNER, OWNER, Zone::Library),
+                FixtureCard {
+                    definition: CREATURE_A.into(),
+                    owner: OWNER,
+                    controller: CONTROLLER,
+                    zone: Zone::Battlefield,
+                    tapped: true,
+                    commander: false,
+                },
+            ],
+        );
+        let existing_owner_lib = state.objects_in(OWNER, Zone::Library).to_vec();
+        let target_id = state.objects_in(CONTROLLER, Zone::Battlefield)[0];
+        let before_ref = state.card(target_id).unwrap().reference();
+        let entry = make_entry(
+            CONTROLLER,
+            None,
+            vec![Target::Object { object: before_ref }],
+        );
+
+        let progress = execute_move_to_owner_library(
+            &mut state,
+            &catalog,
+            &entry,
+            0,
+            LibraryPosition::Bottom,
+            None,
+        )
+        .unwrap();
+        assert!(matches!(
+            progress,
+            EffectProgress::Complete(InstructionOutcome::Applied)
+        ));
+        assert_eq!(
+            state.objects_in(OWNER, Zone::Library),
+            &[target_id, existing_owner_lib[0]]
+        );
+        assert!(state.objects_in(CONTROLLER, Zone::Library).is_empty());
+
+        let moved = state.card(target_id).unwrap();
+        assert_eq!(moved.zone, Zone::Library);
+        assert_eq!(moved.owner, OWNER);
+        assert!(!moved.tapped);
+        assert_eq!(moved.reference().incarnation, before_ref.incarnation + 1);
+        assert!(state.object(before_ref).is_err());
+
+        // Player target must be rejected without mutating libraries.
+        let player_entry = make_entry(
+            CONTROLLER,
+            None,
+            vec![Target::Player { seat: CONTROLLER }],
+        );
+        let err = execute_move_to_owner_library(
+            &mut state,
+            &catalog,
+            &player_entry,
+            0,
+            LibraryPosition::Bottom,
+            None,
+        )
+        .expect_err("player target must be rejected");
+        assert!(err.detail.contains("object target"));
+        assert_eq!(state.objects_in(OWNER, Zone::Library).len(), 2);
+        assert!(state.objects_in(CONTROLLER, Zone::Library).is_empty());
     }
 
     #[test]

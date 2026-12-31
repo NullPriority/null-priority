@@ -328,6 +328,19 @@ pub(crate) fn lower_targeted_damage_w7(
                     "targeted damage does not admit committed cast mana value operand",
                 ));
             }
+            AmountExpr::Captured(BoundAmountRef::TargetPlayerHandCount { slot }) => {
+                let target = targets.get(usize::from(*slot)).ok_or_else(|| {
+                    err("target_player_hand_count slot exceeds declared target count")
+                })?;
+                if !matches!(
+                    target,
+                    TargetRequirement::Player | TargetRequirement::OpponentPlayer
+                ) {
+                    return Err(err(
+                        "target_player_hand_count requires a player target slot",
+                    ));
+                }
+            }
             AmountExpr::Fixed(v) if *v <= 0 => {
                 return Err(err("targeted damage amount must be positive"));
             }
@@ -922,7 +935,7 @@ mod tests {
             .is_err()
         );
 
-        // Negative (fail-closed): target_player_hand_count v4 lacks BoundAmountRef::TargetPlayerHandCount.
+        // Positive: target_player_hand_count v4 lowers to BoundAmountRef::TargetPlayerHandCount for a player target.
         let hand_count_eff = json!({
             "op": "damage",
             "source": "$source",
@@ -937,15 +950,44 @@ mod tests {
                 "schema_version": 4
             }
         });
+        assert_eq!(
+            lower_targeted_damage_w7(
+                &make_ctx(&record, &program, &dies_ab, 6),
+                hand_count_eff.as_object().unwrap(),
+                &[TargetRequirement::Player],
+                &mut Vec::new(),
+            )
+            .expect("target_player_hand_count should lower for player target"),
+            Operation::DamageAmount {
+                amount: AmountExpr::Captured(BoundAmountRef::TargetPlayerHandCount { slot: 0 }),
+                target: 0,
+            }
+        );
+
+        // Negative: target_player_hand_count rejects non-player and missing target slots.
         let err = lower_targeted_damage_w7(
             &make_ctx(&record, &program, &dies_ab, 6),
             hand_count_eff.as_object().unwrap(),
             &[TargetRequirement::Creature],
             &mut Vec::new(),
         )
-        .expect_err("target_player_hand_count must fail closed without runtime variant");
+        .expect_err("target_player_hand_count must reject non-player target");
         assert!(
-            err.message.contains("BoundAmountRef::TargetPlayerHandCount"),
+            err.message
+                .contains("target_player_hand_count requires a player target slot"),
+            "unexpected error: {}",
+            err.message
+        );
+        let err = lower_targeted_damage_w7(
+            &make_ctx(&record, &program, &dies_ab, 6),
+            hand_count_eff.as_object().unwrap(),
+            &[],
+            &mut Vec::new(),
+        )
+        .expect_err("target_player_hand_count must reject missing target slot");
+        assert!(
+            err.message
+                .contains("targeted damage requires `$target.0` and one target slot"),
             "unexpected error: {}",
             err.message
         );

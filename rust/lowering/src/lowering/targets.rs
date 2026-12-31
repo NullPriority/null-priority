@@ -3144,7 +3144,7 @@ pub fn lower_mode_schema(ctx: &LoweringContext<'_>, schema: &Value) -> LoweringR
         || min_modes > max_modes
         || count < min_modes
         || count > max_modes
-        || (count != 1 && ctx.schema_version < 6)
+        || ((count != 1 || min_modes != max_modes) && ctx.schema_version < 6)
     {
         return Err(LoweringError::native(
             "native mode entry requires one declared mode from a bounded domain",
@@ -3491,6 +3491,48 @@ mod tests {
                 }
             });
             assert!(lower_mode_schema(ctx, &invalid_no_repeat).is_err());
+
+            // Black Market Connections (1..=3 of 3) and Flash Thompson (1..=2 of 2).
+            let bmc_schema = json!({
+                "mode_count": 1,
+                "min_modes": 1,
+                "max_modes": 3,
+                "modes": {
+                    "mode_1": mode_body,
+                    "mode_2": mode_body,
+                    "mode_3": mode_body
+                }
+            });
+            let bmc = lower_mode_schema(ctx, &bmc_schema).expect("bmc schema");
+            assert_eq!((bmc.min_modes, bmc.max_modes, bmc.allow_repeat_modes), (1, 3, false));
+
+            let flash_schema = json!({
+                "mode_count": 1,
+                "min_modes": 1,
+                "max_modes": 2,
+                "modes": {
+                    "mode_1": mode_body,
+                    "mode_2": mode_body
+                }
+            });
+            let flash = lower_mode_schema(ctx, &flash_schema).expect("flash schema");
+            assert_eq!((flash.min_modes, flash.max_modes, flash.allow_repeat_modes), (1, 2, false));
+        });
+        with_ctx(5, |ctx| {
+            let mode_body = json!({
+                "effects": [{"op": "draw", "count": 1}],
+                "mechanics": ["cr-121-drawing"]
+            });
+            let var_schema = json!({
+                "mode_count": 1,
+                "min_modes": 1,
+                "max_modes": 2,
+                "modes": {
+                    "mode_1": mode_body,
+                    "mode_2": mode_body
+                }
+            });
+            assert!(lower_mode_schema(ctx, &var_schema).is_err());
         });
     }
 

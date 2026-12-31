@@ -241,6 +241,9 @@ fn wrap_ability(token_id: &str, suffix: &str, kind: AbilityKind) -> AbilityDefin
         costs: None,
         modes: Vec::new(),
         mode_count: None,
+        min_modes: None,
+        max_modes: None,
+        allow_repeat_modes: false,
         target_groups: Vec::new(),
     }
 }
@@ -1344,6 +1347,9 @@ fn lower_token_non_mana_activation(
         costs: None,
         modes: Vec::new(),
         mode_count: None,
+        min_modes: None,
+        max_modes: None,
+        allow_repeat_modes: false,
         target_groups: Vec::new(),
     })
 }
@@ -1422,6 +1428,9 @@ fn lower_token_crew_activation(
         costs: None,
         modes: Vec::new(),
         mode_count: None,
+        min_modes: None,
+        max_modes: None,
+        allow_repeat_modes: false,
         target_groups: Vec::new(),
     })
 }
@@ -1790,6 +1799,9 @@ pub(crate) fn lower_token_granted_triggered(
         costs: None,
         modes: Vec::new(),
         mode_count: None,
+        min_modes: None,
+        max_modes: None,
+        allow_repeat_modes: false,
         target_groups: Vec::new(),
     })
 }

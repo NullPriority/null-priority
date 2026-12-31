@@ -216,6 +216,9 @@ pub(super) fn validate_root(
             Operation::DoubleCountersOnTargets {
                 announced_target_count: true,
                 ..
+            } | Operation::AddCountersToTargets {
+                announced_target_count: true,
+                ..
             }
         )
         || matches!(operation, Operation::CreaturePowerDamage { .. })

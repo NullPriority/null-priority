@@ -1466,6 +1466,9 @@ fn lower_single_ability<'a>(
     let mut cost: Option<CostSpec> = None;
     let mut modes: Vec<ModeDefinition> = Vec::new();
     let mut mode_count: Option<u16> = None;
+    let mut min_modes: Option<u16> = None;
+    let mut max_modes: Option<u16> = None;
+    let mut allow_repeat_modes = false;
     let mut extra_abilities: Vec<AbilityDefinition> = Vec::new();
     let mut pseudo_keywords = Vec::new();
     let mut terminal_source_move: Option<Operation> = None;
@@ -1528,10 +1531,13 @@ fn lower_single_ability<'a>(
                 ));
             }
             let schema = ability.target_schema.as_ref().expect("checked Some");
-            let (built_modes, built_count) =
+            let lowered_modes =
                 lower_modes(&ctx, schema, v6, derivatives, &mut extra_abilities)?;
-            modes = built_modes;
-            mode_count = built_count;
+            modes = lowered_modes.modes;
+            mode_count = lowered_modes.mode_count;
+            min_modes = lowered_modes.min_modes;
+            max_modes = lowered_modes.max_modes;
+            allow_repeat_modes = lowered_modes.allow_repeat_modes;
         }
         if v5 && let Some(mana) = cast_permissions::overload_mana(&ctx, ability)? {
             if !header.is_spell_form || cost.is_some() || !modes.is_empty() {
@@ -1845,24 +1851,31 @@ fn lower_single_ability<'a>(
             cost.is_some(),
         )?;
         let schema = ability.target_schema.as_ref().expect("checked Some");
-        let (built_modes, built_count) =
+        let lowered_modes =
             lower_modes(&ctx, schema, v6, derivatives, &mut extra_abilities)?;
-        modes = built_modes;
-        mode_count = built_count;
+        modes = lowered_modes.modes;
+        mode_count = lowered_modes.mode_count;
+        min_modes = lowered_modes.min_modes;
+        max_modes = lowered_modes.max_modes;
+        allow_repeat_modes = lowered_modes.allow_repeat_modes;
     }
 
     if !modes.is_empty() {
+        let mut ability_def = make_ability(
+            ability.key.clone(),
+            kind,
+            vec![],
+            vec![],
+            cost,
+            modes,
+            mode_count,
+        );
+        ability_def.min_modes = min_modes;
+        ability_def.max_modes = max_modes;
+        ability_def.allow_repeat_modes = allow_repeat_modes;
         return Ok(AbilityOutcome {
             face_id,
-            ability: Some(make_ability(
-                ability.key.clone(),
-                kind,
-                vec![],
-                vec![],
-                cost,
-                modes,
-                mode_count,
-            )),
+            ability: Some(ability_def),
             extra_abilities,
             keywords: vec![],
             pseudo_keywords,
@@ -2015,16 +2028,24 @@ fn lower_single_ability<'a>(
     Ok(outcome)
 }
 
+struct LoweredModes {
+    modes: Vec<ModeDefinition>,
+    mode_count: Option<u16>,
+    min_modes: Option<u16>,
+    max_modes: Option<u16>,
+    allow_repeat_modes: bool,
+}
+
 fn lower_modes(
     ctx: &LoweringContext<'_>,
     schema: &Value,
     v6: bool,
     derivatives: &mut Vec<TokenDefinition>,
     extra_abilities: &mut Vec<AbilityDefinition>,
-) -> LoweringResult<(Vec<ModeDefinition>, Option<u16>)> {
-    let branches = targets::lower_mode_branches(ctx, schema)?;
-    let mut modes = Vec::with_capacity(branches.len());
-    for branch in branches {
+) -> LoweringResult<LoweredModes> {
+    let mode_schema = targets::lower_mode_schema(ctx, schema)?;
+    let mut modes = Vec::with_capacity(mode_schema.branches.len());
+    for branch in mode_schema.branches {
         let mode_id_u8 = u8::try_from(branch.mode_id)
             .map_err(|_| LoweringError::native("mode ordinal exceeds u8 range"))?;
         let mode_ctx = ctx.for_mode(mode_id_u8)?;
@@ -2059,16 +2080,35 @@ fn lower_modes(
             target_groups: Vec::new(),
         });
     }
-    let mode_count = if v6 {
-        schema
-            .get("mode_count")
-            .and_then(Value::as_u64)
-            .filter(|&count| count > 1)
-            .and_then(|count| u16::try_from(count).ok())
+    // Keep exact `mode_count` when `min == max` (omitting `min_modes`/`max_modes`)
+    // so `mode_body::select_bodies_for_ability` never sees a conflicting range;
+    // emit `min_modes`/`max_modes` with `mode_count: None` for variable bounds.
+    let (mode_count, min_modes, max_modes, allow_repeat_modes) = if v6 {
+        if mode_schema.min_modes == mode_schema.max_modes {
+            (
+                (mode_schema.min_modes > 1).then_some(mode_schema.min_modes),
+                None,
+                None,
+                mode_schema.allow_repeat_modes,
+            )
+        } else {
+            (
+                None,
+                Some(mode_schema.min_modes),
+                Some(mode_schema.max_modes),
+                mode_schema.allow_repeat_modes,
+            )
+        }
     } else {
-        None
+        (None, None, None, false)
     };
-    Ok((modes, mode_count))
+    Ok(LoweredModes {
+        modes,
+        mode_count,
+        min_modes,
+        max_modes,
+        allow_repeat_modes,
+    })
 }
 
 fn lower_intrinsic_mana(ability: &AbilityIR, subtypes: &[String]) -> LoweringResult<AbilityKind> {
@@ -2863,6 +2903,17 @@ fn finalize_card_definition_with_secondary(
         sec_abilities_slice,
         &mut actual_keywords,
     );
+    if schema_version >= 6 {
+        reconcile_reinforce_and_provoke_keywords(
+            record,
+            program,
+            &header.primary_face_id,
+            &expected_keywords,
+            &abilities,
+            sec_abilities_slice,
+            &mut actual_keywords,
+        );
+    }
     reconcile_printed_heading_keywords(
         record,
         program,
@@ -3551,6 +3602,9 @@ fn make_ability(
         costs,
         modes,
         mode_count,
+        min_modes: None,
+        max_modes: None,
+        allow_repeat_modes: false,
         target_groups: Vec::new(),
     }
 }
@@ -4565,6 +4619,203 @@ fn reconcile_power_up_learn_vanishing_keywords(
     }
 }
 
+/// Double-locked printed keyword reconciliation for Reinforce (8) and Provoke (8).
+/// Both runtime fixes landed in `7b441dafa` (`discard_source` hand departure without
+/// `EventKind::Cycled` for Reinforce; fail-closed `cause` before untap for Provoke).
+/// Matches strictly on exact unique `src.key == "{oracle_id}:{ability_id}"`, same face,
+/// closed source `AbilityIR` shape, and exact lowered host `AbilityDefinition`.
+/// Keeps both labels strictly in `actual_keywords: BTreeSet<String>` (zero `enum Keyword` widening).
+/// Caller MUST gate on `schema_version >= 6`.
+fn reconcile_reinforce_and_provoke_keywords(
+    record: &CardRecord,
+    program: &CardProgram,
+    primary_face_id: &str,
+    expected_keywords: &BTreeSet<String>,
+    primary_abilities: &[AbilityDefinition],
+    secondary_abilities: &[AbilityDefinition],
+    actual_keywords: &mut BTreeSet<String>,
+) {
+    use _np_rules_native::game::artifacts::activation::{ActivationResult, ActivationTiming};
+    use _np_rules_native::game::artifacts::instruction::CounterKind;
+    use _np_rules_native::game::artifacts::recipient::RecipientRef;
+
+    let unique_key_and_face = |src: &AbilityIR| -> Option<String> {
+        if src.key.is_empty() || src.ability_id.is_empty() {
+            return None;
+        }
+        let expected_key = format!("{}:{}", record.oracle_id, src.ability_id);
+        if src.key != expected_key {
+            return None;
+        }
+        let mut key_matches = program
+            .abilities
+            .iter()
+            .filter(|cand| cand.key == src.key);
+        let first = key_matches.next()?;
+        if key_matches.next().is_some() || !std::ptr::eq(first, src) {
+            return None;
+        }
+        resolved_heading_face_id(record, program, src).map(str::to_string)
+    };
+
+    let unique_lowered_host = |face_id: &str, key: &str| -> Option<&AbilityDefinition> {
+        let face_abilities = if face_id == primary_face_id {
+            primary_abilities
+        } else {
+            secondary_abilities
+        };
+        let mut matches = face_abilities.iter().filter(|ab| ab.id == key);
+        let host = matches.next()?;
+        matches.next().is_none().then_some(host)
+    };
+
+    // 1. Provoke: optional attacker-source trigger that untaps and requires blocking this combat.
+    if expected_keywords.contains("provoke") {
+        let is_provoke_source_effect = |effect: &Value| {
+            let Some(map) = effect.as_object() else {
+                return false;
+            };
+            if map.get("op").and_then(Value::as_str) != Some("offer_optional_effect") {
+                return false;
+            }
+            let Some(children) = map.get("effects").and_then(Value::as_array) else {
+                return false;
+            };
+            matches!(
+                children.as_slice(),
+                [child]
+                    if child.get("op").and_then(Value::as_str)
+                        == Some("require_blocking_this_combat")
+                        && child.get("attacker").and_then(Value::as_str)
+                            == Some("$source.zone_object")
+                        && child.get("blocker").and_then(Value::as_str) == Some("$target.0")
+                        && child.get("untap_blocker").and_then(Value::as_bool) == Some(true)
+            )
+        };
+        let has_provoke = program.abilities.iter().any(|src| {
+            let Some(face_id) = unique_key_and_face(src) else {
+                return false;
+            };
+            if src.event != "creature.attacks"
+                || src.active_zone != "battlefield"
+                || !src.has_capability("trigger.keyword.provoke.fixed")
+                || !src.has_capability("combat.block.requirement_this_combat")
+                || !src.has_capability("permanent.untap.effect")
+                || !src.has_capability("effect.choice.optional_fixed")
+                || !src.effects.iter().any(is_provoke_source_effect)
+            {
+                return false;
+            }
+            let Some(host) = unique_lowered_host(&face_id, &src.key) else {
+                return false;
+            };
+            matches!(
+                host.kind,
+                AbilityKind::Triggered {
+                    event: TriggerEvent::SelfAttacked
+                }
+            ) && host.targets.len() == 1
+                && matches!(
+                    host.instructions.as_slice(),
+                    [Operation::OptionalControlled { optional }]
+                        if optional.actor == RecipientRef::Controller
+                            && matches!(
+                                optional.body.as_slice(),
+                                [Operation::RequireBlockingThisCombat {
+                                    blocker: 0,
+                                    untap_blocker: true,
+                                }]
+                            )
+                )
+        });
+        if has_provoke {
+            actual_keywords.insert("provoke".to_string());
+        }
+    }
+
+    // 2. Reinforce: hand-owner priority stack activation with `discard_source: true`
+    //    and exact `AddCounters(+1/+1, amount)` on `$target.0`.
+    if expected_keywords.contains("reinforce") {
+        let reinforce_amount = |src: &AbilityIR| -> Option<u32> {
+            let mut matched = src.handlers.iter().filter_map(|handler| {
+                let map = handler.as_object()?;
+                if map.get("handler_id").and_then(Value::as_str)
+                    != Some("ability.activated.fixed-counter-keyword.v1")
+                    || map.get("schema_version").and_then(Value::as_u64) != Some(1)
+                    || map.get("event").and_then(Value::as_str) != Some("activate")
+                {
+                    return None;
+                }
+                let ability = map.get("ability")?.as_object()?;
+                if ability.get("mechanic").and_then(Value::as_str) != Some("reinforce") {
+                    return None;
+                }
+                let amount = u32::try_from(ability.get("amount")?.as_u64()?).ok()?;
+                (amount > 0).then_some(amount)
+            });
+            let amount = matched.next()?;
+            matched.next().is_none().then_some(amount)
+        };
+        let has_reinforce = program.abilities.iter().any(|src| {
+            let Some(face_id) = unique_key_and_face(src) else {
+                return false;
+            };
+            if src.event != "activate"
+                || src.active_zone != "hand"
+                || !src.has_capability("activation.counter_keyword.fixed")
+                || src
+                    .cost_schema
+                    .as_ref()
+                    .and_then(|c| c.get("discard_source"))
+                    .and_then(Value::as_bool)
+                    != Some(true)
+            {
+                return false;
+            }
+            let Some(amount) = reinforce_amount(src) else {
+                return false;
+            };
+            let source_effect_ok = matches!(
+                src.effects.as_slice(),
+                [effect]
+                    if effect.get("op").and_then(Value::as_str) == Some("place_counters")
+                        && effect.get("counter").and_then(Value::as_str) == Some("+1/+1")
+                        && effect.get("amount").and_then(Value::as_u64) == Some(u64::from(amount))
+                        && effect.get("card").and_then(Value::as_str) == Some("$target.0")
+                        && effect.get("source").and_then(Value::as_str) == Some("$source")
+            );
+            if !source_effect_ok {
+                return false;
+            }
+            let Some(host) = unique_lowered_host(&face_id, &src.key) else {
+                return false;
+            };
+            matches!(
+                &host.kind,
+                AbilityKind::Activated { activation }
+                    if activation.access == ActivationAccess::HandOwner
+                        && activation.timing == ActivationTiming::Priority
+                        && activation.result == ActivationResult::Stack
+                        && activation.cost.discard_source
+                        && !activation.cost.exile_source
+                        && !activation.cost.sacrifice_source
+                        && !activation.cost.tap_source
+            ) && host.targets.len() == 1
+                && matches!(
+                    host.instructions.as_slice(),
+                    [Operation::AddCounters {
+                        target: 0,
+                        kind: CounterKind::PlusOnePlusOne,
+                        count,
+                    }] if *count == amount
+                )
+        });
+        if has_reinforce {
+            actual_keywords.insert("reinforce".to_string());
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum HeadingHostKind {
     Triggered,
@@ -4594,8 +4845,9 @@ struct PrintedHeadingBinding {
 /// 53 `line-trigger`, 20 clean `line-static`, 4 `line-static` Equip flavor words,
 /// 17 `line-activation`, and 21 `line-compound` (11 cards; Toxicrene binds both
 /// its outer `static:front:n2` host and its quoted activated mana grant).
-/// Modal cards (17), Power-up/Learn/Vanishing (48), Prepared (28), Provoke (8),
-/// and Reinforce (8) are intentionally excluded from this table.
+/// Modal cards (17), Power-up/Learn/Vanishing (48), and Prepared (28) are
+/// intentionally excluded from this table; Provoke (8) and Reinforce (8) are
+/// reconciled via `reconcile_reinforce_and_provoke_keywords`.
 const PRINTED_HEADING_BINDINGS: &[PrintedHeadingBinding] = &[
     // --- line-trigger (53) ---
     PrintedHeadingBinding {
@@ -8972,7 +9224,7 @@ mod tests {
             .expect("v6 ability context");
         let mut derivatives = Vec::new();
         let mut extra_abilities = Vec::new();
-        let (modes, mode_count) = lower_modes(
+        let lowered = lower_modes(
             &v6_ctx,
             &modal_schema,
             true,
@@ -8980,7 +9232,11 @@ mod tests {
             &mut extra_abilities,
         )
         .expect("v6 modal activated stack branches should lower");
-        assert_eq!(mode_count, None);
+        let modes = lowered.modes;
+        assert_eq!(lowered.mode_count, None);
+        assert_eq!(lowered.min_modes, None);
+        assert_eq!(lowered.max_modes, None);
+        assert!(!lowered.allow_repeat_modes);
         assert_eq!(modes.len(), 2);
         assert_eq!(modes[0].id, ModeId(0));
         assert_eq!(modes[0].instructions, vec![Operation::Draw { amount: 1 }]);
@@ -9039,6 +9295,81 @@ mod tests {
             targets::lower_targets(&v5_ctx, &modal_schema).is_err(),
             "v5 fallback lower_targets must reject modal schema"
         );
+
+        // Variable bounds (Black Market Connections 1..=3, Flash Thompson 1..=2)
+        // omit exact mode_count so mode_body never sees a conflicting range.
+        let mode_branch = json!({
+            "effects": [{ "op": "draw", "player": "$controller", "count": 1, "private": true }],
+            "mechanics": ["cr-121-drawing-a-card"]
+        });
+        let bmc_schema = json!({
+            "mode_count": 1,
+            "min_modes": 1,
+            "max_modes": 3,
+            "modes": {
+                "mode_1": mode_branch,
+                "mode_2": mode_branch,
+                "mode_3": mode_branch
+            }
+        });
+        let bmc = lower_modes(&v6_ctx, &bmc_schema, true, &mut derivatives, &mut extra_abilities)
+            .expect("bmc variable modal bounds lower");
+        assert_eq!(bmc.mode_count, None);
+        assert_eq!(bmc.min_modes, Some(1));
+        assert_eq!(bmc.max_modes, Some(3));
+        assert!(!bmc.allow_repeat_modes);
+
+        let flash_schema = json!({
+            "mode_count": 1,
+            "min_modes": 1,
+            "max_modes": 2,
+            "modes": {
+                "mode_1": mode_branch,
+                "mode_2": mode_branch
+            }
+        });
+        let flash =
+            lower_modes(&v6_ctx, &flash_schema, true, &mut derivatives, &mut extra_abilities)
+                .expect("flash variable modal bounds lower");
+        assert_eq!(flash.mode_count, None);
+        assert_eq!(flash.min_modes, Some(1));
+        assert_eq!(flash.max_modes, Some(2));
+        assert!(!flash.allow_repeat_modes);
+
+        // Exact mode_count > 1 and repeatable modes preserve exact compatibility.
+        let exact_schema = json!({
+            "mode_count": 2,
+            "modes": {
+                "mode_1": mode_branch,
+                "mode_2": mode_branch,
+                "mode_3": mode_branch
+            }
+        });
+        let exact =
+            lower_modes(&v6_ctx, &exact_schema, true, &mut derivatives, &mut extra_abilities)
+                .expect("exact multi-mode lowers");
+        assert_eq!(exact.mode_count, Some(2));
+        assert_eq!(exact.min_modes, None);
+        assert_eq!(exact.max_modes, None);
+        assert!(!exact.allow_repeat_modes);
+
+        let repeat_schema = json!({
+            "mode_count": 3,
+            "min_modes": 1,
+            "max_modes": 3,
+            "allow_repeat_modes": true,
+            "modes": {
+                "mode_1": mode_branch,
+                "mode_2": mode_branch
+            }
+        });
+        let repeat =
+            lower_modes(&v6_ctx, &repeat_schema, true, &mut derivatives, &mut extra_abilities)
+                .expect("repeatable variable modes lower");
+        assert_eq!(repeat.mode_count, None);
+        assert_eq!(repeat.min_modes, Some(1));
+        assert_eq!(repeat.max_modes, Some(3));
+        assert!(repeat.allow_repeat_modes);
     }
 
     #[test]
@@ -9096,6 +9427,9 @@ mod tests {
             costs: None,
             modes: Vec::new(),
             mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
             target_groups: Vec::new(),
         };
         let mut expected = BTreeSet::from(["power-up".to_string()]);
@@ -9143,6 +9477,9 @@ mod tests {
             costs: None,
             modes: Vec::new(),
             mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
             target_groups: Vec::new(),
         };
         let learn_ir = AbilityIR {
@@ -9202,6 +9539,9 @@ mod tests {
             costs: None,
             modes: Vec::new(),
             mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
             target_groups: Vec::new(),
         };
         let v_upkeep = AbilityDefinition {
@@ -9231,6 +9571,9 @@ mod tests {
             costs: None,
             modes: Vec::new(),
             mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
             target_groups: Vec::new(),
         };
         let v_sac = AbilityDefinition {
@@ -9254,6 +9597,9 @@ mod tests {
             costs: None,
             modes: Vec::new(),
             mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
             target_groups: Vec::new(),
         };
         expected = BTreeSet::from(["vanishing".to_string()]);
@@ -9370,6 +9716,9 @@ mod tests {
             costs: None,
             modes: Vec::new(),
             mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
             target_groups: Vec::new(),
         };
         let activated_kind = || AbilityKind::Activated {
@@ -9780,5 +10129,343 @@ mod tests {
             &mut actual,
         );
         assert!(!actual.contains("hypertoxic miasma"));
+    }
+
+    #[test]
+    fn reconcile_reinforce_and_provoke_double_locked_and_adversarial() {
+        use _np_rules_native::game::artifacts::activation::{
+            ActivationCost, ActivationResult, ActivationSpec, ActivationTiming,
+        };
+        use _np_rules_native::game::artifacts::activation_requirements::ActivationRequirements;
+        use _np_rules_native::game::artifacts::instruction::CounterKind;
+        use _np_rules_native::game::artifacts::recipient::{OptionalControlled, RecipientRef};
+
+        let make_card = |oracle_id: &str| {
+            let mut card = base_record("Test Card", "Creature — Test", Some("{1}"));
+            card.oracle_id = oracle_id.to_string();
+            card
+        };
+        let make_program = |oracle_id: &str, abilities: Vec<AbilityIR>| {
+            let mut program = base_program();
+            program.oracle_id = oracle_id.to_string();
+            program.faces = vec![FaceIR {
+                face_id: "front".to_string(),
+                ..FaceIR::default()
+            }];
+            program.abilities = abilities;
+            program
+        };
+        let make_def =
+            |id: &str, kind: AbilityKind, targets: Vec<TargetRequirement>, instructions: Vec<Operation>| {
+                AbilityDefinition {
+                    id: id.into(),
+                    kind,
+                    targets,
+                    instructions,
+                    costs: None,
+                    modes: Vec::new(),
+                    mode_count: None,
+                    min_modes: None,
+                    max_modes: None,
+                    allow_repeat_modes: false,
+                    target_groups: Vec::new(),
+                }
+            };
+
+        // --- Provoke ---
+        let p_oid = "48c1c84c-f690-42ce-9c5a-dd09b1e4197c";
+        let p_key = format!("{p_oid}:trigger:front:n1");
+        let p_card = make_card(p_oid);
+        let p_src = AbilityIR {
+            key: p_key.clone(),
+            ability_id: "trigger:front:n1".to_string(),
+            face_id: Some("front".to_string()),
+            event: "creature.attacks".to_string(),
+            active_zone: "battlefield".to_string(),
+            capability_dependencies: vec![
+                "trigger.keyword.provoke.fixed".to_string(),
+                "combat.block.requirement_this_combat".to_string(),
+                "permanent.untap.effect".to_string(),
+                "effect.choice.optional_fixed".to_string(),
+            ],
+            effects: vec![json!({
+                "op": "offer_optional_effect",
+                "player": "$controller",
+                "effects": [{
+                    "op": "require_blocking_this_combat",
+                    "attacker": "$source.zone_object",
+                    "blocker": "$target.0",
+                    "untap_blocker": true,
+                }]
+            })],
+            ..AbilityIR::default()
+        };
+        let p_host = make_def(
+            &p_key,
+            AbilityKind::Triggered {
+                event: TriggerEvent::SelfAttacked,
+            },
+            vec![TargetRequirement::Creature],
+            vec![Operation::OptionalControlled {
+                optional: OptionalControlled {
+                    actor: RecipientRef::Controller,
+                    body: vec![Operation::RequireBlockingThisCombat {
+                        blocker: 0,
+                        untap_blocker: true,
+                    }],
+                },
+            }],
+        );
+        let p_expected = BTreeSet::from(["provoke".to_string()]);
+        let mut actual = BTreeSet::new();
+        reconcile_reinforce_and_provoke_keywords(
+            &p_card,
+            &make_program(p_oid, vec![p_src.clone()]),
+            "front",
+            &p_expected,
+            &[p_host.clone()],
+            &[],
+            &mut actual,
+        );
+        assert!(actual.contains("provoke"));
+
+        // Plain untap trigger (no RequireBlockingThisCombat) fails closed.
+        let mut p_untap_only = p_host.clone();
+        p_untap_only.instructions = vec![Operation::OptionalControlled {
+            optional: OptionalControlled {
+                actor: RecipientRef::Controller,
+                body: vec![Operation::UntapTarget { target: 0 }],
+            },
+        }];
+        actual.clear();
+        reconcile_reinforce_and_provoke_keywords(
+            &p_card,
+            &make_program(p_oid, vec![p_src.clone()]),
+            "front",
+            &p_expected,
+            &[p_untap_only],
+            &[],
+            &mut actual,
+        );
+        assert!(!actual.contains("provoke"));
+
+        // untap_blocker: false and non-optional RequireBlockingThisCombat fail closed.
+        let mut p_no_untap = p_host.clone();
+        p_no_untap.instructions = vec![Operation::OptionalControlled {
+            optional: OptionalControlled {
+                actor: RecipientRef::Controller,
+                body: vec![Operation::RequireBlockingThisCombat {
+                    blocker: 0,
+                    untap_blocker: false,
+                }],
+            },
+        }];
+        let mut p_mandatory = p_host.clone();
+        p_mandatory.instructions = vec![Operation::RequireBlockingThisCombat {
+            blocker: 0,
+            untap_blocker: true,
+        }];
+        for bad_host in [p_no_untap, p_mandatory] {
+            actual.clear();
+            reconcile_reinforce_and_provoke_keywords(
+                &p_card,
+                &make_program(p_oid, vec![p_src.clone()]),
+                "front",
+                &p_expected,
+                &[bad_host],
+                &[],
+                &mut actual,
+            );
+            assert!(!actual.contains("provoke"));
+        }
+
+        // Duplicate src.key, wrong src.key, and wrong face fail closed.
+        let mut p_bad_key = p_src.clone();
+        p_bad_key.key = format!("{p_oid}:other:front:n1");
+        actual.clear();
+        reconcile_reinforce_and_provoke_keywords(
+            &p_card,
+            &make_program(p_oid, vec![p_src.clone(), p_src.clone()]),
+            "front",
+            &p_expected,
+            &[p_host.clone()],
+            &[],
+            &mut actual,
+        );
+        assert!(!actual.contains("provoke"));
+        actual.clear();
+        reconcile_reinforce_and_provoke_keywords(
+            &p_card,
+            &make_program(p_oid, vec![p_bad_key]),
+            "front",
+            &p_expected,
+            &[p_host.clone()],
+            &[],
+            &mut actual,
+        );
+        assert!(!actual.contains("provoke"));
+        actual.clear();
+        reconcile_reinforce_and_provoke_keywords(
+            &p_card,
+            &make_program(p_oid, vec![p_src]),
+            "front",
+            &p_expected,
+            &[],
+            &[p_host],
+            &mut actual,
+        );
+        assert!(!actual.contains("provoke"));
+
+        // --- Reinforce ---
+        let r_oid = "04120095-74a5-4284-bfba-aeb0b509dc84";
+        let r_key = format!("{r_oid}:ability:ab2");
+        let r_card = make_card(r_oid);
+        let r_src = AbilityIR {
+            key: r_key.clone(),
+            ability_id: "ability:ab2".to_string(),
+            face_id: Some("front".to_string()),
+            event: "activate".to_string(),
+            active_zone: "hand".to_string(),
+            capability_dependencies: vec!["activation.counter_keyword.fixed".to_string()],
+            cost_schema: Some(json!({ "discard_source": true })),
+            handlers: vec![json!({
+                "handler_id": "ability.activated.fixed-counter-keyword.v1",
+                "schema_version": 1,
+                "event": "activate",
+                "ability": {
+                    "mechanic": "reinforce",
+                    "amount": 2,
+                }
+            })],
+            effects: vec![json!({
+                "op": "place_counters",
+                "counter": "+1/+1",
+                "amount": 2,
+                "card": "$target.0",
+                "source": "$source",
+            })],
+            ..AbilityIR::default()
+        };
+        let r_kind = |access: ActivationAccess, discard_source: bool| AbilityKind::Activated {
+            activation: ActivationSpec {
+                access,
+                timing: ActivationTiming::Priority,
+                cost: ActivationCost {
+                    mana: ManaCost {
+                        generic: 1,
+                        colored: [0; 6],
+                    },
+                    tap_source: false,
+                    sacrifice_source: false,
+                    exile_source: false,
+                    discard_source,
+                    life_payment: 0,
+                    energy_payment: 0,
+                    loyalty_delta: None,
+                    crew_power: None,
+                    selected_cost: None,
+                    station: None,
+                },
+                requirements: ActivationRequirements::default(),
+                result: ActivationResult::Stack,
+                spend_restriction: None,
+            },
+        };
+        let r_host = make_def(
+            &r_key,
+            r_kind(ActivationAccess::HandOwner, true),
+            vec![TargetRequirement::Creature],
+            vec![Operation::AddCounters {
+                target: 0,
+                kind: CounterKind::PlusOnePlusOne,
+                count: 2,
+            }],
+        );
+        let r_expected = BTreeSet::from(["reinforce".to_string()]);
+        actual.clear();
+        reconcile_reinforce_and_provoke_keywords(
+            &r_card,
+            &make_program(r_oid, vec![r_src.clone()]),
+            "front",
+            &r_expected,
+            &[r_host.clone()],
+            &[],
+            &mut actual,
+        );
+        assert!(actual.contains("reinforce"));
+
+        // Missing discard_source or CyclingHand access fails closed.
+        let r_no_discard = make_def(
+            &r_key,
+            r_kind(ActivationAccess::HandOwner, false),
+            vec![TargetRequirement::Creature],
+            r_host.instructions.clone(),
+        );
+        let r_cycling = make_def(
+            &r_key,
+            r_kind(ActivationAccess::CyclingHand, true),
+            vec![TargetRequirement::Creature],
+            r_host.instructions.clone(),
+        );
+        let r_wrong_count = make_def(
+            &r_key,
+            r_kind(ActivationAccess::HandOwner, true),
+            vec![TargetRequirement::Creature],
+            vec![Operation::AddCounters {
+                target: 0,
+                kind: CounterKind::PlusOnePlusOne,
+                count: 1,
+            }],
+        );
+        for bad_host in [r_no_discard, r_cycling, r_wrong_count] {
+            actual.clear();
+            reconcile_reinforce_and_provoke_keywords(
+                &r_card,
+                &make_program(r_oid, vec![r_src.clone()]),
+                "front",
+                &r_expected,
+                &[bad_host],
+                &[],
+                &mut actual,
+            );
+            assert!(!actual.contains("reinforce"));
+        }
+
+        // Source cost_schema discard_source: false, duplicate src.key, wrong face fail closed.
+        let mut r_src_no_discard = r_src.clone();
+        r_src_no_discard.cost_schema = Some(json!({ "discard_source": false }));
+        actual.clear();
+        reconcile_reinforce_and_provoke_keywords(
+            &r_card,
+            &make_program(r_oid, vec![r_src_no_discard]),
+            "front",
+            &r_expected,
+            &[r_host.clone()],
+            &[],
+            &mut actual,
+        );
+        assert!(!actual.contains("reinforce"));
+        actual.clear();
+        reconcile_reinforce_and_provoke_keywords(
+            &r_card,
+            &make_program(r_oid, vec![r_src.clone(), r_src.clone()]),
+            "front",
+            &r_expected,
+            &[r_host.clone()],
+            &[],
+            &mut actual,
+        );
+        assert!(!actual.contains("reinforce"));
+        actual.clear();
+        reconcile_reinforce_and_provoke_keywords(
+            &r_card,
+            &make_program(r_oid, vec![r_src]),
+            "front",
+            &r_expected,
+            &[],
+            &[r_host],
+            &mut actual,
+        );
+        assert!(!actual.contains("reinforce"));
     }
 }

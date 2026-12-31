@@ -5889,14 +5889,15 @@ fn spell_cast_origin_target_controllers_qualified_guards_attack_bridge_and_self_
     );
     assert!(run_lower(6, &dup_origin).unwrap().is_none());
 
-    // 3. owner ne $source.controller delegates to standard spell.cast lowering (live-state owner check).
+    // 3. owner ne $source.controller lowers on v6+ (live-state + post-counter owner check) and fails closed pre-v6.
     let owner_ne = make_ability(
         "spell.cast",
         "battlefield",
         Some(json!({"field": "owner", "op": "ne", "value": "$source.controller"})),
         &[COVERAGE_FRAGMENT],
     );
-    assert!(run_lower(6, &owner_ne).unwrap().is_none());
+    assert!(run_lower(5, &owner_ne).unwrap().is_none());
+    assert!(run_lower(6, &owner_ne).unwrap().is_some());
 
     // 4. qualified_spell_cast_number with query / minimum_colors / not must fail closed.
     for bad_q in [

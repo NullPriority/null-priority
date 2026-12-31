@@ -1565,6 +1565,9 @@ mod tests {
                 costs: None,
                 modes: vec![],
                 mode_count: None,
+                min_modes: None,
+                max_modes: None,
+                allow_repeat_modes: false,
                 target_groups: vec![],
             }]
         } else {
@@ -1576,6 +1579,9 @@ mod tests {
                 costs: None,
                 modes: vec![],
                 mode_count: None,
+                min_modes: None,
+                max_modes: None,
+                allow_repeat_modes: false,
                 target_groups: vec![],
             }]
         };

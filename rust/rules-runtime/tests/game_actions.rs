@@ -3752,6 +3752,12 @@ mod v6_actions_tests {
             costs: None,
             modes: Vec::new(),
             mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
             target_groups: Vec::new(),
         }
     }
@@ -3765,6 +3771,12 @@ mod v6_actions_tests {
             costs: None,
             modes: Vec::new(),
             mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
             target_groups: Vec::new(),
         }
     }
@@ -3804,6 +3816,9 @@ mod v6_actions_tests {
             costs: None,
             modes: Vec::new(),
             mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
             target_groups: Vec::new(),
         });
         c
@@ -4329,6 +4344,9 @@ mod v6_actions_tests {
                 costs: None,
                 modes: Vec::new(),
                 mode_count: None,
+                min_modes: None,
+                max_modes: None,
+                allow_repeat_modes: false,
                 target_groups: Vec::new(),
             },
             AbilityDefinition {
@@ -4413,6 +4431,9 @@ mod v6_actions_tests {
                 costs: None,
                 modes: Vec::new(),
                 mode_count: None,
+                min_modes: None,
+                max_modes: None,
+                allow_repeat_modes: false,
                 target_groups: Vec::new(),
             },
         ];
@@ -4540,6 +4561,9 @@ mod v6_actions_tests {
                 costs: None,
                 modes: Vec::new(),
                 mode_count: None,
+                min_modes: None,
+                max_modes: None,
+                allow_repeat_modes: false,
                 target_groups: Vec::new(),
             },
             AbilityDefinition {
@@ -4683,6 +4707,9 @@ mod v6_actions_tests {
                 },
             ],
             mode_count: Some(2),
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
             target_groups: Vec::new(),
         });
         let mut split = base_card(uuid(71), "Split Three", vec![CardType::Sorcery]);
@@ -4700,6 +4727,9 @@ mod v6_actions_tests {
             costs: None,
             modes: Vec::new(),
             mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
             target_groups: vec![TargetGroup {
                 id: TargetGroupId(0),
                 requirement: TargetRequirement::AnyTarget,
@@ -5264,6 +5294,9 @@ mod v6_actions_tests {
                 costs: None,
                 modes: Vec::new(),
                 mode_count: None,
+                min_modes: None,
+                max_modes: None,
+                allow_repeat_modes: false,
                 target_groups: Vec::new(),
             },
         ];
@@ -5474,6 +5507,9 @@ mod v6_actions_tests {
                 costs: None,
                 modes: Vec::new(),
                 mode_count: None,
+                min_modes: None,
+                max_modes: None,
+                allow_repeat_modes: false,
                 target_groups: Vec::new(),
             },
             perm_ab(

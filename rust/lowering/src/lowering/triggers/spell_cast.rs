@@ -4,7 +4,7 @@ pub(crate) mod extort;
 pub(crate) mod extort_s01_remaining;
 
 use _np_rules_native::game::artifacts::{AbilityKind, CardType};
-use _np_rules_native::game::artifacts::object_predicate::ObjectPredicate;
+use _np_rules_native::game::artifacts::object_predicate::{ObjectPredicate, SeatRelation};
 use _np_rules_native::game::artifacts::trigger::{PlayerRelation, TriggerEvent};
 use _np_rules_native::game::events::{SourceRoster, SubjectRelation, Timing};
 use _np_rules_native::game::state::Zone;
@@ -272,6 +272,7 @@ pub(super) fn lower_self_spell_cast(schema_version: u16, ability: &AbilityIR) ->
 struct QualifiedSpellCastQuery {
     count: u32,
     origin: Option<Zone>,
+    minimum_colors: Option<u8>,
     types_all: Vec<CardType>,
     types_any: Vec<CardType>,
     excluded_types: Vec<CardType>,
@@ -292,10 +293,34 @@ fn parse_card_type_list(value: &Value) -> Option<Vec<CardType>> {
 
 fn parse_qualified_spell_cast_query(node: &Value) -> Option<QualifiedSpellCastQuery> {
     let map = node.as_object()?;
-    if !has_exact_keys(map, &["field", "op", "query", "schema_version", "value"])
+    let (minimum_colors, expected_keys) = match exact_i32_value(map.get("schema_version")?)? {
+        1 => (
+            None,
+            &["field", "op", "query", "schema_version", "value"][..],
+        ),
+        2 => {
+            let min = map
+                .get("minimum_colors")?
+                .as_u64()
+                .and_then(|raw| u8::try_from(raw).ok())
+                .filter(|&n| (1..=5).contains(&n))?;
+            (
+                Some(min),
+                &[
+                    "field",
+                    "minimum_colors",
+                    "op",
+                    "query",
+                    "schema_version",
+                    "value",
+                ][..],
+            )
+        }
+        _ => return None,
+    };
+    if !has_exact_keys(map, expected_keys)
         || map.get("field")?.as_str()? != "qualified_spell_cast_number"
         || map.get("op")?.as_str()? != "eq"
-        || exact_i32_value(map.get("schema_version")?) != Some(1)
     {
         return None;
     }
@@ -355,6 +380,7 @@ fn parse_qualified_spell_cast_query(node: &Value) -> Option<QualifiedSpellCastQu
     Some(QualifiedSpellCastQuery {
         count,
         origin,
+        minimum_colors,
         types_all: parse_card_type_list(query.get("types_all")?)?,
         types_any: parse_card_type_list(query.get("types_any")?)?,
         excluded_types: parse_card_type_list(query.get("excluded_types")?)?,
@@ -381,6 +407,7 @@ fn qualified_spell_cast_query_matches(
         types_all: predicate.types_all.clone(),
         types_any: predicate.types_any.clone(),
         types_none: predicate.types_none.clone(),
+        minimum_color_count: query.minimum_colors,
         ..ObjectPredicate::default()
     };
     subject == SubjectRelation::Any
@@ -456,6 +483,8 @@ pub(super) fn lower_spell_cast_subscription(
     let mut zero_mana_spent = false;
     let mut no_colored_mana_spent = false;
     let mut paid_with_treasure_mana = false;
+    let mut owner: Option<SeatRelation> = None;
+    let source_controller = Value::String("$source.controller".to_string());
     let context_colors_ref = Value::String("$context.colors".to_string());
     let source_controller_targets = json!(["$source.controller"]);
     let mut remaining: Vec<&Value> = Vec::new();
@@ -469,6 +498,20 @@ pub(super) fn lower_spell_cast_subscription(
             return Err(LoweringError::native(
                 "spell.cast increment_paid_mana_exceeds_source_size fails closed: missing runtime AST field/variant on TriggerEvent/Timing::SpellCast/ObjectPredicate",
             ));
+        }
+        if let Some(value) = is_atom(clause, "owner", "eq") {
+            if schema_version < 6 || owner.is_some() || !json_exact_eq(value, &source_controller) {
+                return Ok(None);
+            }
+            owner = Some(SeatRelation::ContextController);
+            continue;
+        }
+        if let Some(value) = is_atom(clause, "owner", "ne") {
+            if schema_version < 6 || owner.is_some() || !json_exact_eq(value, &source_controller) {
+                return Ok(None);
+            }
+            owner = Some(SeatRelation::Opponent);
+            continue;
         }
         if let Some(value) = is_atom(clause, "source_annotation.chosen_color", "in") {
             if schema_version < 6
@@ -561,7 +604,10 @@ pub(super) fn lower_spell_cast_subscription(
             continue;
         }
         if let Some(parsed) = parse_qualified_spell_cast_query(clause) {
-            if qualified_spell_cast_number.is_some() || qualified_query.is_some() {
+            if (parsed.minimum_colors.is_some() && schema_version < 6)
+                || qualified_spell_cast_number.is_some()
+                || qualified_query.is_some()
+            {
                 return Ok(None);
             }
             qualified_spell_cast_number = Some(parsed.count);
@@ -583,7 +629,8 @@ pub(super) fn lower_spell_cast_subscription(
         || creature_target_controlled_by_source
         || zero_mana_spent
         || no_colored_mana_spent
-        || paid_with_treasure_mana;
+        || paid_with_treasure_mana
+        || owner.is_some();
     if raw_limit.is_none()
         && other_indices.is_empty()
         && intervening.is_none()
@@ -604,9 +651,24 @@ pub(super) fn lower_spell_cast_subscription(
     } else {
         SubjectRelation::Other
     };
-    let Some(predicate) = lower_spell_cast_clauses(&remaining, schema_version) else {
+    let Some(mut predicate) = lower_spell_cast_clauses(&remaining, schema_version) else {
         return Ok(None);
     };
+    if let Some(owner_rel) = owner {
+        if predicate.owner.is_some() {
+            return Ok(None);
+        }
+        predicate.owner = Some(owner_rel);
+    }
+    if let Some(min_colors) = qualified_query.as_ref().and_then(|q| q.minimum_colors) {
+        if predicate.minimum_color_count.is_some() {
+            return Ok(None);
+        }
+        predicate.minimum_color_count = Some(min_colors);
+    }
+    if predicate.validate().is_err() {
+        return Ok(None);
+    }
     if let Some(query) = &qualified_query
         && !qualified_spell_cast_query_matches(
             query,
@@ -685,6 +747,9 @@ pub(super) fn lower_spell_cast_or_copy_subscription(
     let Some(predicate) = lower_spell_cast_clauses(&remaining, schema_version) else {
         return Ok(None);
     };
+    if predicate.validate().is_err() {
+        return Ok(None);
+    }
     build_subscription(
         SourceRoster::Battlefield,
         Timing::SpellCastOrCopy {
@@ -741,18 +806,152 @@ mod tests {
     }
 
     #[test]
-    fn spell_cast_owner_filter_delegates_to_standard_spell_cast() {
-        let ability = base_ability(
+    fn spell_cast_owner_filter_lowers_with_v6_gate_and_rejects_invalid() {
+        let nonowned = base_ability(
             "spell.cast",
             "battlefield",
             Some(json!({
                 "all": [
                     {"field": "controller", "op": "eq", "value": "$source.controller"},
+                    {"not": {"field": "types", "op": "contains_any", "value": ["creature"]}},
                     {"field": "owner", "op": "ne", "value": "$source.controller"},
                 ]
             })),
         );
-        assert!(lower_spell_cast_subscription(6, &ability).unwrap().is_none());
+        assert!(lower_spell_cast_subscription(5, &nonowned).unwrap().is_none());
+        match lower_spell_cast_subscription(6, &nonowned).unwrap().unwrap() {
+            AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(sub),
+            } => match sub.timing {
+                Timing::SpellCast { predicate, .. } => {
+                    assert_eq!(predicate.controller, ControllerRelation::ContextController);
+                    assert_eq!(predicate.owner, Some(SeatRelation::Opponent));
+                    assert_eq!(predicate.types_none, vec![CardType::Creature]);
+                }
+                other => panic!("unexpected timing: {other:?}"),
+            },
+            other => panic!("unexpected kind: {other:?}"),
+        }
+
+        let owned = base_ability(
+            "spell.cast",
+            "battlefield",
+            Some(json!({
+                "all": [
+                    {"field": "owner", "op": "eq", "value": "$source.controller"},
+                ]
+            })),
+        );
+        match lower_spell_cast_subscription(6, &owned).unwrap().unwrap() {
+            AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(sub),
+            } => match sub.timing {
+                Timing::SpellCast { predicate, .. } => {
+                    assert_eq!(predicate.controller, ControllerRelation::Any);
+                    assert_eq!(predicate.owner, Some(SeatRelation::ContextController));
+                }
+                other => panic!("unexpected timing: {other:?}"),
+            },
+            other => panic!("unexpected kind: {other:?}"),
+        }
+
+        let duplicate = base_ability(
+            "spell.cast",
+            "battlefield",
+            Some(json!({
+                "all": [
+                    {"field": "owner", "op": "ne", "value": "$source.controller"},
+                    {"field": "owner", "op": "eq", "value": "$source.controller"},
+                ]
+            })),
+        );
+        assert!(lower_spell_cast_subscription(6, &duplicate).unwrap().is_none());
+
+        let bad_target = base_ability(
+            "spell.cast",
+            "battlefield",
+            Some(json!({"field": "owner", "op": "ne", "value": "$active_player"})),
+        );
+        assert!(lower_spell_cast_subscription(6, &bad_target).unwrap().is_none());
+    }
+
+    #[test]
+    fn spell_cast_qualified_number_v2_minimum_colors_lowers_and_validates() {
+        let multicolored = base_ability(
+            "spell.cast",
+            "battlefield",
+            Some(json!({
+                "field": "qualified_spell_cast_number",
+                "minimum_colors": 2,
+                "op": "eq",
+                "query": {
+                    "event": "spell_cast",
+                    "excluded_types": [],
+                    "reduction": "count",
+                    "relation": "controller",
+                    "schema_version": 1,
+                    "types_all": [],
+                    "types_any": [],
+                },
+                "schema_version": 2,
+                "value": 1,
+            })),
+        );
+        assert!(lower_spell_cast_subscription(5, &multicolored).unwrap().is_none());
+        match lower_spell_cast_subscription(6, &multicolored).unwrap().unwrap() {
+            AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(sub),
+            } => match sub.timing {
+                Timing::SpellCast {
+                    qualified_spell_cast_number,
+                    predicate,
+                    ..
+                } => {
+                    assert_eq!(qualified_spell_cast_number, Some(1));
+                    assert_eq!(predicate.controller, ControllerRelation::Any);
+                    assert_eq!(predicate.minimum_color_count, Some(2));
+                }
+                other => panic!("unexpected timing: {other:?}"),
+            },
+            other => panic!("unexpected kind: {other:?}"),
+        }
+
+        for bad_min in [0, 6] {
+            let bad = base_ability(
+                "spell.cast",
+                "battlefield",
+                Some(json!({
+                    "field": "qualified_spell_cast_number",
+                    "minimum_colors": bad_min,
+                    "op": "eq",
+                    "query": {
+                        "event": "spell_cast",
+                        "excluded_types": [],
+                        "reduction": "count",
+                        "relation": "controller",
+                        "schema_version": 1,
+                        "types_all": [],
+                        "types_any": [],
+                    },
+                    "schema_version": 2,
+                    "value": 1,
+                })),
+            );
+            assert!(lower_spell_cast_subscription(6, &bad).unwrap().is_none());
+        }
+
+        let missing_query = base_ability(
+            "spell.cast",
+            "battlefield",
+            Some(json!({
+                "field": "qualified_spell_cast_number",
+                "minimum_colors": 2,
+                "op": "eq",
+                "schema_version": 2,
+                "value": 1,
+            })),
+        );
+        assert!(lower_spell_cast_subscription(6, &missing_query).unwrap().is_none());
     }
 
     #[test]

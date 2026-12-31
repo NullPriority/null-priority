@@ -205,6 +205,9 @@ class ActivatedAbility:
     linked_exile_mana_value: bool = False
     ticket_payment: int = 0
     fractional_life_payment: FractionalLifePaymentSpec | None = None
+    source_line: str | None = None
+    quoted_children: tuple[tuple[int, int, str], ...] = ()
+    synthesized_effect_text: bool = False
 
     def __post_init__(self) -> None:
         if type(self.reconfigure) is not bool:
@@ -1242,6 +1245,7 @@ def _craft_keyword_abilities(
             "permanents you control and/or cards in your graveyard"
         )
         effect = "Return this card to the battlefield transformed under its owner's control."
+        synthesized_effect = True
     elif match["reminder"] is None:
         article = "an" if kind[0] in "aeiou" else "a"
         cost_text = (
@@ -1249,9 +1253,11 @@ def _craft_keyword_abilities(
             f"or {article} {kind} card from your graveyard"
         )
         effect = "Return this card to the battlefield transformed under its owner's control."
+        synthesized_effect = True
     else:
         cost_text, _, effect = match["reminder"].partition(":")
         effect = effect.strip()
+        synthesized_effect = False
         if not re.fullmatch(
             rf"{re.escape(mana)}, Exile this (?:artifact|permanent), "
             rf"Exile (?:an?|another) {kind} you control or an? {kind} card from your graveyard",
@@ -1285,6 +1291,8 @@ def _craft_keyword_abilities(
                 for material, zone in zip(kinds, route)
             ),
             sorcery_speed=True,
+            source_line=line,
+            synthesized_effect_text=synthesized_effect,
         )
         for offset, route in enumerate(routes)
     )
@@ -1759,6 +1767,10 @@ def _parse_activated_line(
         cost = replace(cost, uncompiled=(*cost.uncompiled, actual_cost))
     activation_limit,conditions,boast=keyword_activation_restrictions(prefix,effect_lower,_activation_conditions(effect_text,source_name=card_name),source_name=card_name)
     restriction=activation_restriction_from_effect(effect_text,source_name=card_name)
+    from .ability_line_normalization import extract_quoted_spans
+    raw_stripped = raw.strip()
+    raw_quotes = extract_quoted_spans(raw_stripped) if raw_stripped != line else ()
+    quoted_children = raw_quotes if raw_quotes and len(extract_quoted_spans(line)) < len(raw_quotes) else ()
     return (
         ActivatedAbility(
             ability_id=f"ab{line_index + 1}",
@@ -1766,6 +1778,8 @@ def _parse_activated_line(
             oracle_line=line,
             cost_text=actual_cost,
             effect_text=effect_text,
+            source_line=raw_stripped if quoted_children else None,
+            quoted_children=quoted_children,
             zones=_ability_zones(
                 line=line,
                 cost_text=actual_cost,

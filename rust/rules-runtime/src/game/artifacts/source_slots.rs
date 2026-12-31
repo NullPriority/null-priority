@@ -511,6 +511,9 @@ mod tests {
             costs: None,
             modes: Vec::new(),
             mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
             target_groups: Vec::new(),
         }
     }
@@ -548,12 +551,18 @@ mod tests {
             costs: None,
             modes: Vec::new(),
             mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
             target_groups: Vec::new(),
         }
     }
 
     fn ordinary_equip_ability(id: &str) -> AbilityDefinition {
         AbilityDefinition {
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
             id: id.into(),
             kind: super::super::AbilityKind::Activated {
                 activation: super::super::ActivationSpec {
@@ -807,6 +816,9 @@ mod tests {
             costs: None,
             modes: Vec::new(),
             mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
             target_groups: Vec::new(),
         };
         let enchant_key = format!("{id}:static:front:n1");

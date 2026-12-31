@@ -79,6 +79,9 @@ fn card(
             costs: None,
             modes: Vec::new(),
             mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
             target_groups: Vec::new(),
         }],
         source: CardProvenance {
@@ -121,6 +124,9 @@ fn witness_cards() -> Vec<CardDefinition> {
         costs: None,
         modes: Vec::new(),
         mode_count: None,
+        min_modes: None,
+        max_modes: None,
+        allow_repeat_modes: false,
         target_groups: Vec::new(),
     });
     let mut bears = card(
@@ -182,6 +188,9 @@ fn witness_cards() -> Vec<CardDefinition> {
         costs: None,
         modes: Vec::new(),
         mode_count: None,
+        min_modes: None,
+        max_modes: None,
+        allow_repeat_modes: false,
         target_groups: Vec::new(),
     };
     vec![anthem, bears, drake, growth, forest]
@@ -634,9 +643,15 @@ fn set_fixture() -> (Catalog, State) {
             costs: None,
             modes: Vec::new(),
             mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
             target_groups: Vec::new(),
         },
         AbilityDefinition {
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
             id: format!("{BONESPLITTER}:fixture:equip"),
             kind: AbilityKind::Activated {
                 activation: ActivationSpec {
@@ -688,6 +703,9 @@ fn set_fixture() -> (Catalog, State) {
     cub.power = Some(2);
     cub.toughness = Some(2);
     cub.abilities.push(AbilityDefinition {
+        min_modes: None,
+        max_modes: None,
+        allow_repeat_modes: false,
         id: format!("{SKYHUNTER}:fixture:equipped"),
         kind: AbilityKind::QualifiedContinuous {
             modifier: QualifiedContinuousModifier {
@@ -997,6 +1015,9 @@ fn defined_power_reads_early_creature_count_and_adds_later_modifiers() {
         costs: None,
         modes: Vec::new(),
         mode_count: None,
+        min_modes: None,
+        max_modes: None,
+        allow_repeat_modes: false,
         target_groups: Vec::new(),
     });
     cards.push(adeline);
@@ -3764,6 +3785,9 @@ fn unlimited_hand_size_overrides_fixed_deltas_and_floors_and_tracks_presence() {
             costs: None,
             modes: Vec::new(),
             mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
             target_groups: Vec::new(),
         },
         AbilityDefinition {
@@ -3774,6 +3798,9 @@ fn unlimited_hand_size_overrides_fixed_deltas_and_floors_and_tracks_presence() {
             costs: None,
             modes: Vec::new(),
             mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
             target_groups: Vec::new(),
         },
     ];
@@ -3870,6 +3897,9 @@ fn world_devoid_changeling_kindred_and_sweep2_qualifiers_evaluate_in_cr613_order
     leveler.toughness = Some(1);
     leveler.subtypes = vec!["human".into()];
     leveler.abilities.push(AbilityDefinition {
+        min_modes: None,
+        max_modes: None,
+        allow_repeat_modes: false,
         id: format!("{}:leveler:bands", leveler.id),
         kind: AbilityKind::QualifiedContinuous {
             modifier: QualifiedContinuousModifier {
@@ -3943,6 +3973,9 @@ fn world_devoid_changeling_kindred_and_sweep2_qualifiers_evaluate_in_cr613_order
         1,
     );
     qualifier_anthem.abilities.push(AbilityDefinition {
+        min_modes: None,
+        max_modes: None,
+        allow_repeat_modes: false,
         id: format!("{}:anthem:qualifiers", qualifier_anthem.id),
         kind: AbilityKind::QualifiedContinuous {
             modifier: QualifiedContinuousModifier {
@@ -4015,6 +4048,9 @@ fn world_devoid_changeling_kindred_and_sweep2_qualifiers_evaluate_in_cr613_order
     form_equipment.subtypes = vec!["equipment".into()];
     form_equipment.abilities.extend([
         AbilityDefinition {
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
             id: format!("{}:equipment:forms", form_equipment.id),
             kind: AbilityKind::QualifiedContinuous {
                 modifier: QualifiedContinuousModifier {
@@ -4067,6 +4103,9 @@ fn world_devoid_changeling_kindred_and_sweep2_qualifiers_evaluate_in_cr613_order
             target_groups: Vec::new(),
         },
         AbilityDefinition {
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
             id: format!("{}:fixture:equip", form_equipment.id),
             kind: AbilityKind::Activated {
                 activation: ActivationSpec {

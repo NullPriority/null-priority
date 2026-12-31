@@ -181,6 +181,9 @@ pub(super) fn reject_v6_wire_fields(wire: &serde_json::Value) -> Result<(), Arti
         }
         for ability in definition["abilities"].as_array().into_iter().flatten() {
             if ability.get("mode_count").is_some()
+                || ability.get("min_modes").is_some()
+                || ability.get("max_modes").is_some()
+                || ability.get("allow_repeat_modes").is_some()
                 || ability.get("target_groups").is_some()
                 || ability["modes"]
                     .as_array()
@@ -1705,10 +1708,26 @@ fn validate_ability_modes(
         || !ability.targets.is_empty()
         || !ability.target_groups.is_empty()
         || !ability.instructions.is_empty()
-        || ability
-            .mode_count
-            .is_some_and(|count| version < 6 || count == 0 || usize::from(count) > ability.modes.len())
+        || ((ability.mode_count.is_some()
+            || ability.min_modes.is_some()
+            || ability.max_modes.is_some()
+            || ability.allow_repeat_modes)
+            && version < 6)
+        || (ability.min_modes.is_some() != ability.max_modes.is_some())
+        || (match (ability.min_modes, ability.max_modes, ability.mode_count) {
+            (Some(min), Some(max), Some(exact)) => min != exact || max != exact,
+            _ => false,
+        })
         || !(2..=16).contains(&ability.modes.len())
+        || ability.effective_mode_bounds().is_none_or(|(min, max)| {
+            min == 0
+                || min > max
+                || if ability.allow_repeat_modes {
+                    max > 16
+                } else {
+                    usize::from(max) > ability.modes.len()
+                }
+        })
         || ability
             .modes
             .iter()
@@ -2869,6 +2888,9 @@ mod tests {
                 costs: None,
                 modes: Vec::new(),
                 mode_count: None,
+                min_modes: None,
+                max_modes: None,
+                allow_repeat_modes: false,
                 target_groups: Vec::new(),
             },
             AbilityDefinition {
@@ -2881,6 +2903,9 @@ mod tests {
                 costs: None,
                 modes: Vec::new(),
                 mode_count: None,
+                min_modes: None,
+                max_modes: None,
+                allow_repeat_modes: false,
                 target_groups: Vec::new(),
             },
             AbilityDefinition {
@@ -2895,6 +2920,9 @@ mod tests {
                 costs: None,
                 modes: Vec::new(),
                 mode_count: None,
+                min_modes: None,
+                max_modes: None,
+                allow_repeat_modes: false,
                 target_groups: Vec::new(),
             },
         ];
@@ -2933,6 +2961,9 @@ mod tests {
             costs: None,
             modes: Vec::new(),
             mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
             target_groups: Vec::new(),
         }
     }
@@ -3008,6 +3039,9 @@ mod tests {
             costs: None,
             modes: Vec::new(),
             mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
             target_groups: Vec::new(),
         });
         assert!(validate_card(&ace, 6).is_ok());
@@ -3035,6 +3069,9 @@ mod tests {
             costs: None,
             modes: Vec::new(),
             mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
             target_groups: Vec::new(),
         });
         assert!(validate_card(&world_enchant, 6).is_ok());
@@ -3052,6 +3089,9 @@ mod tests {
                 costs: None,
                 modes: Vec::new(),
                 mode_count: None,
+                min_modes: None,
+                max_modes: None,
+                allow_repeat_modes: false,
                 target_groups: Vec::new(),
             },
             AbilityDefinition {
@@ -3068,6 +3108,9 @@ mod tests {
                 costs: None,
                 modes: Vec::new(),
                 mode_count: None,
+                min_modes: None,
+                max_modes: None,
+                allow_repeat_modes: false,
                 target_groups: Vec::new(),
             },
         ];
@@ -3085,6 +3128,9 @@ mod tests {
                 costs: None,
                 modes: Vec::new(),
                 mode_count: None,
+                min_modes: None,
+                max_modes: None,
+                allow_repeat_modes: false,
                 target_groups: Vec::new(),
             },
             AbilityDefinition {
@@ -3101,6 +3147,9 @@ mod tests {
                 costs: None,
                 modes: Vec::new(),
                 mode_count: None,
+                min_modes: None,
+                max_modes: None,
+                allow_repeat_modes: false,
                 target_groups: Vec::new(),
             },
         ];
@@ -3126,6 +3175,9 @@ mod tests {
                 costs: None,
                 modes: Vec::new(),
                 mode_count: None,
+                min_modes: None,
+                max_modes: None,
+                allow_repeat_modes: false,
                 target_groups: Vec::new(),
             },
         ];
@@ -3174,6 +3226,9 @@ mod tests {
                 },
             ],
             mode_count: Some(2),
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
             target_groups: Vec::new(),
         });
         assert!(validate_card(&modal_spell, 6).is_ok());
@@ -3229,6 +3284,76 @@ mod tests {
     }
 
     #[test]
+    fn validate_ability_modes_variable_repeat_and_invalid_bounds() {
+        let mode = |id: u16| ModeDefinition {
+            id: ModeId(id),
+            targets: Vec::new(),
+            instructions: vec![Operation::Draw { amount: 1 }],
+            target_groups: Vec::new(),
+        };
+        let modal_card = |mode_count, min_modes, max_modes, allow_repeat_modes, num_modes| {
+            let mut card = base_card(vec![CardType::Enchantment]);
+            card.abilities.push(AbilityDefinition {
+                id: format!("{CARD_A}:spell"),
+                kind: AbilityKind::Spell,
+                targets: Vec::new(),
+                instructions: Vec::new(),
+                costs: None,
+                modes: Vec::new(),
+                mode_count: None,
+                min_modes: None,
+                max_modes: None,
+                allow_repeat_modes: false,
+                target_groups: Vec::new(),
+            });
+            card.abilities.push(AbilityDefinition {
+                id: format!("{CARD_A}:trigger:front:n1"),
+                kind: AbilityKind::Triggered {
+                    event: TriggerEvent::SelfEnteredBattlefield,
+                },
+                targets: Vec::new(),
+                instructions: Vec::new(),
+                costs: None,
+                modes: (0..num_modes).map(mode).collect(),
+                mode_count,
+                min_modes,
+                max_modes,
+                allow_repeat_modes,
+                target_groups: Vec::new(),
+            });
+            card
+        };
+
+        // Black Market Connections (1..=3 of 3) & Flash Thompson (1..=2 of 2).
+        let bmc = modal_card(None, Some(1), Some(3), false, 3);
+        assert!(validate_card(&bmc, 6).is_ok());
+        assert!(validate_card(&bmc, 5).is_err());
+        let flash = modal_card(None, Some(1), Some(2), false, 2);
+        assert!(validate_card(&flash, 6).is_ok());
+        assert!(validate_card(&flash, 5).is_err());
+
+        // Repeatable modes allowing max_modes > available modes up to 16.
+        let repeat_3 = modal_card(None, Some(1), Some(3), true, 2);
+        assert!(validate_card(&repeat_3, 6).is_ok());
+        assert!(validate_card(&repeat_3, 5).is_err());
+        let repeat_exact = modal_card(Some(3), None, None, true, 2);
+        assert!(validate_card(&repeat_exact, 6).is_ok());
+
+        // Matching exact mode_count + min == max == mode_count stays valid.
+        let exact_match = modal_card(Some(2), Some(2), Some(2), false, 3);
+        assert!(validate_card(&exact_match, 6).is_ok());
+
+        // Reject invalid bounds: partial, conflicting, zero min, inverted, over-limit.
+        assert!(validate_card(&modal_card(None, Some(1), None, false, 3), 6).is_err());
+        assert!(validate_card(&modal_card(None, None, Some(2), false, 3), 6).is_err());
+        assert!(validate_card(&modal_card(Some(2), Some(1), Some(3), false, 3), 6).is_err());
+        assert!(validate_card(&modal_card(None, Some(0), Some(2), false, 3), 6).is_err());
+        assert!(validate_card(&modal_card(None, Some(3), Some(2), false, 3), 6).is_err());
+        assert!(validate_card(&modal_card(None, Some(1), Some(4), false, 3), 6).is_err());
+        assert!(validate_card(&modal_card(None, Some(1), Some(17), true, 2), 6).is_err());
+    }
+
+    #[test]
     fn v6_damage_rules_groups_amounts_kindred_and_saga_final_chapter_validate() {
         // Widened AddAmount accepted on v6, rejected on v5.
         let mut dmg = base_card(vec![CardType::Enchantment]);
@@ -3241,6 +3366,9 @@ mod tests {
                 costs: None,
                 modes: Vec::new(),
                 mode_count: None,
+                min_modes: None,
+                max_modes: None,
+                allow_repeat_modes: false,
                 target_groups: Vec::new(),
             },
             AbilityDefinition {
@@ -3262,6 +3390,9 @@ mod tests {
                 costs: None,
                 modes: Vec::new(),
                 mode_count: None,
+                min_modes: None,
+                max_modes: None,
+                allow_repeat_modes: false,
                 target_groups: Vec::new(),
             },
         ];
@@ -3299,6 +3430,9 @@ mod tests {
             costs: None,
             modes: Vec::new(),
             mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
             target_groups: Vec::new(),
         });
         assert!(validate_card(&adjusted_spell, 6).is_ok());
@@ -3315,6 +3449,9 @@ mod tests {
             costs: None,
             modes: Vec::new(),
             mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
             target_groups: Vec::new(),
         }];
         assert!(validate_saga_final_chapter(&saga, Some(3), 6).is_ok());
@@ -3349,6 +3486,9 @@ mod tests {
             costs: None,
             modes: Vec::new(),
             mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
             target_groups: Vec::new(),
         });
         assert!(validate_card(&kindred_spell, 6).is_ok());
@@ -3365,6 +3505,9 @@ mod tests {
             costs: None,
             modes: Vec::new(),
             mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
             target_groups: Vec::new(),
         });
         assert!(validate_card(&kindred_instant, 6).is_ok());
@@ -3379,6 +3522,9 @@ mod tests {
             costs: None,
             modes: Vec::new(),
             mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
             target_groups: Vec::new(),
         });
         assert!(validate_card(&standalone_kindred, 6).is_err());
@@ -3392,6 +3538,9 @@ mod tests {
             costs: None,
             modes: Vec::new(),
             mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
             target_groups: Vec::new(),
         });
         assert!(validate_card(&instant_sorcery, 6).is_err());
@@ -3435,6 +3584,9 @@ mod tests {
                         costs: None,
                         modes: Vec::new(),
                         mode_count: None,
+                        min_modes: None,
+                        max_modes: None,
+                        allow_repeat_modes: false,
                         target_groups: Vec::new(),
                     });
                 }
@@ -3518,6 +3670,9 @@ mod tests {
                 costs: None,
                 modes: Vec::new(),
                 mode_count: None,
+                min_modes: None,
+                max_modes: None,
+                allow_repeat_modes: false,
                 target_groups: Vec::new(),
             }
         };
@@ -3529,6 +3684,9 @@ mod tests {
             costs: None,
             modes: Vec::new(),
             mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
             target_groups: Vec::new(),
         };
 
@@ -3591,6 +3749,9 @@ mod tests {
                 costs: None,
                 modes: Vec::new(),
                 mode_count: None,
+                min_modes: None,
+                max_modes: None,
+                allow_repeat_modes: false,
                 target_groups: Vec::new(),
             },
         ];
@@ -3670,6 +3831,9 @@ mod tests {
                 costs: None,
                 modes: Vec::new(),
                 mode_count: None,
+                min_modes: None,
+                max_modes: None,
+                allow_repeat_modes: false,
                 target_groups: Vec::new(),
             },
         ];
@@ -3708,6 +3872,9 @@ mod tests {
             costs: None,
             modes: Vec::new(),
             mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
             target_groups: Vec::new(),
         });
         assert!(validate_card(&destroy_flying, 6).is_ok());
@@ -3772,6 +3939,9 @@ mod tests {
                 costs: None,
                 modes: Vec::new(),
                 mode_count: None,
+                min_modes: None,
+                max_modes: None,
+                allow_repeat_modes: false,
                 target_groups: Vec::new(),
             });
             if let Some(comp) = companion {
@@ -3790,6 +3960,9 @@ mod tests {
             costs: None,
             modes: Vec::new(),
             mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
             target_groups: Vec::new(),
         };
 
@@ -3831,6 +4004,9 @@ mod tests {
                     costs: None,
                     modes: Vec::new(),
                     mode_count: None,
+                    min_modes: None,
+                    max_modes: None,
+                    allow_repeat_modes: false,
                     target_groups: Vec::new(),
                 },
                 AbilityDefinition {
@@ -3841,6 +4017,9 @@ mod tests {
                     costs: None,
                     modes: Vec::new(),
                     mode_count: None,
+                    min_modes: None,
+                    max_modes: None,
+                    allow_repeat_modes: false,
                     target_groups: Vec::new(),
                 },
             ];
@@ -3902,6 +4081,9 @@ mod tests {
             costs: None,
             modes: Vec::new(),
             mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
             target_groups: Vec::new(),
         };
         let utility_ability = AbilityDefinition {
@@ -3936,6 +4118,9 @@ mod tests {
             costs: None,
             modes: Vec::new(),
             mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
             target_groups: Vec::new(),
         };
 
@@ -3973,6 +4158,9 @@ mod tests {
             costs: None,
             modes: Vec::new(),
             mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
             target_groups: Vec::new(),
         }];
         assert!(validate_card(&spell_land, 6).is_err());
@@ -3990,6 +4178,9 @@ mod tests {
             costs: None,
             modes: Vec::new(),
             mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
             target_groups: Vec::new(),
         }];
         assert!(validate_card(&card, 6).is_ok());
@@ -4051,6 +4242,9 @@ mod tests {
                 costs: None,
                 modes: Vec::new(),
                 mode_count: None,
+                min_modes: None,
+                max_modes: None,
+                allow_repeat_modes: false,
                 target_groups: Vec::new(),
             }];
             card
@@ -4122,6 +4316,9 @@ mod tests {
                 costs: None,
                 modes: Vec::new(),
                 mode_count: None,
+                min_modes: None,
+                max_modes: None,
+                allow_repeat_modes: false,
                 target_groups: Vec::new(),
             },
         ];
@@ -4139,6 +4336,9 @@ mod tests {
                 costs: None,
                 modes: Vec::new(),
                 mode_count: None,
+                min_modes: None,
+                max_modes: None,
+                allow_repeat_modes: false,
                 target_groups: Vec::new(),
             },
             AbilityDefinition {
@@ -4151,6 +4351,9 @@ mod tests {
                 costs: None,
                 modes: Vec::new(),
                 mode_count: None,
+                min_modes: None,
+                max_modes: None,
+                allow_repeat_modes: false,
                 target_groups: Vec::new(),
             },
         ];
@@ -4172,6 +4375,9 @@ mod tests {
                 costs: None,
                 modes: Vec::new(),
                 mode_count: None,
+                min_modes: None,
+                max_modes: None,
+                allow_repeat_modes: false,
                 target_groups: Vec::new(),
             },
             AbilityDefinition {
@@ -4206,6 +4412,9 @@ mod tests {
                 costs: None,
                 modes: Vec::new(),
                 mode_count: None,
+                min_modes: None,
+                max_modes: None,
+                allow_repeat_modes: false,
                 target_groups: Vec::new(),
             },
             AbilityDefinition {
@@ -4240,6 +4449,9 @@ mod tests {
                 costs: None,
                 modes: Vec::new(),
                 mode_count: None,
+                min_modes: None,
+                max_modes: None,
+                allow_repeat_modes: false,
                 target_groups: Vec::new(),
             },
             AbilityDefinition {
@@ -4252,6 +4464,9 @@ mod tests {
                 costs: None,
                 modes: Vec::new(),
                 mode_count: None,
+                min_modes: None,
+                max_modes: None,
+                allow_repeat_modes: false,
                 target_groups: Vec::new(),
             },
         ];
@@ -4313,6 +4528,9 @@ mod tests {
                     costs: None,
                     modes: Vec::new(),
                     mode_count: None,
+                    min_modes: None,
+                    max_modes: None,
+                    allow_repeat_modes: false,
                     target_groups: Vec::new(),
                 },
                 AbilityDefinition {
@@ -4323,6 +4541,9 @@ mod tests {
                     costs: None,
                     modes: Vec::new(),
                     mode_count: None,
+                    min_modes: None,
+                    max_modes: None,
+                    allow_repeat_modes: false,
                     target_groups: Vec::new(),
                 },
             ];
@@ -4396,6 +4617,9 @@ mod tests {
                     costs: None,
                     modes: Vec::new(),
                     mode_count: None,
+                    min_modes: None,
+                    max_modes: None,
+                    allow_repeat_modes: false,
                     target_groups: Vec::new(),
                 },
                 ability,
@@ -4435,6 +4659,9 @@ mod tests {
             costs: None,
             modes: fungus_modes(),
             mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
             target_groups: Vec::new(),
         });
         assert!(validate_card(&modal_stack, 6).is_ok());
@@ -4475,6 +4702,9 @@ mod tests {
             costs: None,
             modes: fungus_modes(),
             mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
             target_groups: Vec::new(),
         });
         assert!(validate_card(&modal_mana, 6).is_err());
@@ -4510,6 +4740,9 @@ mod tests {
             costs: None,
             modes: Vec::new(),
             mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
             target_groups: Vec::new(),
         });
         assert!(validate_card(&zero_stack, 6).is_ok());
@@ -4567,6 +4800,9 @@ mod tests {
             costs: None,
             modes: Vec::new(),
             mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
             target_groups: Vec::new(),
         });
         assert!(validate_card(&max_speed_mana, 6).is_ok());
@@ -4642,6 +4878,9 @@ mod tests {
                 },
             ],
             mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
             target_groups: Vec::new(),
         }];
 
@@ -4732,6 +4971,9 @@ mod tests {
             costs: None,
             modes: Vec::new(),
             mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
             target_groups: Vec::new(),
         };
 
@@ -4797,6 +5039,9 @@ mod tests {
             costs: None,
             modes: Vec::new(),
             mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
             target_groups: Vec::new(),
         };
 
@@ -4855,6 +5100,9 @@ mod tests {
                     costs: None,
                     modes: Vec::new(),
                     mode_count: None,
+                    min_modes: None,
+                    max_modes: None,
+                    allow_repeat_modes: false,
                     target_groups: Vec::new(),
                 },
             ];
@@ -4941,6 +5189,9 @@ mod tests {
                 costs: None,
                 modes: Vec::new(),
                 mode_count: None,
+                min_modes: None,
+                max_modes: None,
+                allow_repeat_modes: false,
                 target_groups: Vec::new(),
             }];
             card
@@ -5001,6 +5252,9 @@ mod tests {
             costs: None,
             modes: Vec::new(),
             mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
             target_groups: Vec::new(),
         };
         let empty_spell = || AbilityDefinition {
@@ -5011,6 +5265,9 @@ mod tests {
             costs: None,
             modes: Vec::new(),
             mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
             target_groups: Vec::new(),
         };
 
@@ -5085,6 +5342,9 @@ mod tests {
                 costs: None,
                 modes: Vec::new(),
                 mode_count: None,
+                min_modes: None,
+                max_modes: None,
+                allow_repeat_modes: false,
                 target_groups: Vec::new(),
             }];
             card
@@ -5240,6 +5500,9 @@ mod tests {
                 costs: None,
                 modes: Vec::new(),
                 mode_count: None,
+                min_modes: None,
+                max_modes: None,
+                allow_repeat_modes: false,
                 target_groups: Vec::new(),
             });
             assert!(validate_card(&card, 6).is_ok());
@@ -5274,6 +5537,9 @@ mod tests {
                     costs: None,
                     modes: Vec::new(),
                     mode_count: None,
+                    min_modes: None,
+                    max_modes: None,
+                    allow_repeat_modes: false,
                     target_groups: Vec::new(),
                 },
                 AbilityDefinition {
@@ -5295,6 +5561,9 @@ mod tests {
                     costs: None,
                     modes: Vec::new(),
                     mode_count: None,
+                    min_modes: None,
+                    max_modes: None,
+                    allow_repeat_modes: false,
                     target_groups: Vec::new(),
                 },
             ];
@@ -5359,6 +5628,9 @@ mod tests {
                 costs: None,
                 modes: Vec::new(),
                 mode_count: None,
+                min_modes: None,
+                max_modes: None,
+                allow_repeat_modes: false,
                 target_groups: Vec::new(),
             },
             AbilityDefinition {
@@ -5371,6 +5643,9 @@ mod tests {
                 costs: None,
                 modes: Vec::new(),
                 mode_count: None,
+                min_modes: None,
+                max_modes: None,
+                allow_repeat_modes: false,
                 target_groups: Vec::new(),
             },
             AbilityDefinition {
@@ -5383,6 +5658,9 @@ mod tests {
                 costs: None,
                 modes: Vec::new(),
                 mode_count: None,
+                min_modes: None,
+                max_modes: None,
+                allow_repeat_modes: false,
                 target_groups: Vec::new(),
             },
         ];
@@ -5400,6 +5678,9 @@ mod tests {
                 costs: None,
                 modes: Vec::new(),
                 mode_count: None,
+                min_modes: None,
+                max_modes: None,
+                allow_repeat_modes: false,
                 target_groups: Vec::new(),
             },
             AbilityDefinition {
@@ -5412,6 +5693,9 @@ mod tests {
                 costs: None,
                 modes: Vec::new(),
                 mode_count: None,
+                min_modes: None,
+                max_modes: None,
+                allow_repeat_modes: false,
                 target_groups: Vec::new(),
             },
             AbilityDefinition {
@@ -5424,6 +5708,9 @@ mod tests {
                 costs: None,
                 modes: Vec::new(),
                 mode_count: None,
+                min_modes: None,
+                max_modes: None,
+                allow_repeat_modes: false,
                 target_groups: Vec::new(),
             },
         ];

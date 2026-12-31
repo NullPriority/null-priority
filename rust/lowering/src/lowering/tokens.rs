@@ -653,6 +653,9 @@ fn lower_predefined_ability_token(
         costs,
         modes: Vec::new(),
         mode_count: None,
+        min_modes: None,
+        max_modes: None,
+        allow_repeat_modes: false,
         target_groups: Vec::new(),
     };
 
@@ -897,6 +900,9 @@ fn lower_token_granted_mana_ability(
         costs: None,
         modes: Vec::new(),
         mode_count: None,
+        min_modes: None,
+        max_modes: None,
+        allow_repeat_modes: false,
         target_groups: Vec::new(),
     })
 }
@@ -1172,6 +1178,9 @@ fn lower_fixed_creature_token(
                         costs: None,
                         modes: Vec::new(),
                         mode_count: None,
+                        min_modes: None,
+                        max_modes: None,
+                        allow_repeat_modes: false,
                         target_groups: Vec::new(),
                     });
                 }
@@ -1269,6 +1278,9 @@ fn lower_fixed_creature_token(
                 costs: None,
                 modes: Vec::new(),
                 mode_count: None,
+                min_modes: None,
+                max_modes: None,
+                allow_repeat_modes: false,
                 target_groups: Vec::new(),
             });
         }

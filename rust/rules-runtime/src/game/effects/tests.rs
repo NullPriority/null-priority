@@ -77,6 +77,9 @@ fn fixture_definition(
             costs: None,
             modes: Vec::new(),
             mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
             target_groups: Vec::new(),
         }],
         source: CardProvenance {
@@ -1457,6 +1460,9 @@ fn unadmitted_activation_timing_stays_outside_damage_admission() {
         costs: None,
         modes: Vec::new(),
         mode_count: None,
+        min_modes: None,
+        max_modes: None,
+        allow_repeat_modes: false,
         target_groups: Vec::new(),
     });
     let error = fixture_catalog_with_tokens(vec![creature], vec![])
@@ -1484,6 +1490,9 @@ fn registered_delays_anchor_firings_and_preserve_their_exact_waiting_incarnation
         costs: None,
         modes: vec![],
         mode_count: None,
+        min_modes: None,
+        max_modes: None,
+        allow_repeat_modes: false,
         target_groups: vec![],
     });
     let catalog = crate::game::artifacts::fixture_catalog_v6(vec![card]).unwrap();
@@ -1717,6 +1726,9 @@ fn predefined_tokens_cover_treasure_gold_food_clue_map_blood_junk_and_powerstone
                 costs: None,
                 modes: Vec::new(),
                 mode_count: None,
+                min_modes: None,
+                max_modes: None,
+                allow_repeat_modes: false,
                 target_groups: Vec::new(),
             }],
                 legendary: false,
@@ -2069,6 +2081,9 @@ fn remove_all_counters_untap_source_and_self_declaration_restriction_execute_in_
             costs: None,
             modes: Vec::new(),
             mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
             target_groups: Vec::new(),
         },
         AbilityDefinition {
@@ -2083,6 +2098,9 @@ fn remove_all_counters_untap_source_and_self_declaration_restriction_execute_in_
             costs: None,
             modes: Vec::new(),
             mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
             target_groups: Vec::new(),
         },
     ]);
@@ -2162,6 +2180,9 @@ fn explore_on_empty_library_places_plus_one_counter_without_prompting() {
         costs: None,
         modes: Vec::new(),
         mode_count: None,
+        min_modes: None,
+        max_modes: None,
+        allow_repeat_modes: false,
         target_groups: Vec::new(),
     });
     let catalog = fixture_catalog_v6(vec![creature]).unwrap();

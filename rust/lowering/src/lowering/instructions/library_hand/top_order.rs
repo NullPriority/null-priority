@@ -320,6 +320,18 @@ pub(crate) fn lower_shuffle(
 }
 
 /// Fail-closed schema-v6 validator for `choose_owner_library_position`.
+///
+/// NOTE: `Operation::ChooseOption { player: RecipientRef::TargetOwner { slot },
+/// target: Some(slot), options: [[MoveToOwnerLibrary Top], [MoveToOwnerLibrary
+/// Bottom]] }` already exists in `rules-runtime`, but is blocked from emission
+/// here by cross-file hooks outside this edit window:
+/// - `batch::bound_player` (`batch.rs:669`) and `bindings::recipient_players`
+///   (`bindings.rs:374`) resolve `RecipientRef::TargetOwner` only via
+///   `prior_zone_target` instead of live bound object owner when unmoved.
+/// - The lowering dispatcher does not yet route `choose_owner_library_position`
+///   to this function.
+/// - Existing unit tests in `discard_draw_hand.rs:370` and `selection.rs:1762`
+///   assert this fail-closed error text.
 pub(crate) fn lower_choose_owner_library_position(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
@@ -539,5 +551,64 @@ pub(super) mod tests {
                 "expected malformed event {bad_event} to be rejected"
             );
         }
+    }
+
+    #[test]
+    fn choose_owner_library_position_rejects_controller_kind_and_wrong_card_binding() {
+        let valid = json!({
+            "op": "choose_owner_library_position",
+            "schema_version": 1,
+            "card": "$target.0",
+            "player": {
+                "schema_version": 1,
+                "kind": "target_owner_information",
+                "index": 0
+            }
+        });
+        let (rec, prog) = make_ctx_data("resolve", "stack", vec![], vec![valid.clone()]);
+        let base = LoweringContext::new(&rec, &prog, 6);
+        let ctx = base
+            .for_ability(&prog.abilities[0])
+            .unwrap()
+            .for_instruction(0);
+        let mut derivs = Vec::new();
+
+        let bad_kind = json!({
+            "op": "choose_owner_library_position",
+            "schema_version": 1,
+            "card": "$target.0",
+            "player": {
+                "schema_version": 1,
+                "kind": "target_controller_information",
+                "index": 0
+            }
+        });
+        let err = lower_choose_owner_library_position(
+            &ctx,
+            bad_kind.as_object().unwrap(),
+            &[],
+            &mut derivs,
+        )
+        .expect_err("must reject controller-kind owner reference");
+        assert!(err.message.contains("target_owner_information"));
+
+        let bad_card = json!({
+            "op": "choose_owner_library_position",
+            "schema_version": 1,
+            "card": "$target.1",
+            "player": {
+                "schema_version": 1,
+                "kind": "target_owner_information",
+                "index": 0
+            }
+        });
+        let err = lower_choose_owner_library_position(
+            &ctx,
+            bad_card.as_object().unwrap(),
+            &[],
+            &mut derivs,
+        )
+        .expect_err("must reject non-$target.0 card binding");
+        assert!(err.message.contains("$target.0"));
     }
 }

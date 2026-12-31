@@ -166,15 +166,30 @@ def compile_intrinsic_entry_counter_forms(
 
     nodes: list[CardFormRuleNode] = []
     residuals: list[dict[str, Any]] = []
-    for face_id, type_line, characteristics in _face_sources(
-        record,
-        compiled_face_ids=compiled_face_ids,
+    for face_index, (face_id, type_line, characteristics) in enumerate(
+        _face_sources(
+            record,
+            compiled_face_ids=compiled_face_ids,
+        )
     ):
         card_types, subtypes, _supertypes = type_parts(type_line)
         if not (
             card_types.intersection({"planeswalker", "battle"})
             or "saga" in subtypes
         ):
+            continue
+        if (
+            record.layout == "transform"
+            and face_index > 0
+            and "planeswalker" in card_types
+            and "battle" not in card_types
+            and "saga" not in subtypes
+            and characteristics.get("loyalty") is None
+        ):
+            # CR 712.18 / 306.5b: A transform-only reverse planeswalker face
+            # transforms in place rather than entering with starting loyalty;
+            # retain its loyalty: None metadata without fabricating a value or
+            # emitting a line-1 intrinsic-entry residual.
             continue
         normalized_keywords = {
             " ".join(str(value).casefold().split())

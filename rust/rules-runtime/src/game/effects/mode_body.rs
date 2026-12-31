@@ -44,7 +44,19 @@ impl ModeRange {
     }
 
     pub(crate) fn validate_against(self, available: usize) -> Result<(), Error> {
-        if self.min == 0 || self.min > self.max || self.max > available {
+        self.validate_against_with_repeat(available, false)
+    }
+
+    pub(crate) fn validate_against_with_repeat(
+        self,
+        available: usize,
+        allow_repeat: bool,
+    ) -> Result<(), Error> {
+        if self.min == 0
+            || self.min > self.max
+            || available == 0
+            || (!allow_repeat && self.max > available)
+        {
             return Err(invalid_state(
                 "modal cardinality range exceeds the available authored modes",
             ));
@@ -246,6 +258,81 @@ pub(crate) fn select_bodies_for_ability<'a>(
         }
     };
     select_bodies_in_range(all, chosen, range)
+}
+
+/// Select chosen mode bodies in range, preserving chosen order and allowing
+/// repeated `ModeId`s (and `max > available`) when `allow_repeat` is true.
+pub(crate) fn select_bodies_in_range_with_repeat<'a>(
+    all: &[AdmittedModeBody<'a>],
+    chosen: &[ModeId],
+    range: ModeRange,
+    allow_repeat: bool,
+) -> Result<Vec<AdmittedModeBody<'a>>, Error> {
+    if !allow_repeat {
+        return select_bodies_in_range(all, chosen, range);
+    }
+    validate_unique_modes(all)?;
+    if all.is_empty() {
+        return Err(invalid_state(
+            "non-modal body cannot satisfy a modal selection",
+        ));
+    }
+    range.validate_against_with_repeat(all.len(), true)?;
+    if !range.contains(chosen.len()) {
+        return Err(invalid_state(
+            "chosen mode count is outside the required min_modes/max_modes range",
+        ));
+    }
+    chosen
+        .iter()
+        .map(|mode| {
+            all.iter()
+                .find(|body| body.mode == Some(*mode))
+                .map(|body| AdmittedModeBody {
+                    mode: body.mode,
+                    instructions: body.instructions,
+                })
+                .ok_or_else(|| {
+                    invalid_state("chosen mode id is outside the available authored modes")
+                })
+        })
+        .collect()
+}
+
+/// Select chosen mode bodies for an ability specifying `(min_modes, max_modes)`,
+/// exact `mode_count`, and optional `allow_repeat_modes`.
+pub(crate) fn select_bodies_for_ability_with_repeat<'a>(
+    all: &[AdmittedModeBody<'a>],
+    chosen: &[ModeId],
+    min_modes: Option<u16>,
+    max_modes: Option<u16>,
+    exact_count: Option<u16>,
+    allow_repeat: bool,
+) -> Result<Vec<AdmittedModeBody<'a>>, Error> {
+    let range = match (min_modes, max_modes, exact_count) {
+        (Some(min), Some(max), None) => ModeRange::new(usize::from(min), usize::from(max))?,
+        (Some(min), Some(max), Some(exact)) => {
+            if min != exact || max != exact {
+                return Err(invalid_state(
+                    "conflicting min_modes/max_modes and exact mode_count bounds",
+                ));
+            }
+            ModeRange::exact(usize::from(exact))?
+        }
+        (None, None, Some(exact)) => ModeRange::exact(usize::from(exact))?,
+        (None, None, None) => {
+            if all.is_empty() && chosen.is_empty() {
+                return Ok(Vec::new());
+            }
+            ModeRange::exact(1)?
+        }
+        (Some(_), None, _) | (None, Some(_), _) => {
+            return Err(invalid_state(
+                "incomplete min_modes/max_modes specification",
+            ));
+        }
+    };
+    select_bodies_in_range_with_repeat(all, chosen, range, allow_repeat)
 }
 
 /// Select the exact chosen mode bodies in printed order, failing closed on
@@ -565,5 +652,73 @@ mod tests {
             .unwrap()
             .is_empty());
         assert!(select_optional_bodies_in_range(&all, &[], ModeRange::new(1, 2).unwrap(), None).is_err());
+    }
+
+    #[test]
+    fn select_bodies_for_ability_with_repeat_handles_variable_and_repeat_bounds() {
+        let m0 = [Operation::Draw { amount: 1 }];
+        let m1 = [Operation::GainLife { amount: 2 }];
+        let m2 = [Operation::Draw { amount: 3 }];
+        let all = [
+            AdmittedModeBody {
+                mode: Some(ModeId(0)),
+                instructions: &m0,
+            },
+            AdmittedModeBody {
+                mode: Some(ModeId(1)),
+                instructions: &m1,
+            },
+            AdmittedModeBody {
+                mode: Some(ModeId(2)),
+                instructions: &m2,
+            },
+        ];
+
+        // Black Market Connections (1..=3 distinct).
+        let bmc_all =
+            select_bodies_for_ability_with_repeat(&all, &[ModeId(0), ModeId(1), ModeId(2)], Some(1), Some(3), None, false)
+                .unwrap();
+        assert_eq!(bmc_all.len(), 3);
+        assert!(select_bodies_for_ability_with_repeat(&all, &[ModeId(0), ModeId(0)], Some(1), Some(3), None, false).is_err());
+
+        // Flash Thompson (1..=2 distinct).
+        let flash =
+            select_bodies_for_ability_with_repeat(&all[..2], &[ModeId(1)], Some(1), Some(2), None, false)
+                .unwrap();
+        assert_eq!(flash[0].mode, Some(ModeId(1)));
+        assert!(select_bodies_for_ability_with_repeat(&all[..2], &[ModeId(0), ModeId(1)], Some(1), Some(2), Some(2), false).is_err());
+
+        // Repeatable modes (1..=3 over 2 available) preserve chosen order.
+        let rep = select_bodies_for_ability_with_repeat(
+            &all[..2],
+            &[ModeId(1), ModeId(0), ModeId(1)],
+            Some(1),
+            Some(3),
+            None,
+            true,
+        )
+        .unwrap();
+        assert_eq!(
+            rep.iter().map(|b| b.mode).collect::<Vec<_>>(),
+            vec![Some(ModeId(1)), Some(ModeId(0)), Some(ModeId(1))]
+        );
+        assert!(select_bodies_for_ability_with_repeat(
+            &all[..2],
+            &[ModeId(0), ModeId(0), ModeId(0), ModeId(0)],
+            Some(1),
+            Some(3),
+            None,
+            true,
+        )
+        .is_err());
+        assert!(select_bodies_for_ability_with_repeat(
+            &all[..2],
+            &[ModeId(2)],
+            Some(1),
+            Some(3),
+            None,
+            true,
+        )
+        .is_err());
     }
 }

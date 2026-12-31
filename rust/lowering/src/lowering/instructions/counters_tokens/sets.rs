@@ -786,6 +786,134 @@ pub(crate) fn lower_place_counters_on_targets(
         return Ok(op);
     }
 
+    if map.get("announced_target_count").and_then(Value::as_bool) == Some(true) {
+        if map.contains_key("schema_version") {
+            require_exact_keys(
+                map,
+                &[
+                    "op",
+                    "source",
+                    "cards",
+                    "counter",
+                    "amount",
+                    "maximum_targets",
+                    "announced_target_count",
+                    "schema_version",
+                ],
+            )?;
+            if as_u16(&map["schema_version"]) != Some(2) {
+                return Err(err(
+                    "place_counters_on_targets `schema_version` must be 2 when present",
+                ));
+            }
+        } else {
+            require_exact_keys(
+                map,
+                &[
+                    "op",
+                    "source",
+                    "cards",
+                    "counter",
+                    "amount",
+                    "maximum_targets",
+                    "announced_target_count",
+                ],
+            )?;
+        }
+        if str_field(map, "source") != Some("$source") {
+            return Err(err(
+                "place_counters_on_targets requires `source: \"$source\"`",
+            ));
+        }
+        if str_field(map, "cards") != Some("$targets") {
+            return Err(err(
+                "place_counters_on_targets requires `cards: \"$targets\"`",
+            ));
+        }
+        let max_obj = req_field(map, "maximum_targets")?
+            .as_object()
+            .ok_or_else(|| {
+                err(
+                    "place_counters_on_targets with `announced_target_count: true` requires object `maximum_targets`",
+                )
+            })?;
+        require_exact_keys(max_obj, &["kind", "schema_version"])?;
+        if req_str(max_obj, "kind")? != "selected_target_count"
+            || as_u16(&max_obj["schema_version"]) != Some(1)
+        {
+            return Err(err(
+                "place_counters_on_targets with `announced_target_count: true` requires `selected_target_count` schema_version 1",
+            ));
+        }
+        let count = as_positive_u32(req_field(map, "amount")?).ok_or_else(|| {
+            err(
+                "place_counters_on_targets with `announced_target_count: true` requires a positive integer `amount`",
+            )
+        })?;
+        let event_zone = (ab.event.as_str(), ab.active_zone.as_str());
+        if !is_admitted_batch_target_event(event_zone.0, event_zone.1) {
+            return Err(err(format!(
+                "place_counters_on_targets lacks an admitted event/zone frame (got ({:?}, {:?}))",
+                ab.event, ab.active_zone
+            )));
+        }
+        if targets.is_empty() || !targets.iter().all(is_permanent_target_req) {
+            return Err(err(
+                "place_counters_on_targets with `announced_target_count: true` requires permanent target requirements",
+            ));
+        }
+        let schema = ab
+            .target_schema
+            .as_ref()
+            .and_then(Value::as_object)
+            .ok_or_else(|| {
+                err(
+                    "place_counters_on_targets with `announced_target_count: true` requires `target_schema` with `count_parameter`",
+                )
+            })?;
+        let count_param = schema
+            .get("count_parameter")
+            .and_then(Value::as_object)
+            .ok_or_else(|| {
+                err(
+                    "place_counters_on_targets with `announced_target_count: true` requires `count_parameter` object",
+                )
+            })?;
+        require_exact_keys(count_param, &["parameter", "schema_version", "selection"])?;
+        if str_field(count_param, "parameter") != Some("any_number")
+            || as_u16(&count_param["schema_version"]) != Some(2)
+            || str_field(count_param, "selection") != Some("up_to")
+        {
+            return Err(err(
+                "place_counters_on_targets with `announced_target_count: true` requires `count_parameter` any_number/up_to v2",
+            ));
+        }
+        let support_source_context = match schema.get("support_source_context") {
+            None => None,
+            Some(raw) => match raw.as_str() {
+                Some("permanent") => Some(SupportSourceContext::Permanent),
+                Some("spell") => Some(SupportSourceContext::Spell),
+                _ => {
+                    return Err(err(
+                        "place_counters_on_targets unsupported `support_source_context`",
+                    ));
+                }
+            },
+        };
+        let kind = lower_counter_kind(req_str(map, "counter")?, ctx.schema_version)?;
+        let op = Operation::AddCountersToTargets {
+            targets: vec![],
+            kind,
+            count: MultiTargetCounterAmount::Fixed(count),
+            up_to: None,
+            support_source_context,
+            announced_target_count: true,
+        };
+        op.validate()
+            .map_err(|e| err(format!("invalid AddCountersToTargets: {e}")))?;
+        return Ok(op);
+    }
+
     for field in [
         "end_combat_block_counterparts",
         "multikicker_target_spell_version",
@@ -2610,6 +2738,189 @@ mod tests {
                 &ctx_3,
                 as_map(&three_up),
                 &[TargetRequirement::Creature, TargetRequirement::Creature],
+                &mut derivs,
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn place_counters_on_targets_lowers_announced_selected_target_count_and_rejects_invalid() {
+        let mut derivs = Vec::new();
+        let any_number_schema = Some(json!({
+            "categories": ["permanent"],
+            "count_parameter": {
+                "parameter": "any_number",
+                "schema_version": 2,
+                "selection": "up_to"
+            },
+            "types_any": ["creature"],
+            "zones": ["battlefield"]
+        }));
+
+        // Nature's Panoply shape (resolve/stack, amount 1).
+        let natures_panoply = json!({
+            "op": "place_counters_on_targets",
+            "source": "$source",
+            "cards": "$targets",
+            "counter": "+1/+1",
+            "amount": 1,
+            "maximum_targets": { "kind": "selected_target_count", "schema_version": 1 },
+            "announced_target_count": true,
+            "schema_version": 2
+        });
+        let (rec_np, prog_np) = make_ctx_data(
+            "resolve",
+            "stack",
+            any_number_schema.clone(),
+            vec![natures_panoply.clone()],
+        );
+        let base_np = LoweringContext::new(&rec_np, &prog_np, 6);
+        let ctx_np = base_np
+            .for_ability(&prog_np.abilities[0])
+            .unwrap()
+            .for_instruction(0);
+        assert_eq!(
+            lower_place_counters_on_targets(
+                &ctx_np,
+                as_map(&natures_panoply),
+                &[TargetRequirement::Creature],
+                &mut derivs,
+            )
+            .unwrap(),
+            Operation::AddCountersToTargets {
+                targets: vec![],
+                kind: CounterKind::PlusOnePlusOne,
+                count: MultiTargetCounterAmount::Fixed(1),
+                up_to: None,
+                support_source_context: None,
+                announced_target_count: true,
+            }
+        );
+
+        // Sweet-Gum Recluse shape (permanent.enter.self/battlefield, amount 3).
+        let mut recluse = natures_panoply.clone();
+        recluse["amount"] = json!(3);
+        let mut recluse_schema = any_number_schema.clone().unwrap();
+        recluse_schema["support_source_context"] = json!("permanent");
+        let (rec_sg, prog_sg) = make_ctx_data(
+            "permanent.enter.self",
+            "battlefield",
+            Some(recluse_schema),
+            vec![recluse.clone()],
+        );
+        let base_sg = LoweringContext::new(&rec_sg, &prog_sg, 6);
+        let ctx_sg = base_sg
+            .for_ability(&prog_sg.abilities[0])
+            .unwrap()
+            .for_instruction(0);
+        assert_eq!(
+            lower_place_counters_on_targets(
+                &ctx_sg,
+                as_map(&recluse),
+                &[TargetRequirement::Creature],
+                &mut derivs,
+            )
+            .unwrap(),
+            Operation::AddCountersToTargets {
+                targets: vec![],
+                kind: CounterKind::PlusOnePlusOne,
+                count: MultiTargetCounterAmount::Fixed(3),
+                up_to: None,
+                support_source_context: Some(SupportSourceContext::Permanent),
+                announced_target_count: true,
+            }
+        );
+
+        // Solidarity of Heroes dynamic amount fails closed.
+        let mut solidarity = natures_panoply.clone();
+        solidarity["amount"] =
+            json!({ "kind": "existing_named_counter_count", "schema_version": 1 });
+        assert!(
+            lower_place_counters_on_targets(
+                &ctx_np,
+                as_map(&solidarity),
+                &[TargetRequirement::Creature],
+                &mut derivs,
+            )
+            .is_err()
+        );
+
+        // Invalid maximum_targets kind or version fails closed.
+        let mut bad_max = natures_panoply.clone();
+        bad_max["maximum_targets"] = json!({ "kind": "cast_x_effect_amount", "schema_version": 1 });
+        assert!(
+            lower_place_counters_on_targets(
+                &ctx_np,
+                as_map(&bad_max),
+                &[TargetRequirement::Creature],
+                &mut derivs,
+            )
+            .is_err()
+        );
+
+        // Invalid cards binding or schema_version fails closed.
+        let mut bad_cards = natures_panoply.clone();
+        bad_cards["cards"] = json!("$target_group.clause_0");
+        assert!(
+            lower_place_counters_on_targets(
+                &ctx_np,
+                as_map(&bad_cards),
+                &[TargetRequirement::Creature],
+                &mut derivs,
+            )
+            .is_err()
+        );
+        let mut bad_sv = natures_panoply.clone();
+        bad_sv["schema_version"] = json!(1);
+        assert!(
+            lower_place_counters_on_targets(
+                &ctx_np,
+                as_map(&bad_sv),
+                &[TargetRequirement::Creature],
+                &mut derivs,
+            )
+            .is_err()
+        );
+
+        // Empty or non-permanent target requirement fails closed.
+        assert!(
+            lower_place_counters_on_targets(&ctx_np, as_map(&natures_panoply), &[], &mut derivs)
+                .is_err()
+        );
+        assert!(
+            lower_place_counters_on_targets(
+                &ctx_np,
+                as_map(&natures_panoply),
+                &[TargetRequirement::Player],
+                &mut derivs,
+            )
+            .is_err()
+        );
+
+        // Missing count_parameter on target_schema fails closed.
+        let no_param_schema = Some(json!({
+            "categories": ["permanent"],
+            "up_to": 2,
+            "types_any": ["creature"],
+            "zones": ["battlefield"]
+        }));
+        let (rec_no, prog_no) = make_ctx_data(
+            "resolve",
+            "stack",
+            no_param_schema,
+            vec![natures_panoply.clone()],
+        );
+        let base_no = LoweringContext::new(&rec_no, &prog_no, 6);
+        let ctx_no = base_no
+            .for_ability(&prog_no.abilities[0])
+            .unwrap()
+            .for_instruction(0);
+        assert!(
+            lower_place_counters_on_targets(
+                &ctx_no,
+                as_map(&natures_panoply),
+                &[TargetRequirement::Creature],
                 &mut derivs,
             )
             .is_err()

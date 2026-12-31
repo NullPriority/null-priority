@@ -72,6 +72,9 @@ fn card(id: &str, name: &str, kind: CardType, color: ManaColor) -> CardDefinitio
             costs: None,
             modes: Vec::new(),
             mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
             target_groups: Vec::new(),
         }],
         source: CardProvenance {
@@ -135,6 +138,9 @@ fn setup_with(seats: u16, cards: Vec<FixtureCard>, more: Vec<CardDefinition>) ->
         costs: None,
         modes: Vec::new(),
         mode_count: None,
+        min_modes: None,
+        max_modes: None,
+        allow_repeat_modes: false,
         target_groups: Vec::new(),
     });
     let mut definitions = vec![
@@ -543,6 +549,9 @@ fn activated(
         costs: None,
         modes: Vec::new(),
         mode_count: None,
+        min_modes: None,
+        max_modes: None,
+        allow_repeat_modes: false,
         target_groups: Vec::new(),
     }
 }
@@ -974,6 +983,9 @@ fn qualifying_prospective_creature_gets_generic_reduction_and_keeps_colored_cost
         colored: [0, 0, 0, 0, 1, 0],
     });
     claw.abilities.push(AbilityDefinition {
+        min_modes: None,
+        max_modes: None,
+        allow_repeat_modes: false,
         id: format!("{CLAW}:reduce"),
         kind: AbilityKind::CastCost {
             modifier: CastCostModifier {
@@ -1136,9 +1148,15 @@ fn equip_uses_sorcery_timing_explicit_controlled_target_and_shared_attachment() 
         costs: None,
         modes: Vec::new(),
         mode_count: None,
+        min_modes: None,
+        max_modes: None,
+        allow_repeat_modes: false,
         target_groups: Vec::new(),
     });
     axe.abilities.push(AbilityDefinition {
+        min_modes: None,
+        max_modes: None,
+        allow_repeat_modes: false,
         id: format!("{AXE}:equip"),
         kind: AbilityKind::Activated {
             activation: ActivationSpec {
@@ -1292,6 +1310,9 @@ fn escape_slot_emits_only_with_enough_other_graveyard_cards() {
         costs: None,
         modes: Vec::new(),
         mode_count: None,
+        min_modes: None,
+        max_modes: None,
+        allow_repeat_modes: false,
         target_groups: Vec::new(),
     });
     let fodder = v6_card(
@@ -1536,6 +1557,9 @@ fn loyalty_abilities_enforce_cr_606_3_once_per_turn_and_sorcery_timing() {
         }),
     );
     walker.abilities.push(AbilityDefinition {
+        min_modes: None,
+        max_modes: None,
+        allow_repeat_modes: false,
         id: format!("{WALKER}:plus_one"),
         kind: AbilityKind::Activated {
             activation: ActivationSpec {
@@ -1574,6 +1598,9 @@ fn loyalty_abilities_enforce_cr_606_3_once_per_turn_and_sorcery_timing() {
         target_groups: Vec::new(),
     });
     walker.abilities.push(AbilityDefinition {
+        min_modes: None,
+        max_modes: None,
+        allow_repeat_modes: false,
         id: format!("{WALKER}:minus_two"),
         kind: AbilityKind::Activated {
             activation: ActivationSpec {

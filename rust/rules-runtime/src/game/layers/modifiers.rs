@@ -3224,6 +3224,9 @@ mod tests {
                 costs: None,
                 modes: Vec::new(),
                 mode_count: None,
+                min_modes: None,
+                max_modes: None,
+                allow_repeat_modes: false,
                 target_groups: Vec::new(),
             }],
             source: test_provenance(),
@@ -4622,9 +4625,15 @@ mod tests {
                 costs: None,
                 modes: Vec::new(),
                 mode_count: None,
+                min_modes: None,
+                max_modes: None,
+                allow_repeat_modes: false,
                 target_groups: Vec::new(),
             },
             crate::game::artifacts::AbilityDefinition {
+                min_modes: None,
+                max_modes: None,
+                allow_repeat_modes: false,
                 id: format!("{}:station:symbols", labship.id),
                 kind: AbilityKind::QualifiedContinuous {
                 modifier: QualifiedContinuousModifier {

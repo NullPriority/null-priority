@@ -1829,6 +1829,9 @@ mod tests {
                 costs: None,
                 modes: Vec::new(),
                 mode_count: None,
+                min_modes: None,
+                max_modes: None,
+                allow_repeat_modes: false,
                 target_groups: Vec::new(),
             }],
             source: CardProvenance {
@@ -2109,6 +2112,9 @@ mod tests {
                     costs: None,
                     modes: Vec::new(),
                     mode_count: None,
+                    min_modes: None,
+                    max_modes: None,
+                    allow_repeat_modes: false,
                     target_groups: Vec::new(),
                 }
             };
@@ -2127,6 +2133,9 @@ mod tests {
                 costs: None,
                 modes: Vec::new(),
                 mode_count: None,
+                min_modes: None,
+                max_modes: None,
+                allow_repeat_modes: false,
                 target_groups: Vec::new(),
             }
         };
@@ -2503,6 +2512,9 @@ mod tests {
             costs: None,
             modes: Vec::new(),
             mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
             target_groups: Vec::new(),
         }
     }
@@ -3038,9 +3050,15 @@ mod tests {
                     costs: None,
                     modes: Vec::new(),
                     mode_count: None,
+                    min_modes: None,
+                    max_modes: None,
+                    allow_repeat_modes: false,
                     target_groups: Vec::new(),
                 },
                 AbilityDefinition {
+                    min_modes: None,
+                    max_modes: None,
+                    allow_repeat_modes: false,
                     id: "94000000-0000-0000-0000-000000000031:static:front:n2".into(),
                     kind: AbilityKind::QualifiedContinuous {
                         modifier: QualifiedContinuousModifier {

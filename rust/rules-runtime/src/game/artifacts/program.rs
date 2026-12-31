@@ -739,17 +739,33 @@ pub struct AbilityDefinition {
     pub modes: Vec<ModeDefinition>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mode_count: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_modes: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_modes: Option<u16>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub allow_repeat_modes: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub target_groups: Vec<TargetGroup>,
 }
 
 impl AbilityDefinition {
     pub fn has_mode_shape(&self) -> bool {
-        !self.modes.is_empty() || self.mode_count.is_some()
+        !self.modes.is_empty()
+            || self.mode_count.is_some()
+            || self.min_modes.is_some()
+            || self.max_modes.is_some()
+            || self.allow_repeat_modes
     }
 
-    /// Effective inclusive `(min, max)` mode count implied by `mode_count` and `modes`.
+    /// Effective inclusive `(min, max)` mode count implied by `min_modes`/`max_modes`,
+    /// `mode_count`, and `modes`. Exact `mode_count` takes precedence when `min_modes`/
+    /// `max_modes` are absent; when both `min_modes` and `max_modes` are set, they
+    /// supply the inclusive range (validation rejects conflicts with `mode_count`).
     pub fn effective_mode_bounds(&self) -> Option<(u16, u16)> {
+        if let (Some(min), Some(max)) = (self.min_modes, self.max_modes) {
+            return Some((min, max));
+        }
         if let Some(count) = self.mode_count {
             return Some((count, count));
         }
@@ -1187,5 +1203,61 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn ability_definition_mode_bounds_serde_and_effective_bounds() {
+        let mode = |id: u16| ModeDefinition {
+            id: ModeId(id),
+            targets: Vec::new(),
+            instructions: vec![Operation::Draw { amount: 1 }],
+            target_groups: Vec::new(),
+        };
+        let base = |mode_count, min_modes, max_modes, allow_repeat_modes, count| AbilityDefinition {
+            id: "test:modal".into(),
+            kind: AbilityKind::Spell,
+            targets: Vec::new(),
+            instructions: Vec::new(),
+            costs: None,
+            modes: (0..count).map(mode).collect(),
+            mode_count,
+            min_modes,
+            max_modes,
+            allow_repeat_modes,
+            target_groups: Vec::new(),
+        };
+
+        // Black Market Connections (1..=3 of 3) omits unset defaults on wire.
+        let bmc = base(None, Some(1), Some(3), false, 3);
+        assert!(bmc.has_mode_shape());
+        assert_eq!(bmc.effective_mode_bounds(), Some((1, 3)));
+        let bmc_json = serde_json::to_string(&bmc).expect("serialize bmc");
+        assert!(bmc_json.contains(r#""min_modes":1"#));
+        assert!(bmc_json.contains(r#""max_modes":3"#));
+        assert!(!bmc_json.contains("allow_repeat_modes"));
+        assert!(!bmc_json.contains("mode_count"));
+        assert_eq!(serde_json::from_str::<AbilityDefinition>(&bmc_json).unwrap(), bmc);
+
+        // Flash Thompson (1..=2 of 2).
+        let flash = base(None, Some(1), Some(2), false, 2);
+        assert_eq!(flash.effective_mode_bounds(), Some((1, 2)));
+
+        // Repeatable modes (3 of 2).
+        let rep = base(Some(3), None, None, true, 2);
+        assert_eq!(rep.effective_mode_bounds(), Some((3, 3)));
+        let rep_json = serde_json::to_string(&rep).expect("serialize repeat");
+        assert!(rep_json.contains(r#""allow_repeat_modes":true"#));
+        assert_eq!(serde_json::from_str::<AbilityDefinition>(&rep_json).unwrap(), rep);
+
+        // Legacy exact mode_count and implicit single-mode compatibility.
+        let exact = base(Some(2), None, None, false, 4);
+        assert_eq!(exact.effective_mode_bounds(), Some((2, 2)));
+        let single = base(None, None, None, false, 3);
+        assert_eq!(single.effective_mode_bounds(), Some((1, 1)));
+        let empty = base(None, None, None, false, 0);
+        assert!(!empty.has_mode_shape());
+        assert_eq!(empty.effective_mode_bounds(), None);
+        let orphan_repeat = base(None, None, None, true, 0);
+        assert!(orphan_repeat.has_mode_shape());
     }
 }

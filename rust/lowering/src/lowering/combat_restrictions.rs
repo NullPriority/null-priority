@@ -62,6 +62,8 @@ const TEMPLATE_MINIMUM_BLOCKERS: &str = "intrinsic-minimum-blockers-v1";
 const TEMPLATE_ATTACK_PROHIBITION: &str = "intrinsic-attack-prohibition-v1";
 const TEMPLATE_ATTACK_BLOCK_PROHIBITION: &str = "intrinsic-attack-block-prohibition-v1";
 const TEMPLATE_ATTACK_NOT_ALONE: &str = "intrinsic-attack-not-alone-v1";
+const TEMPLATE_ATTACK_BLOCK_NOT_ALONE: &str = "intrinsic-attack-block-not-alone-v1";
+const TEMPLATE_BLOCK_NOT_ALONE: &str = "intrinsic-block-not-alone-v1";
 const TEMPLATE_BLOCK_PROHIBITION: &str = "intrinsic-block-prohibition-v1";
 const TEMPLATE_FIXED_POWER_BLOCK_PROHIBITION: &str = "intrinsic-fixed-power-block-prohibition-v1";
 const TEMPLATE_COLOR_BLOCK_PROHIBITION: &str = "intrinsic-color-block-prohibition-v1";
@@ -427,6 +429,7 @@ fn is_supported_static_shell(
         ) => expected_attack,
         Some(
             TEMPLATE_CONTROLLER_PARTICIPATION
+            | TEMPLATE_ATTACK_BLOCK_NOT_ALONE
             | TEMPLATE_ATTACK_BLOCK_PROHIBITION
             | TEMPLATE_PUBLIC_STATE_ATTACK_BLOCK_UNLESS
             | TEMPLATE_PUBLIC_STATE_ATTACK_BLOCK_IF,
@@ -768,6 +771,75 @@ fn lower_attack_not_alone(
     self_declaration_ability(
         ctx.schema_version,
         DeclarationRestriction::RequiresAnotherAttacker,
+    )
+}
+
+fn lower_block_not_alone(
+    ctx: &LoweringContext<'_>,
+    val: &Map<String, Value>,
+) -> LoweringResult<AbilityKind> {
+    if !has_expected_envelope(
+        val,
+        TEMPLATE_BLOCK_NOT_ALONE,
+        "self",
+        "minimum_total_selections",
+        2,
+        "block",
+        true,
+        true,
+    ) {
+        return Err(LoweringError::native(
+            "unsupported intrinsic block-not-alone envelope",
+        ));
+    }
+    let (subject, opposing, matching) = get_predicate_parts(val)?;
+    if !is_default_declaration_predicate(subject, false, false)
+        || !is_default_declaration_predicate(opposing, false, false)
+        || !is_default_declaration_predicate(matching, false, false)
+    {
+        return Err(LoweringError::native(
+            "filtered intrinsic block-not-alone is outside the closed native domain",
+        ));
+    }
+    self_declaration_ability(
+        ctx.schema_version,
+        DeclarationRestriction::RequiresAnotherBlocker,
+    )
+}
+
+fn lower_attack_block_not_alone(
+    ctx: &LoweringContext<'_>,
+    val: &Map<String, Value>,
+) -> LoweringResult<AbilityKind> {
+    if !has_expected_envelope(
+        val,
+        TEMPLATE_ATTACK_BLOCK_NOT_ALONE,
+        "self",
+        "minimum_total_selections",
+        2,
+        "attack_or_block",
+        true,
+        true,
+    ) {
+        return Err(LoweringError::native(
+            "unsupported intrinsic attack-block-not-alone envelope",
+        ));
+    }
+    let (subject, opposing, matching) = get_predicate_parts(val)?;
+    if !is_default_declaration_predicate(subject, false, false)
+        || !is_default_declaration_predicate(opposing, false, false)
+        || !is_default_declaration_predicate(matching, false, false)
+    {
+        return Err(LoweringError::native(
+            "filtered intrinsic attack-block-not-alone is outside the closed native domain",
+        ));
+    }
+    self_declaration_abilities(
+        ctx.schema_version,
+        vec![
+            DeclarationRestriction::RequiresAnotherAttacker,
+            DeclarationRestriction::RequiresAnotherBlocker,
+        ],
     )
 }
 
@@ -3137,6 +3209,8 @@ fn lower_declaration_restriction_fragment(
         Some(TEMPLATE_ATTACK_PROHIBITION) => lower_attack_prohibition(ctx, val),
         Some(TEMPLATE_ATTACK_BLOCK_PROHIBITION) => lower_attack_block_prohibition(ctx, val),
         Some(TEMPLATE_ATTACK_NOT_ALONE) => lower_attack_not_alone(ctx, val),
+        Some(TEMPLATE_ATTACK_BLOCK_NOT_ALONE) => lower_attack_block_not_alone(ctx, val),
+        Some(TEMPLATE_BLOCK_NOT_ALONE) => lower_block_not_alone(ctx, val),
         Some(TEMPLATE_BLOCK_PROHIBITION) => lower_block_prohibition(ctx, val),
         Some(TEMPLATE_FIXED_POWER_BLOCK_PROHIBITION) => {
             lower_fixed_power_block_prohibition(ctx, val)
@@ -3605,6 +3679,7 @@ pub fn lower_declaration_restriction(
             }
             "cant_be_blocked_by_power_less" => DeclarationRestriction::CantBeBlockedByPowerLess,
             "requires_another_attacker" => DeclarationRestriction::RequiresAnotherAttacker,
+            "requires_another_blocker" => DeclarationRestriction::RequiresAnotherBlocker,
             "attack_each_combat_if_able" | "attack_each_combat_this_turn" => {
                 DeclarationRestriction::AttackEachCombatIfAble
             }

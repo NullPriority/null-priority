@@ -1027,6 +1027,17 @@ fn signed_value_at_depth(
                 }
             }
         }
+        AmountExpr::Captured(BoundAmountRef::TargetPlayerHandCount { slot }) => {
+            let target = super::bindings::current_bound_target(state, entry, usize::from(*slot))?
+                .ok_or_else(|| invalid_state("bound target is no longer available"))?;
+            let Target::Player { seat } = target else {
+                return Err(invalid_state(
+                    "target_player_hand_count requires a player target",
+                ));
+            };
+            i32::try_from(state.objects_in(seat, Zone::Hand).len())
+                .map_err(|_| invalid_state("target player hand count exceeds signed i32 range"))
+        }
         AmountExpr::Captured(BoundAmountRef::PaidAddonCount { slot }) => {
             let (costs, _declaration) = super::bindings::paid_spell_declaration(catalog, entry)?;
             let paid = entry
@@ -1371,6 +1382,9 @@ mod tests {
                     costs: None,
                     modes: Vec::new(),
                     mode_count: None,
+                    min_modes: None,
+                    max_modes: None,
+                    allow_repeat_modes: false,
                     target_groups: Vec::new(),
                 }],
                 source: CardProvenance {
@@ -1411,6 +1425,9 @@ mod tests {
                     costs: None,
                     modes: Vec::new(),
                     mode_count: None,
+                    min_modes: None,
+                    max_modes: None,
+                    allow_repeat_modes: false,
                     target_groups: Vec::new(),
                 }],
                 source: CardProvenance {
@@ -1558,6 +1575,39 @@ mod tests {
             .move_object(target_ref, Zone::Graveyard, Some(BOB))
             .unwrap();
         assert!(signed_value(&state, &catalog, &object_entry, &power).is_err());
+    }
+
+    #[test]
+    fn target_player_hand_count_reads_player_hand_and_fails_closed() {
+        let (catalog, mut state, target_ref) = target_char_fixture();
+        let hand_count = AmountExpr::Captured(BoundAmountRef::TargetPlayerHandCount { slot: 0 });
+        let missing_slot = AmountExpr::Captured(BoundAmountRef::TargetPlayerHandCount { slot: 1 });
+
+        let bob_entry = target_char_entry(vec![Target::Player { seat: BOB }]);
+        let alice_entry = target_char_entry(vec![Target::Player { seat: ALICE }]);
+        assert_eq!(
+            signed_value(&state, &catalog, &bob_entry, &hand_count).unwrap(),
+            0
+        );
+
+        state
+            .move_object(target_ref, Zone::Hand, Some(BOB))
+            .unwrap();
+        assert_eq!(
+            signed_value(&state, &catalog, &bob_entry, &hand_count).unwrap(),
+            1
+        );
+        assert_eq!(
+            signed_value(&state, &catalog, &alice_entry, &hand_count).unwrap(),
+            0
+        );
+
+        // Non-player target fails closed.
+        let object_entry = target_char_entry(vec![Target::Object { object: target_ref }]);
+        assert!(signed_value(&state, &catalog, &object_entry, &hand_count).is_err());
+
+        // Out-of-range target slot fails closed.
+        assert!(signed_value(&state, &catalog, &bob_entry, &missing_slot).is_err());
     }
 
     #[test]

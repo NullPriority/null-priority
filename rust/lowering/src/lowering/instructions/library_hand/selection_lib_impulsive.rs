@@ -1598,6 +1598,40 @@ mod tests {
         assert!(parse_choose_owner_library_position(pos.as_object().unwrap(), 5).is_err());
         assert!(parse_choose_owner_library_position(pos.as_object().unwrap(), 6).is_ok());
 
+        // Reject controller-kind player ref (must be owner, never controller).
+        let bad_kind = json!({
+            "op": "choose_owner_library_position",
+            "schema_version": 1,
+            "card": "$target.0",
+            "player": {
+                "schema_version": 1,
+                "kind": "target_controller_information",
+                "index": 0
+            }
+        });
+        assert!(parse_choose_owner_library_position(bad_kind.as_object().unwrap(), 6).is_err());
+
+        // Reject non-`$target.0` card binding.
+        let bad_card = json!({
+            "op": "choose_owner_library_position",
+            "schema_version": 1,
+            "card": "$controller",
+            "player": {
+                "schema_version": 1,
+                "kind": "target_owner_information",
+                "index": 0
+            }
+        });
+        assert!(parse_choose_owner_library_position(bad_card.as_object().unwrap(), 6).is_err());
+
+        // Reject extra field on `player` object.
+        let mut bad_extra = pos;
+        bad_extra["player"]
+            .as_object_mut()
+            .unwrap()
+            .insert("extra".to_owned(), json!(true));
+        assert!(parse_choose_owner_library_position(bad_extra.as_object().unwrap(), 6).is_err());
+
         let disc = json!({
             "op": "discover",
             "schema_version": 1,

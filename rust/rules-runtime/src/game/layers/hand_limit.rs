@@ -206,6 +206,9 @@ mod tests {
                     costs: None,
                     modes: Vec::new(),
                     mode_count: None,
+                    min_modes: None,
+                    max_modes: None,
+                    allow_repeat_modes: false,
                     target_groups: Vec::new(),
                 }]
             },
@@ -235,6 +238,9 @@ mod tests {
             costs: None,
             modes: Vec::new(),
             mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
             target_groups: Vec::new(),
         });
         def
@@ -260,6 +266,9 @@ mod tests {
                 costs: None,
                 modes: Vec::new(),
                 mode_count: None,
+                min_modes: None,
+                max_modes: None,
+                allow_repeat_modes: false,
                 target_groups: Vec::new(),
             },
             AbilityDefinition {
@@ -270,6 +279,9 @@ mod tests {
                 costs: None,
                 modes: Vec::new(),
                 mode_count: None,
+                min_modes: None,
+                max_modes: None,
+                allow_repeat_modes: false,
                 target_groups: Vec::new(),
             },
         ];
@@ -288,6 +300,9 @@ mod tests {
         equip.subtypes = vec!["equipment".into()];
         equip.abilities.extend([
             AbilityDefinition {
+                min_modes: None,
+                max_modes: None,
+                allow_repeat_modes: false,
                 id: format!("{HUMBLE_EQUIP}:fixture:loss"),
                 kind: AbilityKind::QualifiedContinuous {
                     modifier: QualifiedContinuousModifier {
@@ -333,6 +348,9 @@ mod tests {
                 target_groups: Vec::new(),
             },
             AbilityDefinition {
+                min_modes: None,
+                max_modes: None,
+                allow_repeat_modes: false,
                 id: format!("{HUMBLE_EQUIP}:fixture:equip"),
                 kind: AbilityKind::Activated {
                     activation: ActivationSpec {
@@ -623,6 +641,9 @@ mod tests {
             costs: None,
             modes: Vec::new(),
             mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
             target_groups: Vec::new(),
         });
         let instant_err = fixture_catalog_v6(vec![instant]).unwrap_err().to_string();

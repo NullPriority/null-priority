@@ -196,6 +196,7 @@ pub enum DeclarationRestriction {
     UnlimitedBlockCapacity,
     CanAttackWithDefender,
     RequiresAnotherAttacker,
+    RequiresAnotherBlocker,
     AttackEachCombatIfAble,
     BlockEachCombatIfAble,
     MustBeBlockedIfAble,
@@ -251,6 +252,7 @@ impl DeclarationRestriction {
             | Self::UnlimitedBlockCapacity
             | Self::CanAttackWithDefender
             | Self::RequiresAnotherAttacker
+            | Self::RequiresAnotherBlocker
             | Self::AttackEachCombatIfAble
             | Self::BlockEachCombatIfAble
             | Self::MustBeBlockedIfAble
@@ -281,6 +283,7 @@ impl DeclarationRestriction {
             | Self::UnlimitedBlockCapacity
             | Self::CanAttackWithDefender
             | Self::RequiresAnotherAttacker
+            | Self::RequiresAnotherBlocker
             | Self::AttackEachCombatIfAble
             | Self::BlockEachCombatIfAble
             | Self::MustBeBlockedIfAble
@@ -601,6 +604,13 @@ pub(super) fn requires_another_attacker(creature: &CharacteristicFacts) -> bool 
         .contains(&DeclarationRestriction::RequiresAnotherAttacker)
 }
 
+/// Whether this blocker requires another declared blocker alongside it (CR 509.1b).
+pub(super) fn requires_another_blocker(creature: &CharacteristicFacts) -> bool {
+    creature
+        .declaration_rules
+        .contains(&DeclarationRestriction::RequiresAnotherBlocker)
+}
+
 /// Collect lowercase subtypes of all unphased battlefield lands controlled by `defender`.
 pub(crate) fn defender_land_subtypes(
     read: &CharacteristicRead<'_>,
@@ -810,6 +820,7 @@ pub fn block_evasion_rejection(
             | DeclarationRestriction::UnlimitedBlockCapacity
             | DeclarationRestriction::CanAttackWithDefender
             | DeclarationRestriction::RequiresAnotherAttacker
+            | DeclarationRestriction::RequiresAnotherBlocker
             | DeclarationRestriction::AttackEachCombatIfAble
             | DeclarationRestriction::BlockEachCombatIfAble
             | DeclarationRestriction::MustBeBlockedIfAble

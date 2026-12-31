@@ -929,6 +929,8 @@ fn matches_spell_cast_event_base(
     trigger_controller: SeatId,
 ) -> Result<bool, EventError> {
     let super::Timing::SpellCast {
+        subject,
+        predicate,
         from_zone,
         exclude_from_zone,
         creature_target_controllers,
@@ -947,7 +949,7 @@ fn matches_spell_cast_event_base(
     if *increment_paid_mana_exceeds_source_size {
         return Ok(false);
     }
-    if !super::subscriptions::matches_spell_cast_base_with_state(
+    let base_matches = if super::subscriptions::matches_spell_cast_base_with_state(
         state,
         read.catalog(),
         timing,
@@ -955,6 +957,41 @@ fn matches_spell_cast_event_base(
         trigger_controller,
         facts,
     ) {
+        true
+    } else if state.object(facts.reference).is_err()
+        && let Some(owner_rel) = predicate.owner
+        && owner_rel != crate::game::artifacts::object_predicate::SeatRelation::Any
+        && subject.matches(trigger_source, facts.reference)
+        && let Some(owner) = state.card(facts.reference.id).map(|card| card.owner)
+    {
+        let owner_ok = match owner_rel {
+            crate::game::artifacts::object_predicate::SeatRelation::Any => true,
+            crate::game::artifacts::object_predicate::SeatRelation::ContextController => {
+                owner == trigger_controller
+            }
+            crate::game::artifacts::object_predicate::SeatRelation::Opponent => {
+                owner != trigger_controller
+            }
+            crate::game::artifacts::object_predicate::SeatRelation::SourceOwner => state
+                .object(trigger_source)
+                .is_ok_and(|src| owner == src.owner),
+            crate::game::artifacts::object_predicate::SeatRelation::TargetPlayer => false,
+        };
+        if !owner_ok {
+            false
+        } else {
+            let mut stripped = predicate.clone();
+            stripped.owner = None;
+            let relative = MatchContext {
+                controller: trigger_controller,
+                source: Some(trigger_source),
+            };
+            matches(facts, &stripped, relative)
+        }
+    } else {
+        false
+    };
+    if !base_matches {
         return Ok(false);
     }
     if let Some(expected) = from_zone
@@ -8554,6 +8591,9 @@ mod tests {
                     costs: None,
                     modes: Vec::new(),
                     mode_count: None,
+                    min_modes: None,
+                    max_modes: None,
+                    allow_repeat_modes: false,
                     target_groups: Vec::new(),
                 }],
                 source: CardProvenance {
@@ -8580,6 +8620,9 @@ mod tests {
             costs: None,
             modes: Vec::new(),
             mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
             target_groups: Vec::new(),
         });
 
@@ -8601,6 +8644,9 @@ mod tests {
             costs: None,
             modes: Vec::new(),
             mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
             target_groups: Vec::new(),
         });
         roaming_throne.abilities.push(AbilityDefinition {
@@ -8613,6 +8659,9 @@ mod tests {
             costs: None,
             modes: Vec::new(),
             mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
             target_groups: Vec::new(),
         });
 
@@ -8632,6 +8681,9 @@ mod tests {
             costs: None,
             modes: Vec::new(),
             mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
             target_groups: Vec::new(),
         });
 
@@ -8642,6 +8694,9 @@ mod tests {
             vec!["Wizard"],
         );
         etb_watcher.abilities.push(AbilityDefinition {
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
             id: format!("{ETB_WATCHER}:fixture:watch"),
             kind: AbilityKind::Triggered {
                 event: TriggerEvent::EnteredBattlefield {
@@ -8682,6 +8737,9 @@ mod tests {
             costs: None,
             modes: Vec::new(),
             mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
             target_groups: Vec::new(),
         });
 
@@ -8693,6 +8751,9 @@ mod tests {
         );
         humble_equip.abilities.extend([
             AbilityDefinition {
+                min_modes: None,
+                max_modes: None,
+                allow_repeat_modes: false,
                 id: format!("{HUMBLE_EQUIP}:fixture:loss"),
                 kind: AbilityKind::QualifiedContinuous {
                     modifier: QualifiedContinuousModifier {
@@ -8743,6 +8804,9 @@ mod tests {
                 target_groups: Vec::new(),
             },
             AbilityDefinition {
+                min_modes: None,
+                max_modes: None,
+                allow_repeat_modes: false,
                 id: format!("{HUMBLE_EQUIP}:fixture:equip"),
                 kind: AbilityKind::Activated {
                     activation: ActivationSpec {
@@ -9108,6 +9172,9 @@ mod tests {
                 costs: None,
                 modes: Vec::new(),
                 mode_count: None,
+                min_modes: None,
+                max_modes: None,
+                allow_repeat_modes: false,
                 target_groups: Vec::new(),
             }]
         } else {
@@ -9123,6 +9190,9 @@ mod tests {
                 costs: None,
                 modes: Vec::new(),
                 mode_count: None,
+                min_modes: None,
+                max_modes: None,
+                allow_repeat_modes: false,
                 target_groups: Vec::new(),
             }]
         };
@@ -9820,6 +9890,9 @@ mod tests {
                 costs: None,
                 modes: Vec::new(),
                 mode_count: None,
+                min_modes: None,
+                max_modes: None,
+                allow_repeat_modes: false,
                 target_groups: Vec::new(),
             });
             def
@@ -9942,6 +10015,9 @@ mod tests {
             Some(2),
         );
         enter_def.abilities.push(AbilityDefinition {
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
             id: format!("{GY_ENTER}:enter"),
             kind: AbilityKind::Triggered {
                 event: TriggerEvent::Subscription(super::super::Subscription {
@@ -9981,6 +10057,9 @@ mod tests {
             Some(2),
         );
         cast_def.abilities.push(AbilityDefinition {
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
             id: format!("{GY_CAST}:cast"),
             kind: AbilityKind::Triggered {
                 event: TriggerEvent::Subscription(super::super::Subscription {
@@ -10156,6 +10235,9 @@ mod tests {
             costs: None,
             modes: Vec::new(),
             mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
             target_groups: Vec::new(),
         });
         let catalog = fixture_catalog_v6(vec![def]).unwrap();
@@ -10223,5 +10305,405 @@ mod tests {
         // 3. True at trigger time, then FALSE before resolution -> must fizzle per CR 603.4.
         state_true.player_mut(A).unwrap().life = 9;
         assert!(!intervening_condition_holds(&state_true, &catalog, &entry).unwrap());
+    }
+
+    #[test]
+    fn spell_cast_owner_predicate_matches_on_stack_and_after_counter() {
+        use crate::game::artifacts::object_predicate::{ControllerRelation, SeatRelation};
+        use crate::game::artifacts::{ManaColor, fixture_catalog_v6};
+        use crate::game::state::{Fixture, FixtureCard, FixturePlayer, GameConfig};
+
+        const A: SeatId = SeatId(0);
+        const B: SeatId = SeatId(1);
+        const OBS: &str = "64000000-0000-0000-0000-000000000001";
+        const NONCREATURE: &str = "64000000-0000-0000-0000-000000000002";
+        const CREATURE: &str = "64000000-0000-0000-0000-000000000003";
+
+        let catalog = fixture_catalog_v6(vec![
+            w8_base_card(
+                OBS,
+                "Owner Cast Observer",
+                vec![CardType::Creature],
+                vec![],
+                vec![ManaColor::Black],
+                false,
+                Some(2),
+            ),
+            w8_base_card(
+                NONCREATURE,
+                "Noncreature Spell",
+                vec![CardType::Sorcery],
+                vec![],
+                vec![ManaColor::Blue],
+                false,
+                None,
+            ),
+            w8_base_card(
+                CREATURE,
+                "Creature Spell",
+                vec![CardType::Creature],
+                vec![],
+                vec![ManaColor::Green],
+                false,
+                Some(2),
+            ),
+        ])
+        .unwrap();
+
+        let mut state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "spell-cast-owner-tests".into(),
+                seed: 11,
+                first_player: A,
+                config: GameConfig::default(),
+                players: ["A", "B"]
+                    .into_iter()
+                    .map(|label| FixturePlayer {
+                        label: label.into(),
+                        life: 40,
+                    })
+                    .collect(),
+                cards: vec![
+                    FixtureCard {
+                        definition: OBS.into(),
+                        owner: A,
+                        controller: A,
+                        zone: Zone::Battlefield,
+                        tapped: false,
+                        commander: false,
+                    },
+                    FixtureCard {
+                        definition: NONCREATURE.into(),
+                        owner: B,
+                        controller: B,
+                        zone: Zone::Hand,
+                        tapped: false,
+                        commander: false,
+                    },
+                    FixtureCard {
+                        definition: NONCREATURE.into(),
+                        owner: A,
+                        controller: A,
+                        zone: Zone::Hand,
+                        tapped: false,
+                        commander: false,
+                    },
+                    FixtureCard {
+                        definition: CREATURE.into(),
+                        owner: B,
+                        controller: B,
+                        zone: Zone::Hand,
+                        tapped: false,
+                        commander: false,
+                    },
+                ],
+            },
+        )
+        .unwrap();
+
+        let observer = state
+            .cards()
+            .find(|card| card.definition == OBS)
+            .unwrap()
+            .reference();
+        let nonowned_nc_hand = state
+            .cards()
+            .find(|card| card.definition == NONCREATURE && card.owner == B)
+            .unwrap()
+            .reference();
+        let own_nc_hand = state
+            .cards()
+            .find(|card| card.definition == NONCREATURE && card.owner == A)
+            .unwrap()
+            .reference();
+        let nonowned_cr_hand = state
+            .cards()
+            .find(|card| card.definition == CREATURE && card.owner == B)
+            .unwrap()
+            .reference();
+
+        let nonowned_nc = state
+            .move_object(nonowned_nc_hand, Zone::Stack, Some(B))
+            .unwrap();
+        state.object_mut(nonowned_nc).unwrap().controller = A;
+        let own_nc = state
+            .move_object(own_nc_hand, Zone::Stack, Some(A))
+            .unwrap();
+        let nonowned_cr = state
+            .move_object(nonowned_cr_hand, Zone::Stack, Some(B))
+            .unwrap();
+        state.object_mut(nonowned_cr).unwrap().controller = A;
+
+        let nonowned_nc_facts = current_characteristics(&state, &catalog, nonowned_nc)
+            .unwrap()
+            .unwrap();
+        let own_nc_facts = current_characteristics(&state, &catalog, own_nc)
+            .unwrap()
+            .unwrap();
+        let nonowned_cr_facts = current_characteristics(&state, &catalog, nonowned_cr)
+            .unwrap()
+            .unwrap();
+
+        let timing = super::super::Timing::SpellCast {
+            subject: super::super::SubjectRelation::Any,
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Stack],
+                controller: ControllerRelation::ContextController,
+                owner: Some(SeatRelation::Opponent),
+                types_none: vec![CardType::Creature],
+                ..Default::default()
+            },
+            from_zone: None,
+            exclude_from_zone: None,
+            qualified_spell_cast_number: None,
+            creature_target_controllers: false,
+            kicked: false,
+            matches_source_chosen_color: false,
+            creature_target_controlled_by_source: false,
+            increment_paid_mana_exceeds_source_size: false,
+            zero_mana_spent: false,
+            no_colored_mana_spent: false,
+            paid_with_treasure_mana: false,
+        };
+
+        let read = crate::game::layers::CharacteristicRead::new(&state, &catalog);
+        assert!(
+            matches_spell_cast_event_base(
+                &state,
+                &read,
+                Zone::Exile,
+                false,
+                [0; 6],
+                &[],
+                &[],
+                &nonowned_nc_facts,
+                &timing,
+                observer,
+                A,
+            )
+            .unwrap()
+        );
+        assert!(
+            !matches_spell_cast_event_base(
+                &state,
+                &read,
+                Zone::Hand,
+                false,
+                [0; 6],
+                &[],
+                &[],
+                &own_nc_facts,
+                &timing,
+                observer,
+                A,
+            )
+            .unwrap()
+        );
+        assert!(
+            !matches_spell_cast_event_base(
+                &state,
+                &read,
+                Zone::Exile,
+                false,
+                [0; 6],
+                &[],
+                &[],
+                &nonowned_cr_facts,
+                &timing,
+                observer,
+                A,
+            )
+            .unwrap()
+        );
+
+        // Countering the spells moves them off the stack (new ObjectRef);
+        // cast-time owner matching must still succeed for the matching spell.
+        state
+            .move_object(nonowned_nc, Zone::Graveyard, None)
+            .unwrap();
+        state.move_object(own_nc, Zone::Graveyard, None).unwrap();
+        state
+            .move_object(nonowned_cr, Zone::Graveyard, None)
+            .unwrap();
+        assert!(state.object(nonowned_nc).is_err());
+
+        let read = crate::game::layers::CharacteristicRead::new(&state, &catalog);
+        assert!(
+            matches_spell_cast_event_base(
+                &state,
+                &read,
+                Zone::Exile,
+                false,
+                [0; 6],
+                &[],
+                &[],
+                &nonowned_nc_facts,
+                &timing,
+                observer,
+                A,
+            )
+            .unwrap()
+        );
+        assert!(
+            !matches_spell_cast_event_base(
+                &state,
+                &read,
+                Zone::Hand,
+                false,
+                [0; 6],
+                &[],
+                &[],
+                &own_nc_facts,
+                &timing,
+                observer,
+                A,
+            )
+            .unwrap()
+        );
+        assert!(
+            !matches_spell_cast_event_base(
+                &state,
+                &read,
+                Zone::Exile,
+                false,
+                [0; 6],
+                &[],
+                &[],
+                &nonowned_cr_facts,
+                &timing,
+                observer,
+                A,
+            )
+            .unwrap()
+        );
+    }
+
+    #[test]
+    fn spell_cast_qualified_number_minimum_color_count_skips_monocolor() {
+        use crate::game::artifacts::{ManaColor, fixture_catalog_v6};
+
+        const A: SeatId = SeatId(0);
+        const OBS: &str = "65000000-0000-0000-0000-000000000001";
+        const MONO: &str = "65000000-0000-0000-0000-000000000002";
+        const MULTI: &str = "65000000-0000-0000-0000-000000000003";
+
+        let catalog = fixture_catalog_v6(vec![
+            w8_base_card(
+                OBS,
+                "Multicolor Observer",
+                vec![CardType::Creature],
+                vec![],
+                vec![],
+                false,
+                Some(2),
+            ),
+            w8_base_card(
+                MONO,
+                "Monocolor Spell",
+                vec![CardType::Sorcery],
+                vec![],
+                vec![ManaColor::Blue],
+                false,
+                None,
+            ),
+            w8_base_card(
+                MULTI,
+                "Multicolor Spell",
+                vec![CardType::Sorcery],
+                vec![],
+                vec![ManaColor::Blue, ManaColor::Green],
+                false,
+                None,
+            ),
+        ])
+        .unwrap();
+
+        let mut state = w8_state(
+            &catalog,
+            vec![
+                (OBS, A, Zone::Battlefield),
+                (MONO, A, Zone::Stack),
+                (MULTI, A, Zone::Stack),
+                (MULTI, A, Zone::Stack),
+            ],
+        );
+        let observer = state
+            .cards()
+            .find(|card| card.definition == OBS)
+            .unwrap()
+            .reference();
+        let mono = state
+            .cards()
+            .find(|card| card.definition == MONO)
+            .unwrap()
+            .reference();
+        let multis: Vec<ObjectRef> = state
+            .cards()
+            .filter(|card| card.definition == MULTI)
+            .map(|card| card.reference())
+            .collect();
+
+        let emit_cast = |state: &mut State, spell: ObjectRef, def: &str| {
+            let facts = current_characteristics(state, &catalog, spell)
+                .unwrap()
+                .unwrap();
+            emit(
+                state,
+                EventKind::SpellCast {
+                    seat: A,
+                    source: spell,
+                    origin: Zone::Hand,
+                    ability: format!("{def}:fixture:spell"),
+                    targets: Vec::new(),
+                    spent: [0; 6],
+                    spent_sources: Vec::new(),
+                    kicker_paid: false,
+                    warped: false,
+                    announced_x: None,
+                    addons: Vec::new(),
+                    default_destination: None,
+                    facts: Some(facts),
+                },
+            )
+            .unwrap()
+        };
+
+        let mono_evt = emit_cast(&mut state, mono, MONO);
+        let first_multi_evt = emit_cast(&mut state, multis[0], MULTI);
+        let second_multi_evt = emit_cast(&mut state, multis[1], MULTI);
+
+        let timing = super::super::Timing::SpellCast {
+            subject: super::super::SubjectRelation::Any,
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Stack],
+                minimum_color_count: Some(2),
+                ..Default::default()
+            },
+            from_zone: None,
+            exclude_from_zone: None,
+            qualified_spell_cast_number: Some(1),
+            creature_target_controllers: false,
+            kicked: false,
+            matches_source_chosen_color: false,
+            creature_target_controlled_by_source: false,
+            increment_paid_mana_exceeds_source_size: false,
+            zero_mana_spent: false,
+            no_colored_mana_spent: false,
+            paid_with_treasure_mana: false,
+        };
+
+        let read = crate::game::layers::CharacteristicRead::new(&state, &catalog);
+        assert!(
+            !matches_spell_cast_in_state(&state, &read, mono_evt, &timing, observer, A).unwrap()
+        );
+        assert!(
+            matches_spell_cast_in_state(&state, &read, first_multi_evt, &timing, observer, A)
+                .unwrap()
+        );
+        assert!(
+            !matches_spell_cast_in_state(&state, &read, second_multi_evt, &timing, observer, A)
+                .unwrap()
+        );
     }
 }

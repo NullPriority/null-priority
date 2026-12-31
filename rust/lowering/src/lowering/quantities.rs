@@ -1600,6 +1600,9 @@ fn lower_scalar_amount(
                     slot: 0,
                     characteristic,
                 }),
+                crate::lowering::quantities::scalar::W8ScalarAmountOrigin::TargetPlayerHandCount => {
+                    AmountExpr::Captured(BoundAmountRef::TargetPlayerHandCount { slot: 0 })
+                }
                 crate::lowering::quantities::scalar::W8ScalarAmountOrigin::SourceTotalCounterCount => {
                     let quantity = QueryQuantity {
                         domain: QueryDomain::SourceTotalCounters,

@@ -686,6 +686,9 @@ fn collect_from_effect_value(
                 costs: None,
                 modes: Vec::new(),
                 mode_count: None,
+                min_modes: None,
+                max_modes: None,
+                allow_repeat_modes: false,
                 target_groups: Vec::new(),
             });
         }
@@ -750,6 +753,9 @@ fn collect_from_effect_value(
                         costs: None,
                         modes: Vec::new(),
                         mode_count: None,
+                        min_modes: None,
+                        max_modes: None,
+                        allow_repeat_modes: false,
                         target_groups: Vec::new(),
                     });
                 }

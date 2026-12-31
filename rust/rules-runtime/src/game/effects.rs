@@ -7612,6 +7612,9 @@ mod modify_selection_dynamic_tests {
                 costs: None,
                 modes: Vec::new(),
                 mode_count: None,
+                min_modes: None,
+                max_modes: None,
+                allow_repeat_modes: false,
                 target_groups: Vec::new(),
             }],
             source: CardProvenance {
@@ -7837,6 +7840,9 @@ mod p1_f_effect_tests {
                     costs: None,
                     modes: Vec::new(),
                     mode_count: None,
+                    min_modes: None,
+                    max_modes: None,
+                    allow_repeat_modes: false,
                     target_groups: Vec::new(),
                 }]
             },
@@ -8004,6 +8010,9 @@ mod p1_f_effect_tests {
             costs: None,
             modes: Vec::new(),
             mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
             target_groups: Vec::new(),
         }];
         let catalog = fixture_catalog_v6(vec![spell, creature, land]).unwrap();
@@ -9001,6 +9010,9 @@ mod p1_f_effect_tests {
             costs: None,
             modes: Vec::new(),
             mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
             target_groups: Vec::new(),
         });
         let blocker_def = card_def(

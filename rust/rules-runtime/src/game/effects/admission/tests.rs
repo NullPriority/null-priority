@@ -39,6 +39,9 @@ fn spell_card(targets: Vec<TargetRequirement>, instructions: Vec<Operation>) -> 
             costs: None,
             modes: vec![],
             mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
             target_groups: vec![],
         }],
         source: CardProvenance {
@@ -68,6 +71,9 @@ fn permanent_card_with_ability(
         costs: None,
         modes: vec![],
         mode_count: None,
+        min_modes: None,
+        max_modes: None,
+        allow_repeat_modes: false,
         target_groups: vec![],
     });
     card
@@ -222,9 +228,15 @@ fn granted_equip_and_equip_grant_pass_admission_and_reject_bad_shells() {
             costs: None,
             modes: vec![],
             mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
             target_groups: vec![],
         },
         AbilityDefinition {
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
             id: format!("{SPELL_ID}:static:equip-grant"),
             kind: AbilityKind::EquipGrant {
                 grant: EquipGrant {
@@ -283,6 +295,9 @@ fn granted_equip_and_equip_grant_pass_admission_and_reject_bad_shells() {
             costs: None,
             modes: vec![],
             mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
             target_groups: vec![],
         },
     ];
@@ -1369,6 +1384,9 @@ fn wave4_wave5_operations_admit_in_v6_and_reject_bad_targets() {
                 costs: None,
                 modes: vec![],
                 mode_count: None,
+                min_modes: None,
+                max_modes: None,
+                allow_repeat_modes: false,
                 target_groups: vec![],
             });
         }
@@ -3121,6 +3139,9 @@ fn wave8_admission_widenings_positive_reject_and_prev6_gates() {
             costs: None,
             modes: vec![],
             mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
             target_groups: vec![],
         });
         card
@@ -3679,6 +3700,9 @@ fn wave8_batch3_return_source_destruction_batch_owner_life_and_stack_ability() {
             costs: None,
             modes: vec![],
             mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
             target_groups: vec![],
         });
         card
