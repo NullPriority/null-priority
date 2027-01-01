@@ -1485,6 +1485,7 @@ fn untap_battlefield(catalog: &Catalog, state: &mut State, active: SeatId) -> Re
 
 fn finish_cleanup(state: &mut State) -> Result<Work, Error> {
     state.clear_damage();
+    state.clear_saddled_at_cleanup();
     layers::expire_end_of_turn(state);
     // CR 514.2: expire UntilEndOfTurn Layer 2 control effects and revert affected permanents.
     if !state.control_effects.is_empty() {

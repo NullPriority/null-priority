@@ -33,12 +33,13 @@ use _np_rules_native::game::artifacts::quantity::{
     TurnMetric, ZoneScope,
 };
 use _np_rules_native::game::artifacts::trigger::{PlayerRelation, TriggerEvent};
-use _np_rules_native::game::artifacts::{AbilityKind, CardType};
+use _np_rules_native::game::artifacts::{AbilityKind, CardType, ManaColor};
 use _np_rules_native::game::events::{
-    Cardinality, InterveningCondition, SourceRoster, StepPlayer, Subscription, Timing, UsageLimit,
+    Cardinality, InterveningCondition, SourceRoster, StepPlayer, SubjectRelation,
+    Subscription, Timing, UsageLimit,
 };
 use _np_rules_native::game::scheduler::Step;
-use _np_rules_native::game::state::Zone;
+use _np_rules_native::game::state::{SiegeMode, Zone};
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -216,6 +217,8 @@ pub(crate) enum StepBeginPlayerSpec {
     },
     /// `source_attached_player == $context.player` (e.g. Shadow of the Second Sun).
     AttachedPlayer,
+    /// `linked_entry_opponent_is_event_player` (e.g. The Rack, Black Vise).
+    ChosenOpponent,
 }
 
 impl StepBeginPlayerSpec {
@@ -227,6 +230,7 @@ impl StepBeginPlayerSpec {
                 Some(StepPlayer::AttachedPermanentController { required_type })
             }
             Self::AttachedPlayer => Some(StepPlayer::AttachedPlayer),
+            Self::ChosenOpponent => Some(StepPlayer::ChosenOpponent),
         }
     }
 }
@@ -327,6 +331,7 @@ pub(crate) enum StepBeginInterveningSpec {
 pub(crate) struct StepBeginSpec {
     pub(crate) source: StepBeginSourceRoster,
     pub(crate) step: Step,
+    pub(crate) extra_steps: Option<Vec<Step>>,
     pub(crate) player: StepBeginPlayerSpec,
     pub(crate) only_first_postcombat_main: bool,
     pub(crate) limit: Option<UsageLimit>,
@@ -468,6 +473,14 @@ pub(crate) fn classify_step_begin_w8(
         return StepBeginClassification::NotApplicable;
     };
 
+    match parse_multi_event_step_begin(ctx.schema_version, source, limit, condition) {
+        Ok(Some(event)) => {
+            return StepBeginClassification::Lowered(AbilityKind::Triggered { event });
+        }
+        Ok(None) => {}
+        Err(err) => return StepBeginClassification::Rejected(err),
+    }
+
     let spec = match parse_step_begin_spec(ctx.schema_version, source, limit, condition) {
         Ok(Some(spec)) => spec,
         Ok(None) => return StepBeginClassification::NotApplicable,
@@ -495,6 +508,35 @@ pub(crate) fn classify_step_begin_w8(
                 ));
             }
         };
+        if let Some(steps) = &spec.extra_steps {
+            let mut subs = Vec::with_capacity(steps.len());
+            for &step in steps {
+                let sub = Subscription {
+                    source: native_source,
+                    timing: Timing::Step {
+                        step,
+                        player: native_player,
+                        only_first_postcombat_main: spec.only_first_postcombat_main,
+                    },
+                    cardinality: Cardinality::EachMember,
+                    limit: spec.limit,
+                    intervening: native_intervening.clone(),
+                };
+                if let Err(err) = sub.validate() {
+                    return StepBeginClassification::Rejected(LoweringError::native(
+                        err.to_string(),
+                    ));
+                }
+                subs.push(sub);
+            }
+            let event = TriggerEvent::Subscriptions(subs);
+            if !event.is_closed() {
+                return StepBeginClassification::Rejected(LoweringError::native(
+                    "multi-phase step.begin subscription failed is_closed validation",
+                ));
+            }
+            return StepBeginClassification::Lowered(AbilityKind::Triggered { event });
+        }
         let subscription = Subscription {
             source: native_source,
             timing: Timing::Step {
@@ -645,6 +687,279 @@ fn is_atom<'a>(node: &'a Value, field: &str, op: &str) -> Option<&'a Value> {
     }
 }
 
+
+fn parse_multi_event_step_begin(
+    schema_version: u16,
+    source: StepBeginSourceRoster,
+    limit: Option<UsageLimit>,
+    condition: &Value,
+) -> LoweringResult<Option<TriggerEvent>> {
+    let Some(map) = condition.as_object() else {
+        return Ok(None);
+    };
+    if !map_has_exact_keys(map, &["event_subscriptions"]) {
+        return Ok(None);
+    }
+    let entries = map["event_subscriptions"].as_array().ok_or_else(|| {
+        LoweringError::native("step.begin event_subscriptions must be an array")
+    })?;
+    if entries.len() != 2 {
+        return Err(LoweringError::native(
+            "step.begin event_subscriptions requires exactly 2 branches",
+        ));
+    }
+    let mut step_sub: Option<Subscription> = None;
+    let mut spell_sub: Option<Subscription> = None;
+    for entry in entries {
+        let entry_map = entry.as_object().ok_or_else(|| {
+            LoweringError::native("step.begin event_subscriptions entry must be an object")
+        })?;
+        if !map_has_exact_keys(entry_map, &["event", "condition"]) {
+            return Err(LoweringError::native(
+                "step.begin event_subscriptions entry requires exact keys `event`, `condition`",
+            ));
+        }
+        let ev = exact_str(&entry_map["event"], "event_subscriptions.event")?;
+        let entry_cond = &entry_map["condition"];
+        match ev {
+            "step.begin" => {
+                if step_sub.is_some() {
+                    return Err(LoweringError::native(
+                        "duplicate step.begin branch in event_subscriptions",
+                    ));
+                }
+                let Some(spec) =
+                    parse_step_begin_spec(schema_version, source, limit, entry_cond)?
+                else {
+                    return Err(LoweringError::native(
+                        "unsupported step.begin branch in event_subscriptions",
+                    ));
+                };
+                if spec.extra_steps.is_some() {
+                    return Err(LoweringError::native(
+                        "multi-phase step.begin branch is not supported inside event_subscriptions",
+                    ));
+                }
+                let mut gaps = Vec::new();
+                collect_spec_gaps(&spec, &mut gaps);
+                if !gaps.is_empty() {
+                    return Err(LoweringError::native(
+                        "step.begin branch in event_subscriptions has unresolved gaps",
+                    ));
+                }
+                let Some(native_player) = spec.player.as_native() else {
+                    return Err(LoweringError::native(
+                        "step.begin branch in event_subscriptions requires native StepPlayer",
+                    ));
+                };
+                let native_intervening = match &spec.intervening {
+                    None => None,
+                    Some(StepBeginInterveningSpec::NativeIntervening(cond)) => {
+                        Some(cond.clone())
+                    }
+                    Some(StepBeginInterveningSpec::NativePublic(cond)) => Some(
+                        InterveningCondition::Public {
+                            condition: cond.clone(),
+                        },
+                    ),
+                    Some(_) => {
+                        return Err(LoweringError::native(
+                            "step.begin branch in event_subscriptions has non-native intervening condition",
+                        ));
+                    }
+                };
+                let sub = Subscription {
+                    source: spec.source.as_native(),
+                    timing: Timing::Step {
+                        step: spec.step,
+                        player: native_player,
+                        only_first_postcombat_main: spec.only_first_postcombat_main,
+                    },
+                    cardinality: Cardinality::EachMember,
+                    limit: spec.limit,
+                    intervening: native_intervening,
+                };
+                sub.validate()
+                    .map_err(|err| LoweringError::native(err.to_string()))?;
+                step_sub = Some(sub);
+            }
+            "spell.cast" => {
+                if spell_sub.is_some() {
+                    return Err(LoweringError::native(
+                        "duplicate spell.cast branch in event_subscriptions",
+                    ));
+                }
+                spell_sub = Some(parse_spell_cast_branch_for_step_multi(
+                    source,
+                    limit,
+                    entry_cond,
+                )?);
+            }
+            other => {
+                return Err(LoweringError::native(format!(
+                    "unsupported event `{other}` in step.begin event_subscriptions"
+                )));
+            }
+        }
+    }
+    let (Some(step_sub), Some(spell_sub)) = (step_sub, spell_sub) else {
+        return Err(LoweringError::native(
+            "step.begin event_subscriptions requires one step.begin and one spell.cast branch",
+        ));
+    };
+    let event = TriggerEvent::Subscriptions(vec![step_sub, spell_sub]);
+    if !event.is_closed() {
+        return Err(LoweringError::native(
+            "step.begin event_subscriptions failed TriggerEvent::is_closed validation",
+        ));
+    }
+    Ok(Some(event))
+}
+
+fn parse_spell_cast_branch_for_step_multi(
+    source: StepBeginSourceRoster,
+    limit: Option<UsageLimit>,
+    condition: &Value,
+) -> LoweringResult<Subscription> {
+    let clauses = extract_conjuncts(condition)?;
+    let mut controller: Option<ControllerRelation> = None;
+    let mut colors_any: Option<Vec<ManaColor>> = None;
+    for clause in clauses {
+        let map = clause.as_object().ok_or_else(|| {
+            LoweringError::native("spell.cast branch clause must be a JSON object")
+        })?;
+        if !map_has_exact_keys(map, &["field", "op", "value"]) {
+            return Err(LoweringError::native(
+                "spell.cast branch clause has unexpected keys",
+            ));
+        }
+        let field = exact_str(&map["field"], "spell_cast.field")?;
+        let op = exact_str(&map["op"], "spell_cast.op")?;
+        match (field, op) {
+            ("controller", "eq") => {
+                if controller.is_some() {
+                    return Err(LoweringError::native(
+                        "duplicate controller clause in spell.cast branch",
+                    ));
+                }
+                let val = exact_str(&map["value"], "spell_cast.controller.value")?;
+                if matches!(val, "$source.controller" | "$controller") {
+                    controller = Some(ControllerRelation::ContextController);
+                } else {
+                    return Err(LoweringError::native(format!(
+                        "unsupported spell.cast controller value `{val}`"
+                    )));
+                }
+            }
+            ("controller", "ne") => {
+                if controller.is_some() {
+                    return Err(LoweringError::native(
+                        "duplicate controller clause in spell.cast branch",
+                    ));
+                }
+                let val = exact_str(&map["value"], "spell_cast.controller.value")?;
+                if matches!(val, "$source.controller" | "$controller") {
+                    controller = Some(ControllerRelation::Opponent);
+                } else {
+                    return Err(LoweringError::native(format!(
+                        "unsupported spell.cast controller value `{val}`"
+                    )));
+                }
+            }
+            ("colors", "contains_any") => {
+                if colors_any.is_some() {
+                    return Err(LoweringError::native(
+                        "duplicate colors clause in spell.cast branch",
+                    ));
+                }
+                let raw_colors = exact_str_list(&map["value"], "spell_cast.colors")?;
+                if raw_colors.is_empty() {
+                    return Err(LoweringError::native(
+                        "spell.cast colors contains_any cannot be empty",
+                    ));
+                }
+                let mut parsed = Vec::with_capacity(raw_colors.len());
+                for raw in raw_colors {
+                    let color = match raw {
+                        "W" => ManaColor::White,
+                        "U" => ManaColor::Blue,
+                        "B" => ManaColor::Black,
+                        "R" => ManaColor::Red,
+                        "G" => ManaColor::Green,
+                        other => {
+                            return Err(LoweringError::native(format!(
+                                "unsupported spell.cast color `{other}`"
+                            )));
+                        }
+                    };
+                    if parsed.contains(&color) {
+                        return Err(LoweringError::native(format!(
+                            "duplicate spell.cast color `{raw}`"
+                        )));
+                    }
+                    parsed.push(color);
+                }
+                colors_any = Some(parsed);
+            }
+            _ => {
+                return Err(LoweringError::native(format!(
+                    "unsupported spell.cast branch clause ({field}, {op})"
+                )));
+            }
+        }
+    }
+    let controller = controller.ok_or_else(|| {
+        LoweringError::native("spell.cast branch missing controller clause")
+    })?;
+    let colors_any = colors_any.ok_or_else(|| {
+        LoweringError::native("spell.cast branch missing colors clause")
+    })?;
+    let sub = Subscription {
+        source: source.as_native(),
+        timing: Timing::SpellCast {
+            subject: SubjectRelation::Any,
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Stack],
+                controller,
+                colors_any,
+                ..ObjectPredicate::default()
+            },
+            from_zone: None,
+            exclude_from_zone: None,
+            qualified_spell_cast_number: None,
+            creature_target_controllers: false,
+            kicked: false,
+            matches_source_chosen_color: false,
+            creature_target_controlled_by_source: false,
+            increment_paid_mana_exceeds_source_size: false,
+            zero_mana_spent: false,
+            no_colored_mana_spent: false,
+            paid_with_treasure_mana: false,
+            own_turn: false,
+            off_turn: false,
+            phases: Vec::new(),
+            matches_source_chosen_creature_type: false,
+            has_adventure: false,
+            min_mana_spent: None,
+            qualified_spell_cast_number_ne: None,
+            cast_mana_value_matches_source_counter: None,
+            cast_mana_value_exceeds_source_controller_experience: false,
+            opposing_noncreature_cast_below_source_power: false,
+            cast_paid_mana_exceeds_source_power: false,
+            source_attacking_at_controller_cast: false,
+            controller_cast_creature_spell_power_min: None,
+            has_x_cost: false,
+            caster_x_cost_spell_number: None,
+        },
+        cardinality: Cardinality::EachMember,
+        limit,
+        intervening: None,
+    };
+    sub.validate()
+        .map_err(|err| LoweringError::native(err.to_string()))?;
+    Ok(sub)
+}
+
 // ---------------------------------------------------------------------------
 // Top-level step.begin condition parser
 // ---------------------------------------------------------------------------
@@ -659,7 +974,9 @@ fn parse_step_begin_spec(
     let mut direct_step: Option<Step> = None;
     let mut saw_main = false;
     let mut phase_step: Option<Step> = None;
+    let mut multi_phases: Option<Vec<Step>> = None;
     let mut only_first_postcombat_main = false;
+    let mut require_opponent_end_step = false;
     let mut player: Option<StepBeginPlayerSpec> = None;
     let mut intervening: Option<StepBeginInterveningSpec> = None;
 
@@ -699,25 +1016,64 @@ fn parse_step_begin_spec(
                 }
             }
             "phase" => {
-                let Some(val) = is_atom(clause, "phase", "eq") else {
-                    return Err(LoweringError::native(
-                        "step.begin `phase` clause must use op `eq`",
-                    ));
-                };
                 if !map_has_exact_keys(map, &["field", "op", "value"]) {
                     return Err(LoweringError::native(
                         "step.begin `phase` clause has unexpected keys",
                     ));
                 }
-                let name = exact_str(val, "phase.value")?;
-                if phase_step.is_some() {
-                    return Err(LoweringError::native(
-                        "duplicate `phase` clause on step.begin",
-                    ));
+                let op = exact_str(&map["op"], "phase.op")?;
+                match op {
+                    "eq" => {
+                        let name = exact_str(&map["value"], "phase.value")?;
+                        if phase_step.is_some() || multi_phases.is_some() {
+                            return Err(LoweringError::native(
+                                "duplicate `phase` clause on step.begin",
+                            ));
+                        }
+                        phase_step = Some(parse_phase_step_name(name).ok_or_else(|| {
+                            LoweringError::native(format!(
+                                "unsupported step.begin phase `{name}`"
+                            ))
+                        })?);
+                    }
+                    "in" => {
+                        if phase_step.is_some() || multi_phases.is_some() {
+                            return Err(LoweringError::native(
+                                "duplicate `phase` clause on step.begin",
+                            ));
+                        }
+                        let names = exact_str_list(&map["value"], "phase.value")?;
+                        if names.is_empty() {
+                            return Err(LoweringError::native(
+                                "step.begin `phase` `in` list cannot be empty",
+                            ));
+                        }
+                        let mut steps = Vec::with_capacity(names.len());
+                        for name in names {
+                            let step = parse_phase_step_name(name).ok_or_else(|| {
+                                LoweringError::native(format!(
+                                    "unsupported step.begin phase `{name}`"
+                                ))
+                            })?;
+                            if steps.contains(&step) {
+                                return Err(LoweringError::native(format!(
+                                    "duplicate step.begin phase `{name}`"
+                                )));
+                            }
+                            steps.push(step);
+                        }
+                        if steps.len() == 1 {
+                            phase_step = Some(steps[0]);
+                        } else {
+                            multi_phases = Some(steps);
+                        }
+                    }
+                    _ => {
+                        return Err(LoweringError::native(
+                            "step.begin `phase` clause must use op `eq` or `in`",
+                        ));
+                    }
                 }
-                phase_step = Some(parse_phase_step_name(name).ok_or_else(|| {
-                    LoweringError::native(format!("unsupported step.begin phase `{name}`"))
-                })?);
             }
             "player" => {
                 if player.is_some() {
@@ -789,6 +1145,129 @@ fn parse_step_begin_spec(
                     ));
                 }
                 player = Some(parse_source_attached_player(map)?);
+            }
+            "linked_entry_opponent_is_event_player" => {
+                if player.is_some() {
+                    return Err(LoweringError::native(
+                        "duplicate linked entry opponent clause on step.begin",
+                    ));
+                }
+                if !map_has_exact_keys(map, &["field", "op", "value"]) {
+                    return Err(LoweringError::native(
+                        "linked_entry_opponent_is_event_player clause has unexpected keys",
+                    ));
+                }
+                if exact_str(&map["op"], "linked_entry_opponent_is_event_player.op")?
+                    != "truthy"
+                {
+                    return Err(LoweringError::native(
+                        "linked_entry_opponent_is_event_player must use op `truthy`",
+                    ));
+                }
+                if !exact_bool(&map["value"], "linked_entry_opponent_is_event_player.value")? {
+                    return Err(LoweringError::native(
+                        "linked_entry_opponent_is_event_player.value must be literal `true`",
+                    ));
+                }
+                player = Some(StepBeginPlayerSpec::ChosenOpponent);
+            }
+            "no_current_monarch" => {
+                if intervening.is_some() {
+                    return Err(LoweringError::native(
+                        "step.begin carries multiple intervening condition clauses",
+                    ));
+                }
+                if !map_has_exact_keys(map, &["field", "op", "value"]) {
+                    return Err(LoweringError::native(
+                        "no_current_monarch clause has unexpected keys",
+                    ));
+                }
+                if exact_str(&map["op"], "no_current_monarch.op")? != "eq" {
+                    return Err(LoweringError::native(
+                        "no_current_monarch must use op `eq`",
+                    ));
+                }
+                if !exact_bool(&map["value"], "no_current_monarch.value")? {
+                    return Err(LoweringError::native(
+                        "no_current_monarch.value must be literal `true`",
+                    ));
+                }
+                intervening = Some(StepBeginInterveningSpec::NativePublic(
+                    PublicCondition::NoCurrentMonarch,
+                ));
+            }
+            "opposing_end_step_permanent_advantage_v1" => {
+                if intervening.is_some() {
+                    return Err(LoweringError::native(
+                        "step.begin carries multiple intervening condition clauses",
+                    ));
+                }
+                if !map_has_exact_keys(map, &["field", "op", "value"]) {
+                    return Err(LoweringError::native(
+                        "opposing_end_step_permanent_advantage_v1 clause has unexpected keys",
+                    ));
+                }
+                if exact_str(&map["op"], "opposing_end_step_permanent_advantage_v1.op")?
+                    != "eq"
+                {
+                    return Err(LoweringError::native(
+                        "opposing_end_step_permanent_advantage_v1 must use op `eq`",
+                    ));
+                }
+                let metric = exact_str(
+                    &map["value"],
+                    "opposing_end_step_permanent_advantage_v1.value",
+                )?;
+                let card_type = match metric {
+                    "creature_count" => CardType::Creature,
+                    "land_count" => CardType::Land,
+                    other => {
+                        return Err(LoweringError::native(format!(
+                            "unsupported opposing_end_step_permanent_advantage_v1 metric `{other}`"
+                        )));
+                    }
+                };
+                require_opponent_end_step = true;
+                intervening = Some(StepBeginInterveningSpec::NativePublic(
+                    PublicCondition::ActivePlayerControlsMoreOfTypeThanController { card_type },
+                ));
+            }
+            "source_annotation.chosen_faction" => {
+                if intervening.is_some() {
+                    return Err(LoweringError::native(
+                        "step.begin carries multiple intervening condition clauses",
+                    ));
+                }
+                if source != StepBeginSourceRoster::Battlefield {
+                    return Err(LoweringError::native(
+                        "source_annotation.chosen_faction requires active_zone `battlefield`",
+                    ));
+                }
+                if !map_has_exact_keys(map, &["field", "op", "value"]) {
+                    return Err(LoweringError::native(
+                        "source_annotation.chosen_faction clause has unexpected keys",
+                    ));
+                }
+                if exact_str(&map["op"], "source_annotation.chosen_faction.op")? != "eq" {
+                    return Err(LoweringError::native(
+                        "source_annotation.chosen_faction must use op `eq`",
+                    ));
+                }
+                let mode = match exact_str(
+                    &map["value"],
+                    "source_annotation.chosen_faction.value",
+                )? {
+                    "Khans" => SiegeMode::Khans,
+                    "Dragons" => SiegeMode::Dragons,
+                    other => {
+                        return Err(LoweringError::native(format!(
+                            "unsupported source_annotation.chosen_faction value `{other}`"
+                        )));
+                    }
+                };
+                intervening = Some(StepBeginInterveningSpec::NativePublic(
+                    PublicCondition::SourceSiegeModeEquals { mode },
+                ));
             }
             "fixed_public_state_condition" => {
                 if intervening.is_some() {
@@ -956,24 +1435,38 @@ fn parse_step_begin_spec(
         }
     }
 
-    let step = match (direct_step, saw_main, phase_step) {
-        (Some(step), false, None) => step,
-        (None, true, Some(step)) => step,
+    let (step, extra_steps) = match (direct_step, saw_main, phase_step, multi_phases) {
+        (Some(step), false, None, None) => (step, None),
+        (None, true, Some(step), None) => (step, None),
+        (None, true, None, Some(steps)) => (steps[0], Some(steps)),
         _ => return Ok(None),
     };
-    if only_first_postcombat_main && step != Step::PostcombatMain {
+    if only_first_postcombat_main && (step != Step::PostcombatMain || extra_steps.is_some()) {
         return Err(LoweringError::native(
             "later_than_second_main_phase requires step `postcombat_main`",
         ));
     }
 
     let player = player.unwrap_or(StepBeginPlayerSpec::Controller(PlayerRelation::Any));
+    if require_opponent_end_step
+        && (step != Step::End
+            || extra_steps.is_some()
+            || !matches!(
+                player,
+                StepBeginPlayerSpec::Controller(PlayerRelation::Opponent)
+            ))
+    {
+        return Err(LoweringError::native(
+            "opposing_end_step_permanent_advantage_v1 requires opponent end_step",
+        ));
+    }
     let intervening =
         intervening.map(|spec| promote_step_dependent_conditions(step, player, spec));
 
     Ok(Some(StepBeginSpec {
         source,
         step,
+        extra_steps,
         player,
         only_first_postcombat_main,
         limit,
@@ -1990,6 +2483,9 @@ fn parse_public_fact_spec(
             "controls_each_greatest_power_creature" if amount == 1 => {
                 Some(PublicCondition::ControlsEachGreatestPowerCreature)
             }
+            "controller_has_the_initiative" if amount == 1 => {
+                Some(PublicCondition::ControllerHasTheInitiative)
+            }
             _ => None,
         };
         if let Some(cond) = native {
@@ -2175,7 +2671,8 @@ fn collect_spec_gaps(spec: &StepBeginSpec, gaps: &mut Vec<StepBeginGap>) {
         StepBeginPlayerSpec::Controller(_)
         | StepBeginPlayerSpec::Owner
         | StepBeginPlayerSpec::AttachedPermanentController { .. }
-        | StepBeginPlayerSpec::AttachedPlayer => {}
+        | StepBeginPlayerSpec::AttachedPlayer
+        | StepBeginPlayerSpec::ChosenOpponent => {}
     }
     if let Some(intervening) = &spec.intervening {
         collect_intervening_gaps(intervening, gaps);
@@ -2384,13 +2881,20 @@ mod tests {
                     ),
                 );
                 let result = classify_step_begin_w8(ctx, &ab);
-                assert!(
-                    matches!(
-                        result,
-                        StepBeginClassification::PendingNativeExtension { .. }
-                    ),
-                    "expected PendingNativeExtension for fact={fact}, got {result:?}"
-                );
+                if param == Some("creature_count") {
+                    assert!(
+                        matches!(result, StepBeginClassification::Lowered(_)),
+                        "expected Lowered for fact={fact} ({param:?}), got {result:?}"
+                    );
+                } else {
+                    assert!(
+                        matches!(
+                            result,
+                            StepBeginClassification::PendingNativeExtension { .. }
+                        ),
+                        "expected PendingNativeExtension for fact={fact} ({param:?}), got {result:?}"
+                    );
+                }
             }
         });
     }
@@ -4397,7 +4901,7 @@ mod tests {
                 StepBeginClassification::PendingNativeExtension { .. }
             ));
 
-            // b) `controller_has_the_initiative` stays PendingNativeExtension (Imoen / Safana; pending w7_011)
+            // b) `controller_has_the_initiative` now lowers via PublicCondition::ControllerHasTheInitiative
             let initiative = make_ability(
                 "battlefield",
                 fpsc_wrap(
@@ -4417,8 +4921,343 @@ mod tests {
             );
             assert!(matches!(
                 classify_step_begin_w8(ctx, &initiative),
-                StepBeginClassification::PendingNativeExtension { .. }
+                StepBeginClassification::Lowered(_)
             ));
         });
     }
+
+    #[test]
+    fn lowers_w8_step_begin_env_initiative_monarch_advantage_sieges_rack_shrines() {
+        with_ctx(6, |ctx| {
+            // 1. controller_has_the_initiative (Imoen, Passageway Seer, Safana, Feywild Caretaker)
+            let initiative = make_ability(
+                "battlefield",
+                fpsc_wrap(
+                    "end_step",
+                    json!({"field": "player", "op": "eq", "value": "$source.controller"}),
+                    json!({
+                        "kind": "public_fact_at_least",
+                        "amount": 1,
+                        "counter_name": null,
+                        "fact": "controller_has_the_initiative",
+                        "fact_parameter": null,
+                        "predicate": null,
+                        "quantity": null,
+                        "schema_version": 4
+                    }),
+                ),
+            );
+            match classify_step_begin_w8(ctx, &initiative) {
+                StepBeginClassification::Lowered(AbilityKind::Triggered {
+                    event: TriggerEvent::Subscription(sub),
+                }) => {
+                    assert_eq!(
+                        sub.timing,
+                        Timing::Step {
+                            step: Step::End,
+                            player: StepPlayer::Controller(PlayerRelation::Controller),
+                            only_first_postcombat_main: false,
+                        }
+                    );
+                    assert_eq!(
+                        sub.intervening,
+                        Some(InterveningCondition::Public {
+                            condition: PublicCondition::ControllerHasTheInitiative,
+                        })
+                    );
+                }
+                other => panic!("expected Lowered ControllerHasTheInitiative, got {other:?}"),
+            }
+
+            // 2. no_current_monarch (M'Baku, Jabari Chieftain)
+            let mbaku = make_ability(
+                "battlefield",
+                json!({
+                    "all": [
+                        {"field": "player", "op": "eq", "value": "$source.controller"},
+                        {"field": "step", "op": "eq", "value": "end_step"},
+                        {"field": "no_current_monarch", "op": "eq", "value": true}
+                    ]
+                }),
+            );
+            match classify_step_begin_w8(ctx, &mbaku) {
+                StepBeginClassification::Lowered(AbilityKind::Triggered {
+                    event: TriggerEvent::Subscription(sub),
+                }) => {
+                    assert_eq!(
+                        sub.intervening,
+                        Some(InterveningCondition::Public {
+                            condition: PublicCondition::NoCurrentMonarch,
+                        })
+                    );
+                }
+                other => panic!("expected Lowered NoCurrentMonarch, got {other:?}"),
+            }
+
+            // 3. opposing_end_step_permanent_advantage_v1 (Keeper of the Accord)
+            for (metric, expected_type) in [
+                ("creature_count", CardType::Creature),
+                ("land_count", CardType::Land),
+            ] {
+                let keeper = make_ability(
+                    "battlefield",
+                    json!({
+                        "all": [
+                            {"field": "step", "op": "eq", "value": "end_step"},
+                            {"field": "player", "op": "ne", "value": "$source.controller"},
+                            {"field": "opposing_end_step_permanent_advantage_v1", "op": "eq", "value": metric}
+                        ]
+                    }),
+                );
+                match classify_step_begin_w8(ctx, &keeper) {
+                    StepBeginClassification::Lowered(AbilityKind::Triggered {
+                        event: TriggerEvent::Subscription(sub),
+                    }) => {
+                        assert_eq!(
+                            sub.timing,
+                            Timing::Step {
+                                step: Step::End,
+                                player: StepPlayer::Controller(PlayerRelation::Opponent),
+                                only_first_postcombat_main: false,
+                            }
+                        );
+                        assert_eq!(
+                            sub.intervening,
+                            Some(InterveningCondition::Public {
+                                condition: PublicCondition::ActivePlayerControlsMoreOfTypeThanController {
+                                    card_type: expected_type,
+                                },
+                            })
+                        );
+                    }
+                    other => panic!("expected Lowered Keeper ({metric}), got {other:?}"),
+                }
+            }
+            // Reject opposing_end_step_permanent_advantage_v1 on non-opponent or non-end_step
+            let bad_keeper = make_ability(
+                "battlefield",
+                json!({
+                    "all": [
+                        {"field": "step", "op": "eq", "value": "upkeep"},
+                        {"field": "player", "op": "ne", "value": "$source.controller"},
+                        {"field": "opposing_end_step_permanent_advantage_v1", "op": "eq", "value": "creature_count"}
+                    ]
+                }),
+            );
+            assert!(matches!(
+                classify_step_begin_w8(ctx, &bad_keeper),
+                StepBeginClassification::Rejected(_)
+            ));
+
+            // 4. linked_entry_opponent_is_event_player (The Rack, Black Vise)
+            let rack = make_ability(
+                "battlefield",
+                json!({
+                    "all": [
+                        {"field": "step", "op": "eq", "value": "upkeep"},
+                        {"field": "linked_entry_opponent_is_event_player", "op": "truthy", "value": true}
+                    ]
+                }),
+            );
+            match classify_step_begin_w8(ctx, &rack) {
+                StepBeginClassification::Lowered(AbilityKind::Triggered {
+                    event: TriggerEvent::Subscription(sub),
+                }) => {
+                    assert_eq!(
+                        sub.timing,
+                        Timing::Step {
+                            step: Step::Upkeep,
+                            player: StepPlayer::ChosenOpponent,
+                            only_first_postcombat_main: false,
+                        }
+                    );
+                }
+                other => panic!("expected Lowered ChosenOpponent, got {other:?}"),
+            }
+
+            // 5. source_annotation.chosen_faction (Citadel, Palace, Outpost Siege)
+            let citadel = make_ability(
+                "battlefield",
+                json!({
+                    "all": [
+                        {"field": "player", "op": "ne", "value": "$source.controller"},
+                        {"field": "step", "op": "eq", "value": "beginning_combat"},
+                        {"field": "source_annotation.chosen_faction", "op": "eq", "value": "Dragons"}
+                    ]
+                }),
+            );
+            match classify_step_begin_w8(ctx, &citadel) {
+                StepBeginClassification::Lowered(AbilityKind::Triggered {
+                    event: TriggerEvent::Subscription(sub),
+                }) => {
+                    assert_eq!(
+                        sub.intervening,
+                        Some(InterveningCondition::Public {
+                            condition: PublicCondition::SourceSiegeModeEquals {
+                                mode: SiegeMode::Dragons,
+                            },
+                        })
+                    );
+                }
+                other => panic!("expected Lowered Siege Dragons, got {other:?}"),
+            }
+            // Reject chosen_faction off-battlefield
+            let bad_siege = make_ability(
+                "graveyard",
+                json!({
+                    "all": [
+                        {"field": "player", "op": "eq", "value": "$source.owner"},
+                        {"field": "step", "op": "eq", "value": "upkeep"},
+                        {"field": "source_annotation.chosen_faction", "op": "eq", "value": "Khans"}
+                    ]
+                }),
+            );
+            assert!(matches!(
+                classify_step_begin_w8(ctx, &bad_siege),
+                StepBeginClassification::Rejected(_)
+            ));
+
+            // 6. Frontier Siege (step=main, phase in [precombat_main, postcombat_main])
+            let frontier = make_ability(
+                "battlefield",
+                json!({
+                    "all": [
+                        {"field": "player", "op": "eq", "value": "$source.controller"},
+                        {"field": "step", "op": "eq", "value": "main"},
+                        {"field": "phase", "op": "in", "value": ["precombat_main", "postcombat_main"]},
+                        {"field": "source_annotation.chosen_faction", "op": "eq", "value": "Khans"}
+                    ]
+                }),
+            );
+            match classify_step_begin_w8(ctx, &frontier) {
+                StepBeginClassification::Lowered(AbilityKind::Triggered {
+                    event: TriggerEvent::Subscriptions(subs),
+                }) => {
+                    assert_eq!(subs.len(), 2);
+                    assert_eq!(
+                        subs[0].timing,
+                        Timing::Step {
+                            step: Step::PrecombatMain,
+                            player: StepPlayer::Controller(PlayerRelation::Controller),
+                            only_first_postcombat_main: false,
+                        }
+                    );
+                    assert_eq!(
+                        subs[1].timing,
+                        Timing::Step {
+                            step: Step::PostcombatMain,
+                            player: StepPlayer::Controller(PlayerRelation::Controller),
+                            only_first_postcombat_main: false,
+                        }
+                    );
+                    for sub in &subs {
+                        assert_eq!(
+                            sub.intervening,
+                            Some(InterveningCondition::Public {
+                                condition: PublicCondition::SourceSiegeModeEquals {
+                                    mode: SiegeMode::Khans,
+                                },
+                            })
+                        );
+                    }
+                }
+                other => panic!("expected Lowered Frontier Siege multi-phase, got {other:?}"),
+            }
+
+            // 7. Shrines (event_subscriptions: step.begin upkeep + spell.cast color)
+            for (color_code, expected_color) in [
+                ("U", ManaColor::Blue),
+                ("W", ManaColor::White),
+                ("R", ManaColor::Red),
+            ] {
+                let shrine = make_ability(
+                    "battlefield",
+                    json!({
+                        "event_subscriptions": [
+                            {
+                                "event": "step.begin",
+                                "condition": {
+                                    "all": [
+                                        {"field": "player", "op": "eq", "value": "$source.controller"},
+                                        {"field": "step", "op": "eq", "value": "upkeep"}
+                                    ]
+                                }
+                            },
+                            {
+                                "event": "spell.cast",
+                                "condition": {
+                                    "all": [
+                                        {"field": "controller", "op": "eq", "value": "$source.controller"},
+                                        {"field": "colors", "op": "contains_any", "value": [color_code]}
+                                    ]
+                                }
+                            }
+                        ]
+                    }),
+                );
+                match classify_step_begin_w8(ctx, &shrine) {
+                    StepBeginClassification::Lowered(AbilityKind::Triggered {
+                        event: TriggerEvent::Subscriptions(subs),
+                    }) => {
+                        assert_eq!(subs.len(), 2);
+                        assert!(matches!(
+                            subs[0].timing,
+                            Timing::Step {
+                                step: Step::Upkeep,
+                                player: StepPlayer::Controller(PlayerRelation::Controller),
+                                only_first_postcombat_main: false,
+                            }
+                        ));
+                        match &subs[1].timing {
+                            Timing::SpellCast {
+                                subject: SubjectRelation::Any,
+                                predicate,
+                                ..
+                            } => {
+                                assert_eq!(predicate.zones, vec![Zone::Stack]);
+                                assert_eq!(
+                                    predicate.controller,
+                                    ControllerRelation::ContextController
+                                );
+                                assert_eq!(predicate.colors_any, vec![expected_color]);
+                            }
+                            other => panic!("expected SpellCast timing, got {other:?}"),
+                        }
+                    }
+                    other => panic!("expected Lowered Shrine ({color_code}), got {other:?}"),
+                }
+            }
+            // Reject malformed duplicate colors or unknown event in event_subscriptions
+            let bad_shrine = make_ability(
+                "battlefield",
+                json!({
+                    "event_subscriptions": [
+                        {
+                            "event": "step.begin",
+                            "condition": {
+                                "all": [
+                                    {"field": "player", "op": "eq", "value": "$source.controller"},
+                                    {"field": "step", "op": "eq", "value": "upkeep"}
+                                ]
+                            }
+                        },
+                        {
+                            "event": "spell.cast",
+                            "condition": {
+                                "all": [
+                                    {"field": "controller", "op": "eq", "value": "$source.controller"},
+                                    {"field": "colors", "op": "contains_any", "value": ["R", "R"]}
+                                ]
+                            }
+                        }
+                    ]
+                }),
+            );
+            assert!(matches!(
+                classify_step_begin_w8(ctx, &bad_shrine),
+                StepBeginClassification::Rejected(_)
+            ));
+        });
+    }
+
 }

@@ -163,6 +163,7 @@ pub(crate) enum DynamicScalarOrigin {
     PaidActivationCreatureStat,
     PublicTurnHistoryCount,
     CommittedCastSpellManaValue,
+    CommittedCastSpellXValue,
     PaidSacrificeManaValue,
     CastManaColorCount,
     EventObjectCharacteristic,
@@ -275,6 +276,7 @@ fn parse_scalar_effect_amount(
         "paid_activation_creature_stat" => DynamicScalarOrigin::PaidActivationCreatureStat,
         "public_turn_history_count" => DynamicScalarOrigin::PublicTurnHistoryCount,
         "committed_cast_spell_mana_value" => DynamicScalarOrigin::CommittedCastSpellManaValue,
+        "committed_cast_spell_x_value" => DynamicScalarOrigin::CommittedCastSpellXValue,
         "paid_sacrifice_mana_value" => DynamicScalarOrigin::PaidSacrificeManaValue,
         "cast_mana_color_count" => DynamicScalarOrigin::CastManaColorCount,
         "event_object_characteristic" => DynamicScalarOrigin::EventObjectCharacteristic,
@@ -306,6 +308,7 @@ fn parse_scalar_effect_amount(
         | (DynamicScalarOrigin::ControllerSpeed, 1)
         | (DynamicScalarOrigin::CastManaColorCount, 6)
         | (DynamicScalarOrigin::CommittedCastSpellManaValue, 8)
+        | (DynamicScalarOrigin::CommittedCastSpellXValue, 1)
         | (DynamicScalarOrigin::PaidSacrificeManaValue, 12)
         | (DynamicScalarOrigin::PaidActivationCreatureStat, 13) => has_exact_keys(map, SCALAR_KEYS),
         _ => {
@@ -393,6 +396,13 @@ fn parse_scalar_effect_amount(
                 return Err(LoweringError::native(format!(
                     "{origin_str} requires characteristic power or toughness"
                 )));
+            }
+        }
+        DynamicScalarOrigin::CommittedCastSpellXValue => {
+            if characteristic.is_some() || history_fact.is_some() {
+                return Err(LoweringError::native(
+                    "committed_cast_spell_x_value requires null characteristic and history_fact",
+                ));
             }
         }
         DynamicScalarOrigin::CommittedCastSpellManaValue
@@ -949,6 +959,7 @@ pub(crate) fn classify_and_lower_dynamic_counter_amount_with_target(
             DynamicScalarOrigin::SourceCharacteristic
             | DynamicScalarOrigin::CommittedEventAmount
             | DynamicScalarOrigin::CommittedCastSpellManaValue
+            | DynamicScalarOrigin::CommittedCastSpellXValue
             | DynamicScalarOrigin::PaidSacrificeManaValue
             | DynamicScalarOrigin::PaidActivationCreatureStat => {
                 let expr = lower_amount_with_bindings(raw, paid_slot, paid_addon, schema_version)?;

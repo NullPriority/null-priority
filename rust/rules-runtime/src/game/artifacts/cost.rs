@@ -38,6 +38,8 @@ impl CostSlotId {
     pub const NINJUTSU_RETURN: Self = Self(u16::MAX - 3);
     /// Reserved for CR 702.153 Casualty optional creature sacrifice payments.
     pub const CASUALTY_SACRIFICE: Self = Self(u16::MAX - 4);
+    /// Reserved for CR 602.2b / 701.9c random-discard activation cost payments.
+    pub const RANDOM_DISCARD: Self = Self(u16::MAX - 5);
 }
 
 /// Additional object operands only. The owning spell/activation still supplies
@@ -75,8 +77,13 @@ pub struct CostSpec {
     pub cast_mode_limit: Option<CastModeLimitSpec>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub replicate: Option<ReplicateCostSpec>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub paid_entry_copy: Option<PaidEntryCopyCostSpec>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub casualty: Vec<CasualtyCostSpec>,
+    /// Fixed number of cards discarded at random from the payer's hand (CR 602.2b / 701.9c).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub random_discard: u16,
 }
 
 /// Repeatable modal choice budget attached to a `CostSpec` (e.g., confluences / seasons).
@@ -406,6 +413,58 @@ impl ReplicateCostSpec {
             return Err(Error::new(
                 ErrorCode::InvalidArtifact,
                 "ReplicateCostSpec requires a non-empty instance_id",
+            ));
+        }
+        Ok(())
+    }
+}
+
+/// Keyword discriminator for CR 702.175 Offspring / CR 702.157 Squad.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PaidEntryCopyKeyword {
+    Offspring,
+    Squad,
+}
+
+impl PaidEntryCopyKeyword {
+    /// Maximum number of additional payments allowed per cast.
+    pub const fn max_repetitions(self) -> Option<u32> {
+        match self {
+            Self::Offspring => Some(1),
+            Self::Squad => None,
+        }
+    }
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Offspring => "offspring",
+            Self::Squad => "squad",
+        }
+    }
+}
+
+/// Optional Offspring (CR 702.175) or repeatable Squad (CR 702.157) additional
+/// mana cost attached to a `CostSpec`. Points to the matching `RepeatableAddon`
+/// slot in `CostSpec::addons` that prices and records the declared count.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct PaidEntryCopyCostSpec {
+    pub instance_id: String,
+    pub keyword: PaidEntryCopyKeyword,
+    pub slot: CostSlotId,
+}
+
+impl PaidEntryCopyCostSpec {
+    pub const fn requires_v6(&self) -> bool {
+        true
+    }
+
+    pub fn validate(&self) -> Result<(), Error> {
+        if self.instance_id.trim().is_empty() {
+            return Err(Error::new(
+                ErrorCode::InvalidArtifact,
+                "PaidEntryCopyCostSpec requires a non-empty instance_id",
             ));
         }
         Ok(())
@@ -1605,6 +1664,10 @@ impl CostSpec {
         self.replicate.is_some()
     }
 
+    pub fn has_paid_entry_copy(&self) -> bool {
+        self.paid_entry_copy.is_some()
+    }
+
     pub fn has_casualty(&self) -> bool {
         !self.casualty.is_empty()
     }
@@ -1670,6 +1733,7 @@ impl CostSpec {
             || self.bargain.is_some()
             || self.cast_mode_limit.is_some()
             || self.replicate.is_some()
+            || self.paid_entry_copy.is_some()
             || !self.casualty.is_empty();
         let modal_pricing_count = usize::from(self.repeatable_modes.is_some())
             + usize::from(self.mode_mana_prices.is_some())
@@ -1678,11 +1742,27 @@ impl CostSpec {
             + usize::from(self.cast_mode_limit.is_some());
         let is_empty = self.objects.is_empty()
             && self.x_units == 0
+            && self.random_discard == 0
             && self.kicker.is_none()
             && self.addons.is_empty()
             && self.payment_modifiers.is_empty()
             && !has_extended_mana
             && !has_spell_only_modal_or_gift;
+        if self.random_discard > 0
+            && (!activation
+                || !self.objects.is_empty()
+                || self.x_units > 0
+                || self.kicker.is_some()
+                || !self.addons.is_empty()
+                || !self.payment_modifiers.is_empty()
+                || has_extended_mana
+                || has_spell_only_modal_or_gift)
+        {
+            return Err(Error::new(
+                ErrorCode::UnsupportedCapability,
+                "Random discard cost requires a standalone schema-v6 activation",
+            ));
+        }
         let alternative_count = self
             .objects
             .iter()
@@ -1775,6 +1855,19 @@ impl CostSpec {
                 ));
             }
         }
+        if let Some(paid_entry_copy) = &self.paid_entry_copy {
+            paid_entry_copy.validate()?;
+            if !self
+                .addons
+                .iter()
+                .any(|addon| addon.slot == paid_entry_copy.slot)
+            {
+                return Err(Error::new(
+                    ErrorCode::InvalidArtifact,
+                    "PaidEntryCopyCostSpec slot must reference an authored RepeatableAddon",
+                ));
+            }
+        }
         let mut seen_casualty_ids = BTreeSet::new();
         for casualty in &self.casualty {
             casualty.validate()?;
@@ -1833,7 +1926,12 @@ impl CostSpec {
                 .replicate
                 .as_ref()
                 .is_some_and(ReplicateCostSpec::requires_v6)
+            || self
+                .paid_entry_copy
+                .as_ref()
+                .is_some_and(PaidEntryCopyCostSpec::requires_v6)
             || self.casualty.iter().any(CasualtyCostSpec::requires_v6)
+            || self.random_discard > 0
             || self.objects.iter().any(ObjectCost::requires_v6)
     }
 
@@ -2108,6 +2206,15 @@ impl CostDeclaration {
             return Err(Error::new(
                 ErrorCode::InvalidSelection,
                 "Additional price choices do not bind the exact object cost slots",
+            ));
+        }
+        if let Some(pec) = cost.and_then(|spec| spec.paid_entry_copy.as_ref())
+            && let Some(max) = pec.keyword.max_repetitions()
+            && self.repetitions(pec.slot).is_some_and(|count| count > max)
+        {
+            return Err(Error::new(
+                ErrorCode::InvalidSelection,
+                "Offspring additional cost may be paid at most once",
             ));
         }
         if let Some(bargain_obj) = self.bargain_sacrifice {
@@ -2513,7 +2620,8 @@ impl PaidCostReceipt {
                     ) || matches!(
                         spec_object,
                         Some(ObjectCost::Selected { term })
-                            if term.access == PayerAccess::OwnGraveyard
+                            if (term.access == PayerAccess::OwnGraveyard
+                                || term.operation == SelectedOperation::Tap)
                                 && term.source_relation == SourceRelation::Another
                     ) || (spec_object.is_none()
                         && self.declaration.cast_method == CastMethod::Escape);
@@ -2770,6 +2878,57 @@ mod tests {
             ..escape_decl(vec![])
         };
         assert!(with_perm.validate_for(None).is_err());
+    }
+
+    #[test]
+    fn station_tap_other_receipt_forbids_source() {
+        let station_spec = CostSpec {
+            objects: vec![ObjectCost::Selected {
+                term: SelectedCost::tap_other(Some(ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    types_any: vec![CardType::Creature],
+                    ..ObjectPredicate::default()
+                })),
+            }],
+            ..CostSpec::default()
+        };
+        assert!(station_spec.validate_for_activation().is_ok());
+
+        let make_receipt = |tapped_obj: ObjectRef| {
+            let decl = CostDeclaration {
+                objects: vec![ObjectCostChoice {
+                    slot: CostSlotId(0),
+                    occurrence: 0,
+                    object: tapped_obj,
+                }],
+                ..CostDeclaration::default()
+            };
+            PaidCostReceipt {
+                payer: SeatId(0),
+                announced_source: obj(5),
+                ability: "rammer:station".into(),
+                declaration: decl,
+                mana_spent: [0; 6],
+                spent_sources: Vec::new(),
+                default_destination: None,
+                intrinsic_counter_prohibition: false,
+                objects: vec![PaidObjectCost {
+                    slot: CostSlotId(0),
+                    occurrence: 0,
+                    object: tapped_obj,
+                    departure_event: EventId(1),
+                    tap_paid: true,
+                }],
+                source_damage: None,
+                source_payment: None,
+                counter: None,
+                activation_price: None,
+                granted_play: None,
+            }
+        };
+
+        assert!(make_receipt(obj(10)).validate_for(Some(&station_spec)).is_ok());
+        assert!(make_receipt(obj(5)).validate_for(Some(&station_spec)).is_err());
     }
 
     #[test]
@@ -4352,6 +4511,80 @@ mod tests {
     }
 
     #[test]
+    fn paid_entry_copy_spec_validates_offspring_and_squad_caps() {
+        let make_spec = |keyword: PaidEntryCopyKeyword| CostSpec {
+            addons: vec![RepeatableAddon {
+                slot: CostSlotId(0),
+                mana: ManaCost {
+                    generic: 1,
+                    colored: [0, 0, 0, 1, 0, 0],
+                },
+            }],
+            paid_entry_copy: Some(PaidEntryCopyCostSpec {
+                instance_id: "front:n1".into(),
+                keyword,
+                slot: CostSlotId(0),
+            }),
+            ..CostSpec::default()
+        };
+        let offspring = make_spec(PaidEntryCopyKeyword::Offspring);
+        assert!(offspring.has_paid_entry_copy());
+        assert!(offspring.requires_v6());
+        assert!(offspring.validate().is_ok());
+        assert!(offspring.validate_for_activation().is_err());
+        let rt: CostSpec =
+            serde_json::from_str(&serde_json::to_string(&offspring).unwrap()).unwrap();
+        assert_eq!(rt, offspring);
+
+        let decl = |repetitions: u32| CostDeclaration {
+            addons: vec![DeclaredAddon {
+                slot: CostSlotId(0),
+                repetitions,
+            }],
+            ..CostDeclaration::default()
+        };
+        assert!(decl(0).validate_for(Some(&offspring)).is_ok());
+        assert!(decl(1).validate_for(Some(&offspring)).is_ok());
+        assert!(decl(2).validate_for(Some(&offspring)).is_err());
+
+        let squad = make_spec(PaidEntryCopyKeyword::Squad);
+        assert!(squad.validate().is_ok());
+        assert!(decl(0).validate_for(Some(&squad)).is_ok());
+        assert!(decl(1).validate_for(Some(&squad)).is_ok());
+        assert!(decl(3).validate_for(Some(&squad)).is_ok());
+
+        let orphan = CostSpec {
+            paid_entry_copy: Some(PaidEntryCopyCostSpec {
+                instance_id: "front:n1".into(),
+                keyword: PaidEntryCopyKeyword::Squad,
+                slot: CostSlotId(0),
+            }),
+            ..CostSpec::default()
+        };
+        assert!(orphan.validate().is_err());
+
+        let blank_id = CostSpec {
+            addons: vec![RepeatableAddon {
+                slot: CostSlotId(0),
+                mana: ManaCost {
+                    generic: 2,
+                    colored: [0; 6],
+                },
+            }],
+            paid_entry_copy: Some(PaidEntryCopyCostSpec {
+                instance_id: "   ".into(),
+                keyword: PaidEntryCopyKeyword::Offspring,
+                slot: CostSlotId(0),
+            }),
+            ..CostSpec::default()
+        };
+        assert!(blank_id.validate().is_err());
+
+        let legacy: CostSpec = serde_json::from_str(r#"{"x_units":1}"#).unwrap();
+        assert!(legacy.paid_entry_copy.is_none());
+    }
+
+    #[test]
     fn casualty_cost_spec_and_declaration_validate_roundtrip_and_disjointness() {
         let obj = |id: u64| ObjectRef {
             id: crate::game::state::ObjectId(id),
@@ -4460,5 +4693,38 @@ mod tests {
             ..CostDeclaration::default()
         };
         assert!(reused_creature.validate_for(Some(&casualty_spec)).is_err());
+    }
+
+    #[test]
+    fn random_discard_cost_spec_validates_for_activation_and_roundtrips() {
+        let spec = CostSpec {
+            random_discard: 2,
+            ..CostSpec::default()
+        };
+        assert!(spec.requires_v6());
+        assert!(spec.validate_for_activation().is_ok());
+        assert!(spec.validate().is_err());
+
+        let encoded = serde_json::to_string(&spec).unwrap();
+        assert!(encoded.contains("\"random_discard\":2"));
+        let decoded: CostSpec = serde_json::from_str(&encoded).unwrap();
+        assert_eq!(decoded, spec);
+
+        let legacy: CostSpec = serde_json::from_str(r#"{"x_units":1}"#).unwrap();
+        assert_eq!(legacy.random_discard, 0);
+
+        let with_x = CostSpec {
+            x_units: 1,
+            random_discard: 1,
+            ..CostSpec::default()
+        };
+        assert!(with_x.validate_for_activation().is_err());
+
+        let with_object = CostSpec {
+            objects: vec![ObjectCost::Discard],
+            random_discard: 1,
+            ..CostSpec::default()
+        };
+        assert!(with_object.validate_for_activation().is_err());
     }
 }

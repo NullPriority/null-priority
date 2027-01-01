@@ -401,6 +401,10 @@ pub enum GrantedAbility {
         ability_id: AbilityId,
         event: String,
         label: String,
+        /// Embedded executable trigger definition for resolving-spell grants
+        /// (CR 603.7 / 611.2 / 613.1f). Kept `None` for legacy/static-label grants.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        body: Option<Box<super::AbilityDefinition>>,
     },
     /// "This creature crews Vehicles [and saddles Mounts] as though its power were N greater"
     /// (CR 702.122 / CR 702.171).
@@ -445,6 +449,7 @@ impl GrantedAbility {
                 ability_id,
                 event,
                 label,
+                body,
             } => {
                 if ability_id.trim().is_empty() || ability_id != ability_id.trim() {
                     return Err(invalid(
@@ -460,6 +465,23 @@ impl GrantedAbility {
                     return Err(invalid(
                         "granted triggered ability requires a canonical label",
                     ));
+                }
+                if let Some(def) = body.as_deref() {
+                    if def.id != *ability_id {
+                        return Err(invalid(
+                            "granted triggered ability body id must match ability_id",
+                        ));
+                    }
+                    if !matches!(def.kind, super::AbilityKind::Triggered { .. }) {
+                        return Err(invalid(
+                            "granted triggered ability body must be a triggered ability",
+                        ));
+                    }
+                    if def.instructions.is_empty() && def.modes.is_empty() {
+                        return Err(invalid(
+                            "granted triggered ability body must not be empty",
+                        ));
+                    }
                 }
                 Ok(())
             }
@@ -1685,9 +1707,75 @@ mod tests {
             ability_id: "trigger:front:n2:granted".into(),
             event: "damage.dealt.self".into(),
             label: "Whenever this creature deals combat damage to a player, draw a card.".into(),
+            body: None,
         };
         assert!(valid.requires_v6());
         assert!(valid.validate().is_ok());
+
+        let embedded_def = super::super::AbilityDefinition {
+            id: "trigger:front:n2:granted".into(),
+            kind: super::super::AbilityKind::Triggered {
+                event: super::super::TriggerEvent::SelfEnteredBattlefield,
+            },
+            targets: Vec::new(),
+            instructions: vec![super::super::Operation::Draw { amount: 1 }],
+            costs: None,
+            modes: Vec::new(),
+            mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
+            target_groups: Vec::new(),
+        };
+        let valid_with_body = GrantedAbility::Triggered {
+            ability_id: "trigger:front:n2:granted".into(),
+            event: "damage.dealt.self".into(),
+            label: "Whenever this creature deals combat damage to a player, draw a card.".into(),
+            body: Some(Box::new(embedded_def.clone())),
+        };
+        assert!(valid_with_body.validate().is_ok());
+        let body_json = serde_json::to_string(&valid_with_body).expect("serialize body");
+        assert!(body_json.contains("\"body\""));
+        let body_back: GrantedAbility =
+            serde_json::from_str(&body_json).expect("deserialize body");
+        assert_eq!(body_back, valid_with_body);
+
+        let mut wrong_id = embedded_def.clone();
+        wrong_id.id = "trigger:front:other".into();
+        assert!(
+            GrantedAbility::Triggered {
+                ability_id: "trigger:front:n2:granted".into(),
+                event: "damage.dealt.self".into(),
+                label: "Draw a card.".into(),
+                body: Some(Box::new(wrong_id)),
+            }
+            .validate()
+            .is_err()
+        );
+        let mut wrong_kind = embedded_def.clone();
+        wrong_kind.kind = super::super::AbilityKind::Spell;
+        assert!(
+            GrantedAbility::Triggered {
+                ability_id: "trigger:front:n2:granted".into(),
+                event: "damage.dealt.self".into(),
+                label: "Draw a card.".into(),
+                body: Some(Box::new(wrong_kind)),
+            }
+            .validate()
+            .is_err()
+        );
+        let mut empty_body = embedded_def;
+        empty_body.instructions.clear();
+        assert!(
+            GrantedAbility::Triggered {
+                ability_id: "trigger:front:n2:granted".into(),
+                event: "damage.dealt.self".into(),
+                label: "Draw a card.".into(),
+                body: Some(Box::new(empty_body)),
+            }
+            .validate()
+            .is_err()
+        );
 
         let json = serde_json::to_string(&valid).expect("serialize granted triggered ability");
         let back: GrantedAbility =
@@ -1734,26 +1822,31 @@ mod tests {
                 ability_id: " ".into(),
                 event: "damage.dealt.self".into(),
                 label: "Draw a card.".into(),
+                body: None,
             },
             GrantedAbility::Triggered {
                 ability_id: " trigger:front:n2:granted".into(),
                 event: "damage.dealt.self".into(),
                 label: "Draw a card.".into(),
+                body: None,
             },
             GrantedAbility::Triggered {
                 ability_id: "trigger:front:n2:granted".into(),
                 event: "".into(),
                 label: "Draw a card.".into(),
+                body: None,
             },
             GrantedAbility::Triggered {
                 ability_id: "trigger:front:n2:granted".into(),
                 event: "damage.dealt.self ".into(),
                 label: "Draw a card.".into(),
+                body: None,
             },
             GrantedAbility::Triggered {
                 ability_id: "trigger:front:n2:granted".into(),
                 event: "damage.dealt.self".into(),
                 label: "  Draw a card.".into(),
+                body: None,
             },
         ] {
             assert!(invalid_case.validate().is_err());

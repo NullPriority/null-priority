@@ -15,7 +15,7 @@ use crate::game::artifacts::action_targets::TargetGroupId;
 use crate::game::artifacts::cost::CostSlotId;
 use crate::game::artifacts::{Catalog, ManaColor, ManaCost, Operation, RecipientRef};
 use crate::game::events::{
-    DepartureCause, DepartureDemand, EventId, PaidDepartureKind, ZoneProposal, can_pay_life,
+    DepartureCause, DepartureDemand, EventId, PaidDepartureKind, ZoneProposal, can_pay_life_with_catalog,
     damage_source_for_object, departure, move_zones_for_cost, pay_life_with_event,
     publish_effect_discard,
 };
@@ -746,7 +746,7 @@ pub(crate) fn ward_payment_slots(
             })
         }
         WardPaymentCost::PayLife { amount } => {
-            let payable = can_pay_life(state, request.payer, amount).map_err(Error::from)?;
+            let payable = can_pay_life_with_catalog(state, catalog, request.payer, amount).map_err(Error::from)?;
             Ok(vec![ward_answer_slot(payable)])
         }
         WardPaymentCost::Discard { count } => {
@@ -822,7 +822,7 @@ pub(crate) fn ward_payment_quote(
                     prefix,
                     "Ward life payment does not accept extra choices",
                 )?;
-                if !can_pay_life(state, request.payer, amount).map_err(Error::from)? {
+                if !can_pay_life_with_catalog(state, catalog, request.payer, amount).map_err(Error::from)? {
                     return Err(invalid("Insufficient life to pay the Ward cost"));
                 }
                 Ok(PaymentQuote {
@@ -948,7 +948,7 @@ pub(crate) fn commit_ward_payment(
                     selection,
                     "Ward life payment does not accept extra choices",
                 )?;
-                if !can_pay_life(state, request.payer, amount).map_err(Error::from)? {
+                if !can_pay_life_with_catalog(state, catalog, request.payer, amount).map_err(Error::from)? {
                     return Err(invalid("Insufficient life to pay the Ward cost"));
                 }
                 let source = damage_source_for_object(state, catalog, request.ward_source)

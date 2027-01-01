@@ -1627,6 +1627,7 @@ pub(crate) fn lower_token_granted_triggered(
             ability_id,
             event,
             label,
+            ..
         } => (ability_id, event, label),
         _ => unreachable!("lower_granted_triggered_fragment only returns Triggered"),
     };

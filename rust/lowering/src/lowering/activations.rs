@@ -37,7 +37,7 @@ use self::mana::{SELECTED_COST_V3, STORAGE_SPLIT, is_skip_actor_untap_fixed_resu
 use self::mana_potential::{LAND_PLAY_OUTPUT, LAND_POTENTIAL, lower_land_play_mana, lower_land_potential_mana};
 use self::pricing::{compact_cost_schema_matches, is_verified_gain_life_builtin_key, price_options};
 use self::requirements::{activation_limit_value, checked_boast_descriptor, checked_life_payment, checked_power_up_descriptor, lower_activation_conditions, lower_legendary_creature_reduction, lower_local_mana_adjustment, loyalty_activation, push_activation_limit, source_counter_cost};
-use self::selected_costs::{basic_land_subtype_pair, is_fixed_basic_land_search, is_mana_tap_or_sacrifice_supplemental, selected_object_payment};
+use self::selected_costs::{basic_land_subtype_pair, is_fixed_basic_land_search, is_mana_tap_or_sacrifice_supplemental, is_station_object_cost, selected_object_payment};
 use self::zone_returns::{is_aura_self_bounce_return, own_graveyard_return, parse_pending_announced_x_activation_cost, parse_pending_energy_activation_cost};
 
 fn parse_wave5a_public_activation_timing(
@@ -117,7 +117,68 @@ pub fn lower_object_costs(
             "selected activation costs require the unique pinned catalog",
         ));
     }
-    selected_object_payment(ability, catalogs[0].get("choices"), ctx.schema_version)
+    let selected = selected_object_payment(ability, catalogs[0].get("choices"), ctx.schema_version)?;
+    let random_discard = parse_random_discard_payment(ctx, ability, catalogs[0])?;
+    if random_discard > 0 {
+        if selected.is_some()
+            || catalogs[0].get("zones") != Some(&json!(["battlefield"]))
+            || catalogs[0].get("mana_ability") == Some(&json!(true))
+            || catalogs[0].get("sorcery_speed") == Some(&json!(true))
+        {
+            return Err(LoweringError::native(
+                "random_discard_payment requires a battlefield stack activation without conflicting sibling costs",
+            ));
+        }
+        let cost_spec = CostSpec {
+            random_discard,
+            ..Default::default()
+        };
+        cost_spec
+            .validate_for_activation()
+            .map_err(|err| LoweringError::native(err.to_string()))?;
+        return Ok(Some(cost_spec));
+    }
+    Ok(selected)
+}
+
+fn parse_random_discard_payment(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+    raw: &Map<String, Value>,
+) -> LoweringResult<u16> {
+    let Some(value) = raw.get("random_discard_payment").filter(|v| !v.is_null()) else {
+        return Ok(0);
+    };
+    let count_u64 = value.as_u64().ok_or_else(|| {
+        LoweringError::native("random_discard_payment must be a nonnegative integer")
+    })?;
+    if count_u64 == 0 {
+        return Ok(0);
+    }
+    if ctx.schema_version < 6 {
+        return Err(LoweringError::native(
+            "random_discard_payment requires schema-v6",
+        ));
+    }
+    let count = u16::try_from(count_u64).map_err(|_| {
+        LoweringError::native("random_discard_payment exceeds u16 range")
+    })?;
+    let schema_val = ability
+        .cost_schema
+        .as_ref()
+        .and_then(|schema| schema.get("random_discard_payment"))
+        .filter(|v| !v.is_null())
+        .ok_or_else(|| {
+            LoweringError::native(
+                "random_discard_payment requires matching cost_schema declaration",
+            )
+        })?;
+    if schema_val.as_u64() != Some(count_u64) {
+        return Err(LoweringError::native(
+            "random_discard_payment differs from its declared cost_schema",
+        ));
+    }
+    Ok(count)
 }
 
 /// Lower a checked activation into `artifacts::AbilityKind::Activated`.
@@ -297,6 +358,14 @@ pub fn lower_activation(
         return Ok(Some(AbilityKind::Activated { activation }));
     }
 
+    // Catalog-wrapped Saddle activation (schema-v6, CR 702.171a).
+    if authorities.is_empty() && raw.get("saddle_threshold").is_some_and(|v| !v.is_null()) {
+        let activation = selected_costs::saddle::lower_saddle_activation(
+            ctx, ability, raw, &meta, mana, catalog,
+        )?;
+        return Ok(Some(AbilityKind::Activated { activation }));
+    }
+
     // Catalog-wrapped Level up activation (schema-v6, `CounterKind::Level`).
     if ctx.schema_version >= 6
         && authorities.len() == 1
@@ -396,6 +465,7 @@ pub fn lower_activation(
     let mut access = ActivationAccess::BattlefieldController;
     let mut supplemental: Option<CostSpec> = None;
     let mut announced_x_symbols: u16 = 0;
+    let mut random_discard: u16 = 0;
     let mut chosen_output: Option<ManaOutput> = None;
     let mut w8_mana_activation: Option<ActivationSpec> = None;
     let mut requirements = ActivationRequirements::default();
@@ -479,6 +549,40 @@ pub fn lower_activation(
                 "announced_x_symbols".into(),
                 raw["announced_x_symbols"].clone(),
             );
+        }
+
+        if raw
+            .get("random_discard_payment")
+            .is_some_and(|v| !v.is_null() && v != &json!(0))
+        {
+            let rd = parse_random_discard_payment(ctx, ability, raw)?;
+            if rd > 0 {
+                if graveyard
+                    || flags.mana_ability
+                    || flags.sorcery_speed
+                    || untap_source
+                    || loyalty_delta.is_some()
+                    || energy_payment > 0
+                    || supplemental.is_some()
+                {
+                    return Err(LoweringError::native(
+                        "random_discard_payment requires a battlefield stack activation without conflicting sibling costs",
+                    ));
+                }
+                let cost_spec = CostSpec {
+                    random_discard: rd,
+                    ..Default::default()
+                };
+                cost_spec
+                    .validate_for_activation()
+                    .map_err(|err| LoweringError::native(err.to_string()))?;
+                random_discard = rd;
+                supplemental = Some(cost_spec);
+                expected.insert(
+                    "random_discard_payment".into(),
+                    raw["random_discard_payment"].clone(),
+                );
+            }
         }
 
         if let Some(raw_reduction) = raw
@@ -910,6 +1014,11 @@ pub fn lower_activation(
             obj.insert("announced_x_symbols".into(), json!(announced_x_symbols));
         }
     }
+    if random_discard > 0 {
+        if let Some(obj) = expected_cost.as_object_mut() {
+            obj.insert("random_discard_payment".into(), json!(random_discard));
+        }
+    }
     if energy_payment > 0 {
         if let Some(obj) = expected_cost.as_object_mut() {
             obj.insert("energy_payment".into(), json!(energy_payment));
@@ -1267,7 +1376,27 @@ pub fn lower_activation(
         && raw.get("uncompiled_costs") == Some(&json!([]))
         && raw.get("choices") == Some(&json!([]));
 
-    if (ability.handlers.len() != 1 && !aura_self_bounce)
+    let station_costs_clear = flags.sorcery_speed
+        && !flags.mana_ability
+        && !flags.tap_source
+        && !flags.sacrifice_source
+        && !exile_source
+        && !untap_source
+        && life_payment == 0
+        && energy_payment == 0
+        && loyalty_delta.is_none()
+        && !mana_is_nonzero(mana)
+        && requirements.is_empty();
+    let verified_station = station_costs_clear
+        && is_verified_station_activation(
+            ctx,
+            ability,
+            &authorities,
+            &meta,
+            supplemental.as_ref(),
+        );
+
+    if (ability.handlers.len() != 1 && !aura_self_bounce && !verified_station)
         || raw.get("fixed_mana_outputs") != Some(&json!([]))
         || raw.get("color_set_mana_output") != Some(&Value::Null)
         || (!has_paid_price && !allow_zero_mana_stack)
@@ -1297,6 +1426,42 @@ pub fn lower_activation(
         supplemental.as_ref(),
     )
     .map(Some)
+}
+
+fn is_verified_station_activation(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+    authorities: &[&Value],
+    meta: &SourceMeta,
+    supplemental: Option<&CostSpec>,
+) -> bool {
+    if ctx.schema_version < 6
+        || !ability.has_capability(crate::lowering::battles_vehicles::STATION_CAPABILITY)
+        || ability.effects.len() != 1
+        || crate::lowering::battles_vehicles::validate_station_op(&ability.effects[0]).is_err()
+        || !supplemental.is_some_and(is_station_object_cost)
+        || authorities.len() != 1
+    {
+        return false;
+    }
+    let Some(auth) = authorities[0].as_object() else {
+        return false;
+    };
+    if auth.len() != 4
+        || auth.get("handler_id").and_then(Value::as_str)
+            != Some(crate::lowering::battles_vehicles::STATION_HANDLER_ID)
+        || auth.get("schema_version").and_then(Value::as_u64) != Some(1)
+        || auth.get("event").and_then(Value::as_str) != Some("activate")
+    {
+        return false;
+    }
+    let Some(body) = auth.get("ability").and_then(Value::as_object) else {
+        return false;
+    };
+    body.len() == 3
+        && body.get("ability_id").and_then(Value::as_str) == Some(meta.ability_id.as_str())
+        && body.get("line_index").and_then(Value::as_u64) == Some(u64::from(meta.line_index))
+        && body.get("oracle_line").and_then(Value::as_str) == Some(meta.oracle_line.as_str())
 }
 
 /// Return the canonical target and effect payload for an admitted Equip or Reconfigure activation.
@@ -1753,5 +1918,38 @@ mod zero_mana_tests {
         let v6 = LoweringContext::new(&rec, &prog, 6);
         assert!(parse_activation_permission_rule(&v6, &prog.abilities[0]).is_err());
         assert!(parse_activation_permission_rule(&v6, &prog.abilities[1]).is_err());
+    }
+
+    #[test]
+    fn random_discard_payment_lowers_on_v6_and_rejects_v5_and_mismatch() {
+        let eff = vec![json!({"op": "life", "player": "$controller", "delta": 1})];
+        let mut ab = zero_mana_ability("Discard two cards at random", eff);
+        if let Some(payload) = ab.handlers[0].get_mut("ability").and_then(Value::as_object_mut) {
+            payload.insert("random_discard_payment".into(), json!(2));
+        }
+        if let Some(schema) = ab.cost_schema.as_mut().and_then(Value::as_object_mut) {
+            schema.insert("random_discard_payment".into(), json!(2));
+        }
+        let (rec, prog) = make_ctx(vec![ab.clone()]);
+        let v6 = LoweringContext::new(&rec, &prog, 6);
+        let v5 = LoweringContext::new(&rec, &prog, 5);
+
+        assert!(lower_activation(&v6, &prog.abilities[0]).expect("v6 lower").is_some());
+        let costs = lower_object_costs(&v6, &prog.abilities[0])
+            .expect("v6 costs")
+            .expect("some CostSpec");
+        assert_eq!(costs.random_discard, 2);
+
+        assert!(lower_activation(&v5, &prog.abilities[0]).is_err());
+        assert!(lower_object_costs(&v5, &prog.abilities[0]).is_err());
+
+        let mut mismatch = ab;
+        if let Some(schema) = mismatch.cost_schema.as_mut().and_then(Value::as_object_mut) {
+            schema.insert("random_discard_payment".into(), json!(1));
+        }
+        let (m_rec, m_prog) = make_ctx(vec![mismatch]);
+        let m_v6 = LoweringContext::new(&m_rec, &m_prog, 6);
+        assert!(lower_activation(&m_v6, &m_prog.abilities[0]).is_err());
+        assert!(lower_object_costs(&m_v6, &m_prog.abilities[0]).is_err());
     }
 }

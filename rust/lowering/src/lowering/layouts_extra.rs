@@ -136,6 +136,7 @@ pub const HANDLER_FIXED_CAST_LIFECYCLE: &str = "casting.lifecycle.fixed-public.v
 pub const HANDLER_FUSE: &str = "ability.static.fuse.v1";
 pub const HANDLER_PREPARED_ENTRY: &str = "replacement.zone.prepared-entry.v1";
 pub const HANDLER_CLASS_LEVEL_ACTIVATION: &str = "ability.activated.class-level.v1";
+const HANDLER_ACTIVATION_CATALOG: &str = "activation.catalog.pinned.v1";
 pub const HANDLER_COMPONENT_SCOPE: &str = "ability.static.component-scope.v1";
 pub const HANDLER_PROTOTYPE: &str = "ability.static.prototype.v1";
 pub const HANDLER_MUTATE: &str = "ability.static.mutate.v1";
@@ -404,10 +405,10 @@ pub fn lower_extra_layout_ability(
                 )));
             }
             if ability.event == EVENT_CLASS_LEVEL_CHANGED_SELF {
-                let level = validate_class_level_change_trigger(ctx, ability)?;
-                return Err(LoweringError::native(format!(
-                    "Class level {level} trigger (TriggerEvent::SelfClassLevelChanged exists in artifacts) requires runtime event matching in events/occurrences.rs"
-                )));
+                let _level = validate_class_level_change_trigger(ctx, ability)?;
+                // Defer to `triggers::lower_trigger` so `mod.rs` packages the full
+                // executable triggered ability (targets + effects + `TriggerEvent::SelfClassLevelChanged`).
+                return Ok(None);
             }
             Ok(None)
         }
@@ -1471,9 +1472,9 @@ pub fn validate_class_level_activation(
             "class-level activation must have event \"activate\" and active_zone \"battlefield\"",
         ));
     }
-    if ability.target_schema.is_some() || ability.cost_schema.is_some() {
+    if matches!(ability.target_schema.as_ref(), Some(v) if !v.is_null()) {
         return Err(LoweringError::native(
-            "class-level activation cannot carry target_schema or cost_schema",
+            "class-level activation cannot carry target_schema",
         ));
     }
     if !ability.has_capability(CAP_CLASS_LIFECYCLE) {
@@ -1542,7 +1543,8 @@ pub fn validate_class_level_activation(
             "class-level activation handler",
         )?
     };
-    let (_line_index, _oracle_line) = validate_ab_id_and_line(obj, "class-level activation")?;
+    let (line_index, oracle_line) = validate_ab_id_and_line(obj, "class-level activation")?;
+    let ability_id = exact_str(&obj["ability_id"], "class-level activation.ability_id")?;
     let level_u64 = exact_u64(&obj["level"], "class-level activation.level")?;
     if level_u64 != 2 && level_u64 != 3 {
         return Err(LoweringError::native(format!(
@@ -1557,6 +1559,38 @@ pub fn validate_class_level_activation(
         return Err(LoweringError::native(format!(
             "class-level activation cost_text {cost_text:?} does not match mana_cost vector"
         )));
+    }
+    if let Some(cost_schema) = ability.cost_schema.as_ref().filter(|v| !v.is_null()) {
+        validate_class_level_cost_schema(cost_schema, cost_text, mana)?;
+    }
+    let mut catalog_handler: Option<&Value> = None;
+    for candidate in &ability.handlers {
+        match candidate.get("handler_id").and_then(Value::as_str) {
+            Some(HANDLER_CLASS_LEVEL_ACTIVATION) => {}
+            Some(HANDLER_ACTIVATION_CATALOG) => {
+                if catalog_handler.replace(candidate).is_some() {
+                    return Err(LoweringError::native(
+                        "class-level activation accepts at most one activation.catalog.pinned.v1 handler",
+                    ));
+                }
+            }
+            other => {
+                return Err(LoweringError::native(format!(
+                    "class-level activation cannot carry unexpected handler {other:?}"
+                )));
+            }
+        }
+    }
+    if let Some(catalog) = catalog_handler {
+        validate_class_level_catalog_handler(
+            catalog,
+            ability_id,
+            line_index,
+            oracle_line,
+            level,
+            cost_text,
+            mana,
+        )?;
     }
     if ability.effects.len() != 1 {
         return Err(LoweringError::native(
@@ -1595,6 +1629,269 @@ pub fn validate_class_level_activation(
         activation_spec,
         instruction,
     })
+}
+
+
+fn require_empty_array(value: &Value, label: &str) -> LoweringResult<()> {
+    match value.as_array() {
+        Some(items) if items.is_empty() => Ok(()),
+        _ => Err(LoweringError::native(format!("{label} must be empty"))),
+    }
+}
+
+fn validate_class_level_cost_schema(
+    schema: &Value,
+    cost_text: &str,
+    mana: ManaCost,
+) -> LoweringResult<()> {
+    let obj = has_exact_keys(
+        schema,
+        &[
+            "choices",
+            "complex_symbols",
+            "discard_source",
+            "energy_payment",
+            "exile_source",
+            "life_payment",
+            "loyalty_delta",
+            "mana",
+            "sacrifice_source",
+            "source_counter_removal_cost",
+            "tap_source",
+            "text",
+            "uncompiled_costs",
+            "untap_source",
+        ],
+        "class-level activation.cost_schema",
+    )?;
+    for key in ["choices", "complex_symbols", "uncompiled_costs"] {
+        require_empty_array(&obj[key], &format!("class-level activation.cost_schema.{key}"))?;
+    }
+    for key in [
+        "discard_source",
+        "exile_source",
+        "sacrifice_source",
+        "tap_source",
+        "untap_source",
+    ] {
+        if exact_bool(&obj[key], &format!("class-level activation.cost_schema.{key}"))? {
+            return Err(LoweringError::native(format!(
+                "class-level activation.cost_schema.{key} must be false"
+            )));
+        }
+    }
+    for key in ["energy_payment", "life_payment"] {
+        if exact_u64(&obj[key], &format!("class-level activation.cost_schema.{key}"))? != 0 {
+            return Err(LoweringError::native(format!(
+                "class-level activation.cost_schema.{key} must be 0"
+            )));
+        }
+    }
+    for key in ["loyalty_delta", "source_counter_removal_cost"] {
+        if !obj[key].is_null() {
+            return Err(LoweringError::native(format!(
+                "class-level activation.cost_schema.{key} must be null"
+            )));
+        }
+    }
+    let schema_text = exact_nonempty_str(&obj["text"], "class-level activation.cost_schema.text")?;
+    if schema_text != cost_text {
+        return Err(LoweringError::native(format!(
+            "class-level activation cost_schema.text {schema_text:?} does not match handler cost_text {cost_text:?}"
+        )));
+    }
+    let schema_mana =
+        checked_mana_vector(&obj["mana"], true, "class-level activation.cost_schema.mana")?;
+    if schema_mana != mana {
+        return Err(LoweringError::native(
+            "class-level activation cost_schema.mana does not match handler mana_cost",
+        ));
+    }
+    Ok(())
+}
+
+fn validate_class_level_catalog_handler(
+    handler: &Value,
+    ability_id: &str,
+    line_index: usize,
+    oracle_line: &str,
+    level: u8,
+    cost_text: &str,
+    mana: ManaCost,
+) -> LoweringResult<()> {
+    let env = has_exact_keys(
+        handler,
+        &["handler_id", "schema_version", "event", "ability"],
+        "class-level activation catalog handler",
+    )?;
+    require_version_one(&env["schema_version"], "class-level activation catalog handler")?;
+    if exact_str(&env["event"], "class-level activation catalog event")? != "activate" {
+        return Err(LoweringError::native(
+            "class-level activation catalog handler event must be activate",
+        ));
+    }
+    let obj = has_exact_keys(
+        &env["ability"],
+        &[
+            "ability_id",
+            "activation_conditions",
+            "activation_limit",
+            "builtin_semantic_key",
+            "choices",
+            "color_set_mana_output",
+            "complex_symbols",
+            "cost_text",
+            "crew_threshold",
+            "discard_source",
+            "dynamic_mana_output",
+            "effect_text",
+            "energy_payment",
+            "exile_source",
+            "fixed_mana_outputs",
+            "generic_reduction_per_legendary_creature",
+            "library_search_types",
+            "life_payment",
+            "line_index",
+            "loyalty_delta",
+            "mana",
+            "mana_ability",
+            "mana_spend_restriction",
+            "oracle_line",
+            "sacrifice_source",
+            "schema_version",
+            "sorcery_speed",
+            "tap_source",
+            "target_schema",
+            "uncompiled_costs",
+            "untap_source",
+            "zones",
+        ],
+        "class-level activation catalog ability",
+    )?;
+    require_version_one(&obj["schema_version"], "class-level activation catalog ability")?;
+    if exact_str(&obj["ability_id"], "class-level catalog.ability_id")? != ability_id {
+        return Err(LoweringError::native(
+            "class-level activation catalog ability_id does not match handler",
+        ));
+    }
+    if exact_u64(&obj["line_index"], "class-level catalog.line_index")? != line_index as u64 {
+        return Err(LoweringError::native(
+            "class-level activation catalog line_index does not match handler",
+        ));
+    }
+    if exact_str(&obj["oracle_line"], "class-level catalog.oracle_line")? != oracle_line {
+        return Err(LoweringError::native(
+            "class-level activation catalog oracle_line does not match handler",
+        ));
+    }
+    if exact_str(&obj["cost_text"], "class-level catalog.cost_text")? != cost_text {
+        return Err(LoweringError::native(
+            "class-level activation catalog cost_text does not match handler",
+        ));
+    }
+    if checked_mana_vector(&obj["mana"], true, "class-level catalog.mana")? != mana {
+        return Err(LoweringError::native(
+            "class-level activation catalog mana does not match handler",
+        ));
+    }
+    let _builtin = exact_nonempty_str(
+        &obj["builtin_semantic_key"],
+        "class-level catalog.builtin_semantic_key",
+    )?;
+    if exact_str(&obj["effect_text"], "class-level catalog.effect_text")?
+        != format!("Level {level}")
+    {
+        return Err(LoweringError::native(
+            "class-level activation catalog effect_text does not match level",
+        ));
+    }
+    if !exact_bool(&obj["sorcery_speed"], "class-level catalog.sorcery_speed")? {
+        return Err(LoweringError::native(
+            "class-level activation catalog must require sorcery speed (CR 716.2a)",
+        ));
+    }
+    if exact_bool(&obj["mana_ability"], "class-level catalog.mana_ability")? {
+        return Err(LoweringError::native(
+            "class-level activation catalog cannot be a mana ability",
+        ));
+    }
+    let zones = exact_str_list(&obj["zones"], "class-level catalog.zones")?;
+    if zones != ["battlefield"] {
+        return Err(LoweringError::native(
+            "class-level activation catalog zones must be [\"battlefield\"]",
+        ));
+    }
+    for key in [
+        "activation_limit",
+        "color_set_mana_output",
+        "crew_threshold",
+        "dynamic_mana_output",
+        "loyalty_delta",
+        "mana_spend_restriction",
+        "target_schema",
+    ] {
+        if !obj[key].is_null() {
+            return Err(LoweringError::native(format!(
+                "class-level activation catalog.{key} must be null"
+            )));
+        }
+    }
+    for key in [
+        "choices",
+        "complex_symbols",
+        "fixed_mana_outputs",
+        "library_search_types",
+        "uncompiled_costs",
+    ] {
+        require_empty_array(&obj[key], &format!("class-level activation catalog.{key}"))?;
+    }
+    for key in [
+        "discard_source",
+        "exile_source",
+        "sacrifice_source",
+        "tap_source",
+        "untap_source",
+    ] {
+        if exact_bool(&obj[key], &format!("class-level activation catalog.{key}"))? {
+            return Err(LoweringError::native(format!(
+                "class-level activation catalog.{key} must be false"
+            )));
+        }
+    }
+    for key in [
+        "energy_payment",
+        "life_payment",
+        "generic_reduction_per_legendary_creature",
+    ] {
+        if exact_u64(&obj[key], &format!("class-level activation catalog.{key}"))? != 0 {
+            return Err(LoweringError::native(format!(
+                "class-level activation catalog.{key} must be 0"
+            )));
+        }
+    }
+    let conds = obj["activation_conditions"].as_array().ok_or_else(|| {
+        LoweringError::native("class-level activation catalog.activation_conditions must be array")
+    })?;
+    if conds.len() != 1 {
+        return Err(LoweringError::native(
+            "class-level activation catalog must carry exactly one class_level_equals condition",
+        ));
+    }
+    let cond = has_exact_keys(
+        &conds[0],
+        &["card_type", "kind", "minimum"],
+        "class-level activation catalog condition",
+    )?;
+    if !cond["card_type"].is_null()
+        || exact_str(&cond["kind"], "class-level catalog condition.kind")? != "class_level_equals"
+        || exact_u64(&cond["minimum"], "class-level catalog condition.minimum")?
+            != u64::from(level - 1)
+    {
+        return Err(LoweringError::native(
+            "class-level activation catalog condition must match class_level_equals == level - 1",
+        ));
+    }
+    Ok(())
 }
 
 fn has_class_component_scope_handler(ability: &AbilityIR) -> bool {
@@ -1771,6 +2068,43 @@ pub fn validate_class_level_change_trigger(
         )));
     }
     Ok(level as u8)
+}
+
+/// Strictly lower `permanent.class_level_changed.self` onto existing
+/// `TriggerEvent::SelfClassLevelChanged { level }` (CR 716.2a; schema-v6+ only).
+///
+/// Returns `Ok(None)` when `ability.event != EVENT_CLASS_LEVEL_CHANGED_SELF`.
+pub fn lower_class_level_change_trigger(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+) -> LoweringResult<Option<AbilityKind>> {
+    if ability.event != EVENT_CLASS_LEVEL_CHANGED_SELF {
+        return Ok(None);
+    }
+    if ctx.schema_version < 6 {
+        return Err(LoweringError::native(
+            "permanent.class_level_changed.self trigger (TriggerEvent::SelfClassLevelChanged) requires schema-v6",
+        ));
+    }
+    let level = validate_class_level_change_trigger(ctx, ability)?;
+    if ability.active_zone != "battlefield" {
+        return Err(LoweringError::native(
+            "permanent.class_level_changed.self trigger requires active_zone \"battlefield\"",
+        ));
+    }
+    if ability.trigger_limit.is_some() {
+        return Err(LoweringError::native(
+            "permanent.class_level_changed.self trigger does not accept trigger_limit",
+        ));
+    }
+    if !ability.handlers.is_empty() {
+        return Err(LoweringError::native(
+            "permanent.class_level_changed.self trigger cannot carry handlers",
+        ));
+    }
+    Ok(Some(AbilityKind::Triggered {
+        event: TriggerEvent::SelfClassLevelChanged { level },
+    }))
 }
 
 // ---------------------------------------------------------------------------
@@ -3121,12 +3455,199 @@ mod tests {
             validate_class_level_change_trigger(&ctx, &trigger).unwrap(),
             2
         );
-        assert!(
-            lower_extra_layout_ability(&ctx, &trigger)
-                .unwrap_err()
-                .message
-                .contains("SelfClassLevelChanged")
+        assert_eq!(lower_extra_layout_ability(&ctx, &trigger).unwrap(), None);
+        assert_eq!(
+            lower_class_level_change_trigger(&ctx, &trigger).unwrap(),
+            Some(AbilityKind::Triggered {
+                event: TriggerEvent::SelfClassLevelChanged { level: 2 },
+            })
         );
+    }
+
+    #[test]
+    fn class_level_activation_validates_mana_cost_schema_and_pinned_catalog() {
+        let (record, program) = single_face_record(
+            "class",
+            "Stormchaser's Talent",
+            "Enchantment — Class",
+            "{U}",
+            None,
+            None,
+        );
+        let ctx = LoweringContext::new(&record, &program, 6);
+        let mana_json = json!({"GENERIC": 3, "W": 0, "U": 1, "B": 0, "R": 0, "G": 0, "C": 0});
+        let cost_schema = json!({
+            "choices": [],
+            "complex_symbols": [],
+            "discard_source": false,
+            "energy_payment": 0,
+            "exile_source": false,
+            "life_payment": 0,
+            "loyalty_delta": null,
+            "mana": mana_json.clone(),
+            "sacrifice_source": false,
+            "source_counter_removal_cost": null,
+            "tap_source": false,
+            "text": "{3}{U}",
+            "uncompiled_costs": [],
+            "untap_source": false
+        });
+        let catalog_handler = json!({
+            "handler_id": HANDLER_ACTIVATION_CATALOG,
+            "schema_version": 1,
+            "event": "activate",
+            "ability": {
+                "ability_id": "ab3",
+                "activation_conditions": [
+                    {"card_type": null, "kind": "class_level_equals", "minimum": 1}
+                ],
+                "activation_limit": null,
+                "builtin_semantic_key": "00c1788d-c52f-4839-9cd8-11fb86c418b6:ability:ab3",
+                "choices": [],
+                "color_set_mana_output": null,
+                "complex_symbols": [],
+                "cost_text": "{3}{U}",
+                "crew_threshold": null,
+                "discard_source": false,
+                "dynamic_mana_output": null,
+                "effect_text": "Level 2",
+                "energy_payment": 0,
+                "exile_source": false,
+                "fixed_mana_outputs": [],
+                "generic_reduction_per_legendary_creature": 0,
+                "library_search_types": [],
+                "life_payment": 0,
+                "line_index": 2,
+                "loyalty_delta": null,
+                "mana": mana_json.clone(),
+                "mana_ability": false,
+                "mana_spend_restriction": null,
+                "oracle_line": "{3}{U}: Level 2",
+                "sacrifice_source": false,
+                "schema_version": 1,
+                "sorcery_speed": true,
+                "tap_source": false,
+                "target_schema": null,
+                "uncompiled_costs": [],
+                "untap_source": false,
+                "zones": ["battlefield"]
+            }
+        });
+        let valid = AbilityIR {
+            key: "ability:ab3".to_string(),
+            ability_id: "ab3".to_string(),
+            face_id: Some("front".to_string()),
+            event: "activate".to_string(),
+            active_zone: "battlefield".to_string(),
+            capability_dependencies: vec![CAP_CLASS_LIFECYCLE.to_string()],
+            target_schema: Some(Value::Null),
+            cost_schema: Some(cost_schema.clone()),
+            handlers: vec![
+                json!({
+                    "handler_id": HANDLER_CLASS_LEVEL_ACTIVATION,
+                    "schema_version": 1,
+                    "event": "activate",
+                    "ability": {
+                        "schema_version": 1,
+                        "ability_id": "ab3",
+                        "line_index": 2,
+                        "oracle_line": "{3}{U}: Level 2",
+                        "cost_text": "{3}{U}",
+                        "mana_cost": mana_json,
+                        "level": 2
+                    }
+                }),
+                catalog_handler,
+            ],
+            effects: vec![json!({
+                "op": OP_GAIN_CLASS_LEVEL,
+                "card": "$source.zone_object",
+                "level": 2
+            })],
+            ..AbilityIR::default()
+        };
+        let (kind, ops) = lower_class_level_activation(&ctx, &valid).unwrap().unwrap();
+        assert_eq!(ops, vec![Operation::GainClassLevel { level: 2 }]);
+        assert!(matches!(kind, AbilityKind::Activated { .. }));
+
+        // Non-null target_schema rejected.
+        let mut with_target = valid.clone();
+        with_target.target_schema = Some(json!({"kind": "creature"}));
+        assert!(validate_class_level_activation(&ctx, &with_target).is_err());
+
+        // Mismatched cost_schema.mana / text / non-mana cost rejected.
+        let mut bad_mana = valid.clone();
+        bad_mana.cost_schema.as_mut().unwrap()["mana"]["GENERIC"] = json!(4);
+        assert!(validate_class_level_activation(&ctx, &bad_mana).is_err());
+
+        let mut bad_text = valid.clone();
+        bad_text.cost_schema.as_mut().unwrap()["text"] = json!("{4}{U}");
+        assert!(validate_class_level_activation(&ctx, &bad_text).is_err());
+
+        let mut with_tap = valid.clone();
+        with_tap.cost_schema.as_mut().unwrap()["tap_source"] = json!(true);
+        assert!(validate_class_level_activation(&ctx, &with_tap).is_err());
+
+        let mut with_uncompiled = valid.clone();
+        with_uncompiled.cost_schema.as_mut().unwrap()["uncompiled_costs"] = json!(["discard"]);
+        assert!(validate_class_level_activation(&ctx, &with_uncompiled).is_err());
+
+        // Instant-speed catalog handler rejected (CR 716.2a requires sorcery speed).
+        let mut instant_cat = valid.clone();
+        instant_cat.handlers[1]["ability"]["sorcery_speed"] = json!(false);
+        assert!(validate_class_level_activation(&ctx, &instant_cat).is_err());
+
+        // Wrong class_level_equals minimum rejected.
+        let mut bad_min = valid.clone();
+        bad_min.handlers[1]["ability"]["activation_conditions"][0]["minimum"] = json!(2);
+        assert!(validate_class_level_activation(&ctx, &bad_min).is_err());
+
+        // Unexpected companion handler rejected.
+        let mut extra_handler = valid;
+        extra_handler.handlers.push(json!({"handler_id": "unknown.v1"}));
+        assert!(validate_class_level_activation(&ctx, &extra_handler).is_err());
+    }
+
+    #[test]
+    fn class_level_change_trigger_enforces_schema_zone_condition_and_handlers() {
+        let (record, program) = single_face_record(
+            "class",
+            "Stormchaser's Talent",
+            "Enchantment — Class",
+            "{U}",
+            None,
+            None,
+        );
+        let ctx_v6 = LoweringContext::new(&record, &program, 6);
+        let ctx_v5 = LoweringContext::new(&record, &program, 5);
+        let valid_l3 = AbilityIR {
+            key: "trigger:front:n6".to_string(),
+            ability_id: "ab6".to_string(),
+            face_id: Some("front".to_string()),
+            event: EVENT_CLASS_LEVEL_CHANGED_SELF.to_string(),
+            active_zone: "battlefield".to_string(),
+            event_condition: Some(json!({"field": "level", "op": "eq", "value": 3})),
+            ..AbilityIR::default()
+        };
+        assert_eq!(
+            lower_class_level_change_trigger(&ctx_v6, &valid_l3).unwrap(),
+            Some(AbilityKind::Triggered {
+                event: TriggerEvent::SelfClassLevelChanged { level: 3 },
+            })
+        );
+        assert!(lower_class_level_change_trigger(&ctx_v5, &valid_l3).is_err());
+
+        let mut bad_zone = valid_l3.clone();
+        bad_zone.active_zone = "hand".to_string();
+        assert!(lower_class_level_change_trigger(&ctx_v6, &bad_zone).is_err());
+
+        let mut with_limit = valid_l3.clone();
+        with_limit.trigger_limit = Some(json!({"max_per_turn": 1}));
+        assert!(lower_class_level_change_trigger(&ctx_v6, &with_limit).is_err());
+
+        let mut with_handler = valid_l3;
+        with_handler.handlers.push(json!({"handler_id": "extra.v1"}));
+        assert!(lower_class_level_change_trigger(&ctx_v6, &with_handler).is_err());
     }
 
     #[test]

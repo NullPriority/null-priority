@@ -80,6 +80,8 @@ pub struct LibraryCardFilter {
     pub mana_value: Option<ManaValueFilter>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub mana_value_at_most_announced_x: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub mana_value_equal_discarded_source: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub any_of: Vec<LibraryCardFilter>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -106,6 +108,7 @@ impl LibraryCardFilter {
             && self.names.is_empty()
             && self.mana_value.is_none()
             && !self.mana_value_at_most_announced_x
+            && !self.mana_value_equal_discarded_source
             && self.any_of.is_empty()
             && self.excluded_types.is_empty()
             && self.excluded_supertypes.is_empty()
@@ -757,6 +760,205 @@ impl ApnapSelection {
     }
 }
 
+/// Closed battlefield permanent domain for `Operation::CommittedSacrifice` (CR 701.17).
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SacrificeDomain {
+    Permanents,
+    OtherPermanents,
+    ArtifactCreatureLand,
+    ArtifactEnchantmentToken,
+    Lands,
+    Mountains,
+    Creatures,
+    CreatureOrPlaneswalker,
+}
+
+/// Closed follow-up bound to the committed sacrifice result of
+/// `Operation::CommittedSacrifice` (CR 701.17 / CR 608.2c).
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum SacrificeFollowup {
+    Draw {
+        per_sacrifice: u16,
+    },
+    GainLife {
+        per_sacrifice: u16,
+    },
+    AddMana {
+        color: ManaColor,
+        per_sacrifice: u16,
+    },
+    DealDamage {
+        target: u8,
+        per_sacrifice: u16,
+    },
+    SearchLandsToBattlefieldTapped,
+    SearchCreatureByManaValue,
+    ReturnCreaturesFromGraveyard {
+        exact_count: bool,
+    },
+    ReturnOtherPermanentFromGraveyard {
+        to_hand: bool,
+    },
+    DrawThenPutHandCards {
+        maximum: u16,
+    },
+}
+
+impl SacrificeFollowup {
+    pub const fn damage_target_slot(&self) -> Option<usize> {
+        match self {
+            Self::DealDamage { target, .. } => Some(*target as usize),
+            _ => None,
+        }
+    }
+
+    pub fn validate(&self) -> Result<(), Error> {
+        match *self {
+            Self::Draw { per_sacrifice }
+            | Self::GainLife { per_sacrifice }
+            | Self::AddMana { per_sacrifice, .. }
+            | Self::DealDamage { per_sacrifice, .. } => validate_positive_u16(
+                per_sacrifice,
+                "committed sacrifice follow-up multiplier must be positive",
+            )
+            .map_err(invalid_artifact),
+            Self::DrawThenPutHandCards { maximum } => {
+                if maximum != 2 {
+                    return Err(invalid_artifact(
+                        "committed sacrifice hand entry requires maximum 2 (creature and/or land)",
+                    ));
+                }
+                Ok(())
+            }
+            Self::SearchLandsToBattlefieldTapped
+            | Self::SearchCreatureByManaValue
+            | Self::ReturnCreaturesFromGraveyard { .. }
+            | Self::ReturnOtherPermanentFromGraveyard { .. } => Ok(()),
+        }
+    }
+}
+
+/// Complete CR 701.17 sacrifice selection and count-bound follow-up specification
+/// (`choose_cards_apnap` with `any_number_sacrifice_result`).
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct CommittedSacrificeSpec {
+    pub players: RecipientRef,
+    pub domain: SacrificeDomain,
+    pub any_number: bool,
+    pub followup: SacrificeFollowup,
+}
+
+impl CommittedSacrificeSpec {
+    pub fn validate(&self) -> Result<(), Error> {
+        self.players.validate()?;
+        if !matches!(self.players, RecipientRef::Controller | RecipientRef::AllPlayers) {
+            return Err(invalid_artifact(
+                "committed sacrifice requires `$controller` or `all` players",
+            ));
+        }
+        if self.any_number && self.players != RecipientRef::Controller {
+            return Err(invalid_artifact(
+                "any-number committed sacrifice requires `$controller`",
+            ));
+        }
+        self.followup.validate()?;
+        match &self.followup {
+            SacrificeFollowup::Draw { .. } => {
+                if !self.any_number
+                    || !matches!(
+                        self.domain,
+                        SacrificeDomain::Permanents
+                            | SacrificeDomain::OtherPermanents
+                            | SacrificeDomain::ArtifactCreatureLand
+                            | SacrificeDomain::ArtifactEnchantmentToken
+                    )
+                {
+                    return Err(invalid_artifact(
+                        "committed sacrifice draw follow-up has invalid domain or count mode",
+                    ));
+                }
+            }
+            SacrificeFollowup::GainLife { .. } => {
+                if !self.any_number || self.domain != SacrificeDomain::Permanents {
+                    return Err(invalid_artifact(
+                        "committed sacrifice life follow-up requires any-number permanents",
+                    ));
+                }
+            }
+            SacrificeFollowup::AddMana { color, .. } => {
+                if !self.any_number
+                    || self.domain != SacrificeDomain::Lands
+                    || *color != ManaColor::Colorless
+                {
+                    return Err(invalid_artifact(
+                        "committed sacrifice mana follow-up requires any-number lands producing colorless mana",
+                    ));
+                }
+            }
+            SacrificeFollowup::DealDamage { .. } => {
+                if !self.any_number
+                    || !matches!(
+                        self.domain,
+                        SacrificeDomain::Creatures | SacrificeDomain::Mountains
+                    )
+                {
+                    return Err(invalid_artifact(
+                        "committed sacrifice damage follow-up requires any-number creatures or mountains",
+                    ));
+                }
+            }
+            SacrificeFollowup::SearchLandsToBattlefieldTapped => {
+                if !self.any_number || self.domain != SacrificeDomain::Lands {
+                    return Err(invalid_artifact(
+                        "committed sacrifice land search requires any-number lands",
+                    ));
+                }
+            }
+            SacrificeFollowup::SearchCreatureByManaValue => {
+                if !self.any_number || self.domain != SacrificeDomain::Creatures {
+                    return Err(invalid_artifact(
+                        "committed sacrifice creature search requires any-number creatures",
+                    ));
+                }
+            }
+            SacrificeFollowup::ReturnCreaturesFromGraveyard { .. } => {
+                if !self.any_number || self.domain != SacrificeDomain::ArtifactEnchantmentToken {
+                    return Err(invalid_artifact(
+                        "committed sacrifice graveyard creature return requires any-number artifacts, enchantments, or tokens",
+                    ));
+                }
+            }
+            SacrificeFollowup::ReturnOtherPermanentFromGraveyard { .. } => {
+                if self.any_number
+                    || self.players != RecipientRef::AllPlayers
+                    || !matches!(
+                        self.domain,
+                        SacrificeDomain::Creatures | SacrificeDomain::CreatureOrPlaneswalker
+                    )
+                {
+                    return Err(invalid_artifact(
+                        "each-player sacrifice permanent return requires fixed all-players creature or creature/planeswalker domain",
+                    ));
+                }
+            }
+            SacrificeFollowup::DrawThenPutHandCards { .. } => {
+                if self.any_number
+                    || self.players != RecipientRef::Controller
+                    || self.domain != SacrificeDomain::Creatures
+                {
+                    return Err(invalid_artifact(
+                        "sacrifice-draw-put-hand follow-up requires fixed controller creature sacrifice",
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct TopToHandPlan {
     pub to_hand: Vec<ObjectRef>,
@@ -1163,6 +1365,7 @@ mod tests {
                 names: vec!["sol ring".to_string()],
                 mana_value: Some(ManaValueFilter::AtMost(3)),
                 mana_value_at_most_announced_x: true,
+                mana_value_equal_discarded_source: true,
                 any_of: vec![LibraryCardFilter {
                     types_all: vec![CardType::Land],
                     ..LibraryCardFilter::default()
@@ -1252,6 +1455,19 @@ mod tests {
             serde_json::json!("library_third")
         );
         assert!(LibraryCardFilter::default().is_empty());
+        let discarded_mv_only = LibraryCardFilter {
+            mana_value_equal_discarded_source: true,
+            ..LibraryCardFilter::default()
+        };
+        assert!(!discarded_mv_only.is_empty());
+        assert!(discarded_mv_only.validate().is_ok());
+        assert_eq!(
+            serde_json::from_value::<LibraryCardFilter>(
+                serde_json::to_value(&discarded_mv_only).unwrap()
+            )
+            .unwrap(),
+            discarded_mv_only
+        );
         let excluded_only = LibraryCardFilter {
             excluded_types: vec![CardType::Land],
             ..LibraryCardFilter::default()
@@ -1601,6 +1817,78 @@ mod tests {
                 ..LibraryCardFilter::default()
             },
             tapped: false,
+        }
+        .validate()
+        .is_err());
+    }
+
+    #[test]
+    fn committed_sacrifice_spec_round_trip_and_validation() {
+        let bontu = CommittedSacrificeSpec {
+            players: RecipientRef::Controller,
+            domain: SacrificeDomain::OtherPermanents,
+            any_number: true,
+            followup: SacrificeFollowup::Draw { per_sacrifice: 1 },
+        };
+        assert!(bontu.validate().is_ok());
+        assert_eq!(
+            serde_json::from_value::<CommittedSacrificeSpec>(serde_json::to_value(&bontu).unwrap())
+                .unwrap(),
+            bontu
+        );
+
+        let deadly_brew = CommittedSacrificeSpec {
+            players: RecipientRef::AllPlayers,
+            domain: SacrificeDomain::CreatureOrPlaneswalker,
+            any_number: false,
+            followup: SacrificeFollowup::ReturnOtherPermanentFromGraveyard { to_hand: true },
+        };
+        assert!(deadly_brew.validate().is_ok());
+
+        let landslide = CommittedSacrificeSpec {
+            players: RecipientRef::Controller,
+            domain: SacrificeDomain::Mountains,
+            any_number: true,
+            followup: SacrificeFollowup::DealDamage {
+                target: 0,
+                per_sacrifice: 1,
+            },
+        };
+        assert!(landslide.validate().is_ok());
+        assert_eq!(landslide.followup.damage_target_slot(), Some(0));
+
+        // Reject any-number with all players.
+        let mut bad_all = bontu.clone();
+        bad_all.players = RecipientRef::AllPlayers;
+        assert!(bad_all.validate().is_err());
+
+        // Reject zero multiplier.
+        let mut bad_zero = bontu;
+        bad_zero.followup = SacrificeFollowup::Draw { per_sacrifice: 0 };
+        assert!(bad_zero.validate().is_err());
+
+        // Reject mana on non-land domain.
+        assert!(CommittedSacrificeSpec {
+            players: RecipientRef::Controller,
+            domain: SacrificeDomain::Creatures,
+            any_number: true,
+            followup: SacrificeFollowup::AddMana {
+                color: ManaColor::Colorless,
+                per_sacrifice: 1,
+            },
+        }
+        .validate()
+        .is_err());
+
+        // Reject non-colorless mana.
+        assert!(CommittedSacrificeSpec {
+            players: RecipientRef::Controller,
+            domain: SacrificeDomain::Lands,
+            any_number: true,
+            followup: SacrificeFollowup::AddMana {
+                color: ManaColor::Black,
+                per_sacrifice: 1,
+            },
         }
         .validate()
         .is_err());

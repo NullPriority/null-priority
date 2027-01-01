@@ -6,7 +6,7 @@ use super::subscriptions::{
     matches_attachment_changed, matches_card_cycled, matches_counter_placed,
     matches_counter_removed, matches_cycled,
     matches_discard, matches_draw, matches_land_played, matches_self_became_monstrous,
-    matches_self_exploited, matches_spell_cast_facts,
+    matches_self_exerted, matches_self_exploited, matches_spell_cast_facts,
     normalize_shipped_entry,
 };
 use super::{
@@ -93,6 +93,10 @@ pub enum TriggerContext {
         event: EventId,
         permanent: ObjectRef,
     },
+    ClassLevelChanged {
+        event: EventId,
+        permanent: ObjectRef,
+    },
     Tap {
         event: EventId,
     },
@@ -162,6 +166,10 @@ enum Occurrence<'a> {
         had_previous: bool,
     },
     Mutated(&'a CharacteristicFacts),
+    ClassLevelChanged {
+        facts: &'a CharacteristicFacts,
+        level: u8,
+    },
 }
 
 fn matches_attack_predicate(
@@ -221,6 +229,10 @@ impl Occurrence<'_> {
                 attachment: attachment.reference,
             },
             Self::Mutated(facts) => TriggerContext::Mutated {
+                event,
+                permanent: facts.reference,
+            },
+            Self::ClassLevelChanged { facts, .. } => TriggerContext::ClassLevelChanged {
                 event,
                 permanent: facts.reference,
             },
@@ -421,8 +433,13 @@ impl Occurrence<'_> {
             // and `validate_card_discarded_legacy`, not through `Occurrence`.
             (_, TriggerEvent::SelfCardDiscarded) => false,
             (Self::Mutated(facts), TriggerEvent::SelfMutated) => facts.reference == source,
-            // Class level triggers are not matched through `Occurrence`.
-            (_, TriggerEvent::SelfClassLevelChanged { level: _ }) => false,
+            (
+                Self::ClassLevelChanged {
+                    facts,
+                    level: actual,
+                },
+                TriggerEvent::SelfClassLevelChanged { level },
+            ) => facts.reference == source && actual == *level,
             // Delayed boundaries are published/validated via `TriggerContext::Delayed`
             // and `valid_delayed_binding`, not through `Occurrence`.
             (_, TriggerEvent::DelayedBoundary) => false,
@@ -654,6 +671,14 @@ impl Occurrence<'_> {
                         | AttackSubject::SourceAttackingOpponentWithMostLife
                         | AttackSubject::SourceWithStrongerCoAttacker
                         | AttackSubject::SourceWithMinTotalPower { .. }
+                        | AttackSubject::ControlledFirstCombat { .. }
+                        | AttackSubject::AttachedFirstCombat
+                        | AttackSubject::SourceFirstDeclaredAttackThisTurn
+                        | AttackSubject::AttackingAttachedPlayer
+                        | AttackSubject::AttachedWithMinAttackers { .. }
+                        | AttackSubject::SelfWithLegendaryCoAttacker
+                        | AttackSubject::SourceOrControlledCommanderAlone
+                        | AttackSubject::SelfWithoutOtherControlledSubtype { .. }
                         | AttackSubject::PlayerAttacked { .. },
                 },
             ) => false,
@@ -809,6 +834,7 @@ impl Occurrence<'_> {
                 | Timing::CardCycled { .. }
                 | Timing::SelfExploited
                 | Timing::SelfBecameMonstrous
+                | Timing::SelfExerted { .. }
                 | Timing::LandPlayed { .. }
                 | Timing::RoomFullyUnlocked { .. }
                 | Timing::BecameTarget { .. }
@@ -826,8 +852,120 @@ fn saga_chapter_reached(counter: &str, prev_count: u32, new_count: u32, chapter:
         && new_count >= u32::from(chapter)
 }
 
+/// Returns whether `event_id` occurred during the first combat phase of its
+/// turn (`StepBegan { step: Step::BeginningCombat }`), evaluated strictly up to
+/// and including `event_id` in the journal so restore/replay remain invariant.
+fn is_first_combat_phase_at_event(state: &State, event_id: EventId) -> bool {
+    let mut current_turn: Option<(u64, SeatId)> = None;
+    let mut combat_count_for_turn: u32 = 0;
+    for row in super::journal(state) {
+        match row.kind {
+            EventKind::Scheduler(SchedulerEvent::TurnBegan { active, number }) => {
+                current_turn = Some((number, active));
+                combat_count_for_turn = 0;
+            }
+            EventKind::Scheduler(SchedulerEvent::StepBegan {
+                active,
+                step: Step::BeginningCombat,
+            }) if current_turn.is_some_and(|(_, turn_active)| turn_active == active) => {
+                combat_count_for_turn = combat_count_for_turn.saturating_add(1);
+            }
+            _ => {}
+        }
+        if row.id == event_id {
+            return current_turn.is_some() && combat_count_for_turn == 1;
+        }
+    }
+    false
+}
+
+/// Returns whether `source` (exact incarnation `ObjectRef`) was NOT declared as
+/// an attacker in any earlier `AttackersDeclared` event during the same turn
+/// as `event_id`. Unlike `UsageLimit::OncePerTurnLiveIncarnation`, this does
+/// not suppress CR 508.3a trigger multipliers (Isshin, Wulfgar, etc.).
+fn is_first_source_declared_attack_at_event(
+    state: &State,
+    event_id: EventId,
+    source: ObjectRef,
+) -> bool {
+    let mut target_turn: Option<u64> = None;
+    let mut current_turn: Option<u64> = None;
+    let mut found = false;
+    for row in super::journal(state) {
+        if let EventKind::Scheduler(SchedulerEvent::TurnBegan { number, .. }) = row.kind {
+            current_turn = Some(number);
+        }
+        if row.id == event_id {
+            target_turn = current_turn;
+            found = true;
+            break;
+        }
+    }
+    let (true, Some(turn_num)) = (found, target_turn) else {
+        return false;
+    };
+    current_turn = None;
+    for row in super::journal(state) {
+        if row.id == event_id {
+            return true;
+        }
+        match &row.kind {
+            EventKind::Scheduler(SchedulerEvent::TurnBegan { number, .. }) => {
+                current_turn = Some(*number);
+            }
+            EventKind::Combat(CombatEvent::AttackersDeclared {
+                attackers,
+                declaration,
+                ..
+            }) if current_turn == Some(turn_num) => {
+                let seen_in_declaration = declaration
+                    .as_ref()
+                    .is_some_and(|decl| decl.members.iter().any(|m| m.facts.reference == source))
+                    || attackers.iter().any(|a| a.attacker == source);
+                if seen_in_declaration {
+                    return false;
+                }
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
+fn has_other_controlled_subtype(
+    state: &State,
+    catalog: &Catalog,
+    source: ObjectRef,
+    controller: SeatId,
+    subtype: &str,
+) -> Result<bool, EventError> {
+    let read = crate::game::layers::CharacteristicRead::new(state, catalog);
+    for card in state.battlefield() {
+        if card.reference() == source || card.phased_out || card.face_down {
+            continue;
+        }
+        let Some(facts) = read
+            .current(card.reference())
+            .map_err(EventError::Dependency)?
+        else {
+            continue;
+        };
+        if facts.controller == controller
+            && (facts.all_creature_types
+                || facts
+                    .subtypes
+                    .iter()
+                    .any(|actual| actual.eq_ignore_ascii_case(subtype)))
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 fn matches_attack_subject_in_state(
     state: &State,
+    catalog: &Catalog,
     declaration: EventId,
     member: u32,
     attacker: ObjectRef,
@@ -901,13 +1039,77 @@ fn matches_attack_subject_in_state(
         });
         return Ok(!prior_duplicate);
     }
+    if let AttackSubject::ControlledFirstCombat { minimum } = subject {
+        let Some(decl) = event_kind(state, declaration).and_then(attack_declaration) else {
+            return Ok(false);
+        };
+        let Some(row) = decl.members.get(member as usize) else {
+            return Err(EventError::Invalid("attack member index out of bounds"));
+        };
+        if row.facts.controller != controller || decl.members.len() < usize::from(*minimum) {
+            return Ok(false);
+        }
+        if !is_first_combat_phase_at_event(state, declaration) {
+            return Ok(false);
+        }
+        // Cardinality::OneOrMore: fire exactly once per declaration for `controller`.
+        let prior_duplicate = decl.members[..member as usize]
+            .iter()
+            .any(|prior| prior.facts.controller == controller);
+        return Ok(!prior_duplicate);
+    }
+    if matches!(subject, AttackSubject::AttackingAttachedPlayer) {
+        let Some(decl) = event_kind(state, declaration).and_then(attack_declaration) else {
+            return Ok(false);
+        };
+        let Some(row) = decl.members.get(member as usize) else {
+            return Err(EventError::Invalid("attack member index out of bounds"));
+        };
+        let AttackRecipient::Player(defending_player) = row.recipient else {
+            return Ok(false);
+        };
+        // CR 508.2: fires once per creature attacking enchanted player (no player dedup).
+        return Ok(matches!(
+            state.object(source).ok().and_then(|card| card.attached_to),
+            Some(AttachmentTarget::Player(attached)) if attached == defending_player
+        ));
+    }
+    if matches!(subject, AttackSubject::SourceOrControlledCommanderAlone) {
+        let Some(decl) = event_kind(state, declaration).and_then(attack_declaration) else {
+            return Ok(false);
+        };
+        if decl.members.len() != 1 {
+            return Ok(false);
+        }
+        let Some(row) = decl.members.get(member as usize) else {
+            return Err(EventError::Invalid("attack member index out of bounds"));
+        };
+        let is_own_commander = row.facts.controller == controller
+            && row
+                .commander
+                .is_some_and(|designation| designation.owner == controller);
+        return Ok(attacker == source || is_own_commander);
+    }
     if matches!(
         subject,
-        AttackSubject::AttachedCreature | AttackSubject::AttachedAttackingAlone
+        AttackSubject::AttachedCreature
+            | AttackSubject::AttachedAttackingAlone
+            | AttackSubject::AttachedFirstCombat
+            | AttackSubject::AttachedWithMinAttackers { .. }
     ) {
         let decl = event_kind(state, declaration).and_then(attack_declaration);
         if matches!(subject, AttackSubject::AttachedAttackingAlone)
             && !decl.is_some_and(|d| d.members.len() == 1)
+        {
+            return Ok(false);
+        }
+        if let AttackSubject::AttachedWithMinAttackers { minimum } = subject
+            && !decl.is_some_and(|d| d.members.len() >= usize::from(*minimum))
+        {
+            return Ok(false);
+        }
+        if matches!(subject, AttackSubject::AttachedFirstCombat)
+            && !is_first_combat_phase_at_event(state, declaration)
         {
             return Ok(false);
         }
@@ -989,12 +1191,36 @@ fn matches_attack_subject_in_state(
             }
             Ok(total_power >= i64::from(*minimum))
         }
+        AttackSubject::SourceFirstDeclaredAttackThisTurn => {
+            Ok(is_first_source_declared_attack_at_event(
+                state,
+                declaration,
+                source,
+            ))
+        }
+        AttackSubject::SelfWithLegendaryCoAttacker => {
+            let Some(decl) = event_kind(state, declaration).and_then(attack_declaration) else {
+                return Ok(false);
+            };
+            Ok(decl.members.iter().any(|row| {
+                row.facts.reference != source
+                    && row.facts.controller == controller
+                    && row.facts.legendary
+                    && row.facts.has_type(CardType::Creature)
+            }))
+        }
+        AttackSubject::SelfWithoutOtherControlledSubtype { subtype } => {
+            Ok(!has_other_controlled_subtype(
+                state, catalog, source, controller, subtype,
+            )?)
+        }
         _ => Ok(false),
     }
 }
 
 fn state_attack_subscription<'e>(
     state: &State,
+    catalog: &Catalog,
     declaration: EventId,
     member: u32,
     attacker: ObjectRef,
@@ -1011,10 +1237,19 @@ fn state_attack_subscription<'e>(
                 | AttackSubject::SourceAttackingOpponentWithMostLife
                 | AttackSubject::SourceWithStrongerCoAttacker
                 | AttackSubject::SourceWithMinTotalPower { .. }
+                | AttackSubject::ControlledFirstCombat { .. }
+                | AttackSubject::AttachedFirstCombat
+                | AttackSubject::SourceFirstDeclaredAttackThisTurn
+                | AttackSubject::AttackingAttachedPlayer
+                | AttackSubject::AttachedWithMinAttackers { .. }
+                | AttackSubject::SelfWithLegendaryCoAttacker
+                | AttackSubject::SourceOrControlledCommanderAlone
+                | AttackSubject::SelfWithoutOtherControlledSubtype { .. }
                 | AttackSubject::PlayerAttacked { .. }),
         } = &subscription.timing
             && matches_attack_subject_in_state(
                 state,
+                catalog,
                 declaration,
                 member,
                 attacker,
@@ -1059,6 +1294,13 @@ fn matches_spell_cast_event_base(
         matches_source_chosen_creature_type,
         has_adventure,
         min_mana_spent,
+        cast_mana_value_matches_source_counter,
+        cast_mana_value_exceeds_source_controller_experience,
+        opposing_noncreature_cast_below_source_power,
+        cast_paid_mana_exceeds_source_power,
+        source_attacking_at_controller_cast,
+        controller_cast_creature_spell_power_min,
+        has_x_cost,
         ..
     } = timing
     else {
@@ -1157,6 +1399,90 @@ fn matches_spell_cast_event_base(
             return Ok(false);
         }
     }
+    if *source_attacking_at_controller_cast
+        && (facts.controller != trigger_controller || !state.combat.is_attacking(trigger_source))
+    {
+        return Ok(false);
+    }
+    if *opposing_noncreature_cast_below_source_power {
+        if facts.controller == trigger_controller || facts.has_type(CardType::Creature) {
+            return Ok(false);
+        }
+        let Some(mv) = facts.mana_value else {
+            return Ok(false);
+        };
+        let Some(src_power) = read
+            .current(trigger_source)
+            .map_err(facts_error)?
+            .and_then(|f| f.power)
+        else {
+            return Ok(false);
+        };
+        if i64::from(mv) >= i64::from(src_power) {
+            return Ok(false);
+        }
+    }
+    if *cast_paid_mana_exceeds_source_power {
+        if facts.controller != trigger_controller {
+            return Ok(false);
+        }
+        let paid_total = spent.iter().fold(0u32, |acc, &n| acc.saturating_add(n));
+        let Some(src_power) = read
+            .current(trigger_source)
+            .map_err(facts_error)?
+            .and_then(|f| f.power)
+        else {
+            return Ok(false);
+        };
+        if i64::from(paid_total) <= i64::from(src_power) {
+            return Ok(false);
+        }
+    }
+    if *cast_mana_value_exceeds_source_controller_experience {
+        let Some(mv) = facts.mana_value else {
+            return Ok(false);
+        };
+        let Ok(exp) = state.player_experience(trigger_controller) else {
+            return Ok(false);
+        };
+        if mv <= exp {
+            return Ok(false);
+        }
+    }
+    if let Some(counter_name) = cast_mana_value_matches_source_counter {
+        let Some(mv) = facts.mana_value else {
+            return Ok(false);
+        };
+        let Ok(count) = state.counter_count(trigger_source, counter_name) else {
+            return Ok(false);
+        };
+        if mv != count {
+            return Ok(false);
+        }
+    }
+    if let Some(min_power) = controller_cast_creature_spell_power_min {
+        if facts.controller != trigger_controller
+            || !facts.has_type(CardType::Creature)
+            || facts
+                .power
+                .is_none_or(|p| i64::from(p) < i64::from(*min_power))
+        {
+            return Ok(false);
+        }
+    }
+    if *has_x_cost {
+        let spell_has_x = state
+            .card(facts.reference.id)
+            .and_then(|card| read.catalog().card(&card.definition))
+            .and_then(|def| def.spell_ability())
+            .and_then(|ab| ab.costs.as_ref())
+            .is_some_and(|c| {
+                c.x_units > 0 || c.extended_mana.as_ref().is_some_and(|e| e.x_count > 0)
+            });
+        if !spell_has_x {
+            return Ok(false);
+        }
+    }
     if *zero_mana_spent && !spent.iter().all(|&n| n == 0) {
         return Ok(false);
     }
@@ -1246,6 +1572,8 @@ fn matches_spell_cast_in_state(
 ) -> Result<bool, EventError> {
     let super::Timing::SpellCast {
         qualified_spell_cast_number,
+        qualified_spell_cast_number_ne,
+        caster_x_cost_spell_number,
         own_turn,
         off_turn,
         phases,
@@ -1301,8 +1629,14 @@ fn matches_spell_cast_in_state(
             return Ok(false);
         }
     }
-    if let Some(expected) = qualified_spell_cast_number {
-        if *expected == 0 {
+    if qualified_spell_cast_number.is_some()
+        || qualified_spell_cast_number_ne.is_some()
+        || caster_x_cost_spell_number.is_some()
+    {
+        if *qualified_spell_cast_number == Some(0)
+            || *qualified_spell_cast_number_ne == Some(0)
+            || *caster_x_cost_spell_number == Some(0)
+        {
             return Ok(false);
         }
         let count = if let Some(target_time) = super::event_time(state, event) {
@@ -1381,7 +1715,20 @@ fn matches_spell_cast_in_state(
             }
             turn_count.saturating_add(1)
         };
-        if u32::try_from(count).ok() != Some(*expected) {
+        let count_u32 = u32::try_from(count).ok();
+        if let Some(expected) = qualified_spell_cast_number
+            && count_u32 != Some(*expected)
+        {
+            return Ok(false);
+        }
+        if let Some(excluded) = qualified_spell_cast_number_ne
+            && count_u32 == Some(*excluded)
+        {
+            return Ok(false);
+        }
+        if let Some(expected) = caster_x_cost_spell_number
+            && count_u32 != Some(*expected)
+        {
             return Ok(false);
         }
     }
@@ -1473,6 +1820,19 @@ fn step_matches_in_state(
             Ok(source_card.zone == Zone::Battlefield
                 && !source_card.phased_out
                 && source_card.attached_to == Some(AttachmentTarget::Player(active)))
+        }
+        super::StepPlayer::ChosenOpponent => {
+            if !allow_attached_step || event.0 == 0 {
+                return Ok(false);
+            }
+            let Ok(source_card) = state.object(observer.source) else {
+                return Ok(false);
+            };
+            Ok(source_card.zone == Zone::Battlefield
+                && !source_card.phased_out
+                && active != observer.controller
+                && state.player(active).is_ok_and(|player| player.in_game)
+                && state.chosen_opponent(observer.source) == Some(active))
         }
         _ => Ok(
             match_actual_step_in_state(state, subscription, observer, event, turn, active, actual)?
@@ -1689,6 +2049,125 @@ pub(super) fn source_programs<'a>(
     Ok(Some((definition, &definition.abilities)))
 }
 
+fn has_granted_trigger_body(
+    granted: &[crate::game::artifacts::continuous::GrantedAbility],
+) -> bool {
+    granted.iter().any(|ability| {
+        matches!(
+            ability,
+            crate::game::artifacts::continuous::GrantedAbility::Triggered {
+                body: Some(_),
+                ..
+            }
+        )
+    })
+}
+
+fn ability_grants_trigger_body(ability: &AbilityDefinition) -> bool {
+    match &ability.kind {
+        AbilityKind::Continuous { modifier } => {
+            has_granted_trigger_body(&modifier.modifier.granted_abilities)
+        }
+        AbilityKind::QualifiedContinuous { modifier }
+        | AbilityKind::GraveyardContinuous { modifier } => {
+            has_granted_trigger_body(&modifier.granted_abilities)
+                || has_granted_trigger_body(&modifier.base.modifier.granted_abilities)
+        }
+        AbilityKind::QualifiedContinuousGroup { modifiers } => modifiers.iter().any(|modifier| {
+            has_granted_trigger_body(&modifier.granted_abilities)
+                || has_granted_trigger_body(&modifier.base.modifier.granted_abilities)
+        }),
+        _ => false,
+    }
+}
+
+pub(super) fn active_granted_trigger_programs<'a>(
+    read: &crate::game::layers::CharacteristicRead<'a>,
+    catalog: &'a Catalog,
+    card: &crate::game::state::Card,
+) -> Result<Vec<AbilityDefinition>, EventError> {
+    if catalog.schema_version() < 6 || card.face_down || card.phased_out {
+        return Ok(Vec::new());
+    }
+    let state = read.state();
+    let target = card.reference();
+    let mut may_have_granted_trigger = state
+        .continuous_effects
+        .iter()
+        .any(|effect| effect.grants_trigger_body_to(target));
+    if !may_have_granted_trigger {
+        for source in state.battlefield() {
+            if let Some((_, programs)) = active_programs(read, catalog, source)?
+                && programs.iter().any(ability_grants_trigger_body)
+            {
+                may_have_granted_trigger = true;
+                break;
+            }
+        }
+    }
+    if !may_have_granted_trigger {
+        'graveyards: for seat in state.live_seats() {
+            for &id in state.objects_in(seat, Zone::Graveyard) {
+                let Some(source) = state.card(id) else {
+                    continue;
+                };
+                if source.face_down {
+                    continue;
+                }
+                if let Some(def) = catalog.card(&source.definition)
+                    && def.abilities.iter().any(|ability| {
+                        matches!(&ability.kind, AbilityKind::GraveyardContinuous { .. })
+                            && ability_grants_trigger_body(ability)
+                    })
+                {
+                    may_have_granted_trigger = true;
+                    break 'graveyards;
+                }
+            }
+        }
+    }
+    if !may_have_granted_trigger {
+        'emblems: for emblem in &state.emblems {
+            let Some(emblem_def) = catalog.emblem(&emblem.emblem_id) else {
+                continue;
+            };
+            for ability in &emblem_def.abilities {
+                if !emblem.ability_ids.is_empty()
+                    && !emblem.ability_ids.iter().any(|id| id == &ability.id)
+                {
+                    continue;
+                }
+                if ability_grants_trigger_body(ability) {
+                    may_have_granted_trigger = true;
+                    break 'emblems;
+                }
+            }
+        }
+    }
+    if !may_have_granted_trigger {
+        return Ok(Vec::new());
+    }
+    crate::game::layers::active_granted_triggers(read, target).map_err(facts_error)
+}
+
+fn pack_granted_trigger_body(
+    def: &AbilityDefinition,
+) -> Vec<crate::game::artifacts::Operation> {
+    if def.targets.is_empty() && def.target_groups.is_empty() {
+        def.instructions.clone()
+    } else {
+        vec![crate::game::artifacts::Operation::ReflexiveTrigger {
+            controller: crate::game::artifacts::RecipientRef::Controller,
+            target_schema_present: !def.targets.is_empty(),
+            targets: def.targets.clone(),
+            target_groups: def.target_groups.clone(),
+            body: def.instructions.clone(),
+            paid_x_binding: false,
+            mechanic_ids: Vec::new(),
+        }]
+    }
+}
+
 /// Return a current, exact object acting as a damage source.
 pub fn damage_source_for_object(
     state: &State,
@@ -1763,9 +2242,13 @@ fn discover(
                 let card = state
                     .card(id)
                     .ok_or(EventError::Invalid("trigger source roster is stale"))?;
-                let Some((definition, programs)) = active_programs(&read, catalog, card)? else {
+                let printed = active_programs(&read, catalog, card)?;
+                let granted = active_granted_trigger_programs(&read, catalog, card)?;
+                if printed.is_none() && granted.is_empty() {
                     continue;
-                };
+                }
+                let printed_card_id = printed.map(|(definition, _)| definition.id.as_str());
+                let printed_programs = printed.map(|(_, programs)| programs).unwrap_or(&[]);
                 let reference = card.reference();
                 let observer = Observer {
                     source: reference,
@@ -1774,7 +2257,21 @@ fn discover(
                     zone: Zone::Battlefield,
                 };
                 let mut matched = Vec::new();
-                for ability in programs {
+                for (ability, is_granted) in printed_programs
+                    .iter()
+                    .map(|ability| (ability, false))
+                    .chain(granted.iter().map(|ability| (ability, true)))
+                {
+                    if !is_granted
+                        && let Some((definition, _)) = printed
+                        && !crate::game::layers::station_ability_active(
+                            card,
+                            definition,
+                            &ability.id,
+                        )
+                    {
+                        continue;
+                    }
                     let AbilityKind::Triggered { event: trigger_event } = &ability.kind else {
                         continue;
                     };
@@ -1806,12 +2303,13 @@ fn discover(
                         if first_ok
                             && condition_holds(state, catalog, sub, card.controller, Some(reference))?
                         {
-                            matched.push((ability, sub.limit));
+                            matched.push((ability, sub.limit, is_granted));
                         }
                     } else if catalog.schema_version() >= 6
                         && let Occurrence::Attack(attack, member, _) = occurrence
                         && let Some(sub) = state_attack_subscription(
                             state,
+                            catalog,
                             event,
                             member,
                             attack.facts.reference,
@@ -1821,7 +2319,7 @@ fn discover(
                         )?
                     {
                         if condition_holds(state, catalog, sub, card.controller, Some(reference))? {
-                            matched.push((ability, sub.limit));
+                            matched.push((ability, sub.limit, is_granted));
                         }
                     } else if catalog.schema_version() >= 6
                         && matches!(occurrence, Occurrence::Cast(_))
@@ -1836,7 +2334,7 @@ fn discover(
                         )?
                     {
                         if condition_holds(state, catalog, sub, card.controller, Some(reference))? {
-                            matched.push((ability, sub.limit));
+                            matched.push((ability, sub.limit, is_granted));
                         }
                     } else if catalog.schema_version() >= 6
                         && matches!(occurrence, Occurrence::Damage { .. })
@@ -1877,7 +2375,7 @@ fn discover(
                                     None,
                                 ))
                         {
-                            matched.push((ability, *limit));
+                            matched.push((ability, *limit, is_granted));
                         }
                     } else if catalog.schema_version() >= 6
                         && matches!(occurrence, Occurrence::Cast(_))
@@ -1904,7 +2402,7 @@ fn discover(
                             reference,
                             card.controller,
                         ) {
-                            matched.push((ability, None));
+                            matched.push((ability, None, is_granted));
                         }
                     } else if (!matches!(
                         trigger_event,
@@ -1925,24 +2423,31 @@ fn discover(
                             card.controller,
                         )
                     {
-                        matched.push((ability, None));
+                        matched.push((ability, None, is_granted));
                     }
                 }
                 if matched.is_empty() {
                     continue;
                 }
                 let source_damage = damage_source_for_object(state, catalog, reference)?;
-                for (ability, limit) in matched {
+                for (ability, limit, is_granted) in matched {
+                    let spec_card = if is_granted {
+                        card.definition.clone()
+                    } else {
+                        printed_card_id.unwrap_or(card.definition.as_str()).to_string()
+                    };
+                    let granted_body = is_granted.then(|| pack_granted_trigger_body(ability));
                     pending.push((
                         TriggerSpec {
                             source: Some(reference),
                             controller: card.controller,
-                            card: definition.id.clone(),
+                            card: spec_card,
                             ability: ability.id.clone(),
                         },
                         source_damage,
                         observer,
                         limit,
+                        granted_body,
                     ));
                 }
             }
@@ -2017,6 +2522,7 @@ fn discover(
                             source_damage,
                             observer,
                             limit,
+                            None,
                         ));
                     }
                 }
@@ -2099,6 +2605,7 @@ fn discover(
                                 source_damage,
                                 observer,
                                 limit,
+                                None,
                             ));
                         }
                     }
@@ -2108,12 +2615,12 @@ fn discover(
     }
     let context = occurrence.context(event);
     let mut admitted = Vec::with_capacity(pending.len());
-    for (spec, source_damage, observer, limit) in pending {
+    for (spec, source_damage, observer, limit, granted_body) in pending {
         if claim_observer_limit(state, limit, observer, &spec.ability)? {
-            admitted.push((spec, context, source_damage, limit.is_none()));
+            admitted.push((spec, context, source_damage, limit.is_none(), granted_body));
         }
     }
-    enqueue_discoveries_with_multipliers(state, catalog, event, admitted)
+    enqueue_granted_discoveries_with_multipliers(state, catalog, event, admitted)
 }
 
 /// Read the actual declared and paid X from this resolving cast trigger's occurrence.
@@ -2153,11 +2660,32 @@ pub(super) fn enqueue_discovery(
     context: TriggerContext,
     source_damage: Option<DamageSource>,
 ) -> Result<(), EventError> {
+    enqueue_granted_discovery(state, event, spec, context, source_damage, None)
+}
+
+pub(super) fn enqueue_granted_discovery(
+    state: &mut State,
+    event: EventId,
+    spec: TriggerSpec,
+    context: TriggerContext,
+    source_damage: Option<DamageSource>,
+    granted_body: Option<Vec<crate::game::artifacts::Operation>>,
+) -> Result<(), EventError> {
     let id = next_event_id(state, "trigger receipt IDs exhausted")?;
-    let trigger = state
-        .events
-        .triggers
-        .enqueue_bound(spec, event, context, source_damage, id)?;
+    let trigger = match granted_body {
+        Some(body) => state.events.triggers.enqueue_granted_bound(
+            spec,
+            event,
+            context,
+            source_damage,
+            id,
+            body,
+        )?,
+        None => state
+            .events
+            .triggers
+            .enqueue_bound(spec, event, context, source_damage, id)?,
+    };
     emit_caused(
         state,
         event,
@@ -2180,6 +2708,27 @@ pub(super) fn enqueue_discoveries(
     reserve_event_ids(state, pending.len(), "trigger receipt IDs exhausted")?;
     for (spec, context, source_damage) in pending {
         enqueue_discovery(state, event, spec, context, source_damage)?;
+    }
+    Ok(())
+}
+
+fn enqueue_granted_discoveries(
+    state: &mut State,
+    event: EventId,
+    pending: Vec<(
+        TriggerSpec,
+        TriggerContext,
+        Option<DamageSource>,
+        Option<Vec<crate::game::artifacts::Operation>>,
+    )>,
+) -> Result<(), EventError> {
+    if pending.is_empty() {
+        return Ok(());
+    }
+    state.events.triggers.reserve_ids(pending.len())?;
+    reserve_event_ids(state, pending.len(), "trigger receipt IDs exhausted")?;
+    for (spec, context, source_damage, granted_body) in pending {
+        enqueue_granted_discovery(state, event, spec, context, source_damage, granted_body)?;
     }
     Ok(())
 }
@@ -3056,6 +3605,29 @@ fn enqueue_discovery_with_multipliers(
     source_damage: Option<DamageSource>,
     multipliable: bool,
 ) -> Result<(), EventError> {
+    enqueue_granted_discovery_with_multipliers(
+        state,
+        catalog,
+        event,
+        spec,
+        context,
+        source_damage,
+        multipliable,
+        None,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn enqueue_granted_discovery_with_multipliers(
+    state: &mut State,
+    catalog: &Catalog,
+    event: EventId,
+    spec: TriggerSpec,
+    context: TriggerContext,
+    source_damage: Option<DamageSource>,
+    multipliable: bool,
+    granted_body: Option<Vec<crate::game::artifacts::Operation>>,
+) -> Result<(), EventError> {
     if trigger_is_prohibited(state, catalog, &spec, event, context)? {
         return Ok(());
     }
@@ -3073,7 +3645,14 @@ fn enqueue_discovery_with_multipliers(
     state.events.triggers.reserve_ids(copies)?;
     reserve_event_ids(state, copies, "trigger receipt IDs exhausted")?;
     for _ in 0..copies {
-        enqueue_discovery(state, event, spec.clone(), context, source_damage)?;
+        enqueue_granted_discovery(
+            state,
+            event,
+            spec.clone(),
+            context,
+            source_damage,
+            granted_body.clone(),
+        )?;
     }
     Ok(())
 }
@@ -3084,11 +3663,36 @@ fn enqueue_discoveries_with_multipliers(
     event: EventId,
     pending: Vec<(TriggerSpec, TriggerContext, Option<DamageSource>, bool)>,
 ) -> Result<(), EventError> {
+    enqueue_granted_discoveries_with_multipliers(
+        state,
+        catalog,
+        event,
+        pending
+            .into_iter()
+            .map(|(spec, context, source_damage, multipliable)| {
+                (spec, context, source_damage, multipliable, None)
+            })
+            .collect(),
+    )
+}
+
+fn enqueue_granted_discoveries_with_multipliers(
+    state: &mut State,
+    catalog: &Catalog,
+    event: EventId,
+    pending: Vec<(
+        TriggerSpec,
+        TriggerContext,
+        Option<DamageSource>,
+        bool,
+        Option<Vec<crate::game::artifacts::Operation>>,
+    )>,
+) -> Result<(), EventError> {
     if pending.is_empty() {
         return Ok(());
     }
     let mut expanded = Vec::with_capacity(pending.len());
-    for (spec, context, source_damage, multipliable) in pending {
+    for (spec, context, source_damage, multipliable, granted_body) in pending {
         if trigger_is_prohibited(state, catalog, &spec, event, context)? {
             continue;
         }
@@ -3104,10 +3708,10 @@ fn enqueue_discoveries_with_multipliers(
             )
             .ok_or(EventError::Invalid("trigger multiplier overflow"))?;
         for _ in 0..copies {
-            expanded.push((spec.clone(), context, source_damage));
+            expanded.push((spec.clone(), context, source_damage, granted_body.clone()));
         }
     }
-    enqueue_discoveries(state, event, expanded)
+    enqueue_granted_discoveries(state, event, expanded)
 }
 
 pub(super) fn publish_timing_subscribers(
@@ -3150,18 +3754,28 @@ fn publish_timing_subscribers_with_read(
                     let card = state
                         .card(id)
                         .ok_or(EventError::Invalid("timing roster has a stale member"))?;
-                    let Some((definition, programs)) =
-                        observer_programs(state, &read, catalog, card, zone)?
-                    else {
-                        continue;
+                    let printed = observer_programs(state, &read, catalog, card, zone)?;
+                    let granted = if zone == Zone::Battlefield {
+                        active_granted_trigger_programs(&read, catalog, card)?
+                    } else {
+                        Vec::new()
                     };
+                    if printed.is_none() && granted.is_empty() {
+                        continue;
+                    }
+                    let printed_card_id = printed.map(|(definition, _)| definition.id.as_str());
+                    let printed_programs = printed.map(|(_, programs)| programs).unwrap_or(&[]);
                     let observer = Observer {
                         source: card.reference(),
                         owner: card.owner,
                         controller: card.controller,
                         zone,
                     };
-                    for ability in programs {
+                    for (ability, is_granted) in printed_programs
+                        .iter()
+                        .map(|ability| (ability, false))
+                        .chain(granted.iter().map(|ability| (ability, true)))
+                    {
                         let AbilityKind::Triggered {
                             event: trigger_event,
                         } = &ability.kind
@@ -3182,17 +3796,27 @@ fn publish_timing_subscribers_with_read(
                             )? {
                                 continue;
                             }
+                            let spec_card = if is_granted {
+                                card.definition.clone()
+                            } else {
+                                printed_card_id
+                                    .unwrap_or(card.definition.as_str())
+                                    .to_string()
+                            };
+                            let granted_body =
+                                is_granted.then(|| pack_granted_trigger_body(ability));
                             pending.push((
                                 TriggerSpec {
                                     source: Some(observer.source),
                                     controller: observer.controller,
-                                    card: definition.id.clone(),
+                                    card: spec_card,
                                     ability: ability.id.clone(),
                                 },
                                 context,
                                 damage_source_for_object(state, catalog, observer.source)?,
                                 observer,
                                 subscription.limit,
+                                granted_body,
                             ));
                             break;
                         }
@@ -3202,12 +3826,12 @@ fn publish_timing_subscribers_with_read(
         }
     }
     let mut admitted = Vec::with_capacity(pending.len());
-    for (spec, context, source_damage, observer, limit) in pending {
+    for (spec, context, source_damage, observer, limit, granted_body) in pending {
         if claim_observer_limit(state, limit, observer, &spec.ability)? {
-            admitted.push((spec, context, source_damage, limit.is_none()));
+            admitted.push((spec, context, source_damage, limit.is_none(), granted_body));
         }
     }
-    enqueue_discoveries_with_multipliers(state, catalog, event, admitted)
+    enqueue_granted_discoveries_with_multipliers(state, catalog, event, admitted)
 }
 
 /// Use only after the scheduler accepts the actual boundary, including any
@@ -3620,6 +4244,29 @@ pub fn intervening_condition_holds(
             *paid_treasure,
         ));
     }
+    if let Some(super::InterveningCondition::SourceEntryDeclaredCastCost { instance_ids }) =
+        subscription.intervening.as_ref()
+    {
+        let TriggerContext::SubscribedZone { subject, event } = entry.trigger_context else {
+            return Err(EventError::Invalid(
+                "entry declared-cost check lacks its exact originating event",
+            ));
+        };
+        if Some(subject) != entry.object.source
+            || !entry.trigger_occurrence.is_some_and(|receipt| receipt.cause == event)
+        {
+            return Err(EventError::Invalid(
+                "entry declared-cost check differs from its actual trigger occurrence",
+            ));
+        }
+        return Ok(source_entry_bargained_holds(
+            state,
+            catalog,
+            subject,
+            event,
+            instance_ids,
+        ));
+    }
     if subscription.intervening.as_ref().is_some_and(|condition| condition.soulbond_other_entry().is_some()) {
         let Some(source) = entry.object.source else { return Ok(false) };
         let entrant = bound_soulbond_entry(state, entry)?;
@@ -3711,6 +4358,89 @@ fn evolve_entrant_larger_holds(
 }
 
 #[allow(clippy::too_many_arguments)]
+fn source_entry_bargained_holds(
+    state: &State,
+    catalog: &Catalog,
+    subject: ObjectRef,
+    event: EventId,
+    instance_ids: &[String],
+) -> bool {
+    let Some(EventKind::ZoneChanged {
+        from: Some(stack_ref),
+        origin: Zone::Stack,
+        to: Some(entering),
+        destination: Zone::Battlefield,
+        ..
+    }) = event_kind(state, event)
+    else {
+        return false;
+    };
+    if *entering != subject {
+        return false;
+    }
+    let Some((cast_id, cast_seat, cast_ability)) = super::journal(state)
+        .iter()
+        .rev()
+        .skip_while(|row| row.id >= event)
+        .find_map(|row| match &row.kind {
+            EventKind::SpellCast {
+                seat,
+                source,
+                ability,
+                ..
+            } if *source == *stack_ref => Some((row.id, *seat, ability.as_str())),
+            _ => None,
+        })
+    else {
+        return false;
+    };
+    let Some(bargain) = catalog
+        .ability(cast_ability)
+        .and_then(|ab| ab.costs.as_ref())
+        .and_then(|spec| spec.bargain.as_ref())
+    else {
+        return false;
+    };
+    if !instance_ids.iter().any(|id| id == &bargain.instance_id) {
+        return false;
+    }
+    // Stop at any earlier cast of the same (seat, ability) so a prior bargained
+    // cast cannot leak into a later unpaid recast.
+    for row in super::journal(state)
+        .iter()
+        .rev()
+        .skip_while(|row| row.id >= cast_id)
+    {
+        match &row.kind {
+            EventKind::SpellCast { seat, ability, .. }
+                if *seat == cast_seat && ability.as_str() == cast_ability =>
+            {
+                break;
+            }
+            EventKind::ZoneChanged {
+                from: Some(sacrificed),
+                origin: Zone::Battlefield,
+                ..
+            } if super::paid_selected_departure(
+                state,
+                *sacrificed,
+                row.id,
+                cast_seat,
+                cast_ability,
+                crate::game::artifacts::cost::CostSlotId::BARGAIN_SACRIFICE,
+                0,
+                super::PaidDepartureKind::Sacrifice,
+            )
+            .is_ok_and(|receipt| receipt.before.controller == cast_seat) =>
+            {
+                return true;
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
 fn source_entry_cast_holds(
     state: &State,
     controller: SeatId,
@@ -4007,6 +4737,31 @@ fn bound_timing_subscription(
                 })
         }));
     }
+    if let super::Timing::BecomesBlockedBy { blocker } = &subscription.timing {
+        if catalog.schema_version() < 6 {
+            return Ok(false);
+        }
+        let TriggerContext::BlockPair { event: bound, pair } = trigger.context else {
+            return Ok(false);
+        };
+        if bound != event {
+            return Ok(false);
+        }
+        let Some(EventKind::Combat(CombatEvent::BlockingPairs { pairs, .. })) =
+            event_kind(state, event)
+        else {
+            return Ok(false);
+        };
+        return Ok(pairs.get(pair as usize).is_some_and(|row| {
+            row.attacker == source
+                && matches_block_pair_attacker(
+                    blocker.as_ref(),
+                    row.blocker_facts.as_ref(),
+                    trigger.controller,
+                    source,
+                )
+        }));
+    }
     if let super::Timing::BlockPair { attacker } = &subscription.timing {
         if catalog.schema_version() < 6 {
             return Ok(false);
@@ -4071,6 +4826,14 @@ fn bound_timing_subscription(
             | AttackSubject::SourceAttackingOpponentWithMostLife
             | AttackSubject::SourceWithStrongerCoAttacker
             | AttackSubject::SourceWithMinTotalPower { .. }
+            | AttackSubject::ControlledFirstCombat { .. }
+            | AttackSubject::AttachedFirstCombat
+            | AttackSubject::SourceFirstDeclaredAttackThisTurn
+            | AttackSubject::AttackingAttachedPlayer
+            | AttackSubject::AttachedWithMinAttackers { .. }
+            | AttackSubject::SelfWithLegendaryCoAttacker
+            | AttackSubject::SourceOrControlledCommanderAlone
+            | AttackSubject::SelfWithoutOtherControlledSubtype { .. }
             | AttackSubject::PlayerAttacked { .. }),
     } = &subscription.timing
     {
@@ -4091,6 +4854,7 @@ fn bound_timing_subscription(
         }
         return matches_attack_subject_in_state(
             state,
+            catalog,
             declaration,
             member,
             attacker,
@@ -4112,6 +4876,7 @@ fn bound_timing_subscription(
             | super::Timing::CardCycled { .. }
             | super::Timing::SelfExploited
             | super::Timing::SelfBecameMonstrous
+            | super::Timing::SelfExerted { .. }
             | super::Timing::LandPlayed { .. }
             | super::Timing::RoomFullyUnlocked { .. }
             | super::Timing::BecameTarget { .. }
@@ -4723,6 +5488,9 @@ pub fn publish_action_event(
         crate::game::effects::spell_names::record_cast(state, catalog, event)
             .map_err(EventError::Dependency)?;
         discover(state, catalog, event, Occurrence::Cast(facts))?;
+        if super::has_event_time(state) {
+            super::triggers::advance_spell_cast_delays_at(state, event, facts)?;
+        }
     }
     if let Some((seat, land)) = match event_kind_at(state, event) {
         Some(EventKind::LandPlayed { seat, land }) => Some((*seat, *land)),
@@ -4757,6 +5525,7 @@ struct ZoneObserver {
     subscription: super::Subscription,
     old_entry_wire: bool,
     source_damage: Option<DamageSource>,
+    granted_body: Option<Vec<crate::game::artifacts::Operation>>,
 }
 
 fn zone_observers(
@@ -4770,8 +5539,24 @@ fn zone_observers(
         if !state.player(card.controller)?.in_game {
             continue;
         }
-        let Some((definition, programs)) = active_programs(&read, catalog, card)? else { continue };
-        for ability in programs {
+        let printed = active_programs(&read, catalog, card)?;
+        let granted = active_granted_trigger_programs(&read, catalog, card)?;
+        if printed.is_none() && granted.is_empty() {
+            continue;
+        }
+        let printed_card_id = printed.map(|(definition, _)| definition.id.as_str());
+        let printed_programs = printed.map(|(_, programs)| programs).unwrap_or(&[]);
+        for (ability, is_granted) in printed_programs
+            .iter()
+            .map(|ability| (ability, false))
+            .chain(granted.iter().map(|ability| (ability, true)))
+        {
+            if !is_granted
+                && let Some((definition, _)) = printed
+                && !crate::game::layers::station_ability_active(card, definition, &ability.id)
+            {
+                continue;
+            }
             let AbilityKind::Triggered { event } = &ability.kind else {
                 continue;
             };
@@ -4787,6 +5572,7 @@ fn zone_observers(
                             super::Timing::Zone { .. }
                                 | super::Timing::ZoneFiltered { .. }
                                 | super::Timing::KickedEntry
+                                | super::Timing::PaidEntryCopyEntry { .. }
                         ) || (catalog.schema_version() >= 6
                             && matches!(
                                 subscription.timing,
@@ -4799,12 +5585,23 @@ fn zone_observers(
                 let source = card.reference();
                 if !subscription.intervening.as_ref().is_some_and(|cond| {
                     cond.needs_entry_member()
-                        || matches!(cond, super::InterveningCondition::SourceEntryCast { .. })
+                        || matches!(
+                            cond,
+                            super::InterveningCondition::SourceEntryCast { .. }
+                                | super::InterveningCondition::SourceEntryDeclaredCastCost { .. }
+                        )
                 })
                     && !condition_holds(state, catalog, subscription, card.controller, Some(source))?
                 {
                     continue;
                 }
+                let spec_card = if is_granted {
+                    card.definition.clone()
+                } else {
+                    printed_card_id
+                        .unwrap_or(card.definition.as_str())
+                        .to_string()
+                };
                 observers.push(ZoneObserver {
                     source: Observer {
                         source,
@@ -4812,11 +5609,12 @@ fn zone_observers(
                         controller: card.controller,
                         zone: card.zone,
                     },
-                    card: definition.id.clone(),
+                    card: spec_card,
                     ability: ability.id.clone(),
                     subscription: subscription.clone(),
                     old_entry_wire: legacy.is_some(),
                     source_damage: damage_source_for_object(state, catalog, source)?,
+                    granted_body: is_granted.then(|| pack_granted_trigger_body(ability)),
                 });
             }
         }
@@ -4860,6 +5658,7 @@ fn zone_observers(
                                 || matches!(
                                     cond,
                                     super::InterveningCondition::SourceEntryCast { .. }
+                                        | super::InterveningCondition::SourceEntryDeclaredCastCost { .. }
                                 )
                         })
                             && !condition_holds(
@@ -4884,6 +5683,7 @@ fn zone_observers(
                             subscription: subscription.clone(),
                             old_entry_wire: false,
                             source_damage: damage_source_for_object(state, catalog, source)?,
+                            granted_body: None,
                         });
                     }
                 }
@@ -5009,6 +5809,7 @@ pub(super) fn capture_zone_before(
                 super::Timing::Zone { .. }
                 | super::Timing::ZoneFiltered { .. }
                 | super::Timing::KickedEntry
+                | super::Timing::PaidEntryCopyEntry { .. }
                 | super::Timing::Sacrificed { .. } => has_battlefield,
                 _ => false,
             })
@@ -5514,6 +6315,13 @@ fn zone_member_at(state: &State, event: EventId) -> Option<ZoneMember<'_>> {
                         }) if *from == Some(*source)
                     )
                 }),
+        paid_entry_copy: if *origin == Zone::Stack {
+            details
+                .and_then(|bits| bits.paid_entry_copy.as_ref())
+                .filter(|receipt| receipt.count > 0)
+        } else {
+            None
+        },
         equipped: details.and_then(|bits| bits.equipped),
         active_player: event_active_player(state, event),
         participants: details.and_then(|bits| bits.participants),
@@ -5587,6 +6395,25 @@ pub(super) fn publish_zone_subscriptions(
                 *caster,
                 *spent_color,
                 *paid_treasure,
+            ));
+        }
+        if let Some(super::InterveningCondition::SourceEntryDeclaredCastCost { instance_ids }) =
+            observer.subscription.intervening.as_ref()
+        {
+            let [member] = members else {
+                return Err(EventError::Invalid(
+                    "entry declared-cost check requires one exact arrival",
+                ));
+            };
+            if member.subject != observer.source.source {
+                return Ok(false);
+            }
+            return Ok(source_entry_bargained_holds(
+                state,
+                catalog,
+                member.subject,
+                member.event,
+                instance_ids,
             ));
         }
         let Some(other) = observer.subscription.intervening.as_ref()
@@ -6130,6 +6957,127 @@ fn bound_self_became_monstrous_subscription(
     ))
 }
 
+/// Emit `EventKind::PermanentExerted` and enqueue only the matching linked
+/// `Timing::SelfExerted` trigger(s) for `permanent` (CR 701.39).
+pub fn publish_exerted(
+    state: &mut State,
+    catalog: &Catalog,
+    permanent: ObjectRef,
+    linked_program: &str,
+) -> Result<Option<EventId>, EventError> {
+    if catalog.schema_version() < 6 {
+        return Ok(None);
+    }
+    if linked_program.is_empty() || linked_program != linked_program.trim() {
+        return Ok(None);
+    }
+    let Ok(card) = state.object(permanent) else {
+        return Ok(None);
+    };
+    if card.zone != Zone::Battlefield || card.phased_out || card.face_down {
+        return Ok(None);
+    }
+    let controller = card.controller;
+    let owner = card.owner;
+    let definition_id = card.definition.clone();
+    let exert_event = emit(
+        state,
+        EventKind::PermanentExerted {
+            permanent,
+            controller,
+            linked_program: linked_program.to_owned(),
+        },
+    )?;
+    let Some(definition) = catalog.card(&definition_id) else {
+        return Ok(Some(exert_event));
+    };
+    let observer = Observer {
+        source: permanent,
+        owner,
+        controller,
+        zone: Zone::Battlefield,
+    };
+    let mut matched = Vec::new();
+    for ability in &definition.abilities {
+        let AbilityKind::Triggered {
+            event: TriggerEvent::Subscription(subscription),
+        } = &ability.kind
+        else {
+            continue;
+        };
+        if !matches_self_exerted(subscription, observer, controller, permanent, linked_program) {
+            continue;
+        }
+        if !condition_holds(state, catalog, subscription, observer.controller, Some(permanent))? {
+            continue;
+        }
+        matched.push(ability);
+    }
+    if matched.is_empty() {
+        return Ok(Some(exert_event));
+    }
+    let source_damage = damage_source_for_object(state, catalog, permanent)?;
+    let pending = matched
+        .into_iter()
+        .map(|ability| {
+            (
+                TriggerSpec {
+                    source: Some(permanent),
+                    controller,
+                    card: definition.id.clone(),
+                    ability: ability.id.clone(),
+                },
+                TriggerContext::None,
+                source_damage,
+                false,
+            )
+        })
+        .collect::<Vec<_>>();
+    enqueue_discoveries_with_multipliers(state, catalog, exert_event, pending)?;
+    Ok(Some(exert_event))
+}
+
+fn bound_self_exerted_subscription(
+    state: &State,
+    catalog: &Catalog,
+    trigger: &Trigger,
+    subscription: &super::Subscription,
+    source: ObjectRef,
+) -> Result<bool, EventError> {
+    if catalog.schema_version() < 6
+        || !matches!(subscription.timing, super::Timing::SelfExerted { .. })
+    {
+        return Ok(false);
+    }
+    let Some(EventKind::PermanentExerted {
+        permanent,
+        controller,
+        linked_program,
+    }) = event_kind_at(state, trigger.cause)
+    else {
+        return Ok(false);
+    };
+    if *permanent != source || *controller != trigger.controller {
+        return Ok(false);
+    }
+    let owner = state
+        .card(source.id)
+        .map(|card| card.owner)
+        .unwrap_or(*controller);
+    Ok(matches_self_exerted(
+        subscription,
+        Observer {
+            source,
+            owner,
+            controller: trigger.controller,
+            zone: Zone::Battlefield,
+        },
+        *controller,
+        *permanent,
+        linked_program,
+    ))
+}
+
 /// Emit `EventKind::Exploited` and enqueue matching `Timing::SelfExploited`
 /// triggers for a committed exploit sacrifice (CR 702.110b/c).
 ///
@@ -6340,6 +7288,9 @@ fn publish_land_played_subscribers(
                 zone: Zone::Battlefield,
             };
             for ability in programs {
+                if !crate::game::layers::station_ability_active(card, definition, &ability.id) {
+                    continue;
+                }
                 let AbilityKind::Triggered { event } = &ability.kind else {
                     continue;
                 };
@@ -6448,6 +7399,13 @@ fn publish_card_discarded_legacy(
                 };
                 let mut matched = Vec::new();
                 for ability in programs {
+                    if !crate::game::layers::station_ability_active(
+                        card,
+                        definition,
+                        &ability.id,
+                    ) {
+                        continue;
+                    }
                     let AbilityKind::Triggered {
                         event: TriggerEvent::CardDiscarded { player, predicate },
                     } = &ability.kind
@@ -6597,6 +7555,7 @@ fn publish_zone_windows(
                     observer.subscription.limit,
                     observer.source_damage,
                     observer.old_entry_wire,
+                    observer.granted_body.clone(),
                     members,
                 ));
             }
@@ -6684,7 +7643,7 @@ fn publish_zone_windows(
             )?;
         }
     }
-    for (source, card, ability, limit, damage, old_wire, members) in pending {
+    for (source, card, ability, limit, damage, old_wire, granted_body, members) in pending {
         if !state.player(source.controller)?.in_game {
             continue;
         }
@@ -6716,7 +7675,7 @@ fn publish_zone_windows(
             )
         };
         if let Some(catalog) = catalog {
-            enqueue_discovery_with_multipliers(
+            enqueue_granted_discovery_with_multipliers(
                 state,
                 catalog,
                 cause,
@@ -6729,9 +7688,10 @@ fn publish_zone_windows(
                 context,
                 damage,
                 limit.is_none(),
+                granted_body,
             )?;
         } else {
-            enqueue_discovery(
+            enqueue_granted_discovery(
                 state,
                 cause,
                 TriggerSpec {
@@ -6742,6 +7702,7 @@ fn publish_zone_windows(
                 },
                 context,
                 damage,
+                granted_body,
             )?;
         }
     }
@@ -6966,6 +7927,13 @@ fn publish_block_subject_observers(
                     zone: Zone::Battlefield,
                 };
                 for ability in programs {
+                    if !crate::game::layers::station_ability_active(
+                        card,
+                        definition,
+                        &ability.id,
+                    ) {
+                        continue;
+                    }
                     let AbilityKind::Triggered {
                         event: trigger_event,
                     } = &ability.kind
@@ -7023,6 +7991,7 @@ fn publish_block_subject_observers(
                                         | super::Timing::BlockPair { .. }
                                         | super::Timing::BlockCounterpartPair { .. }
                                         | super::Timing::BecomesBlocked { .. }
+                                        | super::Timing::BecomesBlockedBy { .. }
                                 ))
                         )
                     });
@@ -7116,6 +8085,41 @@ fn publish_block_subject_observers(
                                         ability.id.clone(),
                                         row.attacker,
                                     )) {
+                                        continue;
+                                    }
+                                    pending.push((
+                                        TriggerSpec {
+                                            source: Some(observer.source),
+                                            controller: observer.controller,
+                                            card: definition.id.clone(),
+                                            ability: ability.id.clone(),
+                                        },
+                                        TriggerContext::BlockPair { event, pair },
+                                        damage_source_for_object(state, catalog, observer.source)?,
+                                        observer,
+                                        sub.limit,
+                                    ));
+                                }
+                                super::Timing::BecomesBlockedBy { blocker } => {
+                                    // CR 509.1h: fire once per matching blocker declared
+                                    // against this attacking creature (no per-attacker dedup).
+                                    if row.attacker != observer.source
+                                        || !matches_block_pair_attacker(
+                                            blocker.as_ref(),
+                                            row.blocker_facts.as_ref(),
+                                            observer.controller,
+                                            observer.source,
+                                        )
+                                    {
+                                        continue;
+                                    }
+                                    if !condition_holds(
+                                        state,
+                                        catalog,
+                                        sub,
+                                        observer.controller,
+                                        Some(observer.source),
+                                    )? {
                                         continue;
                                     }
                                     pending.push((
@@ -7674,6 +8678,98 @@ pub fn discover_mutated(
     discover(state, catalog, event, Occurrence::Mutated(&facts))
 }
 
+/// CR 716.2a: Discover `TriggerEvent::SelfClassLevelChanged` observers for a
+/// committed `EventKind::ClassLevelChanged` event on `permanent`.
+pub fn discover_class_level_changed(
+    state: &mut State,
+    catalog: &Catalog,
+    event: EventId,
+    permanent: ObjectRef,
+    level: u8,
+) -> Result<(), EventError> {
+    if !matches!(
+        event_kind(state, event),
+        Some(EventKind::ClassLevelChanged {
+            permanent: actual,
+            level: actual_level,
+            ..
+        }) if *actual == permanent && *actual_level == level
+    ) {
+        return Err(EventError::Invalid(
+            "class level trigger lacks actual committed ClassLevelChanged event",
+        ));
+    }
+    if catalog.schema_version() < 6 || !matches!(level, 2 | 3) {
+        return Ok(());
+    }
+    let Some(facts) = current_or_departed_facts(state, catalog, permanent)? else {
+        return Ok(());
+    };
+    discover(
+        state,
+        catalog,
+        event,
+        Occurrence::ClassLevelChanged {
+            facts: &facts,
+            level,
+        },
+    )
+}
+
+/// CR 716.2a: Emit `EventKind::ClassLevelChanged` and discover matching
+/// `TriggerEvent::SelfClassLevelChanged` triggers when a Class permanent
+/// advances to `level` (2 or 3).
+///
+/// Returns `Ok(None)` without emitting when schema version is below 6, when
+/// `level` is not 2 or 3, when the permanent is not live on the battlefield,
+/// when its recorded `class_level` does not equal `Some(level)`, or when this
+/// exact incarnation has already emitted `EventKind::ClassLevelChanged` for
+/// `level`.
+pub fn publish_class_level_changed(
+    state: &mut State,
+    catalog: &Catalog,
+    permanent: ObjectRef,
+    level: u8,
+) -> Result<Option<EventId>, EventError> {
+    if catalog.schema_version() < 6 || !matches!(level, 2 | 3) {
+        return Ok(None);
+    }
+    let already_emitted = super::journal(state).iter().any(|row| {
+        matches!(
+            row.kind,
+            EventKind::ClassLevelChanged {
+                permanent: prev,
+                level: prev_level,
+                ..
+            } if prev == permanent && prev_level == level
+        )
+    });
+    if already_emitted {
+        return Ok(None);
+    }
+    let Ok(card) = state.object(permanent) else {
+        return Ok(None);
+    };
+    if card.zone != Zone::Battlefield
+        || card.phased_out
+        || card.face_down
+        || card.permanent_statuses().class_level != Some(level)
+    {
+        return Ok(None);
+    }
+    let controller = card.controller;
+    let event = emit(
+        state,
+        EventKind::ClassLevelChanged {
+            permanent,
+            controller,
+            level,
+        },
+    )?;
+    discover_class_level_changed(state, catalog, event, permanent, level)?;
+    Ok(Some(event))
+}
+
 fn event_kind(state: &State, event: EventId) -> Option<&EventKind> {
     event_kind_at(state, event)
 }
@@ -7792,6 +8888,33 @@ pub fn validate_trigger_receipt(
             "trigger occurrence ID is not allocated",
         ));
     }
+    if trigger.source_damage.is_some_and(|source| {
+        source.object != trigger.source || source.controller != trigger.controller
+    }) {
+        return Err(EventError::Invalid("trigger source receipt diverged"));
+    }
+    if trigger.granted {
+        if trigger.reflexive_body.is_empty() {
+            return Err(EventError::Invalid("granted trigger lacks embedded body"));
+        }
+        if trigger.source.is_none() || event_kind(state, trigger.cause).is_none() {
+            return Err(EventError::Invalid("granted trigger lacks source or cause"));
+        }
+        if (!trigger.context.is_none() || trigger.discovery.is_some())
+            && !trigger.discovery.is_some_and(|id| {
+                matches!(
+                    super::event_at(state, id),
+                    Some(Event { cause: Some(parent), kind: EventKind::TriggerDiscovered { occurrence }, .. })
+                        if *parent == trigger.cause && occurrence == trigger
+                )
+            })
+        {
+            return Err(EventError::Invalid(
+                "trigger discovery receipt does not match this stack occurrence",
+            ));
+        }
+        return Ok(());
+    }
     let definition = catalog
         .card(&trigger.card)
         .ok_or(EventError::Invalid("trigger definition is absent"))?;
@@ -7802,11 +8925,6 @@ pub fn validate_trigger_receipt(
         .ok_or(EventError::Invalid(
             "trigger ability does not belong to that card",
         ))?;
-    if trigger.source_damage.is_some_and(|source| {
-        source.object != trigger.source || source.controller != trigger.controller
-    }) {
-        return Err(EventError::Invalid("trigger source receipt diverged"));
-    }
     let cause = trigger.cause;
     if !trigger.context.is_none() && !trigger.discovery.is_some_and(|id| {
         matches!(super::event_at(state, id),
@@ -7856,6 +8974,13 @@ pub fn validate_trigger_receipt(
                     subscription,
                     source,
                 )?;
+                bound |= bound_self_exerted_subscription(
+                    state,
+                    catalog,
+                    trigger,
+                    subscription,
+                    source,
+                )?;
                 bound |= bound_land_played_subscription(
                     state,
                     catalog,
@@ -7887,6 +9012,9 @@ pub fn validate_trigger_receipt(
             }
             TriggerContext::Mutated { .. } => {
                 validate_mutated_legacy(state, catalog, trigger, event)?
+            }
+            TriggerContext::ClassLevelChanged { .. } => {
+                validate_class_level_changed_legacy(state, catalog, trigger, event)?
             }
             TriggerContext::Discard { .. } => {
                 validate_card_discarded_legacy(state, catalog, trigger, event)?
@@ -8559,6 +9687,52 @@ fn validate_mutated_legacy(
     Ok(Occurrence::Mutated(&facts).matches_legacy(event, source, trigger.controller))
 }
 
+fn validate_class_level_changed_legacy(
+    state: &State,
+    catalog: &Catalog,
+    trigger: &Trigger,
+    event: &TriggerEvent,
+) -> Result<bool, EventError> {
+    let Some(source) = trigger.source else {
+        return Ok(false);
+    };
+    let TriggerContext::ClassLevelChanged {
+        event: bound,
+        permanent,
+    } = trigger.context
+    else {
+        return Ok(false);
+    };
+    if bound != trigger.cause || catalog.schema_version() < 6 || permanent != source {
+        return Ok(false);
+    }
+    let TriggerEvent::SelfClassLevelChanged { level } = *event else {
+        return Ok(false);
+    };
+    if !matches!(level, 2 | 3) {
+        return Ok(false);
+    }
+    let Some(EventKind::ClassLevelChanged {
+        permanent: actual,
+        controller,
+        level: actual_level,
+    }) = event_kind_at(state, bound)
+    else {
+        return Ok(false);
+    };
+    if *actual != permanent || *actual_level != level || *controller != trigger.controller {
+        return Ok(false);
+    }
+    let Some(facts) = current_or_departed_facts(state, catalog, permanent)? else {
+        return Ok(false);
+    };
+    Ok(Occurrence::ClassLevelChanged {
+        facts: &facts,
+        level: *actual_level,
+    }
+    .matches_legacy(event, source, trigger.controller))
+}
+
 fn validate_card_discarded_legacy(
     state: &State,
     catalog: &Catalog,
@@ -8609,7 +9783,6 @@ fn validate_card_discarded_legacy(
             Ok(*actual == source && owner == Some(trigger.controller))
         }
         TriggerEvent::SelfMutated => Ok(false),
-        TriggerEvent::SelfClassLevelChanged { level: _ } => Ok(false),
         _ => Ok(false),
     }
 }
@@ -8897,6 +10070,15 @@ mod tests {
             matches_source_chosen_creature_type: false,
             has_adventure: false,
             min_mana_spent: None,
+            qualified_spell_cast_number_ne: None,
+            cast_mana_value_matches_source_counter: None,
+            cast_mana_value_exceeds_source_controller_experience: false,
+            opposing_noncreature_cast_below_source_power: false,
+            cast_paid_mana_exceeds_source_power: false,
+            source_attacking_at_controller_cast: false,
+            controller_cast_creature_spell_power_min: None,
+            has_x_cost: false,
+            caster_x_cost_spell_number: None,
         });
         let cast_occ = Occurrence::Cast(&spell);
         assert!(cast_occ.matches_subscription(&opp_noncreature, obj(1, 1), controller));
@@ -9879,6 +11061,15 @@ mod tests {
                 matches_source_chosen_creature_type: false,
                 has_adventure: false,
                 min_mana_spent: None,
+                qualified_spell_cast_number_ne: None,
+                cast_mana_value_matches_source_counter: None,
+                cast_mana_value_exceeds_source_controller_experience: false,
+                opposing_noncreature_cast_below_source_power: false,
+                cast_paid_mana_exceeds_source_power: false,
+                source_attacking_at_controller_cast: false,
+                controller_cast_creature_spell_power_min: None,
+                has_x_cost: false,
+                caster_x_cost_spell_number: None,
             },
             cardinality: Cardinality::EachMember,
             limit: None,
@@ -10866,6 +12057,7 @@ mod tests {
                     mana_value: Some(2),
                     commander: None,
                     kicked_entry: None,
+                    paid_entry_copy: None,
                     equipped: None,
                     sacrificed: false,
                     participants: None,
@@ -11616,6 +12808,15 @@ mod tests {
                         matches_source_chosen_creature_type: false,
                         has_adventure: false,
                         min_mana_spent: None,
+                        qualified_spell_cast_number_ne: None,
+                        cast_mana_value_matches_source_counter: None,
+                        cast_mana_value_exceeds_source_controller_experience: false,
+                        opposing_noncreature_cast_below_source_power: false,
+                        cast_paid_mana_exceeds_source_power: false,
+                        source_attacking_at_controller_cast: false,
+                        controller_cast_creature_spell_power_min: None,
+                        has_x_cost: false,
+                        caster_x_cost_spell_number: None,
                     },
                     cardinality: super::super::Cardinality::EachMember,
                     limit: None,
@@ -12007,6 +13208,15 @@ mod tests {
             matches_source_chosen_creature_type: false,
             has_adventure: false,
             min_mana_spent: None,
+            qualified_spell_cast_number_ne: None,
+            cast_mana_value_matches_source_counter: None,
+            cast_mana_value_exceeds_source_controller_experience: false,
+            opposing_noncreature_cast_below_source_power: false,
+            cast_paid_mana_exceeds_source_power: false,
+            source_attacking_at_controller_cast: false,
+            controller_cast_creature_spell_power_min: None,
+            has_x_cost: false,
+            caster_x_cost_spell_number: None,
         };
 
         let read = crate::game::layers::CharacteristicRead::new(&state, &catalog);
@@ -12239,6 +13449,15 @@ mod tests {
             matches_source_chosen_creature_type: false,
             has_adventure: false,
             min_mana_spent: None,
+            qualified_spell_cast_number_ne: None,
+            cast_mana_value_matches_source_counter: None,
+            cast_mana_value_exceeds_source_controller_experience: false,
+            opposing_noncreature_cast_below_source_power: false,
+            cast_paid_mana_exceeds_source_power: false,
+            source_attacking_at_controller_cast: false,
+            controller_cast_creature_spell_power_min: None,
+            has_x_cost: false,
+            caster_x_cost_spell_number: None,
         };
 
         let read = crate::game::layers::CharacteristicRead::new(&state, &catalog);
@@ -12398,6 +13617,179 @@ mod tests {
         )
         .unwrap();
         discover_mutated(&mut v3_state, &v3_catalog, v3_evt, v3_ref).unwrap();
+        assert_eq!(v3_state.events.triggers.waiting().count(), 0);
+    }
+
+    #[test]
+    fn self_class_level_changed_discovery_validation_and_roundtrip() {
+        use crate::game::artifacts::{fixture_catalog, fixture_catalog_v6};
+
+        const A: SeatId = SeatId(0);
+        const CLASS_ID: &str = "66000000-0000-0000-0000-000000000101";
+        const OTHER_ID: &str = "66000000-0000-0000-0000-000000000102";
+
+        // TriggerContext::ClassLevelChanged serde round-trip.
+        let ctx = TriggerContext::ClassLevelChanged {
+            event: EventId(12),
+            permanent: obj(3, 1),
+        };
+        let encoded = serde_json::to_value(ctx).expect("serialize TriggerContext::ClassLevelChanged");
+        assert_eq!(encoded["kind"], "class_level_changed");
+        let decoded: TriggerContext =
+            serde_json::from_value(encoded).expect("deserialize TriggerContext::ClassLevelChanged");
+        assert_eq!(decoded, ctx);
+
+        // Occurrence matching: self + exact level matches; other object / wrong level / Entry do not.
+        let class_facts = facts(1, A, Zone::Battlefield, vec![CardType::Enchantment]);
+        let occ = Occurrence::ClassLevelChanged {
+            facts: &class_facts,
+            level: 2,
+        };
+        assert!(occ.matches_legacy(&TriggerEvent::SelfClassLevelChanged { level: 2 }, obj(1, 1), A));
+        assert!(!occ.matches_legacy(&TriggerEvent::SelfClassLevelChanged { level: 3 }, obj(1, 1), A));
+        assert!(!occ.matches_legacy(&TriggerEvent::SelfClassLevelChanged { level: 2 }, obj(2, 1), A));
+        assert!(!Occurrence::Entry(&class_facts).matches_legacy(
+            &TriggerEvent::SelfClassLevelChanged { level: 2 },
+            obj(1, 1),
+            A
+        ));
+        assert_eq!(
+            occ.context(EventId(9)),
+            TriggerContext::ClassLevelChanged {
+                event: EventId(9),
+                permanent: obj(1, 1),
+            }
+        );
+
+        let mut class_card = w8_base_card(
+            CLASS_ID,
+            "Stormchaser's Talent Fixture",
+            vec![CardType::Enchantment],
+            vec!["Class"],
+            vec![crate::game::artifacts::ManaColor::Blue],
+            false,
+            None,
+        );
+        class_card.abilities.push(AbilityDefinition {
+            id: format!("{CLASS_ID}:level_2"),
+            kind: AbilityKind::Triggered {
+                event: TriggerEvent::SelfClassLevelChanged { level: 2 },
+            },
+            targets: Vec::new(),
+            instructions: vec![crate::game::artifacts::Operation::Draw { amount: 1 }],
+            costs: None,
+            modes: Vec::new(),
+            mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
+            target_groups: Vec::new(),
+        });
+        class_card.abilities.push(AbilityDefinition {
+            id: format!("{CLASS_ID}:level_3"),
+            kind: AbilityKind::Triggered {
+                event: TriggerEvent::SelfClassLevelChanged { level: 3 },
+            },
+            targets: Vec::new(),
+            instructions: vec![crate::game::artifacts::Operation::Draw { amount: 2 }],
+            costs: None,
+            modes: Vec::new(),
+            mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
+            target_groups: Vec::new(),
+        });
+        let other_card = w8_base_card(
+            OTHER_ID,
+            "Other Class",
+            vec![CardType::Enchantment],
+            vec!["Class"],
+            vec![crate::game::artifacts::ManaColor::White],
+            false,
+            None,
+        );
+        let catalog = fixture_catalog_v6(vec![class_card, other_card.clone()]).unwrap();
+        let mut state = w8_state(
+            &catalog,
+            vec![
+                (CLASS_ID, A, Zone::Battlefield),
+                (OTHER_ID, A, Zone::Battlefield),
+            ],
+        );
+        let class_ref = state
+            .cards()
+            .find(|card| card.definition == CLASS_ID)
+            .unwrap()
+            .reference();
+        let other_ref = state
+            .cards()
+            .find(|card| card.definition == OTHER_ID)
+            .unwrap()
+            .reference();
+
+        // Not yet level 2 -> does not emit.
+        assert!(publish_class_level_changed(&mut state, &catalog, class_ref, 2).unwrap().is_none());
+
+        // Advance to level 2 -> emits and discovers only the level 2 trigger.
+        state
+            .commit_permanent_status_change(
+                class_ref,
+                crate::game::layers::PermanentStatusChange::SetClassLevel {
+                    expected: None,
+                    level: 2,
+                },
+            )
+            .unwrap();
+        let lvl2_evt = publish_class_level_changed(&mut state, &catalog, class_ref, 2)
+            .unwrap()
+            .expect("level 2 transition emits ClassLevelChanged");
+        // Duplicate call for same level/incarnation is suppressed.
+        assert!(publish_class_level_changed(&mut state, &catalog, class_ref, 2).unwrap().is_none());
+        // Wrong permanent/level rejected before discovery.
+        assert!(discover_class_level_changed(&mut state, &catalog, lvl2_evt, other_ref, 2).is_err());
+        assert!(discover_class_level_changed(&mut state, &catalog, lvl2_evt, class_ref, 3).is_err());
+
+        assert_eq!(state.events.triggers.waiting().count(), 1);
+        validate_waiting_trigger_receipts(&state, &catalog).unwrap();
+        let trigger = state.events.triggers.waiting().next().unwrap().clone();
+        assert_eq!(trigger.source, Some(class_ref));
+        assert_eq!(trigger.ability, format!("{CLASS_ID}:level_2"));
+        assert_eq!(
+            trigger.context,
+            TriggerContext::ClassLevelChanged {
+                event: lvl2_evt,
+                permanent: class_ref,
+            }
+        );
+
+        // Forged receipts fail validation.
+        let mut forged = trigger.clone();
+        forged.source = Some(other_ref);
+        assert!(validate_trigger_receipt(&state, &catalog, &forged).is_err());
+
+        let mut forged_lvl = trigger;
+        forged_lvl.ability = format!("{CLASS_ID}:level_3");
+        assert!(validate_trigger_receipt(&state, &catalog, &forged_lvl).is_err());
+
+        // Schema < 6 never emits or discovers ClassLevelChanged triggers.
+        let v3_catalog = fixture_catalog(vec![other_card]).unwrap();
+        let mut v3_state = w8_state(&v3_catalog, vec![(OTHER_ID, A, Zone::Battlefield)]);
+        let v3_ref = v3_state
+            .cards()
+            .find(|card| card.definition == OTHER_ID)
+            .unwrap()
+            .reference();
+        let v3_evt = emit(
+            &mut v3_state,
+            EventKind::ClassLevelChanged {
+                permanent: v3_ref,
+                controller: A,
+                level: 2,
+            },
+        )
+        .unwrap();
+        discover_class_level_changed(&mut v3_state, &v3_catalog, v3_evt, v3_ref, 2).unwrap();
         assert_eq!(v3_state.events.triggers.waiting().count(), 0);
     }
 
@@ -12572,5 +13964,440 @@ mod tests {
             )
             .unwrap()
         );
+    }
+
+    #[test]
+    fn w8_creature_attacks_env_subjects_match_and_respect_journal() {
+        use crate::game::artifacts::{ManaColor, fixture_catalog_v6};
+
+        const A: SeatId = SeatId(0);
+        const B: SeatId = SeatId(1);
+        const SRC: &str = "72000000-0000-0000-0000-000000000001";
+        const LEGEND: &str = "72000000-0000-0000-0000-000000000002";
+        const DINO: &str = "72000000-0000-0000-0000-000000000003";
+        const CURSE: &str = "72000000-0000-0000-0000-000000000004";
+        const AURA: &str = "72000000-0000-0000-0000-000000000005";
+
+        let catalog = fixture_catalog_v6(vec![
+            w8_base_card(SRC, "Aurelia", vec![CardType::Creature], vec!["Angel"], vec![ManaColor::Red], true, Some(3)),
+            w8_base_card(LEGEND, "Merry", vec![CardType::Creature], vec!["Halfling"], vec![ManaColor::White], true, Some(2)),
+            w8_base_card(DINO, "Other Dino", vec![CardType::Creature], vec!["Dinosaur"], vec![ManaColor::Green], false, Some(3)),
+            w8_base_card(CURSE, "Curse", vec![CardType::Enchantment], vec!["Aura"], vec![ManaColor::Green], false, None),
+            w8_base_card(AURA, "Glove", vec![CardType::Artifact], vec!["Equipment"], vec![], false, None),
+        ])
+        .unwrap();
+
+        let mut state = w8_state(
+            &catalog,
+            vec![
+                (SRC, A, Zone::Battlefield),
+                (LEGEND, A, Zone::Battlefield),
+                (CURSE, A, Zone::Battlefield),
+                (AURA, A, Zone::Battlefield),
+            ],
+        );
+
+        let src = state.battlefield().find(|c| c.definition == SRC).unwrap().reference();
+        let legend = state.battlefield().find(|c| c.definition == LEGEND).unwrap().reference();
+        let curse = state.battlefield().find(|c| c.definition == CURSE).unwrap().reference();
+        let aura = state.battlefield().find(|c| c.definition == AURA).unwrap().reference();
+        state.object_mut(curse).unwrap().attached_to = Some(AttachmentTarget::Player(B));
+        state.object_mut(aura).unwrap().attached_to = Some(AttachmentTarget::Object(src));
+
+        let src_facts = current_characteristics(&state, &catalog, src).unwrap().unwrap();
+        let legend_facts = current_characteristics(&state, &catalog, legend).unwrap().unwrap();
+
+        // Turn 1, first combat phase
+        emit(&mut state, EventKind::Scheduler(SchedulerEvent::TurnBegan { active: A, number: 1 })).unwrap();
+        emit(&mut state, EventKind::Scheduler(SchedulerEvent::StepBegan { active: A, step: Step::BeginningCombat })).unwrap();
+        let decl1 = emit(
+            &mut state,
+            EventKind::Combat(CombatEvent::AttackersDeclared {
+                player: A,
+                attackers: Vec::new(),
+                declaration: Some(AttackDeclaration {
+                    active: A,
+                    members: vec![
+                        DeclaredAttack {
+                            facts: src_facts.clone(),
+                            recipient: AttackRecipient::Player(B),
+                            commander: None,
+                            token: None,
+                            equipment: Vec::new(),
+                        },
+                        DeclaredAttack {
+                            facts: legend_facts.clone(),
+                            recipient: AttackRecipient::Player(B),
+                            commander: None,
+                            token: None,
+                            equipment: Vec::new(),
+                        },
+                    ],
+                }),
+            }),
+        )
+        .unwrap();
+
+        // Karlach: fires once (member 0), deduplicated on member 1 during combat 1
+        assert!(matches_attack_subject_in_state(&state, &catalog, decl1, 0, src, src, A, &AttackSubject::ControlledFirstCombat { minimum: 1 }).unwrap());
+        assert!(!matches_attack_subject_in_state(&state, &catalog, decl1, 1, legend, src, A, &AttackSubject::ControlledFirstCombat { minimum: 1 }).unwrap());
+        // Aurelia/Godo: fires on first declared attack this turn
+        assert!(matches_attack_subject_in_state(&state, &catalog, decl1, 0, src, src, A, &AttackSubject::SourceFirstDeclaredAttackThisTurn).unwrap());
+        // Merry: legendary co-attacker present
+        assert!(matches_attack_subject_in_state(&state, &catalog, decl1, 0, src, src, A, &AttackSubject::SelfWithLegendaryCoAttacker).unwrap());
+        // Pugnacious Hammerskull: no other Dinosaur controlled
+        assert!(matches_attack_subject_in_state(&state, &catalog, decl1, 0, src, src, A, &AttackSubject::SelfWithoutOtherControlledSubtype { subtype: "dinosaur".to_string() }).unwrap());
+        // Curse of Predation / Forsaken: fires per creature attacking enchanted player B (no player dedup)
+        assert!(matches_attack_subject_in_state(&state, &catalog, decl1, 0, src, curse, A, &AttackSubject::AttackingAttachedPlayer).unwrap());
+        assert!(matches_attack_subject_in_state(&state, &catalog, decl1, 1, legend, curse, A, &AttackSubject::AttackingAttachedPlayer).unwrap());
+        // Genji Glove / Hexplate Wallbreaker: first combat attached attacker
+        assert!(matches_attack_subject_in_state(&state, &catalog, decl1, 0, src, aura, A, &AttackSubject::AttachedFirstCombat).unwrap());
+        // Glimmer Lens: attached attacker + co-attacker (2 total)
+        assert!(matches_attack_subject_in_state(&state, &catalog, decl1, 0, src, aura, A, &AttackSubject::AttachedWithMinAttackers { minimum: 2 }).unwrap());
+        // Ironsoul Enforcer: 2 attackers -> NOT alone
+        assert!(!matches_attack_subject_in_state(&state, &catalog, decl1, 0, src, src, A, &AttackSubject::SourceOrControlledCommanderAlone).unwrap());
+
+        // Second combat phase same turn: Karlach, Genji Glove, & Aurelia must NOT fire!
+        emit(&mut state, EventKind::Scheduler(SchedulerEvent::StepBegan { active: A, step: Step::BeginningCombat })).unwrap();
+        let decl2 = emit(
+            &mut state,
+            EventKind::Combat(CombatEvent::AttackersDeclared {
+                player: A,
+                attackers: Vec::new(),
+                declaration: Some(AttackDeclaration {
+                    active: A,
+                    members: vec![DeclaredAttack {
+                        facts: src_facts.clone(),
+                        recipient: AttackRecipient::Player(B),
+                        commander: None,
+                        token: None,
+                        equipment: Vec::new(),
+                    }],
+                }),
+            }),
+        )
+        .unwrap();
+        assert!(!matches_attack_subject_in_state(&state, &catalog, decl2, 0, src, src, A, &AttackSubject::ControlledFirstCombat { minimum: 1 }).unwrap());
+        assert!(!matches_attack_subject_in_state(&state, &catalog, decl2, 0, src, aura, A, &AttackSubject::AttachedFirstCombat).unwrap());
+        assert!(!matches_attack_subject_in_state(&state, &catalog, decl2, 0, src, aura, A, &AttackSubject::AttachedWithMinAttackers { minimum: 2 }).unwrap());
+        assert!(!matches_attack_subject_in_state(&state, &catalog, decl2, 0, src, src, A, &AttackSubject::SourceFirstDeclaredAttackThisTurn).unwrap());
+        // Replay-stability: decl1 STILL evaluates true for combat 1 even after combat 2 started!
+        assert!(matches_attack_subject_in_state(&state, &catalog, decl1, 0, src, src, A, &AttackSubject::ControlledFirstCombat { minimum: 1 }).unwrap());
+        assert!(matches_attack_subject_in_state(&state, &catalog, decl1, 0, src, aura, A, &AttackSubject::AttachedFirstCombat).unwrap());
+        assert!(matches_attack_subject_in_state(&state, &catalog, decl1, 0, src, src, A, &AttackSubject::SourceFirstDeclaredAttackThisTurn).unwrap());
+        // Ironsoul Enforcer: attacking alone matches.
+        assert!(matches_attack_subject_in_state(&state, &catalog, decl2, 0, src, src, A, &AttackSubject::SourceOrControlledCommanderAlone).unwrap());
+        // Curse attached to A does NOT match attack on B.
+        state.object_mut(curse).unwrap().attached_to = Some(AttachmentTarget::Player(A));
+        assert!(!matches_attack_subject_in_state(&state, &catalog, decl2, 0, src, curse, A, &AttackSubject::AttackingAttachedPlayer).unwrap());
+
+        // Add a Dinosaur controlled by A: Pugnacious Hammerskull now fails to match.
+        let mut dino_state = w8_state(&catalog, vec![(SRC, A, Zone::Battlefield), (DINO, A, Zone::Battlefield)]);
+        let d_src = dino_state.battlefield().find(|c| c.definition == SRC).unwrap().reference();
+        let d_src_facts = current_characteristics(&dino_state, &catalog, d_src).unwrap().unwrap();
+        let d_decl = emit(
+            &mut dino_state,
+            EventKind::Combat(CombatEvent::AttackersDeclared {
+                player: A,
+                attackers: Vec::new(),
+                declaration: Some(AttackDeclaration {
+                    active: A,
+                    members: vec![DeclaredAttack {
+                        facts: d_src_facts,
+                        recipient: AttackRecipient::Player(B),
+                        commander: None,
+                        token: None,
+                        equipment: Vec::new(),
+                    }],
+                }),
+            }),
+        )
+        .unwrap();
+        assert!(!matches_attack_subject_in_state(&dino_state, &catalog, d_decl, 0, d_src, d_src, A, &AttackSubject::SelfWithoutOtherControlledSubtype { subtype: "dinosaur".to_string() }).unwrap());
+    }
+
+    #[test]
+    fn self_exerted_links_only_matching_program_and_fails_closed() {
+        let controller = SeatId(0);
+        let card_id = "04dc245b-011f-4207-ab5c-1528037200f5";
+        let key_a = format!("{card_id}:trigger:front:n2");
+        let key_b = format!("{card_id}:trigger:front:n3");
+        let mut creature = w8_base_card(
+            card_id,
+            "Nef-Crop Entangler",
+            vec![CardType::Creature],
+            vec![],
+            vec![],
+            false,
+            Some(1),
+        );
+        creature.abilities.push(AbilityDefinition {
+            id: key_a.clone(),
+            kind: AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(sub(Timing::SelfExerted {
+                    linked_program: key_a.clone(),
+                })),
+            },
+            targets: vec![],
+            instructions: vec![Operation::Draw { amount: 1 }],
+            costs: None,
+            modes: Vec::new(),
+            mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
+            target_groups: Vec::new(),
+        });
+        creature.abilities.push(AbilityDefinition {
+            id: key_b.clone(),
+            kind: AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(sub(Timing::SelfExerted {
+                    linked_program: key_b.clone(),
+                })),
+            },
+            targets: vec![],
+            instructions: vec![Operation::Draw { amount: 1 }],
+            costs: None,
+            modes: Vec::new(),
+            mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
+            target_groups: Vec::new(),
+        });
+        let catalog = crate::game::artifacts::fixture_catalog_v6(vec![creature]).unwrap();
+        let mut state = w8_state(&catalog, vec![(card_id, controller, Zone::Battlefield)]);
+        let self_ref = state
+            .card(state.objects_in(controller, Zone::Battlefield)[0])
+            .unwrap()
+            .reference();
+        let exert_event = publish_exerted(&mut state, &catalog, self_ref, &key_a)
+            .unwrap()
+            .expect("exert emits EventKind::PermanentExerted");
+        let discovered: Vec<Trigger> = super::super::journal(&state)
+            .iter()
+            .filter_map(|event| match &event.kind {
+                EventKind::TriggerDiscovered { occurrence }
+                    if event.cause == Some(exert_event) =>
+                {
+                    Some(occurrence.clone())
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(discovered.len(), 1);
+        assert_eq!(discovered[0].ability, key_a);
+        let sub_a = sub(Timing::SelfExerted {
+            linked_program: key_a,
+        });
+        let sub_b = sub(Timing::SelfExerted {
+            linked_program: key_b,
+        });
+        assert!(
+            bound_self_exerted_subscription(&state, &catalog, &discovered[0], &sub_a, self_ref)
+                .unwrap()
+        );
+        assert!(
+            !bound_self_exerted_subscription(&state, &catalog, &discovered[0], &sub_b, self_ref)
+                .unwrap()
+        );
+        assert!(
+            !bound_self_exerted_subscription(
+                &state,
+                &catalog,
+                &discovered[0],
+                &sub_a,
+                obj(999, 1),
+            )
+            .unwrap()
+        );
+    }
+
+    #[test]
+    fn granted_spell_trigger_fires_validates_and_expires_on_eot_and_departure() {
+        use crate::game::artifacts::continuous::GrantedAbility;
+        use crate::game::layers::{Modifier, add_until_end_of_turn, expire_end_of_turn, prune_stale_modifiers};
+
+        let controller = SeatId(0);
+        let creature_id = "00000000-0000-0000-0000-000000000201";
+        let spell_id = "00000000-0000-0000-0000-000000000202";
+        let granted_id = "trigger:front:n1:granted";
+
+        let creature = w8_base_card(
+            creature_id,
+            "Grant Target Bear",
+            vec![CardType::Creature],
+            vec![],
+            vec![],
+            false,
+            Some(2),
+        );
+        let embedded_trigger = AbilityDefinition {
+            id: granted_id.into(),
+            kind: AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(sub(Timing::DamageDealtToSelf { combat: None })),
+            },
+            targets: Vec::new(),
+            instructions: vec![Operation::Draw { amount: 1 }],
+            costs: None,
+            modes: Vec::new(),
+            mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
+            target_groups: Vec::new(),
+        };
+        let mut spell = w8_base_card(
+            spell_id,
+            "Strength of Will Fixture",
+            vec![CardType::Instant],
+            vec![],
+            vec![],
+            false,
+            None,
+        );
+        spell.abilities = vec![AbilityDefinition {
+            id: format!("{spell_id}:spell:front"),
+            kind: AbilityKind::Spell,
+            targets: vec![crate::game::artifacts::TargetRequirement::Object {
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    types_all: vec![CardType::Creature],
+                    ..ObjectPredicate::default()
+                },
+            }],
+            instructions: vec![Operation::ModifyTarget {
+                target: 0,
+                condition: None,
+                modifier: Modifier {
+                    power: 0,
+                    toughness: 0,
+                    keywords: vec![crate::game::artifacts::Keyword::Indestructible],
+                    remove_keywords: Vec::new(),
+                    protection: Vec::new(),
+                    granted_abilities: vec![GrantedAbility::Triggered {
+                        ability_id: granted_id.into(),
+                        event: "damage.received".into(),
+                        label: "Whenever this creature is dealt damage, draw a card.".into(),
+                        body: Some(Box::new(embedded_trigger.clone())),
+                    }],
+                },
+            }],
+            costs: None,
+            modes: Vec::new(),
+            mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
+            target_groups: Vec::new(),
+        }];
+        assert!(
+            spell
+                .abilities
+                .iter()
+                .all(|ab| !matches!(ab.kind, AbilityKind::Triggered { .. }))
+        );
+
+        let catalog = crate::game::artifacts::fixture_catalog_v6(vec![creature, spell]).unwrap();
+        let mut state = w8_state(&catalog, vec![(creature_id, controller, Zone::Battlefield)]);
+        let target_ref = state
+            .card(state.objects_in(controller, Zone::Battlefield)[0])
+            .unwrap()
+            .reference();
+
+        let modifier = Modifier {
+            power: 0,
+            toughness: 0,
+            keywords: vec![crate::game::artifacts::Keyword::Indestructible],
+            remove_keywords: Vec::new(),
+            protection: Vec::new(),
+            granted_abilities: vec![GrantedAbility::Triggered {
+                ability_id: granted_id.into(),
+                event: "damage.received".into(),
+                label: "Whenever this creature is dealt damage, draw a card.".into(),
+                body: Some(Box::new(embedded_trigger)),
+            }],
+        };
+        add_until_end_of_turn(&mut state, &catalog, target_ref, modifier.clone()).unwrap();
+
+        let dmg_event = emit(
+            &mut state,
+            EventKind::Damage {
+                source: DamageSource {
+                    object: None,
+                    controller: SeatId(1),
+                    keywords: super::super::DamageKeywords::default(),
+                    colors: super::super::SourceColors::default(),
+                    protection_creature: None,
+                },
+                target: DamageTarget::Object(target_ref),
+                attempted: 2,
+                dealt: 2,
+                combat: false,
+                assigned_target: None,
+                combat_source: None,
+                affected: Some(controller),
+                equipment: Vec::new(),
+            },
+        )
+        .unwrap();
+        discover_dealt(&mut state, &catalog, dmg_event, DamageTarget::Object(target_ref), false)
+            .unwrap();
+
+        let waiting = super::super::triggers::waiting_triggers_for_source(&state, target_ref);
+        assert_eq!(waiting.len(), 1);
+        let trig = &waiting[0];
+        assert!(trig.granted);
+        assert_eq!(trig.source, Some(target_ref));
+        assert_eq!(trig.controller, controller);
+        assert_eq!(trig.ability, granted_id);
+        assert_eq!(trig.reflexive_body, vec![Operation::Draw { amount: 1 }]);
+        state.events.triggers.validate_catalog(&catalog).unwrap();
+        validate_trigger_receipt(&state, &catalog, trig).unwrap();
+
+        // CR 514.2 cleanup expiration removes the granted trigger.
+        expire_end_of_turn(&mut state);
+        let dmg_after_eot = emit(
+            &mut state,
+            EventKind::Damage {
+                source: DamageSource {
+                    object: None,
+                    controller: SeatId(1),
+                    keywords: super::super::DamageKeywords::default(),
+                    colors: super::super::SourceColors::default(),
+                    protection_creature: None,
+                },
+                target: DamageTarget::Object(target_ref),
+                attempted: 1,
+                dealt: 1,
+                combat: false,
+                assigned_target: None,
+                combat_source: None,
+                affected: Some(controller),
+                equipment: Vec::new(),
+            },
+        )
+        .unwrap();
+        discover_dealt(
+            &mut state,
+            &catalog,
+            dmg_after_eot,
+            DamageTarget::Object(target_ref),
+            false,
+        )
+        .unwrap();
+        assert_eq!(
+            super::super::triggers::waiting_triggers_for_source(&state, target_ref).len(),
+            1
+        );
+
+        // CR 611.2 / 400.7 zone departure prunes the timed modifier immediately.
+        add_until_end_of_turn(&mut state, &catalog, target_ref, modifier).unwrap();
+        assert_eq!(state.continuous_effects.len(), 1);
+        state
+            .move_object(target_ref, Zone::Graveyard, Some(controller))
+            .unwrap();
+        assert_eq!(prune_stale_modifiers(&mut state), 1);
+        assert!(state.continuous_effects.is_empty());
     }
 }

@@ -1,4 +1,4 @@
-use crate::game::artifacts::instruction::TokenCleanup;
+use crate::game::artifacts::instruction::{NextCastSpellScope, TokenCleanup};
 use crate::game::artifacts::Catalog;
 use crate::game::events::{self, EventError, EventId, EventKind, TriggerSpec};
 use crate::game::scheduler::{self, SchedulerEvent, Step};
@@ -22,6 +22,13 @@ pub enum DelayClock {
     EndOfCombat { turn: u64 },
     Upkeep { turn: u64, active: SeatId },
     AnyUpkeep { turn: u64 },
+    SameTurnSpellCast {
+        turn: u64,
+        caster: SeatId,
+        scope: NextCastSpellScope,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        maximum_mana_value: Option<u32>,
+    },
 }
 
 impl DelayClock {
@@ -39,7 +46,8 @@ impl DelayClock {
             Self::EndStep { turn }
             | Self::EndOfCombat { turn }
             | Self::Upkeep { turn, .. }
-            | Self::AnyUpkeep { turn } => turn,
+            | Self::AnyUpkeep { turn }
+            | Self::SameTurnSpellCast { turn, .. } => turn,
         }
     }
 
@@ -722,6 +730,9 @@ impl DelayedTrigger {
         if let DelayClock::Upkeep { active, .. } = clock {
             state.player(active)?;
         }
+        if let DelayClock::SameTurnSpellCast { caster, .. } = clock {
+            state.player(caster)?;
+        }
         let row = Self {
             id,
             clock,
@@ -846,6 +857,61 @@ impl DelayedTrigger {
             return false;
         }
         DelayClock::from_step(time.turn_sequence, *active, *step) == Some(clock)
+    }
+
+    pub(crate) fn proves_spell_cast_firing(
+        &self,
+        state: &State,
+        boundary: EventId,
+        clock: DelayClock,
+        referred: &[ObjectRef],
+    ) -> bool {
+        let DelayClock::SameTurnSpellCast {
+            turn,
+            caster,
+            scope,
+            maximum_mana_value,
+        } = clock
+        else {
+            return false;
+        };
+        let Some(registration) = &self.registration else {
+            return false;
+        };
+        if self.clock != clock || !registration.anchors_boundary(boundary) {
+            return false;
+        }
+        let Some(time) = events::event_time(state, boundary) else {
+            return false;
+        };
+        if time.turn_sequence != turn
+            || registration
+                .expiration
+                .is_some_and(|expiration| expiration < time.turn_sequence)
+        {
+            return false;
+        }
+        let Some(event) = events::event_at(state, boundary) else {
+            return false;
+        };
+        let EventKind::SpellCast {
+            seat,
+            source,
+            facts: Some(facts),
+            ..
+        } = &event.kind
+        else {
+            return false;
+        };
+        let [only] = referred else {
+            return false;
+        };
+        *seat == caster
+            && facts.reference == *source
+            && *only == *source
+            && scope.matches_facts(facts)
+            && maximum_mana_value
+                .is_none_or(|max_mv| facts.mana_value.is_some_and(|mv| mv <= max_mv))
     }
 }
 
@@ -972,6 +1038,56 @@ pub(crate) fn prepare_cut(
                         boundary: actual.event,
                     };
                 }
+                cut.fired.push(updated.clone());
+            }
+        }
+        cut.rows.push(updated);
+    }
+    Ok(cut)
+}
+
+/// Plan a cut of waiting `DelayClock::SameTurnSpellCast` watchers against a
+/// committed `EventKind::SpellCast` occurrence on `turn`.
+pub(crate) fn prepare_spell_cast_cut(
+    state: &State,
+    rows: &[DelayedTrigger],
+    cast_event: EventId,
+    turn: u64,
+    caster: SeatId,
+    facts: &crate::game::layers::CharacteristicFacts,
+) -> Result<DelayCut, EventError> {
+    let mut cut = DelayCut {
+        rows: Vec::with_capacity(rows.len()),
+        fired: Vec::new(),
+    };
+    for delay in rows {
+        let mut updated = delay.clone();
+        if let DelayClock::SameTurnSpellCast {
+            turn: watch_turn,
+            caster: watch_caster,
+            scope,
+            maximum_mana_value,
+        } = delay.clock
+            && let Some(registration) = &mut updated.registration
+            && registration.status == DelayStatus::Waiting
+            && cast_event > registration.created_after
+            && registration.last_fired.is_none()
+        {
+            let controller_active = state.player(delay.spec.controller)?.in_game;
+            if !controller_active || turn > watch_turn {
+                registration.status = DelayStatus::Expired {
+                    boundary: cast_event,
+                };
+            } else if turn == watch_turn
+                && caster == watch_caster
+                && scope.matches_facts(facts)
+                && maximum_mana_value
+                    .is_none_or(|max_mv| facts.mana_value.is_some_and(|mv| mv <= max_mv))
+            {
+                registration.last_fired = Some(cast_event);
+                registration.status = DelayStatus::Fired {
+                    boundary: cast_event,
+                };
                 cut.fired.push(updated.clone());
             }
         }
@@ -1259,5 +1375,42 @@ mod tests {
             DelayClock::EndStep { turn: 1 },
         );
         assert!(expired_before_fire.validate_receipt(EventId(10)).is_err());
+    }
+
+    #[test]
+    fn same_turn_spell_cast_clock_serde_and_step_non_trigger() {
+        let clock = DelayClock::SameTurnSpellCast {
+            turn: 3,
+            caster: SeatId(1),
+            scope: NextCastSpellScope::InstantOrSorcery,
+            maximum_mana_value: Some(4),
+        };
+        assert_eq!(clock.first_turn(), 3);
+        assert!(!clock.is_due(DelayClock::EndStep { turn: 3 }));
+        assert!(!clock.is_due(DelayClock::Upkeep {
+            turn: 3,
+            active: SeatId(1),
+        }));
+        let json = serde_json::to_string(&clock).unwrap();
+        assert_eq!(
+            json,
+            r#"{"boundary":"same_turn_spell_cast","turn":3,"caster":1,"scope":"instant_or_sorcery","maximum_mana_value":4}"#
+        );
+        let decoded: DelayClock = serde_json::from_str(&json).unwrap();
+        assert_eq!(decoded, clock);
+
+        let unbounded = DelayClock::SameTurnSpellCast {
+            turn: 2,
+            caster: SeatId(0),
+            scope: NextCastSpellScope::Lesson,
+            maximum_mana_value: None,
+        };
+        let unbounded_json = serde_json::to_string(&unbounded).unwrap();
+        assert_eq!(
+            unbounded_json,
+            r#"{"boundary":"same_turn_spell_cast","turn":2,"caster":0,"scope":"lesson"}"#
+        );
+        let decoded_unbounded: DelayClock = serde_json::from_str(&unbounded_json).unwrap();
+        assert_eq!(decoded_unbounded, unbounded);
     }
 }

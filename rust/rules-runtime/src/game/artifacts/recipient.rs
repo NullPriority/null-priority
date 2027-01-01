@@ -438,12 +438,14 @@ impl OptionalControlled {
                             lifetime: return_lifetime,
                             destination,
                             tapped,
+                            transformed,
                             ..
                         },
                     ] => {
                         valid_linked_exile_setup(lifetime, subject)
                             && lifetime == return_lifetime
                             && !(*tapped && *destination == LinkedReturnDestination::Hand)
+                            && !(*transformed && *destination == LinkedReturnDestination::Hand)
                     }
                     [Operation::OfferOptionalPayment {
                         payer: RecipientRef::Controller,
@@ -473,6 +475,7 @@ impl OptionalControlled {
                         first: RecipientRef::AnnouncedTarget { slot: first },
                         second: RecipientRef::AnnouncedTarget { slot: second },
                     }] => first != second,
+                    [Operation::ExileDeathArrivalsThenReturnTargetToHand { target: 0 }] => true,
                     [Operation::DrawFor {
                         amount,
                         recipient: RecipientRef::AnnouncedTarget { slot: 0 },
@@ -1222,6 +1225,7 @@ mod tests {
                     tapped: false,
                     delayed_next_end_step: false,
                     entry_counters: Vec::new(),
+                    transformed: false,
                 },
             ],
             vec![Operation::DiscardHands {
@@ -1361,6 +1365,7 @@ mod tests {
                     tapped: false,
                     delayed_next_end_step: false,
                     entry_counters: Vec::new(),
+                    transformed: false,
                 },
             ],
             vec![
@@ -1374,6 +1379,7 @@ mod tests {
                     tapped: true,
                     delayed_next_end_step: false,
                     entry_counters: Vec::new(),
+                    transformed: false,
                 },
             ],
             vec![Operation::DiscardHands {

@@ -1,15 +1,20 @@
-//! Strict spec parsing and fail-closed rejection for `saddle_threshold` (CR 702.171a).
-//!
-//! Extracted verbatim from `w8_s01_remaining.rs`.
+//! Strict spec parsing and lowering for `saddle_threshold` (CR 702.171a).
 
-#![allow(dead_code)]
-
+use _np_rules_native::game::artifacts::ManaCost;
+use _np_rules_native::game::artifacts::activation::{
+    ActivationAccess, ActivationResult, ActivationSpec, ActivationTiming,
+};
+use _np_rules_native::game::artifacts::activation_requirements::ActivationRequirements;
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 
+use crate::lowering::activations::catalog::{
+    SADDLE_CAPABILITY, SourceMeta, base_cost, catalog_matches,
+};
 use crate::lowering::context::{
     LoweringContext, LoweringError, LoweringResult, exact_bool, exact_u64,
 };
+use crate::lowering::input::AbilityIR;
 
 const SADDLE_MANA_KEYS: &[&str] = &["B", "C", "G", "GENERIC", "R", "U", "W"];
 
@@ -191,8 +196,20 @@ pub(crate) fn parse_saddle_threshold_spec(
             "saddle_threshold requires `zones: [\"battlefield\"]`",
         ));
     }
-    if !spec.activation_conditions.is_empty()
+    if spec.schema_version != 1
+        || !spec.sorcery_speed
+        || !spec.activation_conditions.is_empty()
+        || spec.activation_limit.is_some()
+        || spec.builtin_semantic_key.is_some()
+        || !spec.choices.is_empty()
+        || spec.color_set_mana_output.is_some()
         || !spec.complex_symbols.is_empty()
+        || spec.dynamic_mana_output.is_some()
+        || !spec.fixed_mana_outputs.is_empty()
+        || !spec.library_search_types.is_empty()
+        || spec.loyalty_delta.is_some()
+        || spec.mana_spend_restriction.is_some()
+        || spec.target_schema.is_some()
         || !spec.uncompiled_costs.is_empty()
         || spec.crew_threshold.is_some()
         || spec.mana_ability
@@ -230,29 +247,72 @@ pub(crate) fn parse_saddle_threshold_spec(
     Ok(spec)
 }
 
-pub(crate) fn reject_saddle_threshold(
+pub(crate) fn saddle_effect() -> Value {
+    json!({
+        "op": "become_saddled",
+        "card": "$source.zone_object",
+    })
+}
+
+pub(crate) fn lower_saddle_activation(
     ctx: &LoweringContext<'_>,
-    map: &Map<String, Value>,
-) -> LoweringResult<()> {
-    let _spec = parse_saddle_threshold_spec(ctx, map)?;
-    Err(LoweringError::native(
-        "saddle_threshold requires ActivationCost::saddle_threshold and saddled-until-end-of-turn designation (CR 702.171a)",
-    ))
+    ability: &AbilityIR,
+    raw: &Map<String, Value>,
+    meta: &SourceMeta,
+    mana: ManaCost,
+    catalog: &Value,
+) -> LoweringResult<ActivationSpec> {
+    let spec = parse_saddle_threshold_spec(ctx, raw)?;
+    let threshold = u32::try_from(spec.saddle_threshold).map_err(|_| {
+        LoweringError::native(format!(
+            "saddle_threshold exceeds u32 range: {}",
+            spec.saddle_threshold
+        ))
+    })?;
+    if ability.event != "activate"
+        || ability.active_zone != "battlefield"
+        || !ability.has_capability(SADDLE_CAPABILITY)
+        || ability.target_schema.is_some()
+        || ability.effects != [saddle_effect()]
+        || spec.ability_id != meta.ability_id
+        || spec.line_index != u64::from(meta.line_index)
+        || spec.oracle_line != meta.oracle_line
+        || spec.cost_text != format!("Saddle {threshold}")
+        || !catalog_matches(catalog, Value::Object(raw.clone()))
+    {
+        return Err(LoweringError::native(
+            "Saddle activation catalog, metadata, capability, or effect differs from its Saddle spec (CR 702.171a)",
+        ));
+    }
+    let activation = ActivationSpec {
+        access: ActivationAccess::BattlefieldController,
+        timing: ActivationTiming::Sorcery,
+        cost: base_cost(mana, false, false),
+        result: ActivationResult::Stack,
+        spend_restriction: None,
+        requirements: ActivationRequirements {
+            saddle_threshold: Some(threshold),
+            ..ActivationRequirements::default()
+        },
+    };
+    activation
+        .validate_for_version(None, ctx.schema_version)
+        .map_err(LoweringError::native)?;
+    Ok(activation)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::lowering::input::{AbilityIR, CardProgram, CardRecord};
-    use serde_json::json;
+    use crate::lowering::activations::catalog::CATALOG;
+    use crate::lowering::input::{CardProgram, CardRecord};
 
-    fn make_ctx(schema_version: u64) -> (CardRecord, CardProgram) {
+    fn make_ctx() -> (CardRecord, CardProgram) {
         let rec = CardRecord::default();
         let prog = CardProgram {
             abilities: vec![AbilityIR::default()],
             ..CardProgram::default()
         };
-        let _ = schema_version;
         (rec, prog)
     }
 
@@ -261,8 +321,8 @@ mod tests {
     }
 
     #[test]
-    fn saddle_threshold_spec_roundtrip_and_strict_validation() {
-        let (rec, prog) = make_ctx(6);
+    fn saddle_threshold_spec_roundtrip_and_strict_lowering() {
+        let (rec, prog) = make_ctx();
         let ctx = LoweringContext::new(&rec, &prog, 6);
         let payload = json!({
             "ability_id": "ab2",
@@ -306,9 +366,42 @@ mod tests {
             serde_json::from_value::<SaddleThresholdSpec>(payload.clone()).unwrap(),
             spec
         );
-        assert!(reject_saddle_threshold(&ctx, as_map(&payload)).is_err());
 
-        // Rejects extra key, non-sorcery speed, zero threshold, and v5 context.
+        let catalog = json!({
+            "handler_id": CATALOG,
+            "schema_version": 1,
+            "event": "activate",
+            "requires_complete_card_program": true,
+            "ability": payload,
+        });
+        let ability = AbilityIR {
+            ability_id: "ability:ab2".to_string(),
+            event: "activate".to_string(),
+            active_zone: "battlefield".to_string(),
+            capability_dependencies: vec![SADDLE_CAPABILITY.to_string()],
+            effects: vec![saddle_effect()],
+            handlers: vec![catalog.clone()],
+            ..AbilityIR::default()
+        };
+        let meta = SourceMeta {
+            ability_id: "ab2".to_string(),
+            line_index: 1,
+            oracle_line: "Saddle 3".to_string(),
+            cost_text: "Saddle 3".to_string(),
+            effect_text: "This permanent becomes saddled until end of turn.".to_string(),
+        };
+        let zero = ManaCost {
+            generic: 0,
+            colored: [0; 6],
+        };
+        let activation =
+            lower_saddle_activation(&ctx, &ability, as_map(&payload), &meta, zero, &catalog)
+                .unwrap();
+        assert_eq!(activation.timing, ActivationTiming::Sorcery);
+        assert_eq!(activation.requirements.saddle_threshold, Some(3));
+        assert_eq!(activation.result, ActivationResult::Stack);
+
+        // Rejects extra key, non-sorcery speed, zero threshold, auxiliary limit, and v5 context.
         let mut extra = payload.clone();
         extra
             .as_object_mut()
@@ -323,11 +416,36 @@ mod tests {
             .insert("sorcery_speed".into(), json!(false));
         assert!(parse_saddle_threshold_spec(&ctx, as_map(&instant)).is_err());
 
-        let mut zero = payload.clone();
-        zero.as_object_mut()
+        let mut zero_threshold = payload.clone();
+        zero_threshold
+            .as_object_mut()
             .unwrap()
             .insert("saddle_threshold".into(), json!(0));
-        assert!(parse_saddle_threshold_spec(&ctx, as_map(&zero)).is_err());
+        assert!(parse_saddle_threshold_spec(&ctx, as_map(&zero_threshold)).is_err());
+
+        let mut with_limit = payload.clone();
+        with_limit
+            .as_object_mut()
+            .unwrap()
+            .insert("activation_limit".into(), json!("once_per_turn"));
+        assert!(parse_saddle_threshold_spec(&ctx, as_map(&with_limit)).is_err());
+
+        let mut wrong_cost_text = payload.clone();
+        wrong_cost_text
+            .as_object_mut()
+            .unwrap()
+            .insert("cost_text".into(), json!("Saddle 2"));
+        assert!(
+            lower_saddle_activation(
+                &ctx,
+                &ability,
+                as_map(&wrong_cost_text),
+                &meta,
+                zero,
+                &catalog
+            )
+            .is_err()
+        );
 
         let ctx_v5 = LoweringContext::new(&rec, &prog, 5);
         assert!(parse_saddle_threshold_spec(&ctx_v5, as_map(&payload)).is_err());

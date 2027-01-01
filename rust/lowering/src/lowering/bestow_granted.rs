@@ -455,6 +455,7 @@ pub fn lower_granted_triggered_fragment(val: &Value) -> LoweringResult<GrantedAb
         ability_id: ability_id.to_string(),
         event: event.to_string(),
         label: label.to_string(),
+        body: None,
     };
     ability
         .validate()
@@ -771,6 +772,7 @@ mod tests {
                 event: "damage.dealt.self".into(),
                 label: "Whenever this creature deals combat damage to a player, draw a card."
                     .into(),
+                body: None,
             }
         );
 
@@ -907,6 +909,7 @@ mod tests {
                 ability_id: "trigger:front:n1:granted".into(),
                 event: "permanent.tap".into(),
                 label: "Whenever this creature becomes tapped during your turn, untap it and put a +1/+1 counter on it. This ability triggers only once each turn.".into(),
+                body: None,
             }
         );
 

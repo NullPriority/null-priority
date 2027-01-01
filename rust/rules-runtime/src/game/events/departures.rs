@@ -1057,7 +1057,8 @@ fn trigger_context_event_subject(
         super::TriggerContext::CounterPlaced { subject, .. }
         | super::TriggerContext::CounterRemoved { subject, .. } => Some(subject),
         super::TriggerContext::AttachmentChanged { attachment, .. } => Some(attachment),
-        super::TriggerContext::Mutated { permanent, .. } => Some(permanent),
+        super::TriggerContext::Mutated { permanent, .. }
+        | super::TriggerContext::ClassLevelChanged { permanent, .. } => Some(permanent),
         super::TriggerContext::Tap { event } => {
             match event_at_rows(&state.events.journal, event).map(|row| &row.kind) {
                 Some(EventKind::TapChanged { before, .. }) => Some(before.reference),

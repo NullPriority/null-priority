@@ -237,8 +237,7 @@ pub(crate) fn reject_unrepresented_amount_kind(raw: &Value, label: &str) -> Lowe
     if let Some(obj) = raw.as_object() {
         if let Some(kind) = obj.get("kind").and_then(Value::as_str) {
             match kind {
-                "half_quantity"
-                | "third_quantity"
+                "third_quantity"
                 | "per_player_public_query_life_loss_amount"
                 | "source_entry_x_amount"
                 | "existing_named_counter_count"

@@ -11,10 +11,19 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::game::artifacts::{AbilityKind, CardType, Catalog};
-use crate::game::layers::{CharacteristicRead, active_source_abilities};
+use crate::game::artifacts::quantity::PublicCondition;
+use crate::game::artifacts::{
+    AbilityKind, CardFaceRef, CardType, Catalog, Keyword, QualifiedContinuousModifier,
+    RecipientBinding,
+};
+use crate::game::attachments::current_object_attachment;
+use crate::game::events::{self, EventKind};
+use crate::game::layers::{
+    CharacteristicRead, MatchContext, active_source_abilities, public_condition_holds,
+};
+use crate::game::scheduler::SchedulerEvent;
 use crate::game::state::{ObjectRef, SeatId, State, Zone};
-use crate::game::wire::Error;
+use crate::game::wire::{Error, ErrorCode};
 
 pub const HANDLER_FOREST_PLAY_OWN_GRAVEYARD: &str =
     "permission.action.forest-play-from-own-graveyard.v1";
@@ -49,6 +58,45 @@ pub enum ActionPermissionRule {
     /// As long as an opponent controls more lands than the controller, controller
     /// may play lands from the top of their library.
     LibraryTopLandPlayOpponentMoreLands,
+    /// `permission.action.library-top-action.v2` (`qualifier: "distinct_creature_powers"`,
+    /// unqualified creature spell query; *Augur of Autumn*).
+    /// As long as controller controls three or more creatures with different powers,
+    /// controller may cast creature spells from the top of their library.
+    LibraryTopCreatureSpellDistinctPowers,
+    /// `permission.action.library-top-action.v2` (`qualifier: "minimum_spell_mana_value"`,
+    /// unqualified land + nonland queries; *Glarb, Calamity's Augur*).
+    /// Controller may play lands and cast spells with mana value `minimum` or greater
+    /// from the top of their library.
+    LibraryTopLandAndMinManaValueSpell { minimum: u32 },
+    /// `permission.action.library-top-action.v2` (`qualifier: "artifact_or_colorless_spell"`,
+    /// artifact + colorless nonland queries; *Mystic Forge*).
+    /// Controller may cast artifact spells and colorless spells from the top of their library.
+    LibraryTopArtifactOrColorlessSpell,
+    /// `permission.action.library-top-action.v2` (`qualifier: "chosen_creature_type"`,
+    /// unqualified creature spell query; *Realmwalker*).
+    /// Controller may cast creature spells of the source's chosen creature type from
+    /// the top of their library.
+    LibraryTopChosenCreatureTypeSpell,
+    /// `permission.action.library-top-action.v2` (`qualifier: "attached_to_creature"`,
+    /// unqualified creature spell query; *Summoning Materia*).
+    /// As long as the source is attached to a creature, controller may cast creature
+    /// spells from the top of their library.
+    LibraryTopCreatureSpellWhenAttachedToCreature,
+    /// `permission.action.library-top-action.v2` (`qualifier: "attached_to_creature"`,
+    /// unqualified land + nonland queries; *The Reality Chip*).
+    /// As long as the source is attached to a creature, controller may play lands and
+    /// cast spells from the top of their library.
+    LibraryTopAnyWhenAttachedToCreature,
+    /// `permission.action.library-top-action.v2` (`qualifier: "source_attacked_this_turn"`,
+    /// unqualified land + nonland queries; *The Lunar Whale*).
+    /// As long as the source attacked this turn, controller may play the top card of
+    /// their library.
+    LibraryTopAnyWhenSourceAttackedThisTurn,
+    /// `permission.action.library-top-action.v2` (`qualifier: "controller_cast_this_turn"`,
+    /// unqualified land + nonland queries; *Fortune Teller's Talent*).
+    /// As long as controller has cast a spell this turn, controller may play cards from
+    /// the top of their library.
+    LibraryTopAnyWhenControllerCastThisTurn,
 }
 
 impl ActionPermissionRule {
@@ -57,8 +105,13 @@ impl ActionPermissionRule {
     }
 
     pub fn validate(self) -> Result<(), Error> {
-        // Every variant is a closed, parameter-free schema-v6 rule.
-        Ok(())
+        match self {
+            Self::LibraryTopLandAndMinManaValueSpell { minimum: 0 } => Err(Error::new(
+                ErrorCode::InvalidArtifact,
+                "library-top minimum_spell_mana_value requires a positive minimum",
+            )),
+            _ => Ok(()),
+        }
     }
 }
 
@@ -272,6 +325,284 @@ pub fn has_battlefield_opponent_more_lands_top_library_land_permission(
     opponent_controls_more_lands(state, catalog, actor)
 }
 
+fn source_attached_to_creature(
+    state: &State,
+    catalog: &Catalog,
+    source: ObjectRef,
+) -> Result<bool, Error> {
+    let Some(link) = current_object_attachment(state, source)? else {
+        return Ok(false);
+    };
+    let frame = CharacteristicRead::new(state, catalog);
+    Ok(frame
+        .current(link.recipient)?
+        .is_some_and(|facts| facts.has_type(CardType::Creature)))
+}
+
+fn source_attacked_this_turn(
+    state: &State,
+    catalog: &Catalog,
+    actor: SeatId,
+    source: ObjectRef,
+) -> Result<bool, Error> {
+    public_condition_holds(
+        state,
+        catalog,
+        &PublicCondition::SourceAttackedThisTurn,
+        MatchContext {
+            controller: actor,
+            source: Some(source),
+        },
+        None,
+    )
+}
+
+fn controller_controls_distinct_creature_powers(
+    state: &State,
+    catalog: &Catalog,
+    actor: SeatId,
+    source: ObjectRef,
+    minimum: u32,
+) -> Result<bool, Error> {
+    public_condition_holds(
+        state,
+        catalog,
+        &PublicCondition::ControllerControlsDistinctCreaturePowersAtLeast { minimum },
+        MatchContext {
+            controller: actor,
+            source: Some(source),
+        },
+        None,
+    )
+}
+
+fn controller_cast_spell_this_turn(state: &State, actor: SeatId) -> bool {
+    events::journal(state)
+        .iter()
+        .rev()
+        .take_while(|event| {
+            !matches!(
+                event.kind,
+                EventKind::Scheduler(SchedulerEvent::TurnBegan { .. })
+            )
+        })
+        .any(|event| matches!(event.kind, EventKind::SpellCast { seat, .. } if seat == actor))
+}
+
+fn face_has_all_creature_types(face: CardFaceRef<'_>) -> bool {
+    if face.keywords.contains(&Keyword::Changeling) {
+        return true;
+    }
+    face.abilities.iter().any(|ability| {
+        let matches_modifier = |modifier: &QualifiedContinuousModifier| {
+            modifier.all_creature_types
+                && matches!(
+                    modifier.base.recipients,
+                    RecipientBinding::SourceAllZones { .. }
+                )
+        };
+        match &ability.kind {
+            AbilityKind::QualifiedContinuous { modifier } => matches_modifier(modifier),
+            AbilityKind::QualifiedContinuousGroup { modifiers } => {
+                modifiers.iter().any(matches_modifier)
+            }
+            _ => false,
+        }
+    })
+}
+
+fn face_matches_chosen_creature_type(
+    state: &State,
+    source: ObjectRef,
+    face: CardFaceRef<'_>,
+) -> bool {
+    if !face.has_type(CardType::Creature) {
+        return false;
+    }
+    let Some(chosen) = state.chosen_creature_type(source) else {
+        return false;
+    };
+    face_has_all_creature_types(face)
+        || face
+            .subtypes
+            .iter()
+            .any(|subtype| subtype.eq_ignore_ascii_case(chosen))
+}
+
+fn face_is_artifact_or_colorless(face: CardFaceRef<'_>) -> bool {
+    if face.has_type(CardType::Land) {
+        return false;
+    }
+    face.has_type(CardType::Artifact)
+        || face.colors.is_empty()
+        || face.keywords.contains(&Keyword::Devoid)
+}
+
+fn face_mana_value(face: CardFaceRef<'_>) -> u32 {
+    face.mana_cost.map_or(0, |cost| {
+        u32::from(cost.generic) + cost.colored.into_iter().map(u32::from).sum::<u32>()
+    })
+}
+
+/// Returns `true` iff `actor` controls an active battlefield
+/// [`ActionPermissionRule`] that currently authorizes playing a land from the
+/// top of `actor`'s own library.
+pub fn has_battlefield_top_library_land_action_permission(
+    state: &State,
+    catalog: &Catalog,
+    actor: SeatId,
+) -> Result<bool, Error> {
+    if catalog.schema_version() < 6 {
+        return Ok(false);
+    }
+    if !state.player(actor).is_ok_and(|player| player.in_game) {
+        return Ok(false);
+    }
+    let frame = CharacteristicRead::new(state, catalog);
+    let mut opponent_more_lands: Option<bool> = None;
+    let mut cast_this_turn: Option<bool> = None;
+    for card in state.battlefield() {
+        if card.controller != actor {
+            continue;
+        }
+        let card_ref = card.reference();
+        if !is_active_battlefield_object(state, card_ref) {
+            continue;
+        }
+        let Some(active) = active_source_abilities(&frame, card_ref)? else {
+            continue;
+        };
+        for program in active.programs {
+            let AbilityKind::ActionPermissionRule { rule } = program.kind else {
+                continue;
+            };
+            let allowed = match rule {
+                ActionPermissionRule::LibraryTopLandPlayOpponentMoreLands => {
+                    if let Some(cached) = opponent_more_lands {
+                        cached
+                    } else {
+                        let computed = opponent_controls_more_lands(state, catalog, actor)?;
+                        opponent_more_lands = Some(computed);
+                        computed
+                    }
+                }
+                ActionPermissionRule::LibraryTopLandAndMinManaValueSpell { .. } => true,
+                ActionPermissionRule::LibraryTopAnyWhenAttachedToCreature => {
+                    source_attached_to_creature(state, catalog, card_ref)?
+                }
+                ActionPermissionRule::LibraryTopAnyWhenSourceAttackedThisTurn => {
+                    source_attacked_this_turn(state, catalog, actor, card_ref)?
+                }
+                ActionPermissionRule::LibraryTopAnyWhenControllerCastThisTurn => {
+                    if let Some(cached) = cast_this_turn {
+                        cached
+                    } else {
+                        let computed = controller_cast_spell_this_turn(state, actor);
+                        cast_this_turn = Some(computed);
+                        computed
+                    }
+                }
+                ActionPermissionRule::ForestPlayOwnGraveyard
+                | ActionPermissionRule::ActivateControlledCreatureAsHaste
+                | ActionPermissionRule::ActivateControlledLoyaltyTwice
+                | ActionPermissionRule::ActivateSourceLoyaltyAtInstant
+                | ActionPermissionRule::LibraryTopCreatureSpellDistinctPowers
+                | ActionPermissionRule::LibraryTopArtifactOrColorlessSpell
+                | ActionPermissionRule::LibraryTopChosenCreatureTypeSpell
+                | ActionPermissionRule::LibraryTopCreatureSpellWhenAttachedToCreature => false,
+            };
+            if allowed {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
+}
+
+/// Returns `true` iff `actor` controls an active battlefield
+/// [`ActionPermissionRule`] that currently authorizes casting `face` as a spell
+/// from the top of `actor`'s own library.
+///
+/// Note: mana-value checks use the castable face's printed mana cost with X = 0
+/// (CR 202.3e off-stack check).
+pub fn has_battlefield_top_library_spell_permission(
+    state: &State,
+    catalog: &Catalog,
+    actor: SeatId,
+    face: CardFaceRef<'_>,
+) -> Result<bool, Error> {
+    if catalog.schema_version() < 6 || face.has_type(CardType::Land) {
+        return Ok(false);
+    }
+    if !state.player(actor).is_ok_and(|player| player.in_game) {
+        return Ok(false);
+    }
+    let frame = CharacteristicRead::new(state, catalog);
+    let mut cast_this_turn: Option<bool> = None;
+    for card in state.battlefield() {
+        if card.controller != actor {
+            continue;
+        }
+        let card_ref = card.reference();
+        if !is_active_battlefield_object(state, card_ref) {
+            continue;
+        }
+        let Some(active) = active_source_abilities(&frame, card_ref)? else {
+            continue;
+        };
+        for program in active.programs {
+            let AbilityKind::ActionPermissionRule { rule } = program.kind else {
+                continue;
+            };
+            let allowed = match rule {
+                ActionPermissionRule::LibraryTopCreatureSpellDistinctPowers => {
+                    face.has_type(CardType::Creature)
+                        && controller_controls_distinct_creature_powers(
+                            state, catalog, actor, card_ref, 3,
+                        )?
+                }
+                ActionPermissionRule::LibraryTopLandAndMinManaValueSpell { minimum } => {
+                    face_mana_value(face) >= minimum
+                }
+                ActionPermissionRule::LibraryTopArtifactOrColorlessSpell => {
+                    face_is_artifact_or_colorless(face)
+                }
+                ActionPermissionRule::LibraryTopChosenCreatureTypeSpell => {
+                    face_matches_chosen_creature_type(state, card_ref, face)
+                }
+                ActionPermissionRule::LibraryTopCreatureSpellWhenAttachedToCreature => {
+                    face.has_type(CardType::Creature)
+                        && source_attached_to_creature(state, catalog, card_ref)?
+                }
+                ActionPermissionRule::LibraryTopAnyWhenAttachedToCreature => {
+                    source_attached_to_creature(state, catalog, card_ref)?
+                }
+                ActionPermissionRule::LibraryTopAnyWhenSourceAttackedThisTurn => {
+                    source_attacked_this_turn(state, catalog, actor, card_ref)?
+                }
+                ActionPermissionRule::LibraryTopAnyWhenControllerCastThisTurn => {
+                    if let Some(cached) = cast_this_turn {
+                        cached
+                    } else {
+                        let computed = controller_cast_spell_this_turn(state, actor);
+                        cast_this_turn = Some(computed);
+                        computed
+                    }
+                }
+                ActionPermissionRule::ForestPlayOwnGraveyard
+                | ActionPermissionRule::ActivateControlledCreatureAsHaste
+                | ActionPermissionRule::ActivateControlledLoyaltyTwice
+                | ActionPermissionRule::ActivateSourceLoyaltyAtInstant
+                | ActionPermissionRule::LibraryTopLandPlayOpponentMoreLands => false,
+            };
+            if allowed {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -457,6 +788,14 @@ mod tests {
             ActionPermissionRule::ActivateControlledLoyaltyTwice,
             ActionPermissionRule::ActivateSourceLoyaltyAtInstant,
             ActionPermissionRule::LibraryTopLandPlayOpponentMoreLands,
+            ActionPermissionRule::LibraryTopCreatureSpellDistinctPowers,
+            ActionPermissionRule::LibraryTopLandAndMinManaValueSpell { minimum: 4 },
+            ActionPermissionRule::LibraryTopArtifactOrColorlessSpell,
+            ActionPermissionRule::LibraryTopChosenCreatureTypeSpell,
+            ActionPermissionRule::LibraryTopCreatureSpellWhenAttachedToCreature,
+            ActionPermissionRule::LibraryTopAnyWhenAttachedToCreature,
+            ActionPermissionRule::LibraryTopAnyWhenSourceAttackedThisTurn,
+            ActionPermissionRule::LibraryTopAnyWhenControllerCastThisTurn,
         ] {
             let json = serde_json::to_string(&rule).unwrap();
             let decoded: ActionPermissionRule = serde_json::from_str(&json).unwrap();
@@ -464,6 +803,419 @@ mod tests {
             assert!(decoded.validate().is_ok());
             assert!(decoded.requires_v6());
         }
+        assert!(
+            ActionPermissionRule::LibraryTopLandAndMinManaValueSpell { minimum: 0 }
+                .validate()
+                .is_err()
+        );
+    }
+
+    fn test_face_ref(def: &CardDefinition) -> CardFaceRef<'_> {
+        CardFaceRef {
+            name: &def.name,
+            card_types: &def.card_types,
+            legendary: def.legendary,
+            basic: def.basic,
+            snow: def.snow,
+            world: def.world,
+            subtypes: &def.subtypes,
+            power: def.power,
+            toughness: def.toughness,
+            keywords: &def.keywords,
+            colors: &def.colors,
+            mana_cost: def.mana_cost,
+            aura_enchant: def.aura_enchant.as_ref(),
+            saga_final_chapter: def.saga_final_chapter,
+            abilities: &def.abilities,
+        }
+    }
+
+    #[test]
+    fn library_top_v2_coven_mv_artifact_colorless_and_chosen_type() {
+        use crate::game::artifacts::{Keyword, ManaColor, Operation};
+        use crate::game::state::ObjectKind;
+
+        const AUGUR: &str = "8b000000-0000-0000-0000-000000000001";
+        const GLARB: &str = "8b000000-0000-0000-0000-000000000002";
+        const FORGE: &str = "8b000000-0000-0000-0000-000000000003";
+        const REALMWALKER: &str = "8b000000-0000-0000-0000-000000000004";
+        const SMALL_ELF: &str = "8b000000-0000-0000-0000-000000000005";
+        const BIG_BEAST: &str = "8b000000-0000-0000-0000-000000000006";
+        const ARTIFACT_ROCK: &str = "8b000000-0000-0000-0000-000000000007";
+        const DEVOID_SPELL: &str = "8b000000-0000-0000-0000-000000000008";
+        const CHANGELING: &str = "8b000000-0000-0000-0000-000000000009";
+        const GREEN_SORCERY: &str = "8b000000-0000-0000-0000-00000000000a";
+
+        let mut small_elf = card_def(
+            SMALL_ELF,
+            "Small Elf",
+            vec![CardType::Creature],
+            vec!["Elf"],
+            vec![fixture_ability(format!("{SMALL_ELF}:spell"), AbilityKind::Spell, vec![], vec![])],
+        );
+        small_elf.power = Some(1);
+        small_elf.toughness = Some(1);
+        small_elf.colors = vec![ManaColor::Green];
+        small_elf.color_identity = vec![ManaColor::Green];
+        small_elf.mana_cost = Some(ManaCost { generic: 0, colored: [0, 0, 0, 0, 1, 0] });
+
+        let mut big_beast = card_def(
+            BIG_BEAST,
+            "Big Beast",
+            vec![CardType::Creature],
+            vec!["Beast"],
+            vec![fixture_ability(format!("{BIG_BEAST}:spell"), AbilityKind::Spell, vec![], vec![])],
+        );
+        big_beast.power = Some(4);
+        big_beast.toughness = Some(4);
+        big_beast.colors = vec![ManaColor::Green];
+        big_beast.color_identity = vec![ManaColor::Green];
+        big_beast.mana_cost = Some(ManaCost { generic: 3, colored: [0, 0, 0, 0, 1, 0] });
+
+        let mut artifact_rock = card_def(
+            ARTIFACT_ROCK,
+            "Artifact Rock",
+            vec![CardType::Artifact],
+            vec![],
+            vec![fixture_ability(format!("{ARTIFACT_ROCK}:spell"), AbilityKind::Spell, vec![], vec![])],
+        );
+        artifact_rock.colors = vec![ManaColor::Blue];
+        artifact_rock.color_identity = vec![ManaColor::Blue];
+        artifact_rock.mana_cost = Some(ManaCost { generic: 1, colored: [0, 1, 0, 0, 0, 0] });
+
+        let mut devoid_spell = card_def(
+            DEVOID_SPELL,
+            "Devoid Spell",
+            vec![CardType::Sorcery],
+            vec![],
+            vec![fixture_ability(
+                format!("{DEVOID_SPELL}:spell"),
+                AbilityKind::Spell,
+                vec![],
+                vec![Operation::GainLife { amount: 1 }],
+            )],
+        );
+        devoid_spell.colors = vec![ManaColor::Red];
+        devoid_spell.color_identity = vec![ManaColor::Red];
+        devoid_spell.keywords = vec![Keyword::Devoid];
+        devoid_spell.mana_cost = Some(ManaCost { generic: 2, colored: [0, 0, 0, 1, 0, 0] });
+
+        let mut changeling = card_def(
+            CHANGELING,
+            "Changeling",
+            vec![CardType::Creature],
+            vec!["Shapeshifter"],
+            vec![fixture_ability(format!("{CHANGELING}:spell"), AbilityKind::Spell, vec![], vec![])],
+        );
+        changeling.power = Some(2);
+        changeling.toughness = Some(2);
+        changeling.keywords = vec![Keyword::Changeling];
+
+        let mut green_sorcery = card_def(
+            GREEN_SORCERY,
+            "Green Sorcery",
+            vec![CardType::Sorcery],
+            vec![],
+            vec![fixture_ability(
+                format!("{GREEN_SORCERY}:spell"),
+                AbilityKind::Spell,
+                vec![],
+                vec![Operation::GainLife { amount: 1 }],
+            )],
+        );
+        green_sorcery.colors = vec![ManaColor::Green];
+        green_sorcery.color_identity = vec![ManaColor::Green];
+        green_sorcery.mana_cost = Some(ManaCost { generic: 1, colored: [0, 0, 0, 0, 1, 0] });
+
+        let catalog = fixture_catalog_v6(vec![
+            rule_card(AUGUR, "Augur Test", CardType::Creature, ActionPermissionRule::LibraryTopCreatureSpellDistinctPowers),
+            rule_card(GLARB, "Glarb Test", CardType::Creature, ActionPermissionRule::LibraryTopLandAndMinManaValueSpell { minimum: 4 }),
+            rule_card(FORGE, "Forge Test", CardType::Artifact, ActionPermissionRule::LibraryTopArtifactOrColorlessSpell),
+            rule_card(REALMWALKER, "Realmwalker Test", CardType::Creature, ActionPermissionRule::LibraryTopChosenCreatureTypeSpell),
+            small_elf.clone(),
+            big_beast.clone(),
+            artifact_rock.clone(),
+            devoid_spell.clone(),
+            changeling.clone(),
+            green_sorcery.clone(),
+        ])
+        .unwrap();
+
+        // Coven: 2 distinct powers (Augur 2, Small Elf 1) -> false; 3 (+ Big Beast 4) -> true.
+        let base_fixture = |game_id: &str, cards: Vec<FixtureCard>| Fixture {
+            game_id: game_id.into(),
+            seed: 801,
+            first_player: SeatId(0),
+            config: GameConfig::default(),
+            players: vec![
+                FixturePlayer { label: "A".into(), life: 40 },
+                FixturePlayer { label: "B".into(), life: 40 },
+            ],
+            cards,
+        };
+        let state_two = State::from_fixture(
+            &catalog,
+            base_fixture(
+                "w8-coven-two",
+                vec![
+                    make_card(AUGUR, SeatId(0), Zone::Battlefield),
+                    make_card(SMALL_ELF, SeatId(0), Zone::Battlefield),
+                ],
+            ),
+        )
+        .unwrap();
+        assert!(!has_battlefield_top_library_spell_permission(&state_two, &catalog, SeatId(0), test_face_ref(&small_elf)).unwrap());
+        let state_three = State::from_fixture(
+            &catalog,
+            base_fixture(
+                "w8-coven-three",
+                vec![
+                    make_card(AUGUR, SeatId(0), Zone::Battlefield),
+                    make_card(SMALL_ELF, SeatId(0), Zone::Battlefield),
+                    make_card(BIG_BEAST, SeatId(0), Zone::Battlefield),
+                ],
+            ),
+        )
+        .unwrap();
+        assert!(has_battlefield_top_library_spell_permission(&state_three, &catalog, SeatId(0), test_face_ref(&small_elf)).unwrap());
+        assert!(!has_battlefield_top_library_spell_permission(&state_three, &catalog, SeatId(0), test_face_ref(&green_sorcery)).unwrap());
+
+        // Glarb: lands allowed; mv 1/2/3 rejected; mv 4 allowed.
+        let state_glarb = State::from_fixture(
+            &catalog,
+            base_fixture("w8-glarb", vec![make_card(GLARB, SeatId(0), Zone::Battlefield)]),
+        )
+        .unwrap();
+        assert!(has_battlefield_top_library_land_action_permission(&state_glarb, &catalog, SeatId(0)).unwrap());
+        assert!(!has_battlefield_top_library_spell_permission(&state_glarb, &catalog, SeatId(0), test_face_ref(&small_elf)).unwrap());
+        assert!(!has_battlefield_top_library_spell_permission(&state_glarb, &catalog, SeatId(0), test_face_ref(&devoid_spell)).unwrap());
+        assert!(has_battlefield_top_library_spell_permission(&state_glarb, &catalog, SeatId(0), test_face_ref(&big_beast)).unwrap());
+
+        // Mystic Forge: artifact and devoid/colorless allowed; colored non-artifact rejected.
+        let state_forge = State::from_fixture(
+            &catalog,
+            base_fixture("w8-forge", vec![make_card(FORGE, SeatId(0), Zone::Battlefield)]),
+        )
+        .unwrap();
+        assert!(!has_battlefield_top_library_land_action_permission(&state_forge, &catalog, SeatId(0)).unwrap());
+        assert!(has_battlefield_top_library_spell_permission(&state_forge, &catalog, SeatId(0), test_face_ref(&artifact_rock)).unwrap());
+        assert!(has_battlefield_top_library_spell_permission(&state_forge, &catalog, SeatId(0), test_face_ref(&devoid_spell)).unwrap());
+        assert!(!has_battlefield_top_library_spell_permission(&state_forge, &catalog, SeatId(0), test_face_ref(&green_sorcery)).unwrap());
+
+        // Realmwalker: no chosen type -> false; chosen "Elf" -> Elf + Changeling allowed, Beast + Sorcery rejected.
+        let mut state_rw = State::from_fixture(&catalog, base_fixture("w8-realmwalker", vec![])).unwrap();
+        let rw_hand = state_rw
+            .insert_card(make_card(REALMWALKER, SeatId(0), Zone::Hand), ObjectKind::Card)
+            .unwrap();
+        let rw_bf = state_rw
+            .move_object(rw_hand, Zone::Battlefield, Some(SeatId(0)))
+            .unwrap();
+        assert!(!has_battlefield_top_library_spell_permission(&state_rw, &catalog, SeatId(0), test_face_ref(&small_elf)).unwrap());
+        state_rw.install_entry_creature_type(rw_bf, "Elf").unwrap();
+        assert!(has_battlefield_top_library_spell_permission(&state_rw, &catalog, SeatId(0), test_face_ref(&small_elf)).unwrap());
+        assert!(has_battlefield_top_library_spell_permission(&state_rw, &catalog, SeatId(0), test_face_ref(&changeling)).unwrap());
+        assert!(!has_battlefield_top_library_spell_permission(&state_rw, &catalog, SeatId(0), test_face_ref(&big_beast)).unwrap());
+        assert!(!has_battlefield_top_library_spell_permission(&state_rw, &catalog, SeatId(0), test_face_ref(&green_sorcery)).unwrap());
+    }
+
+    #[test]
+    fn library_top_v2_attached_attacked_and_cast_this_turn() {
+        use crate::game::combat::{AttackAssignment, CombatEvent};
+        use crate::game::state::AttachmentTarget;
+
+        const MATERIA: &str = "8b000000-0000-0000-0000-000000000011";
+        const CHIP: &str = "8b000000-0000-0000-0000-000000000012";
+        const WHALE: &str = "8b000000-0000-0000-0000-000000000013";
+        const TALENT: &str = "8b000000-0000-0000-0000-000000000014";
+        const BEAR: &str = "8b000000-0000-0000-0000-000000000015";
+        const BOLT: &str = "8b000000-0000-0000-0000-000000000016";
+
+        let bear = card_def(
+            BEAR,
+            "Bear",
+            vec![CardType::Creature],
+            vec!["Bear"],
+            vec![fixture_ability(format!("{BEAR}:spell"), AbilityKind::Spell, vec![], vec![])],
+        );
+        let bolt = card_def(
+            BOLT,
+            "Bolt",
+            vec![CardType::Instant],
+            vec![],
+            vec![fixture_ability(
+                format!("{BOLT}:spell"),
+                AbilityKind::Spell,
+                vec![],
+                vec![crate::game::artifacts::Operation::GainLife { amount: 1 }],
+            )],
+        );
+        let catalog = fixture_catalog_v6(vec![
+            rule_card(MATERIA, "Materia Test", CardType::Artifact, ActionPermissionRule::LibraryTopCreatureSpellWhenAttachedToCreature),
+            rule_card(CHIP, "Chip Test", CardType::Artifact, ActionPermissionRule::LibraryTopAnyWhenAttachedToCreature),
+            rule_card(WHALE, "Whale Test", CardType::Artifact, ActionPermissionRule::LibraryTopAnyWhenSourceAttackedThisTurn),
+            rule_card(TALENT, "Talent Test", CardType::Enchantment, ActionPermissionRule::LibraryTopAnyWhenControllerCastThisTurn),
+            bear.clone(),
+            bolt.clone(),
+        ])
+        .unwrap();
+
+        // Attached qualifier: unattached = false; attached to live creature = true.
+        let mut state_att = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "w8-attached".into(),
+                seed: 802,
+                first_player: SeatId(0),
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer { label: "A".into(), life: 40 },
+                    FixturePlayer { label: "B".into(), life: 40 },
+                ],
+                cards: vec![
+                    make_card(MATERIA, SeatId(0), Zone::Battlefield),
+                    make_card(BEAR, SeatId(0), Zone::Battlefield),
+                ],
+            },
+        )
+        .unwrap();
+        let bf = state_att.objects_in(SeatId(0), Zone::Battlefield).to_vec();
+        let materia_ref = state_att.card(bf[0]).unwrap().reference();
+        let bear_ref = state_att.card(bf[1]).unwrap().reference();
+        assert!(!has_battlefield_top_library_spell_permission(&state_att, &catalog, SeatId(0), test_face_ref(&bear)).unwrap());
+        state_att.object_mut(materia_ref).unwrap().attached_to = Some(AttachmentTarget::Object(bear_ref));
+        state_att.object_mut(bear_ref).unwrap().attachments.insert(materia_ref);
+        assert!(has_battlefield_top_library_spell_permission(&state_att, &catalog, SeatId(0), test_face_ref(&bear)).unwrap());
+        assert!(!has_battlefield_top_library_spell_permission(&state_att, &catalog, SeatId(0), test_face_ref(&bolt)).unwrap());
+        assert!(!has_battlefield_top_library_land_action_permission(&state_att, &catalog, SeatId(0)).unwrap());
+
+        let mut state_chip = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "w8-chip".into(),
+                seed: 803,
+                first_player: SeatId(0),
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer { label: "A".into(), life: 40 },
+                    FixturePlayer { label: "B".into(), life: 40 },
+                ],
+                cards: vec![
+                    make_card(CHIP, SeatId(0), Zone::Battlefield),
+                    make_card(BEAR, SeatId(0), Zone::Battlefield),
+                ],
+            },
+        )
+        .unwrap();
+        let bf = state_chip.objects_in(SeatId(0), Zone::Battlefield).to_vec();
+        let chip_ref = state_chip.card(bf[0]).unwrap().reference();
+        let bear_ref = state_chip.card(bf[1]).unwrap().reference();
+        state_chip.object_mut(chip_ref).unwrap().attached_to = Some(AttachmentTarget::Object(bear_ref));
+        state_chip.object_mut(bear_ref).unwrap().attachments.insert(chip_ref);
+        assert!(has_battlefield_top_library_land_action_permission(&state_chip, &catalog, SeatId(0)).unwrap());
+        assert!(has_battlefield_top_library_spell_permission(&state_chip, &catalog, SeatId(0), test_face_ref(&bolt)).unwrap());
+
+        // Source attacked this turn (exact ObjectRef incarnation + turn boundary).
+        let mut state_whale = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "w8-whale".into(),
+                seed: 804,
+                first_player: SeatId(0),
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer { label: "A".into(), life: 40 },
+                    FixturePlayer { label: "B".into(), life: 40 },
+                ],
+                cards: vec![make_card(WHALE, SeatId(0), Zone::Battlefield)],
+            },
+        )
+        .unwrap();
+        let whale_ref = state_whale.card(state_whale.objects_in(SeatId(0), Zone::Battlefield)[0]).unwrap().reference();
+        state_whale.scheduler.turn.number = 1;
+        state_whale.scheduler.turn.active = SeatId(0);
+        events::emit(&mut state_whale, EventKind::Scheduler(SchedulerEvent::TurnBegan { active: SeatId(0), number: 1 })).unwrap();
+        assert!(!has_battlefield_top_library_land_action_permission(&state_whale, &catalog, SeatId(0)).unwrap());
+        assert!(!has_battlefield_top_library_spell_permission(&state_whale, &catalog, SeatId(0), test_face_ref(&bolt)).unwrap());
+        events::emit(
+            &mut state_whale,
+            EventKind::Combat(CombatEvent::AttackersDeclared {
+                player: SeatId(0),
+                attackers: vec![AttackAssignment {
+                    attacker: whale_ref,
+                    defender: SeatId(1),
+                    permanent: None,
+                }],
+                declaration: None,
+            }),
+        )
+        .unwrap();
+        assert!(has_battlefield_top_library_land_action_permission(&state_whale, &catalog, SeatId(0)).unwrap());
+        assert!(has_battlefield_top_library_spell_permission(&state_whale, &catalog, SeatId(0), test_face_ref(&bolt)).unwrap());
+        state_whale.scheduler.turn.number = 2;
+        state_whale.scheduler.turn.active = SeatId(1);
+        events::emit(&mut state_whale, EventKind::Scheduler(SchedulerEvent::TurnBegan { active: SeatId(1), number: 2 })).unwrap();
+        assert!(!has_battlefield_top_library_land_action_permission(&state_whale, &catalog, SeatId(0)).unwrap());
+
+        // Controller cast a spell this turn.
+        let mut state_talent = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "w8-talent".into(),
+                seed: 805,
+                first_player: SeatId(0),
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer { label: "A".into(), life: 40 },
+                    FixturePlayer { label: "B".into(), life: 40 },
+                ],
+                cards: vec![make_card(TALENT, SeatId(0), Zone::Battlefield)],
+            },
+        )
+        .unwrap();
+        let talent_ref = state_talent.card(state_talent.objects_in(SeatId(0), Zone::Battlefield)[0]).unwrap().reference();
+        events::emit(&mut state_talent, EventKind::Scheduler(SchedulerEvent::TurnBegan { active: SeatId(0), number: 1 })).unwrap();
+        assert!(!has_battlefield_top_library_land_action_permission(&state_talent, &catalog, SeatId(0)).unwrap());
+        events::emit(
+            &mut state_talent,
+            EventKind::SpellCast {
+                seat: SeatId(1),
+                source: talent_ref,
+                origin: Zone::Hand,
+                ability: "spell".into(),
+                targets: vec![],
+                spent: [0; 6],
+                spent_sources: vec![],
+                kicker_paid: false,
+                warped: false,
+                announced_x: None,
+                addons: vec![],
+                default_destination: None,
+                facts: None,
+            },
+        )
+        .unwrap();
+        assert!(!has_battlefield_top_library_land_action_permission(&state_talent, &catalog, SeatId(0)).unwrap());
+        events::emit(
+            &mut state_talent,
+            EventKind::SpellCast {
+                seat: SeatId(0),
+                source: talent_ref,
+                origin: Zone::Hand,
+                ability: "spell".into(),
+                targets: vec![],
+                spent: [0; 6],
+                spent_sources: vec![],
+                kicker_paid: false,
+                warped: false,
+                announced_x: None,
+                addons: vec![],
+                default_destination: None,
+                facts: None,
+            },
+        )
+        .unwrap();
+        assert!(has_battlefield_top_library_land_action_permission(&state_talent, &catalog, SeatId(0)).unwrap());
+        assert!(has_battlefield_top_library_spell_permission(&state_talent, &catalog, SeatId(0), test_face_ref(&bolt)).unwrap());
     }
 
     #[test]

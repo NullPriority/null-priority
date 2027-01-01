@@ -258,8 +258,13 @@ impl<'a> CharacteristicRead<'a> {
         source: ObjectRef,
         ability: &str,
     ) -> Result<bool, Error> {
-        Ok(active_source_abilities(self, source)?
-            .is_some_and(|active| active.programs.iter().any(|program| program.id == ability)))
+        let Some(card) = battlefield_card(self.state, source)? else {
+            return Ok(false);
+        };
+        Ok(active_source_abilities(self, source)?.is_some_and(|active| {
+            active.programs.iter().any(|program| program.id == ability)
+                && modifiers::station_ability_active(card, active.registry_owner, ability)
+        }))
     }
 }
 
@@ -323,6 +328,41 @@ pub(crate) fn active_source_abilities<'a>(
             registry_owner: owner,
             programs: &owner.abilities,
         }))
+}
+
+/// Return executable triggered abilities granted to `source` via active
+/// continuous modifiers (`GrantedAbility::Triggered { body: Some(def), .. }`).
+///
+/// Honors Layer 6 ability-loss timestamp ordering (CR 613.1f / 613.7): grants
+/// applied at or after `early.ability_loss_at` remain active even when the
+/// permanent's printed abilities have been removed.
+pub(crate) fn active_granted_triggers<'a>(
+    read: &CharacteristicRead<'a>,
+    source: ObjectRef,
+) -> Result<Vec<AbilityDefinition>, Error> {
+    if read.catalog.schema_version() < 6 {
+        return Ok(Vec::new());
+    }
+    let Some(card) = battlefield_card(read.state, source)? else {
+        return Ok(Vec::new());
+    };
+    if card.face_down {
+        return Ok(Vec::new());
+    }
+    let early = early_facts(read.state, read.catalog, card)?;
+    let sources = read.static_sources()?;
+    let values = modifiers::current_values(read.state, card, &early, sources)?;
+    Ok(values
+        .granted_abilities
+        .into_iter()
+        .filter_map(|granted| match granted {
+            crate::game::artifacts::continuous::GrantedAbility::Triggered {
+                body: Some(def),
+                ..
+            } => Some(*def),
+            _ => None,
+        })
+        .collect())
 }
 
 /// CR 305.7: returns `(printed_owner, active_printed_programs)` for intrinsic mana

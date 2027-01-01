@@ -2,6 +2,7 @@
 
 pub(crate) mod ascend;
 pub(crate) mod combat_assignment;
+pub(crate) mod exert;
 pub(crate) mod prohibitions_static_ascend_init;
 pub(crate) mod turn_step_skip;
 pub(crate) mod untap;

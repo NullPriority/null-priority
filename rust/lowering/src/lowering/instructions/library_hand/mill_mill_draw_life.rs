@@ -1105,7 +1105,9 @@ mod tests {
         }));
         assert!(matches!(
             lower_mill_w8(6, &half, &[TargetRequirement::Player]).expect("half mill outcome"),
-            MillDrawLifeOutcome::NeedsRuntimeVariant(_)
+            MillDrawLifeOutcome::Lowered(Operation::Library {
+                instruction: LibraryInstruction::MillAmount { .. },
+            })
         ));
 
         let ctx_amt = as_map(json!({
@@ -1127,17 +1129,19 @@ mod tests {
             "count": { "kind": "half_quantity", "divisor": 2, "rounding": "up", "schema_version": 1 }
         }));
         match lower_mill_w8(6, &half, &[TargetRequirement::Player]).expect("half mill outcome") {
-            MillDrawLifeOutcome::NeedsRuntimeVariant(diag) => {
-                assert!(
-                    diag.contains("AmountExpr::FractionOfSubject"),
-                    "expected real lower_amount error, got: {diag}"
+            MillDrawLifeOutcome::Lowered(Operation::Library {
+                instruction: LibraryInstruction::MillAmount { amount, player },
+            }) => {
+                assert_eq!(
+                    amount,
+                    _np_rules_native::game::artifacts::quantity::AmountExpr::FractionOfSubject {
+                        divisor: 2,
+                        rounding: _np_rules_native::game::artifacts::quantity::RoundingMode::Up,
+                    }
                 );
-                assert!(
-                    !diag.contains("dynamic/followup extension"),
-                    "expected stale generic message to be replaced, got: {diag}"
-                );
+                assert_eq!(player, MillPlayer::Target { slot: 0 });
             }
-            other => panic!("expected NeedsRuntimeVariant, got: {other:?}"),
+            other => panic!("expected Lowered MillAmount, got: {other:?}"),
         }
 
         let life_amt = as_map(json!({

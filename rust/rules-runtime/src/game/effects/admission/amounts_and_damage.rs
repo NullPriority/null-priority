@@ -15,6 +15,17 @@ use super::predicates::{
 };
 use super::targets::operation_target_is_supported;
 
+fn contains_fraction_of_subject(expr: &AmountExpr) -> bool {
+    match expr {
+        AmountExpr::FractionOfSubject { .. } => true,
+        AmountExpr::Adjusted { expr: inner, .. } => contains_fraction_of_subject(inner),
+        AmountExpr::Fixed(_)
+        | AmountExpr::SourceStat { .. }
+        | AmountExpr::PublicQuery { .. }
+        | AmountExpr::Captured(_) => false,
+    }
+}
+
 pub(super) fn validate_amounts(
     catalog: &Catalog,
     ability: &AbilityDefinition,
@@ -27,6 +38,29 @@ pub(super) fn validate_amounts(
             return Err(invalid_artifact(
                 "effect amount operand requires artifact schema 6",
             ));
+        }
+        if contains_fraction_of_subject(amount) {
+            let subject_admitted = match operation {
+                Operation::LifeBatch { batch } => !matches!(
+                    &batch.gain,
+                    crate::game::artifacts::recipient::CompanionGain::Simultaneous {
+                        amount: gain_amt,
+                        ..
+                    } if contains_fraction_of_subject(gain_amt)
+                ),
+                Operation::ChooseCardsApnap { .. }
+                | Operation::Library {
+                    instruction:
+                        crate::game::artifacts::library::LibraryInstruction::MillAmount { .. }
+                            | crate::game::artifacts::library::LibraryInstruction::MillAmountAndFollowup { .. },
+                } => true,
+                _ => false,
+            };
+            if !subject_admitted {
+                return Err(invalid_artifact(
+                    "fraction_of_subject requires a player life, mill library, or APNAP selection subject",
+                ));
+            }
         }
         if matches!(amount, AmountExpr::Captured(BoundAmountRef::AnnouncedX))
             && (catalog.schema_version() < 4
@@ -51,6 +85,31 @@ pub(super) fn validate_amounts(
             return Err(invalid_artifact(
                 "paid addon quantity lacks its declared spell addon slot",
             ));
+        }
+        if matches!(
+            amount,
+            AmountExpr::Captured(BoundAmountRef::PaidEntryCopyCount)
+        ) {
+            if catalog.schema_version() < 6 {
+                return Err(invalid_artifact(
+                    "paid_entry_copy_count requires artifact schema 6",
+                ));
+            }
+            let AbilityKind::Triggered { event } = &ability.kind else {
+                return Err(invalid_artifact(
+                    "paid_entry_copy_count requires a triggered ability",
+                ));
+            };
+            if !event
+                .subscriptions()
+                .iter()
+                .any(|sub| matches!(sub.timing, events::Timing::PaidEntryCopyEntry { .. }))
+            {
+                return Err(invalid_artifact(format!(
+                    "ability {} trigger does not bind a paid_entry_copy entry receipt",
+                    ability.id
+                )));
+            }
         }
         if matches!(
             amount,
@@ -96,11 +155,13 @@ pub(super) fn validate_amounts(
         }
         if matches!(
             amount,
-            AmountExpr::Captured(BoundAmountRef::CommittedCastManaValue)
+            AmountExpr::Captured(
+                BoundAmountRef::CommittedCastManaValue | BoundAmountRef::CommittedCastXValue
+            )
         ) {
             if catalog.schema_version() < 6 {
                 return Err(invalid_artifact(
-                    "committed_cast_mana_value requires artifact schema 6",
+                    "committed cast spell amount requires artifact schema 6",
                 ));
             }
             let AbilityKind::Triggered { event } = &ability.kind else {
@@ -337,6 +398,43 @@ pub(super) fn validate_target_reference(
         }
         return Ok(());
     }
+    if matches!(operation, Operation::ReanimateGraveyardTargetsWithSelfDamage) {
+        if targets.is_empty() && target_groups.len() == 1 {
+            let group = &target_groups[0];
+            if !operation_target_is_supported(
+                operation,
+                &group.requirement,
+                catalog.schema_version(),
+                is_spell,
+            ) {
+                return Err(invalid_artifact(format!(
+                    "ability {} has an incompatible target group for {operation:?}",
+                    ability.id
+                )));
+            }
+            return Ok(());
+        }
+        if !targets.is_empty() && target_groups.is_empty() {
+            for requirement in targets {
+                if !operation_target_is_supported(
+                    operation,
+                    requirement,
+                    catalog.schema_version(),
+                    is_spell,
+                ) {
+                    return Err(invalid_artifact(format!(
+                        "ability {} has an incompatible target for {operation:?}",
+                        ability.id
+                    )));
+                }
+            }
+            return Ok(());
+        }
+        return Err(invalid_artifact(format!(
+            "ability {} ReanimateGraveyardTargetsWithSelfDamage requires a single graveyard target group or graveyard targets",
+            ability.id
+        )));
+    }
     if let Some(slot) = operation.target_controller_slot() {
         let choose_option_bound = catalog.schema_version() >= 6
             && (matches!(
@@ -522,6 +620,45 @@ pub(super) fn validate_target_reference(
                 None,
             )?;
         }
+    }
+    if let Operation::ModifyTargetDynamic {
+        target,
+        up_to: Some(limit),
+        ..
+    } = operation
+    {
+        if *limit != 1 || !targets.is_empty() || target_groups.len() != 1 {
+            return Err(invalid_artifact(format!(
+                "ability {} optional ModifyTargetDynamic requires empty flat targets and one UpTo(1) target group",
+                ability.id
+            )));
+        }
+        let group = &target_groups[0];
+        if group.count != crate::game::artifacts::action_targets::TargetCount::UpTo(1) {
+            return Err(invalid_artifact(format!(
+                "ability {} optional ModifyTargetDynamic requires TargetCount::UpTo(1)",
+                ability.id
+            )));
+        }
+        let slot = usize::from(*target);
+        if slot != 0 {
+            return Err(invalid_artifact(format!(
+                "ability {} refers to missing target slot {slot}",
+                ability.id
+            )));
+        }
+        if !operation_target_is_supported(
+            operation,
+            &group.requirement,
+            catalog.schema_version(),
+            is_spell,
+        ) {
+            return Err(invalid_artifact(format!(
+                "ability {} has an incompatible target for {operation:?}",
+                ability.id
+            )));
+        }
+        return Ok(());
     }
     if let Some(slot) = operation.target_slot() {
         let requirement = targets.get(slot).ok_or_else(|| {

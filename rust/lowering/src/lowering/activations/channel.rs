@@ -23,7 +23,8 @@ use _np_rules_native::game::artifacts::{AbilityKind, ManaCost};
 
 use super::catalog::{
     ActivationFlags, SourceMeta, catalog_matches, expected_cost_schema, mana_cost_to_json,
-    mana_is_nonzero, parse_catalog_context, stack_activation_for_version,
+    mana_is_nonzero, parse_catalog_context, require_ordinary_cost_text,
+    stack_activation_for_version,
 };
 use super::pricing::{is_verified_gain_life_builtin_key, price_options};
 use super::requirements::{
@@ -34,6 +35,7 @@ use super::selected_costs::{is_fixed_basic_land_search, selected_object_payment}
 use super::zone_returns::parse_pending_announced_x_activation_cost;
 
 const FORECAST_HAND_CAPABILITY: &str = "activation.forecast.hand";
+const TRANSMUTE_HAND_CAPABILITY: &str = "activation.transmute.hand";
 
 /// Lower a `CATALOG`-only `active_zone == "hand"` ability (Channel, Reinforce, or Forecast).
 pub(super) fn lower_hand_catalog_activation(
@@ -46,6 +48,8 @@ pub(super) fn lower_hand_catalog_activation(
     let is_forecast = raw.get("forecast") == Some(&json!(true));
     if is_forecast {
         lower_forecast_hand_activation(ctx, ability, catalog, raw, &meta, mana, flags, expected)
+    } else if ability.has_capability(TRANSMUTE_HAND_CAPABILITY) {
+        lower_transmute_hand_activation(ctx, ability, catalog, raw, &meta, mana, flags, expected)
     } else {
         lower_channel_discard_activation(
             ctx, ability, catalog, raw, &meta, mana, flags, &mut expected,
@@ -440,6 +444,141 @@ fn lower_forecast_hand_activation(
     )
 }
 
+
+fn strip_trailing_reminder_text(oracle_line: &str) -> &str {
+    let trimmed = oracle_line.trim();
+    if let Some(without_close) = trimmed.strip_suffix(')')
+        && let Some(open_idx) = without_close.rfind('(')
+    {
+        return without_close[..open_idx].trim();
+    }
+    trimmed
+}
+
+fn transmute_search_effect_json() -> Value {
+    json!({
+        "op": "search",
+        "zone": "library",
+        "selector": {
+            "mana_value": {
+                "equal": "$source.discarded_mana_value"
+            }
+        },
+        "count": {
+            "minimum": 1,
+            "maximum": 1
+        },
+        "destination": "hand",
+        "reveal": true,
+        "shuffle_after": true
+    })
+}
+
+/// Lower a printed fixed-mana Transmute activation (CR 702.53):
+/// schema-v6 hand-only sorcery-speed self-discard searching for an equal mana value.
+#[allow(clippy::too_many_arguments)]
+fn lower_transmute_hand_activation(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+    catalog: &Value,
+    raw: &Map<String, Value>,
+    meta: &SourceMeta,
+    mana: ManaCost,
+    flags: ActivationFlags,
+    mut expected: Map<String, Value>,
+) -> LoweringResult<AbilityKind> {
+    let life_payment = checked_life_payment(ctx, ability, raw)?;
+    if ctx.schema_version < 6
+        || ability.active_zone != "hand"
+        || ability.capability_dependencies.len() != 1
+        || ability.capability_dependencies[0] != TRANSMUTE_HAND_CAPABILITY
+        || raw.get("zones") != Some(&json!(["hand"]))
+        || raw.get("discard_source") != Some(&json!(true))
+        || raw.get("exile_source") != Some(&json!(false))
+        || raw.get("builtin_semantic_key").is_some_and(|v| !v.is_null())
+        || flags.tap_source
+        || flags.sacrifice_source
+        || flags.mana_ability
+        || !flags.sorcery_speed
+        || life_payment != 0
+        || !mana_is_nonzero(mana)
+        || ability.target_schema.is_some()
+        || raw.get("target_schema").is_some_and(|v| !v.is_null())
+        || ability.effects.len() != 1
+        || ability.effects[0] != transmute_search_effect_json()
+    {
+        return Err(LoweringError::native(
+            "Transmute hand activation requires schema-v6 sorcery-speed self-discard, fixed nonzero mana cost, and matching search effect",
+        ));
+    }
+
+    require_ordinary_cost_text(&meta.cost_text, mana, "Transmute activation")?;
+    let stripped = strip_trailing_reminder_text(&meta.oracle_line);
+    let stripped = stripped.strip_suffix('.').unwrap_or(stripped);
+    let expected_suffix = format!(" {}", meta.cost_text);
+    if !stripped
+        .strip_suffix(&expected_suffix)
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case("Transmute"))
+    {
+        return Err(LoweringError::native(
+            "Transmute activation oracle_line does not match its printed cost",
+        ));
+    }
+
+    expected.insert("zones".into(), json!(["hand"]));
+    expected.insert("discard_source".into(), json!(true));
+    if !catalog_matches(catalog, Value::Object(expected)) {
+        return Err(LoweringError::native(
+            "Channel activation catalog retains an unported field",
+        ));
+    }
+
+    let mana_json = mana_cost_to_json(mana);
+    let expected_cost = expected_cost_schema(
+        &mana_json,
+        &meta.cost_text,
+        false,
+        false,
+        true,
+        false,
+        0,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+    );
+    if ability.cost_schema.as_ref() != Some(&expected_cost) {
+        return Err(LoweringError::native(
+            "Transmute activation price differs from source declarations",
+        ));
+    }
+
+    let cost = ActivationCost {
+        mana,
+        tap_source: false,
+        untap_source: false,
+        sacrifice_source: false,
+        exile_source: false,
+        discard_source: true,
+        life_payment: 0,
+        loyalty_delta: None,
+        crew_power: None,
+        energy_payment: 0,
+        selected_cost: None,
+        station: None,
+    };
+    stack_activation_for_version(
+        ctx.schema_version,
+        ActivationAccess::HandOwner,
+        ActivationTiming::Sorcery,
+        cost,
+        ActivationRequirements::default(),
+        None,
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -639,6 +778,109 @@ mod tests {
             }
             other => panic!("expected Activated, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn transmute_lowers_sorcery_hand_discard_and_rejects_mismatches() {
+        let record = CardRecord::default();
+        let program = CardProgram::default();
+        let ctx = LoweringContext::new(&record, &program, 6);
+        let mana = json!({"GENERIC": 1, "W": 0, "U": 2, "B": 0, "R": 0, "G": 0, "C": 0});
+        let key = "0826cf7d-7ccc-459b-a92f-29dc169628f8:ability:ab2";
+        let mut raw = base_catalog_ability(
+            "ab2",
+            key,
+            "{1}{U}{U}",
+            "Search your library for a card with the discarded card's mana value, reveal it, put it into your hand, then shuffle.",
+            mana.clone(),
+            true,
+        );
+        raw.insert(
+            "oracle_line".into(),
+            json!("Transmute {1}{U}{U} ({1}{U}{U}, Discard this card: Search your library for a card with the same mana value as this card, reveal it, put it into your hand, then shuffle. Transmute only as a sorcery.)"),
+        );
+        raw.insert("sorcery_speed".into(), json!(true));
+        raw.insert("builtin_semantic_key".into(), Value::Null);
+        let cost = base_cost_schema("{1}{U}{U}", &mana, true);
+        let mut catalog = catalog_envelope(Value::Object(raw.clone()));
+        catalog
+            .as_object_mut()
+            .unwrap()
+            .insert("requires_complete_card_program".into(), json!(true));
+        let mut ability = dummy_ability(
+            key,
+            catalog,
+            Value::Object(cost),
+            vec![TRANSMUTE_HAND_CAPABILITY],
+        );
+        ability.effects = vec![transmute_search_effect_json()];
+
+        let lowered = lower_hand_catalog_activation(&ctx, &ability, &ability.handlers[0])
+            .expect("valid Transmute ability should lower");
+        match lowered {
+            AbilityKind::Activated { activation } => {
+                assert_eq!(activation.access, ActivationAccess::HandOwner);
+                assert_eq!(activation.timing, ActivationTiming::Sorcery);
+                assert!(activation.cost.discard_source);
+                assert_eq!(
+                    activation.cost.mana,
+                    ManaCost {
+                        generic: 1,
+                        colored: [0, 2, 0, 0, 0, 0],
+                    }
+                );
+                assert_eq!(activation.cost.life_payment, 0);
+            }
+            other => panic!("expected Activated, got {other:?}"),
+        }
+
+        // Negative: schema v5 fails closed.
+        let ctx_v5 = LoweringContext::new(&record, &program, 5);
+        assert!(lower_hand_catalog_activation(&ctx_v5, &ability, &ability.handlers[0]).is_err());
+
+        // Negative: non-sorcery-speed fails closed.
+        let mut bad_raw = raw.clone();
+        bad_raw.insert("sorcery_speed".into(), json!(false));
+        let mut bad_ability = ability.clone();
+        bad_ability.handlers = vec![catalog_envelope(Value::Object(bad_raw))];
+        assert!(
+            lower_hand_catalog_activation(&ctx, &bad_ability, &bad_ability.handlers[0]).is_err()
+        );
+
+        // Negative: nonzero life payment fails closed.
+        let mut life_raw = raw.clone();
+        life_raw.insert("life_payment".into(), json!(2));
+        let mut life_ability = ability.clone();
+        life_ability.handlers = vec![catalog_envelope(Value::Object(life_raw))];
+        assert!(
+            lower_hand_catalog_activation(&ctx, &life_ability, &life_ability.handlers[0]).is_err()
+        );
+
+        // Negative: mismatched search effect fails closed.
+        let mut effect_ability = ability.clone();
+        effect_ability.effects = vec![json!({"op": "noop"})];
+        assert!(
+            lower_hand_catalog_activation(&ctx, &effect_ability, &effect_ability.handlers[0])
+                .is_err()
+        );
+
+        // Negative: oracle_line cost mismatch fails closed.
+        let mut line_raw = raw.clone();
+        line_raw.insert("oracle_line".into(), json!("Transmute {1}{B}{B}"));
+        let mut line_ability = ability.clone();
+        line_ability.handlers = vec![catalog_envelope(Value::Object(line_raw))];
+        assert!(
+            lower_hand_catalog_activation(&ctx, &line_ability, &line_ability.handlers[0]).is_err()
+        );
+
+        // Negative: unported future catalog field fails closed.
+        raw.insert("unexpected_future_field".into(), json!(true));
+        let mut extra_ability = ability;
+        extra_ability.handlers = vec![catalog_envelope(Value::Object(raw))];
+        assert!(
+            lower_hand_catalog_activation(&ctx, &extra_ability, &extra_ability.handlers[0])
+                .is_err()
+        );
     }
 
     #[test]

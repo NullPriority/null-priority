@@ -1142,9 +1142,40 @@ fn lower_lose_life_base(
             }
             RecipientRef::ContextPlayer
         }
+        "$context.target" => {
+            if !targets.is_empty() {
+                return Err(err("context target lose_life requires no targets"));
+            }
+            if !matches!(ability.event.as_str(), "damage.dealt" | "damage.dealt.self")
+                || ability.active_zone != "battlefield"
+            {
+                return Err(err(
+                    "context target lose_life requires a battlefield damage trigger",
+                ));
+            }
+            RecipientRef::ContextPlayer
+        }
+        "$context.defending_player" => {
+            if !targets.is_empty() {
+                return Err(err("defending-player lose_life requires no targets"));
+            }
+            if !matches!(
+                ability.event.as_str(),
+                "creature.attacks"
+                    | "trigger.attack"
+                    | "self.attacks"
+                    | "creature.becomes_blocked"
+            ) || ability.active_zone != "battlefield"
+            {
+                return Err(err(
+                    "defending-player lose_life requires a battlefield attack or becomes-blocked trigger",
+                ));
+            }
+            RecipientRef::DeclaredAttack
+        }
         other => {
             return Err(err(format!(
-                "lose_life requires `$controller`, `$target.0`, or `$context.player`, got `{other}`"
+                "lose_life requires `$controller`, `$target.0`, `$context.player`, `$context.target`, or `$context.defending_player`, got `{other}`"
             )));
         }
     };
@@ -2306,6 +2337,157 @@ mod tests {
                 "event {event} should lower $context.player lose_life"
             );
         }
+    }
+
+    #[test]
+    fn lower_lose_life_half_quantity_covers_all_player_bindings() {
+        use _np_rules_native::game::artifacts::quantity::RoundingMode;
+        let mut derivs = Vec::new();
+        let half_up = json!({
+            "kind": "half_quantity",
+            "divisor": 2,
+            "rounding": "up",
+            "schema_version": 1
+        });
+        let half_down = json!({
+            "kind": "half_quantity",
+            "divisor": 2,
+            "rounding": "down",
+            "schema_version": 1
+        });
+
+        for event in ["damage.dealt", "damage.dealt.self"] {
+            let (rec, prog) = life_ctx_data(Some("{3}"), event, "battlefield");
+            let base = LoweringContext::new(&rec, &prog, 6);
+            let ctx = base.for_ability(&prog.abilities[0]).unwrap();
+            let instr = obj(json!({
+                "op": "lose_life",
+                "player": "$context.target",
+                "amount": half_up
+            }));
+            assert_eq!(
+                lower_lose_life(&ctx, &instr, &[], &mut derivs).unwrap(),
+                Operation::LifeBatch {
+                    batch: LifeBatch {
+                        amount: AmountExpr::FractionOfSubject {
+                            divisor: 2,
+                            rounding: RoundingMode::Up,
+                        },
+                        losers: RecipientRef::ContextPlayer,
+                        gain: CompanionGain::None,
+                    },
+                }
+            );
+        }
+
+        let (rec, prog) = life_ctx_data(Some("{4}{B}"), "damage.dealt.self", "battlefield");
+        let base = LoweringContext::new(&rec, &prog, 6);
+        let ctx = base.for_ability(&prog.abilities[0]).unwrap();
+        let raving = obj(json!({
+            "op": "lose_life",
+            "player": "$context.target",
+            "amount": half_down
+        }));
+        assert_eq!(
+            lower_lose_life(&ctx, &raving, &[], &mut derivs).unwrap(),
+            Operation::LifeBatch {
+                batch: LifeBatch {
+                    amount: AmountExpr::FractionOfSubject {
+                        divisor: 2,
+                        rounding: RoundingMode::Down,
+                    },
+                    losers: RecipientRef::ContextPlayer,
+                    gain: CompanionGain::None,
+                },
+            }
+        );
+
+        let (rec, prog) = life_ctx_data(Some("{B}{B}{B}"), "resolve", "stack");
+        let base = LoweringContext::new(&rec, &prog, 6);
+        let ctx = base.for_ability(&prog.abilities[0]).unwrap();
+        assert_eq!(
+            lower_lose_life(
+                &ctx,
+                &obj(json!({ "op": "lose_life", "player": "$controller", "amount": half_up })),
+                &[],
+                &mut derivs
+            )
+            .unwrap(),
+            Operation::LifeBatch {
+                batch: LifeBatch {
+                    amount: AmountExpr::FractionOfSubject {
+                        divisor: 2,
+                        rounding: RoundingMode::Up,
+                    },
+                    losers: RecipientRef::Controller,
+                    gain: CompanionGain::None,
+                },
+            }
+        );
+        assert_eq!(
+            lower_lose_life(
+                &ctx,
+                &obj(json!({ "op": "lose_life", "player": "$target.0", "amount": half_up })),
+                &[TargetRequirement::OpponentPlayer],
+                &mut derivs
+            )
+            .unwrap(),
+            Operation::LifeBatch {
+                batch: LifeBatch {
+                    amount: AmountExpr::FractionOfSubject {
+                        divisor: 2,
+                        rounding: RoundingMode::Up,
+                    },
+                    losers: RecipientRef::AnnouncedTarget { slot: 0 },
+                    gain: CompanionGain::None,
+                },
+            }
+        );
+
+        let (rec, prog) = life_ctx_data(Some("{4}{B}{B}"), "step.begin", "battlefield");
+        let base = LoweringContext::new(&rec, &prog, 6);
+        let ctx = base.for_ability(&prog.abilities[0]).unwrap();
+        assert!(
+            lower_lose_life(
+                &ctx,
+                &obj(json!({ "op": "lose_life", "player": "$context.player", "amount": half_up })),
+                &[],
+                &mut derivs
+            )
+            .is_ok()
+        );
+        assert!(
+            lower_lose_life_base(
+                &ctx,
+                &obj(json!({ "op": "lose_life", "player": "$context.target", "amount": half_up })),
+                &[],
+                &mut derivs
+            )
+            .is_err()
+        );
+
+        let (rec, prog) = life_ctx_data(Some("{3}{B}"), "creature.attacks", "battlefield");
+        let base = LoweringContext::new(&rec, &prog, 6);
+        let ctx = base.for_ability(&prog.abilities[0]).unwrap();
+        assert_eq!(
+            lower_lose_life(
+                &ctx,
+                &obj(json!({ "op": "lose_life", "player": "$context.defending_player", "amount": half_up })),
+                &[],
+                &mut derivs
+            )
+            .unwrap(),
+            Operation::LifeBatch {
+                batch: LifeBatch {
+                    amount: AmountExpr::FractionOfSubject {
+                        divisor: 2,
+                        rounding: RoundingMode::Up,
+                    },
+                    losers: RecipientRef::DeclaredAttack,
+                    gain: CompanionGain::None,
+                },
+            }
+        );
     }
 
     #[test]

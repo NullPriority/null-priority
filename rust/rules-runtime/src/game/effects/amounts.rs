@@ -4,8 +4,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::{effect_error, invalid_state};
 use crate::game::artifacts::quantity::{
-    AmountExpr, BoundAmountRef, EffectiveStat, MAX_AMOUNT_EXPR_DEPTH, ObjectRead,
-    PaidObjectCharacteristic, QueryDomain, QueryQuantity, QueryReduction, TurnMetric, ZoneScope,
+    AmountArithmetic, AmountExpr, BoundAmountRef, EffectiveStat, MAX_AMOUNT_EXPR_DEPTH,
+    ObjectRead, PaidObjectCharacteristic, QueryDomain, QueryQuantity, QueryReduction, RoundingMode,
+    TurnMetric, ZoneScope,
 };
 use crate::game::artifacts::{CardType, Catalog, ObjectPredicate};
 use crate::game::combat::CombatEvent;
@@ -860,6 +861,64 @@ pub(super) fn snapshot_maximum_stat(
     snapshot_public_query(state, catalog, entry, quantity, ObjectRead::Current)
 }
 
+/// Return `true` when `expr` contains an `AmountExpr::FractionOfSubject` leaf
+/// (directly or wrapped inside `AmountExpr::Adjusted`).
+pub(super) fn contains_fraction_of_subject(expr: &AmountExpr) -> bool {
+    match expr {
+        AmountExpr::FractionOfSubject { .. } => true,
+        AmountExpr::Adjusted { expr: inner, .. } => contains_fraction_of_subject(inner),
+        AmountExpr::Fixed(_)
+        | AmountExpr::SourceStat { .. }
+        | AmountExpr::PublicQuery { .. }
+        | AmountExpr::Captured(_) => false,
+    }
+}
+
+/// Evaluate `AmountExpr::FractionOfSubject { divisor, rounding }` against a
+/// caller-bound signed subject value using Euclidean division with explicit
+/// rounding (CR 107.1a).
+pub(super) fn eval_fraction_of_subject(
+    divisor: u32,
+    rounding: RoundingMode,
+    subject_value: i32,
+) -> Result<i32, Error> {
+    if divisor < 2 {
+        return Err(Error::new(
+            ErrorCode::InvalidArtifact,
+            if divisor == 0 {
+                "fraction of subject divisor cannot be zero"
+            } else {
+                "fraction of subject divisor of 1 is redundant"
+            },
+        ));
+    }
+    AmountArithmetic {
+        multiplier: 1,
+        offset: 0,
+        divisor: Some(divisor),
+        rounding: Some(rounding),
+    }
+    .apply(subject_value)
+}
+
+/// Evaluate a non-negative effect magnitude with a caller-bound subject value
+/// for `AmountExpr::FractionOfSubject` leaves (CR 107.1a-b). Expressions that
+/// do not contain `FractionOfSubject` delegate directly to `magnitude`.
+pub(super) fn magnitude_with_subject(
+    state: &State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    expr: &AmountExpr,
+    subject_value: i32,
+) -> Result<u32, Error> {
+    if !contains_fraction_of_subject(expr) {
+        return magnitude(state, catalog, entry, expr);
+    }
+    let value = signed_value_with_subject(state, catalog, entry, expr, Some(subject_value), 0)?;
+    // CR 107.1b: Ordinary effect magnitudes use zero for negative results.
+    Ok(value.max(0) as u32)
+}
+
 /// Evaluate a non-negative effect magnitude (CR 107.1b: damage, life magnitude,
 /// draw counts, and token counts clamp negative signed results to zero).
 pub(super) fn magnitude(
@@ -888,6 +947,9 @@ pub(super) fn magnitude(
                 .as_ref()
                 .ok_or_else(|| invalid_state("paid addon quantity has no paid cast receipt"))?;
             return paid.checked_addon_count(Some(costs), *slot);
+        }
+        AmountExpr::Captured(BoundAmountRef::PaidEntryCopyCount) => {
+            return paid_entry_copy_count(state, entry);
         }
         AmountExpr::Captured(BoundAmountRef::CommittedEventAmount) => {
             return committed_event_amount(state, entry);
@@ -954,6 +1016,31 @@ pub(super) fn attacking_token_magnitude(
     magnitude(state, catalog, entry, expr)
 }
 
+fn committed_cast_x_value(state: &State, entry: &StackEntry) -> Result<u32, Error> {
+    use crate::game::events::TriggerContext;
+    let TriggerContext::Cast { spell, caster } = entry.trigger_context else {
+        return Err(invalid_state(
+            "committed_cast_x_value requires a cast trigger context",
+        ));
+    };
+    let receipt = entry.trigger_occurrence.ok_or_else(|| {
+        invalid_state("committed_cast_x_value requires a triggering occurrence")
+    })?;
+    let ev = events::event_at(state, receipt.cause)
+        .ok_or_else(|| invalid_state("committed_cast_x_value event missing from journal"))?;
+    match &ev.kind {
+        EventKind::SpellCast {
+            source,
+            seat,
+            announced_x,
+            ..
+        } if (*source, *seat) == (spell, caster) => Ok(announced_x.unwrap_or(0)),
+        _ => Err(invalid_state(
+            "committed_cast_x_value event lacks matching committed cast facts",
+        )),
+    }
+}
+
 fn committed_cast_mana_value(state: &State, entry: &StackEntry) -> Result<u32, Error> {
     use crate::game::events::TriggerContext;
     let TriggerContext::Cast { spell, caster } = entry.trigger_context else {
@@ -1001,7 +1088,8 @@ fn event_object_characteristic(
         TriggerContext::CounterPlaced { subject, event }
         | TriggerContext::CounterRemoved { subject, event } => (subject, Some(event)),
         TriggerContext::AttachmentChanged { attachment, event } => (attachment, Some(event)),
-        TriggerContext::Mutated { permanent, event } => (permanent, Some(event)),
+        TriggerContext::Mutated { permanent, event }
+        | TriggerContext::ClassLevelChanged { permanent, event } => (permanent, Some(event)),
         TriggerContext::Tap { event } => match events::event_at(state, event).map(|row| &row.kind) {
             Some(EventKind::TapChanged { before, .. }) => (before.reference, Some(event)),
             _ => {
@@ -1130,6 +1218,38 @@ fn event_object_characteristic(
     ))
 }
 
+fn paid_entry_copy_count(state: &State, entry: &StackEntry) -> Result<u32, Error> {
+    use crate::game::events::TriggerContext;
+    let TriggerContext::SubscribedZone { event, .. } = &entry.trigger_context else {
+        return Err(invalid_state(
+            "paid_entry_copy_count requires a SubscribedZone trigger context",
+        ));
+    };
+    let ev = events::event_at(state, *event)
+        .ok_or_else(|| invalid_state("paid_entry_copy_count event missing from journal"))?;
+    let EventKind::ZoneChanged {
+        origin: Zone::Stack,
+        destination: Zone::Battlefield,
+        details: Some(details),
+        ..
+    } = &ev.kind
+    else {
+        return Err(invalid_state(
+            "paid_entry_copy_count event is not a stack-to-battlefield entry",
+        ));
+    };
+    let receipt = details
+        .paid_entry_copy
+        .as_ref()
+        .ok_or_else(|| invalid_state("paid_entry_copy_count event lacks a paid receipt"))?;
+    if receipt.count == 0 {
+        return Err(invalid_state(
+            "paid_entry_copy_count receipt count must be positive",
+        ));
+    }
+    Ok(receipt.count)
+}
+
 fn committed_event_amount(state: &State, entry: &StackEntry) -> Result<u32, Error> {
     use crate::game::events::TriggerContext;
     let event_id = match &entry.trigger_context {
@@ -1176,14 +1296,15 @@ pub(super) fn signed_value(
     entry: &StackEntry,
     expr: &AmountExpr,
 ) -> Result<i32, Error> {
-    signed_value_at_depth(state, catalog, entry, expr, 0)
+    signed_value_with_subject(state, catalog, entry, expr, None, 0)
 }
 
-fn signed_value_at_depth(
+fn signed_value_with_subject(
     state: &State,
     catalog: &Catalog,
     entry: &StackEntry,
     expr: &AmountExpr,
+    subject_value: Option<i32>,
     depth: usize,
 ) -> Result<i32, Error> {
     if depth > MAX_AMOUNT_EXPR_DEPTH {
@@ -1355,6 +1476,11 @@ fn signed_value_at_depth(
             i32::try_from(count)
                 .map_err(|_| invalid_state("paid addon quantity exceeds signed i32 range"))
         }
+        AmountExpr::Captured(BoundAmountRef::PaidEntryCopyCount) => {
+            let count = paid_entry_copy_count(state, entry)?;
+            i32::try_from(count)
+                .map_err(|_| invalid_state("paid_entry_copy_count exceeds signed i32 range"))
+        }
         AmountExpr::Captured(BoundAmountRef::CommittedEventAmount) => {
             let amount = committed_event_amount(state, entry)?;
             i32::try_from(amount)
@@ -1364,6 +1490,11 @@ fn signed_value_at_depth(
             let mv = committed_cast_mana_value(state, entry)?;
             i32::try_from(mv)
                 .map_err(|_| invalid_state("committed_cast_mana_value exceeds signed i32 range"))
+        }
+        AmountExpr::Captured(BoundAmountRef::CommittedCastXValue) => {
+            let x = committed_cast_x_value(state, entry)?;
+            i32::try_from(x)
+                .map_err(|_| invalid_state("committed_cast_x_value exceeds signed i32 range"))
         }
         AmountExpr::Captured(BoundAmountRef::CounterTargetManaValue) => {
             let snapshot = entry.counter_target_snapshot.as_ref().ok_or_else(|| {
@@ -1386,10 +1517,11 @@ fn signed_value_at_depth(
         AmountExpr::Captured(BoundAmountRef::SourceEntryX) => {
             return Err(unsupported("source_entry_x requires an entry-X receipt"));
         }
-        AmountExpr::FractionOfSubject { .. } => {
-            return Err(unsupported(
-                "fraction_of_subject requires a subject binding",
-            ));
+        AmountExpr::FractionOfSubject { divisor, rounding } => {
+            let subject = subject_value.ok_or_else(|| {
+                unsupported("fraction_of_subject requires a subject binding")
+            })?;
+            eval_fraction_of_subject(*divisor, *rounding, subject)
         }
         AmountExpr::Adjusted { expr, arithmetic } => {
             if arithmetic.is_identity() {
@@ -1398,7 +1530,8 @@ fn signed_value_at_depth(
                     "adjusted amount expression cannot use identity arithmetic",
                 ));
             }
-            let inner = signed_value_at_depth(state, catalog, entry, expr, depth + 1)?;
+            let inner =
+                signed_value_with_subject(state, catalog, entry, expr, subject_value, depth + 1)?;
             arithmetic.apply(inner)
         }
     }
@@ -2180,9 +2313,70 @@ mod tests {
 
         let frac = AmountExpr::FractionOfSubject {
             divisor: 2,
-            rounding: crate::game::artifacts::quantity::RoundingMode::Down,
+            rounding: RoundingMode::Down,
         };
         let err = signed_value(&state, &catalog, &entry, &frac).unwrap_err();
         assert_eq!(err.code, ErrorCode::UnsupportedCapability);
+    }
+
+    #[test]
+    fn fraction_of_subject_rounds_per_cr_107_1a_with_floor() {
+        let (catalog, state, target_ref) = target_char_fixture();
+        let entry = target_char_entry(vec![Target::Object { object: target_ref }]);
+        let half_up = AmountExpr::FractionOfSubject {
+            divisor: 2,
+            rounding: RoundingMode::Up,
+        };
+        let half_down = AmountExpr::FractionOfSubject {
+            divisor: 2,
+            rounding: RoundingMode::Down,
+        };
+        for (subject, expected_up, expected_down) in [
+            (0, 0, 0),
+            (1, 1, 0),
+            (2, 1, 1),
+            (3, 2, 1),
+            (39, 20, 19),
+            (40, 20, 20),
+            (-1, 0, 0),
+            (-5, 0, 0),
+        ] {
+            assert_eq!(
+                magnitude_with_subject(&state, &catalog, &entry, &half_up, subject).unwrap(),
+                expected_up,
+                "half_up({subject})"
+            );
+            assert_eq!(
+                magnitude_with_subject(&state, &catalog, &entry, &half_down, subject).unwrap(),
+                expected_down,
+                "half_down({subject})"
+            );
+        }
+        assert_eq!(eval_fraction_of_subject(2, RoundingMode::Up, -1).unwrap(), 0);
+        assert_eq!(
+            eval_fraction_of_subject(2, RoundingMode::Down, -1).unwrap(),
+            -1
+        );
+        assert_eq!(eval_fraction_of_subject(3, RoundingMode::Up, 4).unwrap(), 2);
+        assert_eq!(
+            eval_fraction_of_subject(3, RoundingMode::Down, 4).unwrap(),
+            1
+        );
+        assert_eq!(
+            eval_fraction_of_subject(0, RoundingMode::Down, 4)
+                .unwrap_err()
+                .code,
+            ErrorCode::InvalidArtifact
+        );
+        assert_eq!(
+            eval_fraction_of_subject(1, RoundingMode::Up, 4)
+                .unwrap_err()
+                .code,
+            ErrorCode::InvalidArtifact
+        );
+        assert_eq!(
+            magnitude_with_subject(&state, &catalog, &entry, &AmountExpr::Fixed(5), 11).unwrap(),
+            5
+        );
     }
 }

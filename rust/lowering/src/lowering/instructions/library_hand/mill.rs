@@ -998,14 +998,23 @@ mod tests {
             "player": "$target.0",
             "count": { "kind": "half_quantity", "divisor": 2, "rounding": "up", "schema_version": 1 }
         });
-        assert!(
+        assert_eq!(
             lower_mill(
                 &v6_ctx,
                 half.as_object().unwrap(),
                 &[TargetRequirement::Player],
                 &mut derivs,
             )
-            .is_err()
+            .expect("v6 half_quantity mill lowers to MillAmount"),
+            Operation::Library {
+                instruction: LibraryInstruction::MillAmount {
+                    amount: _np_rules_native::game::artifacts::quantity::AmountExpr::FractionOfSubject {
+                        divisor: 2,
+                        rounding: _np_rules_native::game::artifacts::quantity::RoundingMode::Up,
+                    },
+                    player: MillPlayer::Target { slot: 0 },
+                },
+            }
         );
     }
 }

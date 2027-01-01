@@ -2873,3 +2873,341 @@ fn conspire_end_to_end_paid_copies_declined_does_not_and_wrong_color_rejected() 
     pass(&mut declined, B);
     assert_eq!(declined.state.objects_in(A, Zone::Hand).len(), 1);
 }
+
+#[test]
+fn saddle_end_to_end_enforces_cr_702_171_bonus_timing_cleanup_and_zone_change() {
+    use super::object_payment::validate_saddle_tap;
+    use crate::game::artifacts::activation::{ActivationAccess, ActivationResult};
+    use crate::game::artifacts::activation_requirements::ActivationRequirements;
+    use crate::game::artifacts::continuous::{
+        ContinuousModifier, GrantedAbility, QualifiedContinuousModifier, RecipientBinding,
+    };
+    use crate::game::layers::Modifier;
+
+    const MOUNT: &str = "40000000-0000-0000-0000-000000000050";
+    const ANGEL_SADDLE: &str = "40000000-0000-0000-0000-000000000051";
+    const PILOT_CREW_ONLY: &str = "40000000-0000-0000-0000-000000000052";
+    const PILOT_CREW_SADDLE: &str = "40000000-0000-0000-0000-000000000053";
+    const HELPER: &str = "40000000-0000-0000-0000-000000000054";
+    const ZERO_POWER: &str = "40000000-0000-0000-0000-000000000055";
+    const OPP_CREATURE: &str = "40000000-0000-0000-0000-000000000056";
+
+    let saddle_ability = |id: &str, threshold: u32| AbilityDefinition {
+        id: format!("{id}:saddle:0"),
+        kind: AbilityKind::Activated {
+            activation: ActivationSpec {
+                access: ActivationAccess::BattlefieldController,
+                timing: ActivationTiming::Sorcery,
+                cost: ActivationCost {
+                    mana: fixed_cost(0),
+                    tap_source: false,
+                    untap_source: false,
+                    sacrifice_source: false,
+                    exile_source: false,
+                    discard_source: false,
+                    life_payment: 0,
+                    loyalty_delta: None,
+                    crew_power: None,
+                    energy_payment: 0,
+                    selected_cost: None,
+                    station: None,
+                },
+                result: ActivationResult::Stack,
+                spend_restriction: None,
+                requirements: ActivationRequirements {
+                    saddle_threshold: Some(threshold),
+                    ..ActivationRequirements::default()
+                },
+            },
+        },
+        targets: Vec::new(),
+        instructions: vec![Operation::BecomeSaddled],
+        costs: None,
+        modes: Vec::new(),
+        mode_count: None,
+        min_modes: None,
+        max_modes: None,
+        allow_repeat_modes: false,
+        target_groups: Vec::new(),
+    };
+
+    let make_pilot_bonus = |id: &str, saddle_mounts: bool| AbilityDefinition {
+        id: id.into(),
+        kind: AbilityKind::QualifiedContinuous {
+            modifier: QualifiedContinuousModifier {
+                base: ContinuousModifier {
+                    recipients: RecipientBinding::SourceObject {
+                        predicate: ObjectPredicate {
+                            zones: vec![Zone::Battlefield],
+                            types_all: vec![CardType::Creature],
+                            ..ObjectPredicate::default()
+                        },
+                    },
+                    modifier: Modifier {
+                        granted_abilities: Vec::new(),
+                        power: 0,
+                        toughness: 0,
+                        keywords: Vec::new(),
+                        remove_keywords: Vec::new(),
+                        protection: Vec::new(),
+                    },
+                },
+                condition: None,
+                quantity: None,
+                exclude_recipient_from_quantity: false,
+                recipient_quantity: None,
+                protection: Vec::new(),
+                declaration_rules: Vec::new(),
+                form: None,
+                form_changes: Vec::new(),
+                hexproof_from: Vec::new(),
+                hexproof_from_qualities: Vec::new(),
+                granted_abilities: vec![GrantedAbility::CrewPowerBonus {
+                    amount: 2,
+                    saddle_mounts,
+                }],
+                all_creature_types: false,
+                leveler_bands: None,
+                control_change: None,
+                station_symbols: None,
+            },
+        },
+        targets: Vec::new(),
+        instructions: Vec::new(),
+        costs: None,
+        modes: Vec::new(),
+        mode_count: None,
+        min_modes: None,
+        max_modes: None,
+        allow_repeat_modes: false,
+        target_groups: Vec::new(),
+    };
+
+    let mut mount = v6_card(
+        MOUNT,
+        "Test Mount",
+        CardType::Creature,
+        ManaColor::White,
+        Some(fixed_cost(2)),
+    );
+    mount.subtypes = vec!["horse".into(), "mount".into()];
+    mount.power = Some(3);
+    mount.toughness = Some(3);
+    mount.abilities.push(saddle_ability(MOUNT, 3));
+
+    // CR 702.171a does not require subtype Mount.
+    let mut angel = v6_card(
+        ANGEL_SADDLE,
+        "Test Non-Mount Saddler",
+        CardType::Creature,
+        ManaColor::Red,
+        Some(fixed_cost(4)),
+    );
+    angel.subtypes = vec!["angel".into()];
+    angel.power = Some(3);
+    angel.toughness = Some(3);
+    angel.abilities.push(saddle_ability(ANGEL_SADDLE, 2));
+
+    // 1/1 with crew-only +2 bonus (effective saddle power 1).
+    let mut crew_only = v6_card(
+        PILOT_CREW_ONLY,
+        "Crew Pilot",
+        CardType::Creature,
+        ManaColor::White,
+        Some(fixed_cost(1)),
+    );
+    crew_only.power = Some(1);
+    crew_only.toughness = Some(1);
+    crew_only
+        .abilities
+        .push(make_pilot_bonus(&format!("{PILOT_CREW_ONLY}:bonus:0"), false));
+
+    // 0/1 with crew+saddle +2 bonus (effective saddle power 2).
+    let mut saddle_pilot = v6_card(
+        PILOT_CREW_SADDLE,
+        "Saddle Pilot",
+        CardType::Creature,
+        ManaColor::White,
+        Some(fixed_cost(1)),
+    );
+    saddle_pilot.power = Some(0);
+    saddle_pilot.toughness = Some(1);
+    saddle_pilot
+        .abilities
+        .push(make_pilot_bonus(&format!("{PILOT_CREW_SADDLE}:bonus:0"), true));
+
+    let mut helper = v6_card(
+        HELPER,
+        "Field Helper",
+        CardType::Creature,
+        ManaColor::Green,
+        Some(fixed_cost(2)),
+    );
+    helper.power = Some(2);
+    helper.toughness = Some(2);
+
+    let mut zero = v6_card(
+        ZERO_POWER,
+        "Zero Creature",
+        CardType::Creature,
+        ManaColor::Green,
+        Some(fixed_cost(0)),
+    );
+    zero.power = Some(0);
+    zero.toughness = Some(1);
+
+    let mut opp = v6_card(
+        OPP_CREATURE,
+        "Opponent Creature",
+        CardType::Creature,
+        ManaColor::Black,
+        Some(fixed_cost(2)),
+    );
+    opp.power = Some(4);
+    opp.toughness = Some(4);
+
+    let mut game = v6_game(
+        vec![mount, angel, crew_only, saddle_pilot, helper, zero, opp],
+        vec![
+            fixture_card(MOUNT, A, Zone::Battlefield),
+            fixture_card(ANGEL_SADDLE, A, Zone::Battlefield),
+            fixture_card(PILOT_CREW_ONLY, A, Zone::Battlefield),
+            fixture_card(PILOT_CREW_SADDLE, A, Zone::Battlefield),
+            fixture_card(HELPER, A, Zone::Battlefield),
+            fixture_card(ZERO_POWER, A, Zone::Battlefield),
+            fixture_card(OPP_CREATURE, B, Zone::Battlefield),
+        ],
+    );
+
+    let mount_ref = stable_object(&game, MOUNT);
+    let angel_ref = stable_object(&game, ANGEL_SADDLE);
+    let crew_ref = stable_object(&game, PILOT_CREW_ONLY);
+    let saddle_pilot_ref = stable_object(&game, PILOT_CREW_SADDLE);
+    let helper_ref = stable_object(&game, HELPER);
+    let zero_ref = stable_object(&game, ZERO_POWER);
+    let opp_ref = stable_object(&game, OPP_CREATURE);
+
+    {
+        let frame = CharacteristicRead::new(&game.state, &game.catalog);
+        // Crew-only bonus does NOT apply to Saddle (1 < 3).
+        assert!(validate_saddle_tap(&frame, A, mount_ref, 3, &[crew_ref]).is_err());
+        // 0-power pilot with saddle_mounts=true bonus contributes 2 (2 < 3 alone, 2 + 1 == 3 with crew_only).
+        assert!(validate_saddle_tap(&frame, A, mount_ref, 3, &[saddle_pilot_ref]).is_err());
+        assert_eq!(
+            validate_saddle_tap(&frame, A, mount_ref, 3, &[saddle_pilot_ref, crew_ref]).unwrap(),
+            3
+        );
+        // 0-power creature is allowed alongside sufficient power.
+        assert_eq!(
+            validate_saddle_tap(&frame, A, mount_ref, 3, &[saddle_pilot_ref, crew_ref, zero_ref])
+                .unwrap(),
+            3
+        );
+        // Non-Mount permanent can be saddled by a 0-power creature with +2 saddle bonus.
+        assert_eq!(
+            validate_saddle_tap(&frame, A, angel_ref, 2, &[saddle_pilot_ref]).unwrap(),
+            2
+        );
+        // Reject self, duplicate, opponent creature.
+        assert!(validate_saddle_tap(&frame, A, mount_ref, 3, &[mount_ref]).is_err());
+        assert!(validate_saddle_tap(&frame, A, mount_ref, 3, &[helper_ref, helper_ref]).is_err());
+        assert!(validate_saddle_tap(&frame, A, mount_ref, 3, &[opp_ref]).is_err());
+    }
+
+    // Reject a stolen creature only while B still controls it; after change_control to A,
+    // summoning sickness does NOT prevent paying Saddle (CR 702.171a / CR 302.6).
+    game.state.change_control(opp_ref, A).unwrap();
+    let frame = CharacteristicRead::new(&game.state, &game.catalog);
+    assert_eq!(
+        validate_saddle_tap(&frame, A, mount_ref, 3, &[opp_ref]).unwrap(),
+        4
+    );
+    game.state.change_control(opp_ref, B).unwrap();
+
+    // Activate Saddle 3 on MOUNT by tapping saddle_pilot_ref (2) + crew_ref (1).
+    let activate_mount = command(
+        &game,
+        A,
+        |action| matches!(action, Action::Activate { source, .. } if *source == mount_ref),
+        vec![choice(
+            "saddle_tap",
+            vec![
+                ChoiceValue::CostObject {
+                    object: saddle_pilot_ref,
+                },
+                ChoiceValue::CostObject { object: crew_ref },
+            ],
+        )],
+    );
+    game.submit(&activate_mount).unwrap();
+    assert!(game.state.object(saddle_pilot_ref).unwrap().tapped);
+    assert!(game.state.object(crew_ref).unwrap().tapped);
+    assert!(!game.state.is_saddled(mount_ref));
+
+    // Sorcery speed: while the stack is non-empty, Saddle cannot be offered again.
+    let mid_offers = decision(&game, A).offers;
+    assert!(
+        !mid_offers
+            .iter()
+            .any(|row| matches!(row.action, Action::Activate { source, .. } if source == mount_ref))
+    );
+
+    // Resolve Saddle 3 -> MOUNT is now saddled.
+    pass(&mut game, A);
+    pass(&mut game, B);
+    assert!(game.state.is_saddled(mount_ref));
+
+    // Cleanup clears saddled designation (CR 514.2 / CR 702.171b).
+    game.state.clear_saddled_at_cleanup();
+    assert!(!game.state.is_saddled(mount_ref));
+
+    // Re-saddle with helper (2) + untap crew_ref (1) -> zone change clears saddled (CR 400.7).
+    game.state.set_tapped(crew_ref, false).unwrap();
+    let resaddle = command(
+        &game,
+        A,
+        |action| matches!(action, Action::Activate { source, .. } if *source == mount_ref),
+        vec![choice(
+            "saddle_tap",
+            vec![
+                ChoiceValue::CostObject { object: helper_ref },
+                ChoiceValue::CostObject { object: crew_ref },
+            ],
+        )],
+    );
+    game.submit(&resaddle).unwrap();
+    pass(&mut game, A);
+    pass(&mut game, B);
+    assert!(game.state.is_saddled(mount_ref));
+    let exiled = game.state.move_object(mount_ref, Zone::Exile, None).unwrap();
+    let returned = game
+        .state
+        .move_object(exiled, Zone::Battlefield, Some(A))
+        .unwrap();
+    assert!(!game.state.is_saddled(returned));
+
+    // Leaves battlefield before resolution: no-op, returned incarnation stays unsaddled.
+    game.state.set_tapped(helper_ref, false).unwrap();
+    game.state.set_tapped(crew_ref, false).unwrap();
+    let late = command(
+        &game,
+        A,
+        |action| matches!(action, Action::Activate { source, .. } if *source == returned),
+        vec![choice(
+            "saddle_tap",
+            vec![
+                ChoiceValue::CostObject { object: helper_ref },
+                ChoiceValue::CostObject { object: crew_ref },
+            ],
+        )],
+    );
+    game.submit(&late).unwrap();
+    let exiled_again = game.state.move_object(returned, Zone::Exile, None).unwrap();
+    let returned_again = game
+        .state
+        .move_object(exiled_again, Zone::Battlefield, Some(A))
+        .unwrap();
+    pass(&mut game, A);
+    pass(&mut game, B);
+    assert!(!game.state.is_saddled(returned_again));
+}

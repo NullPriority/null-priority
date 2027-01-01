@@ -163,6 +163,25 @@ pub fn can_pay_life(state: &State, seat: SeatId, amount: u32) -> Result<bool, Ev
     Ok(amount == 0 || i64::from(payer.life) >= i64::from(amount))
 }
 
+/// Returns whether `seat` may pay `amount` life under CR 119.4 and active
+/// CR 119.9 life-total lock rules (e.g. Platinum Emperion: a player whose life
+/// total can't change cannot pay any positive amount of life, though paying 0
+/// life remains permitted under CR 119.4b).
+pub fn can_pay_life_with_catalog(
+    state: &State,
+    catalog: &Catalog,
+    seat: SeatId,
+    amount: u32,
+) -> Result<bool, EventError> {
+    if !can_pay_life(state, seat, amount)? {
+        return Ok(false);
+    }
+    if amount > 0 && super::life_replacement::is_life_total_locked(state, catalog, seat)? {
+        return Ok(false);
+    }
+    Ok(true)
+}
+
 /// Lose a fixed amount of life (CR 119.3). Unlike life payment, loss of life
 /// may drop a player's life total below 0. Emits a life-loss event and triggers
 /// life-loss discovery for positive amounts.
@@ -223,7 +242,12 @@ pub fn lose_life_batch(
 ) -> Result<Vec<EventId>, EventError> {
     require_optional_cause(state, cause, "life loss batch has no committed cause")?;
     let mut changes = BTreeMap::new();
+    let mut applied_losses = Vec::new();
     for &(seat, amount) in losses {
+        require_live_seat(state, seat, "life loss recipient has departed")?;
+        if amount > 0 && super::life_replacement::is_life_total_locked(state, catalog, seat)? {
+            continue;
+        }
         check_individual_loss_delta(amount, source, cause)?;
         stage_life_delta(
             state,
@@ -232,10 +256,11 @@ pub fn lose_life_batch(
             -i64::from(amount),
             "life loss recipient has departed",
         )?;
+        applied_losses.push((seat, amount));
     }
     commit_life_deltas(state, changes, "life change overflow")?;
     let mut emitted = Vec::new();
-    for &(seat, amount) in losses {
+    for (seat, amount) in applied_losses {
         if let Some(event) = publish_loss_inner(state, catalog, seat, amount, source, cause)? {
             emitted.push(event);
         }
@@ -254,6 +279,9 @@ pub fn pay_life_with_event(
     cause: Option<EventId>,
 ) -> Result<Option<EventId>, EventError> {
     require_optional_cause(state, cause, "life payment has no committed cause")?;
+    if amount > 0 && super::life_replacement::is_life_total_locked(state, catalog, seat)? {
+        return Err(EventError::Invalid("cannot pay the actual life cost"));
+    }
     check_individual_loss_delta(amount, source, cause)?;
     pay_life(state, seat, amount)?;
     publish_loss_inner(state, catalog, seat, amount, source, cause)
@@ -283,8 +311,13 @@ pub fn apply_life_batch(
 ) -> Result<(), EventError> {
     require_optional_cause(state, batch.cause, "life batch has no committed cause")?;
     let mut changes = BTreeMap::new();
+    let mut applied_losses = Vec::new();
     let mut total = 0u32;
     for &(seat, amount) in &batch.losses {
+        require_live_seat(state, seat, "life loss recipient has departed")?;
+        if amount > 0 && super::life_replacement::is_life_total_locked(state, catalog, seat)? {
+            continue;
+        }
         check_individual_loss_delta(amount, batch.source, batch.cause)?;
         total = total
             .checked_add(amount)
@@ -296,23 +329,29 @@ pub fn apply_life_batch(
             -i64::from(amount),
             "life loss recipient has departed",
         )?;
+        applied_losses.push((seat, amount));
     }
-    let gain = match batch.gain {
+    let raw_gain = match batch.gain {
         LifeGainPlan::None => None,
         LifeGainPlan::Fixed { seat, amount } => Some((seat, amount)),
         LifeGainPlan::ActualLossSum { seat } => Some((seat, total)),
     };
-    if let Some((seat, amount)) = gain {
-        stage_life_delta(
-            state,
-            &mut changes,
-            seat,
-            i64::from(amount),
-            "life gain recipient has departed",
-        )?;
+    let mut gain = None;
+    if let Some((seat, amount)) = raw_gain {
+        require_live_seat(state, seat, "life gain recipient has departed")?;
+        if amount > 0 && !super::life_replacement::is_life_gain_prohibited(state, catalog, seat)? {
+            stage_life_delta(
+                state,
+                &mut changes,
+                seat,
+                i64::from(amount),
+                "life gain recipient has departed",
+            )?;
+            gain = Some((seat, amount));
+        }
     }
     commit_life_deltas(state, changes, "life change overflow")?;
-    for (seat, amount) in batch.losses {
+    for (seat, amount) in applied_losses {
         publish_loss_inner(state, catalog, seat, amount, batch.source, batch.cause)?;
     }
     if let Some((seat, amount)) = gain {
@@ -375,10 +414,15 @@ pub fn exchange_life_totals(
     let first_delta = signed_life_delta(first_life, second_life)?;
     let second_delta = signed_life_delta(second_life, first_life)?;
 
-    // CR 119.7 / CR 701.12a: if a player would gain life and can't, neither half occurs.
+    // CR 119.7 / CR 119.8 / CR 119.9 / CR 701.12a: if a player would gain life
+    // and can't, or a player's life total would change and can't, neither half occurs.
     if (first_delta > 0 && super::life_replacement::is_life_gain_prohibited(state, catalog, first)?)
         || (second_delta > 0
             && super::life_replacement::is_life_gain_prohibited(state, catalog, second)?)
+        || (first_delta != 0
+            && super::life_replacement::is_life_total_locked(state, catalog, first)?)
+        || (second_delta != 0
+            && super::life_replacement::is_life_total_locked(state, catalog, second)?)
     {
         return Ok(false);
     }
@@ -443,7 +487,9 @@ pub fn exchange_life_with_value(
     }
     let old_life = player.life;
     let delta = signed_life_delta(old_life, characteristic_value)?;
-    if delta > 0 && super::life_replacement::is_life_gain_prohibited(state, catalog, seat)? {
+    if (delta > 0 && super::life_replacement::is_life_gain_prohibited(state, catalog, seat)?)
+        || (delta != 0 && super::life_replacement::is_life_total_locked(state, catalog, seat)?)
+    {
         return Ok(None);
     }
     let resolved = resolve_exchange_leg(state, catalog, seat, delta)?;
@@ -486,7 +532,9 @@ pub(super) fn apply_entry_life_payment(
     amount: u32,
     cause: Option<EventId>,
 ) -> Result<EventId, EventError> {
-    if amount == 0 {
+    if amount == 0
+        || super::life_replacement::is_life_total_locked(state, catalog, seat)?
+    {
         return Err(EventError::Invalid("cannot pay the actual life cost"));
     }
     pay_life(state, seat, amount)?;
@@ -753,7 +801,9 @@ pub(crate) fn pay_activation_life(
             "activation life payment requires its actual current source",
         ));
     }
-    if amount == 0 {
+    if amount == 0
+        || super::life_replacement::is_life_total_locked(state, catalog, payer)?
+    {
         return Err(EventError::Invalid("cannot pay the actual life cost"));
     }
     pay_life(state, payer, amount)?;
@@ -1055,5 +1105,201 @@ mod exchange_life_tests {
         let old = exchange_life_with_value(&mut state, &catalog, SeatId(0), 14, None, None).unwrap();
         assert_eq!(old, Some(10));
         assert_eq!(state.player(SeatId(0)).unwrap().life, 18);
+    }
+
+    #[test]
+    fn gain_prohibited_blocks_opponent_gain_tainted_remedy_and_lifelink() {
+        // SeatId(0) controls Tibalt ("Your opponents can't gain life").
+        // SeatId(0) also controls Tainted Remedy ("If an opponent would gain life, lose instead").
+        let (catalog, mut state) = exchange_fixture(
+            [20, 20],
+            &[
+                (
+                    SeatId(0),
+                    LifeReplacementRule::GainProhibited {
+                        scope: LifeReplacementPlayerScope::Opponent,
+                    },
+                ),
+                (
+                    SeatId(0),
+                    LifeReplacementRule::GainToLoss {
+                        scope: LifeReplacementPlayerScope::Opponent,
+                    },
+                ),
+            ],
+        );
+        let cursor = super::super::tail(&state);
+        // Opponent's life gain is prohibited completely (Tainted Remedy does NOT turn it to loss).
+        apply_life_gain(&mut state, &catalog, SeatId(1), 5, None).unwrap();
+        assert_eq!(state.player(SeatId(1)).unwrap().life, 20);
+        // Controller's life gain still works.
+        apply_life_gain(&mut state, &catalog, SeatId(0), 5, None).unwrap();
+        assert_eq!(state.player(SeatId(0)).unwrap().life, 25);
+        // Batch life gain for opponent is suppressed.
+        apply_life_batch(
+            &mut state,
+            &catalog,
+            LifeBatch {
+                losses: Vec::new(),
+                gain: LifeGainPlan::Fixed {
+                    seat: SeatId(1),
+                    amount: 4,
+                },
+                source: None,
+                cause: None,
+            },
+        )
+        .unwrap();
+        assert_eq!(state.player(SeatId(1)).unwrap().life, 20);
+        // Exchange raising opponent (20 -> 25) is blocked atomically.
+        assert!(
+            !exchange_life_totals(&mut state, &catalog, SeatId(0), SeatId(1), None, None).unwrap()
+        );
+        assert_eq!(state.player(SeatId(0)).unwrap().life, 25);
+        assert_eq!(state.player(SeatId(1)).unwrap().life, 20);
+
+        // Damage with lifelink controlled by opponent does not heal opponent, still damages SeatId(0).
+        let proposal = super::super::damage::DamageProposal {
+            source: DamageSource {
+                object: None,
+                controller: SeatId(1),
+                keywords: super::super::DamageKeywords {
+                    lifelink: true,
+                    ..Default::default()
+                },
+                colors: super::super::SourceColors::default(),
+                protection_creature: None,
+            },
+            target: super::super::damage::DamageTarget::Player(SeatId(0)),
+            amount: 4,
+            combat: false,
+        };
+        let super::super::damage::DamageProgress::Complete(draft) =
+            super::super::damage::prepare_damage_with_catalog(&state, &catalog, vec![proposal])
+                .unwrap()
+        else {
+            panic!("unmodified lifelink damage resolves without choices");
+        };
+        super::super::damage::commit_damage_with_catalog(&mut state, &catalog, draft).unwrap();
+        assert_eq!(state.player(SeatId(0)).unwrap().life, 21);
+        assert_eq!(state.player(SeatId(1)).unwrap().life, 20);
+        assert!(
+            !super::super::events_after(&state, cursor)
+                .iter()
+                .any(|ev| matches!(
+                    ev.kind,
+                    EventKind::LifeGained {
+                        seat: SeatId(1),
+                        ..
+                    }
+                ))
+        );
+    }
+
+    #[test]
+    fn platinum_emperion_locks_gain_loss_payment_exchange_and_damage() {
+        let (catalog, mut state) = exchange_fixture(
+            [20, 15],
+            &[(
+                SeatId(0),
+                LifeReplacementRule::LifeTotalCantChange {
+                    scope: LifeReplacementPlayerScope::Controller,
+                },
+            )],
+        );
+        // Gain and loss do nothing for SeatId(0).
+        apply_life_gain(&mut state, &catalog, SeatId(0), 6, None).unwrap();
+        assert!(lose_life(&mut state, &catalog, SeatId(0), 6, None, None).unwrap().is_none());
+        assert_eq!(state.player(SeatId(0)).unwrap().life, 20);
+
+        // Batch loss skips SeatId(0), hits SeatId(1), and ActualLossSum counts only SeatId(1).
+        let emitted = lose_life_batch(
+            &mut state,
+            &catalog,
+            &[(SeatId(0), 5), (SeatId(1), 3)],
+            None,
+            None,
+        )
+        .unwrap();
+        assert_eq!(emitted.len(), 1);
+        assert_eq!(state.player(SeatId(0)).unwrap().life, 20);
+        assert_eq!(state.player(SeatId(1)).unwrap().life, 12);
+
+        apply_life_batch(
+            &mut state,
+            &catalog,
+            LifeBatch {
+                losses: vec![(SeatId(0), 5), (SeatId(1), 2)],
+                gain: LifeGainPlan::ActualLossSum { seat: SeatId(1) },
+                source: None,
+                cause: None,
+            },
+        )
+        .unwrap();
+        // SeatId(0) lost 0, SeatId(1) lost 2 and gained 2 (actual loss sum).
+        assert_eq!(state.player(SeatId(0)).unwrap().life, 20);
+        assert_eq!(state.player(SeatId(1)).unwrap().life, 12);
+
+        // CR 119.4b / CR 119.9: paying 0 life allowed; positive life payment forbidden.
+        assert!(can_pay_life_with_catalog(&state, &catalog, SeatId(0), 0).unwrap());
+        assert!(!can_pay_life_with_catalog(&state, &catalog, SeatId(0), 1).unwrap());
+        assert!(can_pay_life_with_catalog(&state, &catalog, SeatId(1), 5).unwrap());
+        assert!(pay_life_with_event(&mut state, &catalog, SeatId(0), 2, None, None).is_err());
+
+        // Exchange fails even when SeatId(0) would LOSE life (20 -> 12).
+        assert!(
+            !exchange_life_totals(&mut state, &catalog, SeatId(0), SeatId(1), None, None).unwrap()
+        );
+        assert!(
+            exchange_life_with_value(&mut state, &catalog, SeatId(0), 13, None, None)
+                .unwrap()
+                .is_none()
+        );
+        assert_eq!(state.player(SeatId(0)).unwrap().life, 20);
+        assert_eq!(state.player(SeatId(1)).unwrap().life, 12);
+
+        // Damage to SeatId(0) from SeatId(1)'s lifelink source: SeatId(0) loses 0 life,
+        // SeatId(1) still gains 4 life from lifelink!
+        let cursor = super::super::tail(&state);
+        let proposal = super::super::damage::DamageProposal {
+            source: DamageSource {
+                object: None,
+                controller: SeatId(1),
+                keywords: super::super::DamageKeywords {
+                    lifelink: true,
+                    ..Default::default()
+                },
+                colors: super::super::SourceColors::default(),
+                protection_creature: None,
+            },
+            target: super::super::damage::DamageTarget::Player(SeatId(0)),
+            amount: 4,
+            combat: false,
+        };
+        let super::super::damage::DamageProgress::Complete(draft) =
+            super::super::damage::prepare_damage_with_catalog(&state, &catalog, vec![proposal])
+                .unwrap()
+        else {
+            panic!("unmodified lifelink damage resolves without choices");
+        };
+        super::super::damage::commit_damage_with_catalog(&mut state, &catalog, draft).unwrap();
+        assert_eq!(state.player(SeatId(0)).unwrap().life, 20);
+        assert_eq!(state.player(SeatId(1)).unwrap().life, 16);
+        let events = super::super::events_after(&state, cursor);
+        assert!(!events.iter().any(|ev| matches!(
+            ev.kind,
+            EventKind::LifeLost {
+                seat: SeatId(0),
+                ..
+            }
+        )));
+        assert!(events.iter().any(|ev| matches!(
+            ev.kind,
+            EventKind::LifeGained {
+                seat: SeatId(1),
+                amount: 4,
+                ..
+            }
+        )));
     }
 }

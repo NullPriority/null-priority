@@ -65,6 +65,17 @@ pub enum LifeReplacementRule {
     RadiationLossToGain {
         scope: LifeReplacementPlayerScope,
     },
+    /// CR 119.8: "Players / your opponents can't gain life."
+    /// Prohibits life gain completely before replacement effects (e.g. Tainted
+    /// Remedy, Boon Reflection) can apply.
+    GainProhibited {
+        scope: LifeReplacementPlayerScope,
+    },
+    /// CR 119.9: "Your life total can't change. (You can't gain or lose life.
+    /// You can't pay any amount of life except 0.)"
+    LifeTotalCantChange {
+        scope: LifeReplacementPlayerScope,
+    },
 }
 
 impl LifeReplacementRule {
@@ -99,7 +110,10 @@ impl LifeReplacementRule {
                     ));
                 }
             }
-            Self::GainToLoss { .. } | Self::RadiationLossToGain { .. } => {}
+            Self::GainToLoss { .. }
+            | Self::RadiationLossToGain { .. }
+            | Self::GainProhibited { .. }
+            | Self::LifeTotalCantChange { .. } => {}
         }
         Ok(())
     }
@@ -161,6 +175,17 @@ fn apply_gain_rules_inner(
 ) -> Result<LifeChangeResolution, EventError> {
     if amount == 0 {
         return Ok(LifeChangeResolution::default());
+    }
+
+    // 0. CR 119.8 / CR 119.9 prohibitions short-circuit before any replacement effect
+    //    (e.g. Tibalt, Erebos, Leyline of Punishment, Platinum Emperion vs Tainted Remedy).
+    for entry in rules {
+        if let LifeReplacementRule::GainProhibited { scope }
+        | LifeReplacementRule::LifeTotalCantChange { scope } = entry.rule
+            && scope.matches(affected, entry.controller)
+        {
+            return Ok(LifeChangeResolution::default());
+        }
     }
 
     // 1. Additive gain replacements (e.g. Pest Rescuer, Angel of Vitality).
@@ -236,6 +261,15 @@ fn apply_loss_rules_inner(
         return Ok(LifeChangeResolution::default());
     }
 
+    // 0. CR 119.9: life total can't change (e.g. Platinum Emperion).
+    for entry in rules {
+        if let LifeReplacementRule::LifeTotalCantChange { scope } = entry.rule
+            && scope.matches(affected, entry.controller)
+        {
+            return Ok(LifeChangeResolution::default());
+        }
+    }
+
     // 1. Radiation loss-to-gain conversion (e.g. Strong, the Brutish Thespian).
     if is_radiation {
         for entry in rules {
@@ -298,7 +332,8 @@ pub fn resolve_life_gain(
 }
 
 /// Returns whether an active battlefield static rule prohibits `seat` from
-/// gaining life (e.g. Sulfuric Vortex: `GainMultiply { multiplier: 0 }`).
+/// gaining life (CR 119.8 `GainProhibited`, CR 119.9 `LifeTotalCantChange`, or
+/// zeroing replacement `GainMultiply { multiplier: 0 }`).
 /// Under CR 119.7 / 701.12a, a player who can't gain life cannot complete a
 /// life exchange that would increase their life total.
 pub fn is_life_gain_prohibited(
@@ -307,13 +342,30 @@ pub fn is_life_gain_prohibited(
     seat: SeatId,
 ) -> Result<bool, EventError> {
     let rules = collect_active_life_rules(state, catalog)?;
+    Ok(rules.iter().any(|entry| match entry.rule {
+        LifeReplacementRule::GainProhibited { scope }
+        | LifeReplacementRule::LifeTotalCantChange { scope }
+        | LifeReplacementRule::GainMultiply {
+            scope,
+            multiplier: 0,
+        } => scope.matches(seat, entry.controller),
+        _ => false,
+    }))
+}
+
+/// Returns whether an active battlefield static rule locks `seat`'s life total
+/// under CR 119.9 (e.g. Platinum Emperion: "Your life total can't change").
+pub fn is_life_total_locked(
+    state: &State,
+    catalog: &Catalog,
+    seat: SeatId,
+) -> Result<bool, EventError> {
+    let rules = collect_active_life_rules(state, catalog)?;
     Ok(rules.iter().any(|entry| {
         matches!(
             entry.rule,
-            LifeReplacementRule::GainMultiply {
-                scope,
-                multiplier: 0,
-            } if scope.matches(seat, entry.controller)
+            LifeReplacementRule::LifeTotalCantChange { scope }
+                if scope.matches(seat, entry.controller)
         )
     }))
 }
@@ -596,5 +648,103 @@ mod tests {
                 multiplier: 0,
             } if scope.matches(a, entry.controller)
         )));
+    }
+
+    #[test]
+    fn gain_prohibited_blocks_gain_to_loss_and_life_total_locked_blocks_both() {
+        let a = SeatId(0);
+        let b = SeatId(1);
+        let rules = vec![
+            make_rule(
+                1,
+                b,
+                "tibalt",
+                LifeReplacementRule::GainProhibited {
+                    scope: LifeReplacementPlayerScope::Opponent,
+                },
+            ),
+            make_rule(
+                2,
+                b,
+                "remedy",
+                LifeReplacementRule::GainToLoss {
+                    scope: LifeReplacementPlayerScope::Opponent,
+                },
+            ),
+        ];
+        // CR 119.8: Tibalt prevents Tainted Remedy from turning opponent's gain into loss.
+        let mut used = BTreeSet::new();
+        assert_eq!(
+            apply_gain_rules_inner(a, 5, a, &rules, &mut used).unwrap(),
+            LifeChangeResolution { gain: 0, loss: 0 }
+        );
+        assert!(used.is_empty());
+        // Controller of Tibalt can still gain life.
+        let mut used = BTreeSet::new();
+        assert_eq!(
+            apply_gain_rules_inner(b, 5, b, &rules, &mut used).unwrap(),
+            LifeChangeResolution { gain: 5, loss: 0 }
+        );
+
+        // CR 119.9: Platinum Emperion blocks both gain and loss before replacements.
+        let lock_rules = vec![
+            make_rule(
+                3,
+                a,
+                "emperion",
+                LifeReplacementRule::LifeTotalCantChange {
+                    scope: LifeReplacementPlayerScope::Controller,
+                },
+            ),
+            make_rule(
+                4,
+                b,
+                "bloodletter",
+                LifeReplacementRule::LossMultiply {
+                    scope: LifeReplacementPlayerScope::Opponent,
+                    multiplier: 2,
+                    during_controller_turn_only: false,
+                },
+            ),
+            make_rule(
+                5,
+                b,
+                "remedy",
+                LifeReplacementRule::GainToLoss {
+                    scope: LifeReplacementPlayerScope::Opponent,
+                },
+            ),
+        ];
+        let mut used = BTreeSet::new();
+        assert_eq!(
+            apply_gain_rules_inner(a, 4, a, &lock_rules, &mut used).unwrap(),
+            LifeChangeResolution { gain: 0, loss: 0 }
+        );
+        assert!(used.is_empty());
+        assert_eq!(
+            apply_loss_rules_inner(a, 4, false, b, &lock_rules, &mut used).unwrap(),
+            LifeChangeResolution { gain: 0, loss: 0 }
+        );
+        assert!(used.is_empty());
+        // Opponent is unaffected by controller-scoped Emperion.
+        assert_eq!(
+            apply_loss_rules_inner(b, 4, false, a, &lock_rules, &mut used).unwrap(),
+            LifeChangeResolution { gain: 0, loss: 4 }
+        );
+
+        assert!(
+            LifeReplacementRule::GainProhibited {
+                scope: LifeReplacementPlayerScope::Any,
+            }
+            .validate()
+            .is_ok()
+        );
+        assert!(
+            LifeReplacementRule::LifeTotalCantChange {
+                scope: LifeReplacementPlayerScope::Controller,
+            }
+            .validate()
+            .is_ok()
+        );
     }
 }

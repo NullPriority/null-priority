@@ -76,7 +76,7 @@ pub(crate) fn lower_choose_objects_w7(
             "Operation::Ripple",
         );
     }
-    if map.contains_key("returned_permanent_land_payment") || map.contains_key("player") {
+    if map.contains_key("returned_permanent_land_payment") {
         return missing_variant(
             "choose_objects `returned_permanent_land_payment`",
             "Operation::ChainOfVaporCopy",
@@ -98,6 +98,84 @@ pub(crate) fn lower_choose_objects_w7(
         return missing_variant(
             "choose_objects `landfall_resolution_ordinal`",
             "TriggerOrdinal::LandfallOrdinal",
+        );
+    }
+    if map.contains_key("bounded_hand_cast") {
+        return missing_variant(
+            "choose_objects `bounded_hand_cast`",
+            "Operation::BoundedHandCast",
+        );
+    }
+    if map.contains_key("revealed_library_cast_by_mana_value") {
+        return missing_variant(
+            "choose_objects `revealed_library_cast_by_mana_value`",
+            "Operation::RevealedLibraryCastByManaValue",
+        );
+    }
+    if map.contains_key("affected_player_resolving_copy") {
+        return missing_variant(
+            "choose_objects `affected_player_resolving_copy`",
+            "Operation::ChainOfSmogCopy",
+        );
+    }
+    if map.contains_key("loyalty_removal_impulse_choice") {
+        return missing_variant(
+            "choose_objects `loyalty_removal_impulse_choice`",
+            "Operation::LoyaltyRemovalImpulseChoice",
+        );
+    }
+    if map.contains_key("choose_exiled_void_counter_card") {
+        return missing_variant(
+            "choose_objects `choose_exiled_void_counter_card`",
+            "Operation::ChooseExiledVoidCounterCard",
+        );
+    }
+    if map.contains_key("opponent_greatest_power_exile") {
+        return missing_variant(
+            "choose_objects `opponent_greatest_power_exile`",
+            "Operation::OpponentGreatestPowerExile",
+        );
+    }
+    if map.contains_key("opponent_greatest_power_destruction") {
+        return missing_variant(
+            "choose_objects `opponent_greatest_power_destruction`",
+            "Operation::OpponentGreatestPowerDestruction",
+        );
+    }
+    if map.contains_key("controlled_creature_counter_choice") {
+        return missing_variant(
+            "choose_objects `controlled_creature_counter_choice`",
+            "Operation::ControlledCreatureCounterChoice",
+        );
+    }
+    if map.contains_key("saga_lore_reward_version") {
+        return missing_variant(
+            "choose_objects `saga_lore_reward_version`",
+            "Operation::SagaLoreReward",
+        );
+    }
+    if map.contains_key("enchanted_death_lesser_mv_hand") {
+        return missing_variant(
+            "choose_objects `enchanted_death_lesser_mv_hand`",
+            "Operation::EnchantedDeathLesserMvHand",
+        );
+    }
+    if map.contains_key("free_hand_spell_attack") {
+        return missing_variant(
+            "choose_objects `free_hand_spell_attack`",
+            "Operation::FreeHandSpellAttack",
+        );
+    }
+    if map.contains_key("owned_silver_exile_return") {
+        return missing_variant(
+            "choose_objects `owned_silver_exile_return`",
+            "Operation::OwnedSilverExileReturn",
+        );
+    }
+    if map.contains_key("owned_face_up_artifact_exile_return") {
+        return missing_variant(
+            "choose_objects `owned_face_up_artifact_exile_return`",
+            "Operation::OwnedFaceUpArtifactExileReturn",
         );
     }
     crate::lowering::choose_option::lower_controlled_return(ctx, map, targets, derivatives)
@@ -259,8 +337,16 @@ mod tests {
                 "ChooseLinkedExiledReturn",
             ),
             (
-                json!({"op": "choose_objects", "empower_jace": {}}),
+                json!({"op": "choose_objects", "player": "$controller", "empower_jace": {}}),
                 "EmpowerPlaneswalkerToken",
+            ),
+            (
+                json!({"op": "choose_objects", "player": "$controller", "bounded_hand_cast": {}}),
+                "BoundedHandCast",
+            ),
+            (
+                json!({"op": "choose_objects", "player": "$controller", "revealed_library_cast_by_mana_value": 2}),
+                "RevealedLibraryCastByManaValue",
             ),
             (
                 json!({"op": "choose_objects", "landfall_resolution_ordinal": 1}),

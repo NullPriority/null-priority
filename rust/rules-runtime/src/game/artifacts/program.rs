@@ -764,6 +764,31 @@ pub enum AttachedGoadSubtype {
     Equipment,
 }
 
+/// CR 701.39: Optional attack-exert cost specification attached to a creature's
+/// static ability (`ability.static.exert-as-attacks.v1`).
+///
+/// `requires_unexerted_this_turn` is `true` for fragment schema version 2
+/// (*Combat Celebrant*: "If this creature hasn't been exerted this turn, you
+/// may exert it as it attacks.").
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ExertAsAttacksSpec {
+    pub result_semantic_key: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub requires_unexerted_this_turn: bool,
+}
+
+impl ExertAsAttacksSpec {
+    pub fn validate(&self) -> Result<(), &'static str> {
+        if self.result_semantic_key.is_empty()
+            || self.result_semantic_key != self.result_semantic_key.trim()
+        {
+            return Err("exert-as-attacks requires a non-empty trimmed result_semantic_key");
+        }
+        Ok(())
+    }
+}
+
 /// Static targeting protection granted to a permanent's controller
 /// (`ability.static.controller-player-target-protection.v1`, CR 702.11c / 702.18a).
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -936,6 +961,11 @@ pub enum AbilityKind {
     AttachedGoad {
         source_subtype: AttachedGoadSubtype,
     },
+    /// CR 701.39: Optional cost allowing this creature to be exerted as it attacks,
+    /// linked to its companion `Timing::SelfExerted` triggered ability.
+    ExertAsAttacks {
+        spec: ExertAsAttacksSpec,
+    },
     /// CR 601.2c / 702.11 / 702.18: Static rule prohibiting targeting matching objects.
     TargetProhibition {
         rule: super::TargetProhibitionRule,
@@ -1014,6 +1044,7 @@ impl AbilityKind {
             Self::AssignCombatDamageAsUnblocked => "assign_combat_damage_as_unblocked",
             Self::AttachedActivationRule { .. } => "attached_activation_rule",
             Self::AttachedGoad { .. } => "attached_goad",
+            Self::ExertAsAttacks { .. } => "exert_as_attacks",
             Self::TargetProhibition { .. } => "target_prohibition",
             Self::ControllerPlayerTargetProtection { .. } => "controller_player_target_protection",
             Self::Splice { .. } => "splice",
@@ -1053,6 +1084,7 @@ impl AbilityKind {
                 | Self::AssignCombatDamageAsUnblocked
                 | Self::AttachedActivationRule { .. }
                 | Self::AttachedGoad { .. }
+                | Self::ExertAsAttacks { .. }
                 | Self::TargetProhibition { .. }
                 | Self::ControllerPlayerTargetProtection { .. }
                 | Self::Splice { .. }
@@ -1086,6 +1118,7 @@ impl AbilityKind {
                 | Self::BlockerRestriction { .. }
                 | Self::AttackTax { .. }
                 | Self::AssignCombatDamageAsUnblocked
+            | Self::ExertAsAttacks { .. }
         )
     }
 }

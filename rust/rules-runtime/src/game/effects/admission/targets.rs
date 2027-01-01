@@ -16,6 +16,16 @@ pub(super) fn operation_target_is_supported(
         || matches!(requirement, TargetRequirement::Object { predicate } if battlefield_creature(predicate));
     let permanent = is_permanent_target_requirement(requirement, schema_version);
     match operation {
+        Operation::Earthbend { .. } => {
+            schema_version >= 6
+                && matches!(
+                    requirement,
+                    TargetRequirement::Object { predicate }
+                        if predicate.zones.as_slice() == [Zone::Battlefield]
+                            && (predicate.types_all.contains(&CardType::Land)
+                                || predicate.types_any.contains(&CardType::Land))
+                )
+        }
         Operation::ChooseCardsApnap { selection } if schema_version >= 6 => match selection.players
         {
             RecipientRef::TargetController { .. } => {
@@ -34,6 +44,24 @@ pub(super) fn operation_target_is_supported(
             ),
         },
         Operation::ChooseCardsApnap { .. } => false,
+        Operation::CommittedSacrifice { spec } if schema_version >= 6 => match spec.followup {
+            crate::game::artifacts::SacrificeFollowup::DealDamage { .. } => {
+                creature
+                    || matches!(
+                        requirement,
+                        TargetRequirement::AnyTarget
+                            | TargetRequirement::Player
+                            | TargetRequirement::PlayerOrPlaneswalker
+                            | TargetRequirement::OpponentPlayer
+                            | TargetRequirement::OpponentPlayerOrPlaneswalker
+                            | TargetRequirement::Planeswalker
+                            | TargetRequirement::CreatureOrPlaneswalker
+                            | TargetRequirement::Battle
+                    )
+            }
+            _ => false,
+        },
+        Operation::CommittedSacrifice { .. } => false,
         Operation::UntapTarget { .. } => {
             if schema_version >= 6 {
                 permanent
@@ -461,6 +489,19 @@ pub(super) fn operation_target_is_supported(
                 TargetRequirement::OwnGraveyard { .. } | TargetRequirement::AnyGraveyard { .. }
             ) || matches!(requirement, TargetRequirement::Object { predicate }
                 if predicate.zones == [Zone::Graveyard])
+        }
+        Operation::ExileDeathArrivalsThenReturnTargetToHand { .. }
+        | Operation::ReanimateGraveyardTargetsWithSelfDamage
+            if schema_version >= 6 =>
+        {
+            matches!(
+                requirement,
+                TargetRequirement::OwnGraveyard { .. } | TargetRequirement::AnyGraveyard { .. }
+            ) || matches!(requirement, TargetRequirement::Object { predicate }
+                if predicate.zones == [Zone::Graveyard])
+        }
+        Operation::ShuffleTargetIntoLibraryThenOwnerDiscovers { .. } if schema_version >= 6 => {
+            permanent
         }
         Operation::ReanimateWithFollowup { .. } if schema_version >= 6 => {
             matches!(

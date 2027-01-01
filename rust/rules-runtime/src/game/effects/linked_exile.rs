@@ -1246,4 +1246,358 @@ mod tests {
         );
         assert!(state.all_exile_links().is_empty());
     }
+
+    #[test]
+    fn cr712_14a_saga_returns_transformed_without_lore_under_actor_control() {
+        use crate::game::artifacts::entry::IntrinsicCounterType;
+        use crate::game::artifacts::instruction::CounterKind;
+        use crate::game::artifacts::{CardFaceDefinition, CardLayout, EntryRule, fixture_catalog_v6};
+        use crate::game::state::FaceState;
+
+        let pin = "1".repeat(64);
+        let saga_id = "70000000-0000-0000-0000-000000000010";
+        let saga_def = CardDefinition {
+            layout: CardLayout::Transform,
+            secondary_face: Some(CardFaceDefinition {
+                face_id: "back".into(),
+                name: "Likeness of the Seeker".into(),
+                card_types: vec![CardType::Enchantment, CardType::Creature],
+                legendary: false,
+                basic: false,
+                snow: false,
+                world: false,
+                subtypes: vec!["human".into(), "monk".into()],
+                power: Some(3),
+                toughness: Some(3),
+                loyalty: None,
+                defense: None,
+                keywords: vec![],
+                colors: vec![ManaColor::Green],
+                mana_cost: None,
+                aura_enchant: None,
+                saga_final_chapter: None,
+                abilities: vec![],
+            }),
+            snow: false,
+            world: false,
+            id: saga_id.into(),
+            name: "Azusa's Many Journeys".into(),
+            card_types: vec![CardType::Enchantment],
+            legendary: false,
+            basic: false,
+            token: false,
+            subtypes: vec!["saga".into()],
+            power: None,
+            toughness: None,
+            keywords: vec![],
+            colors: vec![ManaColor::Green],
+            color_identity: vec![ManaColor::Green],
+            mana_cost: Some(ManaCost {
+                generic: 1,
+                colored: [0, 0, 0, 0, 1, 0],
+            }),
+            aura_enchant: None,
+            abilities: vec![
+                AbilityDefinition {
+                    id: format!("{saga_id}:spell"),
+                    kind: AbilityKind::Spell,
+                    targets: vec![],
+                    instructions: vec![],
+                    costs: None,
+                    modes: vec![],
+                    mode_count: None,
+                    min_modes: None,
+                    max_modes: None,
+                    allow_repeat_modes: false,
+                    target_groups: vec![],
+                },
+                AbilityDefinition {
+                    id: format!("{saga_id}:entry:lore"),
+                    kind: AbilityKind::Entry {
+                        rule: EntryRule::IntrinsicCounter {
+                            counter: CounterKind::Lore,
+                            amount: 1,
+                            required_type: Some(IntrinsicCounterType::Saga),
+                        },
+                    },
+                    targets: vec![],
+                    instructions: vec![],
+                    costs: None,
+                    modes: vec![],
+                    mode_count: None,
+                    min_modes: None,
+                    max_modes: None,
+                    allow_repeat_modes: false,
+                    target_groups: vec![],
+                },
+            ],
+            source: CardProvenance {
+                oracle_source_hash: pin.clone(),
+                rulings_source_hash: pin.clone(),
+                card_program_fingerprint: pin,
+                commander_legal: true,
+            },
+            saga_final_chapter: Some(3),
+        };
+        let catalog = fixture_catalog_v6(vec![saga_def]).unwrap();
+        let mut state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "linked-exile-transformed-saga".into(),
+                seed: 21,
+                first_player: ALICE,
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer {
+                        label: "Alice".into(),
+                        life: 40,
+                    },
+                    FixturePlayer {
+                        label: "Bob".into(),
+                        life: 40,
+                    },
+                ],
+                cards: vec![fixture_card(saga_id, ALICE, Zone::Battlefield)],
+            },
+        )
+        .unwrap();
+        state.scheduler.turn.number = 1;
+        state.scheduler.turn.step = Step::PrecombatMain;
+        let source = find_ref(&state, ALICE, Zone::Battlefield, saga_id);
+        // Bob controls the resolving chapter III ability (spec.controller = "actor").
+        let mut entry = stack_entry(BOB, source, StackKind::TriggeredAbility, vec![]);
+        entry.object.program = ProgramRef {
+            card: saga_id.into(),
+            ability: Some(format!("{saga_id}:entry:lore")),
+        };
+        let path = InstructionPath::flat(0).unwrap();
+        let setup = start_linked_exile_setup(
+            &mut state,
+            &catalog,
+            &entry,
+            ExileLinkLifetime::LinkedSourceEffect,
+            &LinkedExileSubject::SourceObject,
+            &path,
+        )
+        .unwrap();
+        assert!(matches!(
+            setup,
+            EffectProgress::Complete(InstructionOutcome::Applied)
+        ));
+        let ret_op = Operation::ReturnLinkedExiled {
+            lifetime: ExileLinkLifetime::LinkedSourceEffect,
+            destination: LinkedReturnDestination::BattlefieldController,
+            tapped: false,
+            delayed_next_end_step: false,
+            entry_counters: Vec::new(),
+            transformed: true,
+        };
+        let proposals =
+            super::super::movement_proposals(&state, &catalog, &entry, &ret_op, None).unwrap();
+        assert_eq!(proposals.len(), 1);
+        let options =
+            super::super::ordinary_zone_options(&state, &catalog, &entry, &ret_op, &proposals)
+                .unwrap();
+        assert_eq!(options.enters_transformed, vec![proposals[0].object]);
+        let ZoneProgress::Complete(draft) =
+            events::prepare_zone_with_options(&state, &catalog, proposals, options).unwrap()
+        else {
+            panic!("expected complete transformed Saga return");
+        };
+        let arrivals =
+            events::commit_zone_change_with_demands(&mut state, &catalog, draft, BTreeMap::new())
+                .unwrap();
+        let _ = state.drain_exile_links_for_source(source, ExileLinkLifetime::LinkedSourceEffect);
+        assert_eq!(arrivals.len(), 1);
+        let returned = arrivals[0].object;
+        assert_eq!(state.object(returned).unwrap().zone, Zone::Battlefield);
+        assert_eq!(state.object(returned).unwrap().controller, BOB);
+        assert_eq!(state.object(returned).unwrap().owner, ALICE);
+        assert_eq!(state.face_state(returned), Some(FaceState::Back));
+        assert!(state.is_transformed(returned));
+        assert!(state.transformed_timestamp(returned).is_some());
+        // CR 712.14a: front-face Saga lore entry rule must not apply to back face.
+        assert_eq!(
+            state.counter_count(returned, events::counter_name(CounterKind::Lore)),
+            Ok(0)
+        );
+        assert!(state.all_exile_links().is_empty());
+    }
+
+    #[test]
+    fn cr712_14a_creature_returns_transformed_as_planeswalker_with_back_face_loyalty() {
+        use crate::game::artifacts::entry::IntrinsicCounterType;
+        use crate::game::artifacts::instruction::CounterKind;
+        use crate::game::artifacts::{CardFaceDefinition, CardLayout, EntryRule, fixture_catalog_v6};
+        use crate::game::state::FaceState;
+
+        let pin = "2".repeat(64);
+        let flip_id = "70000000-0000-0000-0000-000000000011";
+        let flip_def = CardDefinition {
+            layout: CardLayout::Transform,
+            secondary_face: Some(CardFaceDefinition {
+                face_id: "back".into(),
+                name: "Ajani, Nacatl Avenger".into(),
+                card_types: vec![CardType::Planeswalker],
+                legendary: true,
+                basic: false,
+                snow: false,
+                world: false,
+                subtypes: vec!["ajani".into()],
+                power: None,
+                toughness: None,
+                loyalty: Some(3),
+                defense: None,
+                keywords: vec![],
+                colors: vec![ManaColor::Red, ManaColor::White],
+                mana_cost: None,
+                aura_enchant: None,
+                saga_final_chapter: None,
+                abilities: vec![AbilityDefinition {
+                    id: format!("{flip_id}:back:entry:loyalty"),
+                    kind: AbilityKind::Entry {
+                        rule: EntryRule::IntrinsicCounter {
+                            counter: CounterKind::Loyalty,
+                            amount: 3,
+                            required_type: Some(IntrinsicCounterType::Planeswalker),
+                        },
+                    },
+                    targets: vec![],
+                    instructions: vec![],
+                    costs: None,
+                    modes: vec![],
+                    mode_count: None,
+                    min_modes: None,
+                    max_modes: None,
+                    allow_repeat_modes: false,
+                    target_groups: vec![],
+                }],
+            }),
+            snow: false,
+            world: false,
+            id: flip_id.into(),
+            name: "Ajani, Nacatl Pariah".into(),
+            card_types: vec![CardType::Creature],
+            legendary: true,
+            basic: false,
+            token: false,
+            subtypes: vec!["cat".into(), "warrior".into()],
+            power: Some(1),
+            toughness: Some(2),
+            keywords: vec![],
+            colors: vec![ManaColor::White],
+            color_identity: vec![ManaColor::Red, ManaColor::White],
+            mana_cost: Some(ManaCost {
+                generic: 1,
+                colored: [1, 0, 0, 0, 0, 0],
+            }),
+            aura_enchant: None,
+            abilities: vec![AbilityDefinition {
+                id: format!("{flip_id}:spell"),
+                kind: AbilityKind::Spell,
+                targets: vec![],
+                instructions: vec![],
+                costs: None,
+                modes: vec![],
+                mode_count: None,
+                min_modes: None,
+                max_modes: None,
+                allow_repeat_modes: false,
+                target_groups: vec![],
+            }],
+            source: CardProvenance {
+                oracle_source_hash: pin.clone(),
+                rulings_source_hash: pin.clone(),
+                card_program_fingerprint: pin,
+                commander_legal: true,
+            },
+            saga_final_chapter: None,
+        };
+        let plain_def = card_def(VICTIM_CARD, "Bear", vec![CardType::Creature], vec![]);
+        let catalog = fixture_catalog_v6(vec![flip_def, plain_def]).unwrap();
+        let mut state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "linked-exile-transformed-pw".into(),
+                seed: 22,
+                first_player: ALICE,
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer {
+                        label: "Alice".into(),
+                        life: 40,
+                    },
+                    FixturePlayer {
+                        label: "Bob".into(),
+                        life: 40,
+                    },
+                ],
+                cards: vec![
+                    fixture_card(flip_id, ALICE, Zone::Battlefield),
+                    fixture_card(VICTIM_CARD, BOB, Zone::Exile),
+                ],
+            },
+        )
+        .unwrap();
+        state.scheduler.turn.number = 1;
+        state.scheduler.turn.step = Step::PrecombatMain;
+        // Non-transforming card must fail ZoneOptions::validate.
+        let bear = find_ref(&state, BOB, Zone::Exile, VICTIM_CARD);
+        let bear_prop = ZoneProposal::for_object(&state, bear, Zone::Battlefield, Some(BOB)).unwrap();
+        assert!(
+            events::prepare_zone_with_options(
+                &state,
+                &catalog,
+                vec![bear_prop],
+                ZoneOptions {
+                    enters_transformed: vec![bear],
+                    ..ZoneOptions::default()
+                },
+            )
+            .is_err()
+        );
+        let source = find_ref(&state, ALICE, Zone::Battlefield, flip_id);
+        let entry = stack_entry(BOB, source, StackKind::TriggeredAbility, vec![]);
+        let path = InstructionPath::flat(0).unwrap();
+        start_linked_exile_setup(
+            &mut state,
+            &catalog,
+            &entry,
+            ExileLinkLifetime::LinkedSourceEffect,
+            &LinkedExileSubject::SourceObject,
+            &path,
+        )
+        .unwrap();
+        let ret_op = Operation::ReturnLinkedExiled {
+            lifetime: ExileLinkLifetime::LinkedSourceEffect,
+            destination: LinkedReturnDestination::BattlefieldOwner,
+            tapped: false,
+            delayed_next_end_step: false,
+            entry_counters: Vec::new(),
+            transformed: true,
+        };
+        let proposals =
+            super::super::movement_proposals(&state, &catalog, &entry, &ret_op, None).unwrap();
+        let options =
+            super::super::ordinary_zone_options(&state, &catalog, &entry, &ret_op, &proposals)
+                .unwrap();
+        let ZoneProgress::Complete(draft) =
+            events::prepare_zone_with_options(&state, &catalog, proposals, options).unwrap()
+        else {
+            panic!("expected complete transformed Planeswalker return");
+        };
+        let arrivals =
+            events::commit_zone_change_with_demands(&mut state, &catalog, draft, BTreeMap::new())
+                .unwrap();
+        let _ = state.drain_exile_links_for_source(source, ExileLinkLifetime::LinkedSourceEffect);
+        let returned = arrivals[0].object;
+        assert_eq!(state.object(returned).unwrap().controller, ALICE);
+        assert_eq!(state.face_state(returned), Some(FaceState::Back));
+        assert!(state.is_transformed(returned));
+        assert_eq!(
+            state.counter_count(returned, events::counter_name(CounterKind::Loyalty)),
+            Ok(3)
+        );
+        assert!(state.all_exile_links().is_empty());
+    }
 }

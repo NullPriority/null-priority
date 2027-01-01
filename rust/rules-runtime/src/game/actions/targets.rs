@@ -1383,6 +1383,8 @@ fn event_context_player(
         | EventKind::Cycled { seat, .. }
         | EventKind::Exploited { controller: seat, .. }
         | EventKind::BecameMonstrous { controller: seat, .. }
+        | EventKind::ClassLevelChanged { controller: seat, .. }
+        | EventKind::PermanentExerted { controller: seat, .. }
         | EventKind::CardDrawn { seat, .. }
         | EventKind::LifeChanged { seat, .. }
         | EventKind::LifeGained { seat, .. }
@@ -1523,7 +1525,8 @@ impl DynamicSeatBindings {
                         })
                 })
             }
-            TriggerContext::Mutated { event, permanent } => {
+            TriggerContext::Mutated { event, permanent }
+            | TriggerContext::ClassLevelChanged { event, permanent } => {
                 event_context_player(state, event).or_else(|| {
                     state
                         .object(permanent)
@@ -1731,6 +1734,17 @@ pub(crate) fn count_legal_targets(
     let frame = CharacteristicRead::new(state, catalog);
     legal_candidates(&frame, TargetQuery::current(context), requirement)
         .try_fold(0, |count, target| target.map(|_| count + 1))
+}
+
+/// Enumerate current legal targets for `requirement` under `context` (CR 707.10c).
+pub(crate) fn legal_target_candidates(
+    state: &State,
+    catalog: &Catalog,
+    context: TargetContext,
+    requirement: &TargetRequirement,
+) -> Result<Vec<Target>, Error> {
+    let frame = CharacteristicRead::new(state, catalog);
+    legal_candidates(&frame, TargetQuery::current(context), requirement).collect()
 }
 
 pub(super) fn target_slots_in(

@@ -4,6 +4,7 @@ pub(crate) mod saddle;
 
 use std::collections::BTreeSet;
 use serde_json::{Map, Value, json};
+use crate::lowering::battles_vehicles::STATION_CAPABILITY;
 use crate::lowering::context::{LoweringError, LoweringResult, card_type_from_name, exact_bool, exact_str, exact_u16, exact_u32, is_version_one};
 use crate::lowering::input::AbilityIR;
 use crate::lowering::predicates::lower_object_predicate_ext;
@@ -140,6 +141,16 @@ const SELECTED_COST_TABLE: &[SelectedCostRow] = &[
         capability: Some(SELECTED_TAP_CAPABILITY),
         require_another: false,
         min_count: 2,
+    },
+    SelectedCostRow {
+        ir_kind: "station",
+        operation: SelectedOperation::Tap,
+        access: PayerAccess::ControlledBattlefield,
+        zone: "battlefield",
+        payer_field: "controller",
+        capability: Some(STATION_CAPABILITY),
+        require_another: true,
+        min_count: 1,
     },
 ];
 
@@ -651,6 +662,20 @@ pub(super) fn lower_single_selected_choice(
     }
     let count = exact_u16(&choice["count"], "selected cost count")?;
     let mut another = exact_bool(&choice["another"], "selected cost another")?;
+    if kind == "station"
+        && (schema_version < 6
+            || has_predicate
+            || has_tap_version
+            || has_sacrifice_version
+            || has_return_version
+            || count != 1
+            || !another
+            || choice["card_type"].as_str() != Some("creature"))
+    {
+        return Err(LoweringError::native(
+            "station activation cost requires schema-v6, count=1, another=true, zone=\"battlefield\", and card_type=\"creature\"",
+        ));
+    }
     if count < row.min_count
         || choice["zone"].as_str() != Some(row.zone)
         || row
@@ -784,6 +809,29 @@ pub(super) fn selected_object_payment(
     spec.validate_for_activation()
         .map_err(|err| LoweringError::native(err.to_string()))?;
     Ok(Some(spec))
+}
+
+pub(super) fn is_station_object_cost(cost: &CostSpec) -> bool {
+    cost.x_units == 0
+        && cost.kicker.is_none()
+        && cost.addons.is_empty()
+        && cost.payment_modifiers.is_empty()
+        && cost.extended_mana.is_none()
+        && matches!(
+            cost.objects.as_slice(),
+            [ObjectCost::Selected { term }]
+                if term.operation == SelectedOperation::Tap
+                    && term.access == PayerAccess::ControlledBattlefield
+                    && term.source_relation == SourceRelation::Another
+                    && term.count == 1
+                    && matches!(
+                        term.predicate.as_ref(),
+                        Some(pred)
+                            if pred.zones == [Zone::Battlefield]
+                                && pred.controller == ControllerRelation::Any
+                                && pred.types_any == [CardType::Creature]
+                    )
+        )
 }
 
 pub(super) fn is_mana_tap_or_sacrifice_supplemental(cost: &CostSpec) -> bool {

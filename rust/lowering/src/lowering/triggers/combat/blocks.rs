@@ -94,7 +94,7 @@ pub(super) fn classify_self_block_targeted(ability: &AbilityIR) -> Option<Timing
 ///
 /// Returns the raw query JSON (if present) so the caller can verify both branches carry the
 /// exact same counterpart predicate before lowering it once.
-fn parse_block_pair_branch_query<'a>(
+pub(super) fn parse_block_pair_branch_query<'a>(
     schema_version: u16,
     event: &str,
     condition: &'a Value,

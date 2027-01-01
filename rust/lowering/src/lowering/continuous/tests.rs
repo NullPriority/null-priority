@@ -1773,6 +1773,7 @@ fn lowers_granted_triggered_fragment_and_rejects_payment_extension() {
             event: "creature.attacks".into(),
             label: "Whenever this creature attacks, you may tap or untap target permanent."
                 .into(),
+            body: None,
         }
     );
 

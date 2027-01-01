@@ -788,7 +788,7 @@ fn flashback_route_ready(
     }
     if catalog.schema_version() < 6
         || life_payment > i32::MAX as u32
-        || !crate::game::events::can_pay_life(state, actor, life_payment).map_err(Error::from)?
+        || !crate::game::events::can_pay_life_with_catalog(state, catalog, actor, life_payment).map_err(Error::from)?
     {
         return Ok(false);
     }
@@ -1535,12 +1535,16 @@ pub(super) fn source_paths<'a>(
         && card.face_down
         && card.known_to.contains(&player.id)
         && hooks.foretell_exile_designation;
+    let is_own_top_library = card.zone == Zone::Library
+        && card.owner == player.id
+        && !card.face_down
+        && state.top_of_library(player.id) == Some(card.reference());
     if card.physical.is_none()
         || (card.face_down && !is_live_foretold)
-        || !matches!(
+        || (!matches!(
             card.zone,
             Zone::Hand | Zone::Command | Zone::Graveyard | Zone::Exile
-        )
+        ) && !is_own_top_library)
     {
         return Ok(Vec::new());
     }
@@ -1745,6 +1749,17 @@ pub(super) fn source_paths<'a>(
                         }
                     }
                 }
+                Zone::Library
+                    if allow_ordinary_timing
+                        && is_own_top_library
+                        && crate::game::effects::action_permission_rules::has_battlefield_top_library_spell_permission(
+                            state, catalog, player.id, face,
+                        )? =>
+                {
+                    if let Some(path) = printed(OriginAuthority::PrintedPublicZone) {
+                        paths.push(path);
+                    }
+                }
                 _ => {}
             }
         }
@@ -1795,7 +1810,7 @@ pub(super) fn source_paths<'a>(
             }
         }
 
-        if allow_ordinary_timing {
+        if allow_ordinary_timing && card.zone != Zone::Library {
             if let Some((base, ability)) =
                 face.abilities
                     .iter()
@@ -2205,6 +2220,23 @@ pub(crate) fn validate_cast_method_receipt(
                 if zones.contains(&Zone::Exile))
         })
         .is_some(),
+        (_, Zone::Library) => {
+            catalog.schema_version() >= 6
+                && method == CastMethod::Printed
+                && entry.action_announcement.is_some_and(|event_id| {
+                    crate::game::events::event_at(state, event_id).is_some_and(|event| {
+                        matches!(
+                            &event.kind,
+                            EventKind::SpellCast {
+                                seat,
+                                source: announced,
+                                origin: Zone::Library,
+                                ..
+                            } if *seat == actor && *announced == source
+                        )
+                    })
+                })
+        }
         _ => false,
     };
     valid

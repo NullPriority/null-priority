@@ -126,7 +126,7 @@ impl Zone {
         !matches!(self, Self::Stack | Self::Outside)
     }
 
-    fn is_public(self) -> bool {
+    pub(crate) fn is_public(self) -> bool {
         matches!(
             self,
             Self::Battlefield | Self::Graveyard | Self::Exile | Self::Command | Self::Stack
@@ -298,6 +298,8 @@ pub struct Card {
     pub attachment_effect: Option<AttachmentEffect>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_activation_turn: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_exerted_turn: Option<u64>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     activation_uses: BTreeMap<super::artifacts::AbilityId, u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

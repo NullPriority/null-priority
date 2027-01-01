@@ -239,6 +239,7 @@ pub(super) fn context_player(state: &State, entry: &StackEntry) -> Result<SeatId
         | TriggerContext::ActualStep { event, .. }
         | TriggerContext::SubscribedZone { event, .. }
         | TriggerContext::AttachmentChanged { event, .. }
+        | TriggerContext::ClassLevelChanged { event, .. }
         | TriggerContext::Delayed { event } => {
             let ev = events::event_at(state, *event).ok_or_else(|| {
                 invalid_state("context_player occurrence event is missing from journal")
@@ -289,7 +290,9 @@ fn event_context_player(kind: &EventKind) -> Option<SeatId> {
         | EventKind::LifeLost { seat, .. }
         | EventKind::Cycled { seat, .. }
         | EventKind::Exploited { controller: seat, .. }
-        | EventKind::BecameMonstrous { controller: seat, .. } => Some(*seat),
+        | EventKind::BecameMonstrous { controller: seat, .. }
+        | EventKind::ClassLevelChanged { controller: seat, .. }
+        | EventKind::PermanentExerted { controller: seat, .. } => Some(*seat),
         EventKind::ControlChanged { previous, .. } => Some(*previous),
         EventKind::TapChanged { before, .. } => Some(before.controller),
         EventKind::EffectDiscarded { actor, .. } => Some(*actor),
@@ -631,7 +634,8 @@ pub(super) fn event_counter_object(
             TriggerContext::CounterPlaced { subject, .. }
             | TriggerContext::CounterRemoved { subject, .. } => Some(*subject),
             TriggerContext::AttachmentChanged { attachment, .. } => Some(*attachment),
-            TriggerContext::Mutated { permanent, .. } => Some(*permanent),
+            TriggerContext::Mutated { permanent, .. }
+            | TriggerContext::ClassLevelChanged { permanent, .. } => Some(*permanent),
             _ => None,
         },
         EventCounterBinding::DamageRecipientObject => match &entry.trigger_context {
@@ -724,6 +728,7 @@ pub(super) fn validate_targeted_damage_source(entry: &StackEntry) -> Result<(), 
         | TriggerContext::CounterRemoved { event, .. }
         | TriggerContext::AttachmentChanged { event, .. }
         | TriggerContext::Mutated { event, .. }
+        | TriggerContext::ClassLevelChanged { event, .. }
         | TriggerContext::Tap { event }
         | TriggerContext::Library { event } => *event == receipt.cause,
         TriggerContext::None | TriggerContext::Delayed { .. } => false,

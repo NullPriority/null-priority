@@ -47,7 +47,7 @@ pub(crate) use resolution_payment::{
 };
 pub use rules::{ActionRuleModes, AnnouncementTiming, CastSourcePlacement, LegendarySorceryRule};
 pub use targets::{TargetContext, target_index, target_is_legal};
-pub(crate) use targets::{announced_targets, count_legal_targets, trigger_target_slots};
+pub(crate) use targets::{announced_targets, count_legal_targets, legal_target_candidates, trigger_target_slots};
 
 use super::artifacts::activation_requirements::{PaidActivationPrice, PriceOptionId};
 use super::artifacts::cast_permissions::{CastMethod, CastPermission};
@@ -59,7 +59,7 @@ use super::artifacts::selected_cost::SelectedCost;
 use super::artifacts::{AbilityKind, ActivationResult, CardDefinition, Catalog, TargetRequirement};
 use super::events::{
     DepartureCause, DepartureDemand, EventId, EventKind, PaidDepartureKind, ZoneArrival,
-    ZoneDraft, ZoneProgress, ZoneProposal, can_pay_life, commit_permitted_zone_change,
+    ZoneDraft, ZoneProgress, ZoneProposal, can_pay_life_with_catalog, commit_permitted_zone_change,
     commit_zone_change, move_zone, move_zones_for_cost, pay_life_with_event, prepare_zone_change,
 };
 use super::layers::CharacteristicRead;
@@ -425,7 +425,7 @@ fn commit_flashback_life_payment(
             "Flashback life payment requires the live stack object controlled by the payer",
         ));
     }
-    if !can_pay_life(state, actor, total).map_err(Error::from)? {
+    if !can_pay_life_with_catalog(state, catalog, actor, total).map_err(Error::from)? {
         return Err(reject("Insufficient life to pay the Flashback life cost"));
     }
     pay_life_with_event(state, catalog, actor, total, None, None)
@@ -1198,7 +1198,7 @@ fn cast(
             &declaration,
             flashback_life,
         )?;
-        if !can_pay_life(state, actor, total).map_err(Error::from)? {
+        if !can_pay_life_with_catalog(state, catalog, actor, total).map_err(Error::from)? {
             return Err(reject("Insufficient life to pay the Flashback life cost"));
         }
         Some(total)
@@ -1500,6 +1500,7 @@ pub(crate) fn quote_payment(
             (target_index(&slot.id).is_some()
                 || slot.id == activation::OUTPUT_SLOT
                 || activation::is_crew_slot(&slot.id)
+                || activation::is_saddle_slot(&slot.id)
                 || object_payment::is_slot(&slot.id)
                 || slot.id == declaration::X_SLOT
                 || slot.id == modal_targets::MODE_SLOT)
@@ -1731,6 +1732,7 @@ pub fn requires_declaration_quote(offer: &Offer) -> bool {
             || object_payment::is_slot(&slot.id)
             || object_payment::is_modifier_slot(&slot.id)
             || activation::is_crew_slot(&slot.id)
+            || activation::is_saddle_slot(&slot.id)
             || slot.id.starts_with("restrict_")
     }) || offer
         .choices

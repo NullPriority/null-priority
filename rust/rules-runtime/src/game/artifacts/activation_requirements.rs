@@ -32,6 +32,8 @@ pub struct ActivationRequirements {
     pub local_mana_adjustment: Option<ActivationManaAdjustment>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub forecast: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub saddle_threshold: Option<u32>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -272,6 +274,7 @@ impl ActivationRequirements {
             || self.class_level_equals.is_some()
             || self.local_mana_adjustment.is_some()
             || self.forecast
+            || self.saddle_threshold.is_some()
             || self
                 .condition
                 .as_ref()
@@ -330,6 +333,7 @@ impl ActivationRequirements {
             && self.class_level_equals.is_none()
             && self.local_mana_adjustment.is_none()
             && !self.forecast
+            && self.saddle_threshold.is_none()
     }
 
     /// True when the sole requirement is `skip_actor_untap: true`.
@@ -344,6 +348,7 @@ impl ActivationRequirements {
             && self.class_level_equals.is_none()
             && self.local_mana_adjustment.is_none()
             && !self.forecast
+            && self.saddle_threshold.is_none()
     }
 
     pub fn validate_source_counter(&self) -> Result<(), Error> {
@@ -463,6 +468,12 @@ impl ActivationRequirements {
             return Err(Error::new(
                 ErrorCode::InvalidArtifact,
                 "Class level requirement must be positive",
+            ));
+        }
+        if self.saddle_threshold == Some(0) {
+            return Err(Error::new(
+                ErrorCode::InvalidArtifact,
+                "Saddle threshold must be positive",
             ));
         }
         if let Some(adjustment) = &self.local_mana_adjustment {
@@ -811,6 +822,25 @@ mod tests {
                 mana: zero_mana(),
                 scaling: ActivationManaScaling::DistinctBasicLandTypes,
             }),
+            ..ActivationRequirements::default()
+        };
+        assert!(zero.validate().is_err());
+    }
+
+    #[test]
+    fn saddle_threshold_requirement_requires_v6_and_positive_value() {
+        let valid = ActivationRequirements {
+            saddle_threshold: Some(3),
+            ..ActivationRequirements::default()
+        };
+        assert!(!valid.is_empty());
+        assert!(valid.requires_v6());
+        assert!(valid.validate().is_ok());
+        let saved = serde_json::to_vec(&valid).unwrap();
+        assert_eq!(serde_json::from_slice::<ActivationRequirements>(&saved).unwrap(), valid);
+
+        let zero = ActivationRequirements {
+            saddle_threshold: Some(0),
             ..ActivationRequirements::default()
         };
         assert!(zero.validate().is_err());

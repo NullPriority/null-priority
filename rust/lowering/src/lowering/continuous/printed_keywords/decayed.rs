@@ -622,6 +622,60 @@ fn ability_contains_op(ability: &AbilityDefinition, pred: &impl Fn(&Operation) -
     false
 }
 
+/// Returns `true` when `activation` encodes a closed CR 702.49 hand Ninjutsu stack
+/// activation (`HandOwner`, `Priority`, `Stack`, returning another controlled
+/// unblocked attacking creature to its owner's hand, with no extra source/resource costs).
+fn is_hand_ninjutsu_activation(
+    activation: &_np_rules_native::game::artifacts::activation::ActivationSpec,
+) -> bool {
+    use _np_rules_native::game::artifacts::activation::ActivationResult;
+    use _np_rules_native::game::artifacts::activation_requirements::ActivationRequirements;
+    use _np_rules_native::game::artifacts::selected_cost::{
+        PayerAccess, SelectedCost, SelectedOperation, SourceRelation,
+    };
+    use _np_rules_native::game::artifacts::{
+        CombatStateFilter, ControllerRelation, ObjectPredicate,
+    };
+    use _np_rules_native::game::state::Zone;
+
+    if activation.access != ActivationAccess::HandOwner
+        || activation.timing != ActivationTiming::Priority
+        || activation.result != ActivationResult::Stack
+        || activation.spend_restriction.is_some()
+        || activation.requirements != ActivationRequirements::default()
+        || activation.cost.tap_source
+        || activation.cost.untap_source
+        || activation.cost.sacrifice_source
+        || activation.cost.exile_source
+        || activation.cost.discard_source
+        || activation.cost.life_payment > 0
+        || activation.cost.energy_payment > 0
+        || activation.cost.loyalty_delta.is_some()
+        || activation.cost.crew_power.is_some()
+        || activation.cost.station.is_some()
+    {
+        return false;
+    }
+    let Some(SelectedCost {
+        operation: SelectedOperation::ReturnToOwnerHand,
+        access: PayerAccess::ControlledBattlefield,
+        source_relation: SourceRelation::Another,
+        count: 1,
+        predicate: Some(predicate),
+    }) = &activation.cost.selected_cost
+    else {
+        return false;
+    };
+    let expected_predicate = ObjectPredicate {
+        zones: vec![Zone::Battlefield],
+        controller: ControllerRelation::Any,
+        types_all: vec![CardType::Creature],
+        combat_state: Some(CombatStateFilter::UnblockedAttacking),
+        ..ObjectPredicate::default()
+    };
+    predicate == &expected_predicate
+}
+
 /// Reconcile mechanic keywords strictly corroborated by the exact lowered `Operation`
 /// or `ActivationUseLimit::ExhaustOnce` on the card (zero false positives).
 pub(crate) fn reconcile_verified_op_keywords(
@@ -775,6 +829,23 @@ pub(crate) fn reconcile_verified_op_keywords(
         })
     {
         actual_keywords.insert("regenerate".to_string());
+    }
+    if expected_keywords.contains("earthbend")
+        && abilities
+            .iter()
+            .any(|a| ability_contains_op(a, &|op| matches!(op, Operation::Earthbend { .. })))
+    {
+        actual_keywords.insert("earthbend".to_string());
+    }
+    if expected_keywords.contains("ninjutsu")
+        && abilities.iter().any(|a| {
+            matches!(
+                &a.kind,
+                AbilityKind::Activated { activation } if is_hand_ninjutsu_activation(activation)
+            ) && ability_contains_op(a, &|op| matches!(op, Operation::NinjutsuEntry))
+        })
+    {
+        actual_keywords.insert("ninjutsu".to_string());
     }
 }
 
@@ -1413,5 +1484,225 @@ mod tests {
             &mut actual_one_sided,
         );
         assert!(!actual_one_sided.contains("fight"));
+    }
+
+    #[test]
+    fn verified_op_keywords_reconcile_earthbend_and_ninjutsu_fail_closed() {
+        use _np_rules_native::game::artifacts::selected_cost::{
+            PayerAccess, SelectedCost, SelectedOperation, SourceRelation,
+        };
+        use _np_rules_native::game::artifacts::{
+            ActivationCost, ActivationRequirements, ActivationResult, ActivationSpec,
+            CombatStateFilter, ControllerRelation, ModeDefinition, ModeId, ObjectPredicate,
+        };
+
+        let make_spell = |id: &str, op: Operation| AbilityDefinition {
+            id: id.to_string(),
+            kind: AbilityKind::Spell,
+            targets: Vec::new(),
+            instructions: vec![op],
+            costs: None,
+            modes: Vec::new(),
+            mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
+            target_groups: Vec::new(),
+        };
+
+        let exp_eb: BTreeSet<String> = ["earthbend".to_string()].into_iter().collect();
+
+        // Direct Operation::Earthbend reconciles `earthbend`.
+        let mut act_eb = BTreeSet::new();
+        reconcile_verified_op_keywords(
+            &exp_eb,
+            &[make_spell(
+                "eb1",
+                Operation::Earthbend {
+                    target: 0,
+                    amount: AmountExpr::Fixed(2),
+                },
+            )],
+            &mut act_eb,
+        );
+        assert!(act_eb.contains("earthbend"));
+
+        // Modal branch containing Operation::Earthbend also reconciles `earthbend`.
+        let modal_eb = AbilityDefinition {
+            id: "eb_modal".to_string(),
+            kind: AbilityKind::Spell,
+            targets: Vec::new(),
+            instructions: Vec::new(),
+            costs: None,
+            modes: vec![
+                ModeDefinition {
+                    id: ModeId(0),
+                    targets: Vec::new(),
+                    instructions: vec![Operation::Draw { amount: 1 }],
+                    target_groups: Vec::new(),
+                },
+                ModeDefinition {
+                    id: ModeId(1),
+                    targets: Vec::new(),
+                    instructions: vec![Operation::Earthbend {
+                        target: 0,
+                        amount: AmountExpr::Fixed(3),
+                    }],
+                    target_groups: Vec::new(),
+                },
+            ],
+            mode_count: Some(1),
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
+            target_groups: Vec::new(),
+        };
+        let mut act_eb_modal = BTreeSet::new();
+        reconcile_verified_op_keywords(&exp_eb, &[modal_eb], &mut act_eb_modal);
+        assert!(act_eb_modal.contains("earthbend"));
+
+        // Unrelated instruction fails closed for `earthbend`.
+        let mut act_eb_fail = BTreeSet::new();
+        reconcile_verified_op_keywords(
+            &exp_eb,
+            &[make_spell("eb_bad", Operation::Draw { amount: 1 })],
+            &mut act_eb_fail,
+        );
+        assert!(!act_eb_fail.contains("earthbend"));
+
+        // Unrequested `earthbend` is not inserted.
+        let mut act_eb_unreq = BTreeSet::new();
+        reconcile_verified_op_keywords(
+            &BTreeSet::new(),
+            &[make_spell(
+                "eb_unreq",
+                Operation::Earthbend {
+                    target: 0,
+                    amount: AmountExpr::Fixed(2),
+                },
+            )],
+            &mut act_eb_unreq,
+        );
+        assert!(!act_eb_unreq.contains("earthbend"));
+
+        let make_ninjutsu_activation = |access: ActivationAccess,
+                                        tap_source: bool,
+                                        combat_state: Option<CombatStateFilter>| {
+            ActivationSpec {
+                access,
+                timing: ActivationTiming::Priority,
+                cost: ActivationCost {
+                    mana: ManaCost {
+                        generic: 1,
+                        colored: [0; 6],
+                    },
+                    tap_source,
+                    untap_source: false,
+                    sacrifice_source: false,
+                    exile_source: false,
+                    discard_source: false,
+                    life_payment: 0,
+                    loyalty_delta: None,
+                    crew_power: None,
+                    energy_payment: 0,
+                    selected_cost: Some(SelectedCost {
+                        operation: SelectedOperation::ReturnToOwnerHand,
+                        access: PayerAccess::ControlledBattlefield,
+                        source_relation: SourceRelation::Another,
+                        count: 1,
+                        predicate: Some(ObjectPredicate {
+                            zones: vec![Zone::Battlefield],
+                            controller: ControllerRelation::Any,
+                            types_all: vec![CardType::Creature],
+                            combat_state,
+                            ..ObjectPredicate::default()
+                        }),
+                    }),
+                    station: None,
+                },
+                result: ActivationResult::Stack,
+                spend_restriction: None,
+                requirements: ActivationRequirements::default(),
+            }
+        };
+        let make_nj_ab = |activation: ActivationSpec, op: Operation| AbilityDefinition {
+            id: "nj".to_string(),
+            kind: AbilityKind::Activated { activation },
+            targets: Vec::new(),
+            instructions: vec![op],
+            costs: None,
+            modes: Vec::new(),
+            mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
+            target_groups: Vec::new(),
+        };
+
+        let exp_nj: BTreeSet<String> = ["ninjutsu".to_string()].into_iter().collect();
+
+        // Valid hand Ninjutsu activation + Operation::NinjutsuEntry reconciles `ninjutsu`.
+        let mut act_nj_ok = BTreeSet::new();
+        reconcile_verified_op_keywords(
+            &exp_nj,
+            &[make_nj_ab(
+                make_ninjutsu_activation(
+                    ActivationAccess::HandOwner,
+                    false,
+                    Some(CombatStateFilter::UnblockedAttacking),
+                ),
+                Operation::NinjutsuEntry,
+            )],
+            &mut act_nj_ok,
+        );
+        assert!(act_nj_ok.contains("ninjutsu"));
+
+        // Missing Ninjutsu activation fails closed even with Operation::NinjutsuEntry.
+        let mut act_nj_no_act = BTreeSet::new();
+        reconcile_verified_op_keywords(
+            &exp_nj,
+            &[make_spell("nj_spell", Operation::NinjutsuEntry)],
+            &mut act_nj_no_act,
+        );
+        assert!(!act_nj_no_act.contains("ninjutsu"));
+
+        // Missing Operation::NinjutsuEntry fails closed even with Ninjutsu activation.
+        let mut act_nj_no_op = BTreeSet::new();
+        reconcile_verified_op_keywords(
+            &exp_nj,
+            &[make_nj_ab(
+                make_ninjutsu_activation(
+                    ActivationAccess::HandOwner,
+                    false,
+                    Some(CombatStateFilter::UnblockedAttacking),
+                ),
+                Operation::Draw { amount: 1 },
+            )],
+            &mut act_nj_no_op,
+        );
+        assert!(!act_nj_no_op.contains("ninjutsu"));
+
+        // Commander Ninjutsu access, extra tap cost, and missing UnblockedAttacking fail closed.
+        for bad_act in [
+            make_ninjutsu_activation(
+                ActivationAccess::HandOrCommandOwner,
+                false,
+                Some(CombatStateFilter::UnblockedAttacking),
+            ),
+            make_ninjutsu_activation(
+                ActivationAccess::HandOwner,
+                true,
+                Some(CombatStateFilter::UnblockedAttacking),
+            ),
+            make_ninjutsu_activation(ActivationAccess::HandOwner, false, None),
+        ] {
+            let mut act_nj_bad = BTreeSet::new();
+            reconcile_verified_op_keywords(
+                &exp_nj,
+                &[make_nj_ab(bad_act, Operation::NinjutsuEntry)],
+                &mut act_nj_bad,
+            );
+            assert!(!act_nj_bad.contains("ninjutsu"));
+        }
     }
 }

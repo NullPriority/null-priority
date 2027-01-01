@@ -393,10 +393,12 @@ pub(super) fn lower_life_amount(ctx: &LoweringContext<'_>, val: &Value) -> Lower
     let amount = lower_amount_with_bindings(val, None, None, ctx.schema_version)?;
     match &amount {
         AmountExpr::Captured(BoundAmountRef::AnnouncedX) => require_announced_x(ctx)?,
-        AmountExpr::SourceStat { .. } | AmountExpr::PublicQuery { .. } => {}
+        AmountExpr::SourceStat { .. }
+        | AmountExpr::PublicQuery { .. }
+        | AmountExpr::FractionOfSubject { .. } => {}
         _ => {
             return Err(err(
-                "lose_life requires a fixed, source stat, or public query amount",
+                "lose_life requires a fixed, source stat, public query, or fraction-of-subject amount",
             ));
         }
     }
@@ -568,6 +570,7 @@ pub(super) fn require_resolving_source(
         "creature.attacks",
         "creature.blocks",
         "creature.becomes_blocked",
+        "creature.becomes_blocked_by",
         "damage.dealt",
         "damage.dealt.self",
         "damage.received",

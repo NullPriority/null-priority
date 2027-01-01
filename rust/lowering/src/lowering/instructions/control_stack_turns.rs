@@ -91,6 +91,22 @@ pub(super) fn lower_choose_objects_with_w7(
                     derivatives,
                 );
             }
+            if map.contains_key("own_commander_return") {
+                return crate::lowering::instructions::zone_moves::graveyard_return::lower_own_commander_return(
+                    ctx,
+                    map,
+                    targets,
+                    derivatives,
+                );
+            }
+            if map.contains_key("owned_commander_mana_value") {
+                return crate::lowering::instructions::zone_moves::graveyard_return::lower_owned_commander_mana_value(
+                    ctx,
+                    map,
+                    targets,
+                    derivatives,
+                );
+            }
             super::super::choose_option::modes::lower_choose_objects_w7(ctx, map, targets, derivatives)
         }
     }

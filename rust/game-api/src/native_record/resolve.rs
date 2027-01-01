@@ -52,6 +52,7 @@ pub(super) fn unsupported_resolution_event_reason(kind: &EventKind) -> Option<&'
         }
         EventKind::PermanentGoaded { .. } => Some("resolution goading a permanent"),
         EventKind::Mutated { .. } => Some("resolution mutating a permanent"),
+        EventKind::ClassLevelChanged { .. } => Some("resolution advancing a Class permanent's level"),
         EventKind::PermanentPhased { .. } => Some("resolution phasing a permanent"),
         EventKind::ControlChanged { .. } => Some("resolution changing permanent control"),
         EventKind::SoulbondPaired { .. } => Some("resolution pairing soulbond creatures"),

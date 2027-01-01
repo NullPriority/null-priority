@@ -504,21 +504,12 @@ pub(crate) fn lower_linked_exile_return_companion(
             return Err(err(format!("{op} with `{scope_key}` is not supported")));
         }
     }
-    if let Some(transformed) = spec.get("transformed") {
-        match transformed.as_bool() {
-            Some(false) => {}
-            Some(true) => {
-                return Err(err(format!(
-                    "{op} with `spec.transformed: true` is not supported"
-                )));
-            }
-            None => {
-                return Err(err(format!(
-                    "{op} field `spec.transformed` must be a boolean"
-                )));
-            }
-        }
-    }
+    let transformed = match spec.get("transformed") {
+        None => false,
+        Some(raw) => raw.as_bool().ok_or_else(|| {
+            err(format!("{op} field `spec.transformed` must be a boolean"))
+        })?,
+    };
     if op == "linked_exile_return" && str_field(map, "phase") != Some("return") {
         return Err(err(
             "lower_linked_exile_return_companion requires `phase: \"return\"`",
@@ -579,6 +570,46 @@ pub(crate) fn lower_linked_exile_return_companion(
             "linked_exile_return spec with non-empty `entry_counters` is only supported for immediate or next_end_step timing",
         ));
     }
+    if transformed {
+        let expected_version = match destination {
+            LinkedReturnDestination::BattlefieldController => 4,
+            LinkedReturnDestination::BattlefieldOwner => 16,
+            LinkedReturnDestination::Hand => {
+                return Err(err(
+                    "linked_exile_return with `spec.transformed: true` cannot return to hand",
+                ));
+            }
+        };
+        if str_field(spec, "timing") != Some("immediate") {
+            return Err(err(
+                "linked_exile_return with `spec.transformed: true` requires immediate timing",
+            ));
+        }
+        if tapped {
+            return Err(err(
+                "linked_exile_return with `spec.transformed: true` cannot enter tapped",
+            ));
+        }
+        if !entry_counters.is_empty() {
+            return Err(err(
+                "linked_exile_return with `spec.transformed: true` cannot carry entry counters",
+            ));
+        }
+        if spec
+            .get("keywords")
+            .and_then(Value::as_array)
+            .is_some_and(|kws| !kws.is_empty())
+        {
+            return Err(err(
+                "linked_exile_return with `spec.transformed: true` cannot carry keywords",
+            ));
+        }
+        if spec.get("schema_version").and_then(Value::as_u64) != Some(expected_version) {
+            return Err(err(format!(
+                "{op} with `spec.transformed: true` requires spec.schema_version {expected_version}"
+            )));
+        }
+    }
     let delayed_next_end_step = matches!(
         str_field(spec, "timing"),
         Some("next_end_step" | "end_step" | "owner_next_end_step")
@@ -589,6 +620,7 @@ pub(crate) fn lower_linked_exile_return_companion(
         tapped,
         delayed_next_end_step,
         entry_counters,
+        transformed,
     };
     result.validate().map_err(|e| {
         err(format!(
@@ -1239,6 +1271,7 @@ mod tests {
                 tapped: false,
                 delayed_next_end_step: false,
                 entry_counters: Vec::new(),
+                transformed: false,
             }
         );
 
@@ -1334,7 +1367,50 @@ mod tests {
                     kind: CounterKind::PlusOnePlusOne,
                     count: 1,
                 }],
+                transformed: false,
             }
         );
+    }
+
+    #[test]
+    fn linked_exile_return_companion_lowers_transformed_v4_and_v16() {
+        let (r, p) = make_ctx(6, "saga.chapter.3", "battlefield", vec![], vec![], None);
+        let base = LoweringContext::new(&r, &p, 6);
+        let ctx = base
+            .for_ability(&p.abilities[0])
+            .unwrap()
+            .for_instruction(0);
+        let mut d = Vec::new();
+        for (controller, version, expected_dest) in [
+            ("actor", 4, LinkedReturnDestination::BattlefieldController),
+            ("owner", 16, LinkedReturnDestination::BattlefieldOwner),
+        ] {
+            let node = json!({
+                "op": "linked_exile_return",
+                "phase": "return",
+                "binding_id": "blink:transformed-saga",
+                "spec": {
+                    "controller": controller,
+                    "entry_counters": [],
+                    "keywords": [],
+                    "schema_version": version,
+                    "tapped": false,
+                    "timing": "immediate",
+                    "transformed": true,
+                },
+            });
+            assert_eq!(
+                lower_linked_exile_return_companion(&ctx, node.as_object().unwrap(), &[], &mut d)
+                    .unwrap(),
+                Operation::ReturnLinkedExiled {
+                    lifetime: ExileLinkLifetime::LinkedSourceEffect,
+                    destination: expected_dest,
+                    tapped: false,
+                    delayed_next_end_step: false,
+                    entry_counters: Vec::new(),
+                    transformed: true,
+                }
+            );
+        }
     }
 }

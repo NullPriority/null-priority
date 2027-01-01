@@ -436,7 +436,8 @@ fn resolve_event_object_copy_source(
         events::TriggerContext::CounterPlaced { subject, .. }
         | events::TriggerContext::CounterRemoved { subject, .. } => subject,
         events::TriggerContext::AttachmentChanged { attachment, .. } => attachment,
-        events::TriggerContext::Mutated { permanent, .. } => permanent,
+        events::TriggerContext::Mutated { permanent, .. }
+        | events::TriggerContext::ClassLevelChanged { permanent, .. } => permanent,
         events::TriggerContext::Tap { event } => match events::event_at(state, event).map(|row| &row.kind) {
             Some(events::EventKind::TapChanged { before, .. }) => before.reference,
             _ => {

@@ -72,6 +72,10 @@ use _np_rules_native::game::artifacts::action_targets::{
 };
 use _np_rules_native::game::artifacts::instruction::Operation;
 use _np_rules_native::game::artifacts::object_predicate::ObjectPredicate;
+use _np_rules_native::game::artifacts::quantity::{
+    AmountArithmetic, AmountExpr, ObjectRead, QueryDomain, QueryQuantity, QueryReduction,
+    TurnMetric, ZoneScope,
+};
 use _np_rules_native::game::artifacts::{CardType, Keyword, ManaColor};
 use _np_rules_native::game::layers::Modifier;
 use _np_rules_native::game::state::Zone;
@@ -1008,6 +1012,56 @@ pub(crate) fn lower_multi_target_modifier_v6(
     }
 }
 
+fn lower_dynamic_turn_history_amount(scalar: &DynamicTurnHistoryScalar) -> LoweringResult<AmountExpr> {
+    if scalar.origin != "public_turn_history" || scalar.schema_version != 1 {
+        return Err(LoweringError::native(format!(
+            "unsupported dynamic modifier scalar origin `{}` (schema_version={})",
+            scalar.origin, scalar.schema_version
+        )));
+    }
+    if scalar.coefficient == 0 {
+        return Err(LoweringError::native(
+            "dynamic modifier scalar coefficient must be non-zero",
+        ));
+    }
+    let metric = match scalar.history_fact.as_str() {
+        "life_gained" | "life_gained_this_turn" => TurnMetric::LifeGained {
+            scope: ZoneScope::Controller,
+        },
+        other => {
+            return Err(LoweringError::native(format!(
+                "unsupported dynamic turn-history modifier fact `{other}`"
+            )));
+        }
+    };
+    let quantity = QueryQuantity {
+        domain: QueryDomain::TurnHistory(metric),
+        predicate: ObjectPredicate::default(),
+        reduction: QueryReduction::Count,
+    };
+    quantity
+        .validate()
+        .map_err(|e| LoweringError::native(e.to_string()))?;
+    let base = AmountExpr::PublicQuery {
+        quantity,
+        read: ObjectRead::Current,
+    };
+    if scalar.coefficient == 1 {
+        return Ok(base);
+    }
+    let arithmetic = AmountArithmetic {
+        multiplier: scalar.coefficient,
+        ..AmountArithmetic::default()
+    };
+    arithmetic
+        .validate()
+        .map_err(|e| LoweringError::native(e.to_string()))?;
+    Ok(AmountExpr::Adjusted {
+        expr: Box::new(base),
+        arithmetic,
+    })
+}
+
 fn is_battlefield_permanent_target(requirement: &TargetRequirement) -> bool {
     match requirement {
         TargetRequirement::Creature
@@ -1113,6 +1167,29 @@ pub(crate) fn lower_multi_target_modifier_with_group(
             };
             op.validate().map_err(|e| {
                 LoweringError::native(format!("invalid ModifyTargets operation: {}", e.detail))
+            })?;
+            Ok(op)
+        }
+        MultiTargetModifierSpec::StatsAndKeywords {
+            stats: StatDeltaSpec::Dynamic { power, toughness },
+            keywords,
+            maximum_targets: MaximumTargetsSpec::Fixed(1),
+            announced_target_count: false,
+            duration: MultiModifierDuration::UntilEndOfTurn,
+            ..
+        } if max == 1 && matches!(group.count, TargetCount::UpTo(1)) => {
+            let power = lower_dynamic_turn_history_amount(&power)?;
+            let toughness = lower_dynamic_turn_history_amount(&toughness)?;
+            let op = Operation::ModifyTargetDynamic {
+                target: 0,
+                power,
+                toughness,
+                keywords,
+                up_to: Some(1),
+                condition: None,
+            };
+            op.validate().map_err(|e| {
+                LoweringError::native(format!("invalid ModifyTargetDynamic operation: {}", e.detail))
             })?;
             Ok(op)
         }
@@ -1574,6 +1651,91 @@ mod tests {
                 &mod2,
                 &[TargetRequirement::Creature],
                 &[make_group(TargetCount::UpTo(2))],
+                6,
+            )
+            .is_err()
+        );
+
+        // Single-target up_to=1 fixed modifier (Dream Spoilers / Wild Pack Squad shape).
+        let mod1 = as_map(json!({
+            "cards": "$targets",
+            "keywords": ["First Strike"],
+            "maximum_targets": 1,
+            "op": "apply_source_characteristics_until_end_of_turn",
+            "power": -1,
+            "schema_version": 6,
+            "toughness": -1
+        }));
+        assert_eq!(
+            lower_multi_target_modifier_with_group(
+                &mod1,
+                &[],
+                &[make_group(TargetCount::UpTo(1))],
+                6,
+            )
+            .unwrap(),
+            Operation::ModifyTargets {
+                targets: vec![0],
+                modifier: Modifier {
+                    granted_abilities: Vec::new(),
+                    power: -1,
+                    toughness: -1,
+                    keywords: vec![Keyword::FirstStrike],
+                    remove_keywords: Vec::new(),
+                    protection: Vec::new(),
+                },
+                up_to: Some(1),
+                condition: None,
+            }
+        );
+
+        // Single-target up_to=1 dynamic life_gained modifier (Gumdrop Poisoner shape).
+        let mod1_dyn = as_map(json!({
+            "cards": "$targets",
+            "keywords": [],
+            "maximum_targets": 1,
+            "op": "apply_source_characteristics_until_end_of_turn",
+            "power": {
+                "binding_id": "test:life_gained",
+                "characteristic": null,
+                "coefficient": -1,
+                "history_fact": "life_gained",
+                "kind": "scalar_effect_amount",
+                "origin": "public_turn_history",
+                "schema_version": 1
+            },
+            "schema_version": 6,
+            "toughness": {
+                "binding_id": "test:life_gained",
+                "characteristic": null,
+                "coefficient": -1,
+                "history_fact": "life_gained",
+                "kind": "scalar_effect_amount",
+                "origin": "public_turn_history",
+                "schema_version": 1
+            }
+        }));
+        let lowered_dyn = lower_multi_target_modifier_with_group(
+            &mod1_dyn,
+            &[],
+            &[make_group(TargetCount::UpTo(1))],
+            6,
+        )
+        .unwrap();
+        assert!(matches!(
+            lowered_dyn,
+            Operation::ModifyTargetDynamic {
+                target: 0,
+                up_to: Some(1),
+                condition: None,
+                ..
+            }
+        ));
+        assert!(
+            lower_multi_target_modifier_with_group(
+                &mod1_dyn,
+                &[],
+                &[make_group(TargetCount::Fixed(1))],
                 6,
             )
             .is_err()

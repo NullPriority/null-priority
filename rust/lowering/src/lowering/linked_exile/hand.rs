@@ -293,6 +293,7 @@ pub(crate) fn lower_etb_hand_exile_until_ltb_return(
         tapped: false,
         delayed_next_end_step: false,
         entry_counters: Vec::new(),
+        transformed: false,
     })
 }
 
@@ -401,6 +402,7 @@ mod tests {
                 tapped: false,
                 delayed_next_end_step: false,
                 entry_counters: Vec::new(),
+                transformed: false,
             }
         );
     }

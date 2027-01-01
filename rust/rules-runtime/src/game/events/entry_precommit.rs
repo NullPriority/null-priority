@@ -323,12 +323,31 @@ pub(super) fn prepare_entry_plan(
     proposal: &ZoneProposal,
     before: &ZoneDeparture,
 ) -> Result<Option<EntryPlan>, EventError> {
+    prepare_entry_plan_for_face(state, catalog, proposal, before, false)
+}
+
+/// CR 712.14a: Prepare battlefield entry replacements for either the primary
+/// face (`transformed == false`) or the transforming back face (`transformed == true`).
+pub(super) fn prepare_entry_plan_for_face(
+    state: &State,
+    catalog: &Catalog,
+    proposal: &ZoneProposal,
+    before: &ZoneDeparture,
+    transformed: bool,
+) -> Result<Option<EntryPlan>, EventError> {
     if proposal.destination != Zone::Battlefield || before.origin == Zone::Battlefield {
         return Ok(None);
     }
     let definition = catalog
         .card(&before.definition)
         .ok_or(EventError::Invalid("entry source has no loaded definition"))?;
+    let transformed_face = if transformed {
+        Some(definition.secondary_face.as_ref().ok_or(EventError::Invalid(
+            "transformed entry requires a secondary face",
+        ))?)
+    } else {
+        None
+    };
     let controller = destination_controller(proposal, before);
     let mut plan = EntryPlan {
         subject: proposal.object,
@@ -359,12 +378,19 @@ pub(super) fn prepare_entry_plan(
     let mut has_player_rule = false;
     let mut has_opponent_rule = false;
     let mut has_siege_mode_rule = false;
-    for ability in &definition.abilities {
+    let face_abilities = transformed_face
+        .map(|face| face.abilities.as_slice())
+        .unwrap_or(definition.abilities.as_slice());
+    for ability in face_abilities {
         let AbilityKind::Entry { rule } = &ability.kind else {
             continue;
         };
-        rule.validate_for_definition(definition)
-            .map_err(EventError::Dependency)?;
+        if transformed_face.is_some() {
+            rule.validate().map_err(EventError::Dependency)?;
+        } else {
+            rule.validate_for_definition(definition)
+                .map_err(EventError::Dependency)?;
+        }
         if rule.is_tap_replacement() {
             if has_tap_rule {
                 return Err(EventError::Unsupported("competing entry tap replacements"));
@@ -416,7 +442,12 @@ pub(super) fn prepare_entry_plan(
                     ));
                 }
                 has_intrinsic_rule = true;
-                if required_type.is_some_and(|req| !req.matches_definition(definition)) {
+                let type_mismatch = if let Some(face) = transformed_face {
+                    required_type.is_some_and(|req| !req.matches_face(face))
+                } else {
+                    required_type.is_some_and(|req| !req.matches_definition(definition))
+                };
+                if type_mismatch {
                     return Err(EventError::Invalid(
                         "intrinsic entry counter does not match the entering card type",
                     ));

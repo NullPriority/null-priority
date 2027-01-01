@@ -90,6 +90,8 @@ pub(super) const CONTROLLED_CREATURE_THRESHOLD_CAPABILITY: &str =
 
 pub(super) const CREW_CAPABILITY: &str = "activation.crew.fixed_power";
 
+pub(super) const SADDLE_CAPABILITY: &str = "activation.saddle.fixed_power";
+
 pub(super) const COUNTER_KEYWORD_CAPABILITY: &str = "activation.counter_keyword.fixed";
 
 pub(super) const TYPECYCLING_CAPABILITY: &str = "activation.typecycling.hand";
@@ -622,7 +624,7 @@ pub(super) fn describe_unported_catalog_field(raw: &Map<String, Value>) -> Optio
         .and_then(Value::as_u64)
         .is_some_and(|v| v > 0)
     {
-        return Some("random_discard_payment (missing from CostSpec)");
+        return Some("random_discard_payment (requires schema-v6 battlefield stack activation without conflicting sibling costs)");
     }
     if raw
         .get("mill_library_cost")
@@ -648,9 +650,6 @@ pub(super) fn describe_unported_catalog_field(raw: &Map<String, Value>) -> Optio
     }
     if raw.get("forecast") == Some(&json!(true)) {
         return Some("forecast (missing from ActivationAccess/ActivationRequirements)");
-    }
-    if raw.get("saddle_threshold").is_some_and(|v| !v.is_null()) {
-        return Some("saddle_threshold (missing from ActivationCost)");
     }
     if raw.get("power_up").is_some_and(|v| !v.is_null()) {
         return Some("power_up (missing from ActivationRequirements)");

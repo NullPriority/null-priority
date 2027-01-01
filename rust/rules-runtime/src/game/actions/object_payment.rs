@@ -17,7 +17,7 @@ use crate::game::artifacts::{
 };
 use crate::game::events::{
     DepartureCause, DepartureDemand, EventId, PaidCounterRemoval, PaidDepartureKind,
-    QuantityDemand, ZoneProposal, can_pay_life, commit_counters_with_catalog,
+    QuantityDemand, ZoneProposal, can_pay_life_with_catalog, commit_counters_with_catalog,
     move_zones_for_cost, pay_activation_life, pay_life_with_event, pay_selected_tap,
     prepare_counter_payment, publish_effect_discard,
 };
@@ -35,6 +35,7 @@ const PREFIX: &str = "cost_";
 pub(super) const CONVOKE_SLOT: &str = "convoke_tap";
 pub(super) const DELVE_SLOT: &str = "delve_exile";
 pub(super) const IMPROVISE_SLOT: &str = "improvise_tap";
+const RANDOM_DISCARD_STREAM: &str = "discard-random";
 
 #[allow(dead_code)]
 pub(super) fn is_modifier_slot(id: &str) -> bool {
@@ -631,6 +632,72 @@ pub(super) fn validate_crew_tap(
     Ok(total_power)
 }
 
+/// Fail-closed CR 702.171a Saddle aggregate-power payment validator.
+///
+/// Verifies that `creatures` are distinct, live incarnations of untapped
+/// creatures controlled by `actor` on the battlefield (excluding the source
+/// permanent itself by object id and rejecting phased-out permanents), whose
+/// summed effective power (including `CrewPowerBonus` with
+/// `saddle_mounts: true`) is at least `required_power`. Summoning sickness
+/// does not apply because Saddle uses the word "tap" rather than the tap
+/// symbol (CR 702.171a / CR 302.6).
+pub(super) fn validate_saddle_tap(
+    frame: &CharacteristicRead<'_>,
+    actor: SeatId,
+    source: ObjectRef,
+    required_power: u32,
+    creatures: &[ObjectRef],
+) -> Result<i64, Error> {
+    if required_power == 0 {
+        return Err(Error::new(
+            ErrorCode::InvalidArtifact,
+            "Saddle power requirement must be positive",
+        ));
+    }
+    let mut seen = BTreeSet::new();
+    let mut total_power = 0i64;
+    for &chosen in creatures {
+        if !is_other_object(chosen, source) {
+            return Err(reject("A permanent cannot tap itself to pay its saddle cost"));
+        }
+        if !seen.insert(chosen.id) {
+            return Err(reject("Saddle payment requires distinct creatures"));
+        }
+        let card = frame.state().object(chosen)?;
+        if card.zone != Zone::Battlefield
+            || card.phased_out
+            || !payer_access_ok(card, actor, PayerAccess::ControlledBattlefield)
+            || !card.known_to.contains(&actor)
+            || card.tapped
+        {
+            return Err(reject(
+                "Saddle payment requires untapped creatures controlled by the actor",
+            ));
+        }
+        let Some(facts) = frame.current(chosen)? else {
+            return Err(reject("Saddle creature characteristics are unavailable"));
+        };
+        if !facts.has_type(CardType::Creature) {
+            return Err(reject("Only creatures may be tapped to pay a saddle cost"));
+        }
+        let power = facts.power.ok_or_else(|| {
+            Error::new(
+                ErrorCode::InvalidArtifact,
+                "Saddle creature lacks a resolved power value",
+            )
+        })?;
+        let bonus = crew_power_bonus_for_object(frame, chosen, true)?;
+        total_power = total_power
+            .checked_add(i64::from(power))
+            .and_then(|sum| sum.checked_add(i64::from(bonus)))
+            .ok_or_else(|| Error::new(ErrorCode::InvalidState, "Saddle total power overflowed"))?;
+    }
+    if total_power < i64::from(required_power) {
+        return Err(reject("Tapped creatures do not meet the required saddle power"));
+    }
+    Ok(total_power)
+}
+
 /// Resolve the total active Crew or Saddle power bonus for a permanent from live
 /// self-scoped `GrantedAbility::CrewPowerBonus` modifiers on its card
 /// (CR 702.122 / CR 702.171).
@@ -716,7 +783,37 @@ fn can_pay_object_life_cost(
     if card.zone != Zone::Battlefield || card.controller != actor {
         return Ok(false);
     }
-    can_pay_life(frame.state(), actor, total_life).map_err(Error::from)
+    can_pay_life_with_catalog(frame.state(), frame.catalog(), actor, total_life).map_err(Error::from)
+}
+
+fn random_discard_hand_candidates(
+    state: &State,
+    actor: SeatId,
+    source: ObjectRef,
+) -> Result<Vec<ObjectRef>, Error> {
+    let mut hand = state.hand_objects(actor).map_err(Error::from)?;
+    hand.retain(|&obj| obj != source);
+    Ok(hand)
+}
+
+/// Pre-flight CR 602.2b / 701.9c random-discard availability before committing
+/// source costs or advancing the RNG stream.
+pub(super) fn ensure_random_discard_available(
+    state: &State,
+    actor: SeatId,
+    source: ObjectRef,
+    spec: Option<&CostSpec>,
+) -> Result<(), Error> {
+    let Some(count) = spec.map(|cost| cost.random_discard).filter(|&count| count > 0) else {
+        return Ok(());
+    };
+    let hand = random_discard_hand_candidates(state, actor, source)?;
+    if hand.len() < usize::from(count) {
+        return Err(reject(
+            "Insufficient cards in hand to pay random discard cost",
+        ));
+    }
+    Ok(())
 }
 
 pub(super) fn offer_slots(
@@ -725,6 +822,12 @@ pub(super) fn offer_slots(
     source: ObjectRef,
     spec: &CostSpec,
 ) -> Result<Option<Vec<ChoiceSlot>>, Error> {
+    if spec.random_discard > 0 {
+        let hand = random_discard_hand_candidates(frame.state(), actor, source)?;
+        if hand.len() < usize::from(spec.random_discard) {
+            return Ok(None);
+        }
+    }
     let life_total = spec.checked_life_payment_total()?;
     if life_total > 0 && !can_pay_object_life_cost(frame, actor, source, life_total)? {
         return Ok(None);
@@ -1132,7 +1235,7 @@ pub(super) fn declare(
             }
         }
         if total_life > life_total
-            && !can_pay_life(frame.state(), actor, total_life).map_err(Error::from)?
+            && !can_pay_life_with_catalog(frame.state(), frame.catalog(), actor, total_life).map_err(Error::from)?
         {
             return Err(reject("Insufficient life to pay the additional cost"));
         }
@@ -1265,7 +1368,7 @@ pub(super) fn commit_life_payments(
                     "Life payment additional cost requires schema version 6",
                 ));
             }
-            if !can_pay_life(state, actor, 0).map_err(Error::from)? {
+            if !can_pay_life_with_catalog(state, catalog, actor, 0).map_err(Error::from)? {
                 return Err(reject("Insufficient life to pay the additional cost"));
             }
         }
@@ -1291,7 +1394,7 @@ pub(super) fn commit_life_payments(
             "Spell life payment additional cost requires the live stack object controlled by the payer"
         }));
     }
-    if !can_pay_life(state, actor, total).map_err(Error::from)? {
+    if !can_pay_life_with_catalog(state, catalog, actor, total).map_err(Error::from)? {
         return Err(reject("Insufficient life to pay the additional cost"));
     }
     if !is_activated {
@@ -1845,6 +1948,54 @@ pub(super) fn commit(
                     "Casualty sacrifice did not retain the exact sacrificed creature",
                 ));
             }
+        }
+    }
+    if spec.random_discard > 0 {
+        if catalog.schema_version() < 6 {
+            return Err(reject(
+                "Random discard activation cost requires schema version 6",
+            ));
+        }
+        let mut hand = random_discard_hand_candidates(state, actor, source)?;
+        let count = usize::from(spec.random_discard);
+        if hand.len() < count {
+            return Err(reject(
+                "Insufficient cards in hand to pay random discard cost",
+            ));
+        }
+        hand.sort_unstable();
+        if count < hand.len() {
+            for index in 0..count {
+                let remaining = (hand.len() - index) as u64;
+                let offset = state
+                    .random_below(Some(RANDOM_DISCARD_STREAM), remaining)
+                    .map_err(Error::from)? as usize;
+                hand.swap(index, index + offset);
+            }
+            hand.truncate(count);
+        }
+        let mut rd_proposals = Vec::with_capacity(hand.len());
+        for (occurrence, object) in hand.into_iter().enumerate() {
+            let occ = u16::try_from(occurrence).map_err(|_| {
+                Error::new(
+                    ErrorCode::InvalidSelection,
+                    "Random discard occurrence overflow",
+                )
+            })?;
+            let movement = ZoneProposal::for_object(state, object, Zone::Graveyard, None)
+                .map_err(Error::from)?;
+            let cause = DepartureCause::SelectedPaidCost {
+                payer: actor,
+                ability: ability.id.clone(),
+                cost_slot: CostSlotId::RANDOM_DISCARD,
+                occurrence: occ,
+                operation: PaidDepartureKind::Discard,
+            };
+            rd_proposals.push((movement, cause, DepartureDemand::default()));
+        }
+        let arrivals = move_zones_for_cost(state, catalog, rd_proposals)?;
+        if !arrivals.is_empty() {
+            publish_effect_discard(state, catalog, actor, actor, &arrivals, None)?;
         }
     }
     objects.sort_by_key(|paid| (paid.slot, paid.occurrence));

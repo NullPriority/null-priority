@@ -81,6 +81,7 @@ pub fn event_scope(event: &Event) -> EventScope {
         | EventKind::Cycled { .. }
         | EventKind::Exploited { .. }
         | EventKind::BecameMonstrous { .. }
+        | EventKind::PermanentExerted { .. }
         | EventKind::AbilityActivated { .. }
         | EventKind::SpellCast { .. }
         | EventKind::ZoneChanged { .. }
@@ -104,6 +105,7 @@ pub fn event_scope(event: &Event) -> EventScope {
         | EventKind::PermanentPhased { .. }
         | EventKind::PermanentGoaded { .. }
         | EventKind::Mutated { .. }
+        | EventKind::ClassLevelChanged { .. }
         | EventKind::SoulbondPaired { .. }
         | EventKind::AttachmentChanged { .. }
         | EventKind::PlayerAttachmentChanged { .. }
@@ -313,12 +315,20 @@ pub fn event_changes(state: &State, id: EventId) -> Option<EventChanges> {
         }
         E::PermanentGoaded { permanent, .. } => result.object(*permanent),
         E::Mutated { permanent, .. } => result.object(*permanent),
+        E::ClassLevelChanged { permanent, controller, .. } => {
+            result.object(*permanent);
+            result.player(*controller);
+        }
         E::Exploited { source, sacrificed, controller, .. } => {
             result.object(*source);
             result.object(*sacrificed);
             result.player(*controller);
         }
         E::BecameMonstrous { permanent, controller, .. } => {
+            result.object(*permanent);
+            result.player(*controller);
+        }
+        E::PermanentExerted { permanent, controller, .. } => {
             result.object(*permanent);
             result.player(*controller);
         }

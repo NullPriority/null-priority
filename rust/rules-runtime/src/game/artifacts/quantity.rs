@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use super::cost::CostSlotId;
 use super::instruction::CounterKind;
 use super::{CardType, ManaColor, ObjectPredicate};
-use crate::game::state::{SeatId, Zone};
+use crate::game::state::{SeatId, SiegeMode, Zone};
 use crate::game::wire::{Error, ErrorCode};
 
 /// Maximum nesting depth allowed for `AmountExpr::Adjusted`.
@@ -592,9 +592,11 @@ pub enum BoundAmountRef {
     PaidAddonCount {
         slot: CostSlotId,
     },
+    PaidEntryCopyCount,
     AnnouncedX,
     SourceEntryX,
     CommittedCastManaValue,
+    CommittedCastXValue,
     CommittedEventAmount,
     TargetCharacteristic {
         slot: u8,
@@ -792,6 +794,8 @@ impl AmountExpr {
         match self {
             Self::Captured(
                 BoundAmountRef::PaidAddonCount { .. }
+                | BoundAmountRef::CommittedCastXValue
+                | BoundAmountRef::PaidEntryCopyCount
                 | BoundAmountRef::CommittedEventAmount
                 | BoundAmountRef::SourceEntryX
                 | BoundAmountRef::TargetPlayerHandCount { .. }
@@ -949,6 +953,20 @@ pub fn is_valid_player_maximum_subtype(subtype: &str) -> bool {
             .all(|byte| byte.is_ascii_lowercase() || byte == b'-')
 }
 
+/// Public per-player metric used by `opponent_has_greater_metric` intervening checks
+/// (strictly greater than the controller's value).
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OpponentGreaterMetric {
+    Life,
+    CreatureCount,
+}
+
+/// Validates a non-empty trimmed card name for `PublicCondition::ControllerHasOtherNamedCreature`.
+pub fn is_valid_card_name(name: &str) -> bool {
+    !name.is_empty() && name.len() <= 128 && name.trim() == name
+}
+
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum PublicCondition {
@@ -1099,6 +1117,25 @@ pub enum PublicCondition {
     ArtifactSubtypeSacrificedThisTurn {
         subtype: String,
     },
+    ControllerBelowStartingLife,
+    OpponentHasGreaterMetric {
+        metric: OpponentGreaterMetric,
+    },
+    ControllerLargestCreatureTypeGroup {
+        minimum: u32,
+    },
+    ControllerHasOtherNamedCreature {
+        name: String,
+    },
+    AttachedCreatureHasGreatestPower,
+    NoCurrentMonarch,
+    ControllerHasTheInitiative,
+    SourceSiegeModeEquals {
+        mode: SiegeMode,
+    },
+    ActivePlayerControlsMoreOfTypeThanController {
+        card_type: CardType,
+    },
 }
 
 impl PublicCondition {
@@ -1155,7 +1192,16 @@ impl PublicCondition {
             | Self::ControlsEachGreatestPowerCreature
             | Self::OtherPermanentSubtypeEnteredThisTurn { .. }
             | Self::OtherPermanentSubtypeDiedThisTurn { .. }
-            | Self::ArtifactSubtypeSacrificedThisTurn { .. } => true,
+            | Self::ArtifactSubtypeSacrificedThisTurn { .. }
+            | Self::ControllerBelowStartingLife
+            | Self::OpponentHasGreaterMetric { .. }
+            | Self::ControllerLargestCreatureTypeGroup { .. }
+            | Self::ControllerHasOtherNamedCreature { .. }
+            | Self::AttachedCreatureHasGreatestPower
+            | Self::NoCurrentMonarch
+            | Self::ControllerHasTheInitiative
+            | Self::SourceSiegeModeEquals { .. }
+            | Self::ActivePlayerControlsMoreOfTypeThanController { .. } => true,
         }
     }
 
@@ -1214,7 +1260,16 @@ impl PublicCondition {
             | Self::ControlsEachGreatestPowerCreature
             | Self::OtherPermanentSubtypeEnteredThisTurn { .. }
             | Self::OtherPermanentSubtypeDiedThisTurn { .. }
-            | Self::ArtifactSubtypeSacrificedThisTurn { .. } => false,
+            | Self::ArtifactSubtypeSacrificedThisTurn { .. }
+            | Self::ControllerBelowStartingLife
+            | Self::OpponentHasGreaterMetric { .. }
+            | Self::ControllerLargestCreatureTypeGroup { .. }
+            | Self::ControllerHasOtherNamedCreature { .. }
+            | Self::AttachedCreatureHasGreatestPower
+            | Self::NoCurrentMonarch
+            | Self::ControllerHasTheInitiative
+            | Self::SourceSiegeModeEquals { .. }
+            | Self::ActivePlayerControlsMoreOfTypeThanController { .. } => false,
         }
     }
 
@@ -1274,7 +1329,16 @@ impl PublicCondition {
             | Self::ControlsEachGreatestPowerCreature
             | Self::OtherPermanentSubtypeEnteredThisTurn { .. }
             | Self::OtherPermanentSubtypeDiedThisTurn { .. }
-            | Self::ArtifactSubtypeSacrificedThisTurn { .. } => false,
+            | Self::ArtifactSubtypeSacrificedThisTurn { .. }
+            | Self::ControllerBelowStartingLife
+            | Self::OpponentHasGreaterMetric { .. }
+            | Self::ControllerLargestCreatureTypeGroup { .. }
+            | Self::ControllerHasOtherNamedCreature { .. }
+            | Self::AttachedCreatureHasGreatestPower
+            | Self::NoCurrentMonarch
+            | Self::ControllerHasTheInitiative
+            | Self::SourceSiegeModeEquals { .. }
+            | Self::ActivePlayerControlsMoreOfTypeThanController { .. } => false,
         }
     }
 
@@ -1432,7 +1496,27 @@ impl PublicCondition {
             | Self::OpponentIsMonarch
             | Self::SourceReceivedCounterThisTurn
             | Self::ControlsGreatestManaValueArtifact
-            | Self::ControlsEachGreatestPowerCreature => {}
+            | Self::ControlsEachGreatestPowerCreature
+            | Self::ControllerBelowStartingLife
+            | Self::OpponentHasGreaterMetric { .. }
+            | Self::AttachedCreatureHasGreatestPower
+            | Self::NoCurrentMonarch
+            | Self::ControllerHasTheInitiative
+            | Self::SourceSiegeModeEquals { .. }
+            | Self::ActivePlayerControlsMoreOfTypeThanController { .. } => {}
+            Self::ControllerLargestCreatureTypeGroup { minimum: 0 } => {
+                return Err(unsupported(
+                    "creature type group threshold must be positive",
+                ));
+            }
+            Self::ControllerLargestCreatureTypeGroup { .. } => {}
+            Self::ControllerHasOtherNamedCreature { name } => {
+                if !is_valid_card_name(name) {
+                    return Err(unsupported(
+                        "named creature condition requires a non-empty trimmed name",
+                    ));
+                }
+            }
             Self::AnyOpponentCreatureCountAtLeast { minimum }
             | Self::OtherCreatureEnteredThisTurnAtLeast { minimum } => {
                 if *minimum < 0 {

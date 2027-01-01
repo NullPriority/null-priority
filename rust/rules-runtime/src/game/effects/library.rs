@@ -6,6 +6,7 @@ use crate::game::artifacts::library::{BasicLandDestination, LibraryInstruction, 
 use crate::game::artifacts::private_selection::{
     LandPlacement, LandSearch, LandSelector, LibrarySelection,
 };
+use crate::game::artifacts::quantity::AmountExpr;
 use crate::game::artifacts::{
     CardType, Catalog, CounterKind, ObjectPredicate, Operation, RecipientRef,
 };
@@ -235,6 +236,48 @@ fn mill_players(
             .scry_candidates(owner, count)
             .map_err(|error| effect_error(entry, error))?;
         cards.extend(top);
+    }
+    let arrivals =
+        move_library_cards_with_cause(state, catalog, entry, &cards, Zone::Graveyard, None)?;
+    Ok(arrivals
+        .into_iter()
+        .filter(|arrival| arrival.destination == Zone::Graveyard)
+        .filter_map(|arrival| {
+            state
+                .object(arrival.object)
+                .ok()
+                .filter(|card| card.zone == Zone::Graveyard)
+                .map(|_| arrival.object)
+        })
+        .collect())
+}
+
+fn mill_players_fraction(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    owners: &[SeatId],
+    amount: &AmountExpr,
+) -> Result<Vec<ObjectRef>, Error> {
+    if owners.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut cards = Vec::new();
+    for &owner in owners {
+        let lib_len = i32::try_from(state.objects_in(owner, Zone::Library).len())
+            .map_err(|_| invalid_state("library size exceeds signed i32 range"))?;
+        let count = super::amounts::magnitude_with_subject(state, catalog, entry, amount, lib_len)?;
+        let count = usize::try_from(count)
+            .map_err(|_| invalid_state("mill amount exceeds addressable library bound"))?;
+        if count > 0 {
+            let top = state
+                .scry_candidates(owner, count)
+                .map_err(|error| effect_error(entry, error))?;
+            cards.extend(top);
+        }
+    }
+    if cards.is_empty() {
+        return Ok(Vec::new());
     }
     let arrivals =
         move_library_cards_with_cause(state, catalog, entry, &cards, Zone::Graveyard, None)?;
@@ -612,13 +655,17 @@ pub(super) fn begin(
             return Ok(LibraryProgress::Complete);
         }
         LibraryInstruction::MillAmount { amount, player } => {
+            let owners = resolve_mill_owners(state, entry, *player)?;
+            if super::amounts::contains_fraction_of_subject(amount) {
+                mill_players_fraction(state, catalog, entry, &owners, amount)?;
+                return Ok(LibraryProgress::Complete);
+            }
             let count = super::amounts::magnitude(state, catalog, entry, amount)?;
             let count = usize::try_from(count)
                 .map_err(|_| invalid_state("mill amount exceeds addressable library bound"))?;
             if count == 0 {
                 return Ok(LibraryProgress::Complete);
             }
-            let owners = resolve_mill_owners(state, entry, *player)?;
             mill_players(state, catalog, entry, &owners, count)?;
             return Ok(LibraryProgress::Complete);
         }
@@ -660,14 +707,21 @@ pub(super) fn begin(
                     ..
                 },
         } => {
-            let count = super::amounts::magnitude(state, catalog, entry, amount)?;
-            let count = usize::try_from(count)
-                .map_err(|_| invalid_state("mill amount exceeds addressable library bound"))?;
-            if count == 0 {
+            let owners = resolve_mill_owners(state, entry, *player)?;
+            let milled = if super::amounts::contains_fraction_of_subject(amount) {
+                mill_players_fraction(state, catalog, entry, &owners, amount)?
+            } else {
+                let count = super::amounts::magnitude(state, catalog, entry, amount)?;
+                let count = usize::try_from(count)
+                    .map_err(|_| invalid_state("mill amount exceeds addressable library bound"))?;
+                if count == 0 {
+                    return Ok(LibraryProgress::Complete);
+                }
+                mill_players(state, catalog, entry, &owners, count)?
+            };
+            if milled.is_empty() {
                 return Ok(LibraryProgress::Complete);
             }
-            let owners = resolve_mill_owners(state, entry, *player)?;
-            let milled = mill_players(state, catalog, entry, &owners, count)?;
             if *maximum == 0 {
                 return Ok(LibraryProgress::Complete);
             }
@@ -1972,5 +2026,115 @@ mod tests {
         let exiled = state.objects_in(SeatId(1), Zone::Exile);
         assert_eq!(exiled.len(), 1);
         assert!(!state.card(exiled[0]).unwrap().face_down);
+    }
+
+    #[test]
+    fn mill_amount_fraction_of_subject_evaluates_per_owner() {
+        use crate::game::artifacts::quantity::RoundingMode;
+        let run_case = |sizes: [usize; 3], rounding: RoundingMode| -> [usize; 3] {
+            let instruction = LibraryInstruction::MillAmount {
+                amount: AmountExpr::FractionOfSubject {
+                    divisor: 2,
+                    rounding,
+                },
+                player: MillPlayer::AllActive,
+            };
+        let catalog = fixture_catalog_v6_with_tokens(
+            vec![
+                card_def(
+                    MILL_SPELL,
+                    CardType::Sorcery,
+                    vec![],
+                    vec![Operation::Library {
+                        instruction: instruction.clone(),
+                    }],
+                ),
+                card_def(MILL_CARD, CardType::Artifact, vec![], vec![]),
+            ],
+            vec![],
+        )
+        .unwrap();
+            let mut cards = Vec::new();
+            for (seat, &count) in sizes.iter().enumerate() {
+                for _ in 0..count {
+                    cards.push(FixtureCard {
+                        definition: MILL_CARD.into(),
+                        owner: SeatId(seat as u16),
+                        controller: SeatId(seat as u16),
+                        zone: Zone::Library,
+                        tapped: false,
+                        commander: false,
+                    });
+                }
+            }
+            let mut state = State::from_fixture(
+                &catalog,
+                Fixture {
+                    game_id: "fixture-mill-fraction".into(),
+                    seed: 13,
+                    first_player: SeatId(0),
+                    config: GameConfig::default(),
+                    players: (0..3u16)
+                        .map(|seat| FixturePlayer {
+                            label: format!("P{seat}"),
+                            life: 40,
+                        })
+                        .collect(),
+                    cards,
+                },
+            )
+            .unwrap();
+            let entry = StackEntry {
+                id: StackId(1),
+                note: None,
+                public_announcement: None,
+                paid_cost: None,
+                previous_effect_result: None,
+                action_announcement: None,
+                trigger_context: Default::default(),
+                trigger_source_damage: None,
+                triggered_modes: Vec::new(),
+                triggered_target_groups: Vec::new(),
+                triggered_damage_shares: Vec::new(),
+                trigger_declaration: None,
+                trigger_occurrence: None,
+                counter_target_snapshot: None,
+                is_copy: false,
+                ward_payment: None,
+                object: StackObject {
+                    controller: SeatId(0),
+                    kind: StackKind::Spell,
+                    source: None,
+                    program: ProgramRef {
+                        card: MILL_SPELL.into(),
+                        ability: Some(format!("{MILL_SPELL}:spell")),
+                    },
+                    targets: Vec::new(),
+                },
+                instruction: 0,
+                targets_checked: true,
+                reflexive_body: Vec::new(),
+                reflexive_paid_x: None,
+            };
+            let progress = begin(
+                &mut state,
+                &catalog,
+                &entry,
+                InstructionPath::flat(0).unwrap(),
+                instruction,
+            )
+            .unwrap();
+            assert!(matches!(progress, LibraryProgress::Complete));
+            [
+                state.objects_in(SeatId(0), Zone::Graveyard).len(),
+                state.objects_in(SeatId(1), Zone::Graveyard).len(),
+                state.objects_in(SeatId(2), Zone::Graveyard).len(),
+            ]
+        };
+
+        assert_eq!(run_case([0, 1, 3], RoundingMode::Up), [0, 1, 2]);
+        assert_eq!(run_case([0, 1, 3], RoundingMode::Down), [0, 0, 1]);
+        assert_eq!(run_case([2, 4, 5], RoundingMode::Up), [1, 2, 3]);
+        assert_eq!(run_case([2, 4, 5], RoundingMode::Down), [1, 2, 2]);
     }
 }

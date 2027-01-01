@@ -173,6 +173,7 @@ pub(crate) fn normalize_with_controller_damage_authority(
         Operation::UnattachSource
         | Operation::CreateTokenCopy { .. }
         | Operation::ChooseCardsApnap { .. }
+        | Operation::CommittedSacrifice { .. }
         | Operation::OfferOptionalManaPayment { .. }
         | Operation::ReanimateTargets { .. }
         | Operation::ReturnLinkedExiled { .. }
@@ -256,6 +257,7 @@ mod tests {
                 tapped: false,
                 delayed_next_end_step: false,
                 entry_counters: Vec::new(),
+                transformed: false,
             },
             Operation::ReanimateTargets {
                 targets: vec![0, 1],
@@ -293,6 +295,7 @@ mod tests {
             tapped: true,
             delayed_next_end_step: false,
             entry_counters: Vec::new(),
+            transformed: false,
         })
         .is_err());
         assert!(normalize(Operation::ReanimateTargets {

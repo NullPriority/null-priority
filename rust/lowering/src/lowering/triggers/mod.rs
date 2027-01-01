@@ -100,8 +100,14 @@ pub fn lower_trigger(
     if ability.event == "permanent.mutated.self" {
         return entry_and_zone::mutate::lower_self_mutated(ctx, ability);
     }
+    if ability.event == crate::lowering::layouts_extra::EVENT_CLASS_LEVEL_CHANGED_SELF {
+        return crate::lowering::layouts_extra::lower_class_level_change_trigger(ctx, ability);
+    }
     if ability.event == "permanent.designated_monstrous.self" {
         return lower_self_became_monstrous(schema_version, ability).map(Some);
+    }
+    if ability.event == "permanent.exerted" {
+        return lower_permanent_exerted(schema_version, ability).map(Some);
     }
     if ability.event == "card.discarded.batch" {
         return Err(LoweringError::native(
@@ -747,6 +753,128 @@ fn lower_self_became_monstrous(
     })
 }
 
+fn lower_permanent_exerted(
+    schema_version: u16,
+    ability: &AbilityIR,
+) -> LoweringResult<AbilityKind> {
+    if schema_version < 6 {
+        return Err(LoweringError::native(
+            "permanent.exerted trigger requires schema version 6+",
+        ));
+    }
+    if ability.active_zone != "battlefield" {
+        return Err(LoweringError::native(
+            "permanent.exerted trigger requires battlefield active_zone",
+        ));
+    }
+    if !ability.handlers.is_empty()
+        || non_null_opt(&ability.cost_schema).is_some()
+        || ability.destination.is_some()
+    {
+        return Err(LoweringError::native(
+            "permanent.exerted trigger rejects handlers, cost_schema, and destination",
+        ));
+    }
+    if !has_modal_body(ability, schema_version) && ability.effects.is_empty() {
+        return Err(LoweringError::native(
+            "permanent.exerted trigger requires effects or modal body",
+        ));
+    }
+    if ability.has_coverage(COVERAGE_BATCH) {
+        return Err(LoweringError::native(
+            "permanent.exerted trigger does not accept batch coverage",
+        ));
+    }
+    if ability.has_coverage(COVERAGE_INTERVENING) {
+        return Err(LoweringError::native(
+            "permanent.exerted trigger does not accept intervening condition coverage",
+        ));
+    }
+    if non_null_opt(&ability.trigger_limit).is_some() {
+        return Err(LoweringError::native(
+            "permanent.exerted trigger does not accept a trigger_limit",
+        ));
+    }
+    for cap in [
+        "combat.attack.exert",
+        "untap.step.exert_player",
+        "trigger.placement.apnap",
+    ] {
+        if !ability.capability_dependencies.iter().any(|c| c == cap) {
+            return Err(LoweringError::native(format!(
+                "permanent.exerted trigger requires capability {cap:?}"
+            )));
+        }
+    }
+    let cond = condition_opt(ability)
+        .and_then(Value::as_object)
+        .ok_or_else(|| {
+            LoweringError::native("permanent.exerted trigger requires an event_condition object")
+        })?;
+    if cond.len() != 1 {
+        return Err(LoweringError::native(
+            "permanent.exerted event_condition must have exactly key `all`",
+        ));
+    }
+    let clauses = cond
+        .get("all")
+        .and_then(Value::as_array)
+        .filter(|items| items.len() == 2)
+        .ok_or_else(|| {
+            LoweringError::native(
+                "permanent.exerted event_condition.all must contain exactly 2 clauses",
+            )
+        })?;
+    let expected_card = serde_json::json!({
+        "field": "card",
+        "op": "eq",
+        "value": "$source.ref",
+    });
+    if !json_exact_eq(&clauses[0], &expected_card) {
+        return Err(LoweringError::native(
+            "permanent.exerted event_condition.all[0] must bind card == $source.ref",
+        ));
+    }
+    let link = clauses[1].as_object().ok_or_else(|| {
+        LoweringError::native("permanent.exerted event_condition.all[1] must be an object")
+    })?;
+    if link.len() != 3
+        || link.get("field").and_then(Value::as_str) != Some("linked_exert_program")
+        || link.get("op").and_then(Value::as_str) != Some("eq")
+    {
+        return Err(LoweringError::native(
+            "permanent.exerted event_condition.all[1] must bind linked_exert_program eq <key>",
+        ));
+    }
+    let linked_program = link
+        .get("value")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty() && *s == s.trim())
+        .ok_or_else(|| {
+            LoweringError::native(
+                "permanent.exerted linked_exert_program must be a non-empty trimmed string",
+            )
+        })?;
+    if linked_program != ability.key {
+        return Err(LoweringError::native(
+            "permanent.exerted linked_exert_program must match the trigger semantic key",
+        ));
+    }
+    Ok(AbilityKind::Triggered {
+        event: TriggerEvent::Subscription(
+            _np_rules_native::game::events::Subscription {
+                source: _np_rules_native::game::events::SourceRoster::Battlefield,
+                timing: _np_rules_native::game::events::Timing::SelfExerted {
+                    linked_program: linked_program.to_owned(),
+                },
+                cardinality: _np_rules_native::game::events::Cardinality::EachMember,
+                intervening: None,
+                limit: None,
+            },
+        ),
+    })
+}
+
 #[cfg(test)]
 mod tests;
 
@@ -810,5 +938,57 @@ mod diag_surface_tests {
         };
         let err = run_lower(6, &ability).unwrap_err();
         assert!(err.to_string().contains("spell.mana_paid"));
+    }
+
+    #[test]
+    fn permanent_exerted_lowers_linked_v6_trigger_and_fails_closed() {
+        let key = "04dc245b-011f-4207-ab5c-1528037200f5:trigger:front:n2";
+        let make = |linked: &str| AbilityIR {
+            key: key.to_owned(),
+            ability_id: "trigger:front:n2".to_owned(),
+            event: "permanent.exerted".to_owned(),
+            active_zone: "battlefield".to_owned(),
+            trust_level: "trusted".to_owned(),
+            coverage: vec![COVERAGE_FRAGMENT.to_owned()],
+            capability_dependencies: vec![
+                "combat.attack.exert".to_owned(),
+                "untap.step.exert_player".to_owned(),
+                "trigger.placement.apnap".to_owned(),
+            ],
+            event_condition: Some(json!({
+                "all": [
+                    {"field": "card", "op": "eq", "value": "$source.ref"},
+                    {"field": "linked_exert_program", "op": "eq", "value": linked},
+                ]
+            })),
+            effects: vec![json!({"op": "draw", "player": "$controller", "count": 1, "private": true})],
+            ..AbilityIR::default()
+        };
+        let valid = make(key);
+        let lowered = run_lower(6, &valid).unwrap().expect("should lower");
+        assert_eq!(
+            lowered,
+            AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(
+                    _np_rules_native::game::events::Subscription {
+                        source: _np_rules_native::game::events::SourceRoster::Battlefield,
+                        timing: _np_rules_native::game::events::Timing::SelfExerted {
+                            linked_program: key.to_owned(),
+                        },
+                        cardinality: _np_rules_native::game::events::Cardinality::EachMember,
+                        intervening: None,
+                        limit: None,
+                    }
+                ),
+            }
+        );
+        assert!(run_lower(5, &valid).is_err());
+        assert!(run_lower(6, &make("other:trigger:front:n1")).is_err());
+        let mut missing_cap = valid.clone();
+        missing_cap.capability_dependencies.pop();
+        assert!(run_lower(6, &missing_cap).is_err());
+        let mut wrong_zone = valid;
+        wrong_zone.active_zone = "graveyard".to_owned();
+        assert!(run_lower(6, &wrong_zone).is_err());
     }
 }

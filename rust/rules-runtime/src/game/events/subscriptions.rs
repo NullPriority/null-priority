@@ -97,6 +97,7 @@ pub enum StepPlayer {
         required_type: Option<CardType>,
     },
     AttachedPlayer,
+    ChosenOpponent,
 }
 
 impl StepPlayer {
@@ -104,7 +105,9 @@ impl StepPlayer {
         match self {
             Self::Controller(relation) => relation.matches(observer.controller, active),
             Self::Owner => observer.owner == active,
-            Self::AttachedPermanentController { .. } | Self::AttachedPlayer => false,
+            Self::AttachedPermanentController { .. }
+            | Self::AttachedPlayer
+            | Self::ChosenOpponent => false,
         }
     }
 }
@@ -189,6 +192,11 @@ pub enum Timing {
     BecomesBlocked {
         subject: BecomesBlockedSubject,
     },
+    /// CR 509.1h: Triggered once per matching blocker declared against source attacker.
+    BecomesBlockedBy {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        blocker: Option<ObjectPredicate>,
+    },
     BlockPair {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         attacker: Option<ObjectPredicate>,
@@ -247,6 +255,24 @@ pub enum Timing {
         has_adventure: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         min_mana_spent: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        qualified_spell_cast_number_ne: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cast_mana_value_matches_source_counter: Option<String>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        cast_mana_value_exceeds_source_controller_experience: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        opposing_noncreature_cast_below_source_power: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        cast_paid_mana_exceeds_source_power: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        source_attacking_at_controller_cast: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        controller_cast_creature_spell_power_min: Option<u32>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        has_x_cost: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        caster_x_cost_spell_number: Option<u32>,
     },
     SpellCastOrCopy {
         subject: SubjectRelation,
@@ -358,6 +384,11 @@ pub enum Timing {
     /// CR 701.31a: Triggered when this permanent becomes monstrous
     /// (transitions from `!monstrous` to `monstrous`).
     SelfBecameMonstrous,
+    /// CR 701.39: Triggered when this permanent is exerted via the exact
+    /// linked optional attack cost `linked_program`.
+    SelfExerted {
+        linked_program: String,
+    },
     /// CR 305.1: dedicated committed land-play observer subscription.
     LandPlayed {
         #[serde(default)]
@@ -373,6 +404,10 @@ pub enum Timing {
     },
     Echo,
     KickedEntry,
+    /// CR 702.175 Offspring / CR 702.157 Squad paid self-entry trigger.
+    PaidEntryCopyEntry {
+        instance_id: String,
+    },
     /// CR 603.8: state-triggered ability that fires while a public state condition holds.
     StateCondition {
         condition: PublicCondition,
@@ -418,6 +453,14 @@ pub enum AttackSubject {
     QualifiedControlledAlone { predicate: ObjectPredicate },
     QualifiedBatch { predicate: ObjectPredicate, controller_only: bool },
     SourceSaddled,
+    ControlledFirstCombat { minimum: u8 },
+    AttachedFirstCombat,
+    SourceFirstDeclaredAttackThisTurn,
+    AttackingAttachedPlayer,
+    AttachedWithMinAttackers { minimum: u8 },
+    SelfWithLegendaryCoAttacker,
+    SourceOrControlledCommanderAlone,
+    SelfWithoutOtherControlledSubtype { subtype: String },
     PlayerAttacked {
         attacker: PlayerAttackedAttacker,
         defender: PlayerAttackedDefender,
@@ -618,6 +661,7 @@ pub enum InterveningCondition {
     EntrantNameAbsent,
     EvolveEntrantLarger,
     SourceNotRenowned,
+    SourceRenowned,
     SourceEntryCast {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         origin: Option<Zone>,
@@ -627,6 +671,9 @@ pub enum InterveningCondition {
         spent_color: Option<ManaColor>,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         paid_treasure: bool,
+    },
+    SourceEntryDeclaredCastCost {
+        instance_ids: Vec<String>,
     },
     SourceCounterAtLeast {
         counter: String,
@@ -737,7 +784,30 @@ fn validate_public_intervening(condition: &PublicCondition) -> Result<(), EventE
         | PublicCondition::SourceReceivedCounterThisTurn
         | PublicCondition::OtherCreatureEnteredThisTurnAtLeast { .. }
         | PublicCondition::ControlsGreatestManaValueArtifact
-        | PublicCondition::ControlsEachGreatestPowerCreature => Ok(()),
+        | PublicCondition::ControlsEachGreatestPowerCreature
+        | PublicCondition::ControllerBelowStartingLife
+        | PublicCondition::OpponentHasGreaterMetric { .. }
+        | PublicCondition::AttachedCreatureHasGreatestPower
+        | PublicCondition::NoCurrentMonarch
+        | PublicCondition::ControllerHasTheInitiative
+        | PublicCondition::SourceSiegeModeEquals { .. }
+        | PublicCondition::ActivePlayerControlsMoreOfTypeThanController { .. } => Ok(()),
+        PublicCondition::ControllerLargestCreatureTypeGroup { minimum } => {
+            if *minimum == 0 {
+                return Err(EventError::Unsupported(
+                    "intervening creature type group threshold must be positive",
+                ));
+            }
+            Ok(())
+        }
+        PublicCondition::ControllerHasOtherNamedCreature { name } => {
+            if !crate::game::artifacts::quantity::is_valid_card_name(name) {
+                return Err(EventError::Unsupported(
+                    "intervening named creature condition requires a non-empty trimmed name",
+                ));
+            }
+            Ok(())
+        }
         PublicCondition::OtherPermanentSubtypeEnteredThisTurn { subtype }
         | PublicCondition::OtherPermanentSubtypeDiedThisTurn { subtype }
         | PublicCondition::ArtifactSubtypeSacrificedThisTurn { subtype } => {
@@ -811,6 +881,7 @@ impl InterveningCondition {
                 | Self::EntrantNameAbsent
                 | Self::EvolveEntrantLarger
                 | Self::SourceEntryCast { .. }
+                | Self::SourceEntryDeclaredCastCost { .. }
         )
     }
 
@@ -821,7 +892,8 @@ impl InterveningCondition {
             | Self::SoulbondOtherEntry
             | Self::EntrantNameAbsent
             | Self::EvolveEntrantLarger
-            | Self::SourceNotRenowned => return Ok(()),
+            | Self::SourceNotRenowned
+            | Self::SourceRenowned => return Ok(()),
             Self::SourceEntryCast { origin, .. } => {
                 if origin.is_some_and(|zone| {
                     !matches!(
@@ -831,6 +903,14 @@ impl InterveningCondition {
                 }) {
                     return Err(EventError::Unsupported(
                         "intervening source entry cast origin must be a castable non-battlefield zone",
+                    ));
+                }
+                return Ok(());
+            }
+            Self::SourceEntryDeclaredCastCost { instance_ids } => {
+                if instance_ids.is_empty() || instance_ids.iter().any(|id| id.is_empty()) {
+                    return Err(EventError::Unsupported(
+                        "intervening source entry declared-cost condition requires non-empty instance ids",
                     ));
                 }
                 return Ok(());
@@ -884,6 +964,11 @@ impl InterveningCondition {
                     .source
                     .is_some_and(|source| !state.is_renowned(source)));
             }
+            Self::SourceRenowned => {
+                return Ok(context
+                    .source
+                    .is_some_and(|source| state.is_renowned(source)));
+            }
             Self::SourceCounterAtLeast { counter, minimum } => {
                 return Ok(source_counter_count(state, context.source, counter)
                     .is_some_and(|count| count >= *minimum));
@@ -907,6 +992,11 @@ impl InterveningCondition {
                     "intervening entry-cast condition needs its originating cast facts",
                 ));
             }
+            Self::SourceEntryDeclaredCastCost { .. } => {
+                return Err(EventError::Invalid(
+                    "intervening entry declared-cost condition needs its originating cast facts",
+                ));
+            }
             Self::BattlefieldCountAtMost { quantity, .. }
             | Self::BattlefieldCountAtLeast { quantity, .. } => quantity,
         };
@@ -922,7 +1012,9 @@ impl InterveningCondition {
             | Self::EntrantNameAbsent
             | Self::EvolveEntrantLarger
             | Self::SourceNotRenowned
+            | Self::SourceRenowned
             | Self::SourceEntryCast { .. }
+            | Self::SourceEntryDeclaredCastCost { .. }
             | Self::SourceCounterAtLeast { .. }
             | Self::SourceCounterAbsent { .. }
             | Self::Public { .. } => {
@@ -975,6 +1067,7 @@ impl Subscription {
                         | BlockSubject::AttachedCreature,
                 }
                 | Timing::BecomesBlocked { .. }
+                | Timing::BecomesBlockedBy { .. }
                 | Timing::ControlledCombatDamageToPlayer { .. }
                 | Timing::SelfCombatDamage { .. }
                 | Timing::SpellCast { .. }
@@ -989,6 +1082,7 @@ impl Subscription {
                 | Timing::CardCycled { .. }
                 | Timing::SelfExploited
                 | Timing::SelfBecameMonstrous
+                | Timing::SelfExerted { .. }
                 | Timing::LandPlayed { .. }
                 | Timing::RoomFullyUnlocked { .. }
                 | Timing::BecameTarget { .. }
@@ -998,7 +1092,9 @@ impl Subscription {
                 | Timing::CounterRemoved { .. }
                 | Timing::AttachmentChanged { .. }
                 | Timing::Step {
-                    player: StepPlayer::AttachedPermanentController { .. } | StepPlayer::AttachedPlayer,
+                    player: StepPlayer::AttachedPermanentController { .. }
+                    | StepPlayer::AttachedPlayer
+                    | StepPlayer::ChosenOpponent,
                     ..
                 }
                 | Timing::Step {
@@ -1022,6 +1118,14 @@ impl Subscription {
                         | AttackSubject::QualifiedControlledAlone { .. }
                         | AttackSubject::QualifiedBatch { .. }
                         | AttackSubject::SourceSaddled
+                        | AttackSubject::ControlledFirstCombat { .. }
+                        | AttackSubject::AttachedFirstCombat
+                        | AttackSubject::SourceFirstDeclaredAttackThisTurn
+                        | AttackSubject::AttackingAttachedPlayer
+                        | AttackSubject::AttachedWithMinAttackers { .. }
+                        | AttackSubject::SelfWithLegendaryCoAttacker
+                        | AttackSubject::SourceOrControlledCommanderAlone
+                        | AttackSubject::SelfWithoutOtherControlledSubtype { .. }
                         | AttackSubject::PlayerAttacked { .. },
                 }
                 | Timing::Unblocked { .. }
@@ -1034,15 +1138,18 @@ impl Subscription {
                     ..
                 }
                 | Timing::ZoneFiltered { .. }
+                | Timing::PaidEntryCopyEntry { .. }
                 | Timing::StateCondition { .. }
         )
             || matches!(
                 self.intervening.as_ref(),
                 Some(
                     InterveningCondition::SourceEntryCast { .. }
+                        | InterveningCondition::SourceEntryDeclaredCastCost { .. }
                         | InterveningCondition::SourceCounterAtLeast { .. }
                         | InterveningCondition::SourceCounterAbsent { .. }
                         | InterveningCondition::SourceNotRenowned
+                        | InterveningCondition::SourceRenowned
                 )
             )
             || matches!(
@@ -1065,6 +1172,7 @@ impl Subscription {
                     transition: ZoneTiming::Enter,
                     ..
                 } | Timing::Attack { .. }
+                | Timing::Block { .. }
             ))
             || matches!(
                 (&self.timing, self.cardinality),
@@ -1109,6 +1217,7 @@ impl Subscription {
             | Timing::BlockPair { .. }
             | Timing::BlockCounterpartPair { .. }
             | Timing::BecomesBlocked { .. }
+            | Timing::BecomesBlockedBy { .. }
             | Timing::EquippedCombatDamageToPlayer
             | Timing::EquippedBlockedByCreature
             | Timing::ControlledCombatDamageToPlayer { .. }
@@ -1125,6 +1234,7 @@ impl Subscription {
             | Timing::CardCycled { .. }
             | Timing::SelfExploited
             | Timing::SelfBecameMonstrous
+            | Timing::SelfExerted { .. }
             | Timing::LandPlayed { .. }
             | Timing::RoomFullyUnlocked { .. }
             | Timing::BecameTarget { .. }
@@ -1135,6 +1245,7 @@ impl Subscription {
             | Timing::AttachmentChanged { .. }
             | Timing::Echo
             | Timing::KickedEntry
+            | Timing::PaidEntryCopyEntry { .. }
             | Timing::ZoneFiltered { .. }
             | Timing::StateCondition { .. } => true,
         };
@@ -1149,9 +1260,11 @@ impl Subscription {
                     | InterveningCondition::EntrantNameAbsent
                     | InterveningCondition::EvolveEntrantLarger
                     | InterveningCondition::SourceEntryCast { .. }
+                    | InterveningCondition::SourceEntryDeclaredCastCost { .. }
                     | InterveningCondition::SourceCounterAtLeast { .. }
                     | InterveningCondition::SourceCounterAbsent { .. }
-                    | InterveningCondition::SourceNotRenowned => true,
+                    | InterveningCondition::SourceNotRenowned
+                    | InterveningCondition::SourceRenowned => true,
                     InterveningCondition::BattlefieldCountAtMost { quantity, .. }
                     | InterveningCondition::BattlefieldCountAtLeast { quantity, .. } => {
                         quantity.requires_v4()
@@ -1183,7 +1296,8 @@ impl Subscription {
                         ..
                     }
                 ),
-                InterveningCondition::SourceEntryCast { .. } => matches!(
+                InterveningCondition::SourceEntryCast { .. }
+                | InterveningCondition::SourceEntryDeclaredCastCost { .. } => matches!(
                     self.timing,
                     Timing::Zone {
                         transition: ZoneTiming::Enter,
@@ -1201,6 +1315,13 @@ impl Subscription {
                         recipient: SelfCombatDamageRecipient::Player,
                         ..
                     }
+                ),
+                InterveningCondition::SourceRenowned => matches!(
+                    self.timing,
+                    Timing::Attack {
+                        subject: AttackSubject::Source
+                            | AttackSubject::SelfWithMinAttackers { .. },
+                    } | Timing::SpellCast { .. }
                 ),
                 InterveningCondition::SourceCounterAtLeast { .. }
                 | InterveningCondition::SourceCounterAbsent { .. } => {
@@ -1264,6 +1385,7 @@ impl Subscription {
                     self.timing,
                     Timing::Step { .. }
                         | Timing::Attack { .. }
+                        | Timing::Block { .. }
                         | Timing::SelfCombatDamage { .. }
                         | Timing::SelfDamageDealt { .. }
                         | Timing::Zone {
@@ -1424,6 +1546,7 @@ impl Subscription {
                             player,
                             StepPlayer::AttachedPermanentController { .. }
                                 | StepPlayer::AttachedPlayer
+                                | StepPlayer::ChosenOpponent
                         ))
                 {
                     return Err(EventError::Unsupported(
@@ -1519,6 +1642,10 @@ impl Subscription {
                 off_turn,
                 phases,
                 min_mana_spent,
+                qualified_spell_cast_number_ne,
+                cast_mana_value_matches_source_counter,
+                has_x_cost,
+                caster_x_cost_spell_number,
                 ..
             } => {
                 if !matches!(
@@ -1530,6 +1657,14 @@ impl Subscription {
                     || predicate.zones.as_slice() != [Zone::Stack]
                     || *subject == SubjectRelation::OwnedCommander
                     || *qualified_spell_cast_number == Some(0)
+                    || *qualified_spell_cast_number_ne == Some(0)
+                    || (qualified_spell_cast_number.is_some()
+                        && qualified_spell_cast_number_ne.is_some())
+                    || *caster_x_cost_spell_number == Some(0)
+                    || (caster_x_cost_spell_number.is_some() && !*has_x_cost)
+                    || cast_mana_value_matches_source_counter
+                        .as_deref()
+                        .is_some_and(|name| !is_valid_counter_name(name))
                     || (*own_turn && *off_turn)
                     || *min_mana_spent == Some(0)
                     || phases.iter().any(|p| *p == super::EventTimePhase::Setup)
@@ -1659,6 +1794,18 @@ impl Subscription {
                     ));
                 }
             }
+            Timing::SelfExerted { linked_program } => {
+                if self.source != SourceRoster::Battlefield
+                    || self.limit.is_some()
+                    || self.cardinality != Cardinality::EachMember
+                    || linked_program.is_empty()
+                    || linked_program != linked_program.trim()
+                {
+                    return Err(EventError::Unsupported(
+                        "unrepresented self-exerted subscription",
+                    ));
+                }
+            }
             Timing::LandPlayed {
                 from_zone,
                 exclude_from_zone,
@@ -1784,29 +1931,54 @@ impl Subscription {
                     AttackSubject::SelfWithMinAttackers { minimum: 0 }
                         | AttackSubject::ControlledWithMinAttackers { minimum: 0 }
                         | AttackSubject::SourceWithMinTotalPower { minimum: 0 }
+                        | AttackSubject::ControlledFirstCombat { minimum: 0 }
+                        | AttackSubject::AttachedWithMinAttackers { minimum: 0 }
                         | AttackSubject::PlayerAttacked { min_attackers: 0, .. }
                 );
+                let valid_subtype = match subject {
+                    AttackSubject::SelfWithoutOtherControlledSubtype { subtype } => {
+                        (1..=64).contains(&subtype.len())
+                            && subtype
+                                .bytes()
+                                .all(|byte| byte.is_ascii_lowercase() || byte == b'-')
+                    }
+                    _ => true,
+                };
                 let valid_cardinality = match self.cardinality {
                     Cardinality::EachMember => !matches!(
                         subject,
                         AttackSubject::PlayerAttacked { per_player: false, .. }
+                            | AttackSubject::ControlledFirstCombat { .. }
                     ),
                     Cardinality::OneOrMore => matches!(
                         subject,
                         AttackSubject::Controlled
                             | AttackSubject::ControlledWithMinAttackers { .. }
+                            | AttackSubject::ControlledFirstCombat { .. }
                             | AttackSubject::DefendingRecipient { .. }
                             | AttackSubject::QualifiedControlled { .. }
                             | AttackSubject::QualifiedBatch { .. }
                             | AttackSubject::PlayerAttacked { per_player: false, .. }
                     ),
                 };
+                let battlefield_only = matches!(
+                    subject,
+                    AttackSubject::PlayerAttacked { .. }
+                        | AttackSubject::ControlledFirstCombat { .. }
+                        | AttackSubject::AttachedFirstCombat
+                        | AttackSubject::SourceFirstDeclaredAttackThisTurn
+                        | AttackSubject::AttackingAttachedPlayer
+                        | AttackSubject::AttachedWithMinAttackers { .. }
+                        | AttackSubject::SelfWithLegendaryCoAttacker
+                        | AttackSubject::SourceOrControlledCommanderAlone
+                        | AttackSubject::SelfWithoutOtherControlledSubtype { .. }
+                );
                 if !matches!(self.source, SourceRoster::Battlefield | SourceRoster::Graveyard)
                     || !valid_live_limit(self.limit)
                     || !valid_cardinality
                     || !valid_min
-                    || (matches!(subject, AttackSubject::PlayerAttacked { .. })
-                        && self.source != SourceRoster::Battlefield)
+                    || !valid_subtype
+                    || (battlefield_only && self.source != SourceRoster::Battlefield)
                 {
                     return Err(EventError::Unsupported(
                         "unrepresented attack subscription",
@@ -1873,12 +2045,45 @@ impl Subscription {
                     predicate.validate().map_err(EventError::Dependency)?;
                 }
             }
+            Timing::BecomesBlockedBy { blocker } => {
+                if self.source != SourceRoster::Battlefield
+                    || !valid_live_limit(self.limit)
+                    || self.cardinality != Cardinality::EachMember
+                {
+                    return Err(EventError::Unsupported(
+                        "unrepresented becomes-blocked-by subscription",
+                    ));
+                }
+                if let Some(predicate) = blocker {
+                    if predicate.zones.as_slice() != [Zone::Battlefield] {
+                        return Err(EventError::Unsupported(
+                            "becomes-blocked-by predicate must target battlefield",
+                        ));
+                    }
+                    predicate.validate().map_err(EventError::Dependency)?;
+                }
+            }
             Timing::Block { .. }
             | Timing::BecomesBlocked { .. }
             | Timing::EquippedCombatDamageToPlayer
             | Timing::EquippedBlockedByCreature
             | Timing::Echo
             | Timing::KickedEntry => {
+                if self.source != SourceRoster::Battlefield
+                    || !valid_live_limit(self.limit)
+                    || self.cardinality != Cardinality::EachMember
+                {
+                    return Err(EventError::Unsupported(
+                        "unrepresented combat or upkeep subscription",
+                    ));
+                }
+            }
+            Timing::PaidEntryCopyEntry { instance_id } => {
+                if instance_id.trim().is_empty() {
+                    return Err(EventError::Invalid(
+                        "paid entry copy subscription requires a non-empty instance_id",
+                    ));
+                }
                 if self.source != SourceRoster::Battlefield
                     || !valid_live_limit(self.limit)
                     || self.cardinality != Cardinality::EachMember
@@ -2019,6 +2224,7 @@ impl Subscription {
             | Timing::BlockPair { .. }
             | Timing::BlockCounterpartPair { .. }
             | Timing::BecomesBlocked { .. }
+            | Timing::BecomesBlockedBy { .. }
             | Timing::EquippedCombatDamageToPlayer
             | Timing::EquippedBlockedByCreature
             | Timing::ControlledCombatDamageToPlayer { .. }
@@ -2039,9 +2245,11 @@ impl Subscription {
             | Timing::CounterRemoved { .. }
             | Timing::AttachmentChanged { .. }
             | Timing::KickedEntry
+            | Timing::PaidEntryCopyEntry { .. }
             | Timing::Echo
             | Timing::SelfExploited
             | Timing::SelfBecameMonstrous
+            | Timing::SelfExerted { .. }
             | Timing::LandPlayed { .. }
             | Timing::StateCondition { .. } => ObservationWindow::AfterCommit,
         }
@@ -2096,6 +2304,15 @@ pub struct Observer {
     pub zone: Zone,
 }
 
+/// Verified paid Offspring / Squad cast-cost count carried onto the entering
+/// permanent's `ZoneChanged` event (CR 702.175 / CR 702.157).
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct PaidEntryCopyReceipt {
+    pub instance_id: String,
+    pub count: u32,
+}
+
 /// Facts are attached only to actual committed move members. LKI is read
 /// from the before window; an entering object uses its new incarnation.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -2108,6 +2325,8 @@ pub struct ZoneDetails {
     pub commander: Option<crate::game::combat::DeclaredCommander>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kicked_entry: Option<EventId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub paid_entry_copy: Option<PaidEntryCopyReceipt>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub equipped: Option<bool>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -2129,6 +2348,7 @@ impl ZoneDetails {
             mana_value: None,
             commander: None,
             kicked_entry: None,
+            paid_entry_copy: None,
             equipped,
             sacrificed: false,
             participants,
@@ -2145,6 +2365,7 @@ pub struct ZoneMember<'a> {
     pub mana_value: Option<u32>,
     pub commander_owner: Option<SeatId>,
     pub kicked_entry: bool,
+    pub paid_entry_copy: Option<&'a PaidEntryCopyReceipt>,
     pub equipped: Option<bool>,
     pub sacrificed: bool,
     pub participants: Option<super::event_context::ZoneChangeParticipants>,
@@ -2183,6 +2404,7 @@ pub fn match_zone_batch(
         Timing::Zone { .. }
             | Timing::ZoneFiltered { .. }
             | Timing::KickedEntry
+            | Timing::PaidEntryCopyEntry { .. }
             | Timing::Sacrificed { .. }
             | Timing::LeaveGraveyard { .. }
     ) {
@@ -2337,6 +2559,18 @@ pub fn match_zone_batch(
                 ))?;
                 (member.kicked_entry
                     && SubjectRelation::Source.matches(observer.source, facts.reference))
+                .then_some(facts.reference)
+            }
+            Timing::PaidEntryCopyEntry { instance_id } => {
+                if member.origin == Zone::Battlefield || member.destination != Zone::Battlefield {
+                    continue;
+                }
+                let facts = member.arrival.ok_or(EventError::Invalid(
+                    "zone subscription is missing its observation-stage facts",
+                ))?;
+                (member.paid_entry_copy.is_some_and(|receipt| {
+                    receipt.instance_id == *instance_id && receipt.count > 0
+                }) && SubjectRelation::Source.matches(observer.source, facts.reference))
                 .then_some(facts.reference)
             }
             Timing::Sacrificed {
@@ -2782,6 +3016,15 @@ pub fn matches_spell_cast_facts(
         matches_source_chosen_creature_type,
         has_adventure,
         min_mana_spent,
+        qualified_spell_cast_number_ne,
+        cast_mana_value_matches_source_counter,
+        cast_mana_value_exceeds_source_controller_experience,
+        opposing_noncreature_cast_below_source_power,
+        cast_paid_mana_exceeds_source_power,
+        source_attacking_at_controller_cast,
+        controller_cast_creature_spell_power_min,
+        has_x_cost,
+        caster_x_cost_spell_number,
         ..
     } = timing
     else {
@@ -2790,6 +3033,15 @@ pub fn matches_spell_cast_facts(
     if from_zone.is_some()
         || exclude_from_zone.is_some()
         || qualified_spell_cast_number.is_some()
+        || qualified_spell_cast_number_ne.is_some()
+        || cast_mana_value_matches_source_counter.is_some()
+        || *cast_mana_value_exceeds_source_controller_experience
+        || *opposing_noncreature_cast_below_source_power
+        || *cast_paid_mana_exceeds_source_power
+        || *source_attacking_at_controller_cast
+        || controller_cast_creature_spell_power_min.is_some()
+        || *has_x_cost
+        || caster_x_cost_spell_number.is_some()
         || *creature_target_controllers
         || *kicked
         || *matches_source_chosen_color
@@ -2892,6 +3144,29 @@ pub fn matches_self_became_monstrous(
         && observer.zone == Zone::Battlefield
         && observer.source == permanent
         && observer.controller == controller
+}
+
+/// Match a dedicated `Timing::SelfExerted` subscription against a committed
+/// exert action (CR 701.39). Fails closed on any other timing, zone,
+/// controller, permanent, or linked program identity.
+pub fn matches_self_exerted(
+    subscription: &Subscription,
+    observer: Observer,
+    controller: SeatId,
+    permanent: ObjectRef,
+    linked_program: &str,
+) -> bool {
+    let Timing::SelfExerted {
+        linked_program: expected,
+    } = &subscription.timing
+    else {
+        return false;
+    };
+    subscription.source.zone() == observer.zone
+        && observer.zone == Zone::Battlefield
+        && observer.source == permanent
+        && observer.controller == controller
+        && expected == linked_program
 }
 
 /// Match a dedicated `Timing::LandPlayed` subscription against a committed
@@ -3109,6 +3384,7 @@ mod tests {
                 mana_value: None,
                 commander_owner: None,
                 kicked_entry: false,
+            paid_entry_copy: None,
                 equipped: None,
                 sacrificed: false,
                 participants: None,
@@ -3227,6 +3503,7 @@ mod tests {
                 mana_value: None,
                 commander_owner: None,
                 kicked_entry: false,
+            paid_entry_copy: None,
                 equipped: match index {
                     0 => Some(true),
                     1 => Some(false),
@@ -3395,6 +3672,15 @@ mod tests {
                 matches_source_chosen_creature_type: false,
                 has_adventure: false,
                 min_mana_spent: None,
+                qualified_spell_cast_number_ne: None,
+                cast_mana_value_matches_source_counter: None,
+                cast_mana_value_exceeds_source_controller_experience: false,
+                opposing_noncreature_cast_below_source_power: false,
+                cast_paid_mana_exceeds_source_power: false,
+                source_attacking_at_controller_cast: false,
+                controller_cast_creature_spell_power_min: None,
+                has_x_cost: false,
+                caster_x_cost_spell_number: None,
             },
             cardinality: Cardinality::EachMember,
             limit: Some(UsageLimit::OncePerTurnLiveIncarnation),
@@ -3446,6 +3732,15 @@ mod tests {
                 matches_source_chosen_creature_type: false,
                 has_adventure: false,
                 min_mana_spent: None,
+                qualified_spell_cast_number_ne: None,
+                cast_mana_value_matches_source_counter: None,
+                cast_mana_value_exceeds_source_controller_experience: false,
+                opposing_noncreature_cast_below_source_power: false,
+                cast_paid_mana_exceeds_source_power: false,
+                source_attacking_at_controller_cast: false,
+                controller_cast_creature_spell_power_min: None,
+                has_x_cost: false,
+                caster_x_cost_spell_number: None,
             },
             cardinality: Cardinality::EachMember,
             limit: None,
@@ -3766,6 +4061,7 @@ mod tests {
             mana_value: None,
             commander_owner: None,
             kicked_entry: false,
+            paid_entry_copy: None,
             equipped: None,
             sacrificed: false,
             participants: None,
@@ -3970,6 +4266,48 @@ mod tests {
         }
         assert!(bad_block_pair.validate().is_err());
 
+        let becomes_blocked_by: Subscription = serde_json::from_value(serde_json::json!({
+            "source": "battlefield",
+            "timing": {
+                "kind": "becomes_blocked_by",
+                "blocker": {
+                    "zones": ["battlefield"],
+                    "types_all": ["creature"]
+                }
+            },
+            "cardinality": "each_member"
+        }))
+        .unwrap();
+        becomes_blocked_by.validate().unwrap();
+        assert!(becomes_blocked_by.requires_v6());
+        assert_eq!(becomes_blocked_by.window(), ObservationWindow::AfterCommit);
+
+        let unfiltered_becomes_blocked_by: Subscription = serde_json::from_value(serde_json::json!({
+            "source": "battlefield",
+            "timing": { "kind": "becomes_blocked_by" },
+            "cardinality": "each_member"
+        }))
+        .unwrap();
+        unfiltered_becomes_blocked_by.validate().unwrap();
+        assert_eq!(
+            unfiltered_becomes_blocked_by.timing,
+            Timing::BecomesBlockedBy { blocker: None }
+        );
+
+        let mut bad_becomes_blocked_by = becomes_blocked_by.clone();
+        if let Timing::BecomesBlockedBy { blocker } = &mut bad_becomes_blocked_by.timing {
+            blocker.as_mut().unwrap().zones = vec![Zone::Graveyard];
+        }
+        assert!(bad_becomes_blocked_by.validate().is_err());
+
+        let mut bad_source_becomes_blocked_by = becomes_blocked_by.clone();
+        bad_source_becomes_blocked_by.source = SourceRoster::Graveyard;
+        assert!(bad_source_becomes_blocked_by.validate().is_err());
+
+        let mut bad_card_becomes_blocked_by = becomes_blocked_by;
+        bad_card_becomes_blocked_by.cardinality = Cardinality::OneOrMore;
+        assert!(bad_card_becomes_blocked_by.validate().is_err());
+
         let evolve = Subscription {
             source: SourceRoster::Battlefield,
             timing: Timing::Zone {
@@ -4095,6 +4433,7 @@ mod tests {
                 mana_value: None,
                 commander_owner: None,
                 kicked_entry: false,
+            paid_entry_copy: None,
                 equipped: None,
                 sacrificed: true,
                 participants: Some(ZoneChangeParticipants {
@@ -4113,6 +4452,7 @@ mod tests {
                 mana_value: None,
                 commander_owner: None,
                 kicked_entry: false,
+            paid_entry_copy: None,
                 equipped: None,
                 sacrificed: true,
                 participants: Some(ZoneChangeParticipants {
@@ -4131,6 +4471,7 @@ mod tests {
                 mana_value: None,
                 commander_owner: None,
                 kicked_entry: false,
+            paid_entry_copy: None,
                 equipped: None,
                 sacrificed: false,
                 participants: Some(ZoneChangeParticipants {
@@ -4149,6 +4490,7 @@ mod tests {
                 mana_value: None,
                 commander_owner: None,
                 kicked_entry: false,
+            paid_entry_copy: None,
                 equipped: None,
                 sacrificed: true,
                 participants: Some(ZoneChangeParticipants {
@@ -4167,6 +4509,7 @@ mod tests {
                 mana_value: None,
                 commander_owner: None,
                 kicked_entry: false,
+            paid_entry_copy: None,
                 equipped: None,
                 sacrificed: true,
                 participants: Some(ZoneChangeParticipants {
@@ -4185,6 +4528,7 @@ mod tests {
                 mana_value: None,
                 commander_owner: None,
                 kicked_entry: false,
+            paid_entry_copy: None,
                 equipped: None,
                 sacrificed: true,
                 participants: Some(ZoneChangeParticipants {
@@ -4258,6 +4602,7 @@ mod tests {
                 mana_value: None,
                 commander_owner: None,
                 kicked_entry: false,
+            paid_entry_copy: None,
                 equipped: None,
                 sacrificed: false,
                 participants: Some(ZoneChangeParticipants {
@@ -4276,6 +4621,7 @@ mod tests {
                 mana_value: None,
                 commander_owner: None,
                 kicked_entry: false,
+            paid_entry_copy: None,
                 equipped: None,
                 sacrificed: false,
                 participants: Some(ZoneChangeParticipants {
@@ -4294,6 +4640,7 @@ mod tests {
                 mana_value: None,
                 commander_owner: None,
                 kicked_entry: false,
+            paid_entry_copy: None,
                 equipped: None,
                 sacrificed: false,
                 participants: Some(ZoneChangeParticipants {
@@ -4312,6 +4659,7 @@ mod tests {
                 mana_value: None,
                 commander_owner: None,
                 kicked_entry: false,
+            paid_entry_copy: None,
                 equipped: None,
                 sacrificed: false,
                 participants: None,
@@ -4327,6 +4675,7 @@ mod tests {
                 mana_value: None,
                 commander_owner: None,
                 kicked_entry: false,
+            paid_entry_copy: None,
                 equipped: None,
                 sacrificed: false,
                 participants: Some(ZoneChangeParticipants {
@@ -4808,6 +5157,15 @@ mod tests {
                 matches_source_chosen_creature_type: false,
                 has_adventure: false,
                 min_mana_spent: None,
+                qualified_spell_cast_number_ne: None,
+                cast_mana_value_matches_source_counter: None,
+                cast_mana_value_exceeds_source_controller_experience: false,
+                opposing_noncreature_cast_below_source_power: false,
+                cast_paid_mana_exceeds_source_power: false,
+                source_attacking_at_controller_cast: false,
+                controller_cast_creature_spell_power_min: None,
+                has_x_cost: false,
+                caster_x_cost_spell_number: None,
             },
             cardinality: Cardinality::EachMember,
             limit: None,
@@ -5031,6 +5389,15 @@ mod tests {
                 matches_source_chosen_creature_type: false,
                 has_adventure: false,
                 min_mana_spent: None,
+                qualified_spell_cast_number_ne: None,
+                cast_mana_value_matches_source_counter: None,
+                cast_mana_value_exceeds_source_controller_experience: false,
+                opposing_noncreature_cast_below_source_power: false,
+                cast_paid_mana_exceeds_source_power: false,
+                source_attacking_at_controller_cast: false,
+                controller_cast_creature_spell_power_min: None,
+                has_x_cost: false,
+                caster_x_cost_spell_number: None,
             },
             cardinality: Cardinality::EachMember,
             limit: None,
@@ -5239,6 +5606,54 @@ mod tests {
     }
 
     #[test]
+    fn source_entry_declared_cast_cost_validates_and_roundtrips() {
+        let mut sub = Subscription {
+            source: SourceRoster::Battlefield,
+            timing: Timing::Zone {
+                transition: ZoneTiming::Enter,
+                subject: SubjectRelation::Source,
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    ..ObjectPredicate::default()
+                },
+                token: None,
+                mana_value_at_most: None,
+                equipped: None,
+            },
+            cardinality: Cardinality::EachMember,
+            limit: None,
+            intervening: Some(InterveningCondition::SourceEntryDeclaredCastCost {
+                instance_ids: vec!["front:bargain:1".into()],
+            }),
+        };
+        sub.validate().unwrap();
+        assert!(sub.requires_v6());
+        assert!(!sub.requires_v5());
+        assert!(sub.requires_v4());
+        let json = serde_json::to_value(&sub).unwrap();
+        let decoded: Subscription = serde_json::from_value(json).unwrap();
+        assert_eq!(decoded, sub);
+
+        sub.intervening = Some(InterveningCondition::SourceEntryDeclaredCastCost {
+            instance_ids: vec![],
+        });
+        assert!(sub.validate().is_err());
+
+        sub.intervening = Some(InterveningCondition::SourceEntryDeclaredCastCost {
+            instance_ids: vec![String::new()],
+        });
+        assert!(sub.validate().is_err());
+
+        sub.intervening = Some(InterveningCondition::SourceEntryDeclaredCastCost {
+            instance_ids: vec!["front:bargain:1".into()],
+        });
+        if let Timing::Zone { subject, .. } = &mut sub.timing {
+            *subject = SubjectRelation::Other;
+        }
+        assert!(sub.validate().is_err());
+    }
+
+    #[test]
     fn wave_5a_zone_filtered_validates_round_trips_and_matches_batch() {
         let controller = SeatId(0);
         let opponent = SeatId(1);
@@ -5294,6 +5709,7 @@ mod tests {
                 mana_value: None,
                 commander_owner: None,
                 kicked_entry: false,
+            paid_entry_copy: None,
                 equipped: None,
                 sacrificed: false,
                 participants: None,
@@ -5309,6 +5725,7 @@ mod tests {
                 mana_value: None,
                 commander_owner: None,
                 kicked_entry: false,
+            paid_entry_copy: None,
                 equipped: None,
                 sacrificed: false,
                 participants: None,
@@ -5324,6 +5741,7 @@ mod tests {
                 mana_value: None,
                 commander_owner: None,
                 kicked_entry: false,
+            paid_entry_copy: None,
                 equipped: None,
                 sacrificed: false,
                 participants: None,
@@ -5339,6 +5757,7 @@ mod tests {
                 mana_value: None,
                 commander_owner: None,
                 kicked_entry: false,
+            paid_entry_copy: None,
                 equipped: None,
                 sacrificed: false,
                 participants: None,
@@ -5432,6 +5851,15 @@ mod tests {
             matches_source_chosen_creature_type: false,
             has_adventure: false,
             min_mana_spent: None,
+            qualified_spell_cast_number_ne: None,
+            cast_mana_value_matches_source_counter: None,
+            cast_mana_value_exceeds_source_controller_experience: false,
+            opposing_noncreature_cast_below_source_power: false,
+            cast_paid_mana_exceeds_source_power: false,
+            source_attacking_at_controller_cast: false,
+            controller_cast_creature_spell_power_min: None,
+            has_x_cost: false,
+            caster_x_cost_spell_number: None,
         };
         assert!(!matches_spell_cast_base(
             &timing,
@@ -5493,6 +5921,7 @@ mod tests {
                 mana_value: None,
                 commander_owner: None,
                 kicked_entry: false,
+            paid_entry_copy: None,
                 equipped: None,
                 sacrificed: false,
                 participants: Some(ZoneChangeParticipants {
@@ -5511,6 +5940,7 @@ mod tests {
                 mana_value: None,
                 commander_owner: None,
                 kicked_entry: false,
+            paid_entry_copy: None,
                 equipped: None,
                 sacrificed: false,
                 participants: Some(ZoneChangeParticipants {
@@ -5529,6 +5959,7 @@ mod tests {
                 mana_value: None,
                 commander_owner: None,
                 kicked_entry: false,
+            paid_entry_copy: None,
                 equipped: None,
                 sacrificed: false,
                 participants: Some(ZoneChangeParticipants {
@@ -5547,6 +5978,7 @@ mod tests {
                 mana_value: None,
                 commander_owner: None,
                 kicked_entry: false,
+            paid_entry_copy: None,
                 equipped: None,
                 sacrificed: false,
                 participants: Some(ZoneChangeParticipants {
@@ -5888,6 +6320,59 @@ mod tests {
         limited_monstrous.limit = Some(UsageLimit::OncePerTurnLiveIncarnation);
         assert!(limited_monstrous.validate().is_err());
 
+        let exerted = Subscription {
+            source: SourceRoster::Battlefield,
+            timing: Timing::SelfExerted {
+                linked_program: "card:trigger:front:n1".to_owned(),
+            },
+            cardinality: Cardinality::EachMember,
+            limit: None,
+            intervening: None,
+        };
+        assert!(exerted.validate().is_ok());
+        assert!(exerted.requires_v6());
+        assert_eq!(exerted.window(), ObservationWindow::AfterCommit);
+        assert!(matches_self_exerted(
+            &exerted,
+            bf_observer,
+            controller,
+            exploiter,
+            "card:trigger:front:n1",
+        ));
+        assert!(!matches_self_exerted(
+            &exerted,
+            bf_observer,
+            controller,
+            exploiter,
+            "card:trigger:front:n2",
+        ));
+        assert!(!matches_self_exerted(
+            &exerted,
+            gy_observer,
+            controller,
+            exploiter,
+            "card:trigger:front:n1",
+        ));
+        assert!(!matches_self_exerted(
+            &exerted,
+            bf_observer,
+            opponent,
+            exploiter,
+            "card:trigger:front:n1",
+        ));
+        assert!(!matches_self_exerted(
+            &exerted,
+            bf_observer,
+            controller,
+            other,
+            "card:trigger:front:n1",
+        ));
+        let mut blank_exert = exerted.clone();
+        blank_exert.timing = Timing::SelfExerted {
+            linked_program: " ".to_owned(),
+        };
+        assert!(blank_exert.validate().is_err());
+
         let mut batch = exploited;
         batch.cardinality = Cardinality::OneOrMore;
         assert!(batch.validate().is_err());
@@ -5965,6 +6450,7 @@ mod tests {
             mana_value: None,
             commander_owner: None,
             kicked_entry: false,
+            paid_entry_copy: None,
             equipped: None,
             active_player: Some(controller),
             participants: Some(ZoneChangeParticipants {
@@ -5992,6 +6478,7 @@ mod tests {
             mana_value: None,
             commander_owner: None,
             kicked_entry: false,
+            paid_entry_copy: None,
             equipped: None,
             active_player: Some(controller),
             participants: Some(ZoneChangeParticipants {
@@ -6125,6 +6612,7 @@ mod tests {
             mana_value: Some(3),
             commander_owner: Some(opponent),
             kicked_entry: false,
+            paid_entry_copy: None,
             equipped: None,
             active_player: Some(controller),
             participants: Some(ZoneChangeParticipants {
@@ -6155,6 +6643,7 @@ mod tests {
             mana_value: Some(3),
             commander_owner: None,
             kicked_entry: false,
+            paid_entry_copy: None,
             equipped: None,
             active_player: Some(controller),
             participants: Some(ZoneChangeParticipants {
@@ -6173,5 +6662,352 @@ mod tests {
             .unwrap()
             .is_empty()
         );
+    }
+
+    #[test]
+    fn paid_entry_copy_subscription_matches_only_paid_stack_entry_with_matching_instance() {
+        let controller = SeatId(0);
+        let source = ObjectRef {
+            id: crate::game::state::ObjectId(7),
+            incarnation: 2,
+        };
+        let other = ObjectRef {
+            id: crate::game::state::ObjectId(8),
+            incarnation: 1,
+        };
+        let facts = |reference: ObjectRef| CharacteristicFacts {
+            reference,
+            zone: Zone::Battlefield,
+            controller,
+            name: "paid-entry-copy-test".into(),
+            types: vec![CardType::Creature],
+            subtypes: Vec::new(),
+            all_creature_types: false,
+            basic: false,
+            legendary: false,
+            snow: false,
+            world: false,
+            colors: Vec::new(),
+            mana_value: Some(2),
+            power: Some(2),
+            toughness: Some(2),
+            keywords: Vec::new(),
+            protection: Vec::new(),
+            hexproof_from: Vec::new(),
+            hexproof_from_qualities: Vec::new(),
+            declaration_rules: Vec::new(),
+            band_qualities: Vec::new(),
+            toxic_value: 0,
+        };
+        let source_facts = facts(source);
+        let other_facts = facts(other);
+        let receipt_ok = PaidEntryCopyReceipt {
+            instance_id: "front:n1".into(),
+            count: 2,
+        };
+        let receipt_wrong = PaidEntryCopyReceipt {
+            instance_id: "front:n2".into(),
+            count: 1,
+        };
+        let receipt_zero = PaidEntryCopyReceipt {
+            instance_id: "front:n1".into(),
+            count: 0,
+        };
+        fn make_member<'a>(
+            event: u64,
+            origin: Zone,
+            controller: SeatId,
+            arrival: &'a CharacteristicFacts,
+            paid_entry_copy: Option<&'a PaidEntryCopyReceipt>,
+        ) -> ZoneMember<'a> {
+            ZoneMember {
+                event: EventId(event),
+                origin,
+                destination: Zone::Battlefield,
+                before: None,
+                arrival: Some(arrival),
+                token: false,
+                mana_value: Some(2),
+                commander_owner: None,
+                kicked_entry: false,
+                paid_entry_copy,
+                equipped: None,
+                active_player: Some(controller),
+                participants: None,
+                sacrificed: false,
+            }
+        }
+        let sub = Subscription {
+            source: SourceRoster::Battlefield,
+            timing: Timing::PaidEntryCopyEntry {
+                instance_id: "front:n1".into(),
+            },
+            cardinality: Cardinality::EachMember,
+            limit: None,
+            intervening: None,
+        };
+        assert!(sub.requires_v6());
+        assert!(sub.validate().is_ok());
+
+        let observer = Observer {
+            zone: Zone::Battlefield,
+            owner: controller,
+            controller,
+            source,
+        };
+        let matched = match_zone_batch(
+            &sub,
+            observer,
+            ObservationWindow::AfterCommit,
+            &[make_member(1, Zone::Stack, controller, &source_facts, Some(&receipt_ok))],
+        )
+        .unwrap();
+        assert_eq!(matched.len(), 1);
+
+        for rejected in [
+            make_member(2, Zone::Stack, controller, &source_facts, None),
+            make_member(3, Zone::Stack, controller, &source_facts, Some(&receipt_wrong)),
+            make_member(4, Zone::Stack, controller, &source_facts, Some(&receipt_zero)),
+            make_member(5, Zone::Stack, controller, &other_facts, Some(&receipt_ok)),
+            make_member(6, Zone::Battlefield, controller, &source_facts, Some(&receipt_ok)),
+        ] {
+            assert!(
+                match_zone_batch(&sub, observer, ObservationWindow::AfterCommit, &[rejected])
+                    .unwrap()
+                    .is_empty()
+            );
+        }
+    }
+
+    #[test]
+    fn w8_attack_subjects_and_source_renowned_validate_and_roundtrip() {
+        let valid_cases = vec![
+            (
+                AttackSubject::ControlledFirstCombat { minimum: 1 },
+                Cardinality::OneOrMore,
+            ),
+            (AttackSubject::AttachedFirstCombat, Cardinality::EachMember),
+            (
+                AttackSubject::SourceFirstDeclaredAttackThisTurn,
+                Cardinality::EachMember,
+            ),
+            (
+                AttackSubject::AttackingAttachedPlayer,
+                Cardinality::EachMember,
+            ),
+            (
+                AttackSubject::AttachedWithMinAttackers { minimum: 2 },
+                Cardinality::EachMember,
+            ),
+            (
+                AttackSubject::SelfWithLegendaryCoAttacker,
+                Cardinality::EachMember,
+            ),
+            (
+                AttackSubject::SourceOrControlledCommanderAlone,
+                Cardinality::EachMember,
+            ),
+            (
+                AttackSubject::SelfWithoutOtherControlledSubtype {
+                    subtype: "dinosaur".to_string(),
+                },
+                Cardinality::EachMember,
+            ),
+        ];
+        for (subject, cardinality) in valid_cases {
+            let sub = Subscription {
+                source: SourceRoster::Battlefield,
+                timing: Timing::Attack { subject },
+                cardinality,
+                limit: None,
+                intervening: None,
+            };
+            sub.validate().unwrap();
+            assert!(sub.requires_v6());
+            let decoded: Subscription =
+                serde_json::from_value(serde_json::to_value(&sub).unwrap()).unwrap();
+            assert_eq!(decoded, sub);
+        }
+
+        // Invalid minimums, bad cardinality, empty/uppercase subtype, and graveyard roster fail closed.
+        for bad in [
+            Subscription {
+                source: SourceRoster::Battlefield,
+                timing: Timing::Attack {
+                    subject: AttackSubject::ControlledFirstCombat { minimum: 0 },
+                },
+                cardinality: Cardinality::OneOrMore,
+                limit: None,
+                intervening: None,
+            },
+            Subscription {
+                source: SourceRoster::Battlefield,
+                timing: Timing::Attack {
+                    subject: AttackSubject::ControlledFirstCombat { minimum: 1 },
+                },
+                cardinality: Cardinality::EachMember,
+                limit: None,
+                intervening: None,
+            },
+            Subscription {
+                source: SourceRoster::Battlefield,
+                timing: Timing::Attack {
+                    subject: AttackSubject::AttachedWithMinAttackers { minimum: 0 },
+                },
+                cardinality: Cardinality::EachMember,
+                limit: None,
+                intervening: None,
+            },
+            Subscription {
+                source: SourceRoster::Battlefield,
+                timing: Timing::Attack {
+                    subject: AttackSubject::SelfWithoutOtherControlledSubtype {
+                        subtype: "Dinosaur".to_string(),
+                    },
+                },
+                cardinality: Cardinality::EachMember,
+                limit: None,
+                intervening: None,
+            },
+            Subscription {
+                source: SourceRoster::Graveyard,
+                timing: Timing::Attack {
+                    subject: AttackSubject::AttackingAttachedPlayer,
+                },
+                cardinality: Cardinality::EachMember,
+                limit: None,
+                intervening: None,
+            },
+        ] {
+            assert!(bad.validate().is_err(), "expected validation failure: {bad:?}");
+        }
+
+        // InterveningCondition::SourceRenowned valid on Timing::Attack Source, rejected on Block.
+        let renowned_attack = Subscription {
+            source: SourceRoster::Battlefield,
+            timing: Timing::Attack {
+                subject: AttackSubject::Source,
+            },
+            cardinality: Cardinality::EachMember,
+            limit: None,
+            intervening: Some(InterveningCondition::SourceRenowned),
+        };
+        renowned_attack.validate().unwrap();
+        assert!(renowned_attack.requires_v6());
+        let decoded: Subscription =
+            serde_json::from_value(serde_json::to_value(&renowned_attack).unwrap()).unwrap();
+        assert_eq!(decoded, renowned_attack);
+
+        let renowned_block = Subscription {
+            timing: Timing::Block {
+                subject: BlockSubject::Source,
+            },
+            ..renowned_attack
+        };
+        assert!(renowned_block.validate().is_err());
+
+        // BattlefieldCountAtLeast is now admitted on Timing::Block (Vraska's Conquistador).
+        let block_count = Subscription {
+            source: SourceRoster::Battlefield,
+            timing: Timing::Block {
+                subject: BlockSubject::Source,
+            },
+            cardinality: Cardinality::EachMember,
+            limit: None,
+            intervening: Some(InterveningCondition::BattlefieldCountAtLeast {
+                quantity: QueryQuantity {
+                    domain: QueryDomain::Battlefield,
+                    predicate: ObjectPredicate {
+                        zones: vec![Zone::Battlefield],
+                        controller: ControllerRelation::ContextController,
+                        types_all: vec![CardType::Planeswalker],
+                        subtypes_all: vec!["vraska".to_string()],
+                        ..ObjectPredicate::default()
+                    },
+                    reduction: QueryReduction::Count,
+                },
+                minimum: 1,
+            }),
+        };
+        block_count.validate().unwrap();
+        assert!(block_count.requires_v6());
+    }
+
+    #[test]
+    fn spell_cast_w8_fields_and_source_renowned_validate() {
+        let mut sub = Subscription {
+            source: SourceRoster::Battlefield,
+            timing: Timing::SpellCast {
+                subject: SubjectRelation::Any,
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Stack],
+                    ..Default::default()
+                },
+                from_zone: None,
+                exclude_from_zone: None,
+                qualified_spell_cast_number: None,
+                creature_target_controllers: false,
+                kicked: false,
+                matches_source_chosen_color: false,
+                creature_target_controlled_by_source: false,
+                increment_paid_mana_exceeds_source_size: false,
+                zero_mana_spent: false,
+                no_colored_mana_spent: false,
+                paid_with_treasure_mana: false,
+                own_turn: false,
+                off_turn: false,
+                phases: Vec::new(),
+                matches_source_chosen_creature_type: false,
+                has_adventure: false,
+                min_mana_spent: None,
+                qualified_spell_cast_number_ne: Some(1),
+                cast_mana_value_matches_source_counter: Some("charge".to_string()),
+                cast_mana_value_exceeds_source_controller_experience: true,
+                opposing_noncreature_cast_below_source_power: true,
+                cast_paid_mana_exceeds_source_power: true,
+                source_attacking_at_controller_cast: true,
+                controller_cast_creature_spell_power_min: Some(5),
+                has_x_cost: true,
+                caster_x_cost_spell_number: Some(1),
+            },
+            cardinality: Cardinality::EachMember,
+            limit: None,
+            intervening: Some(InterveningCondition::SourceRenowned),
+        };
+        assert!(sub.requires_v6());
+        assert!(sub.validate().is_ok());
+
+        if let Timing::SpellCast {
+            qualified_spell_cast_number,
+            ..
+        } = &mut sub.timing
+        {
+            *qualified_spell_cast_number = Some(1);
+        }
+        assert!(sub.validate().is_err());
+
+        if let Timing::SpellCast {
+            qualified_spell_cast_number,
+            qualified_spell_cast_number_ne,
+            ..
+        } = &mut sub.timing
+        {
+            *qualified_spell_cast_number = None;
+            *qualified_spell_cast_number_ne = Some(0);
+        }
+        assert!(sub.validate().is_err());
+
+        if let Timing::SpellCast {
+            qualified_spell_cast_number_ne,
+            has_x_cost,
+            caster_x_cost_spell_number,
+            ..
+        } = &mut sub.timing
+        {
+            *qualified_spell_cast_number_ne = None;
+            *has_x_cost = false;
+            *caster_x_cost_spell_number = Some(1);
+        }
+        assert!(sub.validate().is_err());
     }
 }

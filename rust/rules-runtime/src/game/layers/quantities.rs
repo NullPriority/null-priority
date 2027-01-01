@@ -12,9 +12,9 @@ use super::{
 };
 use crate::game::artifacts::quantity::{
     ConditionSubject, EffectiveStat, HandCountComparison, NumericComparison,
-    PlayerMaximumMetric, PowerAggregateReduction, PreviousTurnSpellMode, PublicCondition,
-    QuantityModifier, QueryDomain, QueryQuantity, QueryReduction, TurnMetric, ZoneScope,
-    is_valid_player_maximum_subtype,
+    OpponentGreaterMetric, PlayerMaximumMetric, PowerAggregateReduction, PreviousTurnSpellMode,
+    PublicCondition, QuantityModifier, QueryDomain, QueryQuantity, QueryReduction, TurnMetric,
+    ZoneScope, is_valid_card_name, is_valid_player_maximum_subtype,
 };
 use crate::game::artifacts::{AbilityKind, CardType, Catalog, ManaColor, ObjectPredicate};
 use crate::game::attachments::current_object_attachment;
@@ -1757,6 +1757,204 @@ pub fn public_condition_holds(
                     false
                 }
             }))
+        }
+        PublicCondition::ControllerBelowStartingLife => {
+            let player = state
+                .player(context.controller)
+                .map_err(|_| invalid_state("life condition requires a known seat"))?;
+            Ok(player.in_game && player.life < state.config().starting_life)
+        }
+        PublicCondition::OpponentHasGreaterMetric { metric } => {
+            let controller = state
+                .player(context.controller)
+                .map_err(|_| invalid_state("opponent metric condition requires a known seat"))?;
+            if !controller.in_game {
+                return Ok(false);
+            }
+            match metric {
+                OpponentGreaterMetric::Life => Ok(state.players().iter().any(|player| {
+                    player.in_game
+                        && player.id != context.controller
+                        && player.life > controller.life
+                })),
+                OpponentGreaterMetric::CreatureCount => {
+                    let mut counts = BTreeMap::<SeatId, i64>::new();
+                    for player in state.players() {
+                        if player.in_game {
+                            counts.insert(player.id, 0);
+                        }
+                    }
+                    let frame = CharacteristicRead::new(state, catalog);
+                    for card in state.battlefield() {
+                        if card.phased_out {
+                            continue;
+                        }
+                        let Some(facts) = frame.current(card.reference())? else {
+                            continue;
+                        };
+                        if !facts.has_type(CardType::Creature) {
+                            continue;
+                        }
+                        if let Some(slot) = counts.get_mut(&facts.controller) {
+                            *slot = checked_add_i64(*slot, 1, "creature count overflow")?;
+                        }
+                    }
+                    let own = counts.get(&context.controller).copied().unwrap_or(0);
+                    Ok(counts
+                        .iter()
+                        .any(|(&seat, &count)| seat != context.controller && count > own))
+                }
+            }
+        }
+        PublicCondition::ControllerLargestCreatureTypeGroup { minimum } => {
+            if *minimum == 0 {
+                return Err(unsupported(
+                    "creature type group threshold must be positive",
+                ));
+            }
+            let frame = CharacteristicRead::new(state, catalog);
+            let mut subtype_counts = BTreeMap::<String, u32>::new();
+            let mut changelings = 0u32;
+            for card in state.battlefield() {
+                if card.phased_out {
+                    continue;
+                }
+                let Some(facts) = frame.current(card.reference())? else {
+                    continue;
+                };
+                if facts.controller != context.controller || !facts.has_type(CardType::Creature) {
+                    continue;
+                }
+                if facts.all_creature_types {
+                    changelings = changelings.saturating_add(1);
+                } else {
+                    let mut seen = BTreeSet::new();
+                    for subtype in &facts.subtypes {
+                        let lowered = subtype.to_ascii_lowercase();
+                        if !super::forms::is_non_creature_subtype(&lowered) {
+                            seen.insert(lowered);
+                        }
+                    }
+                    for lowered in seen {
+                        *subtype_counts.entry(lowered).or_insert(0) += 1;
+                    }
+                }
+            }
+            let max_named = subtype_counts.values().copied().max().unwrap_or(0);
+            Ok(max_named.saturating_add(changelings) >= *minimum)
+        }
+        PublicCondition::ControllerHasOtherNamedCreature { name } => {
+            if !is_valid_card_name(name) {
+                return Err(unsupported(
+                    "named creature condition requires a non-empty trimmed name",
+                ));
+            }
+            let source = context.source.ok_or_else(|| {
+                invalid_state("named creature condition requires its exact source")
+            })?;
+            let frame = CharacteristicRead::new(state, catalog);
+            for card in state.battlefield() {
+                if card.phased_out || card.reference() == source {
+                    continue;
+                }
+                let Some(facts) = frame.current(card.reference())? else {
+                    continue;
+                };
+                if facts.controller == context.controller
+                    && facts.has_type(CardType::Creature)
+                    && facts.name.eq_ignore_ascii_case(name)
+                {
+                    return Ok(true);
+                }
+            }
+            Ok(false)
+        }
+        PublicCondition::AttachedCreatureHasGreatestPower => {
+            let source = context.source.ok_or_else(|| {
+                invalid_state("attached creature condition requires its exact source")
+            })?;
+            let Some(link) = current_object_attachment(state, source)? else {
+                return Ok(false);
+            };
+            let frame = CharacteristicRead::new(state, catalog);
+            let Some(host_facts) = frame.current(link.recipient)? else {
+                return Ok(false);
+            };
+            if !host_facts.has_type(CardType::Creature) {
+                return Ok(false);
+            }
+            let host_power = host_facts.power.ok_or_else(|| {
+                invalid_state("admitted creature needs fixed power and toughness")
+            })?;
+            let mut max_power: Option<i32> = None;
+            for card in state.battlefield() {
+                if card.phased_out {
+                    continue;
+                }
+                let Some(facts) = frame.current(card.reference())? else {
+                    continue;
+                };
+                if !facts.has_type(CardType::Creature) {
+                    continue;
+                }
+                let power = facts.power.ok_or_else(|| {
+                    invalid_state("admitted creature needs fixed power and toughness")
+                })?;
+                max_power = Some(max_power.map_or(power, |prior| prior.max(power)));
+            }
+            Ok(max_power.is_some_and(|max| host_power >= max))
+        }
+        PublicCondition::NoCurrentMonarch => Ok(state
+            .monarch()
+            .is_none_or(|holder| !state.player(holder).is_ok_and(|player| player.in_game))),
+        PublicCondition::ControllerHasTheInitiative => {
+            let controller_active = state
+                .player(context.controller)
+                .is_ok_and(|player| player.in_game);
+            Ok(controller_active && state.initiative() == Some(context.controller))
+        }
+        PublicCondition::SourceSiegeModeEquals { mode } => {
+            let source = context.source.ok_or_else(|| {
+                invalid_state("source siege mode condition requires its exact source")
+            })?;
+            Ok(battlefield_object(state, source)?.is_some()
+                && state.chosen_siege_mode(source) == Some(*mode))
+        }
+        PublicCondition::ActivePlayerControlsMoreOfTypeThanController { card_type } => {
+            let active = state.active_player();
+            if active == context.controller
+                || !state.player(active).is_ok_and(|player| player.in_game)
+                || !state
+                    .player(context.controller)
+                    .is_ok_and(|player| player.in_game)
+            {
+                return Ok(false);
+            }
+            let frame = CharacteristicRead::new(state, catalog);
+            let mut active_count = 0i64;
+            let mut controller_count = 0i64;
+            for card in state.battlefield() {
+                if card.phased_out {
+                    continue;
+                }
+                let Some(facts) = frame.current(card.reference())? else {
+                    continue;
+                };
+                if !facts.has_type(*card_type) {
+                    continue;
+                }
+                if facts.controller == active {
+                    active_count =
+                        checked_add_i64(active_count, 1, "active permanent count overflow")?;
+                } else if facts.controller == context.controller {
+                    controller_count = checked_add_i64(
+                        controller_count,
+                        1,
+                        "controller permanent count overflow",
+                    )?;
+                }
+            }
+            Ok(active_count > controller_count)
         }
     }
 }
@@ -5766,5 +5964,498 @@ mod tests {
             let err = read_metric(&state, A, metric).unwrap_err();
             assert_eq!(err.code, ErrorCode::UnsupportedCapability);
         }
+    }
+
+    #[test]
+    fn w8_perm_enter_self_public_conditions_evaluate_accurately() {
+        use crate::game::artifacts::{Keyword, fixture_catalog_v6};
+
+        const FAERIE: &str = "32000000-0000-0000-0000-000000000001";
+        const ELF_ONE: &str = "32000000-0000-0000-0000-000000000002";
+        const BEAR: &str = "32000000-0000-0000-0000-000000000003";
+        const GIANT: &str = "32000000-0000-0000-0000-000000000004";
+        const CHANGELING: &str = "32000000-0000-0000-0000-000000000005";
+        const AURA: &str = "32000000-0000-0000-0000-000000000006";
+
+        let mut changeling_def = def(
+            CHANGELING,
+            "Kinseeker",
+            vec![CardType::Creature],
+            vec![],
+            vec![ManaColor::Blue],
+            Some(ManaCost {
+                generic: 3,
+                colored: [0, 1, 0, 0, 0, 0],
+            }),
+            Some((3, 3)),
+            AbilityKind::Spell,
+        );
+        changeling_def.keywords = vec![Keyword::Changeling];
+
+        let mut aura_def = def(
+            AURA,
+            "Historian's Wisdom",
+            vec![CardType::Enchantment],
+            vec!["aura"],
+            vec![ManaColor::Green],
+            Some(ManaCost {
+                generic: 2,
+                colored: [0, 0, 0, 0, 1, 0],
+            }),
+            None,
+            AbilityKind::Spell,
+        );
+        let enchant = crate::game::artifacts::attachment::AuraEnchant {
+            ability: format!("{AURA}:static:front:n1"),
+            predicate: Some(crate::game::artifacts::attachment::creature_predicate(
+                crate::game::artifacts::ControllerRelation::Any,
+                true,
+            )),
+            player: None,
+        };
+        aura_def.abilities[0].targets = vec![enchant.target_requirement()];
+        aura_def.aura_enchant = Some(enchant);
+
+        let catalog = fixture_catalog_v6(vec![
+            def(
+                FAERIE,
+                "Faerie Miscreant",
+                vec![CardType::Creature],
+                vec!["faerie", "rogue"],
+                vec![ManaColor::Blue],
+                Some(ManaCost {
+                    generic: 0,
+                    colored: [0, 1, 0, 0, 0, 0],
+                }),
+                Some((1, 1)),
+                AbilityKind::Spell,
+            ),
+            def(
+                ELF_ONE,
+                "Elf Scout",
+                vec![CardType::Creature],
+                vec!["elf", "scout"],
+                vec![ManaColor::Green],
+                Some(ManaCost {
+                    generic: 0,
+                    colored: [0, 0, 0, 0, 1, 0],
+                }),
+                Some((1, 1)),
+                AbilityKind::Spell,
+            ),
+            def(
+                BEAR,
+                "Grizzly",
+                vec![CardType::Creature],
+                vec!["bear"],
+                vec![ManaColor::Green],
+                Some(ManaCost {
+                    generic: 1,
+                    colored: [0, 0, 0, 0, 1, 0],
+                }),
+                Some((2, 2)),
+                AbilityKind::Spell,
+            ),
+            def(
+                GIANT,
+                "Hill Giant",
+                vec![CardType::Creature],
+                vec!["giant"],
+                vec![ManaColor::Red],
+                Some(ManaCost {
+                    generic: 3,
+                    colored: [0, 0, 0, 1, 0, 0],
+                }),
+                Some((3, 3)),
+                AbilityKind::Spell,
+            ),
+            changeling_def,
+            aura_def,
+        ])
+        .unwrap();
+
+        let make = |id: &str, owner: SeatId| FixtureCard {
+            definition: id.into(),
+            owner,
+            controller: owner,
+            zone: Zone::Battlefield,
+            tapped: false,
+            commander: false,
+        };
+        let mut state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "w8-perm-enter-self-public-conds".into(),
+                seed: 7,
+                first_player: A,
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer {
+                        label: "A".into(),
+                        life: 15,
+                    },
+                    FixturePlayer {
+                        label: "B".into(),
+                        life: 20,
+                    },
+                ],
+                cards: vec![
+                    make(FAERIE, A),
+                    make(ELF_ONE, A),
+                    make(ELF_ONE, A),
+                    make(CHANGELING, A),
+                    make(BEAR, A),
+                    make(AURA, A),
+                    make(GIANT, B),
+                ],
+            },
+        )
+        .unwrap();
+
+        let faerie_ref = state
+            .battlefield()
+            .find(|c| c.definition == FAERIE)
+            .unwrap()
+            .reference();
+        let aura_ref = state
+            .battlefield()
+            .find(|c| c.definition == AURA)
+            .unwrap()
+            .reference();
+        let bear_ref = state
+            .battlefield()
+            .find(|c| c.definition == BEAR)
+            .unwrap()
+            .reference();
+        let giant_ref = state
+            .battlefield()
+            .find(|c| c.definition == GIANT)
+            .unwrap()
+            .reference();
+        let ctx_a = MatchContext {
+            controller: A,
+            source: Some(faerie_ref),
+        };
+        let ctx_b = MatchContext {
+            controller: B,
+            source: Some(giant_ref),
+        };
+
+        // ControllerBelowStartingLife (default starting_life is 40).
+        assert!(
+            public_condition_holds(
+                &state,
+                &catalog,
+                &PublicCondition::ControllerBelowStartingLife,
+                ctx_a,
+                None,
+            )
+            .unwrap()
+        );
+        let starting_life = state.config().starting_life;
+        state.player_mut(B).unwrap().life = starting_life;
+        assert!(
+            !public_condition_holds(
+                &state,
+                &catalog,
+                &PublicCondition::ControllerBelowStartingLife,
+                ctx_b,
+                None,
+            )
+            .unwrap()
+        );
+
+        // OpponentHasGreaterMetric: life & creature_count.
+        assert!(
+            public_condition_holds(
+                &state,
+                &catalog,
+                &PublicCondition::OpponentHasGreaterMetric {
+                    metric: OpponentGreaterMetric::Life,
+                },
+                ctx_a,
+                None,
+            )
+            .unwrap()
+        );
+        assert!(
+            !public_condition_holds(
+                &state,
+                &catalog,
+                &PublicCondition::OpponentHasGreaterMetric {
+                    metric: OpponentGreaterMetric::Life,
+                },
+                ctx_b,
+                None,
+            )
+            .unwrap()
+        );
+        assert!(
+            public_condition_holds(
+                &state,
+                &catalog,
+                &PublicCondition::OpponentHasGreaterMetric {
+                    metric: OpponentGreaterMetric::CreatureCount,
+                },
+                ctx_b,
+                None,
+            )
+            .unwrap()
+        );
+        assert!(
+            !public_condition_holds(
+                &state,
+                &catalog,
+                &PublicCondition::OpponentHasGreaterMetric {
+                    metric: OpponentGreaterMetric::CreatureCount,
+                },
+                ctx_a,
+                None,
+            )
+            .unwrap()
+        );
+
+        // ControllerLargestCreatureTypeGroup: 2 Elves + 1 Changeling = 3.
+        assert!(
+            public_condition_holds(
+                &state,
+                &catalog,
+                &PublicCondition::ControllerLargestCreatureTypeGroup { minimum: 3 },
+                ctx_a,
+                None,
+            )
+            .unwrap()
+        );
+        assert!(
+            !public_condition_holds(
+                &state,
+                &catalog,
+                &PublicCondition::ControllerLargestCreatureTypeGroup { minimum: 4 },
+                ctx_a,
+                None,
+            )
+            .unwrap()
+        );
+
+        // ControllerHasOtherNamedCreature: excludes source itself.
+        assert!(
+            !public_condition_holds(
+                &state,
+                &catalog,
+                &PublicCondition::ControllerHasOtherNamedCreature {
+                    name: "Faerie Miscreant".into(),
+                },
+                ctx_a,
+                None,
+            )
+            .unwrap()
+        );
+        assert!(
+            public_condition_holds(
+                &state,
+                &catalog,
+                &PublicCondition::ControllerHasOtherNamedCreature {
+                    name: "Elf Scout".into(),
+                },
+                ctx_a,
+                None,
+            )
+            .unwrap()
+        );
+
+        // AttachedCreatureHasGreatestPower: unattached false, bear (2) < giant (3) false, giant (3) >= 3 true.
+        let aura_ctx = MatchContext {
+            controller: A,
+            source: Some(aura_ref),
+        };
+        assert!(
+            !public_condition_holds(
+                &state,
+                &catalog,
+                &PublicCondition::AttachedCreatureHasGreatestPower,
+                aura_ctx,
+                None,
+            )
+            .unwrap()
+        );
+        state
+            .attach_to_object_with_effect(aura_ref, bear_ref, None)
+            .unwrap();
+        assert!(
+            !public_condition_holds(
+                &state,
+                &catalog,
+                &PublicCondition::AttachedCreatureHasGreatestPower,
+                aura_ctx,
+                None,
+            )
+            .unwrap()
+        );
+        state
+            .attach_to_object_with_effect(aura_ref, giant_ref, None)
+            .unwrap();
+        assert!(
+            public_condition_holds(
+                &state,
+                &catalog,
+                &PublicCondition::AttachedCreatureHasGreatestPower,
+                aura_ctx,
+                None,
+            )
+            .unwrap()
+        );
+
+        // NoCurrentMonarch: unclaimed -> true, after acquiring -> false.
+        assert!(
+            public_condition_holds(
+                &state,
+                &catalog,
+                &PublicCondition::NoCurrentMonarch,
+                ctx_a,
+                None,
+            )
+            .unwrap()
+        );
+        let mut designations = std::mem::take(state.designations_mut());
+        crate::game::effects::intrinsic::IntrinsicRule::AcquireMonarch { player: B }
+            .execute_monarch(&mut state, &catalog, &mut designations, None)
+            .unwrap();
+        *state.designations_mut() = designations;
+        assert!(
+            !public_condition_holds(
+                &state,
+                &catalog,
+                &PublicCondition::NoCurrentMonarch,
+                ctx_a,
+                None,
+            )
+            .unwrap()
+        );
+    }
+
+    #[test]
+    fn w8_step_begin_env_public_conditions_evaluate_live_state() {
+        let catalog = crate::game::artifacts::fixture_catalog_v6(vec![def(
+            SMALL_CREATURE,
+            "Grizzly",
+            vec![CardType::Creature],
+            vec!["bear"],
+            vec![ManaColor::Green],
+            Some(ManaCost {
+                generic: 0,
+                colored: [0, 0, 0, 0, 1, 0],
+            }),
+            Some((2, 2)),
+            AbilityKind::Spell,
+        )])
+        .unwrap();
+        let mut state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "w8-step-begin-env-cond-test".into(),
+                seed: 19,
+                first_player: A,
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer {
+                        label: "A".into(),
+                        life: 40,
+                    },
+                    FixturePlayer {
+                        label: "B".into(),
+                        life: 40,
+                    },
+                ],
+                cards: vec![
+                    FixtureCard {
+                        definition: SMALL_CREATURE.into(),
+                        owner: A,
+                        controller: A,
+                        zone: Zone::Hand,
+                        tapped: false,
+                        commander: false,
+                    },
+                    FixtureCard {
+                        definition: SMALL_CREATURE.into(),
+                        owner: B,
+                        controller: B,
+                        zone: Zone::Battlefield,
+                        tapped: false,
+                        commander: false,
+                    },
+                    FixtureCard {
+                        definition: SMALL_CREATURE.into(),
+                        owner: B,
+                        controller: B,
+                        zone: Zone::Battlefield,
+                        tapped: false,
+                        commander: false,
+                    },
+                ],
+            },
+        )
+        .unwrap();
+        let hand_id = state.objects_in(A, Zone::Hand)[0];
+        let hand_ref = state.card(hand_id).unwrap().reference();
+        let source_ref = state.move_object(hand_ref, Zone::Battlefield, Some(A)).unwrap();
+        let ctx = MatchContext {
+            controller: A,
+            source: Some(source_ref),
+        };
+        // ControllerHasTheInitiative
+        assert!(!public_condition_holds(&state, &catalog, &PublicCondition::ControllerHasTheInitiative, ctx, None).unwrap());
+        state.dungeon_state = Some(crate::game::effects::dungeon::DungeonState {
+            initiative: Some(A),
+            ..Default::default()
+        });
+        assert!(public_condition_holds(&state, &catalog, &PublicCondition::ControllerHasTheInitiative, ctx, None).unwrap());
+        state.dungeon_state = Some(crate::game::effects::dungeon::DungeonState {
+            initiative: Some(B),
+            ..Default::default()
+        });
+        assert!(!public_condition_holds(&state, &catalog, &PublicCondition::ControllerHasTheInitiative, ctx, None).unwrap());
+
+        // NoCurrentMonarch
+        assert!(public_condition_holds(&state, &catalog, &PublicCondition::NoCurrentMonarch, ctx, None).unwrap());
+        state
+            .designations
+            .apply(crate::game::effects::designations::DesignationChange::new(
+                None,
+                Some(B),
+            ))
+            .unwrap();
+        assert!(!public_condition_holds(&state, &catalog, &PublicCondition::NoCurrentMonarch, ctx, None).unwrap());
+
+        // SourceSiegeModeEquals (and face-down concealment)
+        assert!(!public_condition_holds(&state, &catalog, &PublicCondition::SourceSiegeModeEquals {
+            mode: crate::game::state::SiegeMode::Khans,
+        }, ctx, None).unwrap());
+        state
+            .install_entry_siege_mode(source_ref, crate::game::state::SiegeMode::Khans)
+            .unwrap();
+        assert!(public_condition_holds(&state, &catalog, &PublicCondition::SourceSiegeModeEquals {
+            mode: crate::game::state::SiegeMode::Khans,
+        }, ctx, None).unwrap());
+        assert!(!public_condition_holds(&state, &catalog, &PublicCondition::SourceSiegeModeEquals {
+            mode: crate::game::state::SiegeMode::Dragons,
+        }, ctx, None).unwrap());
+        state.object_mut(source_ref).unwrap().face_down = true;
+        assert!(!public_condition_holds(&state, &catalog, &PublicCondition::SourceSiegeModeEquals {
+            mode: crate::game::state::SiegeMode::Khans,
+        }, ctx, None).unwrap());
+        state.object_mut(source_ref).unwrap().face_down = false;
+
+        // ActivePlayerControlsMoreOfTypeThanController (Keeper of the Accord)
+        let more_creatures = PublicCondition::ActivePlayerControlsMoreOfTypeThanController {
+            card_type: CardType::Creature,
+        };
+        state.scheduler.turn.active = A;
+        assert!(!public_condition_holds(&state, &catalog, &more_creatures, ctx, None).unwrap());
+        state.scheduler.turn.active = B;
+        assert!(public_condition_holds(&state, &catalog, &more_creatures, ctx, None).unwrap());
+        let b_id = state.objects_in(B, Zone::Battlefield)[0];
+        let b_ref = state.card(b_id).unwrap().reference();
+        state.object_mut(b_ref).unwrap().phased_out = true;
+        assert!(!public_condition_holds(&state, &catalog, &more_creatures, ctx, None).unwrap());
     }
 }

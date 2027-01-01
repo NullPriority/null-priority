@@ -35,8 +35,9 @@ use _np_rules_native::game::artifacts::cost::{
     BargainCostSpec, CasualtyCostSpec, ConspireCostSpec, CostSlotId, CostSpec, EntwineCostSpec,
     EscalateCostSpec,
     EscalateKind, ExtendedManaCost, GiftCostSpec, GiftKind, KickerEntryCounterSpec,
-    KickerEntryKeyword, ModeId, ModeManaPriceSpec, ObjectCost, RepeatableAddon, RepeatableModeSpec,
-    ReplicateCostSpec, parse_special_mana_symbol,
+    KickerEntryKeyword, ModeId, ModeManaPriceSpec, ObjectCost, PaidEntryCopyCostSpec,
+    PaidEntryCopyKeyword, RepeatableAddon, RepeatableModeSpec, ReplicateCostSpec,
+    parse_special_mana_symbol,
 };
 use _np_rules_native::game::artifacts::object_predicate::{
     CombatStateFilter, ControllerRelation, DamageHistoryFilter, MAX_ANY_OF_BRANCHES,
@@ -92,6 +93,7 @@ const KICKED_ENTRY_HANDLER_ID: &str = "replacement.zone.kicked-entry.v1";
 const MULTIKICKER_CAPABILITY: &str = "casting.multikicker.fixed_mana";
 pub(super) const MULTIKICKER_COST_HANDLER: &str = "casting.multikicker.fixed-mana.v1";
 const REPLICATE_CAPABILITY: &str = "casting.additional_cost.replicate_fixed_mana";
+const PAID_ENTRY_COPY_CAPABILITY: &str = "casting.additional.paid_entry_copy";
 
 const FIXED_CAST_LIFECYCLE_HANDLER_ID: &str = "casting.lifecycle.fixed-public.v1";
 const FIXED_CAST_LIFECYCLE_CAPABILITY_ID: &str = "casting.lifecycle.fixed_public";
@@ -606,6 +608,92 @@ fn verified_repeatable_replicate(
         if found.is_some() {
             return Err(LoweringError::native(
                 "Native price admits at most one replicate cast-cost carrier",
+            ));
+        }
+        found = Some(binding);
+    }
+    Ok(found)
+}
+
+/// Verified fixed-mana Offspring (CR 702.175) or Squad (CR 702.157) binding.
+pub(crate) struct VerifiedPaidEntryCopy {
+    pub(crate) addon: RepeatableAddon,
+    pub(crate) spec: PaidEntryCopyCostSpec,
+}
+
+/// Validate one attached fixed-mana `casting.additional.paid-entry-copy.v1` carrier.
+pub(crate) fn paid_entry_copy_binding(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+) -> LoweringResult<Option<VerifiedPaidEntryCopy>> {
+    if ctx.schema_version < 6 || ability.event != "cast.cost" || ability.active_zone != "all" {
+        return Ok(None);
+    }
+    let Some(descriptor) = closed_carrier(
+        ability,
+        &[super::entry::paid_copy::PAID_ENTRY_COPY_HANDLER_ID],
+        Some("cast.cost"),
+        Some("all"),
+        &[PAID_ENTRY_COPY_CAPABILITY],
+    )?
+    else {
+        return Ok(None);
+    };
+    let parsed = super::entry::paid_copy::parse_paid_entry_copy_handler(ctx.schema_version, descriptor)?;
+    if parsed.exile_graveyard_per_payment.is_some() {
+        return Err(LoweringError::native(
+            "Paid entry copy v2 (exile_graveyard_per_payment) is not yet admitted",
+        ));
+    }
+    let is_nonzero = parsed.requirements.generic > 0
+        || parsed.requirements.colored.iter().any(|&c| c > 0);
+    if !is_nonzero {
+        return Err(LoweringError::native(
+            "Native paid entry copy requires a nonzero mana cost",
+        ));
+    }
+    let keyword = match parsed.keyword {
+        super::entry::paid_copy::PaidEntryCopyKeyword::Offspring => PaidEntryCopyKeyword::Offspring,
+        super::entry::paid_copy::PaidEntryCopyKeyword::Squad => PaidEntryCopyKeyword::Squad,
+    };
+    let spec = PaidEntryCopyCostSpec {
+        instance_id: parsed.instance_id,
+        keyword,
+        slot: CostSlotId(0),
+    };
+    spec.validate()
+        .map_err(|err| LoweringError::native(err.to_string()))?;
+    Ok(Some(VerifiedPaidEntryCopy {
+        addon: RepeatableAddon {
+            slot: CostSlotId(0),
+            mana: parsed.requirements,
+        },
+        spec,
+    }))
+}
+
+fn verified_repeatable_paid_entry_copy(
+    ctx: &LoweringContext<'_>,
+) -> LoweringResult<Option<VerifiedPaidEntryCopy>> {
+    if ctx.schema_version < 6 {
+        return Ok(None);
+    }
+    let mut found: Option<VerifiedPaidEntryCopy> = None;
+    for source in &ctx.program.abilities {
+        if !ctx.is_current_face(source) {
+            continue;
+        }
+        let Some(binding) = paid_entry_copy_binding(ctx, source)? else {
+            continue;
+        };
+        if ctx.face.is_none() || ctx.record.layout != "normal" || !ctx.record.faces.is_empty() {
+            return Err(LoweringError::native(
+                "Native paid entry copy requires a single normal verified face",
+            ));
+        }
+        if found.is_some() {
+            return Err(LoweringError::native(
+                "Native price admits at most one paid entry copy cast-cost carrier",
             ));
         }
         found = Some(binding);
@@ -2324,6 +2412,7 @@ pub fn lower_spell_cost(
     let mut kicker: Option<ManaCost> = None;
     let mut addons: Vec<RepeatableAddon> = Vec::new();
     let mut replicate: Option<ReplicateCostSpec> = None;
+    let mut paid_entry_copy: Option<PaidEntryCopyCostSpec> = None;
     let mut objects: Vec<ObjectCost> = Vec::new();
     let mut extended_mana: Option<ExtendedManaCost> = None;
 
@@ -2361,6 +2450,15 @@ pub fn lower_spell_cost(
             addons.push(binding.addon);
             replicate = Some(binding.spec);
         }
+        if let Some(binding) = verified_repeatable_paid_entry_copy(ctx)? {
+            if !addons.is_empty() || !kickers.is_empty() || replicate.is_some() {
+                return Err(LoweringError::native(
+                    "Native paid entry copy cannot be combined with kicker, multikicker, or replicate",
+                ));
+            }
+            addons.push(binding.addon);
+            paid_entry_copy = Some(binding.spec);
+        }
         if kickers.is_empty()
             && addons.is_empty()
             && complex_symbols == ["X"]
@@ -2376,6 +2474,7 @@ pub fn lower_spell_cost(
             || addons.len() > 1
             || (x_units > 0 && !kickers.is_empty())
             || (x_units > 0 && replicate.is_some())
+            || (x_units > 0 && paid_entry_copy.is_some())
             || (!kickers.is_empty() && !addons.is_empty())
         {
             return Err(LoweringError::native(
@@ -2397,6 +2496,7 @@ pub fn lower_spell_cost(
             payment_modifiers: Vec::new(),
             extended_mana,
             replicate,
+            paid_entry_copy,
             ..Default::default()
         };
         spec.validate()
@@ -2407,6 +2507,11 @@ pub fn lower_spell_cost(
     if replicate.is_some() {
         return Err(LoweringError::native(
             "Native replicate cannot be combined with a cost_schema additional cost",
+        ));
+    }
+    if paid_entry_copy.is_some() {
+        return Err(LoweringError::native(
+            "Native paid entry copy cannot be combined with a cost_schema additional cost",
         ));
     }
 
@@ -3879,7 +3984,6 @@ fn is_creature_only_stack_query(raw: &Value) -> bool {
 /// Lower a validated `casting.bargain.optional-sacrifice.v1` `cast.cost` ability
 /// into [`BargainCostSpec`]. Caller (`lowering/mod.rs`) attaches the returned spec
 /// onto the owning spell's `CostSpec::bargain`.
-#[allow(dead_code)]
 pub(crate) fn bargain_cost_spec(
     ctx: &LoweringContext<'_>,
     ability: &AbilityIR,
@@ -4017,7 +4121,7 @@ fn check_w8_cast_cost_addon(schema_version: u16, ability: &AbilityIR) -> Lowerin
             additional::BARGAIN_HANDLER_ID => {
                 let spec = additional::parse_bargain_handler(schema_version, map)?;
                 return Err(LoweringError::native(format!(
-                    "Bargain optional-sacrifice handler ({}, instance_id={}) runtime CostSpec::bargain is ready, awaiting lowering/mod.rs routing and downstream declared_cast_cost linkage",
+                    "Bargain optional-sacrifice handler ({}, instance_id={}) must be lowered via costs::bargain_cost_spec onto the owning spell CostSpec",
                     additional::BARGAIN_HANDLER_ID,
                     spec.instance_id
                 )));
@@ -5136,6 +5240,81 @@ mod tests {
         );
         let dup_ctx = LoweringContext::new(&rec, &dup_prog, 6);
         assert!(lower_spell_cost(&dup_ctx, &resolve_ab).is_err());
+    }
+
+    #[test]
+    fn lowers_paid_entry_copy_offspring_and_squad_and_rejects_invalid() {
+        let make_pc = |keyword: &str, mana: Value, exile_gy: Option<u16>| {
+            let paid_copy = if let Some(count) = exile_gy {
+                json!({
+                    "schema_version": 2,
+                    "instance_id": "front:n1",
+                    "keyword": keyword,
+                    "requirements": mana,
+                    "exile_graveyard_per_payment": count
+                })
+            } else {
+                json!({
+                    "schema_version": 1,
+                    "instance_id": "front:n1",
+                    "keyword": keyword,
+                    "requirements": mana
+                })
+            };
+            AbilityIR {
+                key: "oid:static:front:n1".to_string(),
+                ability_id: "static:front:n1".to_string(),
+                face_id: Some("front".to_string()),
+                event: "cast.cost".to_string(),
+                active_zone: "all".to_string(),
+                trust_level: "trusted".to_string(),
+                capability_dependencies: vec![PAID_ENTRY_COPY_CAPABILITY.to_string()],
+                handlers: vec![json!({
+                    "handler_id": crate::lowering::entry::paid_copy::PAID_ENTRY_COPY_HANDLER_ID,
+                    "schema_version": 1,
+                    "event": "cast.cost",
+                    "requires_complete_card_program": true,
+                    "paid_copy": paid_copy
+                })],
+                ..AbilityIR::default()
+            }
+        };
+        let off_ab = make_pc("offspring", mana_json(1, 0, 0, 0, 1, 0, 0), None);
+        let sqd_ab = make_pc("squad", mana_json(2, 0, 0, 0, 0, 0, 0), None);
+        let rec = base_record("oid", "Offspring {1}{R}", Some("{1}{R}"));
+        let prog = base_program("oid", "Offspring {1}{R}", Some("{1}{R}"), vec![off_ab.clone()]);
+        let ctx_v6 = LoweringContext::new(&rec, &prog, 6);
+        let parsed_off = paid_entry_copy_binding(&ctx_v6, &off_ab)
+            .unwrap()
+            .expect("valid offspring");
+        assert_eq!(parsed_off.spec.keyword, PaidEntryCopyKeyword::Offspring);
+        assert_eq!(parsed_off.spec.instance_id, "front:n1");
+        assert_eq!(parsed_off.spec.slot, CostSlotId(0));
+        assert_eq!(
+            parsed_off.addon,
+            RepeatableAddon {
+                slot: CostSlotId(0),
+                mana: ManaCost {
+                    generic: 1,
+                    colored: [0, 0, 0, 1, 0, 0],
+                },
+            }
+        );
+
+        let parsed_sqd = paid_entry_copy_binding(&ctx_v6, &sqd_ab)
+            .unwrap()
+            .expect("valid squad");
+        assert_eq!(parsed_sqd.spec.keyword, PaidEntryCopyKeyword::Squad);
+        assert_eq!(parsed_sqd.addon.mana.generic, 2);
+
+        let ctx_v5 = LoweringContext::new(&rec, &prog, 5);
+        assert!(paid_entry_copy_binding(&ctx_v5, &off_ab).unwrap().is_none());
+
+        let v2_ab = make_pc("squad", mana_json(0, 0, 0, 0, 0, 0, 0), Some(4));
+        assert!(paid_entry_copy_binding(&ctx_v6, &v2_ab).is_err());
+
+        let zero_ab = make_pc("offspring", mana_json(0, 0, 0, 0, 0, 0, 0), None);
+        assert!(paid_entry_copy_binding(&ctx_v6, &zero_ab).is_err());
     }
 
     #[test]

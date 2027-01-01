@@ -239,6 +239,7 @@ fn legacy_kind(ability: &super::AbilityDefinition) -> bool {
         | AbilityKind::AssignCombatDamageAsUnblocked
         | AbilityKind::AttachedActivationRule { .. }
         | AbilityKind::AttachedGoad { .. }
+        | AbilityKind::ExertAsAttacks { .. }
         | AbilityKind::TargetProhibition { .. }
         | AbilityKind::ControllerPlayerTargetProtection { .. }
         | AbilityKind::Splice { .. }
@@ -310,6 +311,10 @@ fn has_subtype_ignore_case(card: &CardDefinition, subtype: &str) -> bool {
 
 fn is_artifact_vehicle(card: &CardDefinition) -> bool {
     card.has_type(CardType::Artifact) && has_subtype(card, "vehicle")
+}
+
+fn is_artifact_spacecraft(card: &CardDefinition) -> bool {
+    card.has_type(CardType::Artifact) && has_subtype(card, "spacecraft")
 }
 
 /// CR 702.85b: under schema-v6, multiple instances of `Keyword::Cascade` may be
@@ -683,11 +688,13 @@ fn validate_card_header(
         .count();
     let actual_power = card.power.is_some() ^ (power_definitions == 1);
     let actual_toughness = card.toughness.is_some() ^ (toughness_definitions == 1);
-    // CR 301.7b: non-creature Artifact Vehicles have printed or single-axis
-    // StatDefinition power/toughness under v6+.
-    let vehicle_printed_pt =
-        version >= 6 && is_artifact_vehicle(card) && actual_power && actual_toughness;
-    let expects_pt = flags.creature || vehicle_printed_pt;
+    // CR 301.7b / CR 722.1: non-creature Artifact Vehicles and Spacecraft may have
+    // printed or single-axis StatDefinition power/toughness under v6+.
+    let vehicle_or_spacecraft_printed_pt = version >= 6
+        && (is_artifact_vehicle(card) || is_artifact_spacecraft(card))
+        && actual_power
+        && actual_toughness;
+    let expects_pt = flags.creature || vehicle_or_spacecraft_printed_pt;
     let invalid_definitions = if version >= 6 {
         power_definitions > 1 || toughness_definitions > 1
     } else {
@@ -1371,7 +1378,8 @@ pub(super) fn validate_card(card: &CardDefinition, version: u16) -> Result<(), A
                 validate_entry_rule(card, rule, version, has_kicker, &mut entry_axes, &invalid)?;
             }
             AbilityKind::StatDefinition { definition } => {
-                let vehicle_stat_ok = version >= 6 && is_artifact_vehicle(card);
+                let vehicle_stat_ok =
+                    version >= 6 && (is_artifact_vehicle(card) || is_artifact_spacecraft(card));
                 check_static_shell(
                     instant_or_sorcery || (!creature && !vehicle_stat_ok),
                     ability,
@@ -1667,6 +1675,16 @@ pub(super) fn validate_card(card: &CardDefinition, version: u16) -> Result<(), A
                     &invalid,
                 )?;
             }
+            AbilityKind::ExertAsAttacks { spec } => {
+                check_static_shell(instant_or_sorcery, ability, &invalid)?;
+                check_schema_min(
+                    version,
+                    6,
+                    "exert-as-attacks requires schema-v6",
+                    &invalid,
+                )?;
+                spec.validate().map_err(|error| invalid(error))?;
+            }
             AbilityKind::TargetProhibition { rule } => {
                 check_static_shell(instant_or_sorcery, ability, &invalid)?;
                 check_schema_min(
@@ -1813,6 +1831,7 @@ pub(super) fn validate_card(card: &CardDefinition, version: u16) -> Result<(), A
                             | AbilityKind::AssignCombatDamageAsUnblocked
                             | AbilityKind::AttachedActivationRule { .. }
                             | AbilityKind::AttachedGoad { .. }
+                            | AbilityKind::ExertAsAttacks { .. }
                             | AbilityKind::TargetProhibition { .. }
                             | AbilityKind::ControllerPlayerTargetProtection { .. }
                             | AbilityKind::TokenCreationReplacement { .. }
@@ -1934,7 +1953,12 @@ fn validate_ability_costs(
             if version >= 5
                 && activation.result == ActivationResult::Stack
                 && cost.kicker.is_none()
-                && (!cost.objects.is_empty() || (version >= 6 && cost.x_units > 0)) =>
+                && (!cost.objects.is_empty()
+                    || (version >= 6
+                        && (cost.x_units > 0
+                            || (cost.random_discard > 0
+                                && activation.access
+                                    == super::ActivationAccess::BattlefieldController)))) =>
         {
             cost.validate_for_activation()
         }
@@ -2643,6 +2667,7 @@ fn is_land_only_library_filter(filter: &super::private_selection::LibraryCardFil
         && filter.names.is_empty()
         && filter.mana_value.is_none()
         && !filter.mana_value_at_most_announced_x
+        && !filter.mana_value_equal_discarded_source
         && filter.any_of.is_empty()
 }
 

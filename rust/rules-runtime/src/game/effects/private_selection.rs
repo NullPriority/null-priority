@@ -284,6 +284,67 @@ fn filter_uses_announced_x(filter: &LibraryCardFilter) -> bool {
     filter.mana_value_at_most_announced_x || filter.any_of.iter().any(filter_uses_announced_x)
 }
 
+fn filter_uses_discarded_source_mana_value(filter: &LibraryCardFilter) -> bool {
+    filter.mana_value_equal_discarded_source
+        || filter
+            .any_of
+            .iter()
+            .any(filter_uses_discarded_source_mana_value)
+}
+
+fn resolve_discarded_source_mana_value(
+    state: &State,
+    entry: &StackEntry,
+) -> Result<Option<u32>, Error> {
+    let source = entry.object.source.ok_or_else(|| {
+        invalid_state("discarded-source mana value filter requires a source object")
+    })?;
+    let paid = entry.paid_cost.as_ref().ok_or_else(|| {
+        invalid_state("discarded-source mana value filter requires a paid cost receipt")
+    })?;
+    let payment = paid.departure_for_source().ok_or_else(|| {
+        invalid_state("discarded-source mana value filter requires a paid source departure")
+    })?;
+    if payment.object != source {
+        return Err(invalid_state(
+            "discarded-source mana value receipt names a different object",
+        ));
+    }
+    let receipt = crate::game::events::paid_departure(
+        state,
+        source,
+        payment.departure_event,
+        paid.payer,
+        &paid.ability,
+        payment.slot,
+        crate::game::events::PaidDepartureKind::Discard,
+    )
+    .map_err(|error| effect_error(entry, error))?;
+    // CR 701.9c: if an unrevealed discard was redirected to a hidden zone
+    // (or arrived face down without being revealed to all active seats), its
+    // characteristics are undefined.
+    let arrival_card = state.object(receipt.arrival).ok();
+    let revealed_to_all = arrival_card.is_some_and(|card| {
+        state
+            .players()
+            .iter()
+            .filter(|player| player.in_game)
+            .all(|player| card.revealed_to.contains(&player.id))
+    });
+    let face_down = arrival_card.is_some_and(|card| card.face_down);
+    let public_arrival = receipt.destination.is_public() && !face_down;
+    if !public_arrival && !revealed_to_all {
+        return Ok(None);
+    }
+    receipt
+        .effective()
+        .and_then(|facts| facts.mana_value)
+        .map(Some)
+        .ok_or_else(|| {
+            invalid_state("discarded-source departure receipt is missing its mana value")
+        })
+}
+
 fn matches_supertype(definition: &CardDefinition, supertype: &str) -> bool {
     if supertype.eq_ignore_ascii_case("legendary") {
         definition.legendary
@@ -302,6 +363,7 @@ pub(super) fn matches_library_card_filter(
     definition: &CardDefinition,
     filter: &LibraryCardFilter,
     announced_x: Option<u32>,
+    discarded_mana_value: Option<u32>,
 ) -> bool {
     if !filter
         .types_all
@@ -407,11 +469,15 @@ pub(super) fn matches_library_card_filter(
     if filter.mana_value_at_most_announced_x && !announced_x.is_some_and(|x| mana_value <= x) {
         return false;
     }
+    if filter.mana_value_equal_discarded_source
+        && !discarded_mana_value.is_some_and(|mv| mana_value == mv)
+    {
+        return false;
+    }
     if !filter.any_of.is_empty()
-        && !filter
-            .any_of
-            .iter()
-            .any(|branch| matches_library_card_filter(definition, branch, announced_x))
+        && !filter.any_of.iter().any(|branch| {
+            matches_library_card_filter(definition, branch, announced_x, discarded_mana_value)
+        })
     {
         return false;
     }
@@ -794,6 +860,12 @@ impl PrivateChoice {
             ),
             _ => None,
         };
+        let discarded_mana_value = match card_filter {
+            Some(filter) if filter_uses_discarded_source_mana_value(filter) => {
+                resolve_discarded_source_mana_value(state, entry)?
+            }
+            _ => None,
+        };
         let required_name: Option<String> = match &self.operand {
             PrivateOperand::Library(LibrarySelection::SearchTargetedLibrary {
                 name_target_slot: Some(slot),
@@ -826,7 +898,12 @@ impl PrivateChoice {
                 }
             }
             let matches = match card_filter {
-                Some(filter) => matches_library_card_filter(definition, filter, announced_x),
+                Some(filter) => matches_library_card_filter(
+                    definition,
+                    filter,
+                    announced_x,
+                    discarded_mana_value,
+                ),
                 None => matches_land_selector(definition, land_selector),
             };
             if matches {
@@ -2130,6 +2207,26 @@ fn resolve_apnap_count(
     }
 }
 
+fn resolve_apnap_count_for(
+    state: &State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    selection: &ApnapSelection,
+    eligible_len: usize,
+) -> Result<usize, Error> {
+    match &selection.count_expr {
+        Some(expr) if super::amounts::contains_fraction_of_subject(expr) => {
+            let subject = i32::try_from(eligible_len)
+                .map_err(|_| invalid_state("APNAP eligible count exceeds signed i32 range"))?;
+            let value =
+                super::amounts::magnitude_with_subject(state, catalog, entry, expr, subject)?;
+            usize::try_from(value)
+                .map_err(|_| invalid_state("APNAP dynamic count exceeds usize range"))
+        }
+        _ => resolve_apnap_count(state, catalog, entry, selection),
+    }
+}
+
 fn apnap_bounds(selection: &ApnapSelection, count: usize, eligible_len: usize) -> ChoiceBounds {
     let maximum = eligible_len.min(count);
     let minimum = match selection.minimum {
@@ -2163,7 +2260,12 @@ impl ApnapChoice {
             return Err(invalid_state("APNAP selection has no authored operand"));
         };
         selection.validate()?;
-        if resolve_apnap_count(state, catalog, entry, selection)? == 0 {
+        if !selection
+            .count_expr
+            .as_ref()
+            .is_some_and(super::amounts::contains_fraction_of_subject)
+            && resolve_apnap_count(state, catalog, entry, selection)? == 0
+        {
             return Ok(ApnapStep::Complete(false));
         }
         let order = ordered_apnap_seats(state, catalog, entry, selection)?;
@@ -2173,7 +2275,9 @@ impl ApnapChoice {
         let mut cursor = 0;
         let mut chosen = Vec::new();
         while let Some(&seat) = order.get(cursor) {
-            if !apnap_eligible_for(state, catalog, entry, selection, seat)?.is_empty() {
+            let eligible = apnap_eligible_for(state, catalog, entry, selection, seat)?;
+            let count = resolve_apnap_count_for(state, catalog, entry, selection, eligible.len())?;
+            if !eligible.is_empty() && count > 0 {
                 break;
             }
             chosen.push(ApnapSeatChoice {
@@ -2247,7 +2351,8 @@ impl ApnapChoice {
             }
             let eligible =
                 apnap_eligible_for(state, catalog, entry, &self.selection, record.seat)?;
-            let count = resolve_apnap_count(state, catalog, entry, &self.selection)?;
+            let count =
+                resolve_apnap_count_for(state, catalog, entry, &self.selection, eligible.len())?;
             let bounds = apnap_bounds(&self.selection, count, eligible.len());
             if !(bounds.minimum..=bounds.maximum).contains(&record.selected.len()) {
                 return Err(invalid_state(
@@ -2300,9 +2405,15 @@ impl ApnapChoice {
             ));
         }
         self.validate(state, catalog, entry)?;
-        let count = u16::try_from(resolve_apnap_count(state, catalog, entry, &self.selection)?)
-            .map_err(|_| invalid_state("APNAP dynamic count exceeds the wire bound"))?;
         let observed = apnap_eligible_for(state, catalog, entry, &self.selection, viewer)?;
+        let count = u16::try_from(resolve_apnap_count_for(
+            state,
+            catalog,
+            entry,
+            &self.selection,
+            observed.len(),
+        )?)
+        .map_err(|_| invalid_state("APNAP dynamic count exceeds the wire bound"))?;
         Ok(AuthorizedApnapPrompt {
             owner: viewer,
             zone: self.selection.zone,
@@ -2321,7 +2432,8 @@ impl ApnapChoice {
     ) -> Result<ChoiceSlot, Error> {
         self.validate(state, catalog, entry)?;
         let offered = apnap_eligible_for(state, catalog, entry, &self.selection, self.active)?;
-        let count = resolve_apnap_count(state, catalog, entry, &self.selection)?;
+        let count =
+            resolve_apnap_count_for(state, catalog, entry, &self.selection, offered.len())?;
         let bounds = apnap_bounds(&self.selection, count, offered.len());
         let min = u16::try_from(bounds.minimum)
             .map_err(|_| invalid_state("APNAP choice minimum exceeds the wire bound"))?;
@@ -2358,7 +2470,8 @@ impl ApnapChoice {
         }
         self.validate(state, catalog, entry)?;
         let offered = apnap_eligible_for(state, catalog, entry, &self.selection, self.active)?;
-        let count = resolve_apnap_count(state, catalog, entry, &self.selection)?;
+        let count =
+            resolve_apnap_count_for(state, catalog, entry, &self.selection, offered.len())?;
         let bounds = apnap_bounds(&self.selection, count, offered.len());
         let selected =
             replies::decode_selection_cards(selection, &offered, bounds.minimum, bounds.maximum)?;
@@ -2368,7 +2481,10 @@ impl ApnapChoice {
         });
         self.cursor += 1;
         while let Some(&next_seat) = self.order.get(self.cursor) {
-            if !apnap_eligible_for(state, catalog, entry, &self.selection, next_seat)?.is_empty() {
+            let eligible = apnap_eligible_for(state, catalog, entry, &self.selection, next_seat)?;
+            let next_count =
+                resolve_apnap_count_for(state, catalog, entry, &self.selection, eligible.len())?;
+            if !eligible.is_empty() && next_count > 0 {
                 self.active = next_seat;
                 return Ok(ApnapStep::AwaitingSeat(self));
             }
@@ -2960,14 +3076,14 @@ mod tests {
             }],
             ..LibraryCardFilter::default()
         };
-        assert!(matches_library_card_filter(&creature, &filter, Some(3)));
-        assert!(!matches_library_card_filter(&creature, &filter, Some(2)));
-        assert!(!matches_library_card_filter(&creature, &filter, None));
+        assert!(matches_library_card_filter(&creature, &filter, Some(3), None));
+        assert!(!matches_library_card_filter(&creature, &filter, Some(2), None));
+        assert!(!matches_library_card_filter(&creature, &filter, None, None));
         let excluded_type = LibraryCardFilter {
             excluded_types: vec![CardType::Creature],
             ..LibraryCardFilter::default()
         };
-        assert!(!matches_library_card_filter(&creature, &excluded_type, None));
+        assert!(!matches_library_card_filter(&creature, &excluded_type, None, None));
         let excluded_supertype = LibraryCardFilter {
             excluded_supertypes: vec!["legendary".into()],
             ..LibraryCardFilter::default()
@@ -2975,8 +3091,451 @@ mod tests {
         assert!(!matches_library_card_filter(
             &creature,
             &excluded_supertype,
+            None,
             None
         ));
+        let discarded_filter = LibraryCardFilter {
+            mana_value_equal_discarded_source: true,
+            ..LibraryCardFilter::default()
+        };
+        assert!(matches_library_card_filter(
+            &creature,
+            &discarded_filter,
+            None,
+            Some(3)
+        ));
+        assert!(!matches_library_card_filter(
+            &creature,
+            &discarded_filter,
+            None,
+            Some(2)
+        ));
+        assert!(!matches_library_card_filter(
+            &creature,
+            &discarded_filter,
+            None,
+            None
+        ));
+    }
+
+
+    #[test]
+    fn transmute_discarded_source_mana_value_filters_library_and_respects_cr_701_9c() {
+        use crate::game::artifacts::activation_requirements::ActivationRequirements;
+        use crate::game::artifacts::cost::{
+            CostDeclaration, CostSlotId, PaidCostReceipt, PaidObjectCost,
+        };
+        use crate::game::artifacts::{
+            AbilityKind, CardProvenance, ManaColor, fixture_ability,
+            fixture_catalog_v6_with_tokens,
+        };
+        use crate::game::events::{
+            DepartureCause, DepartureDemand, PaidDepartureKind, ZoneProposal, move_zone_for_cost,
+        };
+        use crate::game::scheduler::{ProgramRef, StackKind, StackObject};
+        use crate::game::state::{Fixture, FixtureCard, FixturePlayer, GameConfig};
+
+        let pin = "1".repeat(64);
+        let transmute_two_id = "20000000-0000-0000-0000-000000000101";
+        let transmute_zero_id = "20000000-0000-0000-0000-000000000102";
+        let land_id = "20000000-0000-0000-0000-000000000103";
+        let mv2_id = "20000000-0000-0000-0000-000000000104";
+        let mv3_id = "20000000-0000-0000-0000-000000000105";
+
+        let make_search_op = || Operation::Library {
+            instruction: LibraryInstruction::Selection {
+                selection: LibrarySelection::SearchLibrary {
+                    filter: LibraryCardFilter {
+                        mana_value_equal_discarded_source: true,
+                        ..LibraryCardFilter::default()
+                    },
+                    max_count: 1,
+                    destination: LibrarySearchDestination::Hand,
+                    reveal: true,
+                },
+            },
+        };
+        let make_transmute_ability = |id: &str| {
+            fixture_ability(
+                format!("{id}:transmute"),
+                AbilityKind::Activated {
+                    activation: ActivationSpec {
+                        access: ActivationAccess::HandOwner,
+                        timing: ActivationTiming::Sorcery,
+                        cost: ActivationCost {
+                            mana: ManaCost {
+                                generic: 1,
+                                colored: [0, 2, 0, 0, 0, 0],
+                            },
+                            tap_source: false,
+                            untap_source: false,
+                            sacrifice_source: false,
+                            exile_source: false,
+                            discard_source: true,
+                            life_payment: 0,
+                            loyalty_delta: None,
+                            crew_power: None,
+                            energy_payment: 0,
+                            selected_cost: None,
+                            station: None,
+                        },
+                        result: ActivationResult::Stack,
+                        spend_restriction: None,
+                        requirements: ActivationRequirements::default(),
+                    },
+                },
+                vec![],
+                vec![make_search_op()],
+            )
+        };
+        let make_card = |id: &str,
+                         name: &str,
+                         card_types: Vec<CardType>,
+                         mana_cost: Option<ManaCost>,
+                         extra_ab| {
+            let mut abilities = if card_types == vec![CardType::Land] {
+                vec![fixture_ability(
+                    format!("{id}:mana"),
+                    AbilityKind::Activated {
+                        activation: crate::game::artifacts::ActivationSpec::from_v1(
+                            ManaColor::Colorless,
+                        ),
+                    },
+                    vec![],
+                    vec![],
+                )]
+            } else {
+                let spell_instructions = if card_types
+                    .iter()
+                    .any(|t| matches!(t, CardType::Instant | CardType::Sorcery))
+                {
+                    vec![Operation::Draw { amount: 1 }]
+                } else {
+                    vec![]
+                };
+                vec![fixture_ability(
+                    format!("{id}:spell"),
+                    AbilityKind::Spell,
+                    vec![],
+                    spell_instructions,
+                )]
+            };
+            if let Some(ab) = extra_ab {
+                abilities.push(ab);
+            }
+            let is_land = card_types.contains(&CardType::Land);
+            CardDefinition {
+                layout: Default::default(),
+                secondary_face: None,
+                snow: false,
+                world: false,
+                id: id.into(),
+                name: name.into(),
+                card_types,
+                legendary: false,
+                basic: false,
+                token: false,
+                subtypes: vec![],
+                power: None,
+                toughness: None,
+                keywords: vec![],
+                colors: if is_land {
+                    vec![]
+                } else {
+                    vec![ManaColor::Blue]
+                },
+                color_identity: vec![ManaColor::Blue],
+                mana_cost,
+                aura_enchant: None,
+                abilities,
+                source: CardProvenance {
+                    oracle_source_hash: pin.clone(),
+                    rulings_source_hash: pin.clone(),
+                    card_program_fingerprint: pin.clone(),
+                    commander_legal: true,
+                },
+                saga_final_chapter: None,
+            }
+        };
+
+        let catalog = fixture_catalog_v6_with_tokens(
+            vec![
+                make_card(
+                    transmute_two_id,
+                    "Muddle Fixture",
+                    vec![CardType::Instant],
+                    Some(ManaCost {
+                        generic: 0,
+                        colored: [0, 2, 0, 0, 0, 0],
+                    }),
+                    Some(make_transmute_ability(transmute_two_id)),
+                ),
+                make_card(
+                    transmute_zero_id,
+                    "Tolaria Fixture",
+                    vec![CardType::Land],
+                    None,
+                    Some(make_transmute_ability(transmute_zero_id)),
+                ),
+                make_card(land_id, "Zero Land", vec![CardType::Land], None, None),
+                make_card(
+                    mv2_id,
+                    "Two Drop",
+                    vec![CardType::Instant],
+                    Some(ManaCost {
+                        generic: 1,
+                        colored: [0, 1, 0, 0, 0, 0],
+                    }),
+                    None,
+                ),
+                make_card(
+                    mv3_id,
+                    "Three Drop",
+                    vec![CardType::Sorcery],
+                    Some(ManaCost {
+                        generic: 2,
+                        colored: [0, 1, 0, 0, 0, 0],
+                    }),
+                    None,
+                ),
+            ],
+            vec![],
+        )
+        .expect("v6 catalog with transmute fixtures");
+
+        let owner = SeatId(0);
+        let opponent = SeatId(1);
+        let mut state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "transmute-mv-filter".into(),
+                seed: 1,
+                first_player: owner,
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer {
+                        label: "A".into(),
+                        life: 40,
+                    },
+                    FixturePlayer {
+                        label: "B".into(),
+                        life: 40,
+                    },
+                ],
+                cards: vec![
+                    FixtureCard {
+                        definition: transmute_two_id.into(),
+                        owner,
+                        controller: owner,
+                        zone: Zone::Hand,
+                        tapped: false,
+                        commander: false,
+                    },
+                    FixtureCard {
+                        definition: transmute_zero_id.into(),
+                        owner,
+                        controller: owner,
+                        zone: Zone::Hand,
+                        tapped: false,
+                        commander: false,
+                    },
+                    FixtureCard {
+                        definition: land_id.into(),
+                        owner,
+                        controller: owner,
+                        zone: Zone::Library,
+                        tapped: false,
+                        commander: false,
+                    },
+                    FixtureCard {
+                        definition: mv2_id.into(),
+                        owner,
+                        controller: owner,
+                        zone: Zone::Library,
+                        tapped: false,
+                        commander: false,
+                    },
+                    FixtureCard {
+                        definition: mv3_id.into(),
+                        owner,
+                        controller: owner,
+                        zone: Zone::Library,
+                        tapped: false,
+                        commander: false,
+                    },
+                ],
+            },
+        )
+        .expect("fixture state");
+
+        let find_ref = |state: &State, zone: Zone, def_id: &str| {
+            state
+                .objects_in(owner, zone)
+                .into_iter()
+                .map(|&id| state.card(id).unwrap())
+                .find(|card| card.definition == def_id)
+                .unwrap()
+                .reference()
+        };
+        let land_ref = find_ref(&state, Zone::Library, land_id);
+        let mv2_ref = find_ref(&state, Zone::Library, mv2_id);
+        let src_two = find_ref(&state, Zone::Hand, transmute_two_id);
+        let src_zero = find_ref(&state, Zone::Hand, transmute_zero_id);
+
+        let discard_and_entry =
+            |state: &mut State, source: ObjectRef, card_id: &str, stack_id: u64| {
+                let ability_id = format!("{card_id}:transmute");
+                let proposal =
+                    ZoneProposal::for_object(state, source, Zone::Graveyard, None).unwrap();
+                let arrival = move_zone_for_cost(
+                    state,
+                    &catalog,
+                    proposal,
+                    DepartureCause::PaidCost {
+                        payer: owner,
+                        ability: ability_id.clone(),
+                        cost_slot: CostSlotId::SOURCE,
+                        operation: PaidDepartureKind::Discard,
+                    },
+                    DepartureDemand {
+                        effective: true,
+                        ..DepartureDemand::default()
+                    },
+                )
+                .unwrap();
+                let entry = StackEntry {
+                    id: StackId(stack_id),
+                    note: None,
+                    public_announcement: None,
+                    paid_cost: Some(PaidCostReceipt {
+                        payer: owner,
+                        announced_source: source,
+                        ability: ability_id.clone(),
+                        declaration: CostDeclaration::default(),
+                        mana_spent: [0, 2, 0, 0, 0, 1],
+                        spent_sources: Vec::new(),
+                        default_destination: None,
+                        intrinsic_counter_prohibition: false,
+                        objects: Vec::new(),
+                        source_damage: None,
+                        source_payment: Some(PaidObjectCost {
+                            slot: CostSlotId::SOURCE,
+                            occurrence: 0,
+                            object: source,
+                            departure_event: arrival.event,
+                            tap_paid: false,
+                        }),
+                        counter: None,
+                        activation_price: None,
+                        granted_play: None,
+                    }),
+                    counter_target_snapshot: None,
+                    is_copy: false,
+                    ward_payment: None,
+                    previous_effect_result: None,
+                    action_announcement: None,
+                    trigger_context: Default::default(),
+                    trigger_source_damage: None,
+                    triggered_modes: Vec::new(),
+                    triggered_target_groups: Vec::new(),
+                    triggered_damage_shares: Vec::new(),
+                    trigger_declaration: None,
+                    trigger_occurrence: None,
+                    object: StackObject {
+                        controller: owner,
+                        kind: StackKind::ActivatedAbility,
+                        source: Some(source),
+                        program: ProgramRef {
+                            card: card_id.into(),
+                            ability: Some(ability_id),
+                        },
+                        targets: vec![],
+                    },
+                    instruction: 0,
+                    targets_checked: true,
+                    reflexive_body: Vec::new(),
+                    reflexive_paid_x: None,
+                };
+                (entry, arrival.object)
+            };
+
+        let (entry_two, arrival_two) =
+            discard_and_entry(&mut state, src_two, transmute_two_id, 1);
+        let (entry_zero, _arrival_zero) =
+            discard_and_entry(&mut state, src_zero, transmute_zero_id, 2);
+        let domain = state
+            .inspect_private_domain(owner, owner, PrivateZoneScope::Library)
+            .unwrap();
+        let operand = PrivateOperand::Library(LibrarySelection::SearchLibrary {
+            filter: LibraryCardFilter {
+                mana_value_equal_discarded_source: true,
+                ..LibraryCardFilter::default()
+            },
+            max_count: 1,
+            destination: LibrarySearchDestination::Hand,
+            reveal: true,
+        });
+        let choice_two = PrivateChoice {
+            stack: entry_two.id,
+            path: InstructionPath::flat(0).unwrap(),
+            operand: operand.clone(),
+            domain: domain.clone(),
+        };
+        assert_eq!(
+            choice_two.eligible(&state, &catalog, &entry_two).unwrap(),
+            vec![mv2_ref]
+        );
+        // CR 701.19b / 702.53a: restricted search may fail to find.
+        assert_eq!(
+            choice_two.operand.bounds(1),
+            ChoiceBounds {
+                minimum: 0,
+                maximum: 1,
+                ordered: false,
+            }
+        );
+
+        let choice_zero = PrivateChoice {
+            stack: entry_zero.id,
+            path: InstructionPath::flat(0).unwrap(),
+            operand,
+            domain,
+        };
+        assert_eq!(
+            choice_zero.eligible(&state, &catalog, &entry_zero).unwrap(),
+            vec![land_ref]
+        );
+
+        // CR 701.9c: face-down arrival without revelation to all seats yields undefined MV.
+        state.object_mut(arrival_two).unwrap().face_down = true;
+        state.object_mut(arrival_two).unwrap().revealed_to.clear();
+        assert!(
+            choice_two
+                .eligible(&state, &catalog, &entry_two)
+                .unwrap()
+                .is_empty()
+        );
+
+        // Revealed to all in-game seats restores the discarded MV.
+        state.object_mut(arrival_two).unwrap().revealed_to.insert(owner);
+        state
+            .object_mut(arrival_two)
+            .unwrap()
+            .revealed_to
+            .insert(opponent);
+        assert_eq!(
+            choice_two.eligible(&state, &catalog, &entry_two).unwrap(),
+            vec![mv2_ref]
+        );
+
+        // Missing paid_cost fails closed.
+        let mut missing_receipt = entry_two.clone();
+        missing_receipt.paid_cost = None;
+        assert!(
+            choice_two
+                .eligible(&state, &catalog, &missing_receipt)
+                .is_err()
+        );
     }
 
     #[test]
@@ -4422,5 +4981,246 @@ mod tests {
             domain: empty_domain,
         };
         assert!(!empty_choice.has_nonempty_variable_window());
+    }
+
+    #[test]
+    fn apnap_fraction_of_subject_rounds_per_seat_and_skips_zero() {
+        use crate::game::artifacts::quantity::RoundingMode;
+        use crate::game::artifacts::{
+            AbilityDefinition, AbilityKind, CardProvenance, ManaColor, ManaCost,
+            fixture_catalog_v6_with_tokens,
+        };
+        use crate::game::scheduler::{ProgramRef, StackKind, StackObject};
+        use crate::game::state::{Fixture, FixtureCard, FixturePlayer, GameConfig};
+
+        let pin = "1".repeat(64);
+        let spell_id = "00000000-0000-0000-0000-000000000a01";
+        let creature_id = "00000000-0000-0000-0000-000000000a02";
+        let selection_down = ApnapSelection {
+            players: RecipientRef::AllPlayers,
+            zone: ApnapZone::Battlefield,
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                types_all: vec![CardType::Creature],
+                ..ObjectPredicate::default()
+            },
+            count: 1,
+            count_expr: Some(AmountExpr::FractionOfSubject {
+                divisor: 2,
+                rounding: RoundingMode::Down,
+            }),
+            minimum: None,
+            hidden: false,
+            action: ApnapAction::Sacrifice,
+        };
+        let selection_up = ApnapSelection {
+            count_expr: Some(AmountExpr::FractionOfSubject {
+                divisor: 2,
+                rounding: RoundingMode::Up,
+            }),
+            ..selection_down.clone()
+        };
+        let spell_def = CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
+            snow: false,
+            world: false,
+            id: spell_id.into(),
+            name: "Half Sac".into(),
+            card_types: vec![CardType::Sorcery],
+            legendary: false,
+            basic: false,
+            token: false,
+            subtypes: vec![],
+            power: None,
+            toughness: None,
+            keywords: vec![],
+            colors: vec![ManaColor::Black],
+            color_identity: vec![ManaColor::Black],
+            mana_cost: Some(ManaCost {
+                generic: 1,
+                colored: [0; 6],
+            }),
+            aura_enchant: None,
+            abilities: vec![AbilityDefinition {
+                id: format!("{spell_id}:spell"),
+                kind: AbilityKind::Spell,
+                targets: vec![],
+                instructions: vec![Operation::ChooseCardsApnap {
+                    selection: selection_down.clone(),
+                }],
+                costs: None,
+                modes: vec![],
+                mode_count: None,
+                min_modes: None,
+                max_modes: None,
+                allow_repeat_modes: false,
+                target_groups: vec![],
+            }],
+            source: CardProvenance {
+                oracle_source_hash: pin.clone(),
+                rulings_source_hash: pin.clone(),
+                card_program_fingerprint: pin.clone(),
+                commander_legal: true,
+            },
+            saga_final_chapter: None,
+        };
+        let creature_def = CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
+            snow: false,
+            world: false,
+            id: creature_id.into(),
+            name: "Bear".into(),
+            card_types: vec![CardType::Creature],
+            legendary: false,
+            basic: false,
+            token: false,
+            subtypes: vec![],
+            power: Some(2),
+            toughness: Some(2),
+            keywords: vec![],
+            colors: vec![ManaColor::Green],
+            color_identity: vec![ManaColor::Green],
+            mana_cost: Some(ManaCost {
+                generic: 2,
+                colored: [0; 6],
+            }),
+            aura_enchant: None,
+            abilities: vec![crate::game::artifacts::fixture_ability(
+                format!("{creature_id}:spell"),
+                AbilityKind::Spell,
+                vec![],
+                vec![],
+            )],
+            source: CardProvenance {
+                oracle_source_hash: pin.clone(),
+                rulings_source_hash: pin.clone(),
+                card_program_fingerprint: pin,
+                commander_legal: true,
+            },
+            saga_final_chapter: None,
+        };
+        let catalog = fixture_catalog_v6_with_tokens(vec![spell_def, creature_def], vec![]).unwrap();
+        let state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "w8-apnap-fraction".into(),
+                seed: 17,
+                first_player: SeatId(0),
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer {
+                        label: "Alice".into(),
+                        life: 40,
+                    },
+                    FixturePlayer {
+                        label: "Bob".into(),
+                        life: 40,
+                    },
+                ],
+                cards: vec![
+                    FixtureCard {
+                        definition: creature_id.into(),
+                        owner: SeatId(0),
+                        controller: SeatId(0),
+                        zone: Zone::Battlefield,
+                        tapped: false,
+                        commander: false,
+                    },
+                    FixtureCard {
+                        definition: creature_id.into(),
+                        owner: SeatId(1),
+                        controller: SeatId(1),
+                        zone: Zone::Battlefield,
+                        tapped: false,
+                        commander: false,
+                    },
+                    FixtureCard {
+                        definition: creature_id.into(),
+                        owner: SeatId(1),
+                        controller: SeatId(1),
+                        zone: Zone::Battlefield,
+                        tapped: false,
+                        commander: false,
+                    },
+                    FixtureCard {
+                        definition: creature_id.into(),
+                        owner: SeatId(1),
+                        controller: SeatId(1),
+                        zone: Zone::Battlefield,
+                        tapped: false,
+                        commander: false,
+                    },
+                ],
+            },
+        )
+        .unwrap();
+        let entry = StackEntry {
+            id: StackId(1),
+            note: None,
+            public_announcement: None,
+            paid_cost: None,
+            counter_target_snapshot: None,
+            is_copy: false,
+            ward_payment: None,
+            previous_effect_result: None,
+            action_announcement: None,
+            trigger_context: Default::default(),
+            trigger_source_damage: None,
+            triggered_modes: Vec::new(),
+            triggered_target_groups: Vec::new(),
+            triggered_damage_shares: Vec::new(),
+            trigger_declaration: None,
+            trigger_occurrence: None,
+            object: StackObject {
+                controller: SeatId(0),
+                kind: StackKind::Spell,
+                source: None,
+                program: ProgramRef {
+                    card: spell_id.into(),
+                    ability: Some(format!("{spell_id}:spell")),
+                },
+                targets: Vec::new(),
+            },
+            instruction: 0,
+            targets_checked: true,
+            reflexive_body: Vec::new(),
+            reflexive_paid_x: None,
+        };
+
+        for (eligible_len, expected_up, expected_down) in [
+            (0usize, 0usize, 0usize),
+            (1, 1, 0),
+            (2, 1, 1),
+            (3, 2, 1),
+            (4, 2, 2),
+            (5, 3, 2),
+        ] {
+            assert_eq!(
+                resolve_apnap_count_for(&state, &catalog, &entry, &selection_up, eligible_len)
+                    .unwrap(),
+                expected_up
+            );
+            assert_eq!(
+                resolve_apnap_count_for(&state, &catalog, &entry, &selection_down, eligible_len)
+                    .unwrap(),
+                expected_down
+            );
+        }
+
+        // Alice has 1 creature (rounds down to 0 -> skipped); Bob has 3 (rounds down to 1).
+        match ApnapChoice::begin(&state, &catalog, &entry, InstructionPath::flat(0).unwrap())
+            .unwrap()
+        {
+            ApnapStep::AwaitingSeat(choice) => {
+                assert_eq!(choice.actor(), SeatId(1));
+                let slot = choice.slot(&state, &catalog, &entry).unwrap();
+                assert_eq!(slot.min, 1);
+                assert_eq!(slot.max, 1);
+                assert_eq!(slot.options.len(), 3);
+            }
+            _ => panic!("expected Bob to be prompted after Alice is skipped"),
+        }
     }
 }

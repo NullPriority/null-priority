@@ -462,6 +462,7 @@ impl State {
             attachment_timestamp: None,
             attachment_effect: None,
             last_activation_turn: None,
+            last_exerted_turn: None,
             activation_uses: BTreeMap::new(),
             chosen_color: None,
             chosen_creature_type: None,
@@ -947,6 +948,7 @@ impl State {
         card.transformed_timestamp = None;
         card.saga_final_chapter = None;
         card.last_activation_turn = None;
+        card.last_exerted_turn = None;
         card.activation_uses.clear();
         card.chosen_color = None;
         card.chosen_creature_type = None;
@@ -1209,6 +1211,28 @@ impl State {
         Ok(())
     }
 
+    /// CR 701.39a: Exert a phased-in battlefield permanent so it skips its
+    /// controller's next untap step and records this turn for
+    /// "if this creature hasn't been exerted this turn" checks.
+    pub(crate) fn exert_permanent(&mut self, reference: ObjectRef) -> Result<(), StateError> {
+        self.prohibit_next_untap(reference, 1)?;
+        let turn = self.turn_sequence();
+        let card = self.object_mut(reference).expect("checked permanent");
+        card.last_exerted_turn = Some(turn);
+        Ok(())
+    }
+
+    /// Returns `true` if this exact battlefield permanent incarnation was
+    /// exerted during the current turn (CR 701.39 / CR 400.7).
+    pub fn exerted_this_turn(&self, reference: ObjectRef) -> bool {
+        let Ok(card) = self.object(reference) else {
+            return false;
+        };
+        card.zone == Zone::Battlefield
+            && !card.phased_out
+            && card.last_exerted_turn == Some(self.turn_sequence())
+    }
+
     pub(crate) fn consume_next_untap_skip(
         &mut self,
         reference: ObjectRef,
@@ -1352,6 +1376,29 @@ impl State {
                 .expect("battlefield membership has no object");
             card.marked_damage = 0;
             card.deathtouch_damage = false;
+        }
+    }
+
+    /// CR 514.2 / CR 702.171b: clear all saddled designations during cleanup.
+    pub(crate) fn clear_saddled_at_cleanup(&mut self) {
+        let members = self
+            .players
+            .iter()
+            .filter_map(|player| player.zones.get(&Zone::Battlefield))
+            .flatten();
+        for id in members {
+            let current = self
+                .cards
+                .get(id)
+                .expect("battlefield membership has no object");
+            if !current.permanent_statuses.saddled {
+                continue;
+            }
+            let card = self
+                .cards
+                .get_mut(id)
+                .expect("battlefield membership has no object");
+            card.permanent_statuses.saddled = false;
         }
     }
 
@@ -1882,9 +1929,16 @@ impl State {
                     "invalid recorded activation use",
                 ));
             }
+            if card
+                .last_exerted_turn
+                .is_some_and(|turn| turn > self.turn_sequence())
+            {
+                return Err(StateError::InvalidSnapshot("invalid recorded exert turn"));
+            }
             if card.zone != Zone::Battlefield
                 && (card.tapped
                     || card.next_untap_skip_steps != 0
+                    || card.last_exerted_turn.is_some()
                     || !card.untap_locks_while_source_tapped.is_empty()
                     || card.marked_damage != 0
                     || card.deathtouch_damage

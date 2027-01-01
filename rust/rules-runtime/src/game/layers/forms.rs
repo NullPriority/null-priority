@@ -11,7 +11,7 @@ use crate::game::artifacts::continuous::{
     AttachedFormChange, QualifiedContinuousModifier, RecipientBinding,
 };
 use crate::game::artifacts::object_predicate::ObjectPredicate;
-use crate::game::artifacts::instruction::TokenCopyException;
+use crate::game::artifacts::instruction::{CounterKind, TokenCopyException};
 use crate::game::artifacts::{
     AbilityDefinition, AbilityKind, CardDefinition, CardFaceDefinition, CardLayout, CardType,
     Catalog, Keyword, ManaColor,
@@ -1165,7 +1165,9 @@ fn early_facts_inner<'a>(
                 ));
             };
             for ability in &owner.abilities {
-                if !super::modifiers::leveler_ability_active(source, owner, &ability.id) {
+                if !super::modifiers::leveler_ability_active(source, owner, &ability.id)
+                    || !super::modifiers::station_ability_active(source, owner, &ability.id)
+                {
                     continue;
                 }
                 match &ability.kind {
@@ -1243,6 +1245,41 @@ fn early_facts_inner<'a>(
                     }
                 }
             }
+        }
+    }
+    // CR 722.1: A Spacecraft/permanent with an active Station symbol carrying base P/T
+    // becomes a creature in Layer 4 while its charge counter threshold is met.
+    if !card.face_down
+        && !card.phased_out
+        && !facts.types.contains(&CardType::Creature)
+        && let Some(printed) = facts.printed
+    {
+        let charge_count = card
+            .counters
+            .get(CounterKind::Charge.name())
+            .copied()
+            .unwrap_or(0);
+        let station_animates = printed.abilities.iter().any(|ability| {
+            let check = |modifier: &QualifiedContinuousModifier| -> bool {
+                modifier
+                    .station_symbols
+                    .as_ref()
+                    .is_some_and(|symbols| symbols.eval_stats(charge_count).is_some())
+            };
+            match &ability.kind {
+                AbilityKind::QualifiedContinuous { modifier } => check(modifier),
+                AbilityKind::QualifiedContinuousGroup { modifiers } => {
+                    modifiers.iter().any(check)
+                }
+                _ => false,
+            }
+        });
+        if station_animates
+            && !facts
+                .ability_loss_at
+                .is_some_and(|loss| card.timestamp < loss)
+        {
+            apply_type_add(facts.types.to_mut(), &[CardType::Creature]);
         }
     }
     for effect in &state.continuous_effects {

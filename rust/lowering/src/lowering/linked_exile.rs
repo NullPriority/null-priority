@@ -338,6 +338,21 @@ pub(super) fn lower_linked_exile_setup(
         ));
     }
 
+    let transformed = match spec.get("transformed") {
+        None => false,
+        Some(raw) => raw.as_bool().ok_or_else(|| {
+            err("linked_exile_return spec field `transformed` must be a boolean")
+        })?,
+    };
+    let controller = req_str(spec, "controller", "linked_exile_return spec")?;
+    match controller {
+        "owner" | "actor" => {}
+        other => {
+            return Err(err(format!(
+                "linked_exile_return (phase: exile) has unsupported spec.controller `{other}`"
+            )));
+        }
+    }
     let timing = req_str(spec, "timing", "linked_exile_return spec")?;
     let (lifetime, expected_schema_version) = match timing {
         "source_departure" => (ExileLinkLifetime::ReturnOnSourceDeparture, 2),
@@ -351,6 +366,10 @@ pub(super) fn lower_linked_exile_setup(
                 3
             },
         ),
+        "immediate" if transformed => (
+            ExileLinkLifetime::LinkedSourceEffect,
+            if controller == "owner" { 16 } else { 4 },
+        ),
         "immediate" | "next_end_step" => (ExileLinkLifetime::LinkedSourceEffect, 1),
         other => {
             return Err(err(format!(
@@ -359,6 +378,16 @@ pub(super) fn lower_linked_exile_setup(
         }
     };
 
+    if transformed && timing != "immediate" {
+        return Err(err(
+            "linked_exile_return (phase: exile) with `transformed: true` requires spec.timing `immediate`",
+        ));
+    }
+    if transformed && (fading_scope.is_some() || batch_departure_scope.is_some()) {
+        return Err(err(
+            "linked_exile_return (phase: exile) with `transformed: true` cannot combine scope filters",
+        ));
+    }
     if fading_scope.is_some() && timing != "linked_ability" {
         return Err(err(
             "linked_exile_return `fading_scope` requires spec.timing `linked_ability`",
@@ -373,7 +402,12 @@ pub(super) fn lower_linked_exile_setup(
     let spec_schema_version = req_u16(spec, "schema_version", "linked_exile_return spec")?;
     if spec_schema_version != expected_schema_version {
         return Err(err(format!(
-            "linked_exile_return (phase: exile) timing `{timing}` requires spec.schema_version {expected_schema_version}, got {spec_schema_version}"
+            "linked_exile_return (phase: exile) {}timing `{timing}` requires spec.schema_version {expected_schema_version}, got {spec_schema_version}",
+            if transformed {
+                "with `transformed: true` and "
+            } else {
+                ""
+            }
         )));
     }
 
@@ -384,38 +418,17 @@ pub(super) fn lower_linked_exile_setup(
     }
     let entry_counters =
         parse_linked_entry_counters(spec, ctx.schema_version, "linked_exile_return spec")?;
+    if transformed && !entry_counters.is_empty() {
+        return Err(err(
+            "linked_exile_return (phase: exile) with `transformed: true` cannot carry entry_counters",
+        ));
+    }
     if !entry_counters.is_empty() && !matches!(timing, "immediate" | "next_end_step") {
         return Err(err(format!(
             "linked_exile_return spec with non-empty `entry_counters` is not supported for timing `{timing}`"
         )));
     }
     req_empty_array(spec, "keywords", "linked_exile_return spec")?;
-
-    if let Some(transformed) = spec.get("transformed") {
-        match transformed.as_bool() {
-            Some(false) => {}
-            Some(true) => {
-                return Err(err(
-                    "linked_exile_return (phase: exile) with `transformed: true` is not supported",
-                ));
-            }
-            None => {
-                return Err(err(
-                    "linked_exile_return spec field `transformed` must be a boolean",
-                ));
-            }
-        }
-    }
-
-    let controller = req_str(spec, "controller", "linked_exile_return spec")?;
-    match controller {
-        "owner" | "actor" => {}
-        other => {
-            return Err(err(format!(
-                "linked_exile_return (phase: exile) has unsupported spec.controller `{other}`"
-            )));
-        }
-    }
     let tapped = req_bool(spec, "tapped", "linked_exile_return spec")?;
 
     let destination = match spec.get("destination") {
@@ -443,6 +456,23 @@ pub(super) fn lower_linked_exile_setup(
         return Err(err(
             "linked_exile_return (phase: exile) returned to hand cannot enter with counters",
         ));
+    }
+    if transformed {
+        if is_spell_source {
+            return Err(err(
+                "linked_exile_return (phase: exile) with `transformed: true` requires a non-spell source ability",
+            ));
+        }
+        if tapped {
+            return Err(err(
+                "linked_exile_return (phase: exile) with `transformed: true` requires spec.tapped `false`",
+            ));
+        }
+        if destination == Some("hand") {
+            return Err(err(
+                "linked_exile_return (phase: exile) with `transformed: true` requires battlefield destination",
+            ));
+        }
     }
 
     if lifetime == ExileLinkLifetime::ReturnOnSourceDeparture {
@@ -515,6 +545,11 @@ pub(super) fn lower_linked_exile_setup(
     }
 
     let cards = req_str(map, "cards", "linked_exile_return (phase: exile)")?;
+    if transformed && cards != "$source.zone_object" {
+        return Err(err(
+            "linked_exile_return (phase: exile) with `transformed: true` requires `cards: \"$source.zone_object\"`",
+        ));
+    }
     let subject = match cards {
         "$targets" => {
             if targets.is_empty() {
@@ -1753,5 +1788,63 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn lowers_transformed_source_exile_setup_v4_and_v16() {
+        for (controller, version) in [("actor", 4), ("owner", 16)] {
+            let effect = exile_node(
+                "blink:transformed-saga",
+                "$source.zone_object",
+                json!({
+                    "controller": controller,
+                    "entry_counters": [],
+                    "keywords": [],
+                    "schema_version": version,
+                    "tapped": false,
+                    "timing": "immediate",
+                    "transformed": true,
+                }),
+            );
+            let op = lower_with(6, "saga.chapter.3", "battlefield", effect, &[]).unwrap();
+            assert_eq!(
+                op,
+                Operation::LinkedExileSetup {
+                    lifetime: ExileLinkLifetime::LinkedSourceEffect,
+                    subject: LinkedExileSubject::SourceObject,
+                }
+            );
+        }
+        let bad_cases = [
+            (
+                "$source.zone_object",
+                json!({"controller": "actor", "entry_counters": [], "keywords": [], "schema_version": 16, "tapped": false, "timing": "immediate", "transformed": true}),
+            ),
+            (
+                "$source.zone_object",
+                json!({"controller": "owner", "entry_counters": [], "keywords": [], "schema_version": 4, "tapped": false, "timing": "immediate", "transformed": true}),
+            ),
+            (
+                "$source.zone_object",
+                json!({"controller": "actor", "entry_counters": [], "keywords": [], "schema_version": 4, "tapped": true, "timing": "immediate", "transformed": true}),
+            ),
+            (
+                "$source.zone_object",
+                json!({"controller": "actor", "entry_counters": [], "keywords": [], "schema_version": 4, "tapped": false, "timing": "next_end_step", "transformed": true}),
+            ),
+            (
+                "$targets",
+                json!({"controller": "actor", "entry_counters": [], "keywords": [], "schema_version": 4, "tapped": false, "timing": "immediate", "transformed": true}),
+            ),
+        ];
+        for (cards, spec) in bad_cases {
+            let targets = if cards == "$targets" {
+                vec![TargetRequirement::Creature]
+            } else {
+                vec![]
+            };
+            let effect = exile_node("blink:bad-xform", cards, spec);
+            assert!(lower_with(6, "saga.chapter.3", "battlefield", effect, &targets).is_err());
+        }
     }
 }

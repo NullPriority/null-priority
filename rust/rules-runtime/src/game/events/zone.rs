@@ -1,5 +1,5 @@
 use super::departures::{DepartureRequests, capture_batch, record_captured};
-use super::entry_precommit::{EntryPlan, EntryResult, merge_entry_counters, prepare_entry_plan};
+use super::entry_precommit::{EntryPlan, EntryResult, merge_entry_counters, prepare_entry_plan_for_face};
 use super::occurrences::{capture_entry, capture_zone_before, publish_zone_subscriptions};
 use super::replacement_order::{
     self, Candidate, EventPath, IntrinsicRule, ReplacementClass, RuleOccurrence,
@@ -683,6 +683,7 @@ impl ZoneBasis {
         state: &State,
         catalog: &Catalog,
         proposals: &[ZoneProposal],
+        enters_transformed: &[ObjectRef],
     ) -> Result<Self, EventError> {
         let apnap = apnap_order(state);
         let mut prior = Vec::with_capacity(proposals.len());
@@ -804,7 +805,8 @@ impl ZoneBasis {
                 noncast_entry_exile.push(proposal.object);
                 continue;
             }
-            if let Some(entry) = prepare_entry_plan(state, catalog, proposal, before)? {
+            let transformed = enters_transformed.contains(&proposal.object);
+            if let Some(entry) = prepare_entry_plan_for_face(state, catalog, proposal, before, transformed)? {
                 if entry.extended {
                     entries.push(entry);
                 }
@@ -1041,6 +1043,8 @@ pub struct ZoneOptions {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub enters_tapped: Vec<ObjectRef>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub enters_transformed: Vec<ObjectRef>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub entry_counters: Vec<ConditionalEntryCounter>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub library_positions: Vec<LibraryPlacement>,
@@ -1075,6 +1079,7 @@ fn is_proposed_battlefield_entry(proposals: &[ZoneProposal], object: ObjectRef) 
 impl ZoneOptions {
     fn is_empty(&self) -> bool {
         self.enters_tapped.is_empty()
+            && self.enters_transformed.is_empty()
             && self.cause.is_none()
             && self.entry_counters.is_empty()
             && self.library_positions.is_empty()
@@ -1113,6 +1118,27 @@ impl ZoneOptions {
                 "tapped entry requires an exact proposed arrival",
             ));
         }
+        let mut transformed = BTreeSet::new();
+        if !self.enters_transformed.is_empty()
+            && (catalog.schema_version() < 6
+                || self.enters_transformed.iter().any(|object| {
+                    !transformed.insert(*object)
+                        || !is_proposed_battlefield_entry(proposals, *object)
+                        || !state.object(*object).is_ok_and(|card| {
+                            card.kind != crate::game::state::ObjectKind::Copy
+                                && !card.face_down
+                                && card.face_state() == crate::game::state::FaceState::Front
+                                && catalog.card(&card.definition).is_some_and(|def| {
+                                    def.layout == crate::game::artifacts::CardLayout::Transform
+                                        && def.secondary_face.is_some()
+                                })
+                        })
+                }))
+        {
+            return Err(EventError::Invalid(
+                "transformed entry requires a distinct proposed V6 transforming DFC arrival",
+            ));
+        }
         let mut placed = BTreeSet::new();
         for placement in &self.library_positions {
             placement.position.validate().map_err(EventError::Invalid)?;
@@ -1138,6 +1164,7 @@ pub struct ZoneDraft {
     accepted: Vec<DecisionReceipt>,
     resolved: ResolvedZoneMoves,
     kicked_entry: Option<EventId>,
+    paid_entry_copy: Option<super::PaidEntryCopyReceipt>,
 }
 
 impl ZoneDraft {
@@ -1309,6 +1336,7 @@ fn progress(
         accepted,
         resolved,
         kicked_entry: None,
+        paid_entry_copy: None,
     }))
 }
 
@@ -1328,7 +1356,7 @@ pub fn prepare_zone_with_options(
     options: ZoneOptions,
 ) -> Result<ZoneProgress, EventError> {
     options.validate(state, catalog, &proposals)?;
-    let basis = ZoneBasis::capture(state, catalog, &proposals)?;
+    let basis = ZoneBasis::capture(state, catalog, &proposals, &options.enters_transformed)?;
     progress(proposals, basis, options, Vec::new())
 }
 
@@ -1340,7 +1368,7 @@ pub fn validate_zone_continuation(
     continuation
         .options
         .validate(state, catalog, &continuation.proposals)?;
-    let basis = ZoneBasis::capture(state, catalog, &continuation.proposals)?;
+    let basis = ZoneBasis::capture(state, catalog, &continuation.proposals, &continuation.options.enters_transformed)?;
     if basis != continuation.basis {
         return Err(EventError::Invalid(
             "zone departure or entry facts changed during decision",
@@ -1389,6 +1417,7 @@ struct ZonePublication {
     observes_entry: bool,
     departing_controller: Option<SeatId>,
     kicked_entry: Option<EventId>,
+    paid_entry_copy: Option<super::PaidEntryCopyReceipt>,
     sacrificed: bool,
 }
 
@@ -1414,6 +1443,7 @@ impl ZonePublication {
             observes_entry,
             departing_controller: None,
             kicked_entry: None,
+            paid_entry_copy: None,
             sacrificed: false,
         })
     }
@@ -1508,6 +1538,7 @@ impl ZonePublication {
             details: Some(super::ZoneDetails {
                 mana_value,
                 kicked_entry: self.kicked_entry,
+                paid_entry_copy: self.paid_entry_copy,
                 commander,
                 sacrificed: self.sacrificed && public_object_zone(self.origin),
                 ..super::ZoneDetails::departure(participants, before, is_token, equipped)
@@ -1781,7 +1812,7 @@ fn commit_zone_transaction(
 ) -> Result<Vec<ZoneArrival>, EventError> {
     #[cfg(feature = "native-profile")]
     let _profile = crate::game::profile::scope("events.zone_commit");
-    if ZoneBasis::capture(state, catalog, &draft.proposals)? != draft.basis {
+    if ZoneBasis::capture(state, catalog, &draft.proposals, &draft.options.enters_transformed)? != draft.basis {
         return Err(EventError::Invalid("zone draft is stale"));
     }
     if let Some((enchant, prepared)) = attachment {
@@ -1837,7 +1868,8 @@ fn commit_zone_transaction(
             destination,
             ..movement.proposal
         };
-        let plan = prepare_entry_plan(state, catalog, &proposal, before)?;
+        let enters_transformed = draft.options.enters_transformed.contains(&proposal.object);
+        let plan = prepare_entry_plan_for_face(state, catalog, &proposal, before, enters_transformed)?;
         let keyword_counter = plan.as_ref().and_then(EntryPlan::keyword_counter);
         let result = if let Some(plan) = &plan {
             plan.result(draft.accepted.iter().filter_map(|receipt| {
@@ -1857,6 +1889,7 @@ fn commit_zone_transaction(
             true,
         )?;
         publication.kicked_entry = draft.kicked_entry;
+        publication.paid_entry_copy = draft.paid_entry_copy.clone();
         publication.sacrificed = matches!(
             requests.get(&before.object).map(|(cause, _)| cause),
             Some(
@@ -1985,6 +2018,9 @@ fn commit_zone_transaction(
     for ((&object, (_, entry, keyword_counter)), movement) in
         arrived.iter().zip(&entries).zip(draft.resolved.movements())
     {
+        if draft.options.enters_transformed.contains(&movement.reference()) {
+            state.install_transformed_entry(catalog, object)?;
+        }
         if entry.tapped
             || entry_requirement == super::EntryRequirement::Tapped
             || draft.options.enters_tapped.contains(&movement.reference())
@@ -2446,6 +2482,67 @@ pub(crate) fn commit_stack_spell_zone(
                 ));
             }
             draft.kicked_entry = Some(cast);
+        }
+        if catalog.schema_version() >= 6
+            && movement.destination() == Zone::Battlefield
+            && let Some(paid) = entry.paid_cost.as_ref()
+            && let Some(card) = state
+                .object(movement.reference())
+                .ok()
+                .and_then(|obj| catalog.card(&obj.definition))
+            && let Some(spell_ability) = card.abilities.iter().find(|ability| {
+                ability.id == paid.ability
+                    && matches!(
+                        ability.kind,
+                        crate::game::artifacts::AbilityKind::Spell
+                            | crate::game::artifacts::AbilityKind::OverloadedSpell { .. }
+                    )
+            })
+            && let Some(cost) = spell_ability.costs.as_ref()
+            && let Some(pec) = cost.paid_entry_copy.as_ref()
+        {
+            let cast = entry
+                .action_announcement
+                .ok_or(EventError::Invalid("paid entry copy lacks its cast receipt"))?;
+            if paid.payer != entry.object.controller
+                || paid.announced_source.id != movement.reference().id
+                || paid.announced_source.incarnation.checked_add(1)
+                    != Some(movement.reference().incarnation)
+                || entry.object.program.ability.as_deref() != Some(paid.ability.as_str())
+                || !matches!(
+                    super::event_at(state, cast).map(|row| &row.kind),
+                    Some(EventKind::SpellCast {
+                        seat,
+                        source,
+                        ability,
+                        spent,
+                        addons,
+                        ..
+                    }) if *seat == paid.payer
+                        && *source == movement.reference()
+                        && ability == &paid.ability
+                        && *spent == paid.mana_spent
+                        && addons == &paid.declaration.addons
+                )
+            {
+                return Err(EventError::Invalid(
+                    "paid entry copy differs from its exact paid cast",
+                ));
+            }
+            let count = paid
+                .checked_addon_count(Some(cost), pec.slot)
+                .map_err(EventError::Dependency)?;
+            if pec.keyword.max_repetitions().is_some_and(|max| count > max) {
+                return Err(EventError::Invalid(
+                    "paid entry copy count exceeds keyword limit",
+                ));
+            }
+            if count > 0 {
+                draft.paid_entry_copy = Some(super::PaidEntryCopyReceipt {
+                    instance_id: pec.instance_id.clone(),
+                    count,
+                });
+            }
         }
     }
     commit_zone_change(state, catalog, draft)

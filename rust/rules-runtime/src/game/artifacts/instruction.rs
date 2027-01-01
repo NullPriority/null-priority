@@ -1173,6 +1173,30 @@ impl ExtraCombatPlan {
     }
 }
 
+/// Spell filter scope for a CR 603.7 same-turn cast-watcher delayed trigger.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NextCastSpellScope {
+    InstantOrSorcery,
+    Lesson,
+    Any,
+}
+
+impl NextCastSpellScope {
+    pub fn matches_facts(self, facts: &crate::game::layers::CharacteristicFacts) -> bool {
+        match self {
+            Self::InstantOrSorcery => {
+                facts.has_type(CardType::Instant) || facts.has_type(CardType::Sorcery)
+            }
+            Self::Lesson => facts
+                .subtypes
+                .iter()
+                .any(|subtype| subtype.eq_ignore_ascii_case("lesson")),
+            Self::Any => true,
+        }
+    }
+}
+
 /// Timing window for `Operation::ScheduleDelayedTrigger`.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -1180,6 +1204,11 @@ pub enum DelayedScheduleTiming {
     NextAnyUpkeep,
     EndOfCombat,
     NextEndStep,
+    SameTurnNextSpellCast {
+        scope: NextCastSpellScope,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        maximum_mana_value: Option<u32>,
+    },
 }
 
 /// Event or source binding for the exact `ObjectRef` incarnation captured in
@@ -2081,6 +2110,8 @@ pub enum Operation {
         delayed_next_end_step: bool,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         entry_counters: Vec<LinkedEntryCounter>,
+        #[serde(default, skip_serializing_if = "is_false")]
+        transformed: bool,
     },
     Transform {
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2126,6 +2157,7 @@ pub enum Operation {
     Renown {
         amount: u32,
     },
+    BecomeSaddled,
     AddCountersAmount {
         target: u8,
         kind: CounterKind,
@@ -2265,6 +2297,9 @@ pub enum Operation {
     ChooseCardsApnap {
         selection: ApnapSelection,
     },
+    CommittedSacrifice {
+        spec: super::private_selection::CommittedSacrificeSpec,
+    },
     ShuffleTargetIntoOwnerLibrary {
         target: u8,
     },
@@ -2316,6 +2351,8 @@ pub enum Operation {
         toughness: AmountExpr,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         keywords: Vec<Keyword>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        up_to: Option<u32>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         condition: Option<ObjectPredicate>,
     },
@@ -2946,6 +2983,25 @@ pub enum Operation {
     },
     /// Exile cards that died as part of the triggering event.
     ExileDeathArrivals,
+    /// Exile the triggering death arrival(s) matching the subscribed subject
+    /// if still in the graveyard with matching CR 400.7 incarnation; if at least
+    /// one card is actually exiled, return the announced graveyard `target` to
+    /// its owner's hand (checking incarnation + graveyard zone; e.g. Greenwarden of Murasa).
+    ExileDeathArrivalsThenReturnTargetToHand {
+        target: u8,
+    },
+    /// Move the announced battlefield permanent `target` into its owner's
+    /// library (checking incarnation + battlefield zone), shuffle that library,
+    /// and have that owner discover its last-known mana value (CR 701.20a, CR 701.55a;
+    /// e.g. Zoyowa's Justice).
+    ShuffleTargetIntoLibraryThenOwnerDiscovers {
+        target: u8,
+    },
+    /// Reanimate all surviving announced graveyard creature/planeswalker targets
+    /// under the resolving controller's control after the resolving spell deals
+    /// damage to that controller equal to their total mana value (CR 608.2b/c/h;
+    /// e.g. Command the Dreadhorde).
+    ReanimateGraveyardTargetsWithSelfDamage,
     /// Exile a discarded card and permit playing it for `duration`.
     ExileDiscardedCardForPlay {
         duration: crate::game::artifacts::library::ImpulseDuration,
@@ -3161,6 +3217,13 @@ pub enum Operation {
     Discover {
         amount: AmountExpr,
     },
+    /// Put a commander you own from your command zone into your hand
+    /// (e.g. Command Beacon, Road of Return mode 2).
+    ReturnOwnCommanderToHand,
+    /// Draw X cards and lose X life, where X is the mana value of a
+    /// commander you own on the battlefield or in the command zone
+    /// (e.g. Stinging Study).
+    DrawAndLoseLifeByOwnedCommanderManaValue,
 }
 
 /// Destination zone for `Operation::ChooseGraveyardCardToZone`.
@@ -3561,7 +3624,7 @@ impl Operation {
                 validate_positive_u32(*count, "counter count must be positive")
                     .map_err(invalid_artifact)
             }
-            Self::Monstrosity { .. } => Ok(()),
+            Self::Monstrosity { .. } | Self::BecomeSaddled => Ok(()),
             Self::Renown { amount } => {
                 validate_positive_u32(*amount, "renown amount must be positive")
                     .map_err(invalid_artifact)
@@ -3619,6 +3682,7 @@ impl Operation {
                 tapped,
                 delayed_next_end_step,
                 entry_counters,
+                transformed,
             } => {
                 if *tapped && *destination == LinkedReturnDestination::Hand {
                     return Err(invalid_artifact(
@@ -3637,6 +3701,33 @@ impl Operation {
                     return Err(invalid_artifact(
                         "linked exile returned to hand cannot enter with counters",
                     ));
+                }
+                if *transformed {
+                    if *destination == LinkedReturnDestination::Hand {
+                        return Err(invalid_artifact(
+                            "linked exile returned to hand cannot enter transformed",
+                        ));
+                    }
+                    if *lifetime == ExileLinkLifetime::ReturnOnSourceDeparture {
+                        return Err(invalid_artifact(
+                            "transformed linked exile return requires linked-source-effect lifetime",
+                        ));
+                    }
+                    if *delayed_next_end_step {
+                        return Err(invalid_artifact(
+                            "transformed linked exile return requires immediate timing",
+                        ));
+                    }
+                    if *tapped {
+                        return Err(invalid_artifact(
+                            "transformed linked exile return cannot enter tapped",
+                        ));
+                    }
+                    if !entry_counters.is_empty() {
+                        return Err(invalid_artifact(
+                            "transformed linked exile return cannot carry entry counters",
+                        ));
+                    }
                 }
                 let mut seen = BTreeSet::new();
                 for counter in entry_counters {
@@ -3803,6 +3894,7 @@ impl Operation {
             Self::Library { instruction } => instruction.clone().validate(),
             Self::SelectFromHand { instruction } => instruction.validate(),
             Self::ChooseCardsApnap { selection } => selection.validate(),
+            Self::CommittedSacrifice { spec } => spec.validate(),
             Self::RevealLibraryTopFor { recipient }
             | Self::ExtraTurn { recipient }
             | Self::SkipNextTurn { recipient } => recipient.validate(),
@@ -3847,6 +3939,7 @@ impl Operation {
                 power,
                 toughness,
                 keywords,
+                up_to,
                 condition,
                 ..
             } => {
@@ -3854,6 +3947,13 @@ impl Operation {
                 toughness.validate()?;
                 if !crate::game::layers::keywords_unique(keywords) {
                     return Err(invalid_artifact("duplicate keyword in dynamic target modifier"));
+                }
+                if let Some(limit) = up_to {
+                    if *limit != 1 {
+                        return Err(invalid_artifact(
+                            "modify_target_dynamic up_to must be 1",
+                        ));
+                    }
                 }
                 if let Some(predicate) = condition {
                     predicate.validate()?;
@@ -4587,6 +4687,8 @@ impl Operation {
                 ColoredHandFollowup::ModifyTargetStatsUntilEndOfTurn { .. } => Ok(()),
             },
             Self::Discover { amount } => amount.validate(),
+            Self::ReturnOwnCommanderToHand
+            | Self::DrawAndLoseLifeByOwnedCommanderManaValue => Ok(()),
             Self::KinshipReveal { followup } => {
                 if followup.is_empty() || followup.len() > 3 {
                     return Err(invalid_artifact(
@@ -4654,6 +4756,9 @@ impl Operation {
             | Self::PhaseOutSource
             | Self::ApplyDelayedReferredObject { .. }
             | Self::ExileDeathArrivals
+            | Self::ExileDeathArrivalsThenReturnTargetToHand { .. }
+            | Self::ShuffleTargetIntoLibraryThenOwnerDiscovers { .. }
+            | Self::ReanimateGraveyardTargetsWithSelfDamage
             | Self::ExileDiscardedCardForPlay { .. }
             | Self::AttachTargetToEntry { .. }
             | Self::AttachSourceToEntry
@@ -5394,6 +5499,7 @@ impl Operation {
             | Self::CreateTokenFightOpponents { .. }
             | Self::CreateTokenCopy { .. }
             | Self::ChooseCardsApnap { .. }
+            | Self::CommittedSacrifice { .. }
             | Self::OfferOptionalManaPayment { .. }
             | Self::ReturnToHandTargets { .. }
             | Self::ReanimateTargets { .. }
@@ -5476,6 +5582,7 @@ impl Operation {
             | Self::InvestigateSequential { .. }
             | Self::Monstrosity { .. }
             | Self::Renown { .. }
+            | Self::BecomeSaddled
             | Self::CopyStackItem { .. }
             | Self::PhaseOutPermanent { .. }
             | Self::Goad { .. }
@@ -5486,6 +5593,8 @@ impl Operation {
             | Self::KinshipReveal { .. }
             | Self::RevealColoredHandThenEffect { .. }
             | Self::Discover { .. }
+            | Self::ReturnOwnCommanderToHand
+            | Self::DrawAndLoseLifeByOwnedCommanderManaValue
             | Self::OfferModularCounterTransfer { .. }
             | Self::OfferGraftCounterMovement
             | Self::ChooseMyriadTokenDestinations
@@ -5521,6 +5630,9 @@ impl Operation {
             | Self::ApplyDelayedReferredObject { .. }
             | Self::MoveEventCardToOwnerZone { .. }
             | Self::ExileDeathArrivals
+            | Self::ExileDeathArrivalsThenReturnTargetToHand { .. }
+            | Self::ShuffleTargetIntoLibraryThenOwnerDiscovers { .. }
+            | Self::ReanimateGraveyardTargetsWithSelfDamage
             | Self::ExileDiscardedCardForPlay { .. }
             | Self::CastTargetedGraveyardSpell { .. }
             | Self::ExileTopAndChooseForPlay { .. }
@@ -5793,7 +5905,12 @@ impl Operation {
             | Self::OfferModularCounterTransfer { target }
             | Self::AttachTargetToEntry { target }
             | Self::AttachEntryToTarget { target }
-            | Self::DamageWithDeathExile { target, .. } => Some(usize::from(*target)),
+            | Self::DamageWithDeathExile { target, .. }
+            | Self::ExileDeathArrivalsThenReturnTargetToHand { target }
+            | Self::Earthbend { target, .. }
+            | Self::ShuffleTargetIntoLibraryThenOwnerDiscovers { target } => {
+                Some(usize::from(*target))
+            }
             Self::ModifyTargetBoundSelection { selector, .. } => match selector {
                 TargetBoundSelection::SameNameAsTarget { target, .. }
                 | TargetBoundSelection::ControlledByTargetPlayer { target, .. } => {
@@ -5801,6 +5918,7 @@ impl Operation {
                 }
             },
             Self::SearchTargetNamedLibrary { slot, .. } => Some(usize::from(*slot)),
+            Self::CommittedSacrifice { spec } => spec.followup.damage_target_slot(),
             Self::CopyStackItem {
                 source: StackCopySource::Target { slot },
                 ..
@@ -6647,15 +6765,90 @@ mod tests {
             tapped: false,
             delayed_next_end_step: false,
             entry_counters: Vec::new(),
+            transformed: false,
         };
         assert!(linked_return.requires_v6());
         assert!(linked_return.validate().is_ok());
+        assert!(Operation::ReturnLinkedExiled {
+            lifetime: ExileLinkLifetime::LinkedSourceEffect,
+            destination: LinkedReturnDestination::BattlefieldController,
+            tapped: false,
+            delayed_next_end_step: false,
+            entry_counters: Vec::new(),
+            transformed: true,
+        }
+        .validate()
+        .is_ok());
+        assert!(Operation::ReturnLinkedExiled {
+            lifetime: ExileLinkLifetime::LinkedSourceEffect,
+            destination: LinkedReturnDestination::BattlefieldOwner,
+            tapped: false,
+            delayed_next_end_step: false,
+            entry_counters: Vec::new(),
+            transformed: true,
+        }
+        .validate()
+        .is_ok());
+        assert!(Operation::ReturnLinkedExiled {
+            lifetime: ExileLinkLifetime::LinkedSourceEffect,
+            destination: LinkedReturnDestination::Hand,
+            tapped: false,
+            delayed_next_end_step: false,
+            entry_counters: Vec::new(),
+            transformed: true,
+        }
+        .validate()
+        .is_err());
+        assert!(Operation::ReturnLinkedExiled {
+            lifetime: ExileLinkLifetime::ReturnOnSourceDeparture,
+            destination: LinkedReturnDestination::BattlefieldOwner,
+            tapped: false,
+            delayed_next_end_step: false,
+            entry_counters: Vec::new(),
+            transformed: true,
+        }
+        .validate()
+        .is_err());
+        assert!(Operation::ReturnLinkedExiled {
+            lifetime: ExileLinkLifetime::LinkedSourceEffect,
+            destination: LinkedReturnDestination::BattlefieldController,
+            tapped: true,
+            delayed_next_end_step: false,
+            entry_counters: Vec::new(),
+            transformed: true,
+        }
+        .validate()
+        .is_err());
+        assert!(Operation::ReturnLinkedExiled {
+            lifetime: ExileLinkLifetime::LinkedSourceEffect,
+            destination: LinkedReturnDestination::BattlefieldController,
+            tapped: false,
+            delayed_next_end_step: true,
+            entry_counters: Vec::new(),
+            transformed: true,
+        }
+        .validate()
+        .is_err());
+        assert!(Operation::ReturnLinkedExiled {
+            lifetime: ExileLinkLifetime::LinkedSourceEffect,
+            destination: LinkedReturnDestination::BattlefieldController,
+            tapped: false,
+            delayed_next_end_step: false,
+            entry_counters: vec![LinkedEntryCounter {
+                kind: CounterKind::PlusOnePlusOne,
+                count: 1,
+            }],
+            transformed: true,
+        }
+        .validate()
+        .is_err());
         assert!(Operation::ReturnLinkedExiled {
             lifetime: ExileLinkLifetime::LinkedSourceEffect,
             destination: LinkedReturnDestination::Hand,
             tapped: true,
             delayed_next_end_step: false,
             entry_counters: Vec::new(),
+            transformed: false,
         }
         .validate()
         .is_err());
@@ -6665,6 +6858,7 @@ mod tests {
             tapped: false,
             delayed_next_end_step: true,
             entry_counters: Vec::new(),
+            transformed: false,
         }
         .validate()
         .is_err());
@@ -6674,6 +6868,7 @@ mod tests {
             tapped: false,
             delayed_next_end_step: true,
             entry_counters: Vec::new(),
+            transformed: false,
         }
         .validate()
         .is_err());
@@ -6686,6 +6881,7 @@ mod tests {
                 kind: CounterKind::PlusOnePlusOne,
                 count: 1,
             }],
+            transformed: false,
         }
         .validate()
         .is_ok());
@@ -6698,6 +6894,7 @@ mod tests {
                 kind: CounterKind::PlusOnePlusOne,
                 count: 1,
             }],
+            transformed: false,
         }
         .validate()
         .is_err());
@@ -6716,6 +6913,7 @@ mod tests {
                     count: 2,
                 },
             ],
+            transformed: false,
         }
         .validate()
         .is_err());
@@ -6728,6 +6926,7 @@ mod tests {
                 kind: CounterKind::Keyword(CounterKeyword::Flying),
                 count: 0,
             }],
+            transformed: false,
         }
         .validate()
         .is_err());
@@ -7628,6 +7827,7 @@ mod tests {
             (Operation::EncoreTokens, "encore_tokens"),
             (Operation::Extort, "extort"),
             (Operation::PrepareSource, "prepare_source"),
+            (Operation::BecomeSaddled, "become_saddled"),
         ] {
             assert!(op.requires_v6());
             assert_eq!(op.target_slot(), None);

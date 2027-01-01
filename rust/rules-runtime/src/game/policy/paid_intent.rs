@@ -660,7 +660,7 @@ impl<Query: FnMut(&PaymentQuoteRequest) -> Result<PaymentQuote, Error>> QuoteWal
                     .collect();
                 distinct_prefixes(&choices, usize::from(slot.min))
             }
-            "crew_tap" if choices::is_cost_object(slot) => {
+            "crew_tap" | "saddle_tap" if choices::is_cost_object(slot) => {
                 let mut options = slot.options.clone();
                 options.sort_by_key(|value| match value {
                     ChoiceValue::CostObject { object } => {

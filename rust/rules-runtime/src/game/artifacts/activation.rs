@@ -941,6 +941,30 @@ impl ActivationSpec {
                 "station activation requires a battlefield sorcery stack ability without tap, sacrifice, exile, mana, loyalty or crew cost",
             );
         }
+        if self.requirements.saddle_threshold.is_some()
+            && (version < 6
+                || self.access != ActivationAccess::BattlefieldController
+                || self.timing != ActivationTiming::Sorcery
+                || self.result != ActivationResult::Stack
+                || self.cost.reserves_source()
+                || self.cost.costs_mana()
+                || self.cost.has_non_mana_payment()
+                || self.spend_restriction.is_some()
+                || self.requirements.condition.is_some()
+                || self.requirements.source_counter.is_some()
+                || self.requirements.has_limits()
+                || !self.requirements.price_options.is_empty()
+                || self.requirements.attachment.is_some()
+                || self.requirements.mana_self_damage.is_some()
+                || self.requirements.skip_actor_untap
+                || self.requirements.class_level_equals.is_some()
+                || self.requirements.local_mana_adjustment.is_some()
+                || self.requirements.forecast)
+        {
+            return Err(
+                "saddle activation requires a schema-v6 battlefield sorcery stack ability with no auxiliary costs or requirements",
+            );
+        }
         if self.access != ActivationAccess::BattlefieldController {
             self.validate_zone_access(supplemental)?;
             if !matches!(
@@ -952,7 +976,8 @@ impl ActivationSpec {
         }
         let mana_supplemental_ok = supplemental.is_some_and(|cost| self.mana_supplemental_ok(cost));
         if supplemental.is_some_and(|cost| {
-            (cost.objects.is_empty() && cost.x_units == 0) || cost.kicker.is_some()
+            (cost.objects.is_empty() && cost.x_units == 0 && cost.random_discard == 0)
+                || cost.kicker.is_some()
         }) || !matches!(self.result, ActivationResult::Stack)
             && ((supplemental.is_some() && !mana_supplemental_ok)
                 || (!self.requirements.is_empty()

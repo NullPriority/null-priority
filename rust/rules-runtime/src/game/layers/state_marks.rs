@@ -17,6 +17,8 @@ pub struct PermanentStatuses {
     pub class_level: Option<u8>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub unearthed: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub saddled: bool,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -26,6 +28,7 @@ pub enum PermanentStatusChange {
     Harness,
     SetClassLevel { expected: Option<u8>, level: u8 },
     Unearth,
+    BecomeSaddled,
 }
 
 impl PermanentStatuses {
@@ -58,6 +61,7 @@ impl PermanentStatuses {
                 next.class_level = Some(level);
             }
             PermanentStatusChange::Unearth => next.unearthed = true,
+            PermanentStatusChange::BecomeSaddled => next.saddled = true,
         }
         Ok(next)
     }
@@ -81,5 +85,20 @@ mod tests {
         assert_eq!(serde_json::from_slice::<PermanentStatuses>(&saved).unwrap(), marked);
         assert_eq!(printed.monstrous_value, None);
         assert!(marked.applying(PermanentStatusChange::SetClassLevel { expected: Some(1), level: 2 }).is_err());
+    }
+
+    #[test]
+    fn saddled_designation_defaults_false_and_roundtrips_serde() {
+        let printed = PermanentStatuses::default();
+        assert!(!printed.saddled);
+        assert!(printed.is_empty());
+        let printed_json = serde_json::to_string(&printed).unwrap();
+        assert!(!printed_json.contains("saddled"));
+
+        let saddled = printed.applying(PermanentStatusChange::BecomeSaddled).unwrap();
+        assert!(saddled.saddled);
+        assert!(!saddled.is_empty());
+        let saved = serde_json::to_vec(&saddled).unwrap();
+        assert_eq!(serde_json::from_slice::<PermanentStatuses>(&saved).unwrap(), saddled);
     }
 }

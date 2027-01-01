@@ -514,11 +514,16 @@ pub(crate) fn is_controller_graveyard_has_instant_and_sorcery_fact(fact: &str) -
 
 
 pub(crate) fn lower_own_commander_return(
-    _ctx: &LoweringContext<'_>,
+    ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
+    if ctx.schema_version < 6 {
+        return Err(err(
+            "`choose_objects` (`own_commander_return`) requires schema version 6+",
+        ));
+    }
     require_exact_keys(
         map,
         &["op", "own_commander_return", "player"],
@@ -539,10 +544,54 @@ pub(crate) fn lower_own_commander_return(
         .and_then(Value::as_object)
         .ok_or_else(|| err("`own_commander_return` must be an object"))?;
     require_exact_keys(marker, &["schema_version"], "own_commander_return")?;
-    require_u16_eq(marker, "schema_version", 1, "own_commander_return")?;
-    Err(err(
-        "`choose_objects` (`own_commander_return`) requires missing native artifact variant `Operation::ReturnOwnCommanderToHand`",
-    ))
+    let version = marker
+        .get("schema_version")
+        .and_then(Value::as_u64)
+        .ok_or_else(|| err("`own_commander_return` requires integer field `schema_version`"))?;
+    match version {
+        1 => Ok(Operation::ReturnOwnCommanderToHand),
+        2 => Err(err(
+            "`choose_objects` (`own_commander_return` v2) requires unimplemented runtime variant `Operation::PutOwnCommanderOntoBattlefieldDelayedReturn`",
+        )),
+        other => Err(err(format!(
+            "`own_commander_return` requires `schema_version` 1 (got {other})"
+        ))),
+    }
+}
+
+pub(crate) fn lower_owned_commander_mana_value(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    _derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    if ctx.schema_version < 6 {
+        return Err(err(
+            "`choose_objects` (`owned_commander_mana_value`) requires schema version 6+",
+        ));
+    }
+    require_exact_keys(
+        map,
+        &["op", "owned_commander_mana_value", "player"],
+        "choose_objects.owned_commander_mana_value",
+    )?;
+    if !targets.is_empty() {
+        return Err(err(
+            "`choose_objects` (`owned_commander_mana_value`) must be untargeted",
+        ));
+    }
+    if require_str(map, "player", "choose_objects.owned_commander_mana_value")? != "$controller" {
+        return Err(err(
+            "`choose_objects` (`owned_commander_mana_value`) requires `player: \"$controller\"`",
+        ));
+    }
+    require_u16_eq(
+        map,
+        "owned_commander_mana_value",
+        1,
+        "choose_objects.owned_commander_mana_value",
+    )?;
+    Ok(Operation::DrawAndLoseLifeByOwnedCommanderManaValue)
 }
 
 // ---------------------------------------------------------------------------
@@ -958,9 +1007,45 @@ mod tests {
             "own_commander_return": { "schema_version": 1 },
             "player": "$controller"
         });
-        let err =
-            lower_own_commander_return(&gy_ctx, as_map(&cmd_ret), &[], &mut derivs).unwrap_err();
-        assert!(err.message.contains("ReturnOwnCommanderToHand"));
+        assert_eq!(
+            lower_own_commander_return(&gy_ctx, as_map(&cmd_ret), &[], &mut derivs).unwrap(),
+            Operation::ReturnOwnCommanderToHand,
+        );
+        let cmd_ret_v2 = json!({
+            "op": "choose_objects",
+            "own_commander_return": { "schema_version": 2 },
+            "player": "$controller"
+        });
+        let err = lower_own_commander_return(&gy_ctx, as_map(&cmd_ret_v2), &[], &mut derivs)
+            .unwrap_err();
+        assert!(err.message.contains("PutOwnCommanderOntoBattlefieldDelayedReturn"));
+        assert!(
+            lower_own_commander_return(&gy_ctx, as_map(&cmd_ret), &[TargetRequirement::Player], &mut derivs)
+                .is_err()
+        );
+
+        let cmd_mv = json!({
+            "op": "choose_objects",
+            "owned_commander_mana_value": 1,
+            "player": "$controller"
+        });
+        assert_eq!(
+            lower_owned_commander_mana_value(&gy_ctx, as_map(&cmd_mv), &[], &mut derivs).unwrap(),
+            Operation::DrawAndLoseLifeByOwnedCommanderManaValue,
+        );
+        assert!(
+            lower_owned_commander_mana_value(&gy_ctx, as_map(&cmd_mv), &[TargetRequirement::Player], &mut derivs)
+                .is_err()
+        );
+        let cmd_mv_bad = json!({
+            "op": "choose_objects",
+            "owned_commander_mana_value": 2,
+            "player": "$controller"
+        });
+        assert!(
+            lower_owned_commander_mana_value(&gy_ctx, as_map(&cmd_mv_bad), &[], &mut derivs)
+                .is_err()
+        );
 
         let each_gy = json!({
             "op": "choose_option",

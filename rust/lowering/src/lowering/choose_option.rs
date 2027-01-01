@@ -16,6 +16,7 @@
 //! contracts never silently drop semantics.
 
 pub(crate) mod apnap_draw_hand;
+pub(crate) mod apnap_sacrifice;
 pub(crate) mod damage_source;
 pub(crate) mod designations;
 pub(crate) mod dungeon;

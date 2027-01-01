@@ -662,6 +662,11 @@ pub(super) fn validate_result_operands(
                 && targets.is_empty()
                 && matches!(ability.kind, AbilityKind::Triggered { .. })
         }
+        Operation::BecomeSaddled => {
+            catalog.schema_version() >= 6
+                && targets.is_empty()
+                && stack_activation(&ability.kind)
+        }
         Operation::CopyStackItem {
             source: _,
             target_mode: _,
@@ -692,6 +697,12 @@ pub(super) fn validate_result_operands(
         }
         Operation::Discover { .. } => {
             catalog.schema_version() >= 6 && is_resolving_kind(&ability.kind)
+        }
+        Operation::ReturnOwnCommanderToHand
+        | Operation::DrawAndLoseLifeByOwnedCommanderManaValue => {
+            catalog.schema_version() >= 6
+                && is_resolving_kind(&ability.kind)
+                && targets.is_empty()
         }
         Operation::EncoreTokens => {
             catalog.schema_version() >= 6
@@ -776,6 +787,9 @@ pub(super) fn validate_result_operands(
         | Operation::PhaseOutSource
         | Operation::MoveEventCardToOwnerZone { .. }
         | Operation::ExileDeathArrivals
+        | Operation::ExileDeathArrivalsThenReturnTargetToHand { .. }
+        | Operation::ShuffleTargetIntoLibraryThenOwnerDiscovers { .. }
+        | Operation::ReanimateGraveyardTargetsWithSelfDamage
         | Operation::ExileDiscardedCardForPlay { .. }
         | Operation::CastTargetedGraveyardSpell { .. }
         | Operation::ExileTopAndChooseForPlay { .. }

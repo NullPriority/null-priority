@@ -490,6 +490,7 @@ fn lower_target_or_source_modifier_base(
             power,
             toughness,
             keywords: Vec::new(),
+            up_to: None,
             condition: None,
         });
     }
@@ -646,15 +647,9 @@ fn lower_source_modifier_base(
             ));
         }
         let granted_abilities = lower_granted_ability_fragments_opt(map, ctx.schema_version)?;
-        if is_spell_source(ctx)
-            && granted_abilities
-                .iter()
-                .any(|g| matches!(g, GrantedAbility::Triggered { .. }))
-        {
-            return Err(err(
-                "granted_triggered on resolving spell awaits granted-trigger body embedding (prevents top-level trigger on instant/sorcery)",
-            ));
-        }
+        // Note: on resolving spells, `lower_card_program` embeds each companion
+        // `trigger:*:granted` body into `GrantedAbility::Triggered.body` and fails
+        // closed if any referenced companion ability is missing or unadmitted.
         if !granted_abilities.is_empty() {
             let zone_ok = ab.event == "resolve" || ab.active_zone == "battlefield";
             if !zone_ok {
@@ -725,15 +720,8 @@ fn lower_source_modifier_base(
             .all(|k| ALLOWED_TARGET_KW_KEYS.contains(&k.as_str()))
         {
             let granted_abilities = lower_granted_ability_fragments_opt(map, ctx.schema_version)?;
-            if is_spell_source(ctx)
-                && granted_abilities
-                    .iter()
-                    .any(|g| matches!(g, GrantedAbility::Triggered { .. }))
-            {
-                return Err(err(
-                    "granted_triggered on resolving spell awaits granted-trigger body embedding (prevents top-level trigger on instant/sorcery)",
-                ));
-            }
+            // On resolving spells, `lower_card_program` embeds the companion
+            // `trigger:*:granted` body into `GrantedAbility::Triggered.body`.
             let exclude_source = map.get("exclude_source").and_then(Value::as_bool);
             let printed_only = map.get("printed_only").and_then(Value::as_bool);
             let plain_flags_ok = (exclude_source == Some(false) && printed_only == Some(false))
@@ -859,17 +847,7 @@ fn lower_source_modifier_base(
         if map.get("printed_only").is_some_and(|v| v != &Value::Bool(false)) {
             return Err(err("source modifier `printed_only` must be false"));
         }
-        let granted_abilities = lower_granted_ability_fragments_opt(map, ctx.schema_version)?;
-        if is_spell_source(ctx)
-            && granted_abilities
-                .iter()
-                .any(|g| matches!(g, GrantedAbility::Triggered { .. }))
-        {
-            return Err(err(
-                "granted_triggered on resolving spell awaits granted-trigger body embedding (prevents top-level trigger on instant/sorcery)",
-            ));
-        }
-        granted_abilities
+        lower_granted_ability_fragments_opt(map, ctx.schema_version)?
     } else {
         Vec::new()
     };
@@ -1349,19 +1327,29 @@ mod tests {
             .unwrap()
             .for_instruction(0);
         let mut derivatives = Vec::new();
-        let err = lower_source_modifier(
+        let op = lower_source_modifier(
             &ctx,
             effect.as_object().unwrap(),
             &one_creature_target(),
             &mut derivatives,
         )
-        .expect_err("should fail closed for granted_triggered on resolving spell");
-        assert!(
-            err.message
-                .contains("granted_triggered on resolving spell"),
-            "unexpected error message: {}",
-            err.message
-        );
+        .expect("should lower granted_triggered on resolving spell for body embedding");
+        match op {
+            Operation::ModifyTarget {
+                target: 0,
+                modifier,
+                condition: None,
+            } => {
+                assert_eq!(modifier.power, 2);
+                assert_eq!(modifier.toughness, 0);
+                assert_eq!(modifier.granted_abilities.len(), 1);
+                assert!(matches!(
+                    modifier.granted_abilities[0],
+                    GrantedAbility::Triggered { body: None, .. }
+                ));
+            }
+            other => panic!("unexpected op: {other:?}"),
+        }
     }
 
     #[test]

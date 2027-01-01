@@ -1,6 +1,7 @@
 use super::{invalid_artifact, stack_activation};
 use crate::game::artifacts::{
-    AbilityDefinition, AbilityKind, ActivationResult, ActivationTiming, ChosenCreatureTypeResult,
+    AbilityDefinition, AbilityKind, ActivationAccess, ActivationResult, ActivationTiming,
+    ChosenCreatureTypeResult,
     CreatureTypeChoiceEffect, CreatureTypeTargetSet, Operation, RecipientRef, TargetRequirement,
 };
 use crate::game::artifacts::library::LibraryInstruction;
@@ -9,6 +10,16 @@ use super::predicates::{
     battlefield_creature, is_attack_occurrence_binding, is_permanent_target_requirement,
     is_resolving_kind,
 };
+
+fn filter_uses_discarded_source_mana_value(
+    filter: &crate::game::artifacts::private_selection::LibraryCardFilter,
+) -> bool {
+    filter.mana_value_equal_discarded_source
+        || filter
+            .any_of
+            .iter()
+            .any(filter_uses_discarded_source_mana_value)
+}
 
 pub(super) fn validate_mill_player(
     ability: &AbilityDefinition,
@@ -170,6 +181,31 @@ pub(super) fn validate_ordered_leaf(
                     }
                 }
             }
+            if let LibraryInstruction::Selection {
+                selection:
+                    crate::game::artifacts::private_selection::LibrarySelection::SearchLibrary {
+                        filter,
+                        ..
+                    }
+                    | crate::game::artifacts::private_selection::LibrarySelection::SearchTargetedLibrary {
+                        filter,
+                        ..
+                    },
+            } = instruction
+                && filter_uses_discarded_source_mana_value(filter)
+                && (version < 6
+                    || !matches!(
+                        &ability.kind,
+                        AbilityKind::Activated { activation }
+                            if activation.access == ActivationAccess::HandOwner
+                                && activation.cost.discard_source
+                                && activation.result == ActivationResult::Stack
+                    ))
+            {
+                return Err(invalid_artifact(
+                    "discarded-source mana value library filter requires a v6+ HandOwner discard_source stack activation",
+                ));
+            }
         }
         Operation::Sequence { body } if !body.is_empty() => {}
         Operation::WinGame {
@@ -260,6 +296,7 @@ pub(super) fn validate_ordered_leaf(
         | Operation::ReanimateAttachmentDeparture { .. }
         | Operation::ModifyTargets { .. }
         | Operation::CopyStackItem { .. }
+        | Operation::ScheduleDelayedTrigger { .. }
         | Operation::ExileSourceAttachment { .. }
         | Operation::DestroySourceAttachment { .. }
         | Operation::TapSourceAttachment { .. }
@@ -270,6 +307,9 @@ pub(super) fn validate_ordered_leaf(
         | Operation::PhaseOutSource
         | Operation::MoveEventCardToOwnerZone { .. }
         | Operation::ExileDeathArrivals
+        | Operation::ExileDeathArrivalsThenReturnTargetToHand { .. }
+        | Operation::ShuffleTargetIntoLibraryThenOwnerDiscovers { .. }
+        | Operation::ReanimateGraveyardTargetsWithSelfDamage
         | Operation::ExileDiscardedCardForPlay { .. }
         | Operation::CastTargetedGraveyardSpell { .. }
         | Operation::ExileTopAndChooseForPlay { .. }
@@ -290,6 +330,8 @@ pub(super) fn validate_ordered_leaf(
         | Operation::NinjutsuEntry
         | Operation::ChooseDamageSource { .. }
         | Operation::Discover { .. }
+        | Operation::ReturnOwnCommanderToHand
+        | Operation::DrawAndLoseLifeByOwnedCommanderManaValue
         | Operation::RevealColoredHandThenEffect { .. }
         | Operation::ChooseUntapLands { .. }
             if version >= 6 && depth > 0 && is_resolving_kind(&ability.kind) => {}

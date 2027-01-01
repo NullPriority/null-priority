@@ -53,6 +53,9 @@ pub(super) fn validate_activation_cost_envelope(activation: &ActivationSpec) -> 
     if activation.cost.crew_power.is_some() {
         return Err(unsupported("legacy activation with crew_power cost"));
     }
+    if activation.requirements.saddle_threshold.is_some() {
+        return Err(unsupported("legacy activation with saddle_threshold requirement"));
+    }
     if !activation.requirements.price_options.is_empty() {
         return Err(unsupported("legacy activation with price_options"));
     }

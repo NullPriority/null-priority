@@ -124,6 +124,7 @@ pub(crate) fn admit_ability_body(
                 operation,
                 Operation::CreateTokenCopy { .. }
                     | Operation::ChooseCardsApnap { .. }
+                    | Operation::CommittedSacrifice { .. }
                     | Operation::OfferOptionalManaPayment { .. }
                     | Operation::ReanimateTargets { .. }
                     | Operation::ReturnToHandTargets { .. }
@@ -189,6 +190,7 @@ pub(crate) fn admit_ability_body(
                     | Operation::InvestigateSequential { .. }
                     | Operation::Monstrosity { .. }
                     | Operation::Renown { .. }
+                    | Operation::BecomeSaddled
                     | Operation::CopyStackItem { .. }
                     | Operation::PhaseOutPermanent { .. }
                     | Operation::Goad { .. }
@@ -198,6 +200,8 @@ pub(crate) fn admit_ability_body(
                     | Operation::ManifestDread
                     | Operation::KinshipReveal { .. }
                     | Operation::Discover { .. }
+                    | Operation::ReturnOwnCommanderToHand
+                    | Operation::DrawAndLoseLifeByOwnedCommanderManaValue
                     | Operation::Connive { .. }
                     | Operation::OfferModularCounterTransfer { .. }
                     | Operation::OfferGraftCounterMovement
@@ -233,6 +237,9 @@ pub(crate) fn admit_ability_body(
                     | Operation::ApplyDelayedReferredObject { .. }
                     | Operation::MoveEventCardToOwnerZone { .. }
                     | Operation::ExileDeathArrivals
+                    | Operation::ExileDeathArrivalsThenReturnTargetToHand { .. }
+                    | Operation::ShuffleTargetIntoLibraryThenOwnerDiscovers { .. }
+                    | Operation::ReanimateGraveyardTargetsWithSelfDamage
                     | Operation::ExileDiscardedCardForPlay { .. }
                     | Operation::CastTargetedGraveyardSpell { .. }
                     | Operation::ExileTopAndChooseForPlay { .. }

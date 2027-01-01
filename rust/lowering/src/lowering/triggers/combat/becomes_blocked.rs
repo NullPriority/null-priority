@@ -6,11 +6,15 @@
 //! `(observer, ability)` deduplication.
 
 use _np_rules_native::game::artifacts::AbilityKind;
+use _np_rules_native::game::artifacts::object_predicate::ObjectPredicate;
 use _np_rules_native::game::events::{BecomesBlockedSubject, SourceRoster, Timing};
+use _np_rules_native::game::state::Zone;
 use serde_json::json;
 
 use crate::lowering::context::LoweringResult;
 use crate::lowering::input::AbilityIR;
+use crate::lowering::predicates::lower_object_predicate_ext;
+use super::blocks::parse_block_pair_branch_query;
 use super::super::common::{
     build_subscription, condition_opt, controller_clause, eligible_shell, has_modal_body,
     json_exact_eq, non_null_opt, source_object_clause,
@@ -62,6 +66,52 @@ pub(crate) fn classify_becomes_blocked(
     Some(Timing::BecomesBlocked { subject })
 }
 
+/// Classify a v6+ single-event `creature.becomes_blocked_by` trigger into
+/// `Timing::BecomesBlockedBy` (CR 509.1h per-blocker trigger).
+///
+/// Reuses `blocks::parse_block_pair_branch_query` so `card == "$source.ref"`,
+/// rejection of `blocked_attacker`, and optional `block_counterpart_matches`
+/// predicate validation stay aligned with bidirectional block-pair triggers.
+/// Leaves `source_attachment_target_ref` (Infiltration Lens) to
+/// `Timing::EquippedBlockedByCreature` and fails closed on targets, trigger
+/// limits, batch coverage, and unknown clauses (e.g. `new_block_by_creature`).
+pub(crate) fn classify_becomes_blocked_by(
+    schema_version: u16,
+    ability: &AbilityIR,
+) -> LoweringResult<Option<Timing>> {
+    if schema_version < 6
+        || ability.event != "creature.becomes_blocked_by"
+        || ability.has_coverage(COVERAGE_BATCH)
+        || !ability.has_coverage(COVERAGE_FRAGMENT)
+        || non_null_opt(&ability.target_schema).is_some()
+        || non_null_opt(&ability.trigger_limit).is_some()
+    {
+        return Ok(None);
+    }
+    let Some(condition) = condition_opt(ability) else {
+        return Ok(None);
+    };
+    let Some(query_opt) =
+        parse_block_pair_branch_query(schema_version, "creature.becomes_blocked_by", condition)?
+    else {
+        return Ok(None);
+    };
+    let blocker: Option<ObjectPredicate> = match query_opt {
+        None => None,
+        Some(q) => Some(lower_object_predicate_ext(
+            q,
+            Some(&[Zone::Battlefield]),
+            None,
+            None,
+            schema_version,
+            false,
+            true,
+            false,
+        )?),
+    };
+    Ok(Some(Timing::BecomesBlockedBy { blocker }))
+}
+
 pub(crate) fn lower_becomes_blocked_trigger(
     schema_version: u16,
     ability: &AbilityIR,
@@ -80,10 +130,13 @@ pub(crate) fn lower_becomes_blocked_trigger(
     {
         return Ok(None);
     }
-    let Some(timing) = classify_becomes_blocked(schema_version, ability) else {
-        return Ok(None);
-    };
-    build_subscription(SourceRoster::Battlefield, timing, false, None, None).map(Some)
+    if let Some(timing) = classify_becomes_blocked(schema_version, ability) {
+        return build_subscription(SourceRoster::Battlefield, timing, false, None, None).map(Some);
+    }
+    if let Some(timing) = classify_becomes_blocked_by(schema_version, ability)? {
+        return build_subscription(SourceRoster::Battlefield, timing, false, None, None).map(Some);
+    }
+    Ok(None)
 }
 
 #[cfg(test)]
@@ -296,5 +349,128 @@ mod tests {
                 .unwrap()
                 .is_none()
         );
+    }
+
+    #[test]
+    fn lowers_becomes_blocked_by_filters_and_fails_closed_on_invalid_shapes() {
+        let blocked_by_with_query = |query: Value| {
+            make_ability(
+                "creature.becomes_blocked_by",
+                "battlefield",
+                Some(json!({
+                    "all": [
+                        source_object_clause(),
+                        {
+                            "field": "block_counterpart_matches",
+                            "op": "eq",
+                            "value": true,
+                            "query": query,
+                        }
+                    ]
+                })),
+                None,
+                &[COVERAGE_FRAGMENT],
+            )
+        };
+
+        // Green creature filter (Phyrexian Reaper shape).
+        let green_ab = blocked_by_with_query(json!({
+            "colors_all": [],
+            "colors_any": ["G"],
+            "controller": null,
+            "exclude_ref": null,
+            "excluded_types": [],
+            "include_phased_out": false,
+            "keywords_all": [],
+            "known_to_actor": null,
+            "owner": null,
+            "subtypes_all": [],
+            "supertypes_all": [],
+            "tapped": null,
+            "token": null,
+            "types_all": ["creature"],
+            "types_any": [],
+            "zones": ["battlefield"],
+        }));
+        match lower_becomes_blocked_trigger(6, &green_ab).unwrap().unwrap() {
+            AbilityKind::Triggered { event: TriggerEvent::Subscription(sub) } => {
+                assert!(matches!(sub.timing, Timing::BecomesBlockedBy { blocker: Some(_) }));
+                assert!(TriggerEvent::Subscription(sub).is_closed());
+            }
+            other => panic!("unexpected lowered kind: {other:?}"),
+        }
+
+        // Non-Wall creature filter (Infernal Medusa shape).
+        let non_wall_ab = blocked_by_with_query(json!({
+            "colorless": null,
+            "colors_all": [],
+            "colors_any": [],
+            "controller": null,
+            "exclude_ref": null,
+            "excluded_subtypes": ["wall"],
+            "excluded_types": [],
+            "include_phased_out": false,
+            "keywords_all": [],
+            "known_to_actor": null,
+            "owner": null,
+            "state_predicate": null,
+            "subtypes_all": [],
+            "subtypes_any": [],
+            "supertypes_all": [],
+            "tapped": null,
+            "token": null,
+            "types_all": ["creature"],
+            "types_any": [],
+            "zones": ["battlefield"],
+        }));
+        match lower_becomes_blocked_trigger(6, &non_wall_ab).unwrap().unwrap() {
+            AbilityKind::Triggered { event: TriggerEvent::Subscription(sub) } => {
+                assert!(matches!(sub.timing, Timing::BecomesBlockedBy { blocker: Some(_) }));
+            }
+            other => panic!("unexpected lowered kind: {other:?}"),
+        }
+
+        // Rejects blocked_attacker guard on becomes_blocked_by.
+        let bad_guard = make_ability(
+            "creature.becomes_blocked_by",
+            "battlefield",
+            Some(json!({
+                "all": [
+                    source_object_clause(),
+                    {"field": "blocked_attacker", "op": "truthy", "value": true},
+                ]
+            })),
+            None,
+            &[COVERAGE_FRAGMENT],
+        );
+        assert!(lower_becomes_blocked_trigger(6, &bad_guard).unwrap().is_none());
+
+        // Leaves Infiltration Lens equipped shape to Timing::EquippedBlockedByCreature.
+        let equipped = make_ability(
+            "creature.becomes_blocked_by",
+            "battlefield",
+            Some(attached_creature_clause()),
+            None,
+            &[COVERAGE_FRAGMENT],
+        );
+        assert!(lower_becomes_blocked_trigger(6, &equipped).unwrap().is_none());
+
+        // Fails closed on Extraction Integrant new_block_by_creature.
+        let granted = make_ability(
+            "creature.becomes_blocked_by",
+            "battlefield",
+            Some(json!({
+                "all": [
+                    source_object_clause(),
+                    {"field": "new_block_by_creature", "op": "eq", "value": true},
+                ]
+            })),
+            None,
+            &[COVERAGE_FRAGMENT],
+        );
+        assert!(lower_becomes_blocked_trigger(6, &granted).unwrap().is_none());
+
+        // Fails closed on schema version < 6.
+        assert!(lower_becomes_blocked_trigger(5, &green_ab).unwrap().is_none());
     }
 }

@@ -853,6 +853,19 @@ impl TimedModifier {
             copy_timestamp: None,
         }
     }
+
+    pub(crate) fn grants_trigger_body_to(&self, target: ObjectRef) -> bool {
+        self.target == target
+            && self.modifier.granted_abilities.iter().any(|ability| {
+                matches!(
+                    ability,
+                    GrantedAbility::Triggered {
+                        body: Some(_),
+                        ..
+                    }
+                )
+            })
+    }
 }
 
 fn push_unique<T: PartialEq>(target: &mut Vec<T>, item: T) {
@@ -4849,6 +4862,7 @@ mod tests {
                     ability_id: "card:granted:n1".into(),
                     event: "enters_battlefield".into(),
                     label: "Draw a card.".into(),
+                    body: None,
                 },
                 GrantedAbility::TapActivated {
                     label: "{T}: Draw a card.".into(),
@@ -4876,6 +4890,7 @@ mod tests {
             ability_id: "card:granted:n1".into(),
             event: "attacks".into(),
             label: "Scry 1.".into(),
+            body: None,
         };
         let grant_only = Modifier {
             granted_abilities: vec![triggered.clone()],
@@ -4898,6 +4913,7 @@ mod tests {
                 ability_id: " untrimmed ".into(),
                 event: "attacks".into(),
                 label: "Draw.".into(),
+                body: None,
             }],
             ..Modifier::default()
         };
@@ -4933,6 +4949,7 @@ mod tests {
             ability_id: "card:granted:n1".into(),
             event: "attacks".into(),
             label: "Scry 1.".into(),
+            body: None,
         };
         add_until_end_of_turn(
             &mut state,
@@ -5081,6 +5098,142 @@ mod tests {
         let values = current_values(&state, card, &early, &sources).unwrap();
         assert_eq!((values.power, values.toughness), (Some(4), Some(4)));
         assert!(values.keywords.contains(&Keyword::Flying));
+    }
+
+    #[test]
+    fn station_spacecraft_becomes_creature_and_unlocks_activated_ability() {
+        use crate::game::artifacts::continuous::{StationSymbol, StationSymbols};
+        use crate::game::artifacts::{
+            ActivationAccess, ActivationCost, ActivationRequirements, ActivationResult,
+            ActivationSpec, ActivationTiming, ManaCost, ManaOutput, ObjectPredicate,
+            fixture_ability, fixture_catalog_v6,
+        };
+        use crate::game::layers::activation_available;
+        use crate::game::state::{GameConfig, SeatId};
+
+        let mut rammer = test_card_def(
+            "91000000-0000-0000-0000-000000000100",
+            "Wedgelight Rammer Fixture",
+            CardType::Artifact,
+        );
+        rammer.subtypes = vec!["spacecraft".into()];
+        rammer.power = Some(3);
+        rammer.toughness = Some(4);
+        let act_key = format!("{}:act:9", rammer.id);
+        rammer.abilities = vec![
+            fixture_ability(
+                format!("{}:fixture:spell", rammer.id),
+                AbilityKind::Spell,
+                Vec::new(),
+                Vec::new(),
+            ),
+            fixture_ability(
+                act_key.clone(),
+                AbilityKind::Activated {
+                    activation: ActivationSpec {
+                        access: ActivationAccess::BattlefieldController,
+                        timing: ActivationTiming::Priority,
+                        cost: ActivationCost {
+                            mana: ManaCost {
+                                generic: 0,
+                                colored: [0; 6],
+                            },
+                            tap_source: true,
+                            untap_source: false,
+                            sacrifice_source: false,
+                            exile_source: false,
+                            discard_source: false,
+                            life_payment: 0,
+                            loyalty_delta: None,
+                            crew_power: None,
+                            energy_payment: 0,
+                            selected_cost: None,
+                            station: None,
+                        },
+                        result: ActivationResult::Mana(ManaOutput::FixedBundle([0, 0, 0, 0, 0, 1])),
+                        spend_restriction: None,
+                        requirements: ActivationRequirements::default(),
+                    },
+                },
+                Vec::new(),
+                Vec::new(),
+            ),
+            fixture_ability(
+                format!("{}:station:symbols", rammer.id),
+                AbilityKind::QualifiedContinuous {
+                    modifier: QualifiedContinuousModifier {
+                        control_change: None,
+                        base: ContinuousModifier {
+                            recipients: RecipientBinding::SourceObject {
+                                predicate: ObjectPredicate {
+                                    zones: vec![Zone::Battlefield],
+                                    ..ObjectPredicate::default()
+                                },
+                            },
+                            modifier: Modifier::default(),
+                        },
+                        condition: None,
+                        quantity: None,
+                        exclude_recipient_from_quantity: false,
+                        recipient_quantity: None,
+                        protection: Vec::new(),
+                        declaration_rules: Vec::new(),
+                        form: None,
+                        form_changes: Vec::new(),
+                        hexproof_from: Vec::new(),
+                        hexproof_from_qualities: Vec::new(),
+                        granted_abilities: Vec::new(),
+                        all_creature_types: false,
+                        leveler_bands: None,
+                        station_symbols: Some(StationSymbols {
+                            symbols: vec![StationSymbol {
+                                minimum: 9,
+                                power: Some(3),
+                                toughness: Some(4),
+                                keywords: vec![Keyword::FirstStrike, Keyword::Flying],
+                                semantic_keys: vec![act_key.clone()],
+                            }],
+                        }),
+                    },
+                },
+                Vec::new(),
+                Vec::new(),
+            ),
+        ];
+        let catalog = fixture_catalog_v6(vec![rammer.clone()]).unwrap();
+        let mut state = State::empty(
+            "station-spacecraft-test".into(),
+            1,
+            SeatId(0),
+            GameConfig::default(),
+            [(String::from("A"), 40), (String::from("B"), 40)],
+        )
+        .unwrap();
+        let obj = insert_bf(&mut state, &rammer.id, SeatId(0));
+
+        // 0 charge counters: non-creature Artifact, no Flying/First Strike, ability locked.
+        let card = state.object(obj).unwrap();
+        let early = early_facts(&state, &catalog, card).unwrap();
+        let sources = StaticSources::collect(&state, &catalog).unwrap();
+        let values = current_values(&state, card, &early, &sources).unwrap();
+        assert!(!early.has_type(CardType::Creature));
+        assert!(!values.keywords.contains(&Keyword::Flying));
+        assert!(!values.keywords.contains(&Keyword::FirstStrike));
+        assert!(!activation_available(&state, &catalog, obj, &act_key).unwrap());
+
+        // 9 charge counters: Artifact Creature 3/4 with Flying & First Strike, ability unlocked.
+        state
+            .add_counters(obj, counter_name(CounterKind::Charge), 9)
+            .unwrap();
+        let card = state.object(obj).unwrap();
+        let early = early_facts(&state, &catalog, card).unwrap();
+        let sources = StaticSources::collect(&state, &catalog).unwrap();
+        let values = current_values(&state, card, &early, &sources).unwrap();
+        assert!(early.has_type(CardType::Creature));
+        assert_eq!((values.power, values.toughness), (Some(3), Some(4)));
+        assert!(values.keywords.contains(&Keyword::Flying));
+        assert!(values.keywords.contains(&Keyword::FirstStrike));
+        assert!(activation_available(&state, &catalog, obj, &act_key).unwrap());
     }
 
     #[test]

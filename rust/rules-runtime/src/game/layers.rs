@@ -45,15 +45,16 @@ pub use phasing::{
 };
 pub use facts::{
     CastingSubject, CharacteristicFacts, base_power, casting_characteristics,
-    current_characteristics, effective_creature, printed_mana_value,
+    current_characteristics, effective_creature, printed_mana_value, printed_mana_value_for_face,
 };
 pub(crate) use facts::{
-    CharacteristicRead, activation_available, active_source_abilities,
+    CharacteristicRead, activation_available, active_granted_triggers, active_source_abilities,
     active_source_abilities_for_intrinsic_mana,
 };
 pub(crate) use hand_limit::{HandLimit, hand_limit};
 pub(crate) use modifiers::{
     add_subtypes_and_modifier_until_end_of_turn, add_zone_object_keywords, keywords_unique,
+    station_ability_active,
 };
 pub use modifiers::{
     Duration, LayerOperation, LayerStep, LinkedExileModifierScope, Modifier,

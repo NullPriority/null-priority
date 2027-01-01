@@ -158,7 +158,7 @@ fn eval_public_condition(
         PublicCondition::DeclaredCastCost {
             cost_kind,
             instance_id,
-        } => declared_cast_cost(entry, cost_kind, instance_id.as_deref()),
+        } => declared_cast_cost(catalog, entry, cost_kind, instance_id.as_deref()),
         PublicCondition::ControllerMaxSpeed => Err(unsupported(
             "controller max speed condition requires speed tracking",
         )),
@@ -185,7 +185,16 @@ fn eval_public_condition(
         | PublicCondition::ControlsEachGreatestPowerCreature
         | PublicCondition::OtherPermanentSubtypeEnteredThisTurn { .. }
         | PublicCondition::OtherPermanentSubtypeDiedThisTurn { .. }
-        | PublicCondition::ArtifactSubtypeSacrificedThisTurn { .. } => Err(unsupported(
+        | PublicCondition::ArtifactSubtypeSacrificedThisTurn { .. }
+        | PublicCondition::ControllerBelowStartingLife
+        | PublicCondition::OpponentHasGreaterMetric { .. }
+        | PublicCondition::ControllerLargestCreatureTypeGroup { .. }
+        | PublicCondition::ControllerHasOtherNamedCreature { .. }
+        | PublicCondition::AttachedCreatureHasGreatestPower
+        | PublicCondition::NoCurrentMonarch
+        | PublicCondition::ControllerHasTheInitiative
+        | PublicCondition::SourceSiegeModeEquals { .. }
+        | PublicCondition::ActivePlayerControlsMoreOfTypeThanController { .. } => Err(unsupported(
             "step intervening condition requires runtime evaluation",
         )),
         PublicCondition::IsNight => Ok(state.is_night()),
@@ -514,6 +523,7 @@ fn paid_sacrifice_characteristic(
 }
 
 fn declared_cast_cost(
+    catalog: &Catalog,
     entry: &StackEntry,
     cost_kind: &str,
     instance_id: Option<&str>,
@@ -535,10 +545,9 @@ fn declared_cast_cost(
             if declaration.bargain_sacrifice.is_none() {
                 return Ok(false);
             }
-            if instance_id.is_some() {
-                return Err(unsupported(
-                    "declared cast bargain instance_id requires ability CostSpec lookup in effects/path.rs",
-                ));
+            if let Some(id) = instance_id {
+                let (costs, _) = super::bindings::paid_spell_declaration(catalog, entry)?;
+                return Ok(declaration.is_bargained(Some(id), Some(costs)));
             }
             Ok(true)
         }
@@ -1156,5 +1165,173 @@ mod tests {
             },
         )
         .unwrap());
+    }
+
+    #[test]
+    fn declared_cast_cost_bargain_checks_paid_sacrifice_and_instance_id() {
+        use crate::game::artifacts::cost::{
+            BargainCostSpec, CostDeclaration, CostSpec, PaidCostReceipt,
+        };
+
+        let pin = "2".repeat(64);
+        let spell_card_id = "50000000-0000-0000-0000-000000000099";
+        let spell_ability_id = format!("{spell_card_id}:spell");
+        let catalog = fixture_catalog_v6(vec![CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
+            snow: false,
+            world: false,
+            id: spell_card_id.into(),
+            name: "Bargain Probe".into(),
+            card_types: vec![CardType::Instant],
+            legendary: false,
+            basic: false,
+            token: false,
+            subtypes: vec![],
+            power: None,
+            toughness: None,
+            keywords: vec![],
+            colors: vec![ManaColor::Black],
+            color_identity: vec![ManaColor::Black],
+            mana_cost: Some(ManaCost {
+                generic: 1,
+                colored: [0, 0, 1, 0, 0, 0],
+            }),
+            aura_enchant: None,
+            abilities: vec![AbilityDefinition {
+                id: spell_ability_id.clone(),
+                kind: AbilityKind::Spell,
+                targets: vec![],
+                instructions: vec![Operation::GainLife { amount: 1 }],
+                costs: Some(CostSpec {
+                    bargain: Some(BargainCostSpec {
+                        instance_id: "front:bargain:1".into(),
+                    }),
+                    ..CostSpec::default()
+                }),
+                modes: vec![],
+                mode_count: None,
+                min_modes: None,
+                max_modes: None,
+                allow_repeat_modes: false,
+                target_groups: vec![],
+            }],
+            source: CardProvenance {
+                oracle_source_hash: pin.clone(),
+                rulings_source_hash: pin.clone(),
+                card_program_fingerprint: pin,
+                commander_legal: true,
+            },
+            saga_final_chapter: None,
+        }])
+        .unwrap();
+        let owner = SeatId(0);
+        let mut state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "path-bargain-condition-test".into(),
+                seed: 11,
+                first_player: owner,
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer {
+                        label: "A".into(),
+                        life: 40,
+                    },
+                    FixturePlayer {
+                        label: "B".into(),
+                        life: 40,
+                    },
+                ],
+                cards: vec![FixtureCard {
+                    definition: spell_card_id.into(),
+                    owner,
+                    controller: owner,
+                    zone: Zone::Hand,
+                    tapped: false,
+                    commander: false,
+                }],
+            },
+        )
+        .unwrap();
+        let hand_id = state.objects_in(owner, Zone::Hand)[0];
+        let announced = state.card(hand_id).unwrap().reference();
+        let stack_ref = state
+            .move_object(announced, Zone::Stack, Some(owner))
+            .unwrap();
+        let make_entry = |declaration: CostDeclaration| StackEntry {
+            id: StackId(1),
+            counter_target_snapshot: None,
+            is_copy: false,
+            ward_payment: None,
+            note: None,
+            public_announcement: None,
+            paid_cost: Some(PaidCostReceipt {
+                payer: owner,
+                announced_source: announced,
+                ability: spell_ability_id.clone(),
+                declaration,
+                mana_spent: [1, 0, 1, 0, 0, 0],
+                spent_sources: vec![],
+                default_destination: None,
+                intrinsic_counter_prohibition: false,
+                objects: vec![],
+                source_damage: None,
+                source_payment: None,
+                counter: None,
+                activation_price: None,
+                granted_play: None,
+            }),
+            previous_effect_result: None,
+            action_announcement: None,
+            trigger_context: Default::default(),
+            trigger_source_damage: None,
+            triggered_modes: Vec::new(),
+            triggered_target_groups: Vec::new(),
+            triggered_damage_shares: Vec::new(),
+            trigger_declaration: None,
+            trigger_occurrence: None,
+            object: StackObject {
+                controller: owner,
+                kind: StackKind::Spell,
+                source: Some(stack_ref),
+                program: ProgramRef {
+                    card: spell_card_id.into(),
+                    ability: Some(spell_ability_id.clone()),
+                },
+                targets: vec![],
+            },
+            instruction: 0,
+            targets_checked: true,
+            reflexive_body: Vec::new(),
+            reflexive_paid_x: None,
+        };
+        let cond_any = PublicCondition::DeclaredCastCost {
+            cost_kind: "bargain".into(),
+            instance_id: None,
+        };
+        let cond_match = PublicCondition::DeclaredCastCost {
+            cost_kind: "bargain".into(),
+            instance_id: Some("front:bargain:1".into()),
+        };
+        let cond_other = PublicCondition::DeclaredCastCost {
+            cost_kind: "bargain".into(),
+            instance_id: Some("front:bargain:2".into()),
+        };
+
+        let unpaid = make_entry(CostDeclaration::default());
+        assert!(!eval_public_condition(&state, &catalog, &unpaid, &cond_any).unwrap());
+        assert!(!eval_public_condition(&state, &catalog, &unpaid, &cond_match).unwrap());
+
+        let paid = make_entry(CostDeclaration {
+            bargain_sacrifice: Some(ObjectRef {
+                id: crate::game::state::ObjectId(99),
+                incarnation: 0,
+            }),
+            ..CostDeclaration::default()
+        });
+        assert!(eval_public_condition(&state, &catalog, &paid, &cond_any).unwrap());
+        assert!(eval_public_condition(&state, &catalog, &paid, &cond_match).unwrap());
+        assert!(!eval_public_condition(&state, &catalog, &paid, &cond_other).unwrap());
     }
 }

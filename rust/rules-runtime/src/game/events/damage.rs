@@ -3676,6 +3676,8 @@ struct DamageCounterEvent {
 #[derive(Default)]
 struct CommitPlan {
     life: BTreeMap<SeatId, i64>,
+    life_loss_blocked: BTreeSet<SeatId>,
+    life_gain_blocked: BTreeSet<SeatId>,
     poison: BTreeMap<SeatId, u32>,
     marks: BTreeMap<ObjectRef, (u32, bool)>,
     counter_updates: Vec<CounterAmountUpdate>,
@@ -3739,7 +3741,7 @@ fn stage_damage_counter(
 }
 
 impl CommitPlan {
-    fn build(state: &State, draft: &DamageDraft) -> Result<Self, EventError> {
+    fn build(state: &State, catalog: &Catalog, draft: &DamageDraft) -> Result<Self, EventError> {
         let mut plan = Self::default();
         let mut running_counters = BTreeMap::new();
         for result in &draft.results {
@@ -3753,6 +3755,10 @@ impl CommitPlan {
                             *total = total
                                 .checked_add(amount)
                                 .ok_or(EventError::Invalid("poison counter overflow"))?;
+                        } else if super::life_replacement::is_life_total_locked(
+                            state, catalog, seat,
+                        )? {
+                            plan.life_loss_blocked.insert(seat);
                         } else {
                             *plan.life.entry(seat).or_default() -= i64::from(amount);
                         }
@@ -3834,13 +3840,28 @@ impl CommitPlan {
                     }
                 }
                 if source.keywords.lifelink {
-                    *plan.life.entry(source.controller).or_default() += i64::from(amount);
+                    if super::life_replacement::is_life_gain_prohibited(
+                        state,
+                        catalog,
+                        source.controller,
+                    )? {
+                        plan.life_gain_blocked.insert(source.controller);
+                    } else {
+                        *plan.life.entry(source.controller).or_default() += i64::from(amount);
+                    }
                 }
             }
             for application in &result.applied {
                 if let Some(PreventionAftermath::GainLife { seat }) = application.aftermath {
                     if state.player(seat)?.in_game {
-                        *plan.life.entry(seat).or_default() += i64::from(application.prevented);
+                        if super::life_replacement::is_life_gain_prohibited(
+                            state, catalog, seat,
+                        )? {
+                            plan.life_gain_blocked.insert(seat);
+                        } else {
+                            *plan.life.entry(seat).or_default() +=
+                                i64::from(application.prevented);
+                        }
                     }
                 }
             }
@@ -4025,7 +4046,7 @@ fn commit_damage_transaction(
         return Ok(Vec::new());
     }
     let shields = shield_counter_transitions(state, &draft.results)?;
-    let plan = CommitPlan::build(state, &draft)?;
+    let mut plan = CommitPlan::build(state, catalog, &draft)?;
     let gains = lifelink_gains(&draft.results)?;
     let row_count = draft
         .results
@@ -4072,6 +4093,8 @@ fn commit_damage_transaction(
             }
         }
     }
+    let life_loss_blocked = std::mem::take(&mut plan.life_loss_blocked);
+    let life_gain_blocked = std::mem::take(&mut plan.life_gain_blocked);
     let mut counter_events = plan.apply(state)?;
     state.events.damage.active = draft.modifiers;
     state.events.damage.last_committed = committed;
@@ -4165,7 +4188,9 @@ fn commit_damage_transaction(
             occurrences::discover_dealt(state, catalog, root, row.current, row.proposal.combat)?;
             match row.current {
                 DamageTarget::Player(seat) => {
-                    if !row.proposal.source.keywords.infect {
+                    if !row.proposal.source.keywords.infect
+                        && !life_loss_blocked.contains(&seat)
+                    {
                         life::publish_loss(
                             state,
                             catalog,
@@ -4213,7 +4238,7 @@ fn commit_damage_transaction(
                 causes.insert((row.id, application.modifier), receipt);
                 match application.aftermath {
                     Some(PreventionAftermath::GainLife { seat }) => {
-                        if state.player(seat)?.in_game {
+                        if state.player(seat)?.in_game && !life_gain_blocked.contains(&seat) {
                             life::publish_gain(
                                 state,
                                 catalog,
@@ -4373,6 +4398,9 @@ fn commit_damage_transaction(
         }
     }
     for gain in gains {
+        if life_gain_blocked.contains(&gain.source.controller) {
+            continue;
+        }
         let cause = damage_events
             .get(&gain.first)
             .copied()

@@ -1541,21 +1541,12 @@ fn lower_linked_exile_return_base(
             "{op} requires non-empty binding_id and spec object"
         )));
     }
-    if let Some(transformed) = spec.get("transformed") {
-        match transformed.as_bool() {
-            Some(false) => {}
-            Some(true) => {
-                return Err(err(format!(
-                    "{op} with `spec.transformed: true` is not supported"
-                )));
-            }
-            None => {
-                return Err(err(format!(
-                    "{op} field `spec.transformed` must be a boolean"
-                )));
-            }
-        }
-    }
+    let transformed = match spec.get("transformed") {
+        None => false,
+        Some(raw) => raw.as_bool().ok_or_else(|| {
+            err(format!("{op} field `spec.transformed` must be a boolean"))
+        })?,
+    };
     if op == "linked_exile_return" {
         match str_field(map, "phase") {
             Some("return") => {}
@@ -1633,12 +1624,53 @@ fn lower_linked_exile_return_base(
             "linked_exile_return spec with non-empty `entry_counters` is only supported for immediate or next_end_step timing",
         ));
     }
+    if transformed {
+        let expected_version = match destination {
+            LinkedReturnDestination::BattlefieldController => 4,
+            LinkedReturnDestination::BattlefieldOwner => 16,
+            LinkedReturnDestination::Hand => {
+                return Err(err(
+                    "linked_exile_return with `spec.transformed: true` cannot return to hand",
+                ));
+            }
+        };
+        if str_field(spec, "timing") != Some("immediate") {
+            return Err(err(
+                "linked_exile_return with `spec.transformed: true` requires immediate timing",
+            ));
+        }
+        if tapped {
+            return Err(err(
+                "linked_exile_return with `spec.transformed: true` cannot enter tapped",
+            ));
+        }
+        if !entry_counters.is_empty() {
+            return Err(err(
+                "linked_exile_return with `spec.transformed: true` cannot carry entry counters",
+            ));
+        }
+        if spec
+            .get("keywords")
+            .and_then(Value::as_array)
+            .is_some_and(|kws| !kws.is_empty())
+        {
+            return Err(err(
+                "linked_exile_return with `spec.transformed: true` cannot carry keywords",
+            ));
+        }
+        if spec.get("schema_version").and_then(Value::as_u64) != Some(expected_version) {
+            return Err(err(format!(
+                "{op} with `spec.transformed: true` requires spec.schema_version {expected_version}"
+            )));
+        }
+    }
     Ok(Operation::ReturnLinkedExiled {
         lifetime,
         destination,
         tapped,
         delayed_next_end_step: false,
         entry_counters,
+        transformed,
     })
 }
 

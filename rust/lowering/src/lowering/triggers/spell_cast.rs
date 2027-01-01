@@ -6,7 +6,7 @@ pub(crate) mod extort_s01_remaining;
 use _np_rules_native::game::artifacts::{AbilityKind, CardType};
 use _np_rules_native::game::artifacts::object_predicate::{ObjectPredicate, SeatRelation};
 use _np_rules_native::game::artifacts::trigger::{PlayerRelation, TriggerEvent};
-use _np_rules_native::game::events::{EventTimePhase, SourceRoster, SubjectRelation, Timing};
+use _np_rules_native::game::events::{EventTimePhase, InterveningCondition, SourceRoster, SubjectRelation, Timing};
 use _np_rules_native::game::state::Zone;
 use serde_json::{Value, json};
 use super::super::context::{LoweringError, LoweringResult, exact_keys as has_exact_keys};
@@ -402,6 +402,48 @@ fn same_card_type_set(a: &[CardType], b: &[CardType]) -> bool {
     a.len() == b.len() && a.iter().all(|ty| b.contains(ty))
 }
 
+fn lower_source_renowned_intervening(
+    schema_version: u16,
+    node: &Value,
+) -> Option<InterveningCondition> {
+    if schema_version < 6 {
+        return None;
+    }
+    let map = node.as_object()?;
+    if !has_exact_keys(map, &["field", "op", "value", "condition"])
+        || map.get("field")?.as_str()? != "fixed_public_state_condition"
+        || map.get("op")?.as_str()? != "truthy"
+        || map.get("value")?.as_bool() != Some(true)
+    {
+        return None;
+    }
+    let cond = map.get("condition")?.as_object()?;
+    if !has_exact_keys(
+        cond,
+        &[
+            "amount",
+            "counter_name",
+            "fact",
+            "fact_parameter",
+            "kind",
+            "predicate",
+            "quantity",
+            "schema_version",
+        ],
+    ) || exact_i32_value(cond.get("schema_version")?)? != 4
+        || cond.get("kind")?.as_str()? != "public_fact_at_least"
+        || cond.get("fact")?.as_str()? != "source_renowned"
+        || exact_i32_value(cond.get("amount")?)? != 1
+        || !cond.get("counter_name")?.is_null()
+        || !cond.get("fact_parameter")?.is_null()
+        || !cond.get("predicate")?.is_null()
+        || !cond.get("quantity")?.is_null()
+    {
+        return None;
+    }
+    Some(InterveningCondition::SourceRenowned)
+}
+
 fn qualified_spell_cast_query_matches(
     query: &QualifiedSpellCastQuery,
     predicate: &ObjectPredicate,
@@ -411,6 +453,7 @@ fn qualified_spell_cast_query_matches(
     kicked: bool,
     subject: SubjectRelation,
     has_extra_filters: bool,
+    allow_single_type_alias: bool,
 ) -> bool {
     let baseline = ObjectPredicate {
         zones: vec![Zone::Stack],
@@ -421,6 +464,13 @@ fn qualified_spell_cast_query_matches(
         minimum_color_count: query.minimum_colors,
         ..ObjectPredicate::default()
     };
+    let types_match = (same_card_type_set(&predicate.types_all, &query.types_all)
+        && same_card_type_set(&predicate.types_any, &query.types_any))
+        || (allow_single_type_alias
+            && predicate.types_all.is_empty()
+            && query.types_any.is_empty()
+            && predicate.types_any.len() == 1
+            && query.types_all == predicate.types_any);
     subject == SubjectRelation::Any
         && from_zone == query.origin
         && exclude_from_zone.is_none()
@@ -428,8 +478,7 @@ fn qualified_spell_cast_query_matches(
         && !kicked
         && !has_extra_filters
         && predicate == &baseline
-        && same_card_type_set(&predicate.types_all, &query.types_all)
-        && same_card_type_set(&predicate.types_any, &query.types_any)
+        && types_match
         && same_card_type_set(&predicate.types_none, &query.excluded_types)
 }
 
@@ -464,6 +513,7 @@ pub(super) fn lower_spell_cast_subscription(
         }
         let Some(guard) = lower_fixed_public_intervening(schema_version, clauses[idx])
             .or_else(|| lower_turn_history_public_fact_intervening(schema_version, clauses[idx]))
+            .or_else(|| lower_source_renowned_intervening(schema_version, clauses[idx]))
         else {
             return Ok(None);
         };
@@ -500,6 +550,15 @@ pub(super) fn lower_spell_cast_subscription(
     let mut matches_source_chosen_creature_type = false;
     let mut has_adventure = false;
     let mut min_mana_spent: Option<u32> = None;
+    let mut qualified_spell_cast_number_ne: Option<u32> = None;
+    let mut cast_mana_value_matches_source_counter: Option<String> = None;
+    let mut cast_mana_value_exceeds_source_controller_experience = false;
+    let mut opposing_noncreature_cast_below_source_power = false;
+    let mut cast_paid_mana_exceeds_source_power = false;
+    let mut source_attacking_at_controller_cast = false;
+    let mut controller_cast_creature_spell_power_min: Option<u32> = None;
+    let mut has_x_cost = false;
+    let mut caster_x_cost_spell_number: Option<u32> = None;
     let mut owner: Option<SeatRelation> = None;
     let source_controller = Value::String("$source.controller".to_string());
     let context_colors_ref = Value::String("$context.colors".to_string());
@@ -695,6 +754,7 @@ pub(super) fn lower_spell_cast_subscription(
         if let Some(parsed) = parse_qualified_spell_cast_query(clause) {
             if (parsed.minimum_colors.is_some() && schema_version < 6)
                 || qualified_spell_cast_number.is_some()
+                || qualified_spell_cast_number_ne.is_some()
                 || qualified_query.is_some()
             {
                 return Ok(None);
@@ -703,11 +763,117 @@ pub(super) fn lower_spell_cast_subscription(
             qualified_query = Some(parsed);
             continue;
         }
+        if let Some(map) = clause.as_object()
+            && map.len() == 1
+            && let Some(inner) = map.get("not")
+            && let Some(parsed) = parse_qualified_spell_cast_query(inner)
+        {
+            if schema_version < 6
+                || qualified_spell_cast_number.is_some()
+                || qualified_spell_cast_number_ne.is_some()
+                || qualified_query.is_some()
+            {
+                return Ok(None);
+            }
+            qualified_spell_cast_number_ne = Some(parsed.count);
+            qualified_query = Some(parsed);
+            continue;
+        }
+        if clause.get("field").and_then(Value::as_str)
+            == Some("cast_mana_value_matches_source_counter")
+        {
+            let Some(map) = clause.as_object() else {
+                return Ok(None);
+            };
+            if schema_version < 6
+                || cast_mana_value_matches_source_counter.is_some()
+                || !has_exact_keys(
+                    map,
+                    &["counter", "field", "op", "schema_version", "value"],
+                )
+                || exact_i32_value(map.get("schema_version").unwrap()) != Some(1)
+                || map.get("op").and_then(Value::as_str) != Some("truthy")
+                || map.get("value").and_then(Value::as_bool) != Some(true)
+            {
+                return Ok(None);
+            }
+            let Some(counter) = map
+                .get("counter")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+            else {
+                return Ok(None);
+            };
+            cast_mana_value_matches_source_counter = Some(counter.to_string());
+            continue;
+        }
+        if is_truthy_atom(
+            clause,
+            "cast_mana_value_exceeds_source_controller_experience",
+            true,
+        ) {
+            if schema_version < 6 || cast_mana_value_exceeds_source_controller_experience {
+                return Ok(None);
+            }
+            cast_mana_value_exceeds_source_controller_experience = true;
+            continue;
+        }
+        if is_truthy_atom(clause, "opposing_noncreature_cast_below_source_power", true) {
+            if schema_version < 6 || opposing_noncreature_cast_below_source_power {
+                return Ok(None);
+            }
+            opposing_noncreature_cast_below_source_power = true;
+            continue;
+        }
+        if is_truthy_atom(clause, "cast_paid_mana_exceeds_source_power", true) {
+            if schema_version < 6 || cast_paid_mana_exceeds_source_power {
+                return Ok(None);
+            }
+            cast_paid_mana_exceeds_source_power = true;
+            continue;
+        }
+        if is_truthy_atom(clause, "source_attacking_at_controller_cast", true) {
+            if schema_version < 6 || source_attacking_at_controller_cast {
+                return Ok(None);
+            }
+            source_attacking_at_controller_cast = true;
+            continue;
+        }
+        if let Some(value) = is_atom(clause, "controller_cast_creature_spell_power", "gte") {
+            let Some(n) = value.as_u64().and_then(|raw| u32::try_from(raw).ok()) else {
+                return Ok(None);
+            };
+            if schema_version < 6 || controller_cast_creature_spell_power_min.is_some() {
+                return Ok(None);
+            }
+            controller_cast_creature_spell_power_min = Some(n);
+            continue;
+        }
+        if is_truthy_atom(clause, "has_x_cost", true) {
+            if schema_version < 6 || has_x_cost {
+                return Ok(None);
+            }
+            has_x_cost = true;
+            continue;
+        }
+        if let Some(value) = is_atom(clause, "caster_x_cost_spell_number", "eq") {
+            let Some(n) = value.as_u64().and_then(|raw| u32::try_from(raw).ok()) else {
+                return Ok(None);
+            };
+            if schema_version < 6 || caster_x_cost_spell_number.is_some() || n < 1 {
+                return Ok(None);
+            }
+            caster_x_cost_spell_number = Some(n);
+            continue;
+        }
         remaining.push(clause);
     }
     if has_unresolved_intervening
         && (ability.has_coverage(COVERAGE_PUBLIC_STATE_INTERVENING)
-            || !(zero_mana_spent || paid_with_treasure_mana || min_mana_spent.is_some()))
+            || !(zero_mana_spent
+                || paid_with_treasure_mana
+                || min_mana_spent.is_some()
+                || cast_paid_mana_exceeds_source_power))
     {
         return Ok(None);
     }
@@ -732,6 +898,15 @@ pub(super) fn lower_spell_cast_subscription(
         || paid_with_treasure_mana
         || has_adventure
         || min_mana_spent.is_some()
+        || qualified_spell_cast_number_ne.is_some()
+        || cast_mana_value_matches_source_counter.is_some()
+        || cast_mana_value_exceeds_source_controller_experience
+        || opposing_noncreature_cast_below_source_power
+        || cast_paid_mana_exceeds_source_power
+        || source_attacking_at_controller_cast
+        || controller_cast_creature_spell_power_min.is_some()
+        || has_x_cost
+        || caster_x_cost_spell_number.is_some()
         || !phases.is_empty()
         || owner.is_some();
     let has_turn_with_predicate = (own_turn || off_turn) && predicate_has_spell_filters;
@@ -771,6 +946,24 @@ pub(super) fn lower_spell_cast_subscription(
     if predicate.validate().is_err() {
         return Ok(None);
     }
+    let has_non_ordinal_extra_filters = matches_source_chosen_color
+        || matches_source_chosen_creature_type
+        || creature_target_controlled_by_source
+        || zero_mana_spent
+        || no_colored_mana_spent
+        || paid_with_treasure_mana
+        || has_adventure
+        || min_mana_spent.is_some()
+        || cast_mana_value_matches_source_counter.is_some()
+        || cast_mana_value_exceeds_source_controller_experience
+        || opposing_noncreature_cast_below_source_power
+        || cast_paid_mana_exceeds_source_power
+        || source_attacking_at_controller_cast
+        || controller_cast_creature_spell_power_min.is_some()
+        || has_x_cost
+        || caster_x_cost_spell_number.is_some()
+        || !phases.is_empty()
+        || owner.is_some();
     if let Some(query) = &qualified_query
         && !qualified_spell_cast_query_matches(
             query,
@@ -780,7 +973,8 @@ pub(super) fn lower_spell_cast_subscription(
             creature_target_controllers,
             kicked,
             subject,
-            has_extra_filters || own_turn || off_turn,
+            has_non_ordinal_extra_filters || own_turn || off_turn,
+            qualified_spell_cast_number_ne.is_some(),
         )
     {
         return Ok(None);
@@ -807,6 +1001,15 @@ pub(super) fn lower_spell_cast_subscription(
             matches_source_chosen_creature_type,
             has_adventure,
             min_mana_spent,
+            qualified_spell_cast_number_ne,
+            cast_mana_value_matches_source_counter,
+            cast_mana_value_exceeds_source_controller_experience,
+            opposing_noncreature_cast_below_source_power,
+            cast_paid_mana_exceeds_source_power,
+            source_attacking_at_controller_cast,
+            controller_cast_creature_spell_power_min,
+            has_x_cost,
+            caster_x_cost_spell_number,
         },
         false,
         limit,
@@ -1642,5 +1845,292 @@ mod tests {
             Some(json!({"field": "mana_spent_total", "op": "gte", "value": 0})),
         );
         assert!(lower_spell_cast_subscription(6, &spent0).unwrap().is_none());
+    }
+
+    #[test]
+    fn spell_cast_w8_envelope_lowers_all_11_shapes_and_fails_closed() {
+        // 1. Chalice of the Void
+        let chalice = base_ability(
+            "spell.cast",
+            "battlefield",
+            Some(json!({
+                "counter": "charge",
+                "field": "cast_mana_value_matches_source_counter",
+                "op": "truthy",
+                "schema_version": 1,
+                "value": true,
+            })),
+        );
+        assert!(lower_spell_cast_subscription(5, &chalice).unwrap().is_none());
+        match lower_spell_cast_subscription(6, &chalice).unwrap().unwrap() {
+            AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(sub),
+            } => assert!(matches!(
+                sub.timing,
+                Timing::SpellCast {
+                    cast_mana_value_matches_source_counter: Some(ref c),
+                    ..
+                } if c == "charge"
+            )),
+            other => panic!("unexpected kind: {other:?}"),
+        }
+
+        // 2. Mizzix of the Izmagnus
+        let mizzix = base_ability(
+            "spell.cast",
+            "battlefield",
+            Some(json!({
+                "all": [
+                    {"field": "controller", "op": "eq", "value": "$source.controller"},
+                    {"field": "types", "op": "contains_any", "value": ["instant", "sorcery"]},
+                    {"field": "cast_mana_value_exceeds_source_controller_experience", "op": "truthy", "value": true},
+                ]
+            })),
+        );
+        assert!(lower_spell_cast_subscription(5, &mizzix).unwrap().is_none());
+        match lower_spell_cast_subscription(6, &mizzix).unwrap().unwrap() {
+            AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(sub),
+            } => assert!(matches!(
+                sub.timing,
+                Timing::SpellCast {
+                    cast_mana_value_exceeds_source_controller_experience: true,
+                    ..
+                }
+            )),
+            other => panic!("unexpected kind: {other:?}"),
+        }
+
+        // 3. Pollywog Prodigy
+        let pollywog = base_ability(
+            "spell.cast",
+            "battlefield",
+            Some(json!({
+                "field": "opposing_noncreature_cast_below_source_power",
+                "op": "truthy",
+                "value": true,
+            })),
+        );
+        match lower_spell_cast_subscription(6, &pollywog).unwrap().unwrap() {
+            AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(sub),
+            } => assert!(matches!(
+                sub.timing,
+                Timing::SpellCast {
+                    opposing_noncreature_cast_below_source_power: true,
+                    ..
+                }
+            )),
+            other => panic!("unexpected kind: {other:?}"),
+        }
+
+        // 4. Liberator, Urza's Battlethopter (carries intervening_condition coverage)
+        let mut liberator = base_ability(
+            "spell.cast",
+            "battlefield",
+            Some(json!({
+                "field": "cast_paid_mana_exceeds_source_power",
+                "op": "truthy",
+                "value": true,
+            })),
+        );
+        liberator.coverage = vec![COVERAGE_INTERVENING.to_string()];
+        match lower_spell_cast_subscription(6, &liberator).unwrap().unwrap() {
+            AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(sub),
+            } => assert!(matches!(
+                sub.timing,
+                Timing::SpellCast {
+                    cast_paid_mana_exceeds_source_power: true,
+                    ..
+                }
+            )),
+            other => panic!("unexpected kind: {other:?}"),
+        }
+
+        // 5. Fire Lord Azula
+        let azula = base_ability(
+            "spell.cast",
+            "battlefield",
+            Some(json!({
+                "field": "source_attacking_at_controller_cast",
+                "op": "eq",
+                "value": true,
+            })),
+        );
+        match lower_spell_cast_subscription(6, &azula).unwrap().unwrap() {
+            AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(sub),
+            } => assert!(matches!(
+                sub.timing,
+                Timing::SpellCast {
+                    source_attacking_at_controller_cast: true,
+                    ..
+                }
+            )),
+            other => panic!("unexpected kind: {other:?}"),
+        }
+
+        // 6. Monstrous Vortex
+        let vortex = base_ability(
+            "spell.cast",
+            "battlefield",
+            Some(json!({
+                "field": "controller_cast_creature_spell_power",
+                "op": "gte",
+                "value": 5,
+            })),
+        );
+        match lower_spell_cast_subscription(6, &vortex).unwrap().unwrap() {
+            AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(sub),
+            } => assert!(matches!(
+                sub.timing,
+                Timing::SpellCast {
+                    controller_cast_creature_spell_power_min: Some(5),
+                    ..
+                }
+            )),
+            other => panic!("unexpected kind: {other:?}"),
+        }
+
+        // 7. Ichneumon Druid (negated qualified_spell_cast_number with single-type alias)
+        let druid = base_ability(
+            "spell.cast",
+            "battlefield",
+            Some(json!({
+                "all": [
+                    {"all": [
+                        {"field": "controller", "op": "ne", "value": "$source.controller"},
+                        {"field": "types", "op": "contains_any", "value": ["instant"]},
+                    ]},
+                    {"not": {
+                        "field": "qualified_spell_cast_number",
+                        "op": "eq",
+                        "query": {
+                            "event": "spell_cast",
+                            "excluded_types": [],
+                            "reduction": "count",
+                            "relation": "controller",
+                            "schema_version": 1,
+                            "types_all": ["instant"],
+                            "types_any": [],
+                        },
+                        "schema_version": 1,
+                        "value": 1,
+                    }},
+                ]
+            })),
+        );
+        match lower_spell_cast_subscription(6, &druid).unwrap().unwrap() {
+            AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(sub),
+            } => assert!(matches!(
+                sub.timing,
+                Timing::SpellCast {
+                    qualified_spell_cast_number_ne: Some(1),
+                    ..
+                }
+            )),
+            other => panic!("unexpected kind: {other:?}"),
+        }
+
+        // 8. Scab-Clan Berserker (SourceRenowned intervening on spell.cast)
+        let mut berserker = base_ability(
+            "spell.cast",
+            "battlefield",
+            Some(json!({
+                "all": [
+                    {"all": [
+                        {"field": "controller", "op": "ne", "value": "$source.controller"},
+                        {"not": {"field": "types", "op": "contains_any", "value": ["creature"]}},
+                    ]},
+                    {
+                        "condition": {
+                            "amount": 1,
+                            "counter_name": null,
+                            "fact": "source_renowned",
+                            "fact_parameter": null,
+                            "kind": "public_fact_at_least",
+                            "predicate": null,
+                            "quantity": null,
+                            "schema_version": 4,
+                        },
+                        "field": "fixed_public_state_condition",
+                        "op": "truthy",
+                        "value": true,
+                    },
+                ]
+            })),
+        );
+        berserker.coverage = vec![
+            COVERAGE_INTERVENING.to_string(),
+            COVERAGE_PUBLIC_STATE_INTERVENING.to_string(),
+        ];
+        match lower_spell_cast_subscription(6, &berserker).unwrap().unwrap() {
+            AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(sub),
+            } => assert_eq!(sub.intervening, Some(InterveningCondition::SourceRenowned)),
+            other => panic!("unexpected kind: {other:?}"),
+        }
+
+        // 9-11. has_x_cost (Matterbending Mage / Zaxara) + caster_x_cost_spell_number (Nev)
+        let nev = base_ability(
+            "spell.cast",
+            "battlefield",
+            Some(json!({
+                "all": [
+                    {"field": "controller", "op": "eq", "value": "$source.controller"},
+                    {"field": "has_x_cost", "op": "truthy", "value": true},
+                    {"field": "caster_x_cost_spell_number", "op": "eq", "value": 1},
+                ]
+            })),
+        );
+        match lower_spell_cast_subscription(6, &nev).unwrap().unwrap() {
+            AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(sub),
+            } => assert!(matches!(
+                sub.timing,
+                Timing::SpellCast {
+                    has_x_cost: true,
+                    caster_x_cost_spell_number: Some(1),
+                    ..
+                }
+            )),
+            other => panic!("unexpected kind: {other:?}"),
+        }
+
+        // Negative fail-closed checks
+        let x_num_without_x = base_ability(
+            "spell.cast",
+            "battlefield",
+            Some(json!({"field": "caster_x_cost_spell_number", "op": "eq", "value": 1})),
+        );
+        assert!(lower_spell_cast_subscription(6, &x_num_without_x).is_err());
+
+        let zero_x_num = base_ability(
+            "spell.cast",
+            "battlefield",
+            Some(json!({
+                "all": [
+                    {"field": "has_x_cost", "op": "truthy", "value": true},
+                    {"field": "caster_x_cost_spell_number", "op": "eq", "value": 0},
+                ]
+            })),
+        );
+        assert!(lower_spell_cast_subscription(6, &zero_x_num).unwrap().is_none());
+
+        let bad_counter = base_ability(
+            "spell.cast",
+            "battlefield",
+            Some(json!({
+                "counter": "",
+                "field": "cast_mana_value_matches_source_counter",
+                "op": "truthy",
+                "schema_version": 1,
+                "value": true,
+            })),
+        );
+        assert!(lower_spell_cast_subscription(6, &bad_counter).unwrap().is_none());
     }
 }

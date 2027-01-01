@@ -600,7 +600,7 @@ fn inspect_cost(
     }
     match cost {
         OptionalPaymentCost::PayLife { amount } => Ok(CostAvailability {
-            payable: events::can_pay_life(state, payer, u32::from(*amount)).map_err(Error::from)?,
+            payable: events::can_pay_life_with_catalog(state, catalog, payer, u32::from(*amount)).map_err(Error::from)?,
             object_requirement: None,
         }),
         OptionalPaymentCost::PayEnergy { amount } => Ok(CostAvailability {

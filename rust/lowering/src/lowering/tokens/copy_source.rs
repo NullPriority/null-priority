@@ -5,7 +5,7 @@ use serde_json::{Map, Value};
 use _np_rules_native::game::artifacts::TokenDefinition;
 use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
 use _np_rules_native::game::artifacts::instruction::{CopySpecOrigin, Operation};
-use _np_rules_native::game::artifacts::quantity::AmountExpr;
+use _np_rules_native::game::artifacts::quantity::{AmountExpr, BoundAmountRef};
 
 use crate::lowering::context::{
     LoweringContext, LoweringResult, err, require_exact_fields_labeled as require_exact_keys,
@@ -64,10 +64,16 @@ pub(crate) fn lower_create_token_copy_spec(
     let qty = normalized
         .get("quantity")
         .ok_or_else(|| err(format!("{label} missing required field `quantity`")))?;
-    let count = qty
-        .as_u64()
-        .and_then(|v| if v > 0 { i32::try_from(v).ok() } else { None })
-        .ok_or_else(|| err("copy-token quantity must be a positive i32"))?;
+    let is_paid_entry_copy_count = qty.as_str() == Some("$context.paid_entry_copy_count");
+    let amount = if is_paid_entry_copy_count {
+        AmountExpr::Captured(BoundAmountRef::PaidEntryCopyCount)
+    } else {
+        let count = qty
+            .as_u64()
+            .and_then(|v| if v > 0 { i32::try_from(v).ok() } else { None })
+            .ok_or_else(|| err("copy-token quantity must be a positive i32"))?;
+        AmountExpr::Fixed(count)
+    };
 
     if let Some(raw_spec) = map.get("copy_spec") {
         if is_copy_event_spec(raw_spec) {
@@ -90,9 +96,14 @@ pub(crate) fn lower_create_token_copy_spec(
                     let keyword_duration = parsed.spec.effective_keyword_duration();
                     let mut exc = parsed.spec.exception.base;
                     exc.remove_mana_cost = parsed.spec.exception.remove_mana_cost;
+                    if is_paid_entry_copy_count && origin != CopySpecOrigin::Source {
+                        return Err(err(
+                            "$context.paid_entry_copy_count requires copy_spec origin `source`",
+                        ));
+                    }
                     return Ok(Operation::CreateTokenCopy {
                         target: 0,
-                        amount: AmountExpr::Fixed(count),
+                        amount,
                         recipient: None,
                         tapped,
                         attacking,
@@ -134,9 +145,14 @@ pub(crate) fn lower_create_token_copy_spec(
     } else {
         parsed.copy_exception
     };
+    if is_paid_entry_copy_count && parsed.origin != CopySpecOrigin::Source {
+        return Err(err(
+            "$context.paid_entry_copy_count requires copy_spec origin `source`",
+        ));
+    }
     Ok(Operation::CreateTokenCopy {
         target: 0,
-        amount: AmountExpr::Fixed(count),
+        amount,
         recipient: None,
         tapped,
         attacking,

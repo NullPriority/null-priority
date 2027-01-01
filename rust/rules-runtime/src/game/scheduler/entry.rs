@@ -11,7 +11,7 @@ use crate::game::artifacts::{
 };
 use crate::game::effects::action_permission_rules::{
     can_play_forest_from_own_graveyard,
-    has_battlefield_opponent_more_lands_top_library_land_permission,
+    has_battlefield_top_library_land_action_permission,
 };
 use crate::game::effects::static_permissions::{
     StaticActionPermission, StaticPermissionSource, can_play_land_from_own_graveyard,
@@ -724,9 +724,7 @@ fn validate_land_resume_permission(
                 ));
             }
             if has_battlefield_top_library_land_permission(state, catalog, actor)?
-                || has_battlefield_opponent_more_lands_top_library_land_permission(
-                    state, catalog, actor,
-                )?
+                || has_battlefield_top_library_land_action_permission(state, catalog, actor)?
             {
                 Ok(())
             } else {

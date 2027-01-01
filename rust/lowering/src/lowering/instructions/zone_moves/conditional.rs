@@ -326,6 +326,79 @@ pub(crate) fn lower_move_if_in_zone(
         return Ok(op);
     }
 
+    // Shape G: optional death-arrival exile + conditional graveyard-to-hand return v1
+    // (Greenwarden of Murasa) -> Operation::ExileDeathArrivalsThenReturnTargetToHand.
+    if map.contains_key("optional_death_exile_owned_return_version") {
+        require_exact_keys(
+            map,
+            &["op", "card", "optional_death_exile_owned_return_version"],
+            "move_if_in_zone",
+        )?;
+        if map
+            .get("optional_death_exile_owned_return_version")
+            .and_then(Value::as_u64)
+            != Some(1)
+        {
+            return Err(err(
+                "move_if_in_zone `optional_death_exile_owned_return_version` must be integer 1",
+            ));
+        }
+        if str_field(map, "card") != Some("$target.0") {
+            return Err(err(
+                "move_if_in_zone optional_death_exile_owned_return requires card=`$target.0`",
+            ));
+        }
+        if targets.len() != 1 {
+            return Err(err(
+                "move_if_in_zone optional_death_exile_owned_return requires exactly 1 announced target",
+            ));
+        }
+        let op = Operation::ExileDeathArrivalsThenReturnTargetToHand { target: 0 };
+        op.validate().map_err(|e| err(e.to_string()))?;
+        return Ok(op);
+    }
+
+    // Shape H: shuffle permanent into owner's library then owner discovers its LKI MV
+    // (Zoyowa's Justice) -> Operation::ShuffleTargetIntoLibraryThenOwnerDiscovers.
+    if map.contains_key("zoyowas_justice_version") {
+        require_exact_keys(map, &["op", "zoyowas_justice_version"], "move_if_in_zone")?;
+        if map.get("zoyowas_justice_version").and_then(Value::as_u64) != Some(1) {
+            return Err(err(
+                "move_if_in_zone `zoyowas_justice_version` must be integer 1",
+            ));
+        }
+        if targets.len() != 1 {
+            return Err(err(
+                "move_if_in_zone zoyowas_justice requires exactly 1 announced permanent target",
+            ));
+        }
+        let op = Operation::ShuffleTargetIntoLibraryThenOwnerDiscovers { target: 0 };
+        op.validate().map_err(|e| err(e.to_string()))?;
+        return Ok(op);
+    }
+
+    // Shape I: reanimate any-number graveyard creature/planeswalker targets with total-MV
+    // damage to controller (Command the Dreadhorde) -> Operation::ReanimateGraveyardTargetsWithSelfDamage.
+    if map.contains_key("command_the_dreadhorde_version") {
+        require_exact_keys(
+            map,
+            &["op", "command_the_dreadhorde_version"],
+            "move_if_in_zone",
+        )?;
+        if map
+            .get("command_the_dreadhorde_version")
+            .and_then(Value::as_u64)
+            != Some(1)
+        {
+            return Err(err(
+                "move_if_in_zone `command_the_dreadhorde_version` must be integer 1",
+            ));
+        }
+        let op = Operation::ReanimateGraveyardTargetsWithSelfDamage;
+        op.validate().map_err(|e| err(e.to_string()))?;
+        return Ok(op);
+    }
+
     Err(err(
         "move_if_in_zone shape requires an unrepresented context/zone-change Operation variant",
     ))
@@ -655,5 +728,71 @@ mod tests {
             )
             .is_err()
         );
+
+        // Shape G: Greenwarden of Murasa (optional_death_exile_owned_return_version = 1).
+        let greenwarden = json!({
+            "op": "move_if_in_zone",
+            "card": "$target.0",
+            "optional_death_exile_owned_return_version": 1
+        });
+        assert_eq!(
+            lower_move_if_in_zone(
+                &ctx,
+                as_map(&greenwarden),
+                &[TargetRequirement::Player],
+                &mut derivs
+            )
+            .unwrap(),
+            Operation::ExileDeathArrivalsThenReturnTargetToHand { target: 0 }
+        );
+        assert!(lower_move_if_in_zone(&ctx, as_map(&greenwarden), &[], &mut derivs).is_err());
+
+        let bad_greenwarden = json!({
+            "op": "move_if_in_zone",
+            "card": "$target.0",
+            "optional_death_exile_owned_return_version": 2
+        });
+        assert!(
+            lower_move_if_in_zone(
+                &ctx,
+                as_map(&bad_greenwarden),
+                &[TargetRequirement::Player],
+                &mut derivs
+            )
+            .is_err()
+        );
+
+        // Shape H: Zoyowa's Justice (zoyowas_justice_version = 1).
+        let zoyowa = json!({
+            "op": "move_if_in_zone",
+            "zoyowas_justice_version": 1
+        });
+        assert_eq!(
+            lower_move_if_in_zone(
+                &ctx,
+                as_map(&zoyowa),
+                &[TargetRequirement::Player],
+                &mut derivs
+            )
+            .unwrap(),
+            Operation::ShuffleTargetIntoLibraryThenOwnerDiscovers { target: 0 }
+        );
+        assert!(lower_move_if_in_zone(&ctx, as_map(&zoyowa), &[], &mut derivs).is_err());
+
+        // Shape I: Command the Dreadhorde (command_the_dreadhorde_version = 1).
+        let dreadhorde = json!({
+            "op": "move_if_in_zone",
+            "command_the_dreadhorde_version": 1
+        });
+        assert_eq!(
+            lower_move_if_in_zone(&ctx, as_map(&dreadhorde), &[], &mut derivs).unwrap(),
+            Operation::ReanimateGraveyardTargetsWithSelfDamage
+        );
+        let bad_dreadhorde = json!({
+            "op": "move_if_in_zone",
+            "command_the_dreadhorde_version": 1,
+            "extra": true
+        });
+        assert!(lower_move_if_in_zone(&ctx, as_map(&bad_dreadhorde), &[], &mut derivs).is_err());
     }
 }

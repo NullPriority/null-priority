@@ -1220,9 +1220,24 @@ pub(crate) fn lower_discover(
         DiscoverAmountSpec::Fixed(n) => Ok(Operation::Discover {
             amount: _np_rules_native::game::artifacts::quantity::AmountExpr::Fixed(i32::from(n)),
         }),
-        DiscoverAmountSpec::Dynamic(_) => Err(err(
-            "opcode `discover` with dynamic amount expression is not yet supported by lower_discover",
-        )),
+        DiscoverAmountSpec::Dynamic(dyn_spec) => {
+            if dyn_spec.kind == "scalar_effect_amount" && dyn_spec.schema_version == 8 {
+                let amount = crate::lowering::quantities::lower_amount(
+                    &dyn_spec.payload,
+                    ctx.schema_version,
+                )?;
+                if amount
+                    == _np_rules_native::game::artifacts::quantity::AmountExpr::Captured(
+                        _np_rules_native::game::artifacts::quantity::BoundAmountRef::CommittedCastManaValue,
+                    )
+                {
+                    return Ok(Operation::Discover { amount });
+                }
+            }
+            Err(err(
+                "opcode `discover` with dynamic amount expression is not yet supported by lower_discover",
+            ))
+        }
     }
 }
 

@@ -485,6 +485,7 @@ fn target_groups_and_v6_operations_validate_strictly() {
             tapped: true,
             delayed_next_end_step: false,
             entry_counters: Vec::new(),
+            transformed: false,
         }],
     );
     assert!(fixture_catalog_v6(vec![tapped_to_hand]).is_err());
@@ -1069,6 +1070,54 @@ fn wave4_regenerate_library_public_condition_reanimate_graveyard_exile_and_count
         }],
     );
     assert!(fixture_catalog_v6(vec![search_lib]).is_ok());
+
+    let transmute_spec = ActivationSpec {
+        access: ActivationAccess::HandOwner,
+        timing: ActivationTiming::Sorcery,
+        cost: ActivationCost {
+            mana: ManaCost {
+                generic: 1,
+                colored: [0, 2, 0, 0, 0, 0],
+            },
+            tap_source: false,
+            untap_source: false,
+            sacrifice_source: false,
+            exile_source: false,
+            discard_source: true,
+            life_payment: 0,
+            loyalty_delta: None,
+            crew_power: None,
+            energy_payment: 0,
+            selected_cost: None,
+            station: None,
+        },
+        result: ActivationResult::Stack,
+        spend_restriction: None,
+        requirements: ActivationRequirements::default(),
+    };
+    let transmute_search = Operation::Library {
+        instruction: LibraryInstruction::Selection {
+            selection: LibrarySelection::SearchLibrary {
+                filter: LibraryCardFilter {
+                    mana_value_equal_discarded_source: true,
+                    ..LibraryCardFilter::default()
+                },
+                max_count: 1,
+                destination: LibrarySearchDestination::Hand,
+                reveal: true,
+            },
+        },
+    };
+    let transmute_ok = permanent_card_with_ability(
+        AbilityKind::Activated {
+            activation: transmute_spec,
+        },
+        vec![],
+        vec![transmute_search.clone()],
+    );
+    assert!(fixture_catalog_v6(vec![transmute_ok]).is_ok());
+    let transmute_bad_spell = spell_card(vec![], vec![transmute_search]);
+    assert!(fixture_catalog_v6(vec![transmute_bad_spell]).is_err());
 
     let mill_target = spell_card(
         vec![TargetRequirement::Player],
@@ -2539,6 +2588,123 @@ fn life_batch_declared_attack_requires_attack_trigger() {
         }],
     );
     assert!(fixture_catalog_v6(vec![self_becomes_blocked_loss]).is_ok());
+
+    // Per-blocker CR 509.1h shape: Timing::BecomesBlockedBy (Evil Eye / Phyrexian Reaper / Tel-Jilad Wolf).
+    let becomes_blocked_by_unfiltered = crate::game::events::Subscription {
+        source: crate::game::events::SourceRoster::Battlefield,
+        timing: crate::game::events::Timing::BecomesBlockedBy { blocker: None },
+        cardinality: crate::game::events::Cardinality::EachMember,
+        limit: None,
+        intervening: None,
+    };
+    assert!(TriggerEvent::Subscription(becomes_blocked_by_unfiltered.clone()).is_closed());
+    let evil_eye = permanent_card_with_ability(
+        AbilityKind::Triggered {
+            event: TriggerEvent::Subscription(becomes_blocked_by_unfiltered.clone()),
+        },
+        vec![],
+        vec![Operation::DestroyEventObject {
+            ref_kind: crate::game::artifacts::instruction::EventObjectRef::BlockCounterpart,
+            regeneration: crate::game::artifacts::recipient::RegenerationPolicy::Allowed,
+        }],
+    );
+    assert!(fixture_catalog_v6(vec![evil_eye]).is_ok());
+
+    let green_blocker = ObjectPredicate {
+        zones: vec![Zone::Battlefield],
+        types_all: vec![CardType::Creature],
+        colors_any: vec![ManaColor::Green],
+        ..ObjectPredicate::default()
+    };
+    let becomes_blocked_by_green = crate::game::events::Subscription {
+        source: crate::game::events::SourceRoster::Battlefield,
+        timing: crate::game::events::Timing::BecomesBlockedBy {
+            blocker: Some(green_blocker),
+        },
+        cardinality: crate::game::events::Cardinality::EachMember,
+        limit: None,
+        intervening: None,
+    };
+    assert!(TriggerEvent::Subscription(becomes_blocked_by_green.clone()).is_closed());
+    let phyrexian_reaper = permanent_card_with_ability(
+        AbilityKind::Triggered {
+            event: TriggerEvent::Subscription(becomes_blocked_by_green),
+        },
+        vec![],
+        vec![Operation::DestroyEventObject {
+            ref_kind: crate::game::artifacts::instruction::EventObjectRef::BlockCounterpart,
+            regeneration: crate::game::artifacts::recipient::RegenerationPolicy::Prohibited,
+        }],
+    );
+    assert!(fixture_catalog_v6(vec![phyrexian_reaper]).is_ok());
+
+    let artifact_blocker = ObjectPredicate {
+        zones: vec![Zone::Battlefield],
+        types_all: vec![CardType::Artifact, CardType::Creature],
+        ..ObjectPredicate::default()
+    };
+    let becomes_blocked_by_artifact = crate::game::events::Subscription {
+        source: crate::game::events::SourceRoster::Battlefield,
+        timing: crate::game::events::Timing::BecomesBlockedBy {
+            blocker: Some(artifact_blocker),
+        },
+        cardinality: crate::game::events::Cardinality::EachMember,
+        limit: None,
+        intervening: None,
+    };
+    let tel_jilad_wolf = permanent_card_with_ability(
+        AbilityKind::Triggered {
+            event: TriggerEvent::Subscription(becomes_blocked_by_artifact),
+        },
+        vec![],
+        vec![Operation::ModifySource {
+            modifier: crate::game::layers::Modifier {
+                power: 3,
+                toughness: 3,
+                keywords: vec![],
+                remove_keywords: vec![],
+                protection: vec![],
+                granted_abilities: vec![],
+            },
+        }],
+    );
+    assert!(fixture_catalog_v6(vec![tel_jilad_wolf]).is_ok());
+
+    // TriggerEvent::Subscriptions admits Block + BecomesBlockedBy as distinct stages.
+    let blocks_sub = crate::game::events::Subscription {
+        source: crate::game::events::SourceRoster::Battlefield,
+        timing: crate::game::events::Timing::Block {
+            subject: crate::game::events::BlockSubject::Source,
+        },
+        cardinality: crate::game::events::Cardinality::EachMember,
+        limit: None,
+        intervening: None,
+    };
+    assert!(TriggerEvent::Subscriptions(vec![blocks_sub, becomes_blocked_by_unfiltered]).is_closed());
+
+    // Reject non-battlefield blocker predicate.
+    let bad_becomes_blocked_by = TriggerEvent::Subscription(crate::game::events::Subscription {
+        source: crate::game::events::SourceRoster::Battlefield,
+        timing: crate::game::events::Timing::BecomesBlockedBy {
+            blocker: Some(ObjectPredicate {
+                zones: vec![Zone::Graveyard],
+                types_all: vec![CardType::Creature],
+                ..ObjectPredicate::default()
+            }),
+        },
+        cardinality: crate::game::events::Cardinality::EachMember,
+        limit: None,
+        intervening: None,
+    });
+    assert!(!bad_becomes_blocked_by.is_closed());
+    let bad_card = permanent_card_with_ability(
+        AbilityKind::Triggered {
+            event: bad_becomes_blocked_by,
+        },
+        vec![],
+        vec![Operation::Draw { amount: 1 }],
+    );
+    assert!(fixture_catalog_v6(vec![bad_card]).is_err());
 
     // Adjacent reject: non-attack trigger lacks an attack occurrence binding.
     let etb_reject = permanent_card_with_ability(
@@ -5144,4 +5310,101 @@ fn wave5_lifted_operations_admit_v6_and_reject_v5() {
         CapabilityProfile::CommanderReview,
     )
     .is_err());
+}
+
+#[test]
+fn optional_single_target_modifiers_require_up_to_one_target_group() {
+    use crate::game::artifacts::action_targets::{TargetCount, TargetGroup, TargetGroupId};
+    use crate::game::artifacts::quantity::{
+        AmountArithmetic, ObjectRead, TurnMetric, ZoneScope,
+    };
+
+    let group_up_to_one = TargetGroup::new(
+        TargetGroupId(0),
+        TargetRequirement::Creature,
+        TargetCount::UpTo(1),
+    );
+    let modifier = crate::game::layers::Modifier {
+        granted_abilities: Vec::new(),
+        power: -1,
+        toughness: -1,
+        keywords: vec![],
+        remove_keywords: Vec::new(),
+        protection: Vec::new(),
+    };
+
+    // ModifyTargets with up_to: Some(1) + UpTo(1) target group (including Amass followup).
+    let mut fixed_card = spell_card(
+        vec![],
+        vec![
+            Operation::ModifyTargets {
+                targets: vec![0],
+                modifier: modifier.clone(),
+                up_to: Some(1),
+                condition: None,
+            },
+            Operation::Amass {
+                amount: AmountExpr::Fixed(2),
+                subtype: "Zombie".into(),
+            },
+        ],
+    );
+    fixed_card.abilities[0].target_groups = vec![group_up_to_one.clone()];
+    let fixed_catalog = fixture_catalog_v6(vec![fixed_card.clone()]).unwrap();
+    assert!(validate_ability_operations(&fixed_catalog, &fixed_card.abilities[0]).is_ok());
+
+    // ModifyTargetDynamic with up_to: Some(1) + UpTo(1) target group (Gumdrop Poisoner shape).
+    let neg_life_gained = AmountExpr::Adjusted {
+        expr: Box::new(AmountExpr::PublicQuery {
+            quantity: QueryQuantity {
+                domain: QueryDomain::TurnHistory(TurnMetric::LifeGained {
+                    scope: ZoneScope::Controller,
+                }),
+                predicate: ObjectPredicate::default(),
+                reduction: QueryReduction::Count,
+            },
+            read: ObjectRead::Current,
+        }),
+        arithmetic: AmountArithmetic {
+            multiplier: -1,
+            ..AmountArithmetic::default()
+        },
+    };
+    let mut dyn_card = spell_card(
+        vec![],
+        vec![Operation::ModifyTargetDynamic {
+            target: 0,
+            power: neg_life_gained.clone(),
+            toughness: neg_life_gained.clone(),
+            keywords: vec![],
+            up_to: Some(1),
+            condition: None,
+        }],
+    );
+    dyn_card.abilities[0].target_groups = vec![group_up_to_one];
+    let dyn_catalog = fixture_catalog_v6(vec![dyn_card.clone()]).unwrap();
+    assert!(validate_ability_operations(&dyn_catalog, &dyn_card.abilities[0]).is_ok());
+
+    // Fail closed: flat mandatory targets cannot carry ModifyTargetDynamic { up_to: Some(1) }.
+    let mut flat_dyn = dyn_card.clone();
+    flat_dyn.abilities[0].target_groups.clear();
+    flat_dyn.abilities[0].targets = vec![TargetRequirement::Creature];
+    assert!(validate_ability_operations(&dyn_catalog, &flat_dyn.abilities[0]).is_err());
+
+    // Fail closed: Fixed(1) target group cannot carry ModifyTargetDynamic { up_to: Some(1) }.
+    let mut fixed_group_dyn = dyn_card.clone();
+    fixed_group_dyn.abilities[0].target_groups[0].count = TargetCount::Fixed(1);
+    assert!(validate_ability_operations(&dyn_catalog, &fixed_group_dyn.abilities[0]).is_err());
+
+    // Fail closed: up_to > 1 is invalid on ModifyTargetDynamic.
+    let mut bad_up_to = dyn_card;
+    bad_up_to.abilities[0].instructions = vec![Operation::ModifyTargetDynamic {
+        target: 0,
+        power: neg_life_gained.clone(),
+        toughness: neg_life_gained,
+        keywords: vec![],
+        up_to: Some(2),
+        condition: None,
+    }];
+    assert!(validate_ability_operations(&dyn_catalog, &bad_up_to.abilities[0]).is_err());
 }

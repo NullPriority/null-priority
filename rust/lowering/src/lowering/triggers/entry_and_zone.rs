@@ -477,6 +477,52 @@ fn parse_source_entry_cast_clause(
     })
 }
 
+fn parse_declared_cast_cost_instances_clause(
+    map: &serde_json::Map<String, Value>,
+) -> LoweringResult<InterveningCondition> {
+    for key in map.keys() {
+        if !matches!(key.as_str(), "field" | "op" | "value") {
+            return Err(LoweringError::native(format!(
+                "permanent.enter.self declared_cast_cost_instances has unsupported field `{key}`"
+            )));
+        }
+    }
+    if map.get("op").and_then(Value::as_str) != Some("contains_any") {
+        return Err(LoweringError::native(
+            "permanent.enter.self declared_cast_cost_instances requires op == \"contains_any\"",
+        ));
+    }
+    let arr = map
+        .get("value")
+        .and_then(Value::as_array)
+        .filter(|a| !a.is_empty())
+        .ok_or_else(|| {
+            LoweringError::native(
+                "permanent.enter.self declared_cast_cost_instances requires a non-empty array value",
+            )
+        })?;
+    let mut instance_ids = Vec::with_capacity(arr.len());
+    for item in arr {
+        let id = item.as_str().ok_or_else(|| {
+            LoweringError::native(
+                "permanent.enter.self declared_cast_cost_instances entries must be strings",
+            )
+        })?;
+        if !super::super::cast_permissions::is_valid_instance_id(id) {
+            return Err(LoweringError::native(format!(
+                "permanent.enter.self declared_cast_cost_instances invalid instance_id: {id:?}"
+            )));
+        }
+        if instance_ids.iter().any(|existing: &String| existing == id) {
+            return Err(LoweringError::native(format!(
+                "permanent.enter.self declared_cast_cost_instances duplicate instance_id: {id:?}"
+            )));
+        }
+        instance_ids.push(id.to_string());
+    }
+    Ok(InterveningCondition::SourceEntryDeclaredCastCost { instance_ids })
+}
+
 pub(super) fn lower_entry_trigger_extension(
     schema_version: u16,
     ability: &AbilityIR,
@@ -498,6 +544,7 @@ pub(super) fn lower_entry_trigger_extension(
         && let Some(condition) = condition_opt(ability)
     {
         let mut source_entry_cast: Option<InterveningCondition> = None;
+        let mut source_entry_declared_cost: Option<InterveningCondition> = None;
         let mut has_other_clause = false;
         let mut seen_self_ref = false;
         for clause in conjuncts(Some(condition)) {
@@ -522,6 +569,19 @@ pub(super) fn lower_entry_trigger_extension(
                         ));
                     }
                     source_entry_cast = Some(parse_source_entry_cast_clause(map)?);
+                }
+                Some("declared_cast_cost_instances") => {
+                    if schema_version < 6 {
+                        return Err(LoweringError::native(
+                            "permanent.enter.self declared_cast_cost_instances requires schema_version >= 6",
+                        ));
+                    }
+                    if source_entry_declared_cost.is_some() {
+                        return Err(LoweringError::native(
+                            "permanent.enter.self duplicate declared_cast_cost_instances condition",
+                        ));
+                    }
+                    source_entry_declared_cost = Some(parse_declared_cast_cost_instances_clause(map)?);
                 }
                 Some("ravenous_entry_x_at_least") => {
                     return Err(LoweringError::native(
@@ -551,6 +611,11 @@ pub(super) fn lower_entry_trigger_extension(
                 }
             }
         }
+        if source_entry_cast.is_some() && source_entry_declared_cost.is_some() {
+            return Err(LoweringError::native(
+                "permanent.enter.self cannot combine source_entry_cast_by_controller with declared_cast_cost_instances",
+            ));
+        }
         if let Some(guard) = source_entry_cast {
             if has_other_clause {
                 return Err(LoweringError::native(
@@ -566,6 +631,61 @@ pub(super) fn lower_entry_trigger_extension(
                 equipped: None,
             };
             return build_subscription(SourceRoster::Battlefield, timing, false, None, Some(guard))
+                .map(Some);
+        }
+        if let Some(guard) = source_entry_declared_cost {
+            if has_other_clause {
+                return Err(LoweringError::native(
+                    "permanent.enter.self declared_cast_cost_instances cannot be combined with unsupported condition clauses",
+                ));
+            }
+            let timing = Timing::Zone {
+                transition: ZoneTiming::Enter,
+                subject: SubjectRelation::Source,
+                predicate: battlefield_predicate(),
+                token: None,
+                mana_value_at_most: None,
+                equipped: None,
+            };
+            return build_subscription(SourceRoster::Battlefield, timing, false, None, Some(guard))
+                .map(Some);
+        }
+    }
+    // Source graveyard entry (`permanent.enter.self` with `from == "graveyard"`).
+    if schema_version >= 6
+        && ability.event == "permanent.enter.self"
+        && !ability.has_coverage(COVERAGE_INTERVENING)
+        && let Some(condition) = condition_opt(ability)
+    {
+        let mut saw_from_graveyard = false;
+        let mut seen_self_ref = false;
+        let mut ok = true;
+        for clause in conjuncts(Some(condition)) {
+            if json_exact_eq(clause, &source_object_clause()) && !seen_self_ref {
+                seen_self_ref = true;
+            } else if !saw_from_graveyard
+                && is_atom(clause, "from", "eq").and_then(Value::as_str) == Some("graveyard")
+            {
+                saw_from_graveyard = true;
+            } else {
+                ok = false;
+                break;
+            }
+        }
+        if ok && saw_from_graveyard {
+            let timing = Timing::ZoneFiltered {
+                transition: ZoneTiming::Enter,
+                subject: SubjectRelation::Source,
+                predicate: battlefield_predicate(),
+                token: None,
+                mana_value_at_most: None,
+                equipped: None,
+                from_zone: Some(Zone::Graveyard),
+                exclude_from_zone: None,
+                to_zones: Vec::new(),
+                active_player_only: false,
+            };
+            return build_subscription(SourceRoster::Battlefield, timing, false, None, None)
                 .map(Some);
         }
     }
@@ -617,6 +737,47 @@ pub(super) fn lower_entry_trigger_extension(
             Some(InterveningCondition::EntrantNameAbsent),
         )
         .map(Some);
+    }
+    if schema_version >= 6
+        && ability.event == "permanent.enter.self"
+        && let Some(condition) = condition_opt(ability)
+    {
+        let mut saw_no_monarch = false;
+        let mut seen_self_ref = false;
+        let mut ok = true;
+        for clause in conjuncts(Some(condition)) {
+            if json_exact_eq(clause, &source_object_clause()) && !seen_self_ref {
+                seen_self_ref = true;
+            } else if !saw_no_monarch
+                && is_atom(clause, "no_current_monarch", "eq").and_then(Value::as_bool)
+                    == Some(true)
+            {
+                saw_no_monarch = true;
+            } else {
+                ok = false;
+                break;
+            }
+        }
+        if ok && saw_no_monarch {
+            let timing = Timing::Zone {
+                transition: ZoneTiming::Enter,
+                subject: SubjectRelation::Source,
+                predicate: battlefield_predicate(),
+                token: None,
+                mana_value_at_most: None,
+                equipped: None,
+            };
+            return build_subscription(
+                SourceRoster::Battlefield,
+                timing,
+                false,
+                None,
+                Some(InterveningCondition::Public {
+                    condition: _np_rules_native::game::artifacts::quantity::PublicCondition::NoCurrentMonarch,
+                }),
+            )
+            .map(Some);
+        }
     }
     if ability.event == "permanent.enter.self"
         && ability.has_coverage(COVERAGE_PUBLIC_STATE_INTERVENING)
@@ -1772,6 +1933,55 @@ mod tests {
     }
 
     #[test]
+    fn declared_cast_cost_instances_lowers_bargain_entry_and_validates_strictly() {
+        let cond = json!({
+            "field": "declared_cast_cost_instances",
+            "op": "contains_any",
+            "value": ["front:bargain:1"]
+        });
+        let ab = make_ability(
+            "permanent.enter.self",
+            "battlefield",
+            Some(cond),
+            &[COVERAGE_FRAGMENT, "declared-cast-cost-fact"],
+        );
+        assert!(lower_entry_trigger_extension(5, &ab).is_err());
+        let lowered = lower_entry_trigger_extension(6, &ab).unwrap();
+        assert!(matches!(
+            lowered,
+            Some(AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(Subscription {
+                    source: SourceRoster::Battlefield,
+                    timing: Timing::Zone {
+                        transition: ZoneTiming::Enter,
+                        subject: SubjectRelation::Source,
+                        ..
+                    },
+                    intervening: Some(InterveningCondition::SourceEntryDeclaredCastCost {
+                        instance_ids,
+                    }),
+                    ..
+                }),
+            }) if instance_ids == vec!["front:bargain:1".to_string()]
+        ));
+
+        for bad in [
+            json!({"field": "declared_cast_cost_instances", "op": "eq", "value": ["front:bargain:1"]}),
+            json!({"field": "declared_cast_cost_instances", "op": "contains_any", "value": []}),
+            json!({"field": "declared_cast_cost_instances", "op": "contains_any", "value": ["bad id!"]}),
+            json!({"field": "declared_cast_cost_instances", "op": "contains_any", "value": ["front:bargain:1", "front:bargain:1"]}),
+        ] {
+            let bad_ab = make_ability(
+                "permanent.enter.self",
+                "battlefield",
+                Some(bad),
+                &[COVERAGE_FRAGMENT, "declared-cast-cost-fact"],
+            );
+            assert!(lower_entry_trigger_extension(6, &bad_ab).is_err());
+        }
+    }
+
+    #[test]
     fn evolve_trigger_with_intervening_coverage_lowers_to_evolve_entrant_larger() {
         let ab = make_ability(
             "creature.enter",
@@ -2006,5 +2216,195 @@ mod tests {
             &[COVERAGE_FRAGMENT],
         );
         assert_eq!(lower_zone_subscription(6, &dup_any_dest).unwrap(), None);
+    }
+
+    #[test]
+    fn w8_perm_enter_self_graveyard_monarch_and_public_state_triggers_lower() {
+        use _np_rules_native::game::artifacts::quantity::{
+            OpponentGreaterMetric, PublicCondition,
+        };
+
+        // 1. Source graveyard entry (Oscorp Industries / Canoptek Tomb Sentinel / Triarch Praetorian / Treacherous Pit-Dweller).
+        let gy_enter = make_ability(
+            "permanent.enter.self",
+            "battlefield",
+            Some(json!({"field": "from", "op": "eq", "value": "graveyard"})),
+            &[COVERAGE_FRAGMENT],
+        );
+        assert!(matches!(
+            lower_entry_trigger_extension(6, &gy_enter).unwrap(),
+            Some(AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(Subscription {
+                    source: SourceRoster::Battlefield,
+                    timing: Timing::ZoneFiltered {
+                        transition: ZoneTiming::Enter,
+                        subject: SubjectRelation::Source,
+                        from_zone: Some(Zone::Graveyard),
+                        exclude_from_zone: None,
+                        active_player_only: false,
+                        ..
+                    },
+                    cardinality: Cardinality::EachMember,
+                    limit: None,
+                    intervening: None,
+                }),
+            })
+        ));
+        assert!(lower_entry_trigger_extension(5, &gy_enter).unwrap().is_none());
+
+        // Fail-closed: extra unknown clause on from == "graveyard" stays None.
+        let gy_extra = make_ability(
+            "permanent.enter.self",
+            "battlefield",
+            Some(json!({"all": [
+                {"field": "from", "op": "eq", "value": "graveyard"},
+                {"field": "unknown_flag", "op": "eq", "value": true},
+            ]})),
+            &[COVERAGE_FRAGMENT],
+        );
+        assert!(lower_entry_trigger_extension(6, &gy_extra).unwrap().is_none());
+
+        // 2. Unclaimed monarch (The Spear of Bashenga trigger:front:n1).
+        let monarch = make_ability(
+            "permanent.enter.self",
+            "battlefield",
+            Some(json!({"field": "no_current_monarch", "op": "eq", "value": true})),
+            &[COVERAGE_FRAGMENT, COVERAGE_INTERVENING],
+        );
+        assert!(matches!(
+            lower_entry_trigger_extension(6, &monarch).unwrap(),
+            Some(AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(Subscription {
+                    timing: Timing::Zone {
+                        transition: ZoneTiming::Enter,
+                        subject: SubjectRelation::Source,
+                        ..
+                    },
+                    intervening: Some(InterveningCondition::Public {
+                        condition: PublicCondition::NoCurrentMonarch,
+                    }),
+                    ..
+                }),
+            })
+        ));
+
+        // 3. Public-state intervening conditions (Resolute Archangel, Linvala, Littjara Kinseekers, Faerie Miscreant, Historian's Wisdom).
+        let cases = [
+            (
+                json!({
+                    "condition": {
+                        "amount": 1, "counter_name": null,
+                        "fact": "controller_below_starting_life", "fact_parameter": null,
+                        "kind": "public_fact_at_least", "predicate": null,
+                        "quantity": null, "schema_version": 4,
+                    },
+                    "field": "fixed_public_state_condition", "op": "truthy", "value": true,
+                }),
+                PublicCondition::ControllerBelowStartingLife,
+            ),
+            (
+                json!({
+                    "condition": {
+                        "amount": 1, "counter_name": null,
+                        "fact": "opponent_has_greater_metric", "fact_parameter": "life",
+                        "kind": "public_fact_at_least", "predicate": null,
+                        "quantity": null, "schema_version": 4,
+                    },
+                    "field": "fixed_public_state_condition", "op": "truthy", "value": true,
+                }),
+                PublicCondition::OpponentHasGreaterMetric {
+                    metric: OpponentGreaterMetric::Life,
+                },
+            ),
+            (
+                json!({
+                    "condition": {
+                        "amount": 1, "counter_name": null,
+                        "fact": "opponent_has_greater_metric", "fact_parameter": "creature_count",
+                        "kind": "public_fact_at_least", "predicate": null,
+                        "quantity": null, "schema_version": 4,
+                    },
+                    "field": "fixed_public_state_condition", "op": "truthy", "value": true,
+                }),
+                PublicCondition::OpponentHasGreaterMetric {
+                    metric: OpponentGreaterMetric::CreatureCount,
+                },
+            ),
+            (
+                json!({
+                    "condition": {
+                        "amount": 3, "counter_name": null,
+                        "fact": "controller_largest_creature_type_group", "fact_parameter": null,
+                        "kind": "public_fact_at_least", "predicate": null,
+                        "quantity": null, "schema_version": 4,
+                    },
+                    "field": "fixed_public_state_condition", "op": "truthy", "value": true,
+                }),
+                PublicCondition::ControllerLargestCreatureTypeGroup { minimum: 3 },
+            ),
+            (
+                json!({
+                    "condition": {
+                        "kind": "controller_has_other_named_creature",
+                        "name": "Faerie Miscreant",
+                        "schema_version": 1,
+                    },
+                    "field": "fixed_public_state_condition", "op": "truthy", "value": true,
+                }),
+                PublicCondition::ControllerHasOtherNamedCreature {
+                    name: "Faerie Miscreant".to_string(),
+                },
+            ),
+            (
+                json!({
+                    "condition": {
+                        "attachment": {
+                            "kind": "source_attachment",
+                            "relation": "enchanted_object",
+                            "required_card_type": "creature",
+                            "schema_version": 2,
+                        },
+                        "kind": "attached_creature_has_greatest_power",
+                        "schema_version": 1,
+                    },
+                    "field": "fixed_public_state_condition", "op": "truthy", "value": true,
+                }),
+                PublicCondition::AttachedCreatureHasGreatestPower,
+            ),
+        ];
+        for (cond, expected) in cases {
+            let ab = make_ability(
+                "permanent.enter.self",
+                "battlefield",
+                Some(cond),
+                &[
+                    COVERAGE_FRAGMENT,
+                    COVERAGE_INTERVENING,
+                    COVERAGE_PUBLIC_STATE_INTERVENING,
+                ],
+            );
+            let lowered = lower_entry_trigger_extension(6, &ab).unwrap();
+            assert_eq!(
+                lowered,
+                Some(AbilityKind::Triggered {
+                    event: TriggerEvent::Subscription(Subscription {
+                        source: SourceRoster::Battlefield,
+                        timing: Timing::Zone {
+                            transition: ZoneTiming::Enter,
+                            subject: SubjectRelation::Source,
+                            predicate: battlefield_predicate(),
+                            token: None,
+                            mana_value_at_most: None,
+                            equipped: None,
+                        },
+                        cardinality: Cardinality::EachMember,
+                        limit: None,
+                        intervening: Some(InterveningCondition::Public {
+                            condition: expected,
+                        }),
+                    }),
+                })
+            );
+        }
     }
 }

@@ -23,8 +23,9 @@ use _np_rules_native::game::artifacts::object_predicate::{
 use _np_rules_native::game::artifacts::quantity::{
     AmountArithmetic, AmountExpr, BoundAmountRef, ColorSet, ConditionSubject, EffectiveStat,
     MAX_PUBLIC_CONDITION_CHILDREN, MAX_PUBLIC_CONDITION_DEPTH, NumericComparison, ObjectRead,
-    PaidObjectCharacteristic, PowerAggregateReduction, PublicCondition, QueryDomain,
-    QueryQuantity, QueryReduction, RoundingMode, TurnMetric, ZoneScope, counter_requires_v6,
+    OpponentGreaterMetric, PaidObjectCharacteristic, PowerAggregateReduction, PublicCondition,
+    QueryDomain, QueryQuantity, QueryReduction, RoundingMode, TurnMetric, ZoneScope,
+    counter_requires_v6, is_valid_card_name,
 };
 use _np_rules_native::game::artifacts::{CardType, Keyword, ManaColor};
 use _np_rules_native::game::state::Zone;
@@ -1642,6 +1643,13 @@ fn lower_scalar_amount(
         {
             AmountExpr::Captured(BoundAmountRef::CommittedCastManaValue)
         }
+        (Some("committed_cast_spell_x_value"), 1)
+            if map["characteristic"].is_null()
+                && map.get("history_fact").is_none_or(Value::is_null)
+                && (binding.is_some() || schema_version >= 6) =>
+        {
+            AmountExpr::Captured(BoundAmountRef::CommittedCastXValue)
+        }
         (Some("public_characteristic_aggregate"), 3)
             if map["characteristic"].is_null() && (binding.is_some() || schema_version >= 6) =>
         {
@@ -2025,9 +2033,40 @@ fn lower_amount_with_slot_binding(
         Some("source_entry_x_amount") => Err(LoweringError::native(
             "source_entry_x_amount requires missing runtime AST BoundAmountRef::SourceEntryX",
         )),
-        Some("half_quantity") => Err(LoweringError::native(
-            "half_quantity requires missing runtime AST AmountExpr::FractionOfSubject",
-        )),
+        Some("half_quantity") => {
+            if schema_version < 6 {
+                return Err(LoweringError::native(
+                    "half_quantity requires schema version 6+",
+                ));
+            }
+            if !has_exact_keys(map, &["divisor", "kind", "rounding", "schema_version"]) {
+                return Err(LoweringError::native(
+                    "half_quantity has missing or unknown fields",
+                ));
+            }
+            if !is_version_one(&map["schema_version"]) {
+                return Err(LoweringError::native(
+                    "half_quantity requires schema_version 1",
+                ));
+            }
+            let divisor = exact_u32(&map["divisor"], "half_quantity.divisor")?;
+            if divisor != 2 {
+                return Err(LoweringError::native("half_quantity requires divisor 2"));
+            }
+            let rounding = match map["rounding"].as_str() {
+                Some("up") => RoundingMode::Up,
+                Some("down") => RoundingMode::Down,
+                _ => {
+                    return Err(LoweringError::native(
+                        "half_quantity requires explicit rounding (`up` or `down`)",
+                    ));
+                }
+            };
+            let expr = AmountExpr::FractionOfSubject { divisor, rounding };
+            expr.validate()
+                .map_err(|err| LoweringError::native(err.to_string()))?;
+            Ok(expr)
+        }
         Some("per_player_public_query_life_loss_amount") => Err(LoweringError::native(
             "per_player_public_query_life_loss_amount requires missing runtime AST ZoneScope::EachPlayer / AmountExpr::PerPlayerPublicQuery",
         )),
@@ -2234,6 +2273,39 @@ fn lower_v6_public_fact_condition(map: &Map<String, Value>) -> LoweringResult<Pu
         ));
     }
     let fact_param_is_null = matches!(map.get("fact_parameter"), None | Some(Value::Null));
+    if fact == "controller_below_starting_life" && fact_param_is_null && minimum == 1 {
+        let condition = PublicCondition::ControllerBelowStartingLife;
+        condition
+            .validate_stable()
+            .map_err(|err| LoweringError::native(err.to_string()))?;
+        return Ok(condition);
+    }
+    if fact == "controller_largest_creature_type_group" && fact_param_is_null && minimum >= 1 {
+        let min_u32 = u32::try_from(minimum).map_err(|_| {
+            LoweringError::native("controller_largest_creature_type_group amount out of range")
+        })?;
+        let condition = PublicCondition::ControllerLargestCreatureTypeGroup { minimum: min_u32 };
+        condition
+            .validate_stable()
+            .map_err(|err| LoweringError::native(err.to_string()))?;
+        return Ok(condition);
+    }
+    if fact == "opponent_has_greater_metric" && minimum == 1 {
+        let metric = match exact_str(&map["fact_parameter"], "condition.fact_parameter")? {
+            "life" => OpponentGreaterMetric::Life,
+            "creature_count" => OpponentGreaterMetric::CreatureCount,
+            other => {
+                return Err(LoweringError::native(format!(
+                    "unsupported opponent_has_greater_metric fact_parameter `{other}`"
+                )));
+            }
+        };
+        let condition = PublicCondition::OpponentHasGreaterMetric { metric };
+        condition
+            .validate_stable()
+            .map_err(|err| LoweringError::native(err.to_string()))?;
+        return Ok(condition);
+    }
     let scope = match map.get("fact_parameter") {
         None | Some(Value::Null) => ZoneScope::Controller,
         Some(value) => parse_zone_scope(exact_str(value, "condition.fact_parameter")?)?,
@@ -2974,6 +3046,44 @@ fn lower_public_condition_depth(
     }
 
     if schema_version >= 6 {
+        if has_exact_keys(map, &["kind", "name", "schema_version"])
+            && map["kind"].as_str() == Some("controller_has_other_named_creature")
+            && exact_u32(&map["schema_version"], "condition.schema_version").ok() == Some(1)
+        {
+            let name = exact_str(&map["name"], "condition.name")?;
+            if !is_valid_card_name(name) {
+                return Err(LoweringError::native(
+                    "controller_has_other_named_creature name must be non-empty and trimmed",
+                ));
+            }
+            let condition = PublicCondition::ControllerHasOtherNamedCreature {
+                name: name.to_string(),
+            };
+            condition
+                .validate_stable()
+                .map_err(|err| LoweringError::native(err.to_string()))?;
+            return Ok(condition);
+        }
+        if has_exact_keys(map, &["attachment", "kind", "schema_version"])
+            && map["kind"].as_str() == Some("attached_creature_has_greatest_power")
+            && exact_u32(&map["schema_version"], "condition.schema_version").ok() == Some(1)
+            && let Some(att) = map["attachment"].as_object()
+            && has_exact_keys(
+                att,
+                &["kind", "relation", "required_card_type", "schema_version"],
+            )
+            && att["kind"].as_str() == Some("source_attachment")
+            && att["relation"].as_str() == Some("enchanted_object")
+            && att["required_card_type"].as_str() == Some("creature")
+            && exact_u32(&att["schema_version"], "condition.attachment.schema_version").ok()
+                == Some(2)
+        {
+            let condition = PublicCondition::AttachedCreatureHasGreatestPower;
+            condition
+                .validate_stable()
+                .map_err(|err| LoweringError::native(err.to_string()))?;
+            return Ok(condition);
+        }
         if crate::lowering::predicates::public_state::is_mapped_public_condition(raw) {
             return crate::lowering::predicates::public_state::lower_mapped_public_condition(schema_version, raw);
         }
@@ -4652,10 +4762,58 @@ mod tests {
         });
         assert!(lower_amount(&cast_x_v5_scaled, 6).is_err());
 
+        assert_eq!(
+            lower_amount(
+                &json!({
+                    "kind": "half_quantity",
+                    "divisor": 2,
+                    "rounding": "up",
+                    "schema_version": 1
+                }),
+                6
+            )
+            .unwrap(),
+            AmountExpr::FractionOfSubject {
+                divisor: 2,
+                rounding: RoundingMode::Up,
+            }
+        );
+        assert_eq!(
+            lower_amount(
+                &json!({
+                    "kind": "half_quantity",
+                    "divisor": 2,
+                    "rounding": "down",
+                    "schema_version": 1
+                }),
+                6
+            )
+            .unwrap(),
+            AmountExpr::FractionOfSubject {
+                divisor: 2,
+                rounding: RoundingMode::Down,
+            }
+        );
+        assert!(lower_amount(
+            &json!({ "kind": "half_quantity", "divisor": 2, "rounding": "up", "schema_version": 1 }),
+            5
+        )
+        .is_err());
+        assert!(lower_amount(
+            &json!({ "kind": "half_quantity", "divisor": 3, "rounding": "up", "schema_version": 1 }),
+            6
+        )
+        .is_err());
+        assert!(lower_amount(
+            &json!({ "kind": "half_quantity", "divisor": 2, "rounding": "nearest", "schema_version": 1 }),
+            6
+        )
+        .is_err());
+        assert!(lower_amount(&json!({ "kind": "half_quantity", "schema_version": 1 }), 6).is_err());
+
         for (kind, expected_missing) in [
             ("target_player_public_query_amount", "ZoneScope::TargetPlayer"),
             ("source_entry_x_amount", "BoundAmountRef::SourceEntryX"),
-            ("half_quantity", "AmountExpr::FractionOfSubject"),
             (
                 "per_player_public_query_life_loss_amount",
                 "AmountExpr::PerPlayerPublicQuery",

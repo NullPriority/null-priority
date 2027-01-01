@@ -339,7 +339,8 @@ pub(crate) fn validate_intervening_condition(condition: &InterveningCondition) -
         | InterveningCondition::SoulbondOtherEntry
         | InterveningCondition::EntrantNameAbsent
         | InterveningCondition::EvolveEntrantLarger
-        | InterveningCondition::SourceNotRenowned => return Ok(()),
+        | InterveningCondition::SourceNotRenowned
+        | InterveningCondition::SourceRenowned => return Ok(()),
         InterveningCondition::SourceCounterAtLeast { counter, minimum } => {
             if !is_valid_counter_name(counter) || *minimum == 0 {
                 return Err(unsupported(
@@ -368,6 +369,14 @@ pub(crate) fn validate_intervening_condition(condition: &InterveningCondition) -
             }) {
                 return Err(unsupported(
                     "conditions.intervening: source entry cast origin must be a castable non-battlefield zone",
+                ));
+            }
+            return Ok(());
+        }
+        InterveningCondition::SourceEntryDeclaredCastCost { instance_ids } => {
+            if instance_ids.is_empty() || instance_ids.iter().any(|id| id.is_empty()) {
+                return Err(unsupported(
+                    "conditions.intervening: source entry declared-cost requires non-empty instance ids",
                 ));
             }
             return Ok(());
@@ -673,6 +682,33 @@ pub(crate) fn evaluate_restored_public_condition(
         )),
         PublicCondition::ArtifactSubtypeSacrificedThisTurn { .. } => Err(unsupported(
             "conditions.public.artifact_subtype_sacrificed_this_turn",
+        )),
+        PublicCondition::ControllerBelowStartingLife => Err(unsupported(
+            "conditions.public.controller_below_starting_life",
+        )),
+        PublicCondition::OpponentHasGreaterMetric { .. } => Err(unsupported(
+            "conditions.public.opponent_has_greater_metric",
+        )),
+        PublicCondition::ControllerLargestCreatureTypeGroup { .. } => Err(unsupported(
+            "conditions.public.controller_largest_creature_type_group",
+        )),
+        PublicCondition::ControllerHasOtherNamedCreature { .. } => Err(unsupported(
+            "conditions.public.controller_has_other_named_creature",
+        )),
+        PublicCondition::AttachedCreatureHasGreatestPower => Err(unsupported(
+            "conditions.public.attached_creature_has_greatest_power",
+        )),
+        PublicCondition::NoCurrentMonarch => Err(unsupported(
+            "conditions.public.no_current_monarch",
+        )),
+        PublicCondition::ControllerHasTheInitiative => Err(unsupported(
+            "conditions.public.controller_has_the_initiative",
+        )),
+        PublicCondition::SourceSiegeModeEquals { .. } => Err(unsupported(
+            "conditions.public.source_siege_mode_equals",
+        )),
+        PublicCondition::ActivePlayerControlsMoreOfTypeThanController { .. } => Err(unsupported(
+            "conditions.public.active_player_controls_more_of_type_than_controller",
         )),
     }
 }

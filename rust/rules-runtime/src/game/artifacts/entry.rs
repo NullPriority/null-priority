@@ -62,6 +62,18 @@ impl IntrinsicCounterType {
                 .any(|subtype| subtype.eq_ignore_ascii_case("saga")),
         }
     }
+
+    /// CR 712.14a: Check intrinsic entry counter type against a specific DFC face.
+    pub fn matches_face(self, face: &super::CardFaceDefinition) -> bool {
+        match self {
+            Self::Planeswalker => face.card_types.contains(&CardType::Planeswalker),
+            Self::Battle => face.card_types.contains(&CardType::Battle),
+            Self::Saga => face
+                .subtypes
+                .iter()
+                .any(|subtype| subtype.eq_ignore_ascii_case("saga")),
+        }
+    }
 }
 
 /// Closed fixed metrics mirroring `quorune/entry_state_conditions.py::FixedEntryMetric`.

@@ -1789,6 +1789,7 @@ mod v6_artifacts_tests {
             tapped: true,
             delayed_next_end_step: false,
             entry_counters: Vec::new(),
+            transformed: false,
         };
         assert!(ret_ok.validate().is_ok());
         assert!(
@@ -1798,6 +1799,7 @@ mod v6_artifacts_tests {
                 tapped: true,
                 delayed_next_end_step: false,
                 entry_counters: Vec::new(),
+                transformed: false,
             }
             .validate()
             .is_err()

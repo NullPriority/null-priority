@@ -17,7 +17,7 @@ use crate::game::events::{
 };
 use crate::game::layers::PhaseReturn;
 use crate::game::scheduler::{self, StackEntry, Step};
-use crate::game::state::{ObjectRef, State, Zone};
+use crate::game::state::{ObjectRef, SeatId, State, Zone};
 use crate::game::wire::{Error, ErrorCode};
 
 /// Compute the target `DelayClock` and inclusive expiration turn for a closed
@@ -42,6 +42,7 @@ fn resolve_clock_and_expiry(
     timing: DelayedScheduleTiming,
     created_turn: u64,
     step: Step,
+    controller: SeatId,
 ) -> Result<(DelayClock, u64), Error> {
     if created_turn == 0 {
         return Err(invalid_state(
@@ -74,6 +75,18 @@ fn resolve_clock_and_expiry(
             };
             Ok((DelayClock::EndStep { turn: due_turn }, next_turn))
         }
+        DelayedScheduleTiming::SameTurnNextSpellCast {
+            scope,
+            maximum_mana_value,
+        } => Ok((
+            DelayClock::SameTurnSpellCast {
+                turn: created_turn,
+                caster: controller,
+                scope,
+                maximum_mana_value,
+            },
+            created_turn,
+        )),
     }
 }
 
@@ -230,6 +243,14 @@ pub(crate) fn execute_schedule_delayed_trigger(
     {
         return Ok(false);
     }
+    if matches!(timing, DelayedScheduleTiming::SameTurnNextSpellCast { .. })
+        && object_binding.is_some()
+    {
+        return Err(effect_error(
+            entry,
+            invalid_state("same-turn spell-cast delayed trigger cannot bind a referred object"),
+        ));
+    }
     let referred = match object_binding {
         Some(binding) => match resolve_delayed_object_binding(state, entry, binding) {
             Some(object) => vec![object],
@@ -239,7 +260,7 @@ pub(crate) fn execute_schedule_delayed_trigger(
     };
     let turn = scheduler::turn(state);
     let (clock, expires_turn) =
-        resolve_clock_and_expiry(timing, turn.number, turn.step)
+        resolve_clock_and_expiry(timing, turn.number, turn.step, entry.object.controller)
             .map_err(|error| effect_error(entry, error))?;
     let spec = TriggerSpec {
         source,
@@ -889,9 +910,9 @@ mod tests {
             vec![Operation::Draw { amount: 1 }],
         );
         let (mut state, mut entry, _created) = setup_state(&catalog, Step::PrecombatMain);
-        assert!(resolve_clock_and_expiry(DelayedScheduleTiming::NextAnyUpkeep, 0, Step::Upkeep).is_err());
+        assert!(resolve_clock_and_expiry(DelayedScheduleTiming::NextAnyUpkeep, 0, Step::Upkeep, CASTER).is_err());
         assert!(
-            resolve_clock_and_expiry(DelayedScheduleTiming::NextEndStep, u64::MAX, Step::End)
+            resolve_clock_and_expiry(DelayedScheduleTiming::NextEndStep, u64::MAX, Step::End, CASTER)
                 .is_err()
         );
 
@@ -1437,5 +1458,656 @@ mod tests {
             )
             .unwrap()
         );
+    }
+
+    fn make_cast_watcher_catalog(
+        timing: DelayedScheduleTiming,
+        copies: usize,
+    ) -> Catalog {
+        use crate::game::artifacts::instruction::{
+            StackCopySource, StackCopyTargetMode,
+        };
+        use crate::game::artifacts::{RecipientRef, TargetRequirement};
+        let pin = "1".repeat(64);
+        let watcher = CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
+            snow: false,
+            world: false,
+            id: SPELL.into(),
+            name: "Fixture Cast Watcher".into(),
+            card_types: vec![CardType::Sorcery],
+            legendary: false,
+            basic: false,
+            token: false,
+            subtypes: vec![],
+            power: None,
+            toughness: None,
+            keywords: vec![],
+            colors: vec![ManaColor::Red],
+            color_identity: vec![ManaColor::Red],
+            mana_cost: Some(ManaCost {
+                generic: 0,
+                colored: [0, 0, 0, 1, 0, 0],
+            }),
+            aura_enchant: None,
+            abilities: vec![
+                AbilityDefinition {
+                    id: SPELL_ABILITY.into(),
+                    kind: AbilityKind::Spell,
+                    targets: vec![],
+                    instructions: vec![Operation::ScheduleDelayedTrigger {
+                        timing,
+                        ability_id: DELAYED_ABILITY.into(),
+                        bind_source: false,
+                        object_binding: None,
+                    }],
+                    costs: None,
+                    modes: Vec::new(),
+                    mode_count: None,
+                    min_modes: None,
+                    max_modes: None,
+                    allow_repeat_modes: false,
+                    target_groups: Vec::new(),
+                },
+                AbilityDefinition {
+                    id: DELAYED_ABILITY.into(),
+                    kind: AbilityKind::Triggered {
+                        event: TriggerEvent::DelayedBoundary,
+                    },
+                    targets: vec![],
+                    instructions: vec![
+                        Operation::CopyStackItem {
+                            source: StackCopySource::EventSpellCopySource,
+                            target_mode: StackCopyTargetMode::Retarget,
+                        };
+                        copies
+                    ],
+                    costs: None,
+                    modes: Vec::new(),
+                    mode_count: None,
+                    min_modes: None,
+                    max_modes: None,
+                    allow_repeat_modes: false,
+                    target_groups: Vec::new(),
+                },
+            ],
+            source: CardProvenance {
+                oracle_source_hash: pin.clone(),
+                rulings_source_hash: pin.clone(),
+                card_program_fingerprint: pin.clone(),
+                commander_legal: true,
+            },
+            saga_final_chapter: None,
+        };
+        let bolt = |id: &str, name: &str, types: Vec<CardType>, subtypes: Vec<String>, generic: u32| {
+            let is_creature = types.contains(&CardType::Creature);
+            CardDefinition {
+                layout: Default::default(),
+                secondary_face: None,
+                snow: false,
+                world: false,
+                id: id.into(),
+                name: name.into(),
+                card_types: types,
+                legendary: false,
+                basic: false,
+                token: false,
+                subtypes,
+                power: is_creature.then_some(2),
+                toughness: is_creature.then_some(2),
+                keywords: vec![],
+                colors: vec![ManaColor::Red],
+                color_identity: vec![ManaColor::Red],
+                mana_cost: Some(ManaCost {
+                    generic: generic.try_into().unwrap(),
+                    colored: [0, 0, 0, 1, 0, 0],
+                }),
+                aura_enchant: None,
+                abilities: vec![AbilityDefinition {
+                    id: format!("{id}:spell"),
+                    kind: AbilityKind::Spell,
+                    targets: if is_creature {
+                        vec![]
+                    } else {
+                        vec![TargetRequirement::Player]
+                    },
+                    instructions: if is_creature {
+                        vec![]
+                    } else {
+                        vec![Operation::DrawFor {
+                            amount: 1,
+                            recipient: RecipientRef::AnnouncedTarget { slot: 0 },
+                        }]
+                    },
+                    costs: None,
+                    modes: Vec::new(),
+                    mode_count: None,
+                    min_modes: None,
+                    max_modes: None,
+                    allow_repeat_modes: false,
+                    target_groups: Vec::new(),
+                }],
+                source: CardProvenance {
+                    oracle_source_hash: pin.clone(),
+                    rulings_source_hash: pin.clone(),
+                    card_program_fingerprint: pin.clone(),
+                    commander_legal: true,
+                },
+                saga_final_chapter: None,
+            }
+        };
+        fixture_catalog_v6(vec![
+            watcher,
+            bolt(
+                "20000000-0000-0000-0000-000000000002",
+                "Fixture Bolt MV4",
+                vec![CardType::Instant],
+                vec![],
+                3,
+            ),
+            bolt(
+                "20000000-0000-0000-0000-000000000003",
+                "Fixture Blast MV5",
+                vec![CardType::Sorcery],
+                vec![],
+                4,
+            ),
+            bolt(
+                "20000000-0000-0000-0000-000000000004",
+                "Fixture Lesson",
+                vec![CardType::Sorcery],
+                vec!["Lesson".into()],
+                1,
+            ),
+            bolt(
+                "20000000-0000-0000-0000-000000000005",
+                "Fixture Creature Spell",
+                vec![CardType::Creature],
+                vec![],
+                1,
+            ),
+        ])
+        .unwrap()
+    }
+
+    fn cast_fixture_spell(
+        state: &mut State,
+        catalog: &Catalog,
+        seat: SeatId,
+        card_id: &str,
+        targets: Vec<crate::game::wire::Target>,
+    ) -> (ObjectRef, EventId) {
+        let hand_id = *state
+            .objects_in(seat, Zone::Hand)
+            .iter()
+            .find(|&&id| state.card(id).is_some_and(|c| c.definition == card_id))
+            .expect("fixture card in hand");
+        let hand_ref = state.card(hand_id).unwrap().reference();
+        let stack_ref = state.move_object(hand_ref, Zone::Stack, Some(seat)).unwrap();
+        let event = events::publish_action_event(
+            state,
+            catalog,
+            EventKind::SpellCast {
+                seat,
+                source: stack_ref,
+                origin: Zone::Hand,
+                ability: format!("{card_id}:spell"),
+                targets: targets.clone(),
+                spent: [0; 6],
+                spent_sources: Vec::new(),
+                kicker_paid: false,
+                warped: false,
+                announced_x: None,
+                addons: Vec::new(),
+                default_destination: None,
+                facts: None,
+            },
+        )
+        .unwrap();
+        let stack_id = StackId(state.scheduler.stack.len() as u64 + 10);
+        state.scheduler.stack.push(StackEntry {
+            id: stack_id,
+            note: None,
+            public_announcement: None,
+            paid_cost: None,
+            previous_effect_result: None,
+            action_announcement: Some(event),
+            counter_target_snapshot: None,
+            is_copy: false,
+            ward_payment: None,
+            trigger_context: TriggerContext::None,
+            trigger_source_damage: None,
+            triggered_modes: Vec::new(),
+            triggered_target_groups: Vec::new(),
+            triggered_damage_shares: Vec::new(),
+            trigger_declaration: None,
+            trigger_occurrence: None,
+            object: StackObject {
+                controller: seat,
+                kind: StackKind::Spell,
+                source: Some(stack_ref),
+                program: ProgramRef {
+                    card: card_id.into(),
+                    ability: Some(format!("{card_id}:spell")),
+                },
+                targets,
+            },
+            instruction: 0,
+            targets_checked: true,
+            reflexive_body: Vec::new(),
+            reflexive_paid_x: None,
+        });
+        (stack_ref, event)
+    }
+
+    #[test]
+    fn same_turn_cast_watcher_filters_scope_mv_expires_and_round_trips() {
+        use crate::game::artifacts::instruction::NextCastSpellScope;
+        use crate::game::wire::Target;
+
+        const BOLT_MV4: &str = "20000000-0000-0000-0000-000000000002";
+        const BLAST_MV5: &str = "20000000-0000-0000-0000-000000000003";
+        const CREATURE: &str = "20000000-0000-0000-0000-000000000005";
+
+        let timing = DelayedScheduleTiming::SameTurnNextSpellCast {
+            scope: NextCastSpellScope::InstantOrSorcery,
+            maximum_mana_value: Some(4),
+        };
+        let catalog = make_cast_watcher_catalog(timing, 1);
+        let mut state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "fixture-cast-watcher".into(),
+                seed: 7,
+                first_player: CASTER,
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer { label: "A".into(), life: 40 },
+                    FixturePlayer { label: "B".into(), life: 40 },
+                ],
+                cards: vec![
+                    FixtureCard { definition: SPELL.into(), owner: CASTER, controller: CASTER, zone: Zone::Hand, tapped: false, commander: false },
+                    FixtureCard { definition: CREATURE.into(), owner: CASTER, controller: CASTER, zone: Zone::Hand, tapped: false, commander: false },
+                    FixtureCard { definition: BLAST_MV5.into(), owner: CASTER, controller: CASTER, zone: Zone::Hand, tapped: false, commander: false },
+                    FixtureCard { definition: BOLT_MV4.into(), owner: CASTER, controller: CASTER, zone: Zone::Hand, tapped: false, commander: false },
+                    FixtureCard { definition: BOLT_MV4.into(), owner: OPPONENT, controller: OPPONENT, zone: Zone::Hand, tapped: false, commander: false },
+                ],
+            },
+        )
+        .unwrap();
+        events::enable_event_time(&mut state).unwrap();
+        state.scheduler.turn.number = 1;
+        state.scheduler.turn.active = CASTER;
+        state.scheduler.turn.step = Step::Opening;
+        state.scheduler.step_occurrence = 0;
+        events::emit(
+            &mut state,
+            EventKind::Scheduler(SchedulerEvent::TurnBegan { active: CASTER, number: 1 }),
+        )
+        .unwrap();
+        state.scheduler.turn.step = Step::PrecombatMain;
+        state.scheduler.step_occurrence = 1;
+        let created = events::publish_step(&mut state, &catalog, 1, CASTER, Step::PrecombatMain).unwrap();
+        let (_, entry_src) = (
+            state.objects_in(CASTER, Zone::Hand)[0],
+            state.card(state.objects_in(CASTER, Zone::Hand)[0]).unwrap().reference(),
+        );
+        let entry = StackEntry {
+            id: StackId(1),
+            note: None,
+            public_announcement: None,
+            paid_cost: None,
+            previous_effect_result: None,
+            action_announcement: Some(created),
+            counter_target_snapshot: None,
+            is_copy: false,
+            ward_payment: None,
+            trigger_context: TriggerContext::None,
+            trigger_source_damage: None,
+            triggered_modes: Vec::new(),
+            triggered_target_groups: Vec::new(),
+            triggered_damage_shares: Vec::new(),
+            trigger_declaration: None,
+            trigger_occurrence: None,
+            object: StackObject {
+                controller: CASTER,
+                kind: StackKind::Spell,
+                source: Some(entry_src),
+                program: ProgramRef { card: SPELL.into(), ability: Some(SPELL_ABILITY.into()) },
+                targets: vec![],
+            },
+            instruction: 0,
+            targets_checked: true,
+            reflexive_body: Vec::new(),
+            reflexive_paid_x: None,
+        };
+        assert!(
+            execute_schedule_delayed_trigger(
+                &mut state,
+                &catalog,
+                &entry,
+                timing,
+                &DELAYED_ABILITY.into(),
+                false,
+                None,
+            )
+            .unwrap()
+        );
+        let mut state = round_trip(&state, &catalog);
+
+        // Creature, opponent instant, and MV5 sorcery do not fire the watcher.
+        cast_fixture_spell(&mut state, &catalog, CASTER, CREATURE, vec![]);
+        cast_fixture_spell(&mut state, &catalog, OPPONENT, BOLT_MV4, vec![Target::Player { seat: CASTER }]);
+        cast_fixture_spell(&mut state, &catalog, CASTER, BLAST_MV5, vec![Target::Player { seat: OPPONENT }]);
+        assert!(fired_events(&state).is_empty());
+
+        // Matching MV4 instant fires exactly once and references the cast spell.
+        let (bolt_ref, bolt_event) = cast_fixture_spell(
+            &mut state,
+            &catalog,
+            CASTER,
+            BOLT_MV4,
+            vec![Target::Player { seat: OPPONENT }],
+        );
+        let fired = events::journal(&state)
+            .iter()
+            .filter_map(|row| match &row.kind {
+                EventKind::DelayedTriggerFired { controller, boundary, referred, clock, .. } => {
+                    Some((*controller, *boundary, referred.clone(), *clock))
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(fired.len(), 1);
+        assert_eq!(fired[0].0, CASTER);
+        assert_eq!(fired[0].1, Some(bolt_event));
+        assert_eq!(fired[0].2, vec![bolt_ref]);
+        let state = round_trip(&state, &catalog);
+        state.events.validate().unwrap();
+        state.events.validate_catalog(&catalog).unwrap();
+        events::validate_turn_occurrences(&state).unwrap();
+
+        // Watcher expires cleanly at cleanup if no matching spell was cast.
+        let mut exp_state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "fixture-cast-watcher-expire".into(),
+                seed: 9,
+                first_player: CASTER,
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer { label: "A".into(), life: 40 },
+                    FixturePlayer { label: "B".into(), life: 40 },
+                ],
+                cards: vec![
+                    FixtureCard { definition: SPELL.into(), owner: CASTER, controller: CASTER, zone: Zone::Hand, tapped: false, commander: false },
+                    FixtureCard { definition: BOLT_MV4.into(), owner: CASTER, controller: CASTER, zone: Zone::Hand, tapped: false, commander: false },
+                ],
+            },
+        )
+        .unwrap();
+        events::enable_event_time(&mut exp_state).unwrap();
+        exp_state.scheduler.turn.number = 1;
+        exp_state.scheduler.turn.active = CASTER;
+        exp_state.scheduler.turn.step = Step::Opening;
+        exp_state.scheduler.step_occurrence = 0;
+        events::emit(
+            &mut exp_state,
+            EventKind::Scheduler(SchedulerEvent::TurnBegan { active: CASTER, number: 1 }),
+        )
+        .unwrap();
+        exp_state.scheduler.turn.step = Step::PrecombatMain;
+        exp_state.scheduler.step_occurrence = 1;
+        let created2 = events::publish_step(&mut exp_state, &catalog, 1, CASTER, Step::PrecombatMain).unwrap();
+        let mut exp_entry = entry.clone();
+        exp_entry.action_announcement = Some(created2);
+        exp_entry.object.source = Some(exp_state.card(exp_state.objects_in(CASTER, Zone::Hand)[0]).unwrap().reference());
+        execute_schedule_delayed_trigger(
+            &mut exp_state,
+            &catalog,
+            &exp_entry,
+            timing,
+            &DELAYED_ABILITY.into(),
+            false,
+            None,
+        )
+        .unwrap();
+        advance_step(&mut exp_state, &catalog, 1, CASTER, Step::Cleanup);
+        advance_step(&mut exp_state, &catalog, 2, OPPONENT, Step::PrecombatMain);
+        cast_fixture_spell(&mut exp_state, &catalog, CASTER, BOLT_MV4, vec![Target::Player { seat: OPPONENT }]);
+        assert!(fired_events(&exp_state).is_empty());
+        let _ = round_trip(&exp_state, &catalog);
+    }
+
+    #[test]
+    fn lesson_and_any_scopes_and_copy_retarget_choice_api() {
+        use crate::game::artifacts::instruction::NextCastSpellScope;
+        use crate::game::effects::copy_retarget::CopyRetargetRequest;
+        use crate::game::wire::{ChoiceInput, ChoiceValue, Selection, Target};
+
+        const LESSON: &str = "20000000-0000-0000-0000-000000000004";
+        const BOLT_MV4: &str = "20000000-0000-0000-0000-000000000002";
+
+        let timing = DelayedScheduleTiming::SameTurnNextSpellCast {
+            scope: NextCastSpellScope::Lesson,
+            maximum_mana_value: None,
+        };
+        let catalog = make_cast_watcher_catalog(timing, 2);
+        let mut state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "fixture-lesson-retarget".into(),
+                seed: 13,
+                first_player: CASTER,
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer { label: "A".into(), life: 40 },
+                    FixturePlayer { label: "B".into(), life: 40 },
+                ],
+                cards: vec![
+                    FixtureCard { definition: SPELL.into(), owner: CASTER, controller: CASTER, zone: Zone::Hand, tapped: false, commander: false },
+                    FixtureCard { definition: BOLT_MV4.into(), owner: CASTER, controller: CASTER, zone: Zone::Hand, tapped: false, commander: false },
+                    FixtureCard { definition: LESSON.into(), owner: CASTER, controller: CASTER, zone: Zone::Hand, tapped: false, commander: false },
+                ],
+            },
+        )
+        .unwrap();
+        events::enable_event_time(&mut state).unwrap();
+        state.scheduler.turn.number = 1;
+        state.scheduler.turn.active = CASTER;
+        state.scheduler.turn.step = Step::Opening;
+        state.scheduler.step_occurrence = 0;
+        events::emit(
+            &mut state,
+            EventKind::Scheduler(SchedulerEvent::TurnBegan { active: CASTER, number: 1 }),
+        )
+        .unwrap();
+        state.scheduler.turn.step = Step::PrecombatMain;
+        state.scheduler.step_occurrence = 1;
+        let created = events::publish_step(&mut state, &catalog, 1, CASTER, Step::PrecombatMain).unwrap();
+        let watcher_src = state.card(state.objects_in(CASTER, Zone::Hand)[0]).unwrap().reference();
+        let entry = StackEntry {
+            id: StackId(1),
+            note: None,
+            public_announcement: None,
+            paid_cost: None,
+            previous_effect_result: None,
+            action_announcement: Some(created),
+            counter_target_snapshot: None,
+            is_copy: false,
+            ward_payment: None,
+            trigger_context: TriggerContext::None,
+            trigger_source_damage: None,
+            triggered_modes: Vec::new(),
+            triggered_target_groups: Vec::new(),
+            triggered_damage_shares: Vec::new(),
+            trigger_declaration: None,
+            trigger_occurrence: None,
+            object: StackObject {
+                controller: CASTER,
+                kind: StackKind::Spell,
+                source: Some(watcher_src),
+                program: ProgramRef { card: SPELL.into(), ability: Some(SPELL_ABILITY.into()) },
+                targets: vec![],
+            },
+            instruction: 0,
+            targets_checked: true,
+            reflexive_body: Vec::new(),
+            reflexive_paid_x: None,
+        };
+        execute_schedule_delayed_trigger(
+            &mut state,
+            &catalog,
+            &entry,
+            timing,
+            &DELAYED_ABILITY.into(),
+            false,
+            None,
+        )
+        .unwrap();
+
+        // Non-Lesson instant does not match Lesson scope.
+        cast_fixture_spell(&mut state, &catalog, CASTER, BOLT_MV4, vec![Target::Player { seat: OPPONENT }]);
+        assert!(fired_events(&state).is_empty());
+
+        // Lesson sorcery matches Lesson scope.
+        cast_fixture_spell(&mut state, &catalog, CASTER, LESSON, vec![Target::Player { seat: OPPONENT }]);
+        assert_eq!(fired_events(&state).len(), 1);
+        let original_id = state.scheduler.stack.last().unwrap().id;
+        let fired = last_fired_event_id(&state);
+        let resolving = delayed_resolution_entry(&entry, fired);
+
+        // Prepare retarget prompt, verify round-trip, and reject missing slot.
+        let req = CopyRetargetRequest::prepare(&state, &catalog, &resolving, original_id)
+            .unwrap()
+            .expect("targeted Lesson should open retarget prompt");
+        let slots = req.slots(&state, &catalog, &resolving).unwrap();
+        assert_eq!(slots.len(), 1);
+        assert_eq!(slots[0].id, "copy_target_0");
+        assert_eq!(slots[0].min, 1);
+        assert_eq!(slots[0].max, 1);
+        assert!(slots[0].options.contains(&ChoiceValue::Target { target: Target::Player { seat: CASTER } }));
+        assert!(slots[0].options.contains(&ChoiceValue::Target { target: Target::Player { seat: OPPONENT } }));
+
+        let req_json = serde_json::to_string(&req).unwrap();
+        let req_reopened: CopyRetargetRequest = serde_json::from_str(&req_json).unwrap();
+        assert_eq!(req_reopened, req);
+
+        assert!(
+            req.clone()
+                .resume(&mut state, &catalog, &resolving, &Selection { choices: vec![] }, CASTER)
+                .is_err()
+        );
+
+        let retargeted = Selection {
+            choices: vec![ChoiceInput {
+                slot: "copy_target_0".into(),
+                values: vec![ChoiceValue::Target { target: Target::Player { seat: CASTER } }],
+            }],
+        };
+        assert!(req.resume(&mut state, &catalog, &resolving, &retargeted, CASTER).unwrap());
+        let copy_entry = state.scheduler.stack.last().unwrap();
+        assert!(copy_entry.is_copy);
+        assert_eq!(copy_entry.object.targets, vec![Target::Player { seat: CASTER }]);
+        let orig_entry = state.scheduler.stack.iter().find(|e| e.id == original_id).unwrap();
+        assert_eq!(orig_entry.object.targets, vec![Target::Player { seat: OPPONENT }]);
+    }
+
+    #[test]
+    fn any_scope_matches_creature_spell() {
+        use crate::game::artifacts::instruction::NextCastSpellScope;
+
+        const CREATURE: &str = "20000000-0000-0000-0000-000000000005";
+
+        let timing = DelayedScheduleTiming::SameTurnNextSpellCast {
+            scope: NextCastSpellScope::Any,
+            maximum_mana_value: None,
+        };
+        let catalog = make_cast_watcher_catalog(timing, 1);
+        let mut state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "fixture-any-scope".into(),
+                seed: 17,
+                first_player: CASTER,
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer { label: "A".into(), life: 40 },
+                    FixturePlayer { label: "B".into(), life: 40 },
+                ],
+                cards: vec![
+                    FixtureCard { definition: SPELL.into(), owner: CASTER, controller: CASTER, zone: Zone::Hand, tapped: false, commander: false },
+                    FixtureCard { definition: CREATURE.into(), owner: CASTER, controller: CASTER, zone: Zone::Hand, tapped: false, commander: false },
+                ],
+            },
+        )
+        .unwrap();
+        events::enable_event_time(&mut state).unwrap();
+        state.scheduler.turn.number = 1;
+        state.scheduler.turn.active = CASTER;
+        state.scheduler.turn.step = Step::Opening;
+        state.scheduler.step_occurrence = 0;
+        events::emit(
+            &mut state,
+            EventKind::Scheduler(SchedulerEvent::TurnBegan { active: CASTER, number: 1 }),
+        )
+        .unwrap();
+        state.scheduler.turn.step = Step::PrecombatMain;
+        state.scheduler.step_occurrence = 1;
+        let created = events::publish_step(&mut state, &catalog, 1, CASTER, Step::PrecombatMain).unwrap();
+        let watcher_src = state.card(state.objects_in(CASTER, Zone::Hand)[0]).unwrap().reference();
+        let entry = StackEntry {
+            id: StackId(1),
+            note: None,
+            public_announcement: None,
+            paid_cost: None,
+            previous_effect_result: None,
+            action_announcement: Some(created),
+            counter_target_snapshot: None,
+            is_copy: false,
+            ward_payment: None,
+            trigger_context: TriggerContext::None,
+            trigger_source_damage: None,
+            triggered_modes: Vec::new(),
+            triggered_target_groups: Vec::new(),
+            triggered_damage_shares: Vec::new(),
+            trigger_declaration: None,
+            trigger_occurrence: None,
+            object: StackObject {
+                controller: CASTER,
+                kind: StackKind::Spell,
+                source: Some(watcher_src),
+                program: ProgramRef { card: SPELL.into(), ability: Some(SPELL_ABILITY.into()) },
+                targets: vec![],
+            },
+            instruction: 0,
+            targets_checked: true,
+            reflexive_body: Vec::new(),
+            reflexive_paid_x: None,
+        };
+        execute_schedule_delayed_trigger(
+            &mut state,
+            &catalog,
+            &entry,
+            timing,
+            &DELAYED_ABILITY.into(),
+            false,
+            None,
+        )
+        .unwrap();
+        let (creature_ref, creature_event) =
+            cast_fixture_spell(&mut state, &catalog, CASTER, CREATURE, vec![]);
+        let fired = events::journal(&state)
+            .iter()
+            .filter_map(|row| match &row.kind {
+                EventKind::DelayedTriggerFired { boundary, referred, .. } => {
+                    Some((*boundary, referred.clone()))
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(fired, vec![(Some(creature_event), vec![creature_ref])]);
+        let _ = round_trip(&state, &catalog);
     }
 }

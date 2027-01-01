@@ -520,6 +520,7 @@ pub(crate) fn try_lower_w8_mana_condition(
             class_level_equals: None,
             local_mana_adjustment: None,
             forecast: false,
+            saddle_threshold: None,
         };
         requirements
             .validate()

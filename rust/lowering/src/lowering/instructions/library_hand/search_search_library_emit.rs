@@ -201,10 +201,17 @@ pub(crate) fn lower_search_library(
                 None => return Ok(None),
             }
         }
-        None => match lower_library_card_filter(selector)? {
-            Some(filter) => filter,
-            None => return Ok(None),
-        },
+        None => {
+            let allow_discarded_source = ctx.current_ability.is_some_and(|ab| {
+                ab.event == "activate"
+                    && ab.active_zone == "hand"
+                    && ab.has_capability("activation.transmute.hand")
+            });
+            match lower_filter_at_depth(selector, 0, allow_discarded_source)? {
+                Some(filter) => filter,
+                None => return Ok(None),
+            }
+        }
     };
 
     // CR 701.19b: an unrestricted library search cannot fail to find, so the
@@ -242,12 +249,13 @@ pub(crate) fn lower_search_library(
 pub(crate) fn lower_library_card_filter(
     selector: &Map<String, Value>,
 ) -> LoweringResult<Option<LibraryCardFilter>> {
-    lower_filter_at_depth(selector, 0)
+    lower_filter_at_depth(selector, 0, false)
 }
 
 fn lower_filter_at_depth(
     selector: &Map<String, Value>,
     depth: usize,
+    allow_discarded_source: bool,
 ) -> LoweringResult<Option<LibraryCardFilter>> {
     if depth > MAX_LIBRARY_FILTER_DEPTH {
         return Err(err("library card filter nesting exceeds maximum depth"));
@@ -316,9 +324,12 @@ fn lower_filter_at_depth(
         filter.names = parse_normalized_string_list(value, "selector.names", false)?;
     }
     if let Some(value) = selector.get("mana_value") {
-        match parse_mana_value(value)? {
+        match parse_mana_value(value, allow_discarded_source)? {
             ParsedManaValue::Static(mv_filter) => filter.mana_value = Some(mv_filter),
             ParsedManaValue::AtMostAnnouncedX => filter.mana_value_at_most_announced_x = true,
+            ParsedManaValue::EqualDiscardedSource => {
+                filter.mana_value_equal_discarded_source = true
+            }
             ParsedManaValue::Unsupported => return Ok(None),
         }
     }
@@ -341,7 +352,7 @@ fn lower_filter_at_depth(
                     "selector.alternatives[{index}] must be a JSON object"
                 ))
             })?;
-            match lower_filter_at_depth(branch_map, depth + 1)? {
+            match lower_filter_at_depth(branch_map, depth + 1, allow_discarded_source)? {
                 Some(branch) => branches.push(branch),
                 None => return Ok(None),
             }
@@ -444,10 +455,14 @@ fn parse_normalized_string_list(
 enum ParsedManaValue {
     Static(ManaValueFilter),
     AtMostAnnouncedX,
+    EqualDiscardedSource,
     Unsupported,
 }
 
-fn parse_mana_value(value: &Value) -> LoweringResult<ParsedManaValue> {
+fn parse_mana_value(
+    value: &Value,
+    allow_discarded_source: bool,
+) -> LoweringResult<ParsedManaValue> {
     let map = value
         .as_object()
         .ok_or_else(|| err("selector.mana_value must be a JSON object"))?;
@@ -477,6 +492,11 @@ fn parse_mana_value(value: &Value) -> LoweringResult<ParsedManaValue> {
             )))
         }
         "equal" => {
+            if allow_discarded_source
+                && bound.as_str() == Some("$source.discarded_mana_value")
+            {
+                return Ok(ParsedManaValue::EqualDiscardedSource);
+            }
             if bound.is_object() || bound.is_string() {
                 return Ok(ParsedManaValue::Unsupported);
             }
@@ -1369,6 +1389,47 @@ mod tests {
             .unwrap(),
             None
         );
+        // Transmute hand activation admits `$source.discarded_mana_value`.
+        let transmute_payload = json!({
+            "op": "search",
+            "zone": "library",
+            "count": { "minimum": 1, "maximum": 1 },
+            "selector": { "mana_value": { "equal": "$source.discarded_mana_value" } },
+            "destination": "hand",
+            "reveal": true,
+            "shuffle_after": true
+        });
+        let transmute_ab = crate::lowering::input::AbilityIR {
+            event: "activate".to_string(),
+            active_zone: "hand".to_string(),
+            capability_dependencies: vec!["activation.transmute.hand".to_string()],
+            ..crate::lowering::input::AbilityIR::default()
+        };
+        let record = CardRecord::default();
+        let program = CardProgram::default();
+        let mut transmute_ctx = LoweringContext::new(&record, &program, 6);
+        transmute_ctx.current_ability = Some(&transmute_ab);
+        let transmute_op = lower_search_library(
+            &transmute_ctx,
+            transmute_payload.as_object().unwrap(),
+            &[],
+        )
+        .unwrap()
+        .expect("transmute search should lower");
+        assert!(matches!(
+            transmute_op,
+            Operation::Library {
+                instruction: LibraryInstruction::Selection {
+                    selection: LibrarySelection::SearchLibrary {
+                        ref filter,
+                        max_count: 1,
+                        destination: LibrarySearchDestination::Hand,
+                        reveal: true,
+                    }
+                }
+            } if filter.mana_value_equal_discarded_source
+        ));
+
         // Nested unsupported branch must not be dropped.
         assert_eq!(
             lower_v6(base_search(json!({

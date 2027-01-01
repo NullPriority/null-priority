@@ -4,7 +4,7 @@ use crate::game::scheduler::apnap_order;
 pub use crate::game::effects::delayed::{
     DelayClock, DelayRepetition, DelayedRegistration, DelayedTriggerId, DelayedTriggerRef,
 };
-use crate::game::effects::delayed::{DelayBoundary, DelayedTrigger, prepare_cut};
+use crate::game::effects::delayed::{DelayBoundary, DelayedTrigger, prepare_cut, prepare_spell_cast_cut};
 use crate::game::state::{ObjectRef, SeatId, State};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeSet, VecDeque};
@@ -41,6 +41,8 @@ pub struct Trigger {
     pub reflexive_body: Vec<Operation>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reflexive_paid_x: Option<u32>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub granted: bool,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -96,6 +98,41 @@ impl TriggerState {
         self.enqueue_inner(spec, cause, context, source_damage, Some(discovery))
     }
 
+    pub(super) fn enqueue_granted_bound(
+        &mut self,
+        spec: TriggerSpec,
+        cause: EventId,
+        context: TriggerContext,
+        source_damage: Option<DamageSource>,
+        discovery: EventId,
+        reflexive_body: Vec<Operation>,
+    ) -> Result<Trigger, EventError> {
+        self.reserve_ids(1)?;
+        self.last_trigger += 1;
+        let trigger = Trigger {
+            id: TriggerId(self.last_trigger),
+            source: spec.source,
+            controller: spec.controller,
+            card: spec.card,
+            ability: spec.ability,
+            cause,
+            context,
+            source_damage,
+            discovery: Some(discovery),
+            reflexive_body,
+            reflexive_paid_x: None,
+            granted: true,
+        };
+        match self.pending.back_mut() {
+            Some(batch) if !batch.started => batch.triggers.push(trigger.clone()),
+            _ => self.pending.push_back(TriggerBatch {
+                started: false,
+                triggers: vec![trigger.clone()],
+            }),
+        }
+        Ok(trigger)
+    }
+
     pub(super) fn enqueue_reflexive(
         &mut self,
         spec: TriggerSpec,
@@ -118,6 +155,7 @@ impl TriggerState {
             discovery: None,
             reflexive_body,
             reflexive_paid_x,
+            granted: false,
         };
         match self.pending.back_mut() {
             Some(batch) if !batch.started => batch.triggers.push(trigger.clone()),
@@ -165,6 +203,7 @@ impl TriggerState {
             discovery,
             reflexive_body: Vec::new(),
             reflexive_paid_x: None,
+            granted: false,
         };
         match self.pending.back_mut() {
             Some(batch) if !batch.started => batch.triggers.push(trigger.clone()),
@@ -179,7 +218,13 @@ impl TriggerState {
     pub(super) fn validate_catalog(&self, catalog: &Catalog) -> Result<(), EventError> {
         for batch in &self.pending {
             for trigger in &batch.triggers {
-                validate_program(catalog, &trigger.card, &trigger.ability)?;
+                if trigger.granted {
+                    if trigger.reflexive_body.is_empty() {
+                        return Err(EventError::Invalid("granted trigger lacks embedded body"));
+                    }
+                } else {
+                    validate_program(catalog, &trigger.card, &trigger.ability)?;
+                }
             }
         }
         for delay in &self.delayed {
@@ -464,6 +509,58 @@ pub(super) fn advance_delays_at(state: &mut State, boundary: EventId) -> Result<
     apply_delayed_cut(state, DelayBoundary::actual(state, boundary)?)
 }
 
+pub(super) fn advance_spell_cast_delays_at(
+    state: &mut State,
+    cast_event: EventId,
+    facts: &crate::game::layers::CharacteristicFacts,
+) -> Result<(), EventError> {
+    let Some(EventKind::SpellCast { seat, source, .. }) =
+        super::event_at(state, cast_event).map(|row| &row.kind)
+    else {
+        return Err(EventError::Invalid(
+            "spell-cast delay watcher requires a committed SpellCast event",
+        ));
+    };
+    let (caster, spell_source) = (*seat, *source);
+    if spell_source != facts.reference {
+        return Err(EventError::Invalid(
+            "spell-cast delay watcher facts do not match the committed SpellCast object",
+        ));
+    }
+    let turn = crate::game::scheduler::turn(state).number;
+    let owner = &state.events.triggers;
+    let cut = prepare_spell_cast_cut(state, &owner.delayed, cast_event, turn, caster, facts)?;
+    owner.reserve_ids(cut.fired.len())?;
+    let event_span = cut
+        .fired
+        .len()
+        .checked_mul(2)
+        .ok_or(EventError::Invalid("too many delays"))?;
+    super::history::reserve_event_ids(state, event_span, "event ID exhausted")?;
+    state.events.triggers.delayed = cut.rows;
+    for delay in cut.fired {
+        let event = emit_caused(
+            state,
+            delay.cause,
+            EventKind::DelayedTriggerFired {
+                trigger: delay.id,
+                controller: delay.spec.controller,
+                clock: delay.clock,
+                boundary: Some(cast_event),
+                referred: vec![spell_source],
+            },
+        )?;
+        super::occurrences::enqueue_discovery(
+            state,
+            event,
+            delay.spec,
+            TriggerContext::Delayed { event },
+            None,
+        )?;
+    }
+    Ok(())
+}
+
 fn apply_delayed_cut(state: &mut State, boundary: DelayBoundary) -> Result<(), EventError> {
     let owner = &state.events.triggers;
     let cut = prepare_cut(state, &owner.delayed, boundary)?;
@@ -512,9 +609,15 @@ fn registered_firing(state: &State, event: EventId) -> Option<(&DelayedTrigger, 
     }
     let delay = state.events.triggers.delayed.iter().find(|delay| {
         delay.id == *id && row.cause == Some(delay.cause) && delay.spec.controller == *controller
-            && delay.referred() == referred && delay.proves_firing(state, *boundary, *clock)
     })?;
-    Some((delay, *boundary))
+    let valid = match *clock {
+        DelayClock::SameTurnSpellCast { .. } => {
+            delay.clock == *clock
+                && delay.proves_spell_cast_firing(state, *boundary, *clock, referred)
+        }
+        _ => delay.referred() == referred && delay.proves_firing(state, *boundary, *clock),
+    };
+    valid.then_some((delay, *boundary))
 }
 
 pub(super) fn valid_delayed_binding(state: &State, trigger: &Trigger, event: EventId) -> bool {

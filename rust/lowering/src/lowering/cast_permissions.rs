@@ -3221,6 +3221,16 @@ fn lower_fixed_lifecycle(
     }
 
     if kind == "mayhem" {
+        if ctx.face.is_some_and(|face| {
+            face.type_line
+                .to_ascii_lowercase()
+                .split(|c: char| !c.is_ascii_alphabetic())
+                .any(|tok| tok == "land")
+        }) {
+            return Err(LoweringError::native(
+                "mayhem on land cards requires land-play-from-graveyard admission (unsupported by validation.rs)",
+            ));
+        }
         let mana = match (&lifecycle["cost_text"], &lifecycle["mana_cost"]) {
             (Value::Null, Value::Null) => None,
             (cost_val, mana_val) => {

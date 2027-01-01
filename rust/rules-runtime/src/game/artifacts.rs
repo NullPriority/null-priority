@@ -115,13 +115,13 @@ pub use prevention_scope::{
     ScopeObjectRef, ScopeTargetKind,
 };
 pub use private_selection::{
-    ApnapAction, ApnapSelection, ApnapZone, HandSelection, LandPlacement, LandSearch,
-    LandSelector, LibraryCardFilter, LibraryRestDestination, LibrarySearchDestination,
-    LibrarySelection,
+    ApnapAction, ApnapSelection, ApnapZone, CommittedSacrificeSpec, HandSelection, LandPlacement,
+    LandSearch, LandSelector, LibraryCardFilter, LibraryRestDestination, LibrarySearchDestination,
+    LibrarySelection, SacrificeDomain, SacrificeFollowup,
 };
 pub use program::{
     AbilityDefinition, AbilityKind, AttachedActivationScope, AttachedGoadSubtype,
-    CounterProhibitionRule,
+    CounterProhibitionRule, ExertAsAttacksSpec,
     HandSizeScope, LegendRuleExemption, PlayerTargetProtection,
     ModeDefinition, TokenCreationReplacementRule, TokenReplacementController,
     TokenReplacementEffect, TokenReplacementFilter, TokenReplacementQuantity,

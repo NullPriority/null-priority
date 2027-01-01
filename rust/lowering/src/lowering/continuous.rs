@@ -597,6 +597,10 @@ pub fn lower_continuous(
             )?;
             Ok(Some(AbilityKind::AssignCombatDamageAsUnblocked))
         }
+        (static_effects::exert::HANDLER_EXERT_AS_ATTACKS_V1, 1) if ctx.schema_version >= 6 => {
+            let spec = static_effects::exert::lower_exert_as_attacks_v1(ctx, ability, handler)?;
+            Ok(Some(AbilityKind::ExertAsAttacks { spec }))
+        }
         (attachment::activation::HANDLER_ATTACHED_ACTIVATION_RULE_V1, 1)
             if ctx.schema_version >= 6 =>
         {

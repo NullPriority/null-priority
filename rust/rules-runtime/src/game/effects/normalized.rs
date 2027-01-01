@@ -297,6 +297,7 @@ pub(crate) fn prepare_reanimate_targets(
         entry_counters,
         cause: cause(entry),
         library_positions: Vec::new(),
+        enters_transformed: Vec::new(),
     };
     Ok((proposals, zone_options))
 }

@@ -47,7 +47,8 @@ pub use damage::{
     pending_damage_actor, public_damage_step,
 };
 pub use declarations::{
-    AttackOption, BlockOption, attacker_offers, blocker_offers, declare_attackers, declare_blockers, enlist_candidates,
+    AttackOption, BlockOption, attacker_offers, blocker_offers, declare_attackers,
+    declare_attackers_with_exert, declare_blockers, enlist_candidates, exert_offers,
 };
 pub use stabilization::reconcile_after_departure;
 

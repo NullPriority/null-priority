@@ -759,6 +759,7 @@ mod tests {
             discovery: None,
             reflexive_body: Vec::new(),
             reflexive_paid_x: None,
+            granted: false,
         }
     }
 

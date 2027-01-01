@@ -1216,6 +1216,7 @@ pub(super) fn validate_stack_receipt(
         source_damage: entry.trigger_source_damage.clone(),
         reflexive_body: Vec::new(),
         reflexive_paid_x: None,
+        granted: false,
     };
     events::validate_trigger_receipt(state, catalog, &trigger).map_err(Error::from)
 }
@@ -1284,7 +1285,9 @@ pub(crate) fn equivalent_trigger_order(
     {
         return Ok(None);
     }
-    let ability = trigger_ability(catalog, first)?;
+    let Ok(ability) = trigger_ability(catalog, first) else {
+        return Ok(None);
+    };
     if !matches!(
         ability.kind,
         AbilityKind::Triggered {

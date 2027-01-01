@@ -284,6 +284,12 @@ impl State {
             .is_ok_and(|card| card.permanent_statuses().renowned)
     }
 
+    /// Return whether a permanent currently carries the CR 702.171 saddled designation.
+    pub fn is_saddled(&self, object: ObjectRef) -> bool {
+        self.object(object)
+            .is_ok_and(|card| card.permanent_statuses().saddled)
+    }
+
     /// Return the recorded CR 701.31 monstrosity X value if the permanent is monstrous.
     pub fn monstrous_value(&self, object: ObjectRef) -> Result<Option<u32>, StateError> {
         Ok(self.object(object)?.permanent_statuses().monstrous_value)

@@ -20,7 +20,7 @@ use super::{
     CombatEvent, defenders, emit, invalid_selection, invalid_state,
 };
 use crate::game::actions::creature_can_attack_or_use_tap;
-use crate::game::artifacts::{Catalog, Keyword};
+use crate::game::artifacts::{AbilityKind, Catalog, ExertAsAttacksSpec, Keyword, TriggerEvent};
 use crate::game::layers::CharacteristicRead;
 use crate::game::state::{Card, ObjectRef, SeatId, State};
 use crate::game::wire::{ChoiceSlot, ChoiceValue};
@@ -775,14 +775,73 @@ pub(super) fn validate_saved_bands(state: &State) -> Result<(), CombatError> {
     Ok(())
 }
 
+/// Return every currently legal optional attack-exert cost for `attacker`
+/// (CR 701.39). Requires an active `AbilityKind::ExertAsAttacks` paired with a
+/// matching active `Timing::SelfExerted` trigger on the same source, and
+/// enforces the schema-v2 once-per-turn guard when `requires_unexerted_this_turn`
+/// is set.
+pub fn exert_offers(
+    catalog: &Catalog,
+    state: &State,
+    attacker: ObjectRef,
+) -> Result<Vec<ExertAsAttacksSpec>, CombatError> {
+    let read = CharacteristicRead::new(state, catalog);
+    let Some(active) = crate::game::layers::active_source_abilities(&read, attacker)? else {
+        return Ok(Vec::new());
+    };
+    let mut linked_triggers = BTreeSet::new();
+    for ability in active.programs {
+        if let AbilityKind::Triggered {
+            event: TriggerEvent::Subscription(sub),
+        } = &ability.kind
+            && let crate::game::events::Timing::SelfExerted { linked_program } = &sub.timing
+        {
+            linked_triggers.insert(linked_program.as_str());
+        }
+    }
+    let already_exerted = state.exerted_this_turn(attacker);
+    let mut offers = Vec::new();
+    for ability in active.programs {
+        if let AbilityKind::ExertAsAttacks { spec } = &ability.kind
+            && linked_triggers.contains(spec.result_semantic_key.as_str())
+            && (!spec.requires_unexerted_this_turn || !already_exerted)
+        {
+            offers.push(spec.clone());
+        }
+    }
+    offers.sort_by(|a, b| a.result_semantic_key.cmp(&b.result_semantic_key));
+    Ok(offers)
+}
+
 pub fn declare_attackers(
     catalog: &Catalog,
     state: &mut State,
     actor: SeatId,
     assignments: &[AttackAssignment],
 ) -> Result<(), CombatError> {
+    declare_attackers_with_exert(catalog, state, actor, assignments, &[])
+}
+
+/// Declare attackers while optionally paying one or more CR 701.39 exert
+/// attack costs `(attacker, linked_program)`. Invalid exert choices fail
+/// atomically before any attack state, tap, or tax mutation occurs.
+pub fn declare_attackers_with_exert(
+    catalog: &Catalog,
+    state: &mut State,
+    actor: SeatId,
+    assignments: &[AttackAssignment],
+    exert_choices: &[(ObjectRef, String)],
+) -> Result<(), CombatError> {
     let options = attacker_offers(catalog, state, actor)?;
-    commit_attackers(catalog, state, actor, &options, assignments.to_vec(), Vec::new())
+    commit_attackers_with_exert(
+        catalog,
+        state,
+        actor,
+        &options,
+        assignments.to_vec(),
+        Vec::new(),
+        exert_choices,
+    )
 }
 
 fn validate_declared_bands(
@@ -812,8 +871,20 @@ pub(super) fn commit_attackers(
     state: &mut State,
     actor: SeatId,
     options: &[AttackOption],
+    assignments: Vec<AttackAssignment>,
+    bands: Vec<AttackBand>,
+) -> Result<(), CombatError> {
+    commit_attackers_with_exert(catalog, state, actor, options, assignments, bands, &[])
+}
+
+pub(super) fn commit_attackers_with_exert(
+    catalog: &Catalog,
+    state: &mut State,
+    actor: SeatId,
+    options: &[AttackOption],
     mut assignments: Vec<AttackAssignment>,
     bands: Vec<AttackBand>,
+    exert_choices: &[(ObjectRef, String)],
 ) -> Result<(), CombatError> {
     let by_attacker: BTreeMap<ObjectRef, &AttackOption> = options
         .iter()
@@ -886,6 +957,33 @@ pub(super) fn commit_attackers(
         )?;
     }
     validate_declared_bands(&read, &assignments, &bands)?;
+    let mut validated_exerts = Vec::with_capacity(exert_choices.len());
+    if !exert_choices.is_empty() {
+        let mut seen_exerts = BTreeSet::new();
+        for (attacker, linked_program) in exert_choices {
+            if !declared.contains(attacker) {
+                return Err(invalid_selection(
+                    "Only a declared attacker may pay an Exert attack cost",
+                ));
+            }
+            if !seen_exerts.insert((*attacker, linked_program.as_str())) {
+                return Err(invalid_selection(
+                    "An Exert attack cost cannot be paid twice",
+                ));
+            }
+            let legal = exert_offers(catalog, state, *attacker)?;
+            if !legal
+                .iter()
+                .any(|spec| spec.result_semantic_key == *linked_program)
+            {
+                return Err(invalid_selection(
+                    "Exert requires its current ability and independently trusted linked result",
+                ));
+            }
+            validated_exerts.push((*attacker, linked_program.clone()));
+        }
+        validated_exerts.sort();
+    }
     let declared_required =
         declared_required_attackers_snapshot(&read, actor, &state.combat.required_attackers)?;
     drop(read);
@@ -924,6 +1022,10 @@ pub(super) fn commit_attackers(
     }
     state.combat.attack_bands = bands;
     super::attack_events::publish(catalog, state, actor, assignments)?;
+    for (attacker, linked_program) in validated_exerts {
+        state.exert_permanent(attacker)?;
+        crate::game::events::publish_exerted(state, catalog, attacker, &linked_program)?;
+    }
     if !state.combat.attack_bands.is_empty() {
         let declaration = state.combat.declaration
             .ok_or_else(|| invalid_state("An attack band lacks its exact declaration"))?;
@@ -2627,6 +2729,211 @@ mod tests {
                 ],
             )
             .is_ok()
+        );
+    }
+
+    #[test]
+    fn exert_on_attack_skips_next_untap_fires_linked_trigger_and_enforces_v2_once_per_turn() {
+        use crate::game::artifacts::{Operation, fixture_catalog_v6};
+        use crate::game::events::{Cardinality, EventKind, SourceRoster, Subscription, Timing};
+
+        let make_exerter = |id: &str, key: &str, requires_unexerted_this_turn: bool, vigilance: bool| {
+            let mut def = creature_def(id, 2, 1);
+            def.keywords.push(Keyword::Haste);
+            if vigilance {
+                def.keywords.push(Keyword::Vigilance);
+            }
+            def.abilities.push(fixture_ability(
+                format!("{}:exert_static", def.id),
+                AbilityKind::ExertAsAttacks {
+                    spec: ExertAsAttacksSpec {
+                        result_semantic_key: key.to_owned(),
+                        requires_unexerted_this_turn,
+                    },
+                },
+                vec![],
+                vec![],
+            ));
+            def.abilities.push(fixture_ability(
+                key.to_owned(),
+                AbilityKind::Triggered {
+                    event: TriggerEvent::Subscription(Subscription {
+                        source: SourceRoster::Battlefield,
+                        timing: Timing::SelfExerted {
+                            linked_program: key.to_owned(),
+                        },
+                        cardinality: Cardinality::EachMember,
+                        intervening: None,
+                        limit: None,
+                    }),
+                },
+                vec![],
+                vec![Operation::Draw { amount: 1 }],
+            ));
+            def
+        };
+
+        let key_nef = format!("{}:trigger:front:n2", test_uuid("nef"));
+        let key_cel = format!("{}:trigger:front:n1", test_uuid("cel"));
+        let catalog = fixture_catalog_v6(vec![
+            make_exerter("nef", &key_nef, false, false),
+            make_exerter("cel", &key_cel, true, true),
+            creature_def("idle", 2, 2),
+        ])
+        .unwrap();
+        let fixture = Fixture {
+            game_id: "combat-exert-wave8".into(),
+            seed: 1,
+            first_player: A,
+            config: GameConfig::default(),
+            players: vec![
+                FixturePlayer {
+                    label: "A".into(),
+                    life: 40,
+                },
+                FixturePlayer {
+                    label: "B".into(),
+                    life: 40,
+                },
+            ],
+            cards: vec![
+                FixtureCard {
+                    definition: test_uuid("nef"),
+                    owner: A,
+                    controller: A,
+                    zone: Zone::Battlefield,
+                    tapped: false,
+                    commander: false,
+                },
+                FixtureCard {
+                    definition: test_uuid("cel"),
+                    owner: A,
+                    controller: A,
+                    zone: Zone::Battlefield,
+                    tapped: false,
+                    commander: false,
+                },
+                FixtureCard {
+                    definition: test_uuid("idle"),
+                    owner: A,
+                    controller: A,
+                    zone: Zone::Battlefield,
+                    tapped: false,
+                    commander: false,
+                },
+            ],
+        };
+        let mut state = State::from_fixture(&catalog, fixture).unwrap();
+        let find = |id: &str| {
+            let uuid = test_uuid(id);
+            state
+                .battlefield()
+                .find(|card| card.definition == uuid)
+                .unwrap()
+                .reference()
+        };
+        let nef = find("nef");
+        let cel = find("cel");
+        let idle = find("idle");
+        begin_combat(&mut state);
+
+        // Offers exist for both before exerting.
+        assert_eq!(exert_offers(&catalog, &state, nef).unwrap().len(), 1);
+        assert_eq!(exert_offers(&catalog, &state, cel).unwrap().len(), 1);
+
+        let assignments = [
+            AttackAssignment {
+                attacker: nef,
+                defender: B,
+                permanent: None,
+            },
+            AttackAssignment {
+                attacker: cel,
+                defender: B,
+                permanent: None,
+            },
+        ];
+
+        // Reject exerting a non-attacker, duplicate exert, or wrong linked key atomically.
+        assert!(
+            declare_attackers_with_exert(
+                &catalog,
+                &mut state,
+                A,
+                &assignments,
+                &[(idle, key_nef.to_owned())],
+            )
+            .is_err()
+        );
+        assert!(
+            declare_attackers_with_exert(
+                &catalog,
+                &mut state,
+                A,
+                &assignments,
+                &[(nef, key_nef.to_owned()), (nef, key_nef.to_owned())],
+            )
+            .is_err()
+        );
+        assert!(
+            declare_attackers_with_exert(
+                &catalog,
+                &mut state,
+                A,
+                &assignments,
+                &[(nef, key_cel.to_owned())],
+            )
+            .is_err()
+        );
+        assert!(!state.combat.attackers_declared);
+        assert!(!state.exerted_this_turn(nef));
+
+        // Valid commit exerts both; vigilance creature stays untapped (CR 701.39b).
+        declare_attackers_with_exert(
+            &catalog,
+            &mut state,
+            A,
+            &assignments,
+            &[(nef, key_nef.to_owned()), (cel, key_cel.to_owned())],
+        )
+        .unwrap();
+        assert!(state.object(nef).unwrap().tapped);
+        assert!(!state.object(cel).unwrap().tapped);
+        assert!(state.exerted_this_turn(nef));
+        assert!(state.exerted_this_turn(cel));
+        assert_eq!(state.object(nef).unwrap().next_untap_skip_steps, 1);
+        assert_eq!(state.object(cel).unwrap().next_untap_skip_steps, 1);
+        assert!(state.consume_next_untap_skip(nef).unwrap());
+        assert!(!state.consume_next_untap_skip(nef).unwrap());
+
+        let triggered_abilities: BTreeSet<String> = crate::game::events::journal(&state)
+            .iter()
+            .filter_map(|event| match &event.kind {
+                EventKind::TriggerDiscovered { occurrence } => Some(occurrence.ability.clone()),
+                _ => None,
+            })
+            .collect();
+        assert!(triggered_abilities.contains(&key_nef));
+        assert!(triggered_abilities.contains(&key_cel));
+
+        // Re-open combat on the same turn: v1 (nef) stays legal, v2 (cel) is blocked.
+        state.set_tapped(nef, false).unwrap();
+        begin_combat(&mut state);
+        assert_eq!(exert_offers(&catalog, &state, nef).unwrap().len(), 1);
+        assert!(exert_offers(&catalog, &state, cel).unwrap().is_empty());
+        assert!(
+            declare_attackers_with_exert(
+                &catalog,
+                &mut state,
+                A,
+                &[AttackAssignment {
+                    attacker: cel,
+                    defender: B,
+                    permanent: None,
+                }],
+                &[(cel, key_cel.to_owned())],
+            )
+            .is_err()
         );
     }
 }

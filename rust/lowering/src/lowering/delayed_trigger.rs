@@ -19,7 +19,8 @@ use serde_json::{Map, Value};
 use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
 use _np_rules_native::game::artifacts::instruction::{
     DelayedScheduleTiming, ExtraCombatPhaseMode, ExtraCombatPlan, ExtraCombatRider,
-    ExtraCombatUntapScope, Operation, RecipientRef,
+    ExtraCombatUntapScope, NextCastSpellScope, Operation, RecipientRef, StackCopySource,
+    StackCopyTargetMode,
 };
 use _np_rules_native::game::artifacts::instruction_path::InstructionBranch;
 use _np_rules_native::game::artifacts::object_predicate::ControllerRelation;
@@ -143,7 +144,7 @@ pub(super) struct NextCastCopySpec {
 pub(super) struct LoweredDelayedTrigger {
     pub schedule: Operation,
     pub companion_ability_id: AbilityId,
-    pub companion_instruction: Operation,
+    pub companion_instructions: Vec<Operation>,
 }
 
 /// `OPCODE_TABLE` entrypoint for `"delayed_trigger"`.
@@ -242,18 +243,7 @@ pub(super) fn lower_delayed_trigger_with_companion(
                 parse_err.message
             ))
         })?;
-        let missing = match spec.copies {
-            NextCastCopyCount::Fixed(_) => {
-                "missing serializable same-turn cast watcher (DelayedScheduleTiming / DelayClock cast-watcher variant and CopyStackItem retarget choice API)"
-            }
-            NextCastCopyCount::CommanderCastCount => {
-                "missing serializable same-turn cast watcher and commander-cast-count dynamic copy expression"
-            }
-        };
-        return Err(err(format!(
-            "delayed_trigger `next_cast_copy` spell-cast copy watcher is deferred (v{} {:?}, max_mv={:?}, copies={:?}): {missing}",
-            spec.schema_version, spec.scope, spec.maximum_mana_value, spec.copies
-        )));
+        return lower_next_cast_copy(ctx, spec);
     }
 
     reject_deferred_watcher_keys(map)?;
@@ -310,7 +300,7 @@ pub(super) fn lower_delayed_trigger_with_companion(
                 object_binding: None,
             },
             companion_ability_id,
-            companion_instruction,
+            companion_instructions: vec![companion_instruction],
         });
     }
 
@@ -340,7 +330,7 @@ pub(super) fn lower_delayed_trigger_with_companion(
                 object_binding: None,
             },
             companion_ability_id,
-            companion_instruction,
+            companion_instructions: vec![companion_instruction],
         });
     }
 
@@ -394,7 +384,45 @@ fn lower_next_end_step_destruction(
             object_binding: None,
         },
         companion_ability_id,
-        companion_instruction,
+        companion_instructions: vec![companion_instruction],
+    })
+}
+
+fn lower_next_cast_copy(
+    ctx: &LoweringContext<'_>,
+    spec: NextCastCopySpec,
+) -> LoweringResult<LoweredDelayedTrigger> {
+    let copies = match spec.copies {
+        NextCastCopyCount::Fixed(count) => count,
+        NextCastCopyCount::CommanderCastCount => {
+            return Err(err(format!(
+                "delayed_trigger `next_cast_copy` spell-cast copy watcher is deferred (v{} {:?}, max_mv={:?}, copies={:?}): missing commander-cast-count dynamic copy expression",
+                spec.schema_version, spec.scope, spec.maximum_mana_value, spec.copies
+            )));
+        }
+    };
+    let scope = match spec.scope {
+        NextCastCopyScope::InstantOrSorcery => NextCastSpellScope::InstantOrSorcery,
+        NextCastCopyScope::Lesson => NextCastSpellScope::Lesson,
+        NextCastCopyScope::Any => NextCastSpellScope::Any,
+    };
+    let companion_ability_id = companion_ability_id(ctx)?;
+    let copy_op = Operation::CopyStackItem {
+        source: StackCopySource::EventSpellCopySource,
+        target_mode: StackCopyTargetMode::Retarget,
+    };
+    Ok(LoweredDelayedTrigger {
+        schedule: Operation::ScheduleDelayedTrigger {
+            timing: DelayedScheduleTiming::SameTurnNextSpellCast {
+                scope,
+                maximum_mana_value: spec.maximum_mana_value,
+            },
+            ability_id: companion_ability_id.clone(),
+            bind_source: false,
+            object_binding: None,
+        },
+        companion_ability_id,
+        companion_instructions: vec![copy_op; usize::from(copies)],
     })
 }
 
@@ -751,7 +779,7 @@ fn collect_from_effect_value(
                     event: TriggerEvent::DelayedBoundary,
                 },
                 targets: Vec::new(),
-                instructions: vec![lowered.companion_instruction],
+                instructions: lowered.companion_instructions,
                 costs: None,
                 modes: Vec::new(),
                 mode_count: None,
@@ -885,6 +913,42 @@ fn collect_from_effect_value(
                         depth + 1,
                     )?;
                 }
+            }
+        }
+        "offer_optional_mana_payment" => {
+            if map.contains_key("source") || map.contains_key("action") {
+                return Ok(());
+            }
+            if let Some(items) = map
+                .get("effects")
+                .or_else(|| map.get("then_body"))
+                .and_then(Value::as_array)
+            {
+                collect_from_child_slice(
+                    ctx,
+                    InstructionBranch::Then,
+                    items,
+                    targets,
+                    derivatives,
+                    companions,
+                    depth + 1,
+                )?;
+            }
+            if let Some(items) = map
+                .get("else_body")
+                .or_else(|| map.get("else_effects"))
+                .or_else(|| map.get("declined_effects"))
+                .and_then(Value::as_array)
+            {
+                collect_from_child_slice(
+                    ctx,
+                    InstructionBranch::Else,
+                    items,
+                    targets,
+                    derivatives,
+                    companions,
+                    depth + 1,
+                )?;
             }
         }
         "offer_optional_payment" => {
@@ -1061,7 +1125,7 @@ mod tests {
                 object_binding: None,
             }
         );
-        assert_eq!(lowered.companion_instruction, Operation::Draw { amount: 1 });
+        assert_eq!(lowered.companion_instructions, vec![Operation::Draw { amount: 1 }]);
         assert!(derivatives.is_empty());
     }
 
@@ -1125,8 +1189,8 @@ mod tests {
             }
         );
         assert!(matches!(
-            lowered.companion_instruction,
-            Operation::CreateToken { count: 1, .. }
+            lowered.companion_instructions.as_slice(),
+            [Operation::CreateToken { count: 1, .. }]
         ));
         assert_eq!(derivatives.len(), 1);
         assert_eq!(derivatives[0].parent_ability, lowered.companion_ability_id);
@@ -1189,10 +1253,10 @@ mod tests {
                 object_binding: None,
             }
         );
-        match lowered.companion_instruction {
-            Operation::DestructionBatch { batch } => {
+        match lowered.companion_instructions.as_slice() {
+            [Operation::DestructionBatch { batch }] => {
                 assert_eq!(batch.regeneration, RegenerationPolicy::Allowed);
-                match batch.recipients {
+                match &batch.recipients {
                     RecipientRef::Battlefield { predicate } => {
                         assert!(predicate.zones.contains(&Zone::Battlefield));
                         assert!(!predicate.types_all.contains(&CardType::Instant));
@@ -1554,8 +1618,8 @@ mod tests {
             &mut Vec::new(),
         )
         .unwrap();
-        match lowered.companion_instruction {
-            Operation::DestructionBatch { batch } => {
+        match lowered.companion_instructions.as_slice() {
+            [Operation::DestructionBatch { batch }] => {
                 assert_eq!(batch.regeneration, RegenerationPolicy::Prohibited);
             }
             other => panic!("expected DestructionBatch, got {other:?}"),
@@ -1960,16 +2024,64 @@ mod tests {
             v5_err.message
         );
 
-        let v1_err = lower_delayed_trigger(&ctx_v6, valid_v1.as_object().unwrap(), &[], &mut Vec::new())
-            .unwrap_err();
-        assert!(
-            v1_err.message.contains("next_cast_copy")
-                && v1_err.message.contains("deferred")
-                && v1_err.message.contains("same-turn cast watcher")
-                && v1_err.message.contains("CopyStackItem retarget choice API"),
-            "unexpected v1 fail-closed error: {}",
-            v1_err.message
+        let v1_lowered = lower_delayed_trigger_with_companion(
+            &ctx_v6,
+            valid_v1.as_object().unwrap(),
+            &[],
+            &mut Vec::new(),
+        )
+        .expect("v1 next_cast_copy should lower on schema v6");
+        assert_eq!(
+            v1_lowered.schedule,
+            Operation::ScheduleDelayedTrigger {
+                timing: DelayedScheduleTiming::SameTurnNextSpellCast {
+                    scope: NextCastSpellScope::InstantOrSorcery,
+                    maximum_mana_value: None,
+                },
+                ability_id: "copy:spell:delayed:0".to_string(),
+                bind_source: false,
+                object_binding: None,
+            }
         );
+        assert_eq!(
+            v1_lowered.companion_instructions,
+            vec![Operation::CopyStackItem {
+                source: StackCopySource::EventSpellCopySource,
+                target_mode: StackCopyTargetMode::Retarget,
+            }]
+        );
+
+        let cerberus_iii = json!({
+            "op": "delayed_trigger",
+            "controller": "$controller",
+            "next_cast_copy": {
+                "schema_version": 1,
+                "scope": "instant_or_sorcery",
+                "maximum_mana_value": null,
+                "copies": 2
+            }
+        });
+        let cerberus_lowered = lower_delayed_trigger_with_companion(
+            &ctx_v6,
+            cerberus_iii.as_object().unwrap(),
+            &[],
+            &mut Vec::new(),
+        )
+        .unwrap();
+        assert_eq!(cerberus_lowered.companion_instructions.len(), 2);
+
+        let najal_attack = vec![json!({
+            "op": "offer_optional_mana_payment",
+            "player": "$controller",
+            "cost": { "GENERIC": 2, "W": 0, "U": 0, "B": 0, "R": 0, "G": 0, "C": 0 },
+            "effects": [valid_v1.clone()]
+        })];
+        let najal_companions =
+            collect_delayed_trigger_companions(&ctx_v6, &najal_attack, &[], &mut Vec::new())
+                .unwrap();
+        assert_eq!(najal_companions.len(), 1);
+        assert_eq!(najal_companions[0].id, "copy:spell:delayed:0:t0");
+        assert_eq!(najal_companions[0].instructions.len(), 1);
 
         let v2_err = lower_delayed_trigger(&ctx_v6, valid_v2.as_object().unwrap(), &[], &mut Vec::new())
             .unwrap_err();

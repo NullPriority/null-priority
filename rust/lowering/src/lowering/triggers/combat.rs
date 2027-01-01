@@ -76,6 +76,27 @@ fn lower_combat_public_fact_intervening(
     Some(InterveningCondition::Public { condition })
 }
 
+fn lower_source_renowned_intervening(
+    schema_version: u16,
+    node: &Value,
+) -> Option<InterveningCondition> {
+    if schema_version < 6 {
+        return None;
+    }
+    let raw = fixed_public_condition(node, PUBLIC_FACT_CONDITION_KEYS)?;
+    if raw.get("kind")?.as_str()? != "public_fact_at_least"
+        || raw.get("fact")?.as_str()? != "source_renowned"
+        || exact_nonneg_i32_value(raw.get("amount")?) != Some(1)
+        || !raw.get("predicate")?.is_null()
+        || !raw.get("quantity")?.is_null()
+        || !raw.get("fact_parameter")?.is_null()
+        || !matches!(exact_i32_value(raw.get("schema_version")?), Some(4 | 6))
+    {
+        return None;
+    }
+    Some(InterveningCondition::SourceRenowned)
+}
+
 pub(super) fn lower_v6_attack_subscription(
     schema_version: u16,
     ability: &AbilityIR,
@@ -161,6 +182,7 @@ pub(super) fn lower_v6_attack_subscription(
             }
         } else if let Some(guard) = lower_fixed_public_intervening(schema_version, clauses[idx])
             .or_else(|| lower_combat_public_fact_intervening(schema_version, clauses[idx]))
+            .or_else(|| lower_source_renowned_intervening(schema_version, clauses[idx]))
         {
             guard
         } else {
@@ -194,6 +216,34 @@ pub(super) fn lower_v6_attack_subscription(
         .collect();
 
     if !count_indices.is_empty() {
+        let first_combat_clause = json!({
+            "field": "first_combat_phase_this_turn",
+            "op": "truthy",
+            "value": true,
+        });
+        if schema_version >= 6
+            && intervening.is_none()
+            && !has_src
+            && count_indices.len() == 1
+            && rest.len() == 3
+            && rest.iter().any(|c| json_exact_eq(c, &ctrl_clause))
+            && rest.iter().any(|c| json_exact_eq(c, &first_combat_clause))
+            && let Some(val) = is_atom(rest[count_indices[0]], "attacker_count", "gte")
+            && let Some(minimum) = exact_nonneg_i32_value(val).filter(|&n| (1..=u8::MAX as i32).contains(&n))
+        {
+            return build_subscription(
+                SourceRoster::Battlefield,
+                Timing::Attack {
+                    subject: AttackSubject::ControlledFirstCombat {
+                        minimum: minimum as u8,
+                    },
+                },
+                true,
+                None,
+                None,
+            )
+            .map(Some);
+        }
         if aggregate {
             return Ok(None);
         }
@@ -359,6 +409,165 @@ pub(super) fn lower_v6_attack_subscription(
             SourceRoster::Battlefield,
             Timing::Attack {
                 subject: AttackSubject::SelfWithMinAttackers { minimum: 2 },
+            },
+            false,
+            None,
+            None,
+        )
+        .map(Some);
+    }
+    let attached_target_clause = json!({
+        "field": "source_attachment_target_ref",
+        "op": "eq",
+        "value": "$context.card",
+    });
+    let first_combat_clause = json!({
+        "field": "first_combat_phase_this_turn",
+        "op": "truthy",
+        "value": true,
+    });
+    if schema_version >= 6
+        && !aggregate
+        && rest.len() == 2
+        && rest.iter().any(|c| json_exact_eq(c, &attached_target_clause))
+        && rest.iter().any(|c| json_exact_eq(c, &first_combat_clause))
+    {
+        return build_subscription(
+            SourceRoster::Battlefield,
+            Timing::Attack {
+                subject: AttackSubject::AttachedFirstCombat,
+            },
+            false,
+            None,
+            None,
+        )
+        .map(Some);
+    }
+    let first_source_attack_clause = json!({
+        "field": "first_source_declared_attack_this_turn",
+        "op": "eq",
+        "value": true,
+    });
+    if schema_version >= 6
+        && !aggregate
+        && rest.len() == 2
+        && has_src
+        && rest.iter().any(|c| json_exact_eq(c, &first_source_attack_clause))
+    {
+        return build_subscription(
+            SourceRoster::Battlefield,
+            Timing::Attack {
+                subject: AttackSubject::SourceFirstDeclaredAttackThisTurn,
+            },
+            false,
+            None,
+            None,
+        )
+        .map(Some);
+    }
+    let attacking_attached_player_clause = json!({
+        "field": "source_attached_player",
+        "op": "eq",
+        "value": "$context.defender",
+    });
+    if schema_version >= 6
+        && !aggregate
+        && rest.len() == 1
+        && json_exact_eq(rest[0], &attacking_attached_player_clause)
+    {
+        return build_subscription(
+            SourceRoster::Battlefield,
+            Timing::Attack {
+                subject: AttackSubject::AttackingAttachedPlayer,
+            },
+            false,
+            None,
+            None,
+        )
+        .map(Some);
+    }
+    let equipped_coattacker_clause = json!({
+        "field": "declared_equipped_creature_coattacker",
+        "op": "eq",
+        "value": true,
+    });
+    if schema_version >= 6
+        && !aggregate
+        && rest.len() == 2
+        && rest.iter().any(|c| json_exact_eq(c, &attached_target_clause))
+        && rest.iter().any(|c| json_exact_eq(c, &equipped_coattacker_clause))
+    {
+        return build_subscription(
+            SourceRoster::Battlefield,
+            Timing::Attack {
+                subject: AttackSubject::AttachedWithMinAttackers { minimum: 2 },
+            },
+            false,
+            None,
+            None,
+        )
+        .map(Some);
+    }
+    let legendary_coattacker_clause = json!({
+        "field": "declared_legendary_coattacker",
+        "op": "eq",
+        "value": true,
+    });
+    if schema_version >= 6
+        && !aggregate
+        && rest.len() == 2
+        && has_src
+        && rest.iter().any(|c| json_exact_eq(c, &legendary_coattacker_clause))
+    {
+        return build_subscription(
+            SourceRoster::Battlefield,
+            Timing::Attack {
+                subject: AttackSubject::SelfWithLegendaryCoAttacker,
+            },
+            false,
+            None,
+            None,
+        )
+        .map(Some);
+    }
+    let src_or_commander_alone_clause = json!({
+        "field": "declared_source_or_controlled_commander_alone",
+        "op": "eq",
+        "value": true,
+    });
+    if schema_version >= 6
+        && !aggregate
+        && rest.len() == 1
+        && json_exact_eq(rest[0], &src_or_commander_alone_clause)
+    {
+        return build_subscription(
+            SourceRoster::Battlefield,
+            Timing::Attack {
+                subject: AttackSubject::SourceOrControlledCommanderAlone,
+            },
+            false,
+            None,
+            None,
+        )
+        .map(Some);
+    }
+    let without_other_dinosaur_clause = json!({
+        "field": "declared_without_other_controlled_dinosaur",
+        "op": "eq",
+        "value": true,
+    });
+    if schema_version >= 6
+        && !aggregate
+        && rest.len() == 2
+        && has_src
+        && rest.iter().any(|c| json_exact_eq(c, &without_other_dinosaur_clause))
+    {
+        return build_subscription(
+            SourceRoster::Battlefield,
+            Timing::Attack {
+                subject: AttackSubject::SelfWithoutOtherControlledSubtype {
+                    subtype: "dinosaur".to_string(),
+                },
             },
             false,
             None,
@@ -1560,7 +1769,6 @@ mod tests {
         for (fact, amount) in [
             ("controller_has_the_initiative", 1),
             ("controller_other_creatures_entered_this_turn", 1),
-            ("source_renowned", 1),
         ] {
             let ab = make_combat_ability(
                 "creature.attacks",
@@ -1796,14 +2004,25 @@ mod tests {
                     {"field": "first_combat_phase_this_turn", "op": "truthy", "value": true},
                 ]
             })),
-            &[COVERAGE_FRAGMENT],
+            &[COVERAGE_FRAGMENT, COVERAGE_BATCH, COVERAGE_INTERVENING],
         );
-        let first_combat_err = lower_v6_attack_subscription(6, &first_combat_batch)
-            .unwrap_err()
-            .to_string();
-        assert!(
-            first_combat_err.contains("first_combat_phase_this_turn guard"),
-            "unexpected first_combat_phase diagnostic: {first_combat_err}"
+        assert_eq!(
+            lower_v6_attack_subscription(6, &first_combat_batch).unwrap(),
+            Some(AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(Subscription {
+                    source: SourceRoster::Battlefield,
+                    timing: Timing::Attack {
+                        subject: AttackSubject::ControlledFirstCombat { minimum: 1 },
+                    },
+                    cardinality: Cardinality::OneOrMore,
+                    limit: None,
+                    intervening: None,
+                }),
+            })
+        );
+        assert_eq!(
+            lower_v6_attack_subscription(5, &first_combat_batch).unwrap(),
+            None
         );
 
         let land_advantage = make_combat_ability(
@@ -2090,6 +2309,130 @@ mod tests {
                 );
             }
             other => panic!("unexpected ability kind: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn lowers_w8_creature_attacks_envelope_cards() {
+        let attached_target = json!({
+            "field": "source_attachment_target_ref",
+            "op": "eq",
+            "value": "$context.card",
+        });
+        let cases: Vec<(Value, &[&str], AttackSubject, Cardinality, Option<InterveningCondition>)> = vec![
+            // Karlach, Fury of Avernus
+            (
+                json!({"all": [
+                    controller_clause(),
+                    {"field": "attacker_count", "op": "gte", "value": 1},
+                    {"field": "first_combat_phase_this_turn", "op": "truthy", "value": true},
+                ]}),
+                &[COVERAGE_FRAGMENT, COVERAGE_BATCH, COVERAGE_INTERVENING],
+                AttackSubject::ControlledFirstCombat { minimum: 1 },
+                Cardinality::OneOrMore,
+                None,
+            ),
+            // Genji Glove / Hexplate Wallbreaker
+            (
+                json!({"all": [
+                    attached_target.clone(),
+                    {"field": "first_combat_phase_this_turn", "op": "truthy", "value": true},
+                ]}),
+                &[COVERAGE_FRAGMENT, COVERAGE_INTERVENING],
+                AttackSubject::AttachedFirstCombat,
+                Cardinality::EachMember,
+                None,
+            ),
+            // Aurelia, the Warleader / Godo, Bandit Warlord
+            (
+                json!({"all": [
+                    source_object_clause(),
+                    {"field": "first_source_declared_attack_this_turn", "op": "eq", "value": true},
+                ]}),
+                &[COVERAGE_FRAGMENT],
+                AttackSubject::SourceFirstDeclaredAttackThisTurn,
+                Cardinality::EachMember,
+                None,
+            ),
+            // Curse of Predation / Curse of the Forsaken
+            (
+                json!({"field": "source_attached_player", "op": "eq", "value": "$context.defender"}),
+                &[COVERAGE_FRAGMENT],
+                AttackSubject::AttackingAttachedPlayer,
+                Cardinality::EachMember,
+                None,
+            ),
+            // Glimmer Lens
+            (
+                json!({"all": [
+                    attached_target,
+                    {"field": "declared_equipped_creature_coattacker", "op": "eq", "value": true},
+                ]}),
+                &[COVERAGE_FRAGMENT],
+                AttackSubject::AttachedWithMinAttackers { minimum: 2 },
+                Cardinality::EachMember,
+                None,
+            ),
+            // Merry, Esquire of Rohan
+            (
+                json!({"all": [
+                    source_object_clause(),
+                    {"field": "declared_legendary_coattacker", "op": "eq", "value": true},
+                ]}),
+                &[COVERAGE_FRAGMENT],
+                AttackSubject::SelfWithLegendaryCoAttacker,
+                Cardinality::EachMember,
+                None,
+            ),
+            // Ironsoul Enforcer
+            (
+                json!({"field": "declared_source_or_controlled_commander_alone", "op": "eq", "value": true}),
+                &[COVERAGE_FRAGMENT],
+                AttackSubject::SourceOrControlledCommanderAlone,
+                Cardinality::EachMember,
+                None,
+            ),
+            // Pugnacious Hammerskull
+            (
+                json!({"all": [
+                    source_object_clause(),
+                    {"field": "declared_without_other_controlled_dinosaur", "op": "eq", "value": true},
+                ]}),
+                &[COVERAGE_FRAGMENT],
+                AttackSubject::SelfWithoutOtherControlledSubtype {
+                    subtype: "dinosaur".to_string(),
+                },
+                Cardinality::EachMember,
+                None,
+            ),
+            // Consul's Lieutenant
+            (
+                json!({"all": [
+                    source_object_clause(),
+                    public_fact_node("source_renowned", 1, 4),
+                ]}),
+                &[COVERAGE_FRAGMENT, COVERAGE_INTERVENING, COVERAGE_PUBLIC_STATE_INTERVENING],
+                AttackSubject::Source,
+                Cardinality::EachMember,
+                Some(InterveningCondition::SourceRenowned),
+            ),
+        ];
+
+        for (cond, cov, subject, cardinality, intervening) in cases {
+            let ab = make_combat_ability("creature.attacks", Some(cond), cov);
+            assert_eq!(
+                lower_v6_attack_subscription(6, &ab).unwrap(),
+                Some(AbilityKind::Triggered {
+                    event: TriggerEvent::Subscription(Subscription {
+                        source: SourceRoster::Battlefield,
+                        timing: Timing::Attack { subject },
+                        cardinality,
+                        limit: None,
+                        intervening,
+                    }),
+                })
+            );
+            assert_eq!(lower_v6_attack_subscription(5, &ab).unwrap(), None);
         }
     }
 }

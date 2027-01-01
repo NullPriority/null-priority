@@ -584,6 +584,7 @@ impl<'a> Binding<'a> {
             | TriggerContext::CounterRemoved { .. }
             | TriggerContext::AttachmentChanged { .. }
             | TriggerContext::Mutated { .. }
+            | TriggerContext::ClassLevelChanged { .. }
             | TriggerContext::Library { .. }
             | TriggerContext::Delayed { .. } => {
                 return Err(self.unsupported(

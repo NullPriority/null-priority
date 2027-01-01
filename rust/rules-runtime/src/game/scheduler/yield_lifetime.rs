@@ -273,7 +273,8 @@ fn battlefield_change(state: &State, kind: &EventKind) -> bool {
         | EventKind::RegenerationSourceShieldCreated { .. }
         | EventKind::PermanentPhased { .. }
         | EventKind::PermanentGoaded { .. }
-        | EventKind::Mutated { .. } => true,
+        | EventKind::Mutated { .. }
+        | EventKind::ClassLevelChanged { .. } => true,
         EventKind::CounterPlaced { subject, .. } | EventKind::CounterRemoved { subject, .. } => {
             state
                 .object(*subject)

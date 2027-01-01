@@ -97,12 +97,12 @@ pub use library_results::{
 };
 pub use life::{
     LifeBatch, LifeGainPlan, apply_life_batch, apply_life_gain, can_pay_life,
-    exchange_life_totals, exchange_life_with_value, lose_life, lose_life_batch, pay_life,
-    pay_life_with_event,
+    can_pay_life_with_catalog, exchange_life_totals, exchange_life_with_value, lose_life,
+    lose_life_batch, pay_life, pay_life_with_event,
 };
 pub use life_replacement::{
     LifeChangeResolution, LifeReplacementPlayerScope, LifeReplacementRule, is_life_gain_prohibited,
-    resolve_life_gain, resolve_life_loss,
+    is_life_total_locked, resolve_life_gain, resolve_life_loss,
 };
 pub use replacement_order::{
     ReplacementClass, ReplacementResumeKind, ReplacementResumeTarget, TokenBatchEntry,
@@ -132,8 +132,9 @@ pub use occurrences::{
     prepare_target_announcement, publish_target_announcement,
     bound_spell_x, bound_zone_cohort_count, damage_source_for_object,
     damage_source_for_resolution, has_waiting_triggers, intervening_condition_holds,
-    commit_effect_phase_out, commit_goad, commit_untap_phasing, discover_mutated, discover_unblocked_attackers, publish_action_event, publish_attack_declaration, publish_blocking_pairs,
-    publish_became_monstrous, publish_committed_draw, publish_exploited, publish_soulbond,
+    commit_effect_phase_out, commit_goad, commit_untap_phasing, discover_class_level_changed, discover_mutated, discover_unblocked_attackers, publish_action_event, publish_attack_declaration, publish_blocking_pairs,
+    publish_became_monstrous, publish_class_level_changed, publish_committed_draw,
+    publish_exerted, publish_exploited, publish_soulbond,
     publish_step,
     validate_trigger_receipt, validate_waiting_trigger_receipts,
 };
@@ -144,7 +145,7 @@ pub use subscriptions::{
     BoundMember, Cardinality, CasterScope, DamageRecipientKind, DrawFacts, DrawMode,
     InterveningCondition, PlayerAttackedAttacker, PlayerAttackedDefender,
     SelfCombatDamageRecipient, SourceRoster, StackKindFilter, StepPlayer, SubjectRelation,
-    Subscription, Timing, UsageLimit, ZoneDetails, ZoneTiming,
+    PaidEntryCopyReceipt, Subscription, Timing, UsageLimit, ZoneDetails, ZoneTiming,
 };
 pub use tap::{CommittedTapCause, SelectedTapPayment, TapManaScope, commit_ordinary_tap, commit_ordinary_taps};
 pub(crate) use tap::{pay_selected_tap, validate_selected_tap_payment};
@@ -304,6 +305,13 @@ pub enum EventKind {
         permanent: ObjectRef,
         controller: SeatId,
         amount: u32,
+    },
+    /// CR 701.39a: emitted when a permanent is exerted as part of an optional
+    /// attack cost, linked to the exact companion trigger `linked_program`.
+    PermanentExerted {
+        permanent: ObjectRef,
+        controller: SeatId,
+        linked_program: String,
     },
     /// CR 702.110b/c: emitted when an exploit ability's controller actually
     /// sacrifices a creature as that ability resolves while the exploiting
@@ -471,6 +479,12 @@ pub enum EventKind {
     Mutated {
         permanent: ObjectRef,
         merged_card: crate::game::artifacts::CardId,
+    },
+    /// CR 716.2a: emitted when a Class permanent's level advances to `level` (2 or 3).
+    ClassLevelChanged {
+        permanent: ObjectRef,
+        controller: SeatId,
+        level: u8,
     },
     SoulbondPaired {
         first: ObjectRef,
@@ -742,7 +756,9 @@ impl EventState {
                 EventKind::PermanentPhased { .. } | EventKind::PermanentGoaded { .. }
                     | EventKind::SoulbondPaired { .. } | EventKind::TargetsAnnounced { .. }
                     | EventKind::Exploited { .. }
-                    | EventKind::BecameMonstrous { .. })))
+                    | EventKind::BecameMonstrous { .. }
+                    | EventKind::ClassLevelChanged { .. }
+                    | EventKind::PermanentExerted { .. })))
         {
             return Err(EventError::Invalid("event time index requires the V6 carrier"));
         }
@@ -930,6 +946,24 @@ mod transaction_tests {
     }
 
     #[test]
+    fn class_level_changed_event_kind_serde_roundtrip() {
+        let event = EventKind::ClassLevelChanged {
+            permanent: ObjectRef {
+                id: crate::game::state::ObjectId(11),
+                incarnation: 3,
+            },
+            controller: SeatId(0),
+            level: 2,
+        };
+        let encoded = serde_json::to_string(&event).expect("serialize class level event");
+        assert!(encoded.contains("\"kind\":\"class_level_changed\""));
+        assert!(encoded.contains("\"level\":2"));
+        let decoded: EventKind =
+            serde_json::from_str(&encoded).expect("deserialize class level event");
+        assert_eq!(decoded, event);
+    }
+
+    #[test]
     fn mutated_event_kind_serde_roundtrip() {
         let event = EventKind::Mutated {
             permanent: ObjectRef {
@@ -983,6 +1017,24 @@ mod transaction_tests {
         assert!(encoded.contains("\"amount\":3"));
         let decoded: EventKind =
             serde_json::from_str(&encoded).expect("deserialize became_monstrous event");
+        assert_eq!(decoded, event);
+    }
+
+    #[test]
+    fn permanent_exerted_event_kind_serde_roundtrip() {
+        let event = EventKind::PermanentExerted {
+            permanent: ObjectRef {
+                id: crate::game::state::ObjectId(7),
+                incarnation: 1,
+            },
+            controller: SeatId(0),
+            linked_program: "04dc245b-011f-4207-ab5c-1528037200f5:trigger:front:n2".to_owned(),
+        };
+        let encoded = serde_json::to_string(&event).expect("serialize permanent_exerted event");
+        assert!(encoded.contains("\"kind\":\"permanent_exerted\""));
+        assert!(encoded.contains("04dc245b-011f-4207-ab5c-1528037200f5:trigger:front:n2"));
+        let decoded: EventKind =
+            serde_json::from_str(&encoded).expect("deserialize permanent_exerted event");
         assert_eq!(decoded, event);
     }
 }

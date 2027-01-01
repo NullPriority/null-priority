@@ -564,6 +564,20 @@ fn activity(catalog: &Catalog, state: &State, event: &Event) -> Option<Activity>
             format!("A permanent became monstrous {amount}."),
             1,
         ),
+        EventKind::ClassLevelChanged {
+            controller, level, ..
+        } => (
+            "permanent.class_level_changed",
+            actor(*controller),
+            format!("A Class permanent became level {level}."),
+            1,
+        ),
+        EventKind::PermanentExerted { controller, .. } => (
+            "permanent.exerted",
+            actor(*controller),
+            format!("{} exerted a permanent.", player(*controller)),
+            1,
+        ),
         EventKind::AbilityActivated { seat, .. } => (
             "stack.activate",
             actor(*seat),
@@ -879,7 +893,9 @@ fn activity(catalog: &Catalog, state: &State, event: &Event) -> Option<Activity>
         EventKind::PermanentGoaded { permanent, .. } => (None, Some(*permanent)),
         EventKind::Mutated { permanent, .. } => (None, Some(*permanent)),
         EventKind::Exploited { source, sacrificed, .. } => (Some(*source), Some(*sacrificed)),
-        EventKind::BecameMonstrous { permanent, .. } => (Some(*permanent), None),
+        EventKind::BecameMonstrous { permanent, .. }
+        | EventKind::ClassLevelChanged { permanent, .. }
+        | EventKind::PermanentExerted { permanent, .. } => (Some(*permanent), None),
         EventKind::TriggeredManaProduced {
             provider, producer, ..
         } => (Some(*provider), Some(*producer)),

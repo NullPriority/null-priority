@@ -369,12 +369,26 @@ pub(crate) fn prepare(
             recipients,
             gain: companion,
         }) => {
-            let amount = binding.magnitude(amount)?;
-            let losses = binding
-                .bind_players(recipients, "normalized life loss requires an affected player")?
-                .into_iter()
-                .map(|seat| (seat, amount))
-                .collect();
+            let seats = binding
+                .bind_players(recipients, "normalized life loss requires an affected player")?;
+            let losses = if let crate::game::artifacts::effect_operands::Magnitude::Expression(expr) =
+                amount
+                && amounts::contains_fraction_of_subject(expr)
+            {
+                let mut losses = Vec::with_capacity(seats.len());
+                for seat in seats {
+                    let life = state.player(seat).map_err(invalid_state)?.life;
+                    let loss =
+                        amounts::magnitude_with_subject(state, catalog, entry, expr, life)?;
+                    if loss > 0 {
+                        losses.push((seat, loss));
+                    }
+                }
+                losses
+            } else {
+                let amount = binding.magnitude(amount)?;
+                seats.into_iter().map(|seat| (seat, amount)).collect()
+            };
             let gain = companion_gain(&binding, companion)?;
             Some(PreparedCanonicalEffect::Life(events::LifeBatch {
                 source: Some(binding.source()?),
@@ -927,5 +941,101 @@ mod tests {
             checked_damage_total(&proposals).unwrap_err().code,
             ErrorCode::InvalidState
         );
+    }
+
+    #[test]
+    fn scoped_life_loss_fraction_of_subject_evaluates_per_seat() {
+        use crate::game::artifacts::RecipientRef;
+        use crate::game::artifacts::quantity::RoundingMode;
+        let defs = vec![spell_def(
+            "half-life",
+            vec![],
+            vec![Operation::GainLife { amount: 1 }],
+        )];
+        let catalog = fixture_catalog_v6_with_tokens(defs, vec![]).unwrap();
+        let make_state = |life_a: i32, life_b: i32| {
+            let mut state = State::from_fixture(
+                &catalog,
+                Fixture {
+                    game_id: "half-life-test".into(),
+                    seed: 3,
+                    first_player: A,
+                    config: GameConfig::default(),
+                    players: vec![
+                        FixturePlayer {
+                            label: "A".into(),
+                            life: life_a,
+                        },
+                        FixturePlayer {
+                            label: "B".into(),
+                            life: life_b,
+                        },
+                    ],
+                    cards: vec![FixtureCard {
+                        definition: test_uuid("half-life"),
+                        owner: A,
+                        controller: A,
+                        zone: Zone::Hand,
+                        tapped: false,
+                        commander: false,
+                    }],
+                },
+            )
+            .unwrap();
+            let hand_ref = state.card(state.objects_in(A, Zone::Hand)[0]).unwrap().reference();
+            let source_ref = state.move_object(hand_ref, Zone::Stack, Some(A)).unwrap();
+            (state, source_ref)
+        };
+        let (state, source_ref) = make_state(39, 40);
+        let entry = make_entry("half-life", source_ref, vec![]);
+
+        let up_effect = CanonicalEffect::Life(LifeOperand::ScopedLoss {
+            amount: crate::game::artifacts::effect_operands::Magnitude::Expression(
+                AmountExpr::FractionOfSubject {
+                    divisor: 2,
+                    rounding: RoundingMode::Up,
+                },
+            ),
+            recipients: RecipientRef::AllPlayers,
+            gain: CompanionGain::None,
+        });
+        match prepare(&state, &catalog, &entry, &up_effect, None).unwrap() {
+            Some(PreparedCanonicalEffect::Life(batch)) => {
+                assert_eq!(batch.losses, vec![(A, 20), (B, 20)]);
+            }
+            _ => panic!("expected LifeBatch"),
+        }
+
+        let down_effect = CanonicalEffect::Life(LifeOperand::ScopedLoss {
+            amount: crate::game::artifacts::effect_operands::Magnitude::Expression(
+                AmountExpr::FractionOfSubject {
+                    divisor: 2,
+                    rounding: RoundingMode::Down,
+                },
+            ),
+            recipients: RecipientRef::AllPlayers,
+            gain: CompanionGain::None,
+        });
+        match prepare(&state, &catalog, &entry, &down_effect, None).unwrap() {
+            Some(PreparedCanonicalEffect::Life(batch)) => {
+                assert_eq!(batch.losses, vec![(A, 19), (B, 20)]);
+            }
+            _ => panic!("expected LifeBatch"),
+        }
+
+        let (low_state, low_source) = make_state(1, 0);
+        let low_entry = make_entry("half-life", low_source, vec![]);
+        match prepare(&low_state, &catalog, &low_entry, &up_effect, None).unwrap() {
+            Some(PreparedCanonicalEffect::Life(batch)) => {
+                assert_eq!(batch.losses, vec![(A, 1)]);
+            }
+            _ => panic!("expected LifeBatch"),
+        }
+        match prepare(&low_state, &catalog, &low_entry, &down_effect, None).unwrap() {
+            Some(PreparedCanonicalEffect::Life(batch)) => {
+                assert!(batch.losses.is_empty());
+            }
+            _ => panic!("expected LifeBatch"),
+        }
     }
 }

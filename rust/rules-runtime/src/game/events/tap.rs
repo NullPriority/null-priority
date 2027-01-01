@@ -278,6 +278,7 @@ pub(super) fn has_tap_observers(
     cause: CommittedTapCause,
 ) -> Result<bool, EventError> {
     use crate::game::artifacts::AbilityKind;
+    let read = crate::game::layers::CharacteristicRead::new(state, catalog);
     for seat in state.live_seats() {
         for &id in state.objects_in(seat, Zone::Battlefield) {
             let card = state
@@ -289,13 +290,15 @@ pub(super) fn has_tap_observers(
             let definition = catalog
                 .card(&card.definition)
                 .ok_or(EventError::Invalid("tap observer has no loaded definition"))?;
+            let granted =
+                super::occurrences::active_granted_trigger_programs(&read, catalog, card)?;
             let observer = Observer {
                 source: card.reference(),
                 owner: card.owner,
                 controller: card.controller,
                 zone: Zone::Battlefield,
             };
-            if definition.abilities.iter().any(|ability| {
+            if definition.abilities.iter().chain(granted.iter()).any(|ability| {
                 matches!(
                     &ability.kind,
                     AbilityKind::Triggered { event }

@@ -2308,6 +2308,7 @@ pub(crate) fn lower_source_or_target_modifier_w7(
                 power,
                 toughness,
                 keywords,
+                up_to: None,
                 condition: None,
             });
         }

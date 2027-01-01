@@ -384,6 +384,7 @@ fn lowers_v6_new_operation_variants_and_operands() {
             tapped: false,
             delayed_next_end_step: false,
             entry_counters: _,
+            transformed: false,
         }
     ));
 

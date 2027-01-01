@@ -81,9 +81,6 @@ fn reject_unrepresented_amount_kind(raw: &Value, label: &str) -> LoweringResult<
 /// kinds that have no faithful `AmountExpr` / `QueryDomain` / `BoundAmountRef` representation yet.
 pub(crate) fn classify_w8_amount_descriptor_gap(kind: &str) -> Option<&'static str> {
     match kind {
-        "half_quantity" => Some(
-            "unrepresented amount kind `half_quantity`: requires player-life operand on `AmountExpr` with `RoundingMode` (12 corpus occ, e.g. Quietus Spike)",
-        ),
         "target_player_public_query_amount" => Some(
             "unrepresented amount kind `target_player_public_query_amount`: requires `ZoneScope::TargetPlayer { slot }` on `QueryDomain` (13+ corpus occ, e.g. Theft of Dreams, Corpse Augur, Honorable Scout)",
         ),
@@ -311,9 +308,7 @@ fn validate_life_amount(
         AmountExpr::Captured(BoundAmountRef::SourceEntryX) => Err(err(format!(
             "{label} captured binding `SourceEntryX` is not supported by w7_inst_life"
         ))),
-        AmountExpr::FractionOfSubject { .. } => Err(err(format!(
-            "{label} fraction-of-subject amount is not supported by w7_inst_life"
-        ))),
+        AmountExpr::FractionOfSubject { .. } => Ok(()),
         AmountExpr::Captured(other) => Err(err(format!(
             "{label} captured binding `{other:?}` is not supported by w7_inst_life"
         ))),
@@ -2093,9 +2088,10 @@ mod tests {
             .is_err()
         );
 
+        assert!(classify_w8_amount_descriptor_gap("half_quantity").is_none());
+
         // Reject: all remaining Wave 8 unrepresented amount descriptor kinds
         for kind in [
-            "half_quantity",
             "target_player_public_query_amount",
             "per_player_public_query_damage_amount",
             "per_player_public_query_life_loss_amount",

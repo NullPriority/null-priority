@@ -34,7 +34,7 @@ use crate::game::effects::static_permissions::{
 };
 use crate::game::events::{
     CounterDirection, DepartureCause, DepartureDemand, EventKind, PaidCounterRemoval,
-    PaidDepartureKind, ResolvedCounterLeg, ZoneProposal, can_pay_life, commit_counters,
+    PaidDepartureKind, ResolvedCounterLeg, ZoneProposal, can_pay_life_with_catalog, commit_counters,
     commit_mana_production_with_undo, counter_name, damage_source_for_object, mana_modes,
     move_zone, move_zone_for_cost, pay_activation_life, pay_selected_tap, prepare_counter_payment,
     prepare_mana_production, prepare_resolved_counters, publish_action_event,
@@ -56,6 +56,7 @@ use crate::game::wire::{
 pub(super) const OUTPUT_SLOT: &str = "mana_output";
 const PRICE_SLOT: &str = "price_option";
 pub(super) const CREW_SLOT: &str = "crew_tap";
+pub(super) const SADDLE_SLOT: &str = "saddle_tap";
 const INTRINSIC_MANA_INFIX: &str = ":static:front:intrinsic-mana-";
 pub(super) const CANONICAL_BASIC_LAND_TYPES: [BasicLandType; 5] = [
     BasicLandType::Plains,
@@ -243,6 +244,10 @@ pub(crate) fn synthesized_intrinsic_mana_ability(
 
 pub(super) fn is_crew_slot(slot_id: &str) -> bool {
     slot_id == CREW_SLOT
+}
+
+pub(super) fn is_saddle_slot(slot_id: &str) -> bool {
+    slot_id == SADDLE_SLOT
 }
 
 /// Closed activation-limit policy helper aligned with `ActivationUseLimit`
@@ -522,6 +527,63 @@ fn can_crew(
     let frame = CharacteristicRead::new(state, catalog);
     let mut total_positive = 0i64;
     for (_, power) in crew_candidates(&frame, actor, source)? {
+        if power > 0 {
+            total_positive = total_positive.saturating_add(power);
+            if total_positive >= i64::from(required_power) {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(total_positive >= i64::from(required_power))
+}
+
+fn saddle_candidates(
+    frame: &CharacteristicRead<'_>,
+    actor: SeatId,
+    source: ObjectRef,
+) -> Result<Vec<(ObjectRef, i64)>, Error> {
+    let mut candidates = Vec::new();
+    for &id in frame.state().objects_in(actor, Zone::Battlefield) {
+        if id == source.id {
+            continue;
+        }
+        let Some(card) = frame.state().card(id) else {
+            continue;
+        };
+        if card.zone != Zone::Battlefield
+            || card.controller != actor
+            || card.phased_out
+            || card.tapped
+            || !card.known_to.contains(&actor)
+        {
+            continue;
+        }
+        let reference = card.reference();
+        let Some(facts) = frame.current(reference)? else {
+            continue;
+        };
+        if !facts.has_type(CardType::Creature) {
+            continue;
+        }
+        if let Some(power) = facts.power {
+            let bonus = super::object_payment::crew_power_bonus_for_object(frame, reference, true)?;
+            let effective = i64::from(power).saturating_add(i64::from(bonus));
+            candidates.push((reference, effective));
+        }
+    }
+    Ok(candidates)
+}
+
+fn can_saddle(
+    state: &State,
+    catalog: &Catalog,
+    actor: SeatId,
+    source: ObjectRef,
+    required_power: u32,
+) -> Result<bool, Error> {
+    let frame = CharacteristicRead::new(state, catalog);
+    let mut total_positive = 0i64;
+    for (_, power) in saddle_candidates(&frame, actor, source)? {
         if power > 0 {
             total_positive = total_positive.saturating_add(power);
             if total_positive >= i64::from(required_power) {
@@ -841,7 +903,7 @@ fn battlefield_available(
     }
     if spec.cost.life_payment > 0
         && (catalog.schema_version() < 6
-            || !can_pay_life(state, player.id, spec.cost.life_payment).map_err(Error::from)?)
+            || !can_pay_life_with_catalog(state, catalog, player.id, spec.cost.life_payment).map_err(Error::from)?)
     {
         return Ok(false);
     }
@@ -853,6 +915,11 @@ fn battlefield_available(
     }
     if let Some(required_power) = spec.cost.crew_power {
         if !can_crew(state, catalog, player.id, card.reference(), required_power)? {
+            return Ok(false);
+        }
+    }
+    if let Some(required_power) = spec.requirements.saddle_threshold {
+        if !can_saddle(state, catalog, player.id, card.reference(), required_power)? {
             return Ok(false);
         }
     }
@@ -950,7 +1017,7 @@ pub(super) fn available(
                         | ActivationAccess::ExileOwner
                         | ActivationAccess::HandOwner
                 )
-                || !can_pay_life(state, player.id, spec.cost.life_payment).map_err(Error::from)?)
+                || !can_pay_life_with_catalog(state, catalog, player.id, spec.cost.life_payment).map_err(Error::from)?)
         {
             return Ok(false);
         }
@@ -1499,7 +1566,7 @@ fn price_is_available(
     if option.snow != 0 && catalog.schema_version() < 6 {
         return Ok(false);
     }
-    can_pay_life(state, player.id, option.life).map_err(Error::from)
+    can_pay_life_with_catalog(state, catalog, player.id, option.life).map_err(Error::from)
 }
 
 fn selected_price(
@@ -2081,6 +2148,29 @@ pub(super) fn offer_choices(
                         .collect(),
                 });
             }
+            if let Some(required_power) = spec.requirements.saddle_threshold {
+                let candidates = saddle_candidates(frame, player.id, card.reference())?;
+                if candidates.is_empty()
+                    || !can_saddle(state, catalog, player.id, card.reference(), required_power)?
+                {
+                    return Ok(None);
+                }
+                let max = u16::try_from(candidates.len()).map_err(|_| {
+                    Error::new(
+                        ErrorCode::UnsupportedCapability,
+                        "Too many simultaneous saddle candidates",
+                    )
+                })?;
+                choices.push(ChoiceSlot {
+                    id: SADDLE_SLOT.into(),
+                    min: 1,
+                    max,
+                    options: candidates
+                        .into_iter()
+                        .map(|(object, _)| ChoiceValue::CostObject { object })
+                        .collect(),
+                });
+            }
             if let Some(slot) =
                 super::ninjutsu::offer_return_slot(state, catalog, player.id, spec)?
             {
@@ -2499,6 +2589,28 @@ fn commit_stack_source_costs(
             }
         }
     }
+    if let Some(required_power) = spec.requirements.saddle_threshold {
+        let chosen: Vec<ObjectRef> = choice_values(selection, SADDLE_SLOT)
+            .iter()
+            .map(|value| match value {
+                ChoiceValue::CostObject { object } => Ok(*object),
+                _ => Err(reject("Expected an issued creature to tap for Saddle")),
+            })
+            .collect::<Result<Vec<_>, Error>>()?;
+        super::object_payment::validate_saddle_tap(
+            &CharacteristicRead::new(state, catalog),
+            actor,
+            source,
+            required_power,
+            &chosen,
+        )?;
+        for (occurrence, object) in chosen.into_iter().enumerate() {
+            let occ = u16::try_from(occurrence).map_err(|_| {
+                Error::new(ErrorCode::InvalidSelection, "Saddle creature count overflow")
+            })?;
+            pay_selected_tap(state, catalog, object, actor, &ability.id, CostSlotId::SOURCE, occ)?;
+        }
+    }
     let mut counter = super::activation_requirements::pay_source_counter(
         state,
         actor,
@@ -2748,6 +2860,12 @@ fn activate_stack(
     let note = super::submitted_stack_note(state, actor, selection)?;
     let (targets, modes, declaration) =
         declare_stack_targets_and_costs(state, catalog, actor, source, ability, selection)?;
+    super::object_payment::ensure_random_discard_available(
+        state,
+        actor,
+        source,
+        ability.costs.as_ref(),
+    )?;
     let source_costs = commit_stack_source_costs(
         state,
         catalog,
@@ -2763,7 +2881,8 @@ fn activate_stack(
         resolve_damage_source_witness(state, catalog, source, ability, &modes)?;
     let demand = DepartureDemand {
         damage: source_damage.is_some(),
-        effective: catalog.schema_version() >= 4 && !targets.is_empty(),
+        effective: catalog.schema_version() >= 4
+            && (!targets.is_empty() || spec.cost.discard_source),
         ..DepartureDemand::default()
     };
     super::object_payment::commit_life_payments(
@@ -4568,6 +4687,10 @@ mod tests {
         .expect("authoritative discard departure receipt recorded");
         assert_eq!(departure.before.origin, Zone::Hand);
         assert_eq!(departure.destination, Zone::Graveyard);
+        assert_eq!(
+            departure.effective().and_then(|facts| facts.mana_value),
+            Some(2)
+        );
 
         // Second activation from graveyard must fail closed (no infinite repeat).
         let gy_card = state
@@ -6290,5 +6413,261 @@ mod tests {
         activate(&mut state, &catalog, SeatId(0), ctx, obj, haste_ab, &empty)
             .expect("haste creature bypasses summoning sickness for {Q}");
         assert!(!state.object(obj).expect("obj").tapped);
+    }
+
+    #[test]
+    fn random_discard_activation_cost_enforces_hand_size_and_deterministic_rng() {
+        use crate::game::artifacts::activation_requirements::ActivationRequirements;
+        use crate::game::artifacts::cost::CostSpec;
+        use crate::game::artifacts::{
+            CardDefinition, CardProvenance, fixture_ability, fixture_catalog_v6,
+        };
+        use crate::game::events::{EventKind, events_after, tail};
+        use crate::game::state::{Fixture, FixtureCard, FixturePlayer, GameConfig};
+
+        let pin = "8".repeat(64);
+        let src_id = "94000000-0000-0000-0000-000000000201";
+        let ab_id = "94000000-0000-0000-0000-000000000201:ab1";
+        let filler_id = "94000000-0000-0000-0000-000000000202";
+
+        let spec = ActivationSpec {
+            access: ActivationAccess::BattlefieldController,
+            timing: ActivationTiming::Priority,
+            cost: ActivationCost {
+                mana: zero_mana(),
+                tap_source: true,
+                untap_source: false,
+                sacrifice_source: false,
+                exile_source: false,
+                discard_source: false,
+                life_payment: 0,
+                loyalty_delta: None,
+                crew_power: None,
+                energy_payment: 0,
+                selected_cost: None,
+                station: None,
+            },
+            result: ActivationResult::Stack,
+            spend_restriction: None,
+            requirements: ActivationRequirements::default(),
+        };
+        let mut ability = fixture_ability(
+            ab_id.to_owned(),
+            AbilityKind::Activated { activation: spec },
+            Vec::new(),
+            vec![crate::game::artifacts::Operation::GainLife { amount: 1 }],
+        );
+        ability.costs = Some(CostSpec {
+            random_discard: 2,
+            ..CostSpec::default()
+        });
+        let src_def = CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
+            id: src_id.into(),
+            name: "Meteor Storm Fixture".into(),
+            card_types: vec![CardType::Enchantment],
+            world: false,
+            legendary: false,
+            snow: false,
+            basic: false,
+            token: false,
+            subtypes: Vec::new(),
+            power: None,
+            toughness: None,
+            keywords: Vec::new(),
+            colors: vec![ManaColor::Red, ManaColor::Green],
+            color_identity: vec![ManaColor::Red, ManaColor::Green],
+            mana_cost: None,
+            aura_enchant: None,
+            abilities: vec![
+                fixture_ability(
+                    format!("{src_id}:spell"),
+                    AbilityKind::Spell,
+                    Vec::new(),
+                    Vec::new(),
+                ),
+                ability.clone(),
+            ],
+            source: CardProvenance {
+                oracle_source_hash: pin.clone(),
+                rulings_source_hash: pin.clone(),
+                card_program_fingerprint: pin.clone(),
+                commander_legal: true,
+            },
+            saga_final_chapter: None,
+        };
+        let filler_def = CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
+            id: filler_id.into(),
+            name: "Hand Filler Fixture".into(),
+            card_types: vec![CardType::Creature],
+            world: false,
+            legendary: false,
+            snow: false,
+            basic: false,
+            token: false,
+            subtypes: Vec::new(),
+            power: Some(1),
+            toughness: Some(1),
+            keywords: Vec::new(),
+            colors: Vec::new(),
+            color_identity: Vec::new(),
+            mana_cost: None,
+            aura_enchant: None,
+            abilities: vec![fixture_ability(
+                format!("{filler_id}:spell"),
+                AbilityKind::Spell,
+                Vec::new(),
+                Vec::new(),
+            )],
+            source: CardProvenance {
+                oracle_source_hash: pin.clone(),
+                rulings_source_hash: pin.clone(),
+                card_program_fingerprint: pin,
+                commander_legal: true,
+            },
+            saga_final_chapter: None,
+        };
+        let catalog = fixture_catalog_v6(vec![src_def, filler_def]).expect("v6 catalog");
+        let ctx = sel_mana_priority_ctx();
+        let empty = Selection { choices: Vec::new() };
+
+        let build = |game_id: &str, seed: u64, hand_count: usize| {
+            let mut cards = vec![FixtureCard {
+                definition: src_id.into(),
+                owner: SeatId(0),
+                controller: SeatId(0),
+                zone: Zone::Battlefield,
+                tapped: false,
+                commander: false,
+            }];
+            for _ in 0..hand_count {
+                cards.push(FixtureCard {
+                    definition: filler_id.into(),
+                    owner: SeatId(0),
+                    controller: SeatId(0),
+                    zone: Zone::Hand,
+                    tapped: false,
+                    commander: false,
+                });
+            }
+            let state = State::from_fixture(
+                &catalog,
+                Fixture {
+                    game_id: game_id.into(),
+                    seed,
+                    first_player: SeatId(0),
+                    config: GameConfig::default(),
+                    players: vec![
+                        FixturePlayer {
+                            label: "P0".into(),
+                            life: 40,
+                        },
+                        FixturePlayer {
+                            label: "P1".into(),
+                            life: 40,
+                        },
+                    ],
+                    cards,
+                },
+            )
+            .expect("random discard fixture state");
+            let obj = state
+                .card(state.objects_in(SeatId(0), Zone::Battlefield)[0])
+                .expect("source card")
+                .reference();
+            (state, obj)
+        };
+
+        // 1. Fewer than N cards in hand: not offered and fails atomically before tap/RNG.
+        let (mut short_state, short_obj) = build("rd-short", 77, 1);
+        {
+            let frame = CharacteristicRead::new(&short_state, &catalog);
+            let player = short_state.player(SeatId(0)).expect("p0");
+            let card = short_state.card(short_obj.id).expect("source");
+            assert_eq!(
+                offer_choices(&frame, player, ctx, card, &ability, &[]).expect("offer"),
+                None
+            );
+        }
+        assert!(activate(&mut short_state, &catalog, SeatId(0), ctx, short_obj, ab_id, &empty).is_err());
+        assert!(!short_state.object(short_obj).expect("source").tapped);
+        assert_eq!(short_state.objects_in(SeatId(0), Zone::Hand).len(), 1);
+        assert!(short_state.objects_in(SeatId(0), Zone::Graveyard).is_empty());
+        assert_eq!(short_state.rng_position(Some("discard-random")), 0);
+
+        // 2. Exact N cards in hand: discards all N without advancing the RNG stream.
+        let (mut exact_state, exact_obj) = build("rd-exact", 77, 2);
+        let exact_cursor = tail(&exact_state);
+        {
+            let frame = CharacteristicRead::new(&exact_state, &catalog);
+            let player = exact_state.player(SeatId(0)).expect("p0");
+            let card = exact_state.card(exact_obj.id).expect("source");
+            assert_eq!(
+                offer_choices(&frame, player, ctx, card, &ability, &[]).expect("offer"),
+                Some(vec![ChoiceSlot {
+                    id: "note".into(),
+                    min: 0,
+                    max: 1,
+                    options: vec![ChoiceValue::NonEmptyText],
+                }])
+            );
+        }
+        let exact_outcome =
+            activate(&mut exact_state, &catalog, SeatId(0), ctx, exact_obj, ab_id, &empty)
+                .expect("exact hand random discard succeeds");
+        assert!(exact_outcome.stack.is_some());
+        assert!(exact_outcome.paid_cost.expect("paid cost").objects.is_empty());
+        assert!(exact_state.object(exact_obj).expect("source").tapped);
+        assert!(exact_state.objects_in(SeatId(0), Zone::Hand).is_empty());
+        assert_eq!(exact_state.objects_in(SeatId(0), Zone::Graveyard).len(), 2);
+        assert_eq!(exact_state.rng_position(Some("discard-random")), 0);
+        assert!(events_after(&exact_state, exact_cursor).iter().any(|event| {
+            matches!(
+                &event.kind,
+                EventKind::EffectDiscarded {
+                    actor: SeatId(0),
+                    owner: SeatId(0),
+                    members,
+                } if members.len() == 2
+            )
+        }));
+
+        // 3. More than N cards in hand: deterministic seeded selection across equal seeds.
+        let (mut state_a, obj_a) = build("rd-det", 77, 5);
+        let (mut state_b, obj_b) = build("rd-det", 77, 5);
+        let cursor_a = tail(&state_a);
+        let outcome_a = activate(&mut state_a, &catalog, SeatId(0), ctx, obj_a, ab_id, &empty)
+            .expect("deterministic random discard A");
+        let outcome_b = activate(&mut state_b, &catalog, SeatId(0), ctx, obj_b, ab_id, &empty)
+            .expect("deterministic random discard B");
+        assert!(outcome_a.stack.is_some() && outcome_b.stack.is_some());
+        assert_eq!(state_a.objects_in(SeatId(0), Zone::Hand).len(), 3);
+        assert_eq!(state_a.objects_in(SeatId(0), Zone::Graveyard).len(), 2);
+        assert_eq!(
+            state_a.objects_in(SeatId(0), Zone::Graveyard),
+            state_b.objects_in(SeatId(0), Zone::Graveyard)
+        );
+        assert_eq!(
+            state_a.objects_in(SeatId(0), Zone::Hand),
+            state_b.objects_in(SeatId(0), Zone::Hand)
+        );
+        assert!(state_a.rng_position(Some("discard-random")) >= 2);
+        assert_eq!(
+            state_a.rng_position(Some("discard-random")),
+            state_b.rng_position(Some("discard-random"))
+        );
+        assert!(events_after(&state_a, cursor_a).iter().any(|event| {
+            matches!(
+                &event.kind,
+                EventKind::EffectDiscarded {
+                    actor: SeatId(0),
+                    owner: SeatId(0),
+                    members,
+                } if members.len() == 2
+            )
+        }));
     }
 }

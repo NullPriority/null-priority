@@ -1158,6 +1158,14 @@ pub(super) fn lower_choose_cards_apnap(
     targets: &[TargetRequirement],
     derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
+    if map.contains_key("any_number_sacrifice_result") {
+        return super::super::choose_option::apnap_sacrifice::lower_any_number_sacrifice_result(
+            ctx,
+            map,
+            targets,
+            derivatives,
+        );
+    }
     match lower_choose_cards_apnap_base(ctx, map, targets, derivatives) {
         Ok(op) => Ok(op),
         Err(existing_err) => {
@@ -1473,15 +1481,21 @@ fn lower_choose_cards_apnap_base(
     let (count, count_expr) = {
         let count_val = req_field(map, "count")?;
         if count_val.is_object() {
-            let expr = crate::lowering::quantities::paid_object_activation::lower_verified_paid_object_amount(
-                ctx, count_val,
-            )?;
-            if !crate::lowering::quantities::paid_object_activation::contains_paid_object_binding(&expr) {
-                return Err(err(
-                    "choose_cards_apnap dynamic `count` supports only verified paid-object bindings",
-                ));
+            if count_val.get("kind").and_then(Value::as_str) == Some("half_quantity") {
+                let expr =
+                    crate::lowering::quantities::lower_amount(count_val, ctx.schema_version)?;
+                (1u16, Some(expr))
+            } else {
+                let expr = crate::lowering::quantities::paid_object_activation::lower_verified_paid_object_amount(
+                    ctx, count_val,
+                )?;
+                if !crate::lowering::quantities::paid_object_activation::contains_paid_object_binding(&expr) {
+                    return Err(err(
+                        "choose_cards_apnap dynamic `count` supports only verified paid-object bindings or half_quantity",
+                    ));
+                }
+                (1u16, Some(expr))
             }
-            (1u16, Some(expr))
         } else {
             let fixed = as_positive_u16(count_val)
                 .ok_or_else(|| err("choose_cards_apnap `count` must be a positive u16"))?;
@@ -1672,6 +1686,7 @@ fn object_predicate_to_library_card_filter(
         names,
         mana_value: mana_value.clone(),
         mana_value_at_most_announced_x: false,
+        mana_value_equal_discarded_source: false,
         any_of: lowered_any_of,
         excluded_types: types_none.clone(),
         excluded_supertypes: supertypes_none.clone(),
@@ -1895,8 +1910,32 @@ mod tests {
             .for_ability(&prog.abilities[0])
             .unwrap()
             .for_instruction(0);
+        let half_down = json!({
+            "op": "mill",
+            "player": "$target.0",
+            "count": { "kind": "half_quantity", "divisor": 2, "rounding": "down", "schema_version": 1 }
+        });
+        let mut half_derivs = Vec::new();
+        assert_eq!(
+            lower_mill_base(
+                &ctx,
+                half_down.as_object().unwrap(),
+                &[TargetRequirement::Player],
+                &mut half_derivs,
+            )
+            .expect("half_quantity mill lowers"),
+            Operation::Library {
+                instruction: LibraryInstruction::MillAmount {
+                    amount: _np_rules_native::game::artifacts::quantity::AmountExpr::FractionOfSubject {
+                        divisor: 2,
+                        rounding: _np_rules_native::game::artifacts::quantity::RoundingMode::Down,
+                    },
+                    player: MillPlayer::Target { slot: 0 },
+                },
+            }
+        );
+
         let dynamic_counts = [
-            json!({ "kind": "half_quantity", "divisor": 2, "rounding": "down", "schema_version": 1 }),
             json!({ "kind": "scalar_effect_amount", "origin": "source_characteristic", "characteristic": "power", "coefficient": 1, "schema_version": 1 }),
             json!({ "kind": "public_query_effect_amount", "coefficient": 1, "quantity": { "kind": "count" }, "schema_version": 1 }),
             json!({ "kind": "current_controller_life_effect_amount", "coefficient": 1, "schema_version": 1 }),

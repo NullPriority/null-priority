@@ -300,6 +300,7 @@ pub(super) fn validate_root(
                 announced_target_count: true,
                 ..
             } | Operation::PutGraveyardTargetsInLibrary { .. }
+            | Operation::ReanimateGraveyardTargetsWithSelfDamage
         )
         || matches!(operation, Operation::CreaturePowerDamage { .. })
         || super::zone_results::is_creature_exile_body(operation)

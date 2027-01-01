@@ -78,6 +78,7 @@ fn is_simple_tap_control_op(operation: &Operation) -> bool {
             | Operation::ProhibitNextUntap { .. }
             | Operation::TapTargetWhileSourceRemainsTapped { .. }
             | Operation::GrantDeclarationRestriction { .. }
+            | Operation::Earthbend { .. }
     )
 }
 
@@ -112,7 +113,8 @@ fn distinct_clause_target_limit(ops: &[Operation]) -> Option<usize> {
             | Operation::ModifyTargetBoundSelection { .. }
             | Operation::Destroy { .. }
             | Operation::Damage { .. }
-            | Operation::CounterStackTarget { .. } => op.target_slot()?,
+            | Operation::CounterStackTarget { .. }
+            | Operation::Earthbend { .. } => op.target_slot()?,
             Operation::DestructionBatch { batch } => match batch.recipients {
                 RecipientRef::AnnouncedTarget { slot } => usize::from(slot),
                 _ => return None,
@@ -132,6 +134,16 @@ fn distinct_clause_target_limit(ops: &[Operation]) -> Option<usize> {
 }
 
 fn multi_target_limit_inner(instructions: &[Operation], remaining_depth: u8) -> Option<usize> {
+    if matches!(
+        instructions,
+        [
+            Operation::Earthbend { target: 0, .. },
+            Operation::Earthbend { target: 1, .. },
+            Operation::GainLife { .. }
+        ]
+    ) {
+        return Some(2);
+    }
     instructions.iter().find_map(|operation| match operation {
         Operation::ReanimateTargets { targets: slots, .. }
         | Operation::ExileTargets { targets: slots }
@@ -164,6 +176,18 @@ fn multi_target_limit_inner(instructions: &[Operation], remaining_depth: u8) -> 
             first: RecipientRef::AnnouncedTarget { slot: first },
             second: RecipientRef::AnnouncedTarget { slot: second },
         } if first != second => Some(2),
+        Operation::Sequence { body }
+            if matches!(
+                body.as_slice(),
+                [
+                    Operation::Earthbend { target: 0, .. },
+                    Operation::Earthbend { target: 1, .. },
+                    Operation::GainLife { .. }
+                ]
+            ) =>
+        {
+            Some(2)
+        }
         Operation::Sequence { body }
             if !body.is_empty() && body.iter().all(is_simple_tap_control_op) =>
         {
@@ -532,6 +556,7 @@ mod tests {
                 power: AmountExpr::Fixed(2),
                 toughness: AmountExpr::Fixed(2),
                 keywords: Vec::new(),
+                up_to: None,
                 condition: None,
             },
             Operation::CreaturePowerDamage {

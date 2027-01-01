@@ -254,10 +254,21 @@ impl Terms {
                     &addon_slot(addon.slot),
                     "An exact repeatable price count is required",
                 )? {
-                    Some(value) => Some(DeclaredAddon {
-                        slot: addon.slot,
-                        repetitions: value,
-                    }),
+                    Some(value) => {
+                        if let Some(pec) = cost.paid_entry_copy.as_ref()
+                            && pec.slot == addon.slot
+                            && let Some(max) = pec.keyword.max_repetitions()
+                            && value > max
+                        {
+                            return Err(invalid_selection(
+                                "Offspring additional cost may be paid at most once",
+                            ));
+                        }
+                        Some(DeclaredAddon {
+                            slot: addon.slot,
+                            repetitions: value,
+                        })
+                    }
                     None if !complete => None,
                     None => {
                         return Err(invalid_selection(
@@ -440,10 +451,10 @@ pub(super) fn offer(
         let max_payable_life = if quote.path.method == CastMethod::Printed && player.life > 0 {
             let life = u32::try_from(player.life).unwrap_or(0);
             if life > 0
-                && crate::game::events::can_pay_life(state, player.id, 1).map_err(Error::from)?
+                && crate::game::events::can_pay_life_with_catalog(state, catalog, player.id, 1).map_err(Error::from)?
             {
                 maximum_affordable(life, |x| {
-                    crate::game::events::can_pay_life(state, player.id, x).map_err(Error::from)
+                    crate::game::events::can_pay_life_with_catalog(state, catalog, player.id, x).map_err(Error::from)
                 })?
             } else {
                 0
@@ -569,8 +580,17 @@ pub(super) fn addon_bound(
             "Repeatable price slot requires a positive mana cost",
         ));
     }
+    let max_repeat = quote
+        .ability
+        .costs
+        .as_ref()
+        .and_then(|cost| cost.paid_entry_copy.as_ref())
+        .filter(|pec| pec.slot == addon.slot)
+        .and_then(|pec| pec.keyword.max_repetitions())
+        .unwrap_or(u32::MAX);
     let capacity = (upper_generic_capacity(player, sources, quote.reduction)?.max(0) / unit)
-        .min(i64::from(target_ceiling.unwrap_or(u32::MAX))) as u32;
+        .min(i64::from(target_ceiling.unwrap_or(u32::MAX)))
+        .min(i64::from(max_repeat)) as u32;
     maximum_affordable(capacity, |repetitions| {
         let terms = Terms {
             addon: Some(DeclaredAddon {
@@ -726,6 +746,59 @@ mod tests {
             }],
         };
         assert!(Terms::read(Some(&addon_spec), &wrong_addon, true).is_err());
+    }
+
+    #[test]
+    fn paid_entry_copy_terms_read_caps_offspring_at_one_and_allows_squad_repeats() {
+        use crate::game::artifacts::cost::{
+            CostSlotId, PaidEntryCopyCostSpec, PaidEntryCopyKeyword, RepeatableAddon,
+        };
+        let make_spec = |keyword: PaidEntryCopyKeyword| CostSpec {
+            addons: vec![RepeatableAddon {
+                slot: CostSlotId(0),
+                mana: ManaCost {
+                    generic: 2,
+                    colored: [0; 6],
+                },
+            }],
+            paid_entry_copy: Some(PaidEntryCopyCostSpec {
+                instance_id: "front:n1".into(),
+                keyword,
+                slot: CostSlotId(0),
+            }),
+            ..CostSpec::default()
+        };
+        let sel = |value: u32| Selection {
+            choices: vec![ChoiceInput {
+                slot: "addon_0".into(),
+                values: vec![ChoiceValue::Number { value }],
+            }],
+        };
+        let offspring = make_spec(PaidEntryCopyKeyword::Offspring);
+        assert_eq!(
+            Terms::read(Some(&offspring), &sel(0), true).unwrap().addon,
+            Some(DeclaredAddon {
+                slot: CostSlotId(0),
+                repetitions: 0,
+            })
+        );
+        assert_eq!(
+            Terms::read(Some(&offspring), &sel(1), true).unwrap().addon,
+            Some(DeclaredAddon {
+                slot: CostSlotId(0),
+                repetitions: 1,
+            })
+        );
+        assert!(Terms::read(Some(&offspring), &sel(2), true).is_err());
+
+        let squad = make_spec(PaidEntryCopyKeyword::Squad);
+        assert_eq!(
+            Terms::read(Some(&squad), &sel(4), true).unwrap().addon,
+            Some(DeclaredAddon {
+                slot: CostSlotId(0),
+                repetitions: 4,
+            })
+        );
     }
 
     #[test]

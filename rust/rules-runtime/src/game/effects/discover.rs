@@ -101,6 +101,8 @@ pub(crate) struct DiscoverRequest {
     pub(crate) max_mana_value: u32,
     pub(crate) hit: DiscoverArrival,
     pub(crate) missed: Vec<ObjectRef>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) allow_non_controller_actor: bool,
 }
 
 impl DiscoverRequest {
@@ -113,7 +115,7 @@ impl DiscoverRequest {
     }
 
     pub(crate) fn validate(&self, state: &State, entry: &StackEntry) -> Result<(), Error> {
-        if self.actor != entry.object.controller {
+        if !self.allow_non_controller_actor && self.actor != entry.object.controller {
             return Err(invalid_state(
                 "discover continuation lost its resolving controller",
             ));
@@ -256,6 +258,43 @@ pub(crate) fn bottom_discover_exiled_cards(
     Ok(bottom_order)
 }
 
+/// Execute Discover `max_mv` for an explicit player seat (`actor`).
+/// When `actor != entry.object.controller` (e.g. Zoyowa's Justice),
+/// `allow_non_controller_actor` permits resume validation for that owner seat.
+pub(crate) fn execute_discover_for_player(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    actor: SeatId,
+    max_mv: u32,
+    path: &InstructionPath,
+) -> Result<EffectProgress, Error> {
+    if !state.player(actor).is_ok_and(|seat| seat.in_game) {
+        return Ok(completed(false));
+    }
+    let outcome = exile_until_discover_hit(catalog, state, actor, max_mv)?;
+    match outcome.hit {
+        Some(hit) => Ok(pending_effect(
+            entry,
+            PendingInstruction::Discover {
+                request: DiscoverRequest {
+                    actor,
+                    path: path.clone(),
+                    max_mana_value: max_mv,
+                    hit,
+                    missed: outcome.missed,
+                    allow_non_controller_actor: actor != entry.object.controller,
+                },
+            },
+        )),
+        None => {
+            let had_missed = !outcome.missed.is_empty();
+            bottom_discover_exiled_cards(catalog, state, actor, &outcome.missed)?;
+            Ok(completed(had_missed))
+        }
+    }
+}
+
 /// Execute `Operation::Discover { amount }`.
 pub(crate) fn execute_discover(
     state: &mut State,
@@ -269,26 +308,7 @@ pub(crate) fn execute_discover(
         return Ok(completed(false));
     }
     let max_mv = amounts::magnitude(state, catalog, entry, amount)?;
-    let outcome = exile_until_discover_hit(catalog, state, controller, max_mv)?;
-    match outcome.hit {
-        Some(hit) => Ok(pending_effect(
-            entry,
-            PendingInstruction::Discover {
-                request: DiscoverRequest {
-                    actor: controller,
-                    path: path.clone(),
-                    max_mana_value: max_mv,
-                    hit,
-                    missed: outcome.missed,
-                },
-            },
-        )),
-        None => {
-            let had_missed = !outcome.missed.is_empty();
-            bottom_discover_exiled_cards(catalog, state, controller, &outcome.missed)?;
-            Ok(completed(had_missed))
-        }
-    }
+    execute_discover_for_player(state, catalog, entry, controller, max_mv, path)
 }
 
 /// Resume a suspended `PendingInstruction::Discover` choice (`"cast"` or `"hand"`).

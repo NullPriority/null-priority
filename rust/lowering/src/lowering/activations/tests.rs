@@ -5773,3 +5773,217 @@ fn lowers_fixed_mana_result_skip_actor_untap_and_rejects_mismatch() {
     let bad_ctx = LoweringContext::new(&bad_record, &bad_program, 6);
     assert!(lower_activation(&bad_ctx, &bad_program.abilities[0]).is_err());
 }
+
+#[test]
+fn lowers_saddle_catalog_activation_and_fails_closed() {
+    let flags = ActivationFlags {
+        tap_source: false,
+        sacrifice_source: false,
+        mana_ability: false,
+        sorcery_speed: true,
+    };
+    let saddle_ability = catalog_ability(
+        zero_mana(),
+        "Saddle 3",
+        flags,
+        &[
+            ("builtin_semantic_key", Value::Null),
+            ("oracle_line", json!("Saddle 3")),
+            (
+                "effect_text",
+                json!("This permanent becomes saddled until end of turn."),
+            ),
+            ("saddle_threshold", json!(3)),
+        ],
+        &[],
+        vec![],
+        &[super::catalog::SADDLE_CAPABILITY],
+        vec![super::selected_costs::saddle::saddle_effect()],
+        "battlefield",
+    );
+    let (record, program) = base_ctx("Creature — Horse Mount", vec![saddle_ability]);
+    let ctx = LoweringContext::new(&record, &program, 6);
+    let AbilityKind::Activated { activation } = lower_activation(&ctx, &program.abilities[0])
+        .unwrap()
+        .unwrap()
+    else {
+        panic!("expected Activated");
+    };
+    assert_eq!(activation.timing, ActivationTiming::Sorcery);
+    assert_eq!(activation.requirements.saddle_threshold, Some(3));
+    assert_eq!(activation.result, ActivationResult::Stack);
+
+    // Non-Mount creature is also admissible per CR 702.171a.
+    let (non_mount_rec, non_mount_prog) =
+        base_ctx("Legendary Creature — Angel Dragon", program.abilities.clone());
+    let non_mount_ctx = LoweringContext::new(&non_mount_rec, &non_mount_prog, 6);
+    assert!(lower_activation(&non_mount_ctx, &non_mount_prog.abilities[0]).is_ok());
+
+    // Schema v5 fails closed.
+    let ctx_v5 = LoweringContext::new(&record, &program, 5);
+    assert!(lower_activation(&ctx_v5, &program.abilities[0]).is_err());
+
+    // Wrong effect fails closed.
+    let mut bad_effect = program.abilities[0].clone();
+    bad_effect.effects = vec![crew_effect()];
+    let (bad_rec, bad_prog) = base_ctx("Creature — Horse Mount", vec![bad_effect]);
+    let bad_ctx = LoweringContext::new(&bad_rec, &bad_prog, 6);
+    assert!(lower_activation(&bad_ctx, &bad_prog.abilities[0]).is_err());
+}
+
+#[test]
+fn lowers_station_activation_and_fails_closed_on_bad_shapes() {
+    let station_choice = json!({
+        "another": true,
+        "card_type": "creature",
+        "count": 1,
+        "kind": "station",
+        "zone": "battlefield",
+    });
+    let station_compact = json!({
+        "k": "station",
+        "n": 1,
+        "other": 1,
+        "t": "creature",
+        "z": "battlefield",
+    });
+    let station_handler = json!({
+        "handler_id": crate::lowering::battles_vehicles::STATION_HANDLER_ID,
+        "schema_version": 1,
+        "event": "activate",
+        "ability": {
+            "ability_id": "ab1",
+            "line_index": 0,
+            "oracle_line": "Tap another untapped creature you control: Effect.",
+        },
+    });
+    let station_effect = json!({
+        "op": "station",
+        "amount": "$station.power",
+        "card": "$source.zone_object",
+        "source": "$source",
+    });
+    let sorcery_flags = ActivationFlags {
+        tap_source: false,
+        sacrifice_source: false,
+        mana_ability: false,
+        sorcery_speed: true,
+    };
+    let ab = catalog_ability(
+        zero_mana(),
+        "Tap another untapped creature you control",
+        sorcery_flags,
+        &[("choices", json!([station_choice]))],
+        &[("choices", json!([station_compact]))],
+        vec![station_handler],
+        &[crate::lowering::battles_vehicles::STATION_CAPABILITY],
+        vec![station_effect.clone()],
+        "battlefield",
+    );
+    let (record, program) = base_ctx("Artifact — Spacecraft", vec![ab]);
+    let ctx_v6 = LoweringContext::new(&record, &program, 6);
+    let lowered = lower_activation(&ctx_v6, &program.abilities[0])
+        .expect("station activation lowers on v6")
+        .expect("Some(Activated)");
+    let AbilityKind::Activated { activation } = lowered else {
+        panic!("expected Activated");
+    };
+    assert_eq!(activation.timing, ActivationTiming::Sorcery);
+    assert_eq!(activation.access, ActivationAccess::BattlefieldController);
+    let cost = lower_object_costs(&ctx_v6, &program.abilities[0])
+        .expect("station cost lowers")
+        .expect("Some(CostSpec)");
+    let ObjectCost::Selected { term } = &cost.objects[0] else {
+        panic!("expected ObjectCost::Selected");
+    };
+    assert_eq!(term.operation, SelectedOperation::Tap);
+    assert_eq!(term.access, PayerAccess::ControlledBattlefield);
+    assert_eq!(term.source_relation, SourceRelation::Another);
+    assert_eq!(term.count, 1);
+
+    let op = crate::lowering::instructions::lower_instruction(&ctx_v6, &station_effect, &[])
+        .expect("station op lowers on v6");
+    assert_eq!(op, Operation::Station);
+
+    // Schema v5 rejects station activation and station op.
+    let ctx_v5 = LoweringContext::new(&record, &program, 5);
+    assert!(lower_activation(&ctx_v5, &program.abilities[0]).is_err());
+    assert!(crate::lowering::instructions::lower_instruction(&ctx_v5, &station_effect, &[]).is_err());
+
+    // Non-sorcery station fails closed.
+    let instant_flags = ActivationFlags {
+        sorcery_speed: false,
+        ..sorcery_flags
+    };
+    let instant_ab = catalog_ability(
+        zero_mana(),
+        "Tap another untapped creature you control",
+        instant_flags,
+        &[("choices", json!([json!({
+            "another": true,
+            "card_type": "creature",
+            "count": 1,
+            "kind": "station",
+            "zone": "battlefield",
+        })]))],
+        &[("choices", json!([json!({
+            "k": "station",
+            "n": 1,
+            "other": 1,
+            "t": "creature",
+            "z": "battlefield",
+        })]))],
+        vec![json!({
+            "handler_id": crate::lowering::battles_vehicles::STATION_HANDLER_ID,
+            "schema_version": 1,
+            "event": "activate",
+            "ability": {
+                "ability_id": "ab1",
+                "line_index": 0,
+                "oracle_line": "Tap another untapped creature you control: Effect.",
+            },
+        })],
+        &[crate::lowering::battles_vehicles::STATION_CAPABILITY],
+        vec![station_effect.clone()],
+        "battlefield",
+    );
+    let (bad_rec, bad_prog) = base_ctx("Artifact — Spacecraft", vec![instant_ab]);
+    let bad_ctx = LoweringContext::new(&bad_rec, &bad_prog, 6);
+    assert!(lower_activation(&bad_ctx, &bad_prog.abilities[0]).is_err());
+
+    // another=false fails closed.
+    let self_ab = catalog_ability(
+        zero_mana(),
+        "Tap another untapped creature you control",
+        sorcery_flags,
+        &[("choices", json!([json!({
+            "another": false,
+            "card_type": "creature",
+            "count": 1,
+            "kind": "station",
+            "zone": "battlefield",
+        })]))],
+        &[("choices", json!([json!({
+            "k": "station",
+            "n": 1,
+            "t": "creature",
+            "z": "battlefield",
+        })]))],
+        vec![json!({
+            "handler_id": crate::lowering::battles_vehicles::STATION_HANDLER_ID,
+            "schema_version": 1,
+            "event": "activate",
+            "ability": {
+                "ability_id": "ab1",
+                "line_index": 0,
+                "oracle_line": "Tap another untapped creature you control: Effect.",
+            },
+        })],
+        &[crate::lowering::battles_vehicles::STATION_CAPABILITY],
+        vec![station_effect],
+        "battlefield",
+    );
+    let (self_rec, self_prog) = base_ctx("Artifact — Spacecraft", vec![self_ab]);
+    let self_ctx = LoweringContext::new(&self_rec, &self_prog, 6);
+    assert!(lower_activation(&self_ctx, &self_prog.abilities[0]).is_err());
+}

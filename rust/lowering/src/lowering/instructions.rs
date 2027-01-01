@@ -200,8 +200,9 @@ const OPCODE_TABLE: &[(&str, Handler)] = &[
         "target_permanent_shuffle_reveal",
         lower_target_permanent_shuffle_reveal,
     ),
-    // Counters
+    // Counters & Station
     ("place_counters", lower_place_counters),
+    ("station", lower_station_instruction),
     ("place_counters_on_set", lower_place_counters_on_set),
     ("place_player_counters", lower_place_player_counters),
     ("remove_all_counters", lower_remove_all_counters),
@@ -506,6 +507,7 @@ const OPCODE_TABLE: &[(&str, Handler)] = &[
         crate::lowering::tokens::copy_source_copy_clone_phase::lower_become_copy,
     ),
     ("prepare_source", lower_prepare_source),
+    ("become_saddled", lower_become_saddled),
     (
         "add_types_until_end_of_turn",
         lower_add_types_until_end_of_turn_adapter,
@@ -882,6 +884,21 @@ pub fn lower_instruction_with_groups(
     lower_instruction_with_derivatives(ctx, effect, targets, derivatives)
 }
 
+fn lower_station_instruction(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    _derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    if ctx.schema_version < 6 {
+        return Err(err("station requires schema-v6"));
+    }
+    if !targets.is_empty() {
+        return Err(err("station does not accept targets"));
+    }
+    crate::lowering::battles_vehicles::lower_station_op(&Value::Object(map.clone()))
+}
+
 fn lower_prepare_source(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
@@ -896,6 +913,29 @@ fn lower_prepare_source(
         Some(op) => Ok(op),
         None => Err(err("prepare_source requires schema version 6+")),
     }
+}
+
+fn lower_become_saddled(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    _derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    if ctx.schema_version < 6 {
+        return Err(err("become_saddled requires schema version 6+"));
+    }
+    if !targets.is_empty() {
+        return Err(err("become_saddled does not accept targets"));
+    }
+    if map.len() != 2 || !map.contains_key("op") || !map.contains_key("card") {
+        return Err(err("become_saddled requires exact keys: op, card"));
+    }
+    if str_field(map, "card") != Some("$source.zone_object") {
+        return Err(err(
+            "become_saddled requires card == \"$source.zone_object\"",
+        ));
+    }
+    Ok(Operation::BecomeSaddled)
 }
 
 fn lower_require_blocking_this_combat(

@@ -18,7 +18,7 @@ use super::entry_and_zone::counters::{
     parse_counter_removed_exile_condition, parse_counter_threshold_condition,
 };
 use super::entry_and_zone::{lower_leave_graveyard_subscription, parse_zone_limit};
-use super::intervening::{PUBLIC_FACT_CONDITION_KEYS, fixed_public_condition, lower_fixed_public_intervening, lower_turn_history_public_fact_intervening};
+use super::intervening::{PUBLIC_FACT_CONDITION_KEYS, QUERY_CONDITION_KEYS, fixed_public_condition, lower_fixed_public_intervening, lower_turn_history_public_fact_intervening, parse_battlefield_count_intervening};
 use super::{COVERAGE_BATCH, COVERAGE_FRAGMENT, COVERAGE_INTERVENING, COVERAGE_MULTI_EVENT, COVERAGE_PUBLIC_STATE_INTERVENING};
 use super::predicates::{PredicateAccumulator, PredicateFields, lower_spell_cast_clauses, lower_spell_cast_predicate, lower_zone_any_of_clause};
 use super::spell_cast::{lower_spell_cast_or_copy_subscription, lower_spell_cast_subscription};
@@ -900,6 +900,15 @@ fn lower_graveyard_spell_cast_subscription(
             matches_source_chosen_creature_type: false,
             has_adventure: false,
             min_mana_spent: None,
+            qualified_spell_cast_number_ne: None,
+            cast_mana_value_matches_source_counter: None,
+            cast_mana_value_exceeds_source_controller_experience: false,
+            opposing_noncreature_cast_below_source_power: false,
+            cast_paid_mana_exceeds_source_power: false,
+            source_attacking_at_controller_cast: false,
+            controller_cast_creature_spell_power_min: None,
+            has_x_cost: false,
+            caster_x_cost_spell_number: None,
         },
         false,
         limit,
@@ -1420,6 +1429,15 @@ fn multi_event_timing(schema_version: u16, event: &str, condition: &Value) -> Op
                     matches_source_chosen_creature_type: false,
                     has_adventure: false,
                     min_mana_spent: None,
+                    qualified_spell_cast_number_ne: None,
+                    cast_mana_value_matches_source_counter: None,
+                    cast_mana_value_exceeds_source_controller_experience: false,
+                    opposing_noncreature_cast_below_source_power: false,
+                    cast_paid_mana_exceeds_source_power: false,
+                    source_attacking_at_controller_cast: false,
+                    controller_cast_creature_spell_power_min: None,
+                    has_x_cost: false,
+                    caster_x_cost_spell_number: None,
                 },
             ))
         }
@@ -1503,6 +1521,7 @@ fn lower_v5_multi_event(
     }
     let mut subscriptions = Vec::with_capacity(entries.len());
     let mut stages = BTreeSet::new();
+    let mut shared_intervening_json: Option<Option<Value>> = None;
     for entry in entries {
         let Some(entry_map) = entry.as_object() else {
             return Ok(None);
@@ -1513,8 +1532,26 @@ fn lower_v5_multi_event(
         let Some(event) = entry_map["event"].as_str() else {
             return Ok(None);
         };
+        let (base_condition, branch_intervening_json, branch_intervening) =
+            if schema_version >= 6
+                && let Some(all_obj) = entry_map["condition"].as_object()
+                && has_exact_keys(all_obj, &["all"])
+                && let Some(items) = all_obj["all"].as_array()
+                && items.len() == 2
+                && let Some(raw) = fixed_public_condition(&items[1], QUERY_CONDITION_KEYS)
+                && let Ok(Some(guard)) = parse_battlefield_count_intervening(schema_version, raw)
+            {
+                (&items[0], Some(items[1].clone()), Some(guard))
+            } else {
+                (&entry_map["condition"], None, None)
+            };
+        match &shared_intervening_json {
+            None => shared_intervening_json = Some(branch_intervening_json),
+            Some(prev) if prev == &branch_intervening_json => {}
+            Some(_) => return Ok(None),
+        }
         let Some((stage, timing)) =
-            multi_event_timing(schema_version, event, &entry_map["condition"])
+            multi_event_timing(schema_version, event, base_condition)
         else {
             return Ok(None);
         };
@@ -1526,7 +1563,7 @@ fn lower_v5_multi_event(
             timing,
             cardinality: Cardinality::EachMember,
             limit: None,
-            intervening: None,
+            intervening: branch_intervening,
         };
         subscription
             .validate()
@@ -1564,6 +1601,26 @@ pub(super) fn lower_v5_timing(
                 return build_subscription(
                     SourceRoster::Battlefield,
                     Timing::KickedEntry,
+                    false,
+                    None,
+                    None,
+                )
+                .map(Some);
+            }
+            if schema_version >= 6
+                && !has_targets
+                && let Some(obj) = condition.as_object()
+                && obj.len() == 3
+                && obj.get("field").and_then(Value::as_str) == Some("paid_entry_copy_instance")
+                && obj.get("op").and_then(Value::as_str) == Some("eq")
+                && let Some(instance_id) = obj.get("value").and_then(Value::as_str)
+                && crate::lowering::cast_permissions::is_valid_instance_id(instance_id)
+            {
+                return build_subscription(
+                    SourceRoster::Battlefield,
+                    Timing::PaidEntryCopyEntry {
+                        instance_id: instance_id.to_string(),
+                    },
                     false,
                     None,
                     None,
@@ -1848,6 +1905,15 @@ mod tests {
                         matches_source_chosen_creature_type: false,
                         has_adventure: false,
                         min_mana_spent: None,
+                        qualified_spell_cast_number_ne: None,
+                        cast_mana_value_matches_source_counter: None,
+                        cast_mana_value_exceeds_source_controller_experience: false,
+                        opposing_noncreature_cast_below_source_power: false,
+                        cast_paid_mana_exceeds_source_power: false,
+                        source_attacking_at_controller_cast: false,
+                        controller_cast_creature_spell_power_min: None,
+                        has_x_cost: false,
+                        caster_x_cost_spell_number: None,
                     },
                     cardinality: Cardinality::EachMember,
                     limit: None,
@@ -2278,5 +2344,104 @@ mod tests {
                 .message
                 .contains("destination")
         );
+    }
+
+    #[test]
+    fn multi_event_attack_or_block_preserves_identical_battlefield_count_intervening() {
+        let vraska_guard = json!({
+            "field": "fixed_public_state_condition",
+            "op": "truthy",
+            "value": true,
+            "condition": {
+                "amount": 1,
+                "counter_name": null,
+                "kind": "query_count_at_least",
+                "predicate": null,
+                "quantity": {
+                    "counter_name": null,
+                    "exclude_attached_object": false,
+                    "exclude_source": false,
+                    "query": {
+                        "colors_all": [],
+                        "colors_any": [],
+                        "controller": null,
+                        "exclude_ref": null,
+                        "excluded_types": [],
+                        "include_phased_out": false,
+                        "keywords_all": [],
+                        "known_to_actor": null,
+                        "owner": null,
+                        "subtypes_all": ["vraska"],
+                        "supertypes_all": [],
+                        "tapped": null,
+                        "token": null,
+                        "types_all": ["planeswalker"],
+                        "types_any": [],
+                        "zones": ["battlefield"],
+                    },
+                    "schema_version": 1,
+                    "scope": "controller_zone",
+                },
+                "schema_version": 2,
+            },
+        });
+        let vraska = make_event_ability(
+            "creature.attacks",
+            "battlefield",
+            Some(json!({
+                "event_subscriptions": [
+                    {
+                        "event": "creature.attacks",
+                        "condition": {"all": [source_object_clause(), vraska_guard.clone()]},
+                    },
+                    {
+                        "event": "creature.blocks",
+                        "condition": {"all": [source_object_clause(), vraska_guard]},
+                    },
+                ]
+            })),
+            &[
+                COVERAGE_FRAGMENT,
+                COVERAGE_MULTI_EVENT,
+                COVERAGE_INTERVENING,
+                COVERAGE_PUBLIC_STATE_INTERVENING,
+            ],
+        );
+        let lowered = lower_v5_multi_event(6, &vraska)
+            .unwrap()
+            .expect("vraska multi-event should lower");
+        match lowered {
+            AbilityKind::Triggered {
+                event: TriggerEvent::Subscriptions(subs),
+            } => {
+                assert_eq!(subs.len(), 2);
+                assert!(matches!(subs[0].timing, Timing::Attack { subject: AttackSubject::Source }));
+                assert!(matches!(subs[1].timing, Timing::Block { subject: BlockSubject::Source }));
+                assert!(matches!(subs[0].intervening, Some(InterveningCondition::BattlefieldCountAtLeast { minimum: 1, .. })));
+                assert_eq!(subs[0].intervening, subs[1].intervening);
+            }
+            other => panic!("unexpected lowered kind: {other:?}"),
+        }
+        assert_eq!(lower_v5_multi_event(5, &vraska).unwrap(), None);
+
+        // Mismatched intervening (one branch missing guard) must fail closed.
+        let mismatched = make_event_ability(
+            "creature.attacks",
+            "battlefield",
+            Some(json!({
+                "event_subscriptions": [
+                    {
+                        "event": "creature.attacks",
+                        "condition": {"all": [source_object_clause(), vraska.event_condition.as_ref().unwrap()["event_subscriptions"][0]["condition"]["all"][1].clone()]},
+                    },
+                    {
+                        "event": "creature.blocks",
+                        "condition": source_object_clause(),
+                    },
+                ]
+            })),
+            &[COVERAGE_FRAGMENT, COVERAGE_MULTI_EVENT],
+        );
+        assert_eq!(lower_v5_multi_event(6, &mismatched).unwrap(), None);
     }
 }
